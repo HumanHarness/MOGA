@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import { chromium } from 'playwright';
+import { verifyOfflineDeck } from './web-deck-proof.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-web-boot-'));
@@ -52,6 +53,18 @@ after(async () => {
   await browser.close();
   await server.close();
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// An open tab or installed web app offers to reload when the site serves another version (studio/features/web-update.ts):
+// the page names the version it was built as, and /version.json the one the site serves, outside the service worker.
+test('the page and /version.json name the same build', { timeout: 60_000 }, async () => {
+  const served = (await (await fetch(new URL('version.json', base), { cache: 'no-store' })).json()) as { build: string };
+  assert.match(served.build, /^[0-9a-f]{16}$/);
+  const page = await browser.newPage();
+  await page.goto(base);
+  assert.equal(await page.locator('meta[name="moga-build"]').getAttribute('content'), served.build);
+  assert.deepEqual(await page.evaluate(async () => (await fetch('/version.json', { cache: 'no-store' })).json()), served);
+  await page.close();
 });
 
 test('the web Studio starts: MOGA runs in the tab, the Studio takes over, and a change goes through', { timeout: 120_000 }, async () => {
@@ -179,6 +192,23 @@ test('the start project deleted from another project stays deleted: nothing writ
   await context.close();
 });
 
+test('a script that did not download, as for seconds after a deploy, is asked for again and the Studio starts', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  // the page from the new version, its boot script asked of a machine still on the old one: 404, twice
+  let missed = 0;
+  await context.route(/\/assets\/boot-[^/]+\.js$/, (route) => (missed < 2 ? (missed++, route.fulfill({ status: 404, body: '' })) : route.continue()));
+  const said: string[] = [];
+  page.on('console', (m) => said.push(m.text()));
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true && !!document.querySelector('.nsh-root'), null, {
+    timeout: 90_000,
+  });
+  assert.equal(missed, 2);
+  assert.equal(said.filter((t) => t.includes('did not download, loading the page again')).length, 2, said.join('\n'));
+  await context.close();
+});
+
 test('a start that fails from a link offers the start screen as well as Reload', { timeout: 120_000 }, async () => {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -192,7 +222,7 @@ test('a start that fails from a link offers the start screen as well as Reload',
   await context.close();
 });
 
-test("the phone app's engine page starts MOGA and answers what the app asks, in the app's messages", { timeout: 120_000 }, async () => {
+test("the phone app's engine page starts MOGA in a worker and answers what the app asks, in the app's messages", { timeout: 120_000 }, async () => {
   const page = await browser.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -247,6 +277,14 @@ test("the phone app's engine page starts MOGA and answers what the app asks, in 
     );
   const failed = await page.evaluate(() => (globalThis as unknown as Heard).heard.find((m) => m.failed)?.failed);
   assert.equal(failed, undefined);
+  // as in the web version's tab: a large media file is then read from browser storage, not held in the web view
+  assert.ok(
+    page.workers().some((w) => /engine-worker/.test(w.url())),
+    `workers: ${page
+      .workers()
+      .map((w) => w.url())
+      .join(', ')}`,
+  );
   const made = await answer(1, 'new_composition', { name: 'phone-check' });
   assert.equal(made.status, 200);
   assert.ok(made.body.ok, JSON.stringify(made.body));
@@ -509,3 +547,250 @@ test('a model that calls look in the tab is shown the picture, as MCP shows it o
   );
   await context.close();
 });
+
+test('a UAT web build routes sign-in and Hub operations to the UAT Hub and never falls back to production', { timeout: 120_000 }, async () => {
+  if (real) return;
+  const http = await import('node:http');
+  const seen: { method: string; url: string }[] = [];
+  const uatHub = http.createServer((req, res) => {
+    seen.push({ method: req.method ?? 'GET', url: req.url ?? '/' });
+    res.setHeader('access-control-allow-origin', '*');
+    res.setHeader('access-control-allow-headers', 'authorization, content-type, x-moga-as, x-moga-project, x-moga-space');
+    res.setHeader('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    if (req.url === '/v1/auth/device' && req.method === 'POST') {
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          device_code: 'dev_uat_1',
+          user_code: 'UAT-1234',
+          verification_uri: 'https://staging.authkit.test/device',
+          verification_uri_complete: 'https://staging.authkit.test/device?user_code=UAT-1234',
+          interval: 5,
+          expires_in: 300,
+        }),
+      );
+    }
+    if (req.url?.startsWith('/v1/packages') && req.method === 'GET') {
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ packages: [] }));
+    }
+    res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'not found' }));
+  });
+  await new Promise<void>((ok) => uatHub.listen(0, '127.0.0.1', ok));
+  const addr = uatHub.address() as { port: number };
+  const uatHubUrl = `http://127.0.0.1:${addr.port}`;
+
+  const uatDist = path.join(tmp, 'dist-uat');
+  const prevEnv = process.env.VITE_MOGA_ENV;
+  const prevHub = process.env.VITE_MOGA_HUB_URL;
+  let uatServer: Awaited<ReturnType<typeof preview>> | null = null;
+  try {
+    // Guard: UAT build without VITE_MOGA_HUB_URL or targeting production Hub must fail before emitting a bundle
+    process.env.VITE_MOGA_ENV = 'uat';
+    delete process.env.VITE_MOGA_HUB_URL;
+    await assert.rejects(
+      build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'silent', build: { outDir: path.join(tmp, 'dist-bad-missing') } }),
+      /refusing to fall back to production Hub/,
+    );
+    process.env.VITE_MOGA_HUB_URL = 'https://hub.trymoga.app';
+    await assert.rejects(
+      build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'silent', build: { outDir: path.join(tmp, 'dist-bad-prod') } }),
+      /may not target production Hub/,
+    );
+
+    // Valid UAT build
+    process.env.VITE_MOGA_HUB_URL = uatHubUrl;
+    await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: uatDist } });
+    uatServer = await preview({
+      configFile: path.join(repo, 'web/vite.config.ts'),
+      logLevel: 'error',
+      build: { outDir: uatDist },
+      preview: { port: 0, host: '127.0.0.1' },
+    });
+    const uatBase = uatServer.resolvedUrls!.local[0]!;
+    const context = await browser.newContext();
+    const prodHits: string[] = [];
+    await context.route(/hub\.trymoga\.app/, (route) => {
+      prodHits.push(route.request().url());
+      return route.abort();
+    });
+    const page = await context.newPage();
+    await page.goto(uatBase);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    const out = (await page.evaluate(async () => {
+      const op = async (name: string, input: unknown) =>
+        (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+      return {
+        hub: (globalThis as { mogaHubUrl?: string }).mogaHubUrl,
+        signIn: await op('hub_sign_in', {}),
+        search: await op('hub_search', {}),
+        analytics: await op('analytics', {}),
+      };
+    })) as {
+      hub?: string;
+      signIn: { ok: boolean; result?: { user_code: string }; error?: string };
+      search: { ok: boolean; error?: string };
+      analytics: { ok: boolean; result?: { available: boolean } };
+    };
+    assert.equal(out.hub, uatHubUrl);
+    assert.ok(out.signIn.ok, out.signIn.error);
+    assert.equal(out.signIn.result?.user_code, 'UAT-1234');
+    assert.ok(out.search.ok, out.search.error);
+    assert.ok(out.analytics.ok);
+    assert.equal(out.analytics.result?.available, false, 'UAT Studio Web must not use production analytics');
+    assert.deepEqual(prodHits, [], 'UAT Studio Web must never request production Hub');
+    assert.ok(
+      seen.some((r) => r.method === 'POST' && r.url === '/v1/auth/device'),
+      `expected sign-in on UAT Hub, got ${JSON.stringify(seen)}`,
+    );
+    assert.ok(
+      seen.some((r) => r.method === 'GET' && r.url.startsWith('/v1/packages')),
+      `expected Hub search on UAT Hub, got ${JSON.stringify(seen)}`,
+    );
+    await context.close();
+  } finally {
+    if (prevEnv === undefined) delete process.env.VITE_MOGA_ENV;
+    else process.env.VITE_MOGA_ENV = prevEnv;
+    if (prevHub === undefined) delete process.env.VITE_MOGA_HUB_URL;
+    else process.env.VITE_MOGA_HUB_URL = prevHub;
+    await uatServer?.close();
+    await new Promise<void>((ok) => uatHub.close(() => ok()));
+  }
+});
+
+test("the preview's media go to the stage's frame once, as files: a load carries the document's paths, not the bytes", { timeout: 120_000 }, async () => {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  const r = await page.evaluate(async () => {
+    const op = async (name: string, input: unknown) =>
+      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+    // a 2x2 red picture
+    const c = new OffscreenCanvas(2, 2);
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#ff0000';
+    g.fillRect(0, 0, 2, 2);
+    const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+    const img = await op('import_file', { name: 'dot.png', data: btoa(String.fromCharCode(...png)) });
+    await op('put_composition', {
+      name: 'files-check',
+      composition: {
+        version: 2,
+        meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#ffffff' },
+        elements: [{ id: 'dot', type: 'image', start: 0, end: 1, props: { src: img.result.src, x: 160, y: 90, w: 320, h: 180 } }],
+      },
+    });
+    // what the Studio asks for on the web: the document with its paths, and the stamp of each file it names
+    const stage = await (await fetch('/api/stage?composition=files-check&inline=refs')).json();
+    const stamp = await (await fetch('/api/media-stamp?path=media/dot.png')).json();
+    // the stage page as the Studio's web view loads it: HTML in a frame with no origin of its own, strings only
+    const html = await (await fetch('/runtime/stage.html')).text();
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.cssText = 'width:320px;height:180px';
+    frame.srcdoc = html.replace(/<head>/i, `<head><base href="${location.origin}/runtime/stage.html">`);
+    const said: { type: string; message?: string }[] = [];
+    const heard = (type: string) =>
+      new Promise<{ type: string; message?: string }>((ok) => {
+        const look = () => {
+          const m = said.find((x) => x.type === type || x.type === 'error');
+          if (m) ok(m);
+          else setTimeout(look, 50);
+        };
+        look();
+      });
+    addEventListener('message', (e) => {
+      if (e.source !== frame.contentWindow || typeof e.data !== 'string') return;
+      try {
+        said.push(JSON.parse(e.data));
+      } catch {}
+    });
+    document.body.appendChild(frame);
+    await heard('hello');
+    const blob = await (await fetch('/media/dot.png')).blob();
+    const data = await new Promise<string>((ok) => {
+      const fr = new FileReader();
+      fr.onload = () => ok(String(fr.result));
+      fr.readAsDataURL(blob);
+    });
+    frame.contentWindow!.postMessage(JSON.stringify({ type: 'files', files: { 'media/dot.png': data } }), '*');
+    const load = JSON.stringify({ type: 'load', composition: 'files-check', doc: stage.doc, tokens: stage.tokens, seq: 1 });
+    frame.contentWindow!.postMessage(load, '*');
+    const loaded = await heard('loaded');
+    return {
+      media: stage.media,
+      stamp,
+      inDoc: JSON.stringify(stage.doc).includes('/media/dot.png'),
+      dataInDoc: JSON.stringify(stage.doc).includes('data:'),
+      loaded,
+      loadBytes: load.length,
+    };
+  });
+  assert.deepEqual(Object.keys(r.media), ['media/dot.png']);
+  assert.equal(r.media['media/dot.png'], r.stamp.stamp);
+  assert.ok(r.inDoc && !r.dataInDoc, 'the document names the file by its path, with no bytes in it');
+  assert.equal(r.loaded.type, 'loaded', r.loaded.message);
+  assert.deepEqual(errors, []);
+});
+
+test(
+  'MOGA runs in a worker of the tab, and a render with sound goes through: the page draws the frames and mixes the sound',
+  { timeout: 120_000 },
+  async () => {
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(base);
+    await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    assert.ok(
+      page.workers().some((w) => /engine-worker/.test(w.url())),
+      `workers: ${page
+        .workers()
+        .map((w) => w.url())
+        .join(', ')}`,
+    );
+    const r = await page.evaluate(async () => {
+      const op = async (name: string, input: unknown) =>
+        (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+      // a second of a 440 Hz tone, as a 16-bit mono WAV
+      const rate = 8000,
+        n = rate;
+      const wav = new DataView(new ArrayBuffer(44 + n * 2));
+      const text = (at: number, s: string) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+      text(0, 'RIFF');
+      wav.setUint32(4, 36 + n * 2, true);
+      text(8, 'WAVEfmt ');
+      wav.setUint32(16, 16, true);
+      wav.setUint16(20, 1, true);
+      wav.setUint16(22, 1, true);
+      wav.setUint32(24, rate, true);
+      wav.setUint32(28, rate * 2, true);
+      wav.setUint16(32, 2, true);
+      wav.setUint16(34, 16, true);
+      text(36, 'data');
+      wav.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) wav.setInt16(44 + i * 2, Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / rate)), true);
+      const bytes = new Uint8Array(wav.buffer);
+      let bin = '';
+      for (const b of bytes) bin += String.fromCharCode(b);
+      const tone = await op('import_file', { name: 'tone.wav', data: btoa(bin) });
+      const put = await op('put_composition', {
+        name: 'worker-render',
+        composition: {
+          version: 2,
+          meta: { width: 320, height: 180, fps: 30, duration: 1, background: '#3366ff' },
+          elements: [{ id: 'tone', type: 'audio', start: 0, end: 1, props: { src: tone.result.src } }],
+        },
+      });
+      const render = await op('render', { composition: 'worker-render', quality: 'draft' });
+      return { tone, put, render };
+    });
+    assert.ok(r.tone.ok, r.tone.error);
+    assert.ok(r.put.ok, r.put.error);
+    assert.ok(r.render.ok, r.render.error);
+    assert.deepEqual(errors, []);
+  },
+);
+
+test('the Web Studio engine exports a standalone presentation the browser can play offline', { timeout: 120_000 }, () => verifyOfflineDeck(browser, base, tmp));

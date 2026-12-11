@@ -1,4 +1,4 @@
-// The npm package: `npx -y moga mcp` runs the MCP server, `npx -y moga <operation>` the CLI, with no clone.
+// The npm package: `npx -y moga-studio mcp` runs the MCP server, `npx -y moga-studio <operation>` the CLI, with no clone.
 // Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into one JavaScript
 // file, dist/moga.js; its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
 // run time (REPO in ops/project.ts): the stage page and its TypeScript (the stage server strips types itself), tokens,
@@ -16,7 +16,7 @@ import { build } from 'esbuild';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'out', 'npm');
-const NAME = 'moga';
+const NAME = 'moga-studio';
 /** Where the official MCP Registry lists the server; npm checks the package claims it (package.json "mcpName"). */
 const MCP_NAME = 'io.github.HumanHarness/moga';
 
@@ -50,9 +50,9 @@ function packageJson(imports: Set<string>) {
     version: read('studio/nsh.json').version as string,
     description: 'Agent-first motion graphics: an MCP server and CLI that let Claude Code, Codex and other agents write, lint and render animated videos.',
     keywords: ['mcp', 'mcp-server', 'motion-graphics', 'animation', 'video', 'agent', 'claude-code', 'codex', 'material-3'],
-    homepage: 'https://github.com/humanharness/moga#readme',
-    repository: { type: 'git', url: 'git+https://github.com/humanharness/moga.git' },
-    bugs: 'https://github.com/humanharness/moga/issues',
+    homepage: 'https://github.com/HumanHarness/MOGA#readme',
+    repository: { type: 'git', url: 'git+https://github.com/HumanHarness/MOGA.git' },
+    bugs: 'https://github.com/HumanHarness/MOGA/issues',
     license: root.license,
     mcpName: MCP_NAME,
     type: 'module',
@@ -72,7 +72,7 @@ async function buildPackage() {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node22',
+    target: 'node26',
     packages: 'external',
     metafile: true,
     logLevel: 'warning',

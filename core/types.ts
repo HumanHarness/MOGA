@@ -95,8 +95,8 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   wipe: 'the next is wiped on from the left behind a soft edge a tenth of the frame wide',
   'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
-/** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
+/** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). Its own sound plays with it, in the Studio and in renders, at volume (1 = as recorded; keyframe volume for a curve; fadeIn, fadeOut in seconds); muted: true silences it, as does a rate other than 1 or a keyframed in. To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
+/** shape: a box (fill, radius, stroke) with no path; or an SVG path (props d, in a w × h box), or the path of a kind (ellipse, polygon with sides, star with sides points and inner radius 0–1, corners rounded by radius px; core/shapes.ts), stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
@@ -143,7 +143,7 @@ export type Asset = {
   preview?: { props?: Props; background?: string };
 };
 /**
- * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
+ * A layer. x/y place its local anchorX/anchorY (px from the top left, defaults to box centre) in its parent. Besides w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
  * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono | flex: Google Sans Flex, variable, so fontWeight animates smoothly),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the camera moves (a frame-locked overlay).
@@ -264,14 +264,22 @@ export type Note = {
   by?: Who;
   status: 'open' | 'resolved';
   resolution?: string;
+  /** What it is on when that is not a composition: a library item as kind:name (ops/note-on.ts), e.g.
+   * reference:media/clip.mp4, media:media/logo.png, asset:card, skill:storyboard. t..to are then the item's own seconds
+   * (a video or a sound; 0 for one with no time) and region is in its own pixels. */
+  on?: string;
   /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
   layer?: string;
   /** The elements it is about when it is about several (picked together, or inside a circled region). */
   layers?: string[];
   /** A track: every element showing the same asset (or the same inline element id). */
   track?: string;
+  /** A region drawn on the frame, in composition pixels. */
+  region?: { x: number; y: number; w: number; h: number };
   verdict?: 'good' | 'bad';
   tags?: string[];
+  /** What else it points at (@ in the Studio), each kind:id: element:<composition>/<id>, note:<id>, … */
+  mentions?: string[];
   /** The vaguer note or example this one makes precise. */
   refines?: string;
   /** The change (commit) it is about: feedback written on a step of the history, which went to the agent. */
@@ -287,8 +295,51 @@ export type Note = {
   anchor?: { offset: number; version: string; in?: string };
   /** Every change an agent made for it, and what the person made of each: the one kept is what fixed it. */
   attempts?: Attempt[];
+  /** Kept for the batch a person hands an agent at once (hand_feedback): no agent sees it until then. */
+  held?: boolean;
+  /** Handed to the built-in agent (into its chat): no agent outside MOGA sees it. */
+  toChat?: boolean;
   mark?: boolean;
 };
+/** One element feedback points at. */
+export type WhereElement = {
+  id: string;
+  /** Its kind (text, image, video, component, composition…). */
+  type: string;
+  name?: string;
+  /** JSON Pointer to it in compositions/<composition>.json, what edit_elements and JSON Patch take. */
+  pointer: string;
+  /** The nested compositions it sits in, outermost first ([] at the composition's top level). */
+  nesting: string[];
+  /** Its stretch on the film's clock (seconds). */
+  start: number;
+  end: number;
+};
+
+export type Where = {
+  composition: string;
+  /** The checkpoint the feedback was said on, when it was kept. */
+  version?: string;
+  /** On the film's clock (seconds), and the frame. */
+  t: number;
+  frame: number;
+  to?: number;
+  toFrame?: number;
+  /** The nested composition on screen at t (its id) and t on its clock. */
+  in?: { composition: string; t: number };
+  /** One element alone: t on its own clock. */
+  elementT?: number;
+  /** What it is about: elements picked, a track, a region drawn on the frame, or whatever is on screen (frame). */
+  about: 'elements' | 'track' | 'region' | 'frame';
+  track?: string;
+  /** In composition pixels. */
+  region?: { x: number; y: number; w: number; h: number };
+  /** The elements it is about (picked, the track's, or on screen then), the first WHERE_MAX in full. */
+  elements: WhereElement[];
+  /** Ids past the first WHERE_MAX. */
+  more?: string[];
+};
+
 /**
  * One try at a piece of feedback: an agent's change that named it (the operations it ran took `feedback: [id]`), and the
  * person's verdict on it. Kept with the feedback as its record: which change fixed it, what the elements were before
@@ -387,10 +438,16 @@ export type Meta = {
   variant?: string;
   /** Its colour label (core/labels.ts): how the Studio tells it apart from other compositions. Default blue. */
   label?: Label;
-  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default clapperboard. */
+  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default layers. */
   icon?: CompositionIcon;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
+  /**
+   * Rules the whole composition opts out of, each with the reason a reviewer reads (as a layer's `allow`). film: it is
+   * not a film but a sheet to look at, such as a storyboard of shots looping side by side, so the rules that judge a
+   * film's cut, pacing and reading at 1080p are left out (core/lint.ts FILM_ONLY); errors in what it draws stay.
+   */
+  allow?: { film?: string };
   /**
    * The sound track, as the render mixes it: every audio element, placed on the composition's clock. Set when the
    * composition is compiled, never written (a document that still has it is read with it turned into audio elements).
@@ -402,12 +459,14 @@ export type Meta = {
 /**
  * A sound clip on the video's timeline, as compiled from an audio element: src under media/ (or a linked absolute path), at = video seconds it starts,
  * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
- * fadeOut in seconds. A video layer's own sound is not used; add its file here to hear it.
+ * fadeOut in seconds. A video element's own sound is here too (`video`), for as long as the element shows.
  */
 export type Sound = {
   src: string;
-  /** The audio element it was compiled from. */
+  /** The audio element it was compiled from, or the video element whose own sound it is. */
   id?: string;
+  /** The own sound of a video element (id), not an audio element: the timeline draws it with the video, not as a track. */
+  video?: true;
   at?: number;
   in?: number;
   dur?: number;
@@ -465,6 +524,10 @@ export type StageComponent = {
   props: Record<string, { type: string; default?: unknown }>;
 };
 
+/** The DTCG types a project can write and carry in a package. */
+export const TOKEN_TYPES = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier', 'curve', 'transition'] as const;
+export type TokenType = (typeof TOKEN_TYPES)[number];
+
 export type Token = { type?: string; value: any; dark?: any };
 export type Tokens = Record<string, Token>;
 export type TokenTree = { [k: string]: unknown };
@@ -508,6 +571,8 @@ export type CompiledGroup = {
   background?: string;
   /** Its camera as a layer with id "@camera" (type rect, never painted); absent when it has none. */
   camera?: CompiledLayer;
+  /** The flat composition's placement in its parent, when authored. */
+  transform?: CompiledLayer;
   /** Its elements share the space of the group it is in (Layer.space). */
   shared?: boolean;
   layers: CompiledLayer[];
@@ -523,10 +588,14 @@ export type OffFrame = {
 };
 export type UnknownMotion = { layer: string; use: string };
 export type Compiled = {
+  /** The transition compositor's drawing tree when adjacent composition instances overlap at a cut. */
+  presentation?: Compiled;
   doc: Doc;
   tokens: Tokens;
   /** The composition (groups[0], id "") and its groups. */
   groups: CompiledGroup[];
+  /** Audio elements for editing their volume tracks, not painted layers. */
+  audioLayers?: CompiledLayer[];
   meta: Meta;
   frames: number;
   offFrame: OffFrame[];
@@ -635,7 +704,8 @@ export type Components = Record<string, ComponentSchema>;
 
 /** A person's Test Mode billing state on MOGA Hub (hub/billing.ts). */
 export type HubBilling = {
-  mode: 'test';
+  /** live: what the person pays for (hub/billing-live.ts); test: Waffo Test Mode, kept apart */
+  mode: 'live' | 'test';
   status: 'active' | 'canceling' | 'past_due' | 'canceled';
   plan: 'plus' | 'pro' | 'studio';
   interval: 'monthly' | 'yearly';
@@ -649,6 +719,10 @@ export type HubPlan = {
   until: string | null;
   quota: number;
   devices: number;
+  /** how many cloud projects their own space may keep (Free: 3); null: no limit */
+  projects?: number | null;
   billing?: HubBilling;
+  /** the Hub has opened sales to this person and nothing renews: they may subscribe (hub_checkout) */
+  checkout?: true;
   test_checkout?: true;
 };

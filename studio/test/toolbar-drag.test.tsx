@@ -22,7 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    await app.waitFor('id:toolbar-nearby-label', { timeout: 5000 });
+    await app.waitFor('id:toolbar-top', { timeout: 5000 });
     await app.wait(500);
     // no grip: the surface is the handle
     expect(app.shows('id:toolbar-grip')).toBe(false);
@@ -33,14 +33,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     expect(app.shows('id:toolbar-ground-raised')).toBe(false);
     await app.screenshot(out(`toolbar-drag-rest-${colorScheme}`));
-    await app.hover('id:toolbar-nearby-label');
+    await app.hover('id:toolbar-top');
     await app.waitFor('id:toolbar-ground-raised', { timeout: 3000 });
     await app.wait(400);
     await app.screenshot(out(`toolbar-drag-hover-${colorScheme}`));
 
     // a drag from its surface moves it
     const start = bar();
-    await app.drag('id:toolbar-nearby-label', { x: -120, y: -80 });
+    await app.drag('id:toolbar-top', { x: -120, y: -80 });
     await app.wait(300);
     const moved = bar();
     expect(moved.x).toBe(start.x - 120);
@@ -48,7 +48,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // a drag that starts on a control is the control's: the toolbar stays, and what is picked is unchanged
     const picked = app.texts().filter((t) => t.includes('cta')).length;
-    for (const on of ['id:toolbar-quote', 'id:toolbar-draft', 'id:create-open']) {
+    for (const on of ['id:toolbar-range-from', 'id:toolbar-draft']) {
       await app.drag(on, { x: 150, y: 90 });
       await app.wait(300);
       expect(bar()).toEqual(moved);

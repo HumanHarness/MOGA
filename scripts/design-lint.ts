@@ -5,7 +5,9 @@
 // Rules (see AGENTS.md):
 //   axiom/*  FRs free of technology names, matrix lower-triangular, every source file owned by one DP,
 //            every import declared and pointing down the matrix, no import cycles, every operation has an FR,
-//            scoped packages (e.g. effect) imported only by the DPs allowed to use them
+//            scoped packages (e.g. effect) imported only by the DPs allowed to use them; the two ends of a protocol
+//            (messages over a socket, which no import shows) in one DP, both taking their messages from its
+//            contract, and a model that checks them together (axiom/protocol)
 //   size/*   no source file over the line limit in design/max-lines.json; files already over it are listed there
 //            with their length and may only shrink (`pnpm design` lowers the recorded lengths)
 //   style/*  the Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
@@ -15,11 +17,33 @@
 //            are counted in design/concentric.json and may only go down)
 //   effect/* no React effect hooks outside the player adapters, and no new NSH effect() (scripts/effects.ts; the ones
 //            from before the rule are counted in design/effects.json and may only go down)
+//   held/*   a value is written when the hand lets go, never while it moves: a held control's onChange (a slider, a
+//            number field, a colour picker, a text field) or a move handler may not reach an operation that mutates the
+//            project; it holds the value through the held-value module (studio/features/held-*.ts), which draws it
+//            and writes it once as it ends, and only that module tunes the stage (held/stage; scripts/held-writes.ts)
+//   state/*  a value that moves through states (a union told apart by `s`) keeps a table of where each may go and
+//            moves through machine() (core/machine.ts) alone (scripts/state-tables.ts)
+//   progress/* a progress indicator in a list (a row of a job, a card of a download) lives on while the list changes:
+//            the list is a keyed <Each>, never a .map() in JSX, which makes every row anew on each step and makes the
+//            bar jump instead of glide (scripts/progress-lists.ts)
+//   cost/*   a request that repeats costs money on Cloudflare: assets are not run through a Worker, a loop that calls
+//            the network waits between turns, and an uncaught error is reported through noteError's cap (scripts/cost-loops.ts)
+//   perf/*   what draws frames is asked a bounded number of times: each call to still, cut_still, sheet, preview,
+//            render or look names its gate (once per key, at rest, background, on click), and no pointer-move, wheel,
+//            scroll or resize handler calls the network itself (scripts/perf-lint.ts)
+//   layout/preview-steady  nothing comes and goes between the preview's header and its frame: a passing state (media
+//            downloading, a refresh) is a chip in the header, so the frame never shifts (scripts/preview-steady.ts)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkCorners, tightenCorners, type KnownCorners } from './concentric.ts';
 import { checkEffects, tightenEffects, type KnownEffects } from './effects.ts';
+import { checkHeldWrites } from './held-writes.ts';
+import { checkStateTables } from './state-tables.ts';
+import { checkProgressLists } from './progress-lists.ts';
+import { checkPreviewSteady } from './preview-steady.ts';
+import { checkCost } from './cost-loops.ts';
+import { checkPerf } from './perf-lint.ts';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
@@ -39,6 +63,8 @@ export type Design = {
   tooling?: { modules: string[] };
   packages?: Record<string, string[] | string>;
   bannedInFR?: string[];
+  /** messages between two parts that no import shows: name, the file the messages are typed in, both ends, the model */
+  protocols?: { name: string; contract: string; ends: [string, string]; model: string; $comment?: string }[];
 };
 export type Finding = { rule: string; message: string; fix: string; file?: string; line?: number };
 export type SourceFile = { rel: string; text: string };
@@ -84,6 +110,31 @@ export function checkDesign(design: Design, operations: { name: string; fr?: str
   return out;
 }
 const dpId = (f: { id: string }) => f.id.replace(/^FR/, 'DP');
+
+/** A protocol couples its ends where the import check cannot see it: they must sit in one DP, both take their messages
+ * from the contract, and a model must check them together. */
+export function checkProtocols(design: Design, files: SourceFile[], exists = (rel: string) => fs.existsSync(path.join(REPO, rel))): Finding[] {
+  const out: Finding[] = [];
+  const text = new Map(files.map((f) => [f.rel, f.text]));
+  for (const p of design.protocols || []) {
+    const err = (message: string, fix: string, file?: string) => out.push({ rule: 'axiom/protocol', message: `${p.name}: ${message}`, fix, file });
+    const [a, b] = p.ends.map((e) => owner(design, e));
+    if (!a || !b) err(`an end belongs to no DP (${p.ends.join(', ')})`, 'Name files a DP owns as its ends.');
+    else if (a !== b)
+      err(
+        `its ends are in ${a} and ${b}: each relies on how the other answers, which no import shows, so neither level is below the other`,
+        'Put both ends in one DP.',
+      );
+    for (const e of p.ends) {
+      const t = text.get(e);
+      if (t === undefined) err(`its end ${e} does not exist`, 'Name the files that send and answer its messages.', e);
+      else if (!importsOf(e, t).files.includes(p.contract))
+        err(`${e} does not take its messages from ${p.contract}`, 'Type both ends from the one contract, so a message changes in one place.', e);
+    }
+    if (!exists(p.model)) err(`its model ${p.model} does not exist`, 'Check both ends together in a model (formal/), or name the one that does.');
+  }
+  return out;
+}
 
 // which DP owns a repo-relative path (longest module prefix wins)
 export function owner(design: Design, rel: string): string | null {
@@ -259,6 +310,28 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
         'this Dialog is sized without dialogBox',
         'Use style={dialogBox(width)} (or style={{ ...dialogBox(width), … }}) from studio/ui/dialog.ts and put its body in <Scroll class="shrink">, so a short window (an iPad\'s browser) scrolls it instead of cutting it off.',
       );
+  // an element is drawn with its own icon wherever it shows (an @ mention, a chip, the search, a tab, a tool call): one
+  // that elementLook (studio/features/labels.ts) gives from its type, never one written in place
+  if (rel !== 'studio/features/labels.ts') {
+    const ELEMENT_ICON = 'Take its icon from elementLook(id, composition), lookOfHit(hit) or refIcon(ref) (studio/features/labels.ts, draft.tsx).';
+    for (const m of code.matchAll(/\bkind:\s*['"]layer['"]/g)) {
+      // the object it is in, and the one around that (an option whose ref names the element)
+      let at = m.index;
+      for (let up = 0; up < 2 && at > 0; up++) {
+        at = enclosing(code, at);
+        if (at < 0) break;
+        const body = code.slice(at, closing(code, at) + 1);
+        if (/\bicon:\s*['"]/.test(body.replace(/\bref:\s*\{[^{}]*\}/g, ''))) {
+          add('style/element-icon', m.index, 'an element is drawn with an icon written in place', ELEMENT_ICON);
+          break;
+        }
+      }
+    }
+    for (const m of code.matchAll(/Record<[^>]*\bIconName>\s*=\s*\{[^}]*?\b(?:layer|element):\s*['"][\w-]+['"]/g))
+      add('style/element-icon', m.index, 'an icon map gives elements one icon of their own', ELEMENT_ICON);
+    for (const m of code.matchAll(/(?:\bicon[=:]\s*\{?|<Icon\s+name=\{)[^\n]*?\.(?:element|layer)!?\s*\?\s*['"][\w-]+['"]/g))
+      add('style/element-icon', m.index, 'an element is drawn with an icon written in place', ELEMENT_ICON);
+  }
   // a number that changes (a time, a frame, a count, a score) keeps its width as it changes, so nothing beside it moves
   for (const m of code.matchAll(/<(Text|Input)\b[\s\S]*?(?:<\/Text>|\/>)/g))
     if (NUMERIC.test(m[0]) && !/tabular-nums/.test(m[0]))
@@ -269,6 +342,22 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
         'Add tabular-nums to its class, so its digits keep one width and the layout around it holds still as the number changes.',
       );
   return out;
+}
+/** Where the `{` around `i` opens (-1 for none). */
+function enclosing(code: string, i: number): number {
+  for (let depth = 0, k = i - 1; k >= 0; k--) {
+    if (code[k] === '}') depth++;
+    else if (code[k] === '{' && depth-- === 0) return k;
+  }
+  return -1;
+}
+/** Where the `{` at `i` closes. */
+function closing(code: string, i: number): number {
+  for (let depth = 0, k = i; k < code.length; k++) {
+    if (code[k] === '{') depth++;
+    else if (code[k] === '}' && --depth === 0) return k;
+  }
+  return code.length - 1;
 }
 /** A JSX element's opening tag from its `<`: up to the first `>` outside its `{ }` attribute values. */
 function openingTag(code: string, start: number): string {
@@ -411,10 +500,17 @@ async function main() {
   const issues = [
     ...checkDesign(design, OPERATIONS),
     ...checkImports(design, files),
+    ...checkProtocols(design, files),
     ...checkSize(limits, sourceFiles(SIZE_DIRS)),
     ...files.filter((f) => f.rel.startsWith('studio/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStudioStyle(f.rel, f.text)),
     ...checkCorners(files, corners),
     ...checkEffects(sourceFiles(EFFECT_DIRS), effects),
+    ...checkHeldWrites(files, new Set(OPERATIONS.filter((o) => o.mutates).map((o) => o.name))),
+    ...checkStateTables(files),
+    ...checkProgressLists(files),
+    ...checkPreviewSteady(files),
+    ...checkCost(REPO),
+    ...checkPerf(REPO),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
     issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });

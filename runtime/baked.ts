@@ -1,154 +1,228 @@
-// Baked seconds of a film (docs/decisions/studio.md#baked-frames): seconds rendered ahead on this computer, frame-exact,
-// kept as one video each (HEVC on a Mac, H.264 elsewhere) (ops/registry/bake.ts), which playing shows over the stage instead of painting the page.
-// Paused or scrubbed, the page paints as ever: picking, selecting and editing never see them.
-//
-// out/baked/index.json: { version: 3, segments: [key] }, each out/baked/<key>.mp4, keyed by the keys of the frames it
-// holds (core/bake-key.ts). A second counts only while its key is the second's key now, so after an edit the seconds
-// it touched play live until baked again. Seconds are decoded by the platform's video decoder in the page
-// (runtime/footage.ts, WebCodecs, the clip layers' own player): the second playing and the next, opened ahead, so the
-// next one's first frame is out when the playhead gets there. A frame not decoded in time keeps the one before it on
-// screen (never a live frame between two baked ones); a second whose video is not open yet plays live.
-import { bakeSegmentKeyer, bakeSeconds } from '../core/bake-key.ts';
+// The published seconds of the current preview variant. The latest requested frame owns the canvas.
+// A missing file, pending decoder or late frame leaves the stage free to paint that time live.
+import type { PreviewFrames } from '../core/preview-frames.ts';
+import { previewFrameStore } from './preview-frames.ts';
+import { bakeSegmentKeyer, bakeSeconds, opaqueBake } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
-import { Footage } from './footage.ts';
+import { Footage, fetchFile, served } from './footage.ts';
+import { canAsk } from './app-fetch.ts';
 import { motionLevel } from './depth.ts';
+import { bakeScaleOf } from '../core/bake-scale.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
-/** The size the preview's seconds are baked at: 1, or 0.5 at the preview's half resolution (drawn up to the stage's
- * size). Set by the stage's load (runtime/host.ts). */
-let bakeScale = 1;
-export function setBakeScale(s: unknown) {
-  bakeScale = s === 0.5 ? 0.5 : 1;
-}
-// how often the stage looks again for seconds baked since (the Studio bakes while the preview is open)
 const LOOK_MS = 1000;
 
-export function bakedPlayer(stage: HTMLElement, local: (src: string) => string) {
+export function bakedPlayer(
+  stage: HTMLElement,
+  local: (src: string) => string,
+  previewScale: () => number,
+  repaint: () => void,
+  report: (second: number, key: string, ok: boolean) => void,
+) {
+  let bakeScale = 1;
   let fps = 30;
-  /** each second's segment key when it is baked as the film is now, else null */
-  let seconds: (string | null)[] = [];
-  let compiled: { c: Compiled; theme: string } | null = null;
-  /** each second's segment key as the film is now, worked out once per use() */
+  let compiled: { c: Compiled; theme: string; group: string } | null = null;
   let keys: string[] = [];
+  let have = new Set<string>();
   let looked = 0;
-  let gen = 0;
-  const open = new Map<number, { key: string; f: Footage | null; ready: boolean }>();
+  let lookup = 0;
+  let checking = false;
+  let wanted = -1;
+  let drawn = -1;
   let canvas: HTMLCanvasElement | null = null;
-  let inRun = false;
-  let on = false;
+  const unreadable = new Set<number>();
+  const open = new Map<number, { key: string; f?: Footage; retryAt?: number }>();
 
+  let frameMode = false;
+  const images = previewFrameStore(
+    local,
+    repaint,
+    (ids) => stage.dispatchEvent(new CustomEvent('moga:ram-only', { detail: { ids } })),
+    (part, n) => stage.dispatchEvent(new CustomEvent('moga:frame-need', { detail: { n, segment: part.segment } })),
+    (part, i, file) => stage.dispatchEvent(new CustomEvent('moga:frame-missing', { detail: { second: part.second, segment: part.segment, i, file } })),
+  );
+  function surface(w: number, h: number) {
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.className = 'baked';
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:2147483646;pointer-events:none';
+    }
+    if (canvas.parentNode !== stage) stage.appendChild(canvas);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    canvas.style.display = '';
+    return canvas.getContext('2d')!;
+  }
   function close(s: number) {
     open.get(s)?.f?.close();
     open.delete(s);
   }
-  function closeAll() {
+  function release() {
     for (const s of open.keys()) close(s);
   }
-  /** Opens second s's video (once), and asks for its frame k so it is decoded by the time it shows. */
-  function want(s: number, k = 0) {
-    const key = seconds[s];
-    if (!key) return null;
-    let o = open.get(s);
-    if (o && o.key !== key) {
-      close(s);
-      o = undefined;
-    }
-    if (!o) {
-      const g = gen;
-      const entry = { key, f: null as Footage | null, ready: false };
-      open.set(s, entry);
-      void Footage.open(`out/baked/${key}.mp4`, fps).then((f) => {
-        if (g !== gen || open.get(s) !== entry) return f?.close();
-        entry.f = f;
-        entry.ready = true;
-        f?.frame(k);
-      });
-      return null;
-    }
-    return o.ready ? o.f : null;
-  }
   function hide() {
-    if (inRun) bakedPlayed();
-    inRun = false;
+    if (drawn !== -1) bakedPlayed();
+    drawn = -1;
     if (canvas) canvas.style.display = 'none';
   }
-  function draw(frame: VideoFrame) {
-    if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.className = 'baked';
-      canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;z-index:2147483646;pointer-events:none';
-      stage.appendChild(canvas);
-    }
-    const w = frame.displayWidth,
-      h = frame.displayHeight;
-    if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
-    canvas.getContext('2d')!.drawImage(frame, 0, 0);
-    canvas.style.display = '';
+  function stop() {
+    images.stop();
+    wanted = -1;
+    hide();
   }
-  async function look() {
+  function want(s: number) {
+    const key = keys[s];
+    if (!key || !have.has(key)) return;
+    const prev = open.get(s);
+    if (prev && (!prev.retryAt || Date.now() < prev.retryAt)) return prev.f;
+    const entry: { key: string; f?: Footage; retryAt?: number } = { key };
+    open.set(s, entry);
+    void Footage.open(`out/baked/${key}.mp4`, fps, { anyDecoder: true })
+      .catch(() => null)
+      .then((f) => {
+        if (open.get(s) !== entry) return f?.close();
+        if (!f) {
+          entry.retryAt = Date.now() + LOOK_MS;
+          unreadable.add(s);
+          report(s, key, false);
+          return;
+        }
+        entry.f = f;
+        f.onError = () => {
+          if (open.get(s) !== entry) return;
+          f.close();
+          entry.f = undefined;
+          entry.retryAt = Date.now() + LOOK_MS;
+          unreadable.add(s);
+          report(s, key, false);
+          if (Math.floor(wanted / fps) === s) {
+            hide();
+            repaint();
+          }
+        };
+        const requested = () => Math.floor(wanted / fps) === s && wanted !== drawn;
+        f.onFrame = () => {
+          if (open.get(s) !== entry || !requested()) return;
+          const k = wanted % fps;
+          if (f.frame(k)?.n === k) repaint();
+        };
+        f.frame(requested() ? wanted % fps : 0);
+      });
+  }
+  async function refresh(remind = false) {
+    if (frameMode || !compiled || (!served() && !canAsk())) return;
     looked = Date.now();
-    const mine = gen;
-    const ix = (await fetch(local('/baked/index.json'), { cache: 'no-store' })
+    const mine = ++lookup;
+    checking = true;
+    const ix = (await fetchFile(local('/baked/index.json'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)) as Index | null;
-    if (mine !== gen || !compiled) return;
-    const have = new Set(ix?.version === 3 ? ix.segments : []);
-    seconds = keys.map((k) => (have.has(k) ? k : null));
+    if (mine !== lookup) return;
+    checking = false;
+    const second = Math.floor(wanted / fps);
+    const key = keys[second];
+    const had = !!key && have.has(key);
+    const next = new Set(ix?.version === 3 ? ix.segments : []);
+    for (let s = 0; s < keys.length; s++) {
+      const file = keys[s]!;
+      if (have.has(file) && !next.has(file)) {
+        unreadable.add(s);
+        report(s, file, false);
+      } else if (remind && unreadable.has(s)) report(s, file, false);
+    }
+    have = next;
+    for (const [s, entry] of open) if (!have.has(entry.key)) close(s);
+    if (key && had !== have.has(key)) {
+      if (had) hide();
+      repaint();
+    } else if (key && remind && have.has(key) && unreadable.has(second)) {
+      // The producer can republish the same key after a failed read. Retry a stationary frame on notification.
+      const entry = open.get(second);
+      if (entry?.retryAt) close(second);
+      if (!open.has(second)) repaint();
+    }
   }
-  /** Looks at the index again at most once a LOOK_MS: the Studio bakes seconds while this stage is open. */
-  function lookAgain() {
-    if (on && compiled && Date.now() - looked > LOOK_MS) void look();
+  function select() {
+    images.reset();
+    ++lookup;
+    checking = false;
+    stop();
+    release();
+    have.clear();
+    unreadable.clear();
+    keys = [];
+    if (!compiled || !opaqueBake(compiled.c, compiled.group)) return;
+    const { c, theme, group } = compiled;
+    fps = Math.round(c.meta.fps);
+    const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale, previewScale(), group);
+    keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
+    void refresh();
   }
-
   return {
-    /** Picks the seconds baked from this document and theme as it is now; for the preview (live) only. */
-    async use(c: Compiled, theme: string, live = on) {
-      hide();
-      gen++;
-      closeAll();
-      seconds = [];
-      on = live;
-      compiled = live ? { c, theme } : null;
-      if (!live) return;
-      fps = Math.round(c.meta.fps);
-      const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale);
-      keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
-      await look();
+    use(c: Compiled, theme: string, live: boolean, group: string) {
+      compiled = live ? { c, theme, group } : null;
+      select();
     },
-    /** Playing at t: draws the baked frame over the page and says so, or says the page must paint. */
-    frame(t: number): boolean {
-      lookAgain();
-      if (!seconds.length) return false;
-      const n = Math.round(t * fps);
+    frameParts(list: PreviewFrames[] | null, replace = true) {
+      if (!frameMode && list === null) return;
+      const previous = frameMode ? images.file(drawn, fps) : null;
+      frameMode = list !== null;
+      if (list) images.update(list, keys, replace);
+      else images.clear();
+      if (previous && images.file(drawn, fps) === previous) return;
+      stop();
+      repaint();
+    },
+    setScale(scale: unknown) {
+      const next = bakeScaleOf(scale);
+      if (next === bakeScale) return;
+      bakeScale = next;
+      select();
+      if (compiled) repaint();
+    },
+    setGroup(group: string) {
+      if (!compiled || compiled.group === group) return;
+      compiled.group = group;
+      select();
+    },
+    refresh: () => refresh(true),
+    stop,
+    release,
+    visible: () => drawn !== -1,
+    frame(t: number, playing: boolean): boolean {
+      if (!compiled || !keys.length) return false;
+      if (frameMode) {
+        const n = Math.round(t * compiled.c.meta.fps);
+        const px = images.frame(n, fps, playing);
+        if (!px) {
+          hide();
+          return false;
+        }
+        if (drawn !== n) surface(px.width, px.height).putImageData(px, 0, 0);
+        drawn = n;
+        return true;
+      }
+      if (!checking && Date.now() - looked > LOOK_MS) void refresh();
+      const n = Math.round(t * compiled.c.meta.fps);
+      wanted = n;
       const s = Math.floor(n / fps);
-      // the next second opens now, so its decoder is going before the playhead reaches it
-      want(s + 1);
-      for (const k of open.keys()) if (k < s || k > s + 1) close(k);
-      const f = want(s, n - s * fps);
-      const got = f?.frame(n - s * fps);
-      if (!got) {
-        // between two baked frames a late one keeps the last on screen; anywhere else the page paints
-        if (inRun && seconds[s]) return true;
+      for (const k of open.keys()) if (k !== s && !(playing && k === s + 1)) close(k);
+      const f = want(s);
+      if (playing) want(s + 1);
+      if (drawn === n && n >= 0) return true;
+      const got = f?.frame(n % fps);
+      if (n < 0 || n >= compiled.c.frames || !got || got.n !== n % fps) {
         hide();
         return false;
       }
-      if (!inRun) {
-        inRun = true;
-        bakedPlaying();
-      }
-      draw(got.frame);
+      surface(got.frame.displayWidth, got.frame.displayHeight).drawImage(got.frame, 0, 0);
+      if (drawn === -1) bakedPlaying();
+      drawn = n;
+      if (unreadable.delete(s)) report(s, keys[s]!, true);
       return true;
-    },
-    /** Not playing: the page paints; the second at t is opened so playing on starts baked, and the index looked at again. */
-    stop(t?: number) {
-      hide();
-      lookAgain();
-      if (t === undefined || !seconds.length) return;
-      const n = Math.round(t * fps),
-        s = Math.floor(n / fps);
-      for (const k of open.keys()) if (k !== s && k !== s + 1) close(k);
-      want(s, n - s * fps);
     },
   };
 }

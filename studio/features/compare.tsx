@@ -9,12 +9,13 @@ import { ARROW, DIVIDER, VALUE_DRAG } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
-import { computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
+import { cleanup, computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { compareLength, duration, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
+import { Segmented } from '../ui/tabs';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { changedSpan, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
@@ -25,7 +26,8 @@ import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
 import { changeRanges } from './change-ranges';
-import { comparing, DIFF_LOOK, diffHovered, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
+import { comparing, DIFF_LOOK, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
+import { diffHovered } from './element-hover';
 
 export { comparing, target, units };
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
@@ -171,10 +173,12 @@ scopeEffect(() => {
     set('in-app');
     return;
   }
-  fetch(`${at}/runtime/stage.html`)
+  const request = new AbortController();
+  fetch(`${at}/runtime/stage.html`, { signal: request.signal })
     .then((r) => r.text())
-    .then(set)
-    .catch(() => set(''));
+    .then((page) => !request.signal.aborted && set(page))
+    .catch(() => !request.signal.aborted && set(''));
+  return () => request.abort();
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
@@ -197,13 +201,22 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   const length = () => lengths[props.side]();
   const at = () => Math.max(0, Math.min(t(), length() - 1 / 30));
   let tries = 0;
+  let disposed = false;
+  let timeout: ReturnType<typeof setTimeout>;
+  cleanup(() => {
+    disposed = true;
+    tries++;
+    clearTimeout(timeout);
+    web = null;
+  });
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const load = () => {
+    const n = ++tries;
+    clearTimeout(timeout);
     const t = target();
-    if (!t) return;
+    if (!t || disposed) return;
     const alone = (scope() === 'alone' && t.asset) || !t.composition;
     const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
-    const n = ++tries;
     why.set('loading');
     // the before side changes the element looked at alone: everything else as it is after
     // the whole step: the before side is the old version entire, unchanged parts and its own length included
@@ -211,6 +224,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
       props.side === 'before' && props.version !== 'now' && !whole() && focused() && t.to ? { unit: focused()!, on: t.to } : {};
     const msg = {
       type: 'load',
+      seq: n,
       ...what,
       ...(props.version !== 'now' ? { version: props.version } : {}),
       ...only,
@@ -226,13 +240,14 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
       )
         .then(async (r) => {
           const s = (await r.json()) as { doc?: unknown; tokens?: unknown };
+          if (n !== tries) return;
           // the server answers 404 when the version has no such composition or asset
           if (s.doc) post({ ...msg, ...s });
-          else if (n === tries) why.set(r.status === 404 ? 'missing' : 'failed');
+          else why.set(r.status === 404 ? 'missing' : 'failed');
         })
         .catch(() => n === tries && why.set('failed'));
     // slow or stuck: say so, rather than claim the version lacks it
-    setTimeout(() => n === tries && !ready() && why() === 'loading' && why.set('failed'), 10000);
+    timeout = setTimeout(() => n === tries && !ready() && why() === 'loading' && why.set('failed'), 10000);
   };
   effect(() => {
     target();
@@ -261,14 +276,17 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     if (ready()) post({ type: 'follow', picks });
   });
   const message = (data: string) => {
-    let m: { type: string; duration?: number; message?: string; boxes?: Mark[] };
+    if (disposed) return;
+    let m: { type: string; seq?: number; duration?: number; message?: string; boxes?: Mark[] };
     try {
       m = JSON.parse(data);
     } catch {
       return;
     }
+    if ((m.type === 'loaded' || m.type === 'error') && m.seq !== tries) return;
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
+      clearTimeout(timeout);
       lengths[props.side].set(m.duration && m.duration > 0 ? m.duration : Infinity);
       ready.set(true);
       post({ type: 'frame', t: at() });
@@ -493,21 +511,39 @@ function Both(props: { width: number; height: number; stacked?: boolean; drag: (
   );
 }
 
+const SCOPE_ICON = { frame: 'rectangle-horizontal', solo: 'focus', alone: 'shapes' } as const;
+const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
+/** What the frames can show of the change looked at: the whole frame, the element alone in its frame, an asset alone. */
+const scopes = () =>
+  (['frame', 'solo', 'alone'] as const).filter(
+    (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset),
+  );
+/** What the frames show, as icons in the preview's header where the pick tools sit outside compare mode: set now and
+ * then, not every minute, so no words (said on hover). Only when there is more than the whole frame to choose. */
+export function CompareScope() {
+  return (
+    <If when={comparing() && target() && scopes().length > 1}>
+      <Segmented
+        value={scope()}
+        items={scopes().map((x) => ({ value: x, label: tr(SCOPE_WORDS[x]), icon: SCOPE_ICON[x] }))}
+        onChange={(x) => scope.set(x)}
+        testID="compare-scope"
+      />
+    </If>
+  );
+}
+
 /** How the two versions are looked at, one row over the play bar (the preview's, or the frames' own in History when
- * no preview is on screen), where the person watches them: the look (side by side, a wipe, the old one over the new,
- * one side alone; a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames'
- * corner tags, and only when they matter what the frames show, how a change that moved lines up in time and which
- * composition of a step that reached several. `end` goes at the row's end: going back to before the version. */
-export function CompareBar(props: { end?: JSX.Element }) {
-  const SCOPE_ICON = { frame: 'scan', solo: 'focus', alone: 'shapes' } as const;
-  const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
-  const scopes = () =>
-    (['frame', 'solo', 'alone'] as const).filter(
-      (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset),
-    );
+ * no preview is on screen), where the person watches them: the look (side by side, a wipe, the old one over the new;
+ * a wipe or onion skin dragged on its chip for where or how much), outlining the changes, the frames' corner tags,
+ * and only when they matter how a change that moved lines up in time and which composition of a step that reached
+ * several. What the frames show is in the preview's header (CompareScope), here only with no preview on screen. `start` goes first: the way out of compare mode;
+ * `end` at the row's end: taking the version back. */
+export function CompareBar(props: { start?: JSX.Element; end?: JSX.Element }) {
   const lookChip = (l: 'wipe' | 'onion') => (
     <Chip
       label={tr(`compare.${l}`)}
+      size="md"
       icon={l === 'wipe' ? 'git-compare' : 'layers'}
       selected={look() === l}
       count={look() === l ? `${Math.round(split() * 100)}%` : undefined}
@@ -529,31 +565,30 @@ export function CompareBar(props: { end?: JSX.Element }) {
   );
   return (
     <If when={comparing() && target()}>
-      <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="compare-bar">
-        <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
+      <View class="flex-row flex-wrap items-center gap-(--space-2) pb-(--space-3)" testID="compare-bar">
+        {props.start}
+        <Chip label={tr('compare.side')} size="md" icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
         {lookChip('wipe')}
         {lookChip('onion')}
-        <Chip label={tr('compare.before')} selected={look() === 'before'} onPress={() => pickLook('before')} testID="look-before" />
-        <Chip label={tr('compare.after')} selected={look() === 'after'} onPress={() => pickLook('after')} testID="look-after" />
         <If when={look() === 'side'}>
-          <Chip label={tr('compare.marks')} icon="scan" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
+          <Chip label={tr('compare.marks')} size="md" icon="square-dashed" selected={marks()} onPress={toggleMarks} testID="compare-marks" />
         </If>
         <IconButton
           icon={labels() ? 'captions' : 'captions-off'}
           label={tr('compare.labels')}
-          size="sm"
+          size="md"
           selected={labels()}
           onPress={toggleLabels}
           testID="compare-labels"
         />
-        <If when={scopes().length > 1}>
-          {scopes().map((x) => (
-            <Chip label={tr(SCOPE_WORDS[x])} icon={SCOPE_ICON[x]} selected={scope() === x} onPress={() => scope.set(x)} testID={`compare-scope-${x}`} />
-          ))}
+        {/* with no preview on screen (History's own frames) there is no header: what the frames show stays in the bar */}
+        <If when={inline()}>
+          <CompareScope />
         </If>
         <If when={moved(unit())}>
           <Chip
             label={tr('compare.align_enter')}
+            size="md"
             icon="clock"
             selected={align() === 'element'}
             onPress={() => {
@@ -571,6 +606,7 @@ export function CompareBar(props: { end?: JSX.Element }) {
         <If when={whole() && shifted()}>
           <Chip
             label={tr('compare.align_span')}
+            size="md"
             icon="clock"
             selected={align() === 'span'}
             onPress={() => {
@@ -589,6 +625,7 @@ export function CompareBar(props: { end?: JSX.Element }) {
           {touched().map((c) => (
             <Chip
               label={c}
+              size="md"
               icon={compositionIcon(c)}
               ink={LOOK[compositionLabel(c)].ink}
               selected={target()?.composition === c}

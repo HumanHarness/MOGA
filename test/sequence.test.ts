@@ -194,7 +194,7 @@ test('moga.json written by another process is what this one reads next', async (
   assert.equal(ctx.project.config.clipHeight, 1080);
 });
 
-test("a slow change's slow part runs before it takes the lock; other changes go on meanwhile", async () => {
+test("a slow change's slow part runs before it takes the lock; other changes go on meanwhile", async (t) => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const ctx = createContext(tmpProject());
@@ -208,11 +208,18 @@ test("a slow change's slow part runs before it takes the lock; other changes go 
     fs.mkdirSync(dir, { recursive: true });
     const shot = path.join(dir, 'light.png');
     fs.writeFileSync(shot, 'png');
-    return { url, title: 'Example', shots: { light: shot }, style: { colors: [], vars: {}, fonts: [], radii: [], words: [] } } as any;
+    return { url, title: 'Example', shots: { light: shot }, style: { description: '', colors: [], vars: {}, fonts: [], radii: [], headings: [], buttons: [] } };
   };
-  const site = (await registry.run('add_site', { url: 'https://example.com', name: 'ex' }, ctx)) as { shots: Record<string, string> };
+  const { createHandler, listen } = await import('../server/http.ts');
+  const { requestOperation } = await import('../studio/operation-client.ts');
+  const server = await listen(createHandler(ctx.project, { registry, ctx }));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const site = await (await requestOperation(base, 'add_site', { url: 'http://fixture.invalid', name: 'ex' })).json();
+  assert.ok(site.ok, JSON.stringify(site));
   assert.equal(other, 'landed');
-  assert.equal(site.shots.light, 'sites/ex/light.png');
+  assert.equal(site.result.shots.light, 'sites/ex/light.png');
+  assert.deepEqual(await (await requestOperation(base, 'list_sites', {})).json(), { ok: true, result: [site.result] });
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'sites', 'ex', 'light.png')));
   assert.deepEqual(fs.readdirSync(path.join(ctx.project.dir, 'sites')), ['ex']);
 });

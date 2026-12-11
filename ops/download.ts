@@ -20,28 +20,10 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
+import { mogaAgent } from './user-agent.ts';
 
-export type DownloadStatus = 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
-export type Download = {
-  id: string;
-  url: string;
-  /** what is downloaded, for a person: a package's name */
-  label: string;
-  /** the project it is for (its folder), so a window shows only its own */
-  project?: string;
-  status: DownloadStatus;
-  received: number;
-  /** null until the server says */
-  total: number | null;
-  /** 1 for the first try */
-  attempt: number;
-  /** bytes a second, over the last few seconds */
-  rate: number;
-  /** received when this call started: more than 0 when it continued an earlier one */
-  resumedFrom: number;
-  error?: string;
-  started: string;
-};
+import type { Download } from '../core/library.ts';
+export type { Download, DownloadStatus } from '../core/library.ts';
 
 export type DownloadOptions = {
   label?: string;
@@ -396,7 +378,7 @@ async function once(
     clearTimeout(timer);
     timer = setTimeout(() => stall.abort(new Transient(`no data for ${Math.round(tuning.stallMs / 1000)} s`)), tuning.stallMs);
   };
-  const headers: Record<string, string> = { 'user-agent': 'moga', ...o.headers };
+  const headers: Record<string, string> = { ...mogaAgent(), ...o.headers };
   if (o.range) headers.range = `bytes=${o.range.start + offset}-${o.range.start + o.range.length - 1}`;
   else if (offset > 0) {
     headers.range = `bytes=${offset}-`;

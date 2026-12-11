@@ -4,6 +4,7 @@
 import type { Operation } from '../operation.ts';
 import * as billing from '../hub-billing.ts';
 import * as review from '../hub-review.ts';
+import { becomeCreator } from '../hub-creator.ts';
 
 const IDS = {
   type: 'array',
@@ -20,10 +21,27 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Ask MOGA to list one of your private MOGA Hub packages on the Marketplace. Until it is approved it stays private: in no search or list, but its page and files open by their link, for you and for MOGA. The answer's review is pending; hub_mine shows how it went (review: approved, or rejected with review_reason; ask again after fixing it). A trusted publisher's package is public at once. Needs hub_sign_in.",
+      "Ask MOGA to list one of your private MOGA Hub packages on the Marketplace. Only a Marketplace creator asks (hub_me creator; become one with an invite code: hub_creator); anyone else's packages stay private. Until it is approved it stays private: in no search or list, but its page and files open by their link, for you and for MOGA. The answer's review is pending; hub_mine shows how it went (review: approved, or rejected with review_reason; ask again after fixing it). A trusted publisher's package is public at once. Needs hub_sign_in.",
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],
     run: (_ctx, i) => review.requestPublic(i.name),
+  },
+  {
+    name: 'hub_creator',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Become a Marketplace creator on MOGA Hub with an invite code from trymoga.app (MOGA-XXXX-XXXX): only a creator asks for a package to be listed (hub_request_public, request_public on hub_publish); anyone signed in still publishes to their private space. The code is redeemed at trymoga.app with the email of the account signed in (email: another one, the one the invite was for); a code already redeemed signs in again with the same email. With no code, the invite this computer was unlocked with (beta) is used. One invite makes one account a creator. hub_me says creator: true after. Needs hub_sign_in.',
+    input: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: 'The invite code; none: the one this computer was unlocked with' },
+        email: { type: 'string', description: 'The email the code is redeemed with; default the account’s' },
+      },
+    },
+    positional: ['code', 'email'],
+    run: (_ctx, i) => becomeCreator({ code: i.code, email: i.email }),
   },
   {
     name: 'hub_review',
@@ -83,25 +101,33 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Mark someone on MOGA Hub trusted (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it): what they publish is public at once, with no review, and MOGA can still take it down (hub_review reject). trusted: false takes it back. quota sets what their private space may keep (bytes; null: the Hub's 1 GB default). user is their id (hub_users).",
+      "Mark someone on MOGA Hub trusted (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it): what they publish is public at once, with no review, and MOGA can still take it down (hub_review reject). trusted: false takes it back. creator: true makes them a Marketplace creator by hand (they may ask for their packages to be listed, without an invite code), false takes it back; with creator alone, trusted is left as it is. quota sets what their private space may keep (bytes; null: the Hub's 1 GB default). user is their id (hub_users).",
     input: {
       type: 'object',
       required: ['user'],
       properties: {
         user: { type: 'string' },
-        trusted: { type: 'boolean', default: true },
+        trusted: { type: 'boolean', description: 'Default true, unless only creator is set' },
+        creator: { type: 'boolean', description: 'Make them a Marketplace creator (false: no longer)' },
         quota: { type: ['number', 'null'], description: 'Bytes their private space may keep; null: the default' },
       },
     },
     positional: ['user'],
-    run: (_ctx, i) => review.setPerson(i.user, { trusted: i.trusted ?? true, ...(i.quota !== undefined ? { quota: i.quota } : {}) }),
+    run: (_ctx, i) => {
+      const trusted = i.trusted ?? (i.creator === undefined ? true : undefined);
+      return review.setPerson(i.user, {
+        ...(trusted !== undefined ? { trusted } : {}),
+        ...(i.creator !== undefined ? { creator: i.creator } : {}),
+        ...(i.quota !== undefined ? { quota: i.quota } : {}),
+      });
+    },
   },
   {
     name: 'hub_users',
     openWorld: true,
     fr: 'FR1',
     description:
-      'The people on MOGA Hub (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it), those with requests waiting first: id, name, email, trusted, packages (private, pending) and their private space (used and quota, bytes). query narrows by name, email or id.',
+      'The people on MOGA Hub (a person who runs the Hub, signed in as themselves: hub_me staff; the Hub records who did it), those with requests waiting first: id, name, email, trusted, creator, packages (private, pending) and their private space (used and quota, bytes). query narrows by name, email or id.',
     input: {
       type: 'object',
       properties: { query: { type: 'string' }, limit: { type: 'number', default: 50 }, offset: { type: 'number', default: 0 } },
@@ -139,12 +165,12 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'hub_test_checkout',
+    name: 'hub_checkout',
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
-      'Start a Waffo Pancake Test Mode checkout session for your personal MOGA Hub plan (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD). Bound server-side to your signed-in Hub account with no Pancake trial (MOGA grants its own 14-day Plus trial). Test-only: fails on Hubs without test billing enabled. Check current status with hub_me. Needs hub_sign_in.',
+      'Subscribe to a MOGA Hub plan with real money (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD; renews by card until cancelled). Answers a Waffo Pancake checkout URL for the person to pay at; their plan changes once Waffo confirms payment. Only offered when hub_me says checkout: true (the Hub has opened sales to this account). One subscription at a time: cancel (hub_cancel_plan) and subscribe again once it ends. Needs hub_sign_in.',
     input: {
       type: 'object',
       required: ['plan', 'interval'],
@@ -157,13 +183,84 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
       },
     },
     positional: ['plan', 'interval'],
+    run: (_ctx, i) => billing.checkout({ plan: i.plan, interval: i.interval, success_url: i.success_url, dark_mode: i.dark_mode, language: i.language }),
+  },
+  {
+    name: 'hub_cancel_plan',
+    writes: true,
+    openWorld: true,
+    destructive: true,
+    fr: 'FR1',
+    description:
+      'Stop your MOGA Hub subscription renewing: your plan lasts until its paid period ends, then you are on Free. No refund. Take it back in the payment portal (hub_billing_portal) before it ends. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.cancelPlan(),
+  },
+  {
+    name: 'hub_billing_portal',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'A link into the payment portal for your MOGA Hub subscription: change the card, see receipts and invoices, take a cancellation back. The link signs you in once; do not share it. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.billingPortal(),
+  },
+  {
+    name: 'hub_test_checkout',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Start a Waffo Pancake Test Mode checkout for your personal MOGA Hub plan (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD): a subscription that renews by card (interval), or a period paid once (months: 1, 3 or 12; the way to pay with WeChat Pay; renewed by hand). One way at a time. A higher plan during a prepaid period costs the days left and keeps its end; a lower one waits for it to end. To change a running subscription use hub_test_change. Bound server-side to your signed-in Hub account with no Pancake trial (MOGA grants its own 14-day Plus trial). Test-only. Check status with hub_me. Needs hub_sign_in.',
+    input: {
+      type: 'object',
+      required: ['plan'],
+      properties: {
+        plan: { type: 'string', enum: ['plus', 'pro', 'studio'] },
+        interval: { type: 'string', enum: ['monthly', 'yearly'], description: 'A subscription' },
+        months: { type: 'number', enum: [1, 3, 12], description: 'A period paid once, instead of interval' },
+        success_url: { type: 'string', description: 'Optional absolute https:// redirect URL after payment' },
+        dark_mode: { type: 'boolean', description: 'Show the hosted checkout page in dark mode' },
+        language: { type: 'string', description: 'Optional checkout UI language (e.g. en, zh-Hans, ja-JP)' },
+      },
+    },
+    positional: ['plan', 'interval'],
     run: (_ctx, i) =>
-      billing.testCheckout({
-        plan: i.plan,
-        interval: i.interval,
-        success_url: i.success_url,
-        dark_mode: i.dark_mode,
-        language: i.language,
-      }),
+      billing.testCheckout({ plan: i.plan, interval: i.interval, months: i.months, success_url: i.success_url, dark_mode: i.dark_mode, language: i.language }),
+  },
+  {
+    name: 'hub_test_change',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Move your running Test Mode subscription to another plan or interval: a higher plan now (Waffo charges the difference for the days left), a lower one from the next period. Answers a checkout to confirm it. Test-only. Needs hub_sign_in.',
+    input: {
+      type: 'object',
+      required: ['plan', 'interval'],
+      properties: { plan: { type: 'string', enum: ['plus', 'pro', 'studio'] }, interval: { type: 'string', enum: ['monthly', 'yearly'] } },
+    },
+    positional: ['plan', 'interval'],
+    run: (_ctx, i) => billing.testChange({ plan: i.plan, interval: i.interval }),
+  },
+  {
+    name: 'hub_test_cancel',
+    writes: true,
+    openWorld: true,
+    destructive: true,
+    fr: 'FR1',
+    description:
+      'Stop your Test Mode subscription renewing: your plan lasts until its period ends, then you are on Free. No refund. Test-only. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.testCancel(),
+  },
+  {
+    name: 'hub_test_portal',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'A link into the Test Mode payment portal: change the card, see receipts, take a cancellation back. The link signs you in once; do not share it. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => billing.testPortal(),
   },
 ];

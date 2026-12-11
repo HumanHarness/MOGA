@@ -3,27 +3,18 @@
 // registry (DP6): ops/registry.ts lists these in OPERATIONS at their place.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { forget } from '../organize.ts';
-import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from '../sites.ts';
+import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from '../sites.ts';
 import { READ_MAX, readDocument, removeDocument } from '../documents.ts';
 
 export const MATERIAL_OPERATIONS: Operation[] = [
-  {
-    name: 'add_site',
+  rpcOperation('add_site', {
     openWorld: true,
     fr: 'FR1',
     description:
       "Take a website as a reference for a promo's look, lighter than a codebase: open url, keep its first screen in light and dark and the whole page (sites/<name>/light.png, dark.png, full.png), and the design values it really uses: colours by how much of the screen they cover, the CSS custom properties on :root, fonts, corner radii, and the words of its headings and buttons. Adding the same name again captures it afresh. Then @ reaches it, and the agent builds in that style.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['url'],
-      properties: {
-        url: { type: 'string', description: 'http or https address' },
-        name: { type: 'string', description: 'What @ calls it (default: its host)' },
-      },
-    },
     positional: ['url'],
     // the page is opened and kept into a folder of its own beside the sites, then moved into place under the lock
     prepare: async (ctx, i) => {
@@ -45,7 +36,7 @@ export const MATERIAL_OPERATIONS: Operation[] = [
         throw e;
       }
     },
-    run: (ctx, _i, { name, box, capture }: { name: string; box: string; capture: SiteCapture }) => {
+    run: (ctx, _i, { name, box, capture }) => {
       const from = path.join(box, name);
       const dest = path.join(sitesDir(ctx.project.dir), name);
       fs.rmSync(dest, { recursive: true, force: true });
@@ -55,14 +46,12 @@ export const MATERIAL_OPERATIONS: Operation[] = [
       const moved = JSON.parse(JSON.stringify(capture).split(JSON.stringify(from).slice(1, -1)).join(JSON.stringify(dest).slice(1, -1)));
       return saveSite(ctx.project.dir, name, moved);
     },
-  },
-  {
-    name: 'list_sites',
+  }),
+  rpcOperation('list_sites', {
     fr: 'FR1',
     description: 'Websites kept as references (add_site): name, address, title, when captured, the pictures and the design values read from them.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => listSites(ctx.project.dir),
-  },
+  }),
   {
     name: 'delete_site',
     destructive: true,

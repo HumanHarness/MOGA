@@ -451,6 +451,16 @@ library.gone:
   de: 'Das Original ist weg; so aufbewahrt, wie es damals aussah'
   fr: "L'original n'existe plus ; gardé tel qu'il était"
   pt: 'O original não existe mais; guardado como era na época'
+library.in_cloud:
+  en: 'In the cloud'
+  zh: '在云端'
+  zh-Hant: '在雲端'
+  ja: 'クラウドにあります'
+  ko: '클라우드에 있음'
+  es: 'En la nube'
+  de: 'In der Cloud'
+  fr: 'Dans le cloud'
+  pt: 'Na nuvem'
 library.grid:
   en: 'Grid'
   zh: '网格'
@@ -951,16 +961,6 @@ library.play_clip:
   de: 'Clip von damals abspielen'
   fr: "Lire le clip d'alors"
   pt: 'Reproduzir o clipe da época'
-library.project:
-  en: 'Project'
-  zh: '项目'
-  zh-Hant: '專案'
-  ja: 'プロジェクト'
-  ko: '프로젝트'
-  es: 'Proyecto'
-  de: 'Projekt'
-  fr: 'Projet'
-  pt: 'Projeto'
 library.quoted:
   en: 'Quoted %{title} in the message box'
   zh: '在对话框里引用了 %{title}'
@@ -1681,3 +1681,23 @@ library.scope.cloud:
   de: 'Cloud'
   fr: 'Cloud'
   pt: 'Nuvem'
+library.folder_open:
+  en: 'Open'
+  zh: '打开'
+  zh-Hant: '開啟'
+  ja: '開く'
+  ko: '열기'
+  es: 'Abrir'
+  de: 'Öffnen'
+  fr: 'Ouvrir'
+  pt: 'Abrir'
+library.folder_removed:
+  en: 'Removed folder %{name}; what it held moved up a level'
+  zh: '已删除文件夹 %{name}，里面的东西移到了上一层'
+  zh-Hant: '已刪除資料夾 %{name}，裡面的東西移到了上一層'
+  ja: 'フォルダ %{name} を削除しました。中身は一つ上に移りました'
+  ko: '%{name} 폴더를 삭제했습니다. 안의 항목은 한 단계 위로 옮겨졌습니다'
+  es: 'Carpeta %{name} quitada; lo que tenía subió un nivel'
+  de: 'Ordner %{name} entfernt; sein Inhalt ist eine Ebene nach oben gerückt'
+  fr: 'Dossier %{name} supprimé ; son contenu est remonté d’un niveau'
+  pt: 'Pasta %{name} removida; o que ela tinha subiu um nível'

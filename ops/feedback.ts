@@ -4,7 +4,7 @@
 import { isMark, Library, trackOf, type Example } from './library.ts';
 import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.ts';
 import type { Project } from './project.ts';
-import type { Note } from '../core/types.ts';
+import type { Note, Who } from '../core/types.ts';
 
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
@@ -18,14 +18,16 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.to !== undefined && e.to > t ? { to: e.to } : {}),
     text: e.note,
     author: e.author,
+    ...(e.on ? { on: e.on } : {}),
     ...(e.by ? { by: e.by } : {}),
     status: statusOf(e),
     ...(e.resolution ? { resolution: e.resolution } : {}),
     ...(e.layer ? { layer: e.layer } : {}),
     ...(e.layers?.length ? { layers: e.layers } : {}),
     ...(e.track ? { track: e.track } : {}),
+    ...(e.region ? { region: e.region } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
-    ...(e.tags?.length ? { tags: e.tags } : {}),
+    ...(e.mentions?.length ? { mentions: e.mentions } : {}),
     ...(e.refines ? { refines: e.refines } : {}),
     ...(e.about ? { about: e.about } : {}),
     ...(e.thread ? { thread: e.thread } : {}),
@@ -33,20 +35,59 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.keep ? { keep: e.keep } : {}),
     ...(e.anchor ? { anchor: e.anchor } : {}),
     ...(e.attempts?.length ? { attempts: e.attempts } : {}),
+    ...(e.held ? { held: true } : {}),
+    ...(e.toChat ? { toChat: true } : {}),
     ...(isMark(e) ? { mark: true } : {}),
   };
 }
 
-/** Every piece of feedback on a composition, as notes, oldest first. */
-export function notesOf(p: Project, composition: string): (Note & { mark?: boolean })[] {
+/** Who reads feedback: the person (all of it), the built-in agent (none the person still holds), or an agent outside
+ * MOGA over MCP or the CLI (nor what the person handed the built-in one). */
+export type NoteReader = 'person' | 'chat' | 'outside';
+export const readerKind = (w: Who): NoteReader => (w.kind !== 'agent' ? 'person' : w.chat ? 'chat' : 'outside');
+export const hiddenFrom = (e: Example, r: NoteReader) => r !== 'person' && (!!e.held || (r === 'outside' && !!e.toChat));
+
+/** Every piece of feedback on a composition, as notes, oldest first, as `reader` may see them (hiddenFrom). */
+export function notesOf(p: Project, composition: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
   return new Library(p)
     .examples({ composition, all: true })
-    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference')
+    .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
     .map(asNote);
 }
 
-/** One piece of feedback on a composition, changed in place by `fn` and saved. */
-export function onFeedback(p: Project, composition: string, id: string, fn: (e: Example) => void): Note {
+/** Every comment on a library item that is not a composition (kind:name, ops/note-on.ts), oldest first. */
+export function notesOn(p: Project, on: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
+  return new Library(p)
+    .examples({ on, all: true })
+    .filter((e) => !hiddenFrom(e, reader))
+    .map(asNote);
+}
+
+/** Stable references the person inserted in the comment, alongside its display text. */
+export function mentionAttrs(mentions?: string[]): string {
+  if (!mentions?.length) return '';
+  const ids = mentions.join(', ').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return ` mentions="${ids}"`;
+}
+
+/** A comment on a library item quoted to the agent: the item, where on it (its own clock and pixels), who and its words. */
+export function noteOnTag(p: Project, on: string, id: string): string {
+  const n = notesOn(p, on).find((x) => x.id === id);
+  const at = on.replace(/"/g, "'");
+  if (!n) return `<note id="${id}" on="${at}"/>`;
+  const ranged = n.to !== undefined && n.to > n.t;
+  const r = n.region;
+  const where = `${n.t || ranged ? ` t="${n.t}"` : ''}${ranged ? ` to="${n.to}"` : ''}${r ? ` region="x ${Math.round(r.x)}, y ${Math.round(r.y)}, w ${Math.round(r.w)}, h ${Math.round(r.h)} (its own pixels)"` : ''}`;
+  return `<note id="${n.id}" on="${at}"${where}${mentionAttrs(n.mentions)} author="${n.author}" status="${n.status}">${n.text}</note>`;
+}
+
+/** What a piece of feedback is said on: a composition, or another library item (`on`, kind:name). */
+export type NoteSubject = { composition?: string; on?: string };
+const subjectWords = (s: NoteSubject) => s.composition ?? s.on ?? '';
+
+/** One piece of feedback on a composition (or on a library item), changed in place by `fn` and saved. */
+export function onFeedback(p: Project, at: string | NoteSubject, id: string, fn: (e: Example) => void): Note {
+  const s: NoteSubject = typeof at === 'string' ? { composition: at } : at;
   const lib = new Library(p);
   let e: Example;
   try {
@@ -54,7 +95,7 @@ export function onFeedback(p: Project, composition: string, id: string, fn: (e: 
   } catch {
     throw new Error(`note ${id} not found`);
   }
-  if (e.composition !== composition) throw new Error(`note ${id} not found in ${composition}`);
+  if (s.on ? e.on !== s.on : e.composition !== s.composition) throw new Error(`note ${id} not found in ${subjectWords(s)}`);
   fn(e);
   lib.save(e);
   return asNote(e);
@@ -90,19 +131,6 @@ export function elementsAbout(
     })
     .map((l) => l.id);
   return { ids, picked: false };
-}
-
-/**
- * Where a moment falls on one element's own clock (or a nested composition's), as an attribute of what points at it: a
- * note about that one alone (`element`), as 批注 in its tab makes (docs/decisions/studio.md#comment-previewed). '' when
- * it is about several, none, or one the composition does not have.
- */
-export function ownClock(p: Project, composition: string, at: { t: number; layer?: string; layers?: string[] }): string {
-  const one = at.layer && !at.layers?.length ? at.layer : undefined;
-  if (!one) return '';
-  const c = p.compiled({ composition });
-  const own = layersOf(c).find((l) => l.id === one) ?? c.groups.find((g) => g.id === one);
-  return own ? ` time-in-element="${Math.max(0, at.t - own.start).toFixed(3)}"` : '';
 }
 
 /**

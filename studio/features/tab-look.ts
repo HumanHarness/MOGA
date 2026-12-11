@@ -2,13 +2,14 @@
 // ui/labels.ts), and what it is called. The tab strip, the tab column, the pinned grid and the hover card share it.
 import { t as tr } from 'nsh/i18n';
 import type { IconName, Tone } from '../ui/icon';
-import { LOOK, kindLabel, type Label } from '../ui/labels';
+import { DEFAULT_ICON, LOOK, kindLabel, type Label } from '../ui/labels';
 import { info, references, type Tab } from '../store';
-import { compositionIcon, compositionLabel } from './labels';
+import { compositionIcon, compositionLabel, elementLook, type ElementLook } from './labels';
+import { layerFocusOf } from './layer-focus';
 
 export const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
 const KIND_ICON: Record<Tab['kind'], IconName> = {
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   asset: 'shapes',
   reference: 'video',
   media: 'image',
@@ -16,7 +17,13 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   market: 'store',
 };
 /** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component', tokens: 'swatch-book' };
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', tokens: 'swatch-book' };
+/** A layer's tab looks as its element does in the list (a component, code, a colour grade, a group…), whichever
+ * composition is loaded. */
+function layerLook(name: string): ElementLook {
+  const f = layerFocusOf(name);
+  return f ? elementLook(f.layer, f.composition) : elementLook(name.slice(name.lastIndexOf('#') + 1));
+}
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
 /** A tab's icon: its kind's, or the compare icon while it is in compare mode (features/review.tsx openCompare). */
@@ -27,10 +34,12 @@ export const tabIcon = (t: Pick<Tab, 'kind' | 'name'> & { compare?: unknown }): 
       ? compositionIcon(t.name)
       : t.kind === 'media'
         ? isSound(t.name)
-          ? 'mic'
+          ? 'music'
           : 'image'
         : t.kind === 'doc'
-          ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code')
+          ? t.name.startsWith('layer:')
+            ? layerLook(t.name).icon
+            : (DOC_ICON[t.name.split(':')[0]] ?? 'file-code')
           : KIND_ICON[t.kind];
 
 /** A tab's icon colour: a composition's label, a video, picture or sound's kind (ui/labels.ts). */
@@ -41,7 +50,9 @@ const tabLabel = (t: Pick<Tab, 'kind' | 'name'>): Label | undefined =>
       ? kindLabel('video')
       : t.kind === 'media'
         ? kindLabel(isSound(t.name) ? 'audio' : 'image')
-        : undefined;
+        : t.kind === 'doc' && t.name.startsWith('layer:')
+          ? layerLook(t.name).label
+          : undefined;
 export const tabTone = (t: Pick<Tab, 'kind' | 'name'>, active: boolean): Tone => {
   const l = tabLabel(t);
   return l ? LOOK[l].ink : active ? 'primary' : 'muted-foreground';

@@ -5,7 +5,7 @@ import { missingMedia } from './media-missing.ts';
 import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
+import { forComposition, lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
 import { runFlight } from '../core/flight-lint.ts';
 import { checkRules, regressions } from '../core/taste-rules.ts';
 import { translate } from '../core/i18n.ts';
@@ -224,6 +224,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         }
       }
   }
+  // a storyboard or contact sheet says it is no film (meta.allow.film): the film's rules are left out
+  issues = forComposition(issues, c.meta);
   if (i.asset) issues = issues.map((x) => ({ ...x, asset: i.asset }));
   return {
     target: target(i),
@@ -236,7 +238,7 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
 
 export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?: string }) {
   const { PNG } = await import('pngjs');
-  const pixelmatch = (await import('pixelmatch')).default;
+  const { frameDiff, MAX_DIFF } = await import('./frame-diff.ts');
   const ciDir = path.join(ctx.outDir, 'ci');
   fs.rmSync(ciDir, { recursive: true, force: true });
   // every composition and asset, in every language: translated text can overflow, overlap or go missing
@@ -269,11 +271,11 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
         const B = PNG.sync.read(fs.readFileSync(f.file));
         const A = readGolden(g, B.width, B.height, PNG.sync);
         const D = new PNG({ width: B.width, height: B.height });
-        const n = A ? pixelmatch(A, B.data, D.data, B.width, B.height, { threshold: 0.1 }) : B.width * B.height;
-        const ratio = n / (B.width * B.height);
-        // 0.3%: Chromium on macOS anti-aliases small CJK text differently from Linux (up to 0.22% of a frame);
-        // a real change to layout or colour moves far more than that
-        if (ratio > 0.003) {
+        const ratio = A ? frameDiff(A, B.data, B.width, B.height, D.data) : 1;
+        // a pixel counts only when neither frame has the other's colour within 2 px (ops/frame-diff.ts): text laid out
+        // on another machine (macOS or Linux, another CPU) lands up to a pixel or two over and stays under 0.1% of a
+        // frame; 0.3% leaves room for that three times, and a real change to layout or colour moves far more
+        if (ratio > MAX_DIFF) {
           const df = path.join(ciDir, 'diff', key, path.basename(f.file));
           fs.mkdirSync(path.dirname(df), { recursive: true });
           fs.writeFileSync(df, PNG.sync.write(D));

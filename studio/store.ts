@@ -1,12 +1,16 @@
-// The app's state: signals read by the panes, and the functions that change them (through operations).
 import { ask as cachedAsk, queries } from './query';
 import { batch, colorScheme, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
 import { here, perScope, scoped, scopedComputed } from './scope';
+import { readTimeline, reviseProject } from './timeline-read';
+import { heardVersions } from './landed';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
 import {
+  rpc,
+  projectForOpen,
+  stillInProject,
   op,
   projectId,
   type Chat,
@@ -21,23 +25,19 @@ import {
   type Info,
   type Lint,
   type Message,
-  type Dimension,
   type Note,
-  type Phrase,
   type Quote,
   type Ref,
   type Region,
-  type Scope,
   type Skill,
   type Template,
   type Timeline,
-  type TimelineAnswer,
-  timelineOf,
 } from './api';
 import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { frontAfter } from './features/tabs-gone';
+import { keepMessages } from './features/chat-keep';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
@@ -78,12 +78,34 @@ export const reference = scoped(''),
   mediaFile = scoped(''),
   docItem = scoped('');
 export const timeline = scoped<Timeline | null>(null);
+/** What a comment in the tab in front is on when it is not a composition, as kind:name (ops/note-on.ts): the asset, the
+ * reference video, the picture or sound, the rule, skill or code file; '' on a composition (or a layer's tab, which is
+ * its composition's) and on what takes no comment (the tokens, the market preview). */
+export const noteOn = scopedComputed(() =>
+  composition()
+    ? ''
+    : asset()
+      ? `asset:${asset()}`
+      : reference()
+        ? `reference:${reference()}`
+        : mediaFile()
+          ? `media:${mediaFile()}`
+          : /^(rule|skill|code):/.test(docItem())
+            ? docItem()
+            : '',
+);
+/** What feedback operations in the tab in front name: its composition, or the library item it is on; null for none. */
+export const noteAt = () => (composition() ? { composition: composition() } : noteOn() ? { on: noteOn() } : null);
+/** The comments on a picture, a sound or a text in front, which have no timeline to carry them (list_notes on). */
+export const itemNotes = scoped<Note[]>([]);
+/** The comments on what the tab in front shows: its timeline's, else a still item's own. */
+export const shownNotes = () => timeline()?.notes ?? itemNotes();
 /** How far compare mode's two versions run on the one playhead: the longer of the two (0 outside compare mode). */
 export const compareLength = scoped(0);
 /** How long the playhead may run: the composition, or in compare mode whichever of its two versions is longer. */
 export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
 export const examples = scoped<Example[]>([]);
-/** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip). */
+/** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, clip). */
 export const listedAsNote = (n: Note) => !n.mark;
 export const templates = scoped<Template[]>([]);
 export const references = scoped<Reference[]>([]);
@@ -91,19 +113,18 @@ export const media = scoped<Media[]>([]); // the pictures, sounds and subtitles 
 export const lint = scoped<Lint | null>(null);
 /** The version history, newest first. */
 export const versions = scoped<Commit[]>([]);
-/** Bumped when the files change under the open tab (a restore): the stage loads it again. */
-export const revision = scoped(0);
+export { previewRevision, reviseProject, revision } from './timeline-read';
 export async function loadVersions() {
   const s = here();
-  const v = await op<Commit[]>('history', { limit: 200 }, s).catch(() => [] as Commit[]);
-  s.run(() => versions.set(v));
+  const v = await rpc('history', { limit: 200 }, s).catch(() => []);
+  s.run(() => (heardVersions(versions(), v), versions.set(v)));
 }
 /** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */
 export async function restoreTo(commit: string, before = false, message?: string) {
   const s = here();
-  await op('restore', { commit, before, ...(message ? { message } : {}) }, s);
+  await rpc('restore', { commit, before, ...(message ? { message } : {}) }, s);
   await s.run(() => {
-    revision.update((n) => n + 1);
+    reviseProject();
     return Promise.all([refresh(), loadVersions()]);
   });
 }
@@ -119,11 +140,11 @@ export const paletteOpen = scoped(false);
  * focus as the palette opened, else at the end, and keeps the focus for typing on. */
 export const citing = scoped<Ref | null>(null);
 const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined }));
-export function tell(text: string, action?: Notice['action']) {
+export function tell(text: string, action?: Notice['action'], stay = false /* until pressed or replaced */) {
   const s = here();
   notice.set({ text, action });
   clearTimeout(noticeTimer().id);
-  noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
+  if (!stay) noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }
 export { tellError } from './error-notice';
 export const mode = computed<'light' | 'dark'>(() => (colorScheme() === 'dark' ? 'dark' : 'light'));
@@ -225,29 +246,30 @@ export function saveSettings(s: {
 export function setMode(m: Appearance) {
   saveSettings({ appearance: m });
 }
-
 export async function loadProject() {
   const s = here();
+  const current = stillInProject(s);
   try {
-    const i = await op<Info>('info', {}, s);
+    const { info: i, first } = await projectForOpen(s, current);
+    if (!current()) return;
     await s.run(() => {
       batch(() => {
         info.set(i);
         error.set('');
       });
-      if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
+      if (!tabs().length && first) openTab({ kind: 'composition', name: first.name });
       else return refresh();
     });
   } catch (e) {
-    s.run(() => error.set(withRef(e)));
+    if (current()) s.run(() => error.set(withRef(e)));
   }
 }
 /** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */
 export function clearProject(id: string) {
   batch(() => {
-    for (const s of [tabs, chats, versions, examples] as const) s.set([]);
+    for (const s of [tabs, chats, versions, examples, itemNotes] as const) s.set([]);
     for (const s of [composition, asset, reference] as const) s.set('');
-    for (const s of [timeline, lint, selection, chat] as const) s.set(null);
+    for (const s of [info, timeline, lint, selection, chat] as const) s.set(null);
     active.set(0);
     playing.set(false);
     playhead.set(0);
@@ -265,27 +287,35 @@ export async function switchProject(id: string) {
   await loadProject();
   // marked opened now, so the start screen's 最近 lists it first
   const dir = s.run(() => info()?.dir);
-  if (dir) void op('open_project', { dir }, s).catch(() => {});
+  if (dir) void rpc('open_project', { dir }, s).catch(() => {});
   await s.run(loadChats);
 }
 
 export async function refresh() {
   const s = here();
-  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
+  // a sound plays on its own clock as a reference video does (ops/registry/clip-timeline.ts)
+  const sound = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(mediaFile()) ? { media: mediaFile() } : null;
+  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : sound;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
-  const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
-    target ? op<TimelineAnswer>('timeline', target, s).then(timelineOf) : Promise.resolve(null),
-    op<Example[]>('list_examples', {}, s),
-    op<Template[]>('list_templates', {}, s),
-    op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
-    op<Dimension[]>('list_dimensions', {}, s).catch(() => [] as Dimension[]),
-    op<Phrase[]>('list_phrases', { limit: 200 }, s).catch(() => [] as Phrase[]),
-    op<Media[]>('list_media', {}, s).catch(() => [] as Media[]),
+  // a picture or a text has no timeline: its comments come on their own
+  const read = readTimeline(target, docItem());
+  const still = !target && noteOn() ? noteOn() : '';
+  const [tl, ex, tp, rf, md, own] = await Promise.all([
+    read.result,
+    rpc('list_examples', {}, s),
+    rpc('list_templates', {}, s),
+    rpc('list_references', {}, s).catch(() => []),
+    rpc('list_media', {}, s).catch(() => []),
+    still ? rpc('list_notes', { on: still }, s).catch(() => []) : [],
   ]);
-  s.run(() => afterRefresh(target, tl, ex, tp, rf, dm, ph, md));
+  s.run(() => {
+    if (!read.current()) return;
+    itemNotes.set(own);
+    afterRefresh(target, tl, ex, tp, rf, md);
+  });
 }
-function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[], tp: Template[], rf: Reference[], dm: Dimension[], ph: Phrase[], md: Media[]) {
+function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[], tp: Template[], rf: Reference[], md: Media[]) {
   const s = here();
   batch(() => {
     if (tl) timeline.set(tl);
@@ -297,13 +327,11 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
     templates.set(tp);
     references.set(rf);
     media.set(md);
-    dimensions.set(dm);
-    phrases.set(ph);
   });
   if (!target) return;
   void loadVersions();
-  // a reference is pixels: nothing to lint
-  if (reference()) return lint.set(null);
+  // a reference is pixels, a sound sound: nothing to lint
+  if (reference() || mediaFile()) return lint.set(null);
   op<Lint>('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
@@ -392,7 +420,6 @@ export const playing = scoped(false);
 
 // ---- what a person points at: a selection on the timeline, or a circled region of a frame
 export type Selection = {
-  scope: Scope;
   label: string;
   scene?: string;
   track?: string;
@@ -411,84 +438,14 @@ export type Selection = {
   /** The elements picked, each in its own scene: a shift-click or a brush on the timeline can take them from several
    * tracks and scenes. The preview outlines each where it is drawn on the frame shown. */
   picks?: ElementPick[];
-};
+} & ({ scope: 'layer'; layer: string } | { scope: 'scene'; scene: string } | { scope: 'track'; track: string } | { scope: 'composition' | 'range' | 'frame' });
 /** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
 export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
-/** The library's dimensions, and its reusable feedback, most used first. */
-export const dimensions = scoped<Dimension[]>([]);
-export const phrases = scoped<Phrase[]>([]);
-/** Scores on the dimensions and reusable phrases that go with a mark. */
-export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[] };
+/** What feedback @-mentions (kind:id); quote false: it is not quoted in the composer. */
+export type Rating = { mentions?: string[]; quote?: false; held?: boolean }; // held: for the batch hand_feedback hands over
+export const extras = (r: Rating) => ({ ...(r.mentions?.length ? { mentions: r.mentions } : {}), ...(r.held ? { held: true } : {}) });
 
-export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
-  const w = here();
-  const { label: _l, box: _b, picks: _p, path: _o, ...where } = sel;
-  const said = {
-    ...(note ? { note } : {}),
-    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
-    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
-    ...(rating.tags?.length ? { tags: rating.tags } : {}),
-  };
-  // on a reference: which seconds and which part of its frame
-  if (reference()) {
-    const from = where.from ?? where.t ?? playhead();
-    const to = where.to !== undefined && where.to > from ? where.to : undefined;
-    const e = await op<Example>('mark_example', {
-      scope: 'reference',
-      reference: reference(),
-      ...(to !== undefined ? { from: +from.toFixed(3), to: +to.toFixed(3) } : { t: +from.toFixed(3) }),
-      ...(where.region ? { region: where.region } : {}),
-      verdict,
-      ...said,
-    });
-    await w.run(refresh);
-    w.run(() => refer({ kind: 'example', id: e.id }));
-    return e;
-  }
-  // in an asset's tab, the whole thing is the asset itself
-  const target = composition() ? { composition: composition() } : { asset: asset() };
-  const scope = !composition() && (where.scope === 'composition' || where.scope === 'frame') ? 'asset' : where.scope;
-  // the whole of an element needs no stretch; part of it keeps from/to, which the library turns into its own seconds
-  if (scope === 'layer' && where.from !== undefined) {
-    const p = timeline()
-      ?.tracks.flatMap((x) => x.parts)
-      .find((x) => x.scene === where.scene && x.layer === where.layer);
-    if (p && where.from <= p.start + 1e-3 && (where.to ?? where.from) >= p.end - 1e-3) {
-      delete where.from;
-      delete where.to;
-    }
-  }
-  const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
-  await w.run(refresh);
-  w.run(() => refer({ kind: 'example', id: e.id }));
-  return e;
-}
-
-/** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
-export async function addNote(
-  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string },
-  text: string,
-  rating: Rating = {},
-) {
-  const w = here();
-  const on = composition();
-  const n = await op<Note>('add_note', {
-    composition: composition(),
-    t: +at.t.toFixed(3),
-    ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
-    ...(at.layer ? { element: at.layer } : {}),
-    ...(at.layers?.length ? { elements: at.layers } : {}),
-    ...(at.track ? { track: at.track } : {}),
-    text,
-    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
-    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
-    ...(rating.tags?.length ? { tags: rating.tags } : {}),
-  });
-  await w.run(refresh);
-  w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
-  return n;
-}
 /** Sends what was just said into the conversation that is open (a new one if none is): the selection toolbar's
  * 引用并发送. Its record already waits in the composer as a chip. */
 export async function sendSaid(text: string) {
@@ -498,30 +455,6 @@ export async function sendSaid(text: string) {
     return send(text || tr('feedback.fix_this'));
   });
 }
-export async function resolveNote(id: string) {
-  const w = here();
-  await op('resolve_note', { composition: composition(), id });
-  await w.run(refresh);
-}
-/** A person marks feedback (a note or a good / bad mark) handled, or open again. */
-export async function settleNote(id: string, status: 'open' | 'resolved') {
-  const w = here();
-  await op('set_note_status', { composition: composition(), id, status });
-  await w.run(refresh);
-}
-/** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
-export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
-  const w = here();
-  await op('review_note', { composition: composition(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) });
-  await w.run(refresh);
-}
-export async function replyNote(id: string, text: string) {
-  if (!text.trim()) return;
-  const w = here();
-  await op('reply_note', { composition: composition(), id, text: text.trim() });
-  await w.run(refresh);
-}
-
 // ---- conversations
 export const engines = signal<Engine[]>([]);
 export const skills = scoped<Skill[]>([]);
@@ -660,7 +593,7 @@ export function watchSessions() {
 }
 /** What was just said (a comment, a mark) waits in the composer as a chip, so talking about it to the agent is one
  * send away; the conversation is not brought forward for it. */
-function refer(q: Quote) {
+export function refer(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
 }
 /** Quote something into the composer and bring the conversation forward. */
@@ -758,7 +691,7 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   // there (its stream went silent and was dropped) is followed until it is done
   if (chat.of(w)()?.id === id) {
     const saved = await op<Chat>('get_chat', { id }, w);
-    w.run(() => chat.set(saved));
+    w.run(() => chat.set(keepMessages(chat(), saved)));
     if (working(saved) || saved.orchestrator) return w.run(() => follow(id));
     void turnEnded(saved, Date.now() - started);
   } else if (Date.now() - started >= LONG_TURN_MS)
@@ -777,7 +710,7 @@ export function follow(id: string) {
   const tick = async () => {
     if (chat.of(w)()?.id !== id) return;
     const c = await op<Chat>('get_chat', { id }, w);
-    w.run(() => chat.set(c));
+    w.run(() => chat.set(keepMessages(chat(), c)));
     if (c.messages.at(-1)?.role === 'agent') askedNow(c, c.messages.at(-1)!.asks);
     const busy = working(c) || (await assignmentsWorking(c, w, chats));
     if (again(c, busy)) setTimeout(tick, 700);

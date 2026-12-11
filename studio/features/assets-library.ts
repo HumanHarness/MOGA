@@ -4,8 +4,8 @@
 import { Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
-import { LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
-import { op } from '../api';
+import { DEFAULT_ICON, LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
+import { base, rpc, stillInProject, type Ref } from '../api';
 import { examples, templates } from '../store';
 import { beforeProject } from '../before-project';
 import { tokenList } from './choices';
@@ -13,71 +13,19 @@ import type { Imported } from './imports';
 import { t as tr } from 'nsh/i18n';
 import { onScope, scoped, scopeEffect } from '../scope';
 
-export type { Imported };
+import type { Kind, LibraryRow as Row, LibraryListing as Listing, Sort, Order } from '../../core/library.ts';
+export type { Imported, Kind, Row, Listing };
 
-export type Kind =
-  | 'composition'
-  | 'asset'
-  | 'component'
-  | 'reference'
-  | 'media'
-  | 'codebase'
-  | 'code'
-  | 'site'
-  | 'document'
-  | 'token'
-  | 'template'
-  | 'skill'
-  | 'rule'
-  | 'example';
-export type Row = {
-  kind: Kind;
-  name: string;
-  title: string;
-  detail: string;
-  folder: string;
-  tags: string[];
-  /** What describe said it shows (its text), for what can be described. */
-  described?: string;
-  good?: number;
-  bad?: number;
-  verdict?: 'good' | 'bad';
-  media?: Media;
-  /** A composition's or a video's length (s); placeholder: its picture's blurred stand-in (a ThumbHash). */
-  duration?: number;
-  placeholder?: string;
-  /** When its file was made and last changed (ms), for what is kept in a file. */
-  created?: number;
-  modified?: number;
-  /** In another project (the 所有工程 view): 导入 copies it here. */
-  project?: { id: string; name: string };
-  /** A copy taken from another project. */
-  from?: { project: string; projectName?: string; name: string };
-  /** Other projects that copied it. */
-  usedBy?: { project: string; projectName: string; as: string }[];
-  /** A colour token's light and dark. */
-  swatches?: string[];
-  /** Its colour label (a composition's own, or its kind's) and a composition's icon (ui/labels.ts). */
-  label?: string;
-  icon?: string;
-  /** A token's type and its value as written. */
-  type?: string;
-  value?: string;
-  /** A file elements show that is not there (missing.tsx): how they name it, whether it can be downloaded again. */
-  missing?: { src: string; refetch: boolean; uses: number };
-};
-export type Listing = {
-  folder: string;
-  folders: { path: string; name: string; items: number }[];
-  items: Row[];
-  counts: Record<Kind, number>;
-  /** The tags of what the view holds, most used first. */
-  tags?: { tag: string; count: number }[];
+/** A local library item in a message. A skill is invoked with / and another project's row is imported first. */
+export const refOf = (r: Row): Ref | null => {
+  if (r.project || r.kind === 'skill') return null;
+  if (r.inline) return { kind: 'scene', id: r.inline.element, composition: r.inline.composition, label: r.title };
+  return { kind: r.kind, id: r.name, label: r.title };
 };
 
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
-export type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
+export type Media = NonNullable<Row['media']>;
 export const SHOWN: Kind[] = ['composition', 'asset', 'token', 'skill', 'rule'];
 export const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
@@ -106,7 +54,7 @@ export const MEDIA: { id: Media; label: string; icon: IconName }[] = [
     get label() {
       return tr('library.media.audio');
     },
-    icon: 'mic',
+    icon: 'music',
   },
   {
     id: 'subtitle',
@@ -151,7 +99,7 @@ export const inkOf = (r: Row): Tone => (r.label && (LABELS as readonly string[])
 export const KIND_NAME = (k: Kind) => tr(`library.kind.${k}`);
 export const KIND_TITLE = (k: Kind) => tr(`library.kinds.${k}`);
 export const KIND_ICON: Record<Kind, IconName> = {
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   asset: 'shapes',
   component: 'component',
   reference: 'video',
@@ -236,7 +184,14 @@ export const demoShown = () => {
 /** Everything listed: the guide's demo rows first, then the project's. */
 /** What was brought in lately in this window, newest first: the library lists it ahead of the rest, marked new, so a
  * file dropped into the conversation is found at the top rather than somewhere in the alphabet. */
-export const fresh = scoped<Imported[]>([]);
+const recentImports = scoped<{ project: string; files: Imported[] } | null>(null);
+const fresh = () => {
+  const recent = recentImports();
+  return recent?.project === base() ? recent.files : [];
+};
+export function rememberImported(got: Imported[]) {
+  recentImports.set({ project: base(), files: [...got, ...fresh().filter((x) => !got.some((g) => g.path === x.path))].slice(0, 20) });
+}
 export const isFresh = (r: Row) => !r.project && fresh().some((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
 export const items = () => {
   const all = [...demoShown(), ...(listing()?.items ?? [])];
@@ -249,15 +204,23 @@ export const items = () => {
 export const picked = scoped<string[]>([]);
 /** What the library lists: everything, narrowed to the kinds of 素材 picked (the server lists every 素材). */
 export const shown = () => items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
-/** The row a Shift click ranges from: the last one clicked without Shift. */
+/** The start of the next Shift-click range in the displayed order. */
 const anchor = scoped('');
+/** A new rectangle starts a range at its first selected row. Extending a selection keeps its anchor while it is still selected. */
+export function pickRectangle(keys: Set<string>, extend: boolean) {
+  if (!extend || !keys.has(anchor())) {
+    const first = shown().find((r) => keys.has(keyOf(r)));
+    anchor.set(first ? keyOf(first) : '');
+  }
+  picked.set([...keys]);
+}
 /** A press on a row or card with these keys held: picks it alone, adds or takes it out (⌘/Ctrl), or picks the range
  * from the anchor to it (Shift; the anchor stays, so a second Shift click redraws the range from the same row). */
 export function pressPick(r: Row, held: Held) {
   const k = keyOf(r);
   const cur = untracked(picked);
   const from = untracked(anchor);
-  if (held?.shift && from) {
+  if (held?.shift && cur.length && from) {
     const order = untracked(shown)
       .filter((x) => x.kind !== 'example')
       .map(keyOf);
@@ -270,7 +233,7 @@ export function pressPick(r: Row, held: Held) {
     }
   }
   anchor.set(k);
-  if (held?.shift || togglesOne(held)) return picked.set(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]);
+  if (togglesOne(held)) return picked.set(cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]);
   picked.set([k]);
 }
 /** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
@@ -312,8 +275,7 @@ export const newName = scoped('');
 /** The order the library lists in: as the project keeps them (kind by kind), or by name, length, when made or when
  * last changed, ascending or descending. Kept for the next time, like the view. The direction stays as it was when
  * what to sort by changes; pressing the same sort again flips it. */
-export type Sort = 'default' | 'name' | 'duration' | 'created' | 'modified';
-export type Order = 'asc' | 'desc';
+export type { Sort, Order };
 export const SORTS: { id: Sort; icon: IconName }[] = [
   { id: 'default', icon: 'shapes' },
   { id: 'name', icon: 'arrow-down-a-z' },
@@ -355,20 +317,22 @@ export function sortedDetail(r: Row, detail: string) {
   return note ? `${detail} · ${note}` : detail;
 }
 export async function browse() {
-  if (onHub()) return;
+  const localScope = scope();
+  if (localScope === 'online' || localScope === 'cloud') return;
+  const current = stillInProject();
   const set = listing.set;
-  const got = await op<Listing>('browse', {
+  const got = await rpc('browse', {
     folder: folder(),
-    scope: scope(),
+    scope: localScope,
     // 素材 covers the videos brought in to learn from, and the product's codebases, too
-    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) =>
+    kind: (kinds().length ? kinds() : SHOWN).flatMap<Kind>((k) =>
       k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k],
     ),
     ...(query().trim() ? { q: query().trim() } : {}),
     ...(tagFilter() ? { tag: tagFilter() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
   });
-  set(got);
+  if (current()) set(got);
 }
 scopeEffect(() => {
   folder();

@@ -8,7 +8,9 @@ export async function copy(text: string, what: string) {
   try {
     await Clipboard.writeText(text);
     tell(tr('menu.copied', { what }));
+    return true;
   } catch (e) {
     tellError((e as Error).message, e);
+    return false;
   }
 }

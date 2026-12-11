@@ -1,10 +1,11 @@
 // Deleted items leave the preview: their tabs close and their pins go (tabs-gone.ts says which). Renamed ones stay,
 // under their new name.
-import { op, type Info } from '../api';
+import { untracked } from 'nsh';
+import { rpc } from '../api';
 import { here } from '../scope';
 import { active, closeTabsWhere, info, switchTab, tabs, type Tab } from '../store';
 import { pinKey, pins, renamePins, unpin } from './pins';
-import { missing, renamedTab, renamedTo, showsAny, type Commit, type Gone } from './tabs-gone';
+import { missing, renamedTab, renamedTo, showsAny, type Gone } from './tabs-gone';
 
 /** Closes the tabs that show what `gone` names, and takes off its pins. */
 export function dropGone(gone: Gone[]) {
@@ -32,12 +33,14 @@ export async function dropMissing() {
   const open = [...tabs(), ...pins()];
   if (!open.some((t) => t.kind === 'composition' || t.kind === 'asset' || (t.kind === 'doc' && t.name.startsWith('layer:')))) return;
   const s = here();
-  const i = await op<Info>('info', {}, s).catch(() => null);
+  const i = await rpc('info', {}, s).catch(() => null);
   if (!i) return;
   const gone = s.run(() => missing([...tabs(), ...pins()], i));
-  const commits = gone.length ? await op<Commit[]>('history', { limit: 20 }, s).catch(() => []) : [];
+  const commits = gone.length ? await rpc('history', { limit: 20 }, s).catch(() => []) : [];
   s.run(() => {
-    info.set(i);
+    // the same answer again changes nothing: what follows the project's info (missing media, the library) is not
+    // asked for again
+    if (JSON.stringify(i) !== JSON.stringify(untracked(info))) info.set(i);
     const dropped: Gone[] = [];
     for (const g of gone) {
       const to = renamedTo(g, commits, i);

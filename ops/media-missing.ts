@@ -3,38 +3,23 @@
 // linked video moved away). They are listed with where they are used (missingMedia) and pointed at a file again
 // (relinkMedia): the id stays, so every element that names "media:<id>" shows the new file with no document changed.
 // One that came from MOGA Hub (a package, or the project package the project was opened from) can be downloaded again
-// (refetchMedia). Files still to come from the web are media-later's, not missing.
+// (refetchMedia). Files still to come from the web are media-later's, and files only on another device (their entry
+// says why, ops/media-machine.ts) are media-state's `elsewhere`: neither is missing.
 import fs from 'node:fs';
 import path from 'node:path';
 import { docLayers } from '../core/core.ts';
+import type { MissingFile, MissingUse, Relinked } from '../core/library.ts';
+export type { MissingFile, MissingUse, Relinked } from '../core/library.ts';
 import type { Doc } from '../core/types.ts';
 import { download, type Download } from './download.ts';
 import { hubUrl, info, parseRef } from './hub.ts';
 import { addLater, dropLater, fetchLater, mediaLater } from './media-later.ts';
+import { liveMedia } from './media-away.ts';
 import { idOf, mediaTable, MEDIA_REF, pathOf, repoint, type MediaFrom } from './media-ids.ts';
 import { readAny } from './package-format.ts';
 import type { Project } from './project.ts';
 import { mediaKind, type MediaKind } from './references.ts';
 import { relPath } from './rel.ts';
-
-/** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
-export type MissingUse = { composition: string; elements: string[] } | { asset: string };
-export type MissingFile = {
-  /** How elements name it: "media:<id>", or the path an old document still names it by. */
-  src: string;
-  id?: string;
-  /** Where it was: media/… in the project, or the absolute path of a linked video. */
-  path: string;
-  name: string;
-  kind: MediaKind;
-  /** Its size when it was brought in (0 when not known). */
-  bytes: number;
-  /** A video linked where it was on disk, never copied. */
-  linked?: true;
-  /** Where it can be downloaded again from: the MOGA Hub package it came in (or the project was opened from). */
-  from?: { package: string; version: string };
-  uses: MissingUse[];
-};
 
 const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, ...p.split('/')));
 const isFile = (f: string) => !!fs.statSync(f, { throwIfNoEntry: false })?.isFile();
@@ -61,7 +46,8 @@ function named(v: unknown, out = new Set<string>()): Set<string> {
 export function missingMedia(p: Project): MissingFile[] {
   const dir = p.dir;
   const table = mediaTable(dir);
-  const coming = new Set(mediaLater(dir).map((x) => x.path));
+  // still to come: from the web it was opened from, or left in the cloud by live sync (the web version), not missing
+  const coming = new Set([...mediaLater(dir).map((x) => x.path), ...Object.keys(liveMedia(dir).away ?? {})]);
   const linked = new Set((p.config.references ?? []).map((r) => path.resolve(dir, r)));
   const fromProject = projectFrom(p);
   const found = new Map<string, MissingFile>();
@@ -83,7 +69,9 @@ export function missingMedia(p: Project): MissingFile[] {
     if (!at || isFile(abs(dir, at)) || coming.has(at)) return undefined;
     const kind = mediaKind(at);
     if (!kind) return undefined;
-    const e = id ? table[id] : undefined;
+    const e = id ? table[id] : Object.values(table).find((x) => x.path === at);
+    // its bytes are only on another device, which says why (media-machine.ts elsewhere): not missing
+    if (e?.upload) return undefined;
     const outside = path.isAbsolute(at);
     const from = outside ? undefined : (e?.from ?? fromProject);
     const m: MissingFile = {
@@ -146,7 +134,6 @@ function missingOne(p: Project, media: string): MissingFile {
 }
 
 export type Replacement = { path: string } | { bytes: Uint8Array; name: string };
-export type Relinked = { src: string; id: string; path: string; name: string; also: { src: string; id: string; path: string }[] };
 
 /** Where a file brought in to stand for a missing one goes: beside where the missing one was (media/…), under its own
  * name, or with -2, -3… when another file has that name. */

@@ -19,3 +19,6 @@ export function base64(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
+
+/** Join a filename to the absolute folder the native picker returned, including drive and share roots. */
+export const exportPath = (folder: string, name: string) => folder.replace(/[\\/]+$/, '') + (/^(?:[A-Za-z]:|\\\\)/.test(folder) ? '\\' : '/') + name;

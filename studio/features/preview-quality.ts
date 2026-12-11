@@ -2,35 +2,99 @@
 // are always full.
 // - Motion blur (runtime/depth.ts): full, as an export draws it; fast, no streak on a layer that fills much of the
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
-// - Resolution: full, or half, at which the seconds the preview plays baked (studio/features/bake-preview.ts) are made
-//   at half the composition's size and drawn up to the stage's (a quarter of the pixels to paint and encode). Paused,
-//   the stage always paints at the size it is shown.
-// - Playing into a heavy second not baked yet: wait for it to bake, as a video buffers (the default), or play on live and
-//   drop frames (studio/features/bake-buffer.ts). Only where the preview bakes.
+//   Fast unless picked otherwise on a Mac, where the preview's seconds bake as it is drawn (moga-capture), so they
+//   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full.
+// - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the largest size this
+//   window could show the composition at, fitted whole in its device pixels and rounded up to one of core/bake-scale.ts's
+//   sizes, measured once when a composition of that size opens in the tab: a 4K film in a 1920 × 1080 window at 2x
+//   bakes whole, at 1x it bakes at 0.5; a 1080p film in a 1440 × 900 window at 1x bakes at 0.75. Resizing the preview,
+//   its panels or the window later bakes nothing again (every size would be a new key for every frame); a preview
+//   shown larger than that draws the baked frame scaled. Lower resolutions reduce the bake further and also reduce the
+//   pixels a live code layer is asked to draw, independently of its on-screen size. Export stays full.
+// - Whether the seconds ahead of the playhead bake while it plays (bake-preview.ts; on by default on a Mac, `false` in
+//   `moga.bake-while-playing` turns it off, with no control yet), so each time through plays smoother: on an M3 with
+//   fast blur, MOGA 宣传片 from 0:40 played 32 %, 82 % and 98 % of its frames baked in passes 1 to 3, the slowest
+//   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
-import { signal, Storage } from 'nsh';
+import { pixelRatio, platform, signal, Storage, untracked, windowSize } from 'nsh';
+import { bakeScaleFor, bakeSize, PREVIEW_SCALES } from '../../core/bake-scale.ts';
+import { perScope, scoped, scopedComputed } from '../scope';
+import { timeline } from '../store';
 
 export type MotionLevel = 'full' | 'fast' | 'off';
 export const MOTION_LEVELS: readonly MotionLevel[] = ['full', 'fast', 'off'];
-export type Resolution = 'full' | 'half';
-export const RESOLUTIONS: readonly Resolution[] = ['full', 'half'];
+export type Resolution = keyof typeof PREVIEW_SCALES;
+export const RESOLUTIONS = Object.keys(PREVIEW_SCALES) as Resolution[];
+export const previewScale = () => PREVIEW_SCALES[previewResolution()];
 
-export const previewMotion = signal<MotionLevel>('full');
+/** The web version in WebKit (Safari, and every browser on an iPad or iPhone): the preview's stage shares the page's
+ * thread there (no out-of-process frames), so what its blur costs, live or baking, the UI pays. */
+export const sharedThread =
+  platform.os === 'web' &&
+  typeof navigator !== 'undefined' &&
+  /AppleWebKit/.test(navigator.userAgent) &&
+  !/Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
+export const previewMotion = signal<MotionLevel>(platform.os === 'macos' || sharedThread ? 'fast' : 'full');
 export const previewResolution = signal<Resolution>('full');
+/** The fitted frame in device pixels relative to the composition, and the pixel ratio used to measure it. */
+export type PreviewFit = { share: number; dpr: number };
+export const shownFit = scoped<() => PreviewFit | null>(() => null);
+// Per tab, the window share each composition size was first measured at.
+const windowShares = perScope(() => new Map<string, number>());
+/** The share of the composition's pixels this window could show it at, fitted whole (at most 1), as measured when a
+ * composition of this size first opened in the tab; the window's size and pixel ratio are read, not followed. */
+export const windowShare = scopedComputed(() => {
+  const film = timeline();
+  if (!film?.width || !film.height) return 1;
+  const key = `${film.width}x${film.height}`;
+  const kept = windowShares().get(key);
+  if (kept !== undefined) return kept;
+  const { width, height } = untracked(windowSize);
+  if (!(width > 0 && height > 0)) return 1;
+  const dpr = untracked(pixelRatio);
+  const share = Math.min(1, (width * dpr) / film.width, (height * dpr) / film.height);
+  windowShares().set(key, share);
+  return share;
+});
 /** The size the preview's seconds are baked at. */
-export const bakeScale = () => (previewResolution() === 'half' ? 0.5 : 1);
+export const bakeScale = scopedComputed(() => bakeScaleFor(windowShare(), previewScale()));
+/** The numbers behind the quality chip, once the frame has been measured. */
+export const bakeDetails = scopedComputed(() => {
+  const fit = shownFit()();
+  const film = timeline();
+  if (!fit || !film?.width || !film.height) return null;
+  const scale = bakeScale();
+  return {
+    ...fit,
+    fittedWidth: Math.round(film.width * fit.share),
+    fittedHeight: Math.round(film.height * fit.share),
+    scale,
+    ...bakeSize(film.width, film.height, scale),
+  };
+});
 
-export type Stall = 'wait' | 'play';
-export const STALLS: readonly Stall[] = ['wait', 'play'];
-export const previewStall = signal<Stall>('wait');
-export function setPreviewStall(v: Stall) {
-  previewStall.set(v);
-  void Storage.setItem('moga.preview-stall', v);
+// One preference for all project windows on this device. An explicit click wins over a late startup read.
+export const supportsFramePreview = platform.os === 'macos';
+export const framePreview = signal(false);
+const FRAME_PREVIEW = 'moga.frame-preview';
+let choseFramePreview = false;
+export function setFramePreview(on: boolean) {
+  choseFramePreview = true;
+  framePreview.set(on);
+  void Storage.setItem(FRAME_PREVIEW, String(on));
 }
+if (supportsFramePreview)
+  void Storage.getItem(FRAME_PREVIEW).then((value) => {
+    if (!choseFramePreview) framePreview.set(value === 'true');
+  });
 
-export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 20];
-/** GiB of disk the baked seconds may hold. */
-export const bakeCache = signal(2);
+export const bakeWhilePlaying = signal(platform.os === 'macos');
+
+export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 16, 20, 32, 64];
+/** GiB of disk the baked seconds may hold: 16 on a computer, where frame preview keeps lossless frames (a 1080p second
+ * of grainy footage takes about 100 MiB of them), 2 on a phone or tablet. The web version keeps at most 1 GiB, whatever
+ * this says (ops/registry/bake.ts TAB_BUDGET). */
+export const bakeCache = signal(platform.os === 'macos' || platform.os === 'windows' || platform.os === 'linux' ? 16 : 2);
 export function setBakeCache(g: number) {
   bakeCache.set(g);
   void Storage.setItem('moga.bake-cache', String(g));
@@ -54,6 +118,6 @@ void Storage.getItem('moga.preview-resolution').then((kept) => {
 void Storage.getItem('moga.bake-cache').then((kept) => {
   if (kept && BAKE_CACHES.includes(Number(kept))) bakeCache.set(Number(kept));
 });
-void Storage.getItem('moga.preview-stall').then((kept) => {
-  if (kept && (STALLS as readonly string[]).includes(kept)) previewStall.set(kept as Stall);
+void Storage.getItem('moga.bake-while-playing').then((kept) => {
+  if (kept === 'true' || kept === 'false') bakeWhilePlaying.set(kept === 'true');
 });

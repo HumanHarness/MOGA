@@ -19,6 +19,7 @@ test('every key is in every language, with the same arguments', () => {
   const problems: string[] = [];
   for (const f of files) {
     const words = parse(fs.readFileSync(new URL(f, DIR), 'utf8')) as Record<string, Record<string, string> | number>;
+    assert.equal(words._version, 2, `${f} must declare NSH’s multilingual format`);
     for (const [key, texts] of Object.entries(words)) {
       if (key.startsWith('_') || typeof texts !== 'object') continue;
       const want = args(texts.en ?? '');

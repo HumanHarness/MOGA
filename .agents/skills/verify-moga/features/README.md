@@ -5,6 +5,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Feature | Surfaces | Needs a model | File |
 | --- | --- | --- | --- |
 | Look at a composition: still, sheet, preview, render | CLI, HTTP, MCP, Studio | no | [look-and-render.md](look-and-render.md) |
+| HTML deck: browser slides that play an existing composition | CLI, Web Studio, browser playback | no | [presentation-deck.md](presentation-deck.md) |
 | Lint and project CI with golden frames | CLI, HTTP, MCP | no | [lint-and-ci.md](lint-and-ci.md) |
 | Feedback: notes, trail, fixes and verdicts | CLI, HTTP, MCP, Studio | no | [feedback.md](feedback.md) |
 | One registry, every surface (CLI, HTTP, MCP parity) | CLI, HTTP, MCP | no | [surfaces.md](surfaces.md) |
@@ -23,6 +24,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Browsing the Marketplace (kind chips, next page on scroll, search on Enter, the starter's cards), a package's detail view and its link on trymoga.app | Studio, CLI, HTTP, MCP | no | [marketplace-detail.md](marketplace-detail.md) |
 | App icon: follow the theme, vivid, fixed looks (Dock and taskbar) | Studio (macOS, Windows) | no | [app-icon.md](app-icon.md) |
 | Camera panel: a live camera picture, zoomed and dragged in its panel, mirror, choice of camera | Studio | no | [camera-panel.md](camera-panel.md) |
+| Organizations: paid by the seat (subscription or prepaid), opened once paid, its states; a person's own plan changes | CLI, HTTP, MCP, Studio | no | [organizations.md](organizations.md) |
 | Whole projects on MOGA Hub: cloud saves, auto sync across computers, 发现项目 on the start screen | CLI, HTTP, MCP, Studio | no (yes for the Agent journey) | [cloud-projects.md](cloud-projects.md) |
 | The library's order (name, duration, created, modified) and opening items in the preview | CLI, HTTP, MCP, Studio | no | [library-order.md](library-order.md) |
 | Documents: a PDF, Word file or notes to read and cite by page | CLI, HTTP, MCP, Studio | no | [documents.md](documents.md) |

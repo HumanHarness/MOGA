@@ -38,7 +38,7 @@ export function bindEngine(b: typeof bound) {
   bound = b;
 }
 
-route.via = (p) => (p.browser ? null : `${location.origin}/relay/${p.id}`);
+route.via = (p) => (p.browser ? null : `${location.origin}/relay/${p.id}${p.relayPath ?? ''}`);
 
 /** The pictures an operation that shows something answers with (look), as mcp/server.ts sends them: without them a
  * model that can see is told only where the picture was written. */

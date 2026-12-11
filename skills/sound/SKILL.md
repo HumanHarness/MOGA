@@ -4,7 +4,7 @@ kind: guide
 description: A film with music, a beat, sound effects or a voice, or a music-led film such as a lyric video, beat-cut edit or visualizer. Read before adding sound, to plan it from the picture's own timeline and land hits on the frame.
 ---
 
-Sound is planned from the same timeline as the picture, never typed as a second list of times. Every sound is an audio element: `add_sound { composition, src, at, in, dur, volume, fadeIn, fadeOut }` with a file under `media/` (`import_file` first; search kind media for what the project has). A video element's own sound is not played unless its file is added too.
+Sound is planned from the same timeline as the picture, never typed as a second list of times. Every sound besides a video's own is an audio element: `add_sound { composition, src, at, in, dur, volume, fadeIn, fadeOut }` with a file under `media/` (`import_file` first; search kind media for what the project has). A video element's own sound plays with it (its props `volume`, `fadeIn`, `fadeOut`, keyframed `volume` for a duck; `muted: true` to silence it): never add a video's file as an audio element too, or it plays twice.
 
 ## 1. Plan the layers
 

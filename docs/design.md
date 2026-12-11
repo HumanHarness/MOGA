@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/pointer-path.ts`, `core/bake-key.ts`, `core/frame-keyer.ts`, `core/formats.ts`, `core/relative.ts`, `core/depth.ts`, `core/collapse.ts`, `core/fit.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/labels.ts`, `ops/labels.ts`, `core/props.ts`, `core/params.ts`, `core/grade.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/component-build.ts`, `ops/ink.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `ops/script.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/documents.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/tags.ts`, `ops/item-tags.ts`, `ops/media-ids.ts`, `ops/placeholder.ts`, `ops/thumb.ts`, `ops/thumb-file.ts`, `ops/webp.ts`, `ops/library-sort.ts`, `ops/history.ts`, `ops/element-history.ts`, `ops/device.ts`, `ops/revert.ts`, `core/sequence.ts`, `core/isolate.ts`, `core/ground.ts`, `ops/trail.ts`, `ops/inbox.ts`, `ops/projects.ts`, `ops/trash.ts`, `ops/write-atomic.ts`, `ops/disk-guard.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/market-preview.ts`, `ops/bundle-compositions.ts`, `ops/media-meta.ts`, `ops/media-info.ts`, `ops/media-package.ts`, `ops/media-import.ts`, `ops/project-package.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/hub-billing.ts`, `ops/hub-covers.ts`, `ops/hub-session.ts`, `ops/hub-review.ts`, `ops/hub-orgs.ts`, `ops/curve-presets.ts`, `ops/curve-preset-format.ts`, `ops/cloud.ts`, `ops/cloud-sync.ts`, `ops/live-sync.ts`, `ops/live-copy.ts`, `ops/live-link.ts`, `ops/sync-kinds.ts`, `core/sync-patch.ts`, `ops/download.ts`, `ops/media-later.ts`, `ops/media-state.ts`, `ops/media-used.ts`, `ops/media-missing.ts`, `ops/open-link.ts`, `ops/review.ts`, `ops/change-conflicts.ts`, `ops/plays.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `ops/element-search.ts`, `ops/search-words.ts`, `ops/search-rank.ts`, `ops/memo.ts`, `ops/descriptions.ts`, `ops/fonts.ts`, `ops/tokens.ts`)
+  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/compiled-layers.ts`, `core/placement.ts`, `core/sound-track.ts`, `core/pointer-path.ts`, `core/bake-key.ts`, `core/preview-frames.ts`, `core/bake-scale.ts`, `core/frame-keyer.ts`, `core/formats.ts`, `core/relative.ts`, `core/depth.ts`, `core/collapse.ts`, `core/fit.ts`, `core/migrate.ts`, `core/separate-compositions.ts`, `core/composition-transitions.ts`, `ops/separate-compositions.ts`, `core/eases.ts`, `core/types.ts`, `core/chat-ref.ts`, `core/labels.ts`, `ops/labels.ts`, `core/props.ts`, `core/params.ts`, `core/shapes.ts`, `core/sampler.ts`, `core/fit-keys.ts`, `core/grade.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/component-build.ts`, `ops/ink.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `ops/script.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/composition-note-addresses.ts`, `ops/note-on.ts`, `ops/references.ts`, `ops/browse-media.ts`, `ops/footage-cache.ts`, `ops/proxy.ts`, `ops/sound-conform.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/documents.ts`, `ops/site-style.ts`, `core/library.ts`, `ops/organize.ts`, `ops/tags.ts`, `ops/item-tags.ts`, `ops/media-ids.ts`, `ops/placeholder.ts`, `ops/thumb.ts`, `ops/thumb-file.ts`, `ops/webp.ts`, `ops/library-compositions.ts`, `ops/library-sort.ts`, `core/history.ts`, `ops/history.ts`, `ops/element-history.ts`, `ops/revert.ts`, `core/sequence.ts`, `core/isolate.ts`, `core/ground.ts`, `ops/trail.ts`, `ops/where.ts`, `ops/inbox.ts`, `ops/projects.ts`, `core/project-info.ts`, `ops/memory.ts`, `ops/trash.ts`, `ops/write-atomic.ts`, `ops/disk-guard.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/market-preview.ts`, `ops/bundle-compositions.ts`, `ops/media-meta.ts`, `ops/media-info.ts`, `ops/media-package.ts`, `ops/media-import.ts`, `ops/project-package.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/user-agent.ts`, `ops/hub-covers.ts`, `ops/hub-review.ts`, `ops/curve-presets.ts`, `ops/curve-preset-format.ts`, `core/sync-patch.ts`, `core/machine.ts`, `ops/media-used.ts`, `ops/media-missing.ts`, `ops/open-link.ts`, `ops/review.ts`, `core/change-review.ts`, `ops/change-conflicts.ts`, `ops/plays.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `core/element-search.ts`, `ops/element-search.ts`, `ops/search-words.ts`, `ops/search-rank.ts`, `ops/memo.ts`, `ops/descriptions.ts`, `ops/fonts.ts`, `ops/tokens.ts`, `ops/device.ts`, `ops/hub-session.ts`, `ops/download.ts`, `ops/media-later.ts`, `ops/seal.ts`, `ops/media-away.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -38,19 +38,19 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.10** Find a picture, clip, sound or part by what it shows, without looking at it again.
     DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/props.ts`, `runtime/fonts-load.ts`, `runtime/window-dom.ts`, `runtime/clip-video.ts`, `runtime/baked.ts`, `runtime/frame-budget.ts`, `runtime/footage.ts`, `runtime/transitions.ts`, `runtime/depth.ts`, `runtime/typing.ts`, `runtime/text-zoom.ts`, `runtime/component-ctx.ts`, `runtime/own-components.ts`, `runtime/code.ts`, `runtime/adjust.ts`, `runtime/sound.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `runtime/quiet-menu.ts`, `runtime/region.ts`, `core/near.ts`, `core/element-colors.ts`, `ops/stage-server.ts`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/stage-load.ts`, `runtime/batch.ts`, `runtime/props.ts`, `runtime/fonts-load.ts`, `runtime/window-dom.ts`, `runtime/clip-video.ts`, `runtime/preview-clips.ts`, `runtime/baked.ts`, `runtime/preview-frames.ts`, `runtime/app-fetch.ts`, `runtime/frame-budget.ts`, `runtime/footage.ts`, `runtime/transitions.ts`, `runtime/depth.ts`, `runtime/typing.ts`, `runtime/text-zoom.ts`, `runtime/component-ctx.ts`, `runtime/own-components.ts`, `runtime/code.ts`, `runtime/adjust.ts`, `runtime/sound.ts`, `runtime/sound-stream.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `runtime/host-view.ts`, `runtime/pick-box.ts`, `runtime/reference.ts`, `runtime/quiet-menu.ts`, `runtime/region.ts`, `core/near.ts`, `core/place-link.ts`, `core/element-colors.ts`, `ops/stage-server.ts`, `ops/preview-rgba.ts`, `ops/stage-query.ts`)
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`, `core/design-features.ts`, `core/inertia.ts`, `core/flight-lint.ts`, `core/component-lint.ts`)
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
     DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
 - **FR4** Turn a video into pictures and footage without a screen.
-  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`, `ops/frame-keys.ts`, `ops/render-jobs.ts`, `ops/render-outputs.ts`, `ops/encode.ts`, `ops/sound-mix.ts`, `ops/sound-tracks.ts`, `ops/frame-grab.ts`, `ops/capture-mac.ts`, `ops/chromium.ts`)
+  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`, `ops/frame-keys.ts`, `ops/render-jobs.ts`, `ops/render-outputs.ts`, `ops/encode.ts`, `ops/sound-mix.ts`, `ops/sound-tracks.ts`, `ops/frame-grab.ts`, `ops/capture-mac.ts`, `ops/bake-frames.ts`, `ops/chromium.ts`, `ops/presentation-deck.ts`, `ops/presentation-deck-media.ts`, `ops/presentation-deck-components.ts`, `runtime/deck-player.ts`, `runtime/deck-input.ts`, `ops/still-cut.ts`)
   - **FR4.1** Look at any part of a video within seconds.
     DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames.
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`, `ops/golden.ts`, `ops/compare.ts`, `ops/code-rules.ts`)
+  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`, `ops/golden.ts`, `ops/frame-diff.ts`, `ops/compare.ts`, `ops/code-rules.ts`)
   - **FR5.2** Never let a failure a person pointed out come back unnoticed.
     DP5.2 Bad examples as regression cases: each guarded by a rule proven to catch it when run on its own, and an error when the judged element reappears unchanged.
   - **FR5.3** Say in numbers how far a stretch of video is from a reference.
@@ -64,37 +64,46 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR12** Learn which parts people use and where they get stuck, only from people who agreed.
   DP12 Usage analytics: a fixed list of events, each with the names and numbers it may carry (never words a person wrote, a file or a project), derived from the event log and a few the app reports itself; sent anonymously, only after the person said yes once, the answer kept in the MOGA home for every process. (`ops/analytics.ts`)
 - **FR13** Let only invited people use the released app during the beta, and let anyone without an invitation ask for one.
-  DP13 Beta pass: an invitation code and an email traded with the beta service for a signed pass, kept in the MOGA home with the key that signed it, checked offline until it runs out and traded for a fresh one every few hours (where a revoked member is turned away); the waitlist application sent from the app after a proof of work solved on the person's computer; and the member's own invitation codes to give on. (`ops/beta.ts`)
+  DP13 Beta pass: an invitation code and an email traded with the beta service for a signed pass, kept in the MOGA home with the key that signed it, checked offline until it runs out and traded for a fresh one every few hours (where a revoked member is turned away); the waitlist application sent from the app after a proof of work solved on the person's computer; and the member's own invitation codes to give on. (`ops/beta.ts`, `ops/hub-creator.ts`)
 - **FR6** Let any actor perform every action through one contract.
-  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/registry/`, `ops/operation.ts`, `ops/context.ts`, `ops/item-covers.ts`, `ops/refs.ts`, `cli/`, `mcp/`, `server/`)
+  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `core/operation-rpc.ts`, `core/library-rpc.ts`, `core/curve-preset-rpc.ts`, `core/missing-media-rpc.ts`, `core/download-rpc.ts`, `core/file-import-rpc.ts`, `core/project-cover-rpc.ts`, `core/render-rpc.ts`, `core/note-rpc.ts`, `core/example-rpc.ts`, `core/change-rpc.ts`, `core/timeline-rpc.ts`, `ops/registry/`, `ops/operation.ts`, `ops/context.ts`, `ops/presence-agent.ts`, `core/clients.ts`, `ops/item-covers.ts`, `ops/refs.ts`, `cli/`, `mcp/`, `server/`)
   - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
     DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`studio/`, `runtime/camera.html`)
 - **FR14** Let people find, take and share pieces others made, beyond one computer.
   DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does. (`hub/`)
+- **FR15** Let people who paid use what their plan includes, and keep people who did not pay from using it.
+  DP15 Accounts and plans: sign-in sessions, each space's plan, seats and quota with the payments applied to it, and the device seat (sign-in session, fingerprint and network) that a plan's device limit counts. (`hub/base.ts`, `hub/audit.ts`, `hub/who.ts`, `hub/workos.ts`, `hub/space.ts`, `hub/space-projects.ts`, `hub/space-renders.ts`, `hub/space-personal.ts`, `hub/people.ts`, `hub/space-audit.ts`, `hub/legacy.ts`, `hub/ledger.ts`, `hub/billing.ts`, `hub/billing-live.ts`, `hub/billing-dodo.ts`, `hub/billing-pay.ts`, `hub/org-life.ts`, `hub/org-pay.ts`, `hub/sub-life.ts`, `hub/orgs.ts`, `hub/plans.ts`, `ops/hub-billing.ts`, `ops/hub-orgs.ts`, `hub/room-seat.ts`)
+- **FR16** Keep a person's projects and media safe beyond one computer, within the space their plan gives.
+  DP16 Cloud storage: media in content-addressed chunks, a reservation before each upload, cloud saves, cloud renders (a render's video kept in a space to download), a project's life from live to gone, and read-only public links. (`hub/projects.ts`, `hub/renders.ts`, `hub/project-life.ts`, `hub/at-rest.ts`, `hub/keyring.ts`, `hub/shares.ts`, `hub/project-delete.ts`, `hub/carry-over.ts`, `hub/room-meta.ts`, `hub/room-share.ts`, `ops/cloud.ts`, `ops/cloud-renders.ts`, `ops/cloud-share.ts`, `ops/media-state.ts`, `ops/media-machine.ts`)
+- **FR17** Let several devices and people edit one project at once without losing anyone's change.
+  DP17 Live sync: one room per project that orders every change, the copy on each device that keeps its own changes on top of the room's, who is on the project now, the Hub's signed-in MCP server through which an agent with no MOGA of its own reaches a cloud project, and the edge entry that routes every request to the Hub. (`hub/room.ts`, `hub/oauth.ts`, `hub/mcp-projects.ts`, `hub/engine.ts`, `hub/room-apply.ts`, `hub/room-check.ts`, `hub/room-keep.ts`, `hub/edge.ts`, `hub/local.ts`, `hub/worker.ts`, `ops/live-sync.ts`, `ops/live-copy.ts`, `ops/live-link.ts`, `ops/live-answer.ts`, `ops/live-files.ts`, `ops/live-options.ts`, `ops/live-over.ts`, `ops/presence.ts`, `ops/presence-live.ts`, `ops/project-link.ts`, `ops/sync-kinds.ts`, `ops/cloud-sync.ts`)
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
-  DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach. (`web/`)
+  DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach; and the same registry in the Hub's Worker, on an in-memory copy of a cloud project's files, for the signed-in MCP server. (`web/`, `hub/engine/`)
 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP14 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP17 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP13 | DP6 | DP7 | DP14 | DP9 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |  |  |
-| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |  |  |
-| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |  |  |
-| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |  |  |
-| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |  |  |
-| **FR13** | X |  |  |  |  |  |  |  |  | **X** |  |  |  |  |
-| **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  |  |
-| **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |  |
-| **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** |  |
-| **FR9** | X | X | X | X |  | X |  | X | X | X | X | X |  | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP13 | DP6 | DP7 | DP14 | DP15 | DP16 | DP17 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |  |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |  |  |  | X |  |
+| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |  |  |  |  |  |
+| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |  |  |  |  |  |
+| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |  |  |  |  |  |
+| **FR13** | X |  |  |  |  |  |  |  |  | **X** |  |  |  |  |  |  |  |
+| **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  | X | X | X |  |
+| **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |  |  |  |  |
+| **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** | X |  |  |  |
+| **FR15** | X |  |  |  |  |  |  |  |  |  |  |  |  | **X** |  |  |  |
+| **FR16** | X |  |  |  |  |  |  |  |  |  |  |  | X | X | **X** |  |  |
+| **FR17** | X | X |  |  |  |  |  |  |  |  |  |  | X | X | X | **X** |  |
+| **FR9** | X | X | X | X |  | X |  | X | X | X | X | X |  | X | X | X | **X** |

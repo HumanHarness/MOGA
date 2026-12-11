@@ -1,6 +1,6 @@
 // One look for everything the library lists: a row (the list view) and a card (the grid view), shared by items and
 // folders, so a folder sits among the rest as one of them, with the same height, icon, type, fills and cover.
-import { Text, View, type JSX, type ViewRef } from 'nsh';
+import { cleanup, Text, View, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -34,6 +34,7 @@ const DETAIL = 'tabular-nums truncate text-(length:--type-body-small) leading-(-
  * thumbnail) at its end. */
 export function TileRow(props: {
   fill: string;
+  selected?: boolean;
   onContextMenu?: ReturnType<typeof popMenu>;
   /** Drag or drop handlers for the whole row. */
   hold?: object;
@@ -74,6 +75,7 @@ export function TileRow(props: {
           role="button"
           ref={props.pressRef}
           class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
+          accessibilityState={{ selected: props.selected }}
           accessibilityLabel={props.label}
           testID={props.pressTestID}
         >
@@ -98,6 +100,7 @@ export function TileRow(props: {
  * given `onPress` is pressed whole; otherwise its cover is the press. */
 export function TileCard(props: {
   fill: string;
+  selected?: boolean;
   onContextMenu?: ReturnType<typeof popMenu>;
   /** A held finger (or press) on a card pressed whole: its menu (ui/menu's menuOpener). */
   onLongPress?: MenuOpener['hold'];
@@ -127,6 +130,7 @@ export function TileCard(props: {
       onPress={props.onPress ? (e) => props.onPress!(e) : undefined}
       onLongPress={props.onLongPress}
       role={props.onPress ? 'button' : undefined}
+      accessibilityState={{ selected: props.selected }}
       accessibilityLabel={props.onPress ? props.label : undefined}
       testID={props.testID}
     >
@@ -164,13 +168,18 @@ export function IconCover(props: { icon: IconName; tone: Tone; testID?: string }
 type Folder = { path: string; name: string; items: number };
 
 /** The field a new or renamed folder's name is typed in. */
+/** The field a folder's name is typed in. Leaving it (a click anywhere else) keeps what was typed, as Enter does; a
+ * blur because the list drew the folder again (the field goes, and the new one takes the focus) is not leaving it. */
 function FolderName() {
+  let gone = false;
+  cleanup(() => (gone = true));
   return (
     <View class="flex-1">
       <TextField
         value={newName()}
         onChange={newName.set}
         onSubmit={() => void renameFolder()}
+        onBlur={() => void setTimeout(() => gone || void renameFolder(), 0)}
         onEscape={() => renaming.set(null)}
         autoFocus
         selectTextOnFocus
@@ -182,7 +191,7 @@ function FolderName() {
 }
 
 /** A folder among the items: a press goes in, a drag let go over it files what is dragged there, and its right-click
- * menu publishes it as a bundle (its components, skills and rules together). */
+ * menu opens, renames, moves, publishes (as a bundle: its components, skills and rules together) or removes it. */
 export function FolderTile(props: { f: Folder; grid?: boolean; width?: number }) {
   const f = props.f;
   const detail = tr('library.folder_detail', { n: f.items });

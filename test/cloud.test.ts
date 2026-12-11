@@ -1,5 +1,6 @@
 // Whole projects on MOGA Hub (hub/projects.ts) and the operations that use them (ops/cloud.ts): cloud saves, two
 // computers saving one project, quotas, and opening a copy of a project made public before projects were packages. Against the Worker in this process (hub/local.ts).
+import { ownQuota, seedPerson, seedSession } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -7,9 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
+import { chunkRow } from '../hub/ledger.ts';
+import { sweep } from '../hub/projects.ts';
 import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { changesHere, cloudOf } from '../ops/cloud.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -20,13 +24,10 @@ process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
 // two people, signed in by a session the Hub knows
-const t = new Date().toISOString();
 async function person(id: string, name: string) {
-  const token = `mh_${id}`;
-  await env.DB.prepare(`INSERT INTO users (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).bind(id, name, t, t).run();
-  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
-    .bind(crypto.createHash('sha256').update(token).digest('hex'), id, t, t)
-    .run();
+  const token = `mh_${id}.${'0'.repeat(64)}`;
+  await seedPerson(env, id, name, null);
+  await seedSession(env, id, token, false);
   return token;
 }
 const ana = await person('user_ana', 'Ana');
@@ -113,25 +114,18 @@ test('another computer opens the cloud project; a save there and here does not s
 test('a save over the quota is refused and keeps nothing', async () => {
   as(ana);
   const before = (await run(laptop, 'cloud_projects')).used;
-  await env.DB.prepare(`UPDATE users SET quota = ? WHERE id = 'user_ana'`)
-    .bind(before + 10)
-    .run();
+  await ownQuota(env, 'user_ana', before + 10);
   write(laptop, 'media/big.bin', 'x'.repeat(5000));
   await assert.rejects(run(laptop, 'cloud_save'), /needs .* of cloud space/);
   assert.equal((await run(laptop, 'cloud_projects')).used, before);
   fs.rmSync(path.join(laptop, 'media/big.bin'));
-  await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
+  await ownQuota(env, 'user_ana', null);
 });
 
-test('a project is no longer made public here: the Hub points to the Marketplace; delete gives the space back', async () => {
+test('a cloud project is not made public here (a project package is); delete gives the space back', async () => {
   as(ana);
-  const r = await fetch(`${url}/v1/projects/${cloudId}/publish`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${ana}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ license: 'CC-BY-4.0', rights: true }),
-  });
-  assert.equal(r.status, 410);
-  assert.match((await r.json()).error, /project package/);
+  const r = await fetch(`${url}/v1/projects/${cloudId}/publish`, { method: 'POST', headers: { authorization: `Bearer ${ana}` }, body: '{}' });
+  assert.equal(r.status, 404);
   assert.equal((await run(laptop, 'cloud_delete', { id: cloudId })).deleted, true);
   assert.equal((await run(laptop, 'cloud_projects')).used, 0);
 });
@@ -139,21 +133,14 @@ test('a project is no longer made public here: the Hub points to the Marketplace
 test('a chunk no space holds is deleted an hour after it was let go, and not before', async () => {
   as(ana);
   const notes = 'sha256-' + crypto.createHash('sha256').update('one more file').digest('hex');
-  const row = () => env.DB.prepare(`SELECT spaces, released_at FROM chunks WHERE hash = ?`).bind(notes).first<{ spaces: number; released_at: string }>();
+  const row = () => chunkRow(env, notes);
   assert.equal((await row())?.spaces, 0, 'the deleted project was the only one holding it');
-  const sweepAfterASave = async () => {
-    const dir = tmpProject();
-    const saved = await run(dir, 'cloud_save');
-    await run(dir, 'cloud_delete', { id: saved.project });
-    await new Promise((r) => setTimeout(r, 200));
-  };
-  await env.DB.prepare(`UPDATE chunks SET created_at = '2000-01-01T00:00:00.000Z' WHERE hash = ?`).bind(notes).run();
-  await sweepAfterASave();
+  await sweep(env);
   assert.ok(await row(), 'let go just now: kept');
-  await env.DB.prepare(`UPDATE chunks SET released_at = '2000-01-01T00:00:00.000Z' WHERE hash = ?`).bind(notes).run();
-  await sweepAfterASave();
-  assert.equal(await row(), null);
-  assert.ok(!bucket.keys().includes(`chunks/${notes.slice(7)}`));
+  assert.ok(bucket.keys().includes(`chunks/${notes.slice(7)}`));
+  await sweep(env, Date.now() + 2 * 3_600_000);
+  assert.equal(await row(), null, 'an hour on: its row goes');
+  assert.ok(!bucket.keys().includes(`chunks/${notes.slice(7)}`), 'and its bytes');
 });
 
 test('the Hub refuses a manifest that writes outside its project or lies about its chunks', async () => {
@@ -203,7 +190,7 @@ test('opening or saving a project reads and sends its chunks under a limit of th
   assert.deepEqual(counted.splice(0), ['rate']);
 });
 
-test("someone else's project opens before its large media; fetch_media brings them", async () => {
+test('a project opens before its large media; fetch_media brings them, and a save in between keeps them', async () => {
   as(ana);
   const dir = tmpProject();
   const clip = crypto.randomBytes(400 * 1024);
@@ -211,23 +198,48 @@ test("someone else's project opens before its large media; fetch_media brings th
   fs.writeFileSync(path.join(dir, 'media/clip.mp4'), clip);
   fs.writeFileSync(path.join(dir, 'media/dot.png'), 'small');
   const saved = await run(dir, 'cloud_save');
-  // public as projects were before they became packages (only the Hub's own migration of them is left)
-  await env.DB.prepare(`UPDATE projects SET published = latest, title = 'Clip film', license = 'view-only', published_at = ? WHERE id = ?`)
-    .bind(t, saved.project)
-    .run();
-  // one's own project comes whole, later or not: syncing it compares every file
+  const snapshot = async (id: string) =>
+    JSON.parse(new TextDecoder().decode(new Uint8Array(await (await bucket.get(`snapshots/${id}.json`))!.arrayBuffer()))) as {
+      files: Record<string, { sha256: string }>;
+    };
+  const before = (await snapshot(saved.snapshot)).files['media/clip.mp4'];
+
+  // one's own: opens with its documents; the clip is not there yet, and nothing takes it for deleted
   const mine = await run(dir, 'cloud_open', { id: saved.project, later: true });
-  assert.ok(fs.existsSync(path.join(mine.dir, 'media/clip.mp4')) && mine.later === undefined);
-  as(bo);
-  const copy = await run(dir, 'cloud_open', { id: saved.project, later: true });
-  assert.equal(copy.later, 1);
-  assert.ok(!fs.existsSync(path.join(copy.dir, 'media/clip.mp4')));
-  assert.equal(read(copy.dir, 'media/dot.png'), 'small');
-  assert.equal((await run(copy.dir, 'info')).later, 1);
-  assert.deepEqual(await run(copy.dir, 'fetch_media'), [{ kind: 'video', name: 'clip.mp4', path: 'media/clip.mp4' }]);
-  assert.ok(Buffer.compare(fs.readFileSync(path.join(copy.dir, 'media/clip.mp4')), clip) === 0);
-  assert.equal((await run(copy.dir, 'info')).later, undefined);
+  assert.equal(mine.later, 1);
+  assert.ok(!fs.existsSync(path.join(mine.dir, 'media/clip.mp4')));
+  assert.equal(read(mine.dir, 'media/dot.png'), 'small');
+  assert.equal(changesHere(mine.dir, mine.name).work, false, 'a file still to come is no change here');
+  write(mine.dir, 'compositions/new.json', '{"elements":[]}');
+  const between = await run(mine.dir, 'cloud_save');
+  const files = (await snapshot(between.snapshot)).files;
+  assert.deepEqual(files['media/clip.mp4'], before, 'a save before it came still names the clip, as the cloud has it');
+  assert.equal(files['library/media-later.json'], undefined, 'the list is this copy’s own');
+  assert.equal(between.uploaded < clip.length, true, 'and sends none of its bytes');
+  assert.deepEqual(await run(mine.dir, 'fetch_media'), [{ kind: 'video', name: 'clip.mp4', path: 'media/clip.mp4' }]);
+  assert.ok(Buffer.compare(fs.readFileSync(path.join(mine.dir, 'media/clip.mp4')), clip) === 0, 'read as its owner');
+  assert.equal((await run(mine.dir, 'info')).later, undefined);
+
   as(ana);
+  await run(dir, 'cloud_delete', { id: saved.project });
+});
+
+test('a pull while a file is still to come: the cloud’s newer version is written, and the old download is not', async () => {
+  as(ana);
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media/clip.mp4'), crypto.randomBytes(300 * 1024));
+  const saved = await run(dir, 'cloud_save');
+  const other = await run(dir, 'cloud_open', { id: saved.project, later: true });
+  assert.equal(other.later, 1);
+  const v2 = crypto.randomBytes(300 * 1024);
+  fs.writeFileSync(path.join(dir, 'media/clip.mp4'), v2);
+  await run(dir, 'cloud_save');
+  const pulled = await run(other.dir, 'cloud_pull');
+  assert.ok(pulled.updated.includes('media/clip.mp4'), JSON.stringify(pulled));
+  assert.equal((await run(other.dir, 'info')).later, undefined, 'it left the list');
+  assert.deepEqual(await run(other.dir, 'fetch_media'), []);
+  assert.ok(Buffer.compare(fs.readFileSync(path.join(other.dir, 'media/clip.mp4')), v2) === 0);
   await run(dir, 'cloud_delete', { id: saved.project });
 });
 
@@ -247,4 +259,21 @@ test("a person signed in here saves as themselves even with MOGA's admin token i
     fs.rmSync(file, { force: true });
   }
   assert.equal((await run(tmpProject(), 'hub_me')).as, 'moga', 'nobody signed in: the admin token acts as MOGA, and says so');
+});
+
+test('a project made here whose first save never came is let go by the Hub; the next save makes another', async () => {
+  as(ana);
+  const dir = tmpProject();
+  write(dir, 'media/big.bin', 'x'.repeat(5000));
+  await ownQuota(env, 'user_ana', 10);
+  await assert.rejects(run(dir, 'cloud_save'), /needs .* of cloud space/);
+  await ownQuota(env, 'user_ana', null);
+  const made = cloudOf(dir)!;
+  assert.match(made, /^pj/);
+  assert.ok(!(await run(dir, 'cloud_projects')).projects.some((p: { id: string }) => p.id === made), 'not listed before its first save');
+  // a day later its room, holding nothing, lets it go (hub/room-meta.ts settle): as a deletion does
+  assert.equal((await fetch(`${url}/v1/projects/${made}`, { method: 'DELETE', headers: { authorization: `Bearer ${ana}` } })).status, 200);
+  const saved = await run(dir, 'cloud_save');
+  assert.notEqual(saved.project, made);
+  assert.ok((await run(dir, 'cloud_projects')).projects.some((p: { id: string }) => p.id === saved.project));
 });

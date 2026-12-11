@@ -2,6 +2,97 @@
   "$comment": "What each version brings, newest first. The Studio shows the versions since the one a person last saw (studio/features/changelog.tsx), the web serves them at /changelog, and a GitHub release takes its notes from here. Add the next version on top before raising studio/nsh.json.",
   "versions": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-09",
+      "summary": {
+        "zh": "桌面版正式推出，人人都能直接下载使用；预览和烘焙快了很多，云端工程支持端到端加密和云端渲染，外部 Agent 也能直接编辑云端工程。",
+        "en": "The desktop app is out for everyone, no invite needed; preview and baking are much faster, cloud projects get end-to-end encryption and cloud renders, and outside agents can edit them directly.",
+        "ja": "デスクトップ版を正式公開し、招待なしで誰でも使えます。プレビューとベイクが大幅に速くなり、クラウドのプロジェクトはエンドツーエンド暗号化とクラウドレンダーに対応し、外部のエージェントも直接編集できます。"
+      },
+      "changes": [
+        {
+          "zh": "桌面版正式推出：任何人都可以直接下载使用，不再需要邀请码或排队；也可以直接在网页版 app.trymoga.app 上用。",
+          "en": "The desktop app is out for everyone: download it and start, with no invite code or waitlist. The web version at app.trymoga.app works the same.",
+          "ja": "デスクトップ版を正式公開：招待コードもウェイトリストもなく、誰でもダウンロードしてすぐ使えます。Web 版 app.trymoga.app でも同じように使えます。"
+        },
+        {
+          "zh": "云端工程：每个工程的文件可以端到端加密（账号密钥加恢复密钥），存到云端的内容 MOGA 也读不到；云端保存更稳，第一次保存完成后才出现在列表里。",
+          "en": "Cloud projects: a project's files can be end-to-end encrypted (an account key and a recovery key), so what is kept in the cloud is unreadable to MOGA too; cloud saves are steadier, and a project is listed once its first save lands.",
+          "ja": "クラウドのプロジェクト：ファイルをエンドツーエンドで暗号化できます（アカウントキーと回復キー）。クラウドに保存した内容は MOGA にも読めません。保存はより安定し、最初の保存が終わってから一覧に表示されます。"
+        },
+        {
+          "zh": "预览更快更稳：网页版在 Chrome 里烘焙快了约 10 倍，烘焙时界面依然跟手（iPad 上尤其明显）；播放头先跟手，复杂的帧等停下再画；上千个形状的海报也能流畅播放。",
+          "en": "A faster, steadier preview: the web version bakes about 10× faster in Chrome and the UI stays responsive while it bakes, above all on iPad; the playhead follows your hand first and heavy frames wait until you stop; posters of a thousand shapes play smoothly.",
+          "ja": "プレビューがより速く安定しました：Web 版は Chrome でのベイクが約 10 倍速くなり、ベイク中も UI が手に追従します（特に iPad）。再生ヘッドはまず手に追従し、重いフレームは止めてから描きます。数千のシェイプのポスターもなめらかに再生します。"
+        },
+        {
+          "zh": "内存上限：MOGA 按电脑的内存安排渲染和烘焙，给 Studio 留出空间，内存紧张时暂停多余的页面。",
+          "en": "Memory cap: MOGA sizes renders and bakes to the machine's memory, keeps room for the Studio, and pauses extra pages when memory runs short.",
+          "ja": "メモリ上限：MOGA はマシンのメモリに合わせてレンダーとベイクを割り当て、Studio の余地を残し、メモリが足りなくなると余分なページを一時停止します。"
+        },
+        {
+          "zh": "「调整」可以在合成里调元素的数值和关键帧；新增「预合成」；素材库只打开合成，和 After Effects 一样。",
+          "en": "Adjust tunes an element's values and keyframes in its composition, Precompose is new, and the library opens only compositions, as After Effects does.",
+          "ja": "「調整」で要素の値とキーフレームをコンポジション内で調整でき、「プリコンポーズ」を追加しました。ライブラリは After Effects と同じくコンポジションだけを開きます。"
+        },
+        {
+          "zh": "把合成导出成可以离线播放的 HTML 幻灯片，带上素材和组件。",
+          "en": "Export a composition's timeline as an HTML slide deck that plays offline, with its media and components.",
+          "ja": "コンポジションのタイムラインを、素材とコンポーネントごとオフラインで再生できる HTML スライドとして書き出せます。"
+        },
+        {
+          "zh": "视频会播放自己的声音；素材库里每一项（视频、图片、声音、素材、技能）都能批注；对话里的文字可以选中复制；自定义模型 ID 有了单独的输入框。",
+          "en": "Videos play their own sound; every library item (videos, pictures, sounds, assets, skills) takes notes; words in the conversation can be selected and copied; custom model IDs get a field of their own.",
+          "ja": "動画は自分の音を再生します。ライブラリのすべての項目（動画、画像、サウンド、素材、スキル）にメモを付けられます。会話の文字を選択してコピーできます。カスタムモデル ID に専用の入力欄ができました。"
+        },
+        {
+          "zh": "云端同步更可靠：一次改动要么全部生效要么都不生效；新建的云端工程第一次保存就加入同步；被其他设备接管时会说清楚。",
+          "en": "Steadier cloud sync: a change applies whole or not at all, a new cloud project joins sync at its first save, and a copy taken over by another device says so.",
+          "ja": "クラウド同期がより確実に：変更は全部反映されるか何も反映されないかのどちらかです。新しいクラウドプロジェクトは最初の保存で同期に加わり、別の端末に引き継がれたコピーはそう表示します。"
+        },
+        {
+          "zh": "云端渲染：把导出的视频传到云端，在任何设备上下载。",
+          "en": "Cloud renders: send a render's video to the cloud and download it on any device.",
+          "ja": "クラウドレンダー：書き出した動画をクラウドに送り、どの端末からでもダウンロードできます。"
+        },
+        {
+          "zh": "外部 Agent 可以通过 hub.trymoga.app/mcp/projects 登录（OAuth），直接读写你的云端工程，用的是和 moga mcp 一样的操作。",
+          "en": "Outside agents sign in with OAuth at hub.trymoga.app/mcp/projects and read and edit your cloud projects with the same operations as moga mcp.",
+          "ja": "外部のエージェントが hub.trymoga.app/mcp/projects に OAuth でサインインし、moga mcp と同じ操作でクラウドのプロジェクトを読み書きできます。"
+        },
+        {
+          "zh": "批注：Agent、MCP 和命令行在同一个地方读到每条批注；批注会攒成一批，交给正在听的那一方。",
+          "en": "Notes: the agent, MCP and the command line read every note from one place, and notes wait in a batch for whoever is listening.",
+          "ja": "メモ：エージェント、MCP、コマンドラインがすべてのメモを同じ場所から読みます。メモはまとめて、聞いている側に渡されます。"
+        },
+        {
+          "zh": "选区工具栏：时间以标签显示，可以手动加结束时间；聊天不在侧栏时，批注留在一个单独的「批注」按钮上；在 iPad 上可以左右滑动。",
+          "en": "The selection toolbar shows times as chips with an end you can add by hand, keeps notes on a plain Note button when the chat is off the rail, and scrolls sideways on iPad.",
+          "ja": "選択ツールバー：時間をチップで表示し、終わりを手で追加できます。チャットがレールにないときはメモを専用の「メモ」ボタンに置き、iPad では横にスクロールできます。"
+        },
+        {
+          "zh": "形状：椭圆、多边形和星形预设，可以在参数面板里调整并加关键帧；调整图层可以作为参数调色，独奏时不带调色。",
+          "en": "Shapes: ellipse, polygon and star presets, tuned and keyframed in the params panel; adjustment elements grade as params, and solo leaves grades out.",
+          "ja": "シェイプ：楕円、多角形、星のプリセットをパラメータパネルで調整し、キーフレームを打てます。調整レイヤーはパラメータとしてグレーディングでき、ソロではグレードを外します。"
+        },
+        {
+          "zh": "Studio：导出设置一行显示、需要时再展开，进度条平滑前进；素材还在下载时在预览顶部显示，画面不再跳动；每个元素在各处都显示自己的图标；工程名和简介在「工程」菜单里设置。",
+          "en": "Studio: export rows fit on one line with settings on demand and a progress line that glides; media still downloading shows as a chip in the preview header, so the frame no longer jumps; every element shows its own icon wherever it is named; a project's name and about are set from the Project menu.",
+          "ja": "Studio：書き出しの設定は一行にまとまり必要なときだけ開き、進捗バーはなめらかに進みます。ダウンロード中の素材はプレビューのヘッダーに表示され、画面が跳ねなくなりました。要素はどこでも自分のアイコンで表示されます。プロジェクトの名前と説明は「プロジェクト」メニューから設定します。"
+        },
+        {
+          "zh": "登录先显示验证码，需要时才打开浏览器；退出登录也会退出浏览器里的账号，方便切换账号。网页版有新版本时会提示刷新。",
+          "en": "Sign-in shows its code first and opens the browser only when asked; signing out also ends the browser's sign-in, so you can switch accounts. The web version offers to refresh when a new version is out.",
+          "ja": "サインインは最初にコードを表示し、ブラウザは求められたときだけ開きます。サインアウトするとブラウザ側のサインインも終わるので、アカウントを切り替えられます。Web 版は新しいバージョンが出ると再読み込みを提案します。"
+        },
+        {
+          "zh": "MCP 设置改用 npx -y moga-studio@latest mcp，每次启动都会用上最新版。",
+          "en": "MCP setup now uses npx -y moga-studio@latest mcp, so each start runs the newest MOGA.",
+          "ja": "MCP の設定は npx -y moga-studio@latest mcp になり、起動のたびに最新の MOGA が使われます。"
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-05",
       "summary": {

@@ -1,6 +1,6 @@
 // MOGA Hub on this computer, with the example components (examples/components) published to it, previews and all.
 // node scripts/hub-local.ts [--port 8788] [--sign-in-as <name>] [--projects]; then run the Studio or `moga` with
-// MOGA_HUB_URL=http://127.0.0.1:8788. --sign-in-as answers sign-in without a browser, as that person. --projects also
+// MOGA_HUB_URL=http://127.0.0.1:8788 (MOGA_BETA_URL: where it checks invite passes). --sign-in-as answers sign-in without a browser, as that person. --projects also
 // publishes the official samples (@moga/sample, @moga/sample-en: scripts/sample-package.ts) and two example projects to
 // the Marketplace as MOGA's own project packages, covers and all.
 import fs from 'node:fs';
@@ -18,7 +18,11 @@ const token = 'local';
 const as = process.argv.indexOf('--sign-in-as');
 const person = as > 0 ? process.argv[as + 1] : '';
 const workos = person ? await fakeWorkos({ id: 'user_local', email: 'you@example.com', first_name: person }) : null;
-const { url } = await serve({ DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: token, WORKOS_CLIENT_ID: 'client_local', WORKOS_API: workos?.url }, port);
+// MOGA_BETA_URL: the invite codes a Marketplace creator redeems (hub/creators.ts), from a copy of trymoga.app
+const { url } = await serve(
+  { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: token, WORKOS_CLIENT_ID: 'client_local', WORKOS_API: workos?.url, BETA_URL: process.env.MOGA_BETA_URL },
+  port,
+);
 process.env.MOGA_HUB_URL = url;
 process.env.MOGA_HUB_TOKEN = token;
 

@@ -1,105 +1,32 @@
 // The library (DP1.8, DP1.2): what a person judged, and what can be reused.
 //   library/examples/<id>.json   one piece of feedback: a comment at a moment, or a judged example
 //                                (good: an exemplar to reuse; bad: a failure to never repeat). One record for all of
-//                                them: a comment can carry a verdict and scores, a mark can carry a thread and a status.
+//                                them: a comment can carry a verdict, a mark can carry a thread and a status.
 //                                A mark keeps a snapshot of what it judged; a comment does not (it is placed by anchor).
 //   library/examples/<id>.png    the frame it was judged on, when one was rendered
 //   library/templates/<name>.json  a reusable clip, track or whole composition, promoted from a good example
-// Scores on the library's dimensions and reusable feedback phrases live in ratings.ts.
 // An example keeps a snapshot of exactly what was judged, so it still means something after the work is changed.
 // Bad examples are the visual equivalent of failing test cases: verification checks new work against them.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { noteAddress, noteAddresses } from './composition-note-addresses.ts';
 import * as MG from '../core/core.ts';
-import type { Asset, Attempt, Doc, DocV1, Layer, NoteReply, Scene, Who } from '../core/types.ts';
+import type { Asset, Doc, DocV1, Layer, Scene } from '../core/types.ts';
+import type { Example, JudgedExample, ListedExample, TemplateKind, TemplateSummary, Verdict } from '../core/library.ts';
+export type { Example, Region, Scope, TemplateKind, Verdict } from '../core/library.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
+import { onExists } from './note-on.ts';
 
-export type Verdict = 'good' | 'bad';
-/** What a judgement is about, from the whole video down to one element. */
-/** layer: one element, which may be a nested composition (judged whole). */
-export type Scope = 'composition' | 'range' | 'frame' | 'track' | 'layer' | 'asset' | 'reference';
-/** A circled part of the frame, in composition pixels (1920 × 1080 for 1080p), or a reference video's own pixels. */
-export type Region = { x: number; y: number; w: number; h: number };
 /** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
 const filesOf = (e: Example): string[] => [e.still, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
 
-export type Example = {
-  id: string;
-  /** Good or bad; a plain comment has none. */
-  verdict?: Verdict;
-  scope: Scope;
-  composition?: string;
-  asset?: string;
-  /** A reference video's path in the project (media/ref.mov); with from/to, t and region: which part of it. */
-  reference?: string;
-  /** A track is every layer of a composition that shows the same asset (or the same inline layer id). */
-  track?: string;
-  layer?: string;
-  t?: number;
-  from?: number;
-  to?: number;
-  region?: Region;
-  /** A layer judged over part of its time: from/to on the element's own clock (0 is where it starts). */
-  local?: { from: number; to: number };
-  /** Layers inside the region when it was drawn. */
-  layers?: string[];
-  note: string;
-  /** The @names in the note: people, agents or skills it is addressed to. */
-  mentions?: string[];
-  /** The vaguer note or example this one makes precise (an agent naming the asset a person meant). */
-  refines?: string;
-  /** The change (commit) it is about: feedback written on a step of the history. */
-  about?: string;
-  tags: string[];
-  /** Scores from 1 to 5 on the library's dimensions (library/dimensions.json), e.g. { 可读性: 2 }. */
-  scores?: Record<string, number>;
-  /** Reusable feedback it says (library/phrases.json ids), e.g. 画面太简陋, linked rather than retyped. */
-  phrases?: string[];
-  author: string;
-  /** Who wrote it, exactly (core/types.ts Who). */
-  by?: Who;
-  createdAt: string;
-  /** The judged frame, relative to the project. */
-  still?: string;
-  /**
-   * A mark on a stretch (good or bad) keeps the stretch as it looked then: a small MP4 and a strip of frames, relative
-   * to the project. They outlive fixes and deleted sources, so a bad case can still be watched as the draft it was.
-   */
-  clip?: string;
-  strip?: string;
-  /** Exactly what was judged, as it was then: only a mark has one (a comment points at the live document). */
-  snapshot?: unknown;
-  /** Fingerprint of the judged element (an element, a nested composition, a track or an asset), used to catch it coming back. */
-  hash?: string;
-  /** Bad: the rule that now catches it, and the reason it does. */
-  guard?: { rule: string; how?: string };
-  /** Where it sits as one path (addressOf), added when listed. */
-  address?: string;
-  /** Good: what it became. */
-  promoted?: { asset?: string; template?: string };
-  // ---- as a review note (a comment): see Note in core/types.ts
-  /** Open: something to do about it; resolved: done (a mark without one: a bad one is open until a rule guards it). */
-  status?: 'open' | 'resolved';
-  resolution?: string;
-  thread?: NoteReply[];
-  review?: 'waiting' | 'accepted' | 'rejected';
-  keep?: { path: string; rejected: unknown; accepted: unknown }[];
-  anchor?: { offset: number; version: string; in?: string };
-  attempts?: Attempt[];
-};
 /** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
 export const isMark = (e: Example) => e.snapshot !== undefined && e.snapshot !== null;
-export type TemplateKind = 'clip' | 'track' | 'composition';
 /** A reusable piece of a timeline. Scene times start at 0. */
-export type Template = {
-  name: string;
-  kind: TemplateKind;
-  description: string;
-  from?: string;
-  duration: number;
+export type Template = TemplateSummary & {
   scenes: Scene[];
   assets: Record<string, Asset>;
 };
@@ -111,12 +38,12 @@ const readJSON = <T>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
  * composition a judgement was in, or with scope scene the one judged whole): element ids are unique in a composition,
  * so the element alone names it, and a nested composition judged whole is scope layer.
  */
-export function asExample(raw: Example & { scope: Scope | 'scene'; scene?: string }): Example {
+export function asExample(raw: (Example | (Omit<Example, 'scope'> & { scope: 'scene' })) & { scene?: string }): Example {
   const { scene, ...e } = raw;
-  if ((e.scope as string) === 'scene') return { ...e, scope: 'layer', layer: scene ?? 'main' };
+  if (e.scope === 'scene') return { ...e, scope: 'layer', layer: scene ?? 'main' };
   // a comment said in a scene is on the clock of the nested composition the scene became
-  if (scene !== undefined && e.anchor && !e.layer && e.anchor.in === undefined) return { ...e, anchor: { ...e.anchor, in: scene } } as Example;
-  return e as Example;
+  if (scene !== undefined && e.anchor && !e.layer && e.anchor.in === undefined) return { ...e, anchor: { ...e.anchor, in: scene } };
+  return e;
 }
 /** True when a layer mark judged a whole nested composition (its snapshot holds the shot, not one element). */
 const wholeShot = (e: Pick<Example, 'scope' | 'snapshot'>) => e.scope === 'layer' && typeof (e.snapshot as { scene?: unknown })?.scene === 'object';
@@ -146,7 +73,9 @@ const sec = (n: number) => `${+n.toFixed(2)}s`;
  *   asset:botCard · media/ref.mov@1.5s-3s · /Users/me/clips/a.mov@2s
  * A region adds #x,y,w,h.
  */
-export function addressOf(e: Pick<Example, 'scope' | 'composition' | 'asset' | 'reference' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>): string {
+export function addressOf(
+  e: Pick<Example, 'scope' | 'composition' | 'on' | 'asset' | 'reference' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>,
+): string {
   const when =
     e.t !== undefined && e.from === undefined
       ? `@${sec(e.t)}`
@@ -155,6 +84,7 @@ export function addressOf(e: Pick<Example, 'scope' | 'composition' | 'asset' | '
         : '';
   const where = e.region ? `#${[e.region.x, e.region.y, e.region.w, e.region.h].map(Math.round).join(',')}` : '';
   if (e.reference) return `${e.reference}${when}${where}`;
+  if (e.on) return `${e.on}${when}${where}`;
   if (e.scope === 'asset') return `asset:${e.asset}`;
   const c = e.composition ?? '';
   switch (e.scope) {
@@ -245,34 +175,31 @@ export class Library {
     f: {
       verdict?: Verdict;
       composition?: string;
+      /** Feedback on this library item (kind:name). */
+      on?: string;
       asset?: string;
       reference?: string;
       open?: boolean;
-      /** Only marks scored on this dimension, within min..max. */
-      dimension?: string;
-      min?: number;
-      max?: number;
-      phrase?: string;
       /** Comments too, not only marks. */
       all?: boolean;
     } = {},
-  ): Example[] {
+  ): ListedExample[] {
     const d = this.dir('examples');
     if (!fs.existsSync(d)) return [];
+    const addresses = noteAddresses(this.project.dir);
     return fs
       .readdirSync(d)
       .filter((n) => n.endsWith('.json'))
-      .map((n) => asExample(readJSON<Example>(path.join(d, n))))
+      .map((n) => noteAddress(asExample(readJSON(path.join(d, n))), addresses))
       .filter(
         (e) =>
           (f.all || isMark(e)) &&
           (!f.verdict || e.verdict === f.verdict) &&
           (!f.composition || e.composition === f.composition) &&
+          (!f.on || e.on === f.on) &&
           (!f.asset || e.asset === f.asset) &&
           (!f.reference || e.reference === f.reference) &&
-          (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)) &&
-          (!f.phrase || !!e.phrases?.includes(f.phrase)) &&
-          (!f.dimension || (e.scores?.[f.dimension] !== undefined && e.scores[f.dimension] >= (f.min ?? 1) && e.scores[f.dimension] <= (f.max ?? 5))),
+          (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)),
       )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((e) => ({ ...e, address: addressOf(e), ...(this.gone(e) ? { gone: true } : {}) }));
@@ -280,15 +207,16 @@ export class Library {
   example(id: string): Example {
     const f = this.exampleFile(id);
     if (!fs.existsSync(f)) throw new Error(`example ${id} not found`);
-    return asExample(readJSON(f));
+    return noteAddress(asExample(readJSON(f)), noteAddresses(this.project.dir));
   }
   save(e: Example): Example {
-    writeJSON(this.exampleFile(e.id), e);
+    writeJSON(this.exampleFile(e.id), noteAddress(e, noteAddresses(this.project.dir), true));
     return e;
   }
   /** The thing an example was judged on no longer exists (deleted, or a linked video moved): its clip and snapshot remain. */
   gone(e: Example): boolean {
     if (e.reference) return !fs.existsSync(path.resolve(this.project.dir, e.reference));
+    if (e.on) return !onExists(this.project, e.on);
     if (e.composition) return !this.project.list('compositions').includes(e.composition);
     if (e.asset) return !this.project.list('assets').includes(e.asset);
     return false;
@@ -325,7 +253,7 @@ export class Library {
   }
 
   /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. */
-  make(input: Omit<Example, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'tags' | 'author'> & { tags?: string[]; author?: string }): Example {
+  make(input: Omit<JudgedExample, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'author'> & { author?: string }): JudgedExample {
     // scope scene and a scene field are the old way to name a nested composition
     const i = asExample(input as Example) as typeof input;
     const assets = this.project.assets();
@@ -335,7 +263,6 @@ export class Library {
       ...i,
       ...(mentions.length ? { mentions } : {}),
       id,
-      tags: i.tags ?? [],
       author: i.author ?? 'human',
       createdAt: new Date().toISOString(),
     };
@@ -398,7 +325,7 @@ export class Library {
       case 'track':
         return judgeTrack();
     }
-    function judgeElement(): Example {
+    function judgeElement(): JudgedExample {
       const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
       const l = kl && all.find((x) => x.id === kl.id);
       if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
@@ -422,7 +349,7 @@ export class Library {
         hash: fingerprint(layerLook(l, assets)),
       };
     }
-    function judgeTrack(): Example {
+    function judgeTrack(): JudgedExample {
       if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
       const parts = MG.layersOf(c)
         .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)

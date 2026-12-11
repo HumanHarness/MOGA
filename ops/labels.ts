@@ -1,7 +1,7 @@
 // Colour labels and composition icons (core/labels.ts) where the Studio reads them: a composition's in info and the
 // library, each inline composition's on the timeline, and every library row's colour by its kind.
 import { DEFAULT_ICON, DEFAULT_LABEL, KIND_LABEL, componentLook, inlineCompositions, isCompositionIcon, isLabel, type Label } from '../core/labels.ts';
-import type { Compiled, Doc } from '../core/types.ts';
+import type { Compiled, Doc, Layer } from '../core/types.ts';
 import * as projects from './projects.ts';
 import { projectSchemas } from './components.ts';
 import type { Project } from './project.ts';
@@ -21,6 +21,8 @@ export function nestedOf(c: Compiled) {
     .map((g) => ({
       id: g.id,
       parent: g.parent,
+      ...(g.camera ? { camera: true } : {}),
+      ...(g.shared ? { shared: true } : {}),
       start: +g.start.toFixed(3),
       end: +g.end.toFixed(3),
       transition: g.transition?.type ?? 'cut',
@@ -28,7 +30,22 @@ export function nestedOf(c: Compiled) {
     }));
 }
 
-type Row = Labelled & { kind: string; name: string; media?: string; project?: { id: string } };
+// A sequence determines its parts' starts. An attachment measures its offset from another part.
+export function elementLayout(doc: Doc) {
+  const elementOrder: string[] = [];
+  const parts: Record<string, string | null> = Object.create(null);
+  function visit(elements: Layer[], sequence?: boolean) {
+    for (const element of elements) {
+      elementOrder.push(element.id);
+      if (sequence) parts[element.id] = element.attach?.to ?? null;
+      if (element.elements) visit(element.elements, element.sequence);
+    }
+  }
+  visit(doc.elements ?? [], doc.sequence);
+  return { elementOrder, ...(Object.keys(parts).length ? { sequenceTiming: parts } : {}) };
+}
+
+type Row = Labelled & { kind: string; name: string; media?: string; project?: { id: string }; inline?: unknown };
 /**
  * Gives each library row its colour: a composition its own label and icon (from this project or the other one it is
  * in), an asset its type's, a component, a video, a picture or a sound its kind's. Returns the rows.
@@ -39,6 +56,7 @@ export function labelRows<R extends Row>(rows: R[], here: Project, others: Proje
   const schemasOf = (dir: string) => schemas.get(dir) ?? (schemas.set(dir, projectSchemas(dir)), schemas.get(dir)!);
   for (const r of rows) {
     if (r.kind === 'composition') {
+      if (r.inline) continue;
       const p = r.project ? by.get(r.project.id) : here;
       Object.assign(r, labelsOf((p?.get('compositions', r.name) as Doc | undefined)?.meta));
     } else if (r.kind === 'asset') {

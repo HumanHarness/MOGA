@@ -194,7 +194,7 @@ function Breakdown() {
                       <Text
                         class={`${SMALL} tabular-nums text-primary hover:underline`}
                         onPress={() => showAll.set(true)}
-                        accessibilityRole="button"
+                        role="button"
                         testID="context-tools-more"
                       >
                         {tr('context.tools_more', { count: tools.length - TOOL_ROWS })}

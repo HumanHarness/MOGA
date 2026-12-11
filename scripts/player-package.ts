@@ -23,7 +23,7 @@ const DIST = path.join(SRC, 'dist');
 const check = process.argv.includes('--check');
 
 /** Version of the player's API (the ctx it hands renderAt and the mount options), not of MOGA. */
-export const PLAYER_VERSION = '0.2.0';
+export const PLAYER_VERSION = '0.3.0';
 const BANNER = `// @moga/player ${PLAYER_VERSION}: plays a MOGA component outside MOGA (https://trymoga.app). MIT License, (c) 2026 HumanHarness.
 // Built from packages/player/player.ts in github.com/humanharness/moga; the spec it follows is docs/motion-spec.md there.`;
 

@@ -4,11 +4,12 @@
 // watch: added where only the new version shows it, removed where only the old one did, changed where both show it
 // differently. A change that plays the same (a name, a note) has no stretch at all. The play bar draws them.
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
+import { placementKey } from '../core/placement.ts';
 import { MG } from './project.ts';
 
-export type PlayStatus = 'added' | 'removed' | 'changed';
-/** A stretch of the shared clock (seconds, from inclusive, to exclusive) where the element plays differently. */
-export type Play = { from: number; to: number; status: PlayStatus };
+import type { Play } from '../core/change-review.ts';
+export type { Play } from '../core/change-review.ts';
+export type PlayStatus = Play['status'];
 
 /** What one element is on screen at time t (seconds of its composition), as data: null where it is not shown. */
 type Look = (t: number) => string | null;
@@ -26,7 +27,8 @@ function groupLook(c: Compiled, g: CompiledGroup): Look {
     if (!live) return null;
     const cam = g.camera ? MG.layerProps(g.camera, t - g.start, c) : null;
     const layers = g.layers.filter((l) => shown(l, t)).map((l) => [l.id, MG.layerProps(l, t - l.start, c)]);
-    return sig([g.background ?? null, live.pin, live.inType, live.pout, live.outType, cam, layers]);
+    const placement = g.transform ? placementKey(MG.layerProps(g.transform, live.lt, c), c.meta.width, c.meta.height) : [];
+    return sig([g.background ?? null, live.pin, live.inType, live.pout, live.outType, cam, placement, layers]);
   };
 }
 /** The element's look in one compiled version, and the stretch it can show in (null: not in this version). */

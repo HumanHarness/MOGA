@@ -21,15 +21,18 @@ import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
-import { CloudStatus } from './features/cloud-sync';
+import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import { PreviewPane } from './features/preview';
+import { installAppIcon } from './features/app-icon';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
+import { watchForNewBuild } from './features/web-update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import { loadCamera } from './features/camera';
-import { PerfRecorder } from './features/perf-recorder';
+import { BenchBar, PerfRecorder } from './features/perf-recorder';
+import { benchFromLink } from './features/bake-bench';
 import {
   dockBack,
   dragAt,
@@ -56,19 +59,21 @@ import { bakeAsShown } from './features/bake-preview';
 import { error, info, launching, loadChats, loadProject, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
-import './launch';
-import { op, projectId, WEB, type ProjectEntry } from './api';
+import { rpc, projectId, WEB } from './api';
 import { bindShortcuts } from './shortcuts';
 import { unzoom, Zoomed } from './ui/zoom';
 import { FormatDialog } from './features/format';
-import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
+import { ExportDialog, EXPORTS } from './features/export';
+import { ExportsPane } from './features/export-pane';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { MissingDialog } from './features/missing';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { AskFirst } from './ui/ask';
 import { FeedbackShareDialog } from './features/feedback-share';
+import { CopySharedDialog, PublicShareDialog, ViewBanner } from './features/public-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
+import { TeamFlowDialog } from './features/team-flow';
 import { PublishDialog } from './features/publish';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
@@ -83,7 +88,10 @@ import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
-import { openLinked } from './features/projects';
+import { goTo, openLinked, openShared, packProject } from './features/projects';
+import { addressReady, followLinks, incoming, offerDesktop, showPlace } from './features/place';
+import { opensProject } from '../core/place-link.ts';
+import { launcherReady, launchWindow, reloaded } from './launch';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
@@ -122,10 +130,10 @@ onScope(() => {
     },
     alert: () => failures() > 0,
     note: railNote,
-    // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
+    // the control bar: what is done with the whole project, and how the library lists (its cloud sync is the rail's,
+    // features/cloud-panel.tsx)
     actions: () => (
       <View class="flex-row items-center gap-(--space-1)">
-        <CloudStatus />
         <ProjectMenu />
         <LibraryViewSwitch />
       </View>
@@ -379,8 +387,10 @@ const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
 async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
+  watchForNewBuild();
   void loadCamera();
-  const id = await Storage.getItem('moga.project').catch(() => null);
+  // a web page's address names its project (features/place.ts), so each browser tab reloads into its own
+  const id = incoming.local ?? (await Storage.getItem('moga.project').catch(() => null));
   // the released app starts its own MOGA when nothing answers (features/engine.ts): the first time it unpacks, so the
   // splash gives way to the lock's "Starting MOGA" while it does, and the project loads once MOGA answers
   const engine = ensureEngine();
@@ -391,19 +401,20 @@ async function start(first: Win) {
   // the start screen opens no project behind it: what it shows needs none, and reading one (its compositions, a stage
   // drawing its first composition, its conversations) made opening the app slow, on the web with every project ever
   // opened read into memory first. The project is read once one is opened from it (loadOnEntering)
-  const deferred = await first.run(startScreenFirst);
+  await launcherReady;
+  const deferred = launching.of(first)() === true;
+  if (deferred) first.run(loadOnEntering);
   // a project this MOGA doesn't list (another MOGA's, or one forgotten since) is not asked for at all: every call on it
   // would fail, some where nothing catches it
   const known =
-    !deferred && id
-      ? await op<ProjectEntry[]>('list_projects').then(
+    !first.closed && !deferred && id
+      ? await rpc('list_projects', {}, first).then(
           (l) => l.some((p) => p.id === id && !p.missing),
           () => true,
         )
       : false;
   try {
-    if (deferred) first.run(loadOnEntering);
-    else {
+    if (!first.closed && !deferred) {
       await first.run(() => {
         if (id && known) projectId.set(id);
         return loadProject();
@@ -420,25 +431,24 @@ async function start(first: Win) {
   }
   // a build in the beta opens only for invited people: nothing else is asked over the lock. MOGA started only after
   // the launch (the lock asked for `moga serve`): load what found nothing then
-  if ((await untilUnlocked()) && !deferred)
-    await first.run(async () => {
-      await loadProject();
-      await Promise.all([loadChats(), loadPlugins()]);
-    });
+  if ((await untilUnlocked()) && !deferred && !first.closed) {
+    await first.run(loadProject);
+    await first.run(() => Promise.all([loadChats(), loadPlugins()]));
+  }
   // a link from the site's samples (?open=) goes straight into that project, past the start screen
   if (await first.run(openLinked)) first.run(() => launching.set(false));
+  // then the tab, change and time the address names, and from now on the address follows the window
+  if (opensProject(incoming) && first.run(() => untracked(launching)) === false) {
+    await first.run(() => showPlace(incoming)).catch(() => {});
+    if (!reloaded) first.run(() => offerDesktop(incoming));
+  }
+  addressReady();
+  first.run(followLinks);
   // what is new since the version last seen, over the start screen
   showWhatsNew();
   // then, once on this computer, whether anonymous usage analytics may be sent
   void askAnalytics();
   await reopenWindows();
-}
-
-/** Whether this window opens on the start screen, once launch.ts has read it (null until then). */
-async function startScreenFirst(): Promise<boolean> {
-  const w = here();
-  while (w.run(() => untracked(launching)) === null) await new Promise((r) => setTimeout(r, 20));
-  return w.run(() => untracked(launching)) === true;
 }
 
 /** After a start screen that opened no project: the first time the window leaves it, the project is read, unless the
@@ -453,9 +463,9 @@ function loadOnEntering() {
     setTimeout(
       () =>
         void w.run(async () => {
-          if (untracked(info) || untracked(projectId)) return;
+          if (w.closed || untracked(info) || untracked(projectId)) return;
           await loadProject();
-          await Promise.all([loadChats(), loadPlugins()]);
+          await w.run(() => Promise.all([loadChats(), loadPlugins()]));
         }),
       0,
     );
@@ -466,7 +476,8 @@ function loadOnEntering() {
 function App() {
   followProject();
   offerNewerVersion();
-  const first = () => scopes()[0] === here();
+  const window = here();
+  const oldestOpen = () => scopes()[0] === window;
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
@@ -484,16 +495,20 @@ function App() {
           else={
             <>
               <Rail />
-              <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
-                {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
-                {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
-                {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
-                <KeptPreview />
-                {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
+              <View class="flex-1 gap-(--panel-gap)">
+                {/* a project opened from a public link: whose it is, what it shows, and a copy of one's own (public-share.tsx) */}
+                <ViewBanner onRefresh={(t) => void openShared(t)} onDownload={() => void packProject()} />
+                <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
+                  {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
+                  {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
+                  {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
+                  <KeptPreview />
+                  {/* Settings is a screen of its own over the panels, which stay as they were behind it (over the start
                     screen it is the start screen's own: features/home-settings.tsx) */}
-                <If when={settingsOpen() && !launching()}>
-                  <SettingsScreen />
-                </If>
+                  <If when={settingsOpen() && !launching()}>
+                    <SettingsScreen />
+                  </If>
+                </View>
               </View>
             </>
           }
@@ -520,16 +535,21 @@ function App() {
       <BetaLock />
       {/* what a menu is about to delete or take back, asked first (ui/ask.tsx), in every window */}
       <AskFirst />
-      {/* what is new, and the launch, show in the first window */}
-      <If when={first()}>
+      {/* App-wide dialogs move to the oldest open window when their window closes. */}
+      <If when={oldestOpen()}>
         <ChangelogDialog />
         <MissingDialog />
         <AnalyticsDialog />
         <FeedbackShareDialog />
+        <PublicShareDialog />
+        <CopySharedDialog onCopied={(p) => void goTo(p.id)} />
         <LayoutDialog />
         <AccountDialogs />
+        <TeamFlowDialog />
         <PublishDialog />
       </If>
+      {/* the 工程 menu's 工程设置…: this window's project, its name and about */}
+      <ProjectSettingsDialog />
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
       <If when={!phone()}>
@@ -537,15 +557,14 @@ function App() {
       </If>
       {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
       <PerfRecorder />
+      <BenchBar />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
       {/* a phone shows it over its section, above the bar (features/phone.tsx) */}
       <If when={!phone()}>
         <Snackbar />
       </If>
-      {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
-      {/* the launch, over everything: the mark, then a zoom through it into the app */}
-      <If when={first()}>
-        <Splash />
+      {window === launchWindow ? <Splash /> : null}
+      <If when={oldestOpen()}>
         {/* the phone app: MOGA itself, in a web view out of sight (in-app.ts) */}
         <InAppMoga />
       </If>
@@ -635,14 +654,17 @@ function ProjectWindow(props: { s: Win }) {
 // the first window's scope (the modules made it as they loaded), with every piece of scoped state made in it now,
 // before anything renders
 settle();
-const first = scopes()[0]!;
-focusScope(first);
-void start(first);
+void start(launchWindow);
 
 startPerf();
 // the preview's seconds baked on this computer while it is quiet (studio/features/bake-preview.ts)
 bakeAsShown();
+// 烘焙测试 started by `?bench=bake` in the web version's address (studio/features/bake-bench.ts)
+benchFromLink();
 // while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
 const coming = scopedComputed(() => overall() !== undefined);
 scopeEffect(() => (coming() ? watch() : undefined));
-mount(() => <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>);
+mount(() => {
+  installAppIcon();
+  return <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>;
+});

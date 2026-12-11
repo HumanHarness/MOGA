@@ -27,12 +27,14 @@ import {
   placeOf,
   popOut,
   railPanels,
+  setOnRail,
   shownPlaces,
   type Drop,
   type Edge,
 } from '../panels';
 import { Icon, type IconName } from './icon';
 import { bind, here, perScope, scoped } from '../scope';
+import { clearHover } from '../features/element-hover';
 import { InPanel, spot } from './spot';
 import { t as tr } from 'nsh/i18n';
 
@@ -239,6 +241,7 @@ export function slotAmong(rects: { x: number; w: number }[], x: number, start = 
 export function panelDrag(id: string): DragMoves {
   return {
     grant: (e: { pageX: number; pageY: number }) => {
+      clearHover();
       draggingPanel.set(id);
       const w = here();
       void measure().then(() => w.run(() => follow({ x: e.pageX, y: e.pageY })));
@@ -280,8 +283,12 @@ export function railMenu(id: string, shown: () => boolean = () => isOpen(id), on
     onSelect: m.run,
     testID: `rail-move-${m.key}-${id}`,
   }));
-  if (isFloating(id)) return [...guideItems(id, 'rail-'), toggle, dockItem(id), { type: 'separator' }, ...along];
-  return [...guideItems(id, 'rail-'), toggle, ...popItems(id), { type: 'separator' }, ...along, { type: 'separator' }, ...moveItems(id)];
+  // off the rail: the switch goes and its panel closes; the rail's blank space puts it back (pinned ones always stay)
+  const off: MenuEntry[] = railPanels().some((p) => p.id === id)
+    ? [{ label: tr('rail.hide_switch'), icon: 'eye-off', onSelect: () => setOnRail(id, false), testID: `rail-off-${id}` }]
+    : [];
+  if (isFloating(id)) return [...guideItems(id, 'rail-'), toggle, dockItem(id), { type: 'separator' }, ...along, ...off];
+  return [...guideItems(id, 'rail-'), toggle, ...popItems(id), { type: 'separator' }, ...along, ...off, { type: 'separator' }, ...moveItems(id)];
 }
 
 /** A rail switch's moves along the rail, a spot up or down: what a keyboard or a screen reader has where a hand drags. */
@@ -505,6 +512,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
 /** Holds a drag of `id` at `at` (a picture of the drop indicator, where a drag cannot be held). */
 export async function holdDrag(id: string, at: { x: number; y: number }) {
   const w = here();
+  clearHover();
   draggingPanel.set(id);
   await measure();
   w.run(() => follow(at));

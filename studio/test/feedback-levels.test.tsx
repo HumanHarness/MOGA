@@ -1,5 +1,5 @@
-// The selection toolbar says what a stretch is about: a bare stretch names its time alone; several elements picked
-// together are its 已选 chips, never named again in the path. nsh test --target web test/feedback-levels.test.tsx, against a freshly seeded
+// The selection toolbar says what a stretch is about: a bare stretch is the film's (its one chip), its time on the range
+// bar; several elements picked together are its 已选 cards, never named again in a chip. nsh test --target web test/feedback-levels.test.tsx, against a freshly seeded
 // demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { pickOnFrame, SEEDED, quiet } from './place';
@@ -19,12 +19,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // several elements picked together (a click adds): the intro's headline and the action's button; the
-    // toolbar's 已选 row names them, the path does not again
+    // toolbar's 已选 cards name them, no chip does again
     await pickOnFrame(app, SEEDED.headline);
     await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:toolbar-picked', { timeout: 3000 });
-    await app.waitFor('id:toolbar-selected', { timeout: 3000 });
+    await app.waitFor('id:toolbar-cards', { timeout: 3000 });
     expect(app.shows('id:level-layers')).toBe(false);
     expect(app.texts().some((t) => t.includes('headline'))).toBe(true);
     await app.wait(400);
@@ -37,8 +37,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.submit('id:clock');
     await app.keyboard.press('c');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
+    await app.press('id:toolbar-range-add-end');
     await app.drag('id:toolbar-range-to', { x: 60 });
-    await app.waitFor('id:level-range', { timeout: 3000 });
+    await app.waitFor('id:level-composition', { timeout: 3000 });
     expect(app.shows('id:level-layers')).toBe(false);
     await app.wait(400);
     await app.screenshot(out(`levels-bare-${colorScheme}`));

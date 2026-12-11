@@ -1,6 +1,6 @@
 // History, from the preview header, a list of versions as a document's version history reads: a version made for a
 // comment says it, a row pressed puts the composition's own tab in compare mode (✕ on the compare bar leaves it), and
-// going back to before one, and naming one, are versions of their own.
+// taking one back from the compare bar, and naming one, are versions of their own.
 // nsh test --target web test/history.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { openVersion } from './place';
@@ -56,24 +56,54 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:stage-before'), { timeout: 5000 });
   }, 90000);
 
-test('going back to before a version, then naming one (light)', async () => {
+test('taking a version back (light)', async () => {
   const app = await start('light');
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
-  // going back to before the logo version: the project restored to just before it, as a version of its own
+  // taking the logo version back from the compare bar: only what it changed, as a version of its own
   await openVersion(app, LOGO);
-  const restores = () => app.texts().filter((t) => t.startsWith(`回到「${LOGO}」之前`)).length;
+  const restores = () => app.texts().filter((t) => t.startsWith(`撤销：${LOGO}`)).length;
   await app.press('id:compare-revert');
   await app.press('id:history-open');
   await app.waitFor('id:history-popup', { timeout: 10000 });
   await app.waitUntil(() => restores() > 0, { timeout: 10000 });
   await app.wait(400);
   await app.screenshot(out('history-reverted-light'));
+}, 90000);
+
+test('name a version in the project history and read it again after reopening', async () => {
+  const app = await start('light');
+  const name = `改完 logo ${Date.now()}`;
+  await app.waitFor('id:stage', { timeout: 15000 });
+  await app.press('id:history-open');
+  await app.press('id:history-scope-project');
   // a named version, from the whole project's tab
   await app.press('id:snapshot');
-  await app.type('id:snapshot-name', '改完 logo');
+  await app.type('id:snapshot-name', name);
   await app.press('id:snapshot-save');
-  await app.waitFor('id:history >> text:改完 logo', { timeout: 5000 });
+  await app.waitFor(`id:history >> text:${name}`, { timeout: 5000 });
+  await app.keyboard.press('Escape');
+  await app.waitUntil(() => !app.shows('id:history-popup'));
+  await app.press('id:history-open');
+  await app.waitFor(`id:history >> text:${name}`);
   await app.wait(400);
   await app.screenshot(out('history-snapshot-light'));
+}, 90000);
+
+test("go back to a reply's checkpoint and undo it in the same conversation", async () => {
+  const app = await start('light');
+  const button = 'id:before-mdemo02';
+  await app.waitFor(button, { timeout: 15000 });
+  await app.press(button);
+  await app.waitFor(`${button} >> text:撤销回退`, { timeout: 10000 });
+  await app.press(button);
+  await app.waitFor(`${button} >> text:回到这条之前`, { timeout: 10000 });
+  const restores = app.requests().filter((r) => r.url.endsWith('/api/ops/restore'));
+  expect(restores.length).toBe(2);
+  const [back, undo] = restores.map((r) => JSON.parse(r.body!));
+  expect(back.commit === undo.commit).toBe(false);
+  expect(undo.message).toBe('撤销回退');
+  await app.press('id:history-open');
+  await app.press('id:history-scope-project');
+  await app.waitFor('id:history >> text:撤销回退');
 }, 90000);

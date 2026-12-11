@@ -2,6 +2,7 @@
 // The app tints them from theme tokens. Add a name here, run `node scripts/studio-icons.ts`, commit the SVGs.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 export const ICONS = [
@@ -25,6 +26,8 @@ export const ICONS = [
   'pin-off',
   'folder-plus',
   'folder-input',
+  'hard-drive',
+  'user-plus',
   'folder-code',
   'layout-grid',
   'list',
@@ -36,6 +39,7 @@ export const ICONS = [
   'cloud-check',
   'cloud-alert',
   'cloud-off',
+  'cloud-download',
   'folder-cog',
   'badge-check',
   'ruler',
@@ -56,8 +60,10 @@ export const ICONS = [
   'eye',
   'eye-off',
   'focus',
+  'crosshair',
   'zoom-in',
   'zoom-out',
+  'hand',
   'type',
   'image',
   'rectangle-horizontal',
@@ -90,6 +96,7 @@ export const ICONS = [
   'crop',
   'film',
   'layers',
+  'layers-plus',
   'box',
   'clapperboard',
   'plus',
@@ -202,6 +209,13 @@ export const ICONS = [
   'spline',
   'rotate-ccw',
   'redo-2',
+  // Team: buying it and its members (studio/features/team-flow.tsx, org-page.tsx)
+  'credit-card',
+  'mail',
+  'minus',
+  'crown',
+  'receipt',
+  'lock',
 ];
 /** Icons also drawn filled, as `<name>-filled`: a model's star in the model picker once it is a favorite
  * (studio/features/model-picker.tsx), and the keyframe the playhead is on (studio/features/params.tsx). */
@@ -212,7 +226,7 @@ for (const name of ICONS) {
   const file = path.join(REPO, 'node_modules/lucide-react/dist/esm/icons', name + '.mjs');
   // a renamed icon's old name is a module that re-exports the new one
   const alias = /from '\.\/(.+?\.mjs)'/.exec(fs.readFileSync(file, 'utf8'));
-  const mod = await import(alias ? path.join(path.dirname(file), alias[1]!) : file);
+  const mod = await import(pathToFileURL(alias ? path.join(path.dirname(file), alias[1]!) : file).href);
   const nodes = (mod.__iconData.node as [string, Record<string, string>][])
     .map(
       ([tag, attrs]) =>

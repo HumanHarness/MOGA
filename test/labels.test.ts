@@ -1,4 +1,4 @@
-// Colour labels and composition icons: a composition takes one of eight labels and one of sixteen icons when it is made
+// Colour labels and composition icons: a composition takes a label and an icon when it is made
 // or later (set_label), an inline composition its own; the Studio reads them from info, browse and timeline, and lint
 // catches one that is not on the list. The Studio's copy of the lists (studio/ui/labels.ts) stays the same as core's.
 import { after, test } from 'node:test';
@@ -28,15 +28,19 @@ test('a composition takes a label and an icon when it is made, and the Studio re
   await assert.rejects(run('new_composition', { name: 'x', label: 'orange' }), /label/);
 });
 
-test('set_label changes, keeps and takes away a label and an icon; unset ones read as blue and clapperboard', async () => {
+test('set_label changes, keeps and takes away a label and an icon; unset ones read as blue and layers', async () => {
   await run('new_composition', { name: 'plain' });
   assert.deepEqual(
     ((await run('info', {})).compositions as any[]).filter((x) => x.name === 'plain').map((x) => [x.label, x.icon]),
-    [['blue', 'clapperboard']],
+    [['blue', 'layers']],
   );
   assert.deepEqual(await run('set_label', { composition: 'plain', label: 'red' }), { composition: 'plain', label: 'red', icon: null });
-  assert.deepEqual(await run('set_label', { composition: 'plain', icon: 'trophy' }), { composition: 'plain', label: 'red', icon: 'trophy' });
-  assert.deepEqual(await run('set_label', { composition: 'plain', label: null }), { composition: 'plain', label: null, icon: 'trophy' });
+  assert.deepEqual(await run('set_label', { composition: 'plain', icon: 'clapperboard' }), { composition: 'plain', label: 'red', icon: 'clapperboard' });
+  assert.deepEqual(await run('set_label', { composition: 'plain', label: null }), { composition: 'plain', label: null, icon: 'clapperboard' });
+  const libraryIcon = async () => (await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === 'plain').icon;
+  assert.equal(await libraryIcon(), 'clapperboard');
+  await run('set_label', { composition: 'plain', icon: null });
+  assert.equal(await libraryIcon(), 'layers');
   await assert.rejects(run('set_label', { composition: 'plain' }), /label, an icon/);
   await assert.rejects(run('set_label', { composition: 'plain', icon: 'cat' }), /icon/);
 });
@@ -45,7 +49,7 @@ test('an inline composition takes its own label and icon, shown on the timeline'
   const tl0 = await run('timeline', { composition: 'teaser' });
   const inline = tl0.compositions[0];
   assert.ok(inline, 'the sample teaser has inline compositions');
-  assert.equal(inline.label, 'blue');
+  assert.deepEqual([inline.label, inline.icon], ['blue', 'layers']);
   await run('set_label', { composition: 'teaser', element: inline.id, label: 'pink', icon: 'party-popper' });
   const tl = await run('timeline', { composition: 'teaser' });
   const after = tl.compositions.find((g: any) => g.id === inline.id);

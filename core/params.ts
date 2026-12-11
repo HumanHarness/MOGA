@@ -2,8 +2,26 @@
 // component's schema.json), as one list of five kinds: number, color, boolean, text, choice. And their keyframes read
 // back as stops ({ t, v, ease }, what edit_elements' keyframes take), with the moments any of them has a stop at: the
 // keyframes A, B, C a person steps through. Nothing new is stored: the stops are the element's anim segments.
+import { anchorValue } from './placement.ts';
 import { easeSpec } from './core.ts';
-import type { CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
+import { isShapeKind, SHAPE_KINDS, SHAPE_REST } from './shapes.ts';
+import type { Compiled, CompiledLayer, CompiledSegment, ComponentSchema, Ease, PropSchema, Segment, Tokens, Value } from './types.ts';
+
+export type ElementParams = {
+  element: string;
+  name?: string;
+  type: string;
+  tag?: string;
+  start: number;
+  end: number;
+  fps: number;
+  theme?: string;
+  params: (Param & { stops?: Stop[] })[];
+  keys?: ReturnType<typeof keysOf>;
+  tokens?: Tokens;
+  now?: Record<string, unknown>;
+  graded?: Grader[];
+};
 
 export type ParamType = 'number' | 'color' | 'boolean' | 'text' | 'choice';
 export const PARAM_TYPES: ParamType[] = ['number', 'color', 'boolean', 'text', 'choice'];
@@ -86,8 +104,8 @@ function componentParam(name: string, s: PropSchema & Record<string, unknown>, p
 const clean = (p: Param): Param => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as Param;
 
 /** The values a person tunes on an element: a code element's declared params, a component's schema props (by the
- * schema's order, each with its group), none for any other kind. */
-export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>): Param[] {
+ * schema's order, each with its group), a video's sound, none for any other kind. */
+export function paramsOf(type: string, props: Record<string, unknown>, schema?: Pick<ComponentSchema, 'properties'>, luts: string[] = []): Param[] {
   if (type === 'code') {
     const declared = (props.params ?? {}) as Record<string, CodeParam>;
     return Object.entries(declared).map(([name, d]) => {
@@ -107,9 +125,139 @@ export function paramsOf(type: string, props: Record<string, unknown>, schema?: 
       });
     });
   }
+  if (type === 'adjustment') return adjustmentParams(props, luts);
+  if (type === 'video') return videoParams(props);
+  if (type === 'audio') return videoParams(props).filter((p) => p.prop === 'volume');
+  if (type === 'shape' || type === 'rect') return shapeParams(props);
   if (type === 'component' && schema)
     return Object.entries(schema.properties ?? {}).flatMap(([name, s]) => componentParam(name, s as PropSchema & Record<string, unknown>, props) ?? []);
   return [];
+}
+
+/** A video's own sound as the values a person tunes: its volume (1 = as recorded, keyframed for a duck or a swell) and
+ * whether it is muted (switched, not keyframed). core.ts videoSound reads them. */
+function videoParams(props: Record<string, unknown>): Param[] {
+  return [
+    {
+      name: 'volume',
+      prop: 'volume',
+      label: 'Volume',
+      type: 'number',
+      min: 0,
+      max: 2,
+      step: 0.01,
+      value: typeof props.volume === 'number' ? props.volume : 1,
+      keyable: true,
+    },
+    { name: 'muted', prop: 'muted', label: 'Mute', type: 'boolean', value: props.muted === true, keyable: false },
+  ];
+}
+
+/** An adjustment element's grade as the values a person tunes, each keyframed as its own prop (core/grade.ts gradeOf
+ * reads them, with these ranges and resting values); its LUT's strength only when it has a LUT. Its LUT is a choice
+ * among the project's (`luts`, "/media/luts/<name>.cube"; "" for none), switched, not keyframed; stacking looks is
+ * several adjustment elements, each grading what the one before made. */
+const ADJUSTMENT: { name: string; label: string; min: number; max: number; step: number; unit?: string; rest: number; lut?: true }[] = [
+  { name: 'opacity', label: 'Strength', min: 0, max: 1, step: 0.01, rest: 1 },
+  { name: 'lutMix', label: 'LUT strength', min: 0, max: 1, step: 0.01, rest: 1, lut: true },
+  { name: 'exposure', label: 'Exposure', min: -4, max: 4, step: 0.05, unit: 'EV', rest: 0 },
+  { name: 'contrast', label: 'Contrast', min: -1, max: 1, step: 0.01, rest: 0 },
+  { name: 'saturation', label: 'Saturation', min: 0, max: 2, step: 0.01, rest: 1 },
+  { name: 'temperature', label: 'Temperature', min: -1, max: 1, step: 0.01, rest: 0 },
+  { name: 'tint', label: 'Tint', min: -1, max: 1, step: 0.01, rest: 0 },
+];
+function adjustmentParams(props: Record<string, unknown>, luts: string[]): Param[] {
+  const lut = typeof props.lut === 'string' && props.lut !== '';
+  const look: Param = {
+    name: 'lut',
+    prop: 'lut',
+    label: 'LUT',
+    type: 'choice',
+    options: [...new Set(['', ...luts, ...(lut ? [props.lut as string] : [])])],
+    value: lut ? props.lut : '',
+    keyable: false,
+  };
+  return [
+    look,
+    ...ADJUSTMENT.filter((a) => !a.lut || lut).map((a) =>
+      clean({
+        name: a.name,
+        prop: a.name,
+        label: a.label,
+        type: 'number',
+        min: a.min,
+        max: a.max,
+        step: a.step,
+        unit: a.unit,
+        value: typeof props[a.name] === 'number' ? props[a.name] : a.rest,
+        keyable: true,
+      }),
+    ),
+  ];
+}
+
+/** A shape's outline and paint as the values a person tunes: its kind (a box, or a path of its own, when none), a
+ * polygon's sides or a star's points and inner radius, the corner radius, and its fill and stroke. A shape drawing a
+ * line through a depth space (points) has none: its line is its own. */
+function shapeParams(props: Record<string, unknown>): Param[] {
+  if (Array.isArray(props.points)) return [];
+  const kind = isShapeKind(props.kind) ? props.kind : '';
+  const n = (k: string, d: number) => (typeof props[k] === 'number' ? props[k] : d);
+  const out: Param[] = [{ name: 'kind', prop: 'kind', label: 'Shape', type: 'choice', options: ['', ...SHAPE_KINDS], value: kind, keyable: false }];
+  if (kind === 'polygon' || kind === 'star')
+    out.push({
+      name: 'sides',
+      prop: 'sides',
+      label: kind === 'star' ? 'Points' : 'Sides',
+      type: 'number',
+      min: kind === 'star' ? 2 : 3,
+      max: 24,
+      step: 1,
+      value: n('sides', SHAPE_REST.sides[kind]),
+      keyable: true,
+    });
+  if (kind === 'star')
+    out.push({
+      name: 'inner',
+      prop: 'inner',
+      label: 'Inner radius',
+      type: 'number',
+      min: 0,
+      max: 1,
+      step: 0.01,
+      value: n('inner', SHAPE_REST.inner),
+      keyable: true,
+    });
+  if (kind !== 'ellipse')
+    out.push({
+      name: 'radius',
+      prop: 'radius',
+      label: 'Corner radius',
+      type: 'number',
+      min: 0,
+      max: 400,
+      step: 1,
+      unit: 'px',
+      value: n('radius', 0),
+      keyable: true,
+    });
+  out.push(
+    { name: 'fill', prop: 'fill', label: 'Fill', type: 'color', value: props.fill ?? '', keyable: true },
+    { name: 'stroke', prop: 'stroke', label: 'Stroke', type: 'color', value: props.stroke ?? '', keyable: true },
+    {
+      name: 'strokeWidth',
+      prop: 'strokeWidth',
+      label: 'Stroke width',
+      type: 'number',
+      min: 0,
+      max: 64,
+      step: 0.5,
+      unit: 'px',
+      value: n('strokeWidth', props.d !== undefined || kind ? 8 : 2),
+      keyable: true,
+    },
+  );
+  return out;
 }
 
 /** A segment's ease as a stop says it: a bezier as its four numbers, anything else as written. */
@@ -187,15 +335,127 @@ export const paramSegments = (prop: string, stops: Stop[]): Segment[] =>
 /** A param's stops without the one at a moment. */
 export const withoutStop = (stops: Stop[], t: number, fps: number): Stop[] => stops.filter((s) => Math.round(s.t * fps) !== Math.round(t * fps));
 
-/** The params of a compiled element and its keyframes: each param with its stops, and the moments they make. */
-export function elementParams(layer: CompiledLayer, schema: Pick<ComponentSchema, 'properties'> | undefined, fps: number, tokens: Tokens) {
-  const params = paramsOf(layer.type, layer.props as Record<string, unknown>, schema);
+/** Integer switches, counts and seeds are not continuous curves. Their existing editing paths are unchanged. */
+export const canFitProp = (prop: string) => !['front', 'sides', 'typed', 'staggerSeed'].includes(prop);
+
+const PX = new Set(['x', 'y', 'z', 'w', 'h', 'blur', 'clipX', 'clipY', 'clipW', 'clipH', 'clipR', 'fontSize', 'lens', 'focus']);
+const DEGREES = new Set(['rotate', 'tiltX', 'tiltY', 'roll']);
+
+/** The kinds of element drawn in the frame, which have a place and a look of their own (TRANSFORM_PARAMS). */
+const TRANSFORMED = new Set(['shape', 'rect', 'text', 'image', 'video', 'component', 'code', 'html', 'composition']);
+
+/** An element's place and look, as an After Effects layer's transform: x and y (not on one that follows a path), scale,
+ * rotation and opacity, each keyframed as its own prop; a nested composition also its timing in the one it is placed
+ * in (in: where in its own clock it starts, rate: how fast it plays), set where they rest. */
+function transformParams(layer: CompiledLayer): Param[] {
+  const props = layer.props as Record<string, unknown>;
+  const n = (k: string, d: number) => (typeof props[k] === 'number' ? (props[k] as number) : d);
+  // A polyline in depth is drawn point by point from a world-space origin, without a local box.
+  const anchors = Array.isArray(props.points) ? [] : (['anchorX', 'anchorY'] as const);
+  const out: Param[] = anchors.map((prop) => ({
+    name: prop,
+    prop,
+    label: prop === 'anchorX' ? 'Anchor X' : 'Anchor Y',
+    type: 'number',
+    step: 1,
+    unit: 'px',
+    value: anchorValue(prop, props),
+    keyable: true,
+    group: 'transform',
+  }));
+  if (!layer.path?.length)
+    out.push(
+      { name: 'x', prop: 'x', label: 'X', type: 'number', step: 1, unit: 'px', value: n('x', 960), keyable: true, group: 'transform' },
+      { name: 'y', prop: 'y', label: 'Y', type: 'number', step: 1, unit: 'px', value: n('y', 540), keyable: true, group: 'transform' },
+    );
+  out.push(
+    { name: 'scale', prop: 'scale', label: 'Scale', type: 'number', min: 0, max: 4, step: 0.01, value: n('scale', 1), keyable: true, group: 'transform' },
+    {
+      name: 'rotate',
+      prop: 'rotate',
+      label: 'Rotation',
+      type: 'number',
+      min: -360,
+      max: 360,
+      step: 1,
+      unit: '°',
+      value: n('rotate', 0),
+      keyable: true,
+      group: 'transform',
+    },
+    {
+      name: 'opacity',
+      prop: 'opacity',
+      label: 'Opacity',
+      type: 'number',
+      min: 0,
+      max: 1,
+      step: 0.01,
+      value: n('opacity', 1),
+      keyable: true,
+      group: 'transform',
+    },
+  );
+  if (layer.type === 'composition' && typeof props.composition === 'string')
+    out.push(
+      { name: 'in', prop: 'in', label: 'In', type: 'number', min: 0, step: 0.1, unit: 's', value: n('in', 0), keyable: false, group: 'timing' },
+      { name: 'rate', prop: 'rate', label: 'Speed', type: 'number', min: 0.1, max: 4, step: 0.05, value: n('rate', 1), keyable: false, group: 'timing' },
+    );
+  return out;
+}
+
+/** Tunable params plus already-keyed, continuous numeric tracks written directly on this element, including
+ * position, depth, scale and opacity. No extra controls for unanimated props or motion supplied by an asset/preset. */
+export function elementParams(
+  layer: CompiledLayer,
+  schema: Pick<ComponentSchema, 'properties'> | undefined,
+  fps: number,
+  tokens: Tokens,
+  luts?: string[],
+  authored: readonly Segment[] = [],
+) {
+  const params = layer.id === '@camera' ? [] : paramsOf(layer.type, layer.props as Record<string, unknown>, schema, luts);
+  const keyed = new Map<string, CompiledSegment[]>();
+  for (const segment of layer.anim) {
+    const track = keyed.get(segment.prop) ?? [];
+    track.push(segment);
+    keyed.set(segment.prop, track);
+  }
+  const count = new Map<string, number>();
+  for (const seg of authored) count.set(seg.prop, (count.get(seg.prop) ?? 0) + 1);
+  // where it is and how it shows, on every element that is drawn, keyframed or not (a value moved by a motion preset
+  // rather than by its own keyframes is left out, as it cannot be keyframed here without fighting the preset)
+  if (layer.id !== '@camera' && TRANSFORMED.has(layer.type))
+    for (const t of transformParams(layer))
+      if ((keyed.get(t.prop)?.length ?? 0) === (count.get(t.prop) ?? 0) && !params.some((p) => p.prop === t.prop))
+        params.push(params.some((p) => p.name === t.name) ? { ...t, name: `transform:${t.prop}` } : t);
+  // Extra tracks have no schema order. Saving a keyframe rewrites its segments at the end of anim.
+  for (const prop of [...count.keys()].sort()) {
+    if ((prop === 'anchorX' || prop === 'anchorY') && Array.isArray(layer.props.points)) continue;
+    if (!canFitProp(prop) || params.some((p) => p.prop === prop || p.name === prop)) continue;
+    if (layer.path?.length && (prop === 'x' || prop === 'y')) continue;
+    const track = keyed.get(prop);
+    if (!track || track.length !== count.get(prop)) continue;
+    const value = layer.props[prop] ?? track[0]?.from;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const stops = stopsOf(track, value, fps, tokens);
+    if (!stops.every((s) => typeof s.v === 'number' && Number.isFinite(s.v))) continue;
+    params.push({
+      name: prop,
+      prop,
+      label: /^[xyzwh]$/.test(prop) ? prop.toUpperCase() : prop,
+      type: 'number',
+      value,
+      keyable: true,
+      ...(PX.has(prop) ? { unit: 'px' } : DEGREES.has(prop) ? { unit: '°' } : {}),
+    });
+  }
   const stops: Record<string, Stop[]> = {};
   for (const p of params) {
-    const segs = layer.anim.filter((g) => g.prop === p.prop);
-    if (segs.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
+    const segs = keyed.get(p.prop);
+    if (segs?.length) stops[p.name] = stopsOf(segs, p.value, fps, tokens);
   }
-  return { params: params.map((p) => (stops[p.name] ? { ...p, stops: stops[p.name] } : p)), keys: keysOf(stops, fps) };
+  return { params: params.map((p): Param & { stops?: Stop[] } => (stops[p.name] ? { ...p, stops: stops[p.name] } : p)), keys: keysOf(stops, fps) };
 }
 
 /** The default ease into a stop that names none: the standard spatial spring. */
@@ -312,5 +572,36 @@ export function paramTokens(params: { value?: unknown; stops?: Stop[] }[], token
   }
   const out: Tokens = {};
   for (const r of refs) if (tokens[r]) out[r] = tokens[r];
+  return out;
+}
+
+/** An adjustment element that grades an element: its id, name, the LUT it applies and its window (composition time). */
+export type Grader = { id: string; name?: string; lut?: string; start: number; end: number };
+
+/** The adjustment elements that grade an element: those drawn after it in its own group, then those drawn after the
+ * group it is in, and so up to the composition (an adjustment grades everything drawn before it in its group,
+ * runtime/adjust.ts). A composition nested by reference is compiled on its own, so a grade in the outer one never
+ * reaches here when that composition is opened by itself. Nearest first. */
+export function gradersOf(c: Pick<Compiled, 'groups'>, id: string): Grader[] {
+  const groups = new Map(c.groups.map((g) => [g.id, g]));
+  let g = c.groups.find((x) => x.layers.some((l) => l.id === id));
+  let item: { group?: string; layer?: string } = { layer: id };
+  const out: Grader[] = [];
+  while (g) {
+    const i = g.children.findIndex((ch) => (item.layer !== undefined ? ch.layer === item.layer : ch.group === item.group));
+    for (const ch of g.children.slice(i + 1)) {
+      const l = ch.layer !== undefined ? g.layers.find((x) => x.id === ch.layer) : undefined;
+      if (l?.type !== 'adjustment') continue;
+      out.push({
+        id: l.id,
+        ...(l.name !== undefined ? { name: l.name } : {}),
+        ...(typeof l.props.lut === 'string' ? { lut: l.props.lut } : {}),
+        start: +l.start.toFixed(3),
+        end: +l.end.toFixed(3),
+      });
+    }
+    item = { group: g.id };
+    g = g.parent !== null ? groups.get(g.parent) : undefined;
+  }
   return out;
 }

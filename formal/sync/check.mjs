@@ -16,6 +16,31 @@ const EXPECT = {
   Before: 'Agree violated',
   // before: a copy was named by its socket, and a dropped socket's change on its way was forgotten on hello
   Reconnect: 'Kept or Once violated',
+  // the device limit: two devices may edit at once, a third opens the project and joins as a reader (it views and takes
+  // notes) until one leaves (its socket drops) and it edits in its place; never more than two edit, a reader never
+  // changes the project, and every other rule still holds
+  Devices: 'pass',
+  // a reader whose edits went to the room (no claims check, no filter in flush or the room) changes the project
+  ReadOpen: 'ReadersChangeNothing violated',
+  // a room that lets every hello in goes past the plan's limit
+  NoLimit: 'DeviceLimit violated',
+  // the room fails once while handling a change (bytes() or its write threw): it puts its files back and answers
+  // "retry", and the copy says hello again; every rule still holds, the room's memory is its storage (InStorage), and
+  // no copy waits for good (Answered)
+  Fails: 'pass',
+  // a room that fails with no answer at all: the copy's watchdog says hello again, but an undo of the change it waited
+  // on, made meanwhile, goes over another copy's later value. Why the room answers "retry" and does not rely on it
+  Silent: 'Kept violated',
+  // before: the room kept the failed change in memory, unnumbered and unsent, so copies that joined after saw it and
+  // those before did not, and a restart lost it
+  Ghost: 'Agree or InStorage violated',
+  // two drops in a row while a change is on its way (the first hello's answer lost too): the copy still knows the room
+  // never applied it, since the answer says the last number applied, not the fence
+  TwoDrops: 'pass',
+  // before: the answer said the fence the first hello raised, so the copy took its change as applied and never sent it
+  FencedLast: 'Kept violated',
+  // a room that answers nothing, with no watchdog on the copy: it waits for good, and its edits never leave it
+  NoWatchdog: 'Answered violated',
 };
 
 check(here, 'Room', EXPECT);

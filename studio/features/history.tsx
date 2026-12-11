@@ -14,8 +14,23 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
-import { op, type Commit, type Unit } from '../api';
-import { active, activeTab, composition, docItem, info, loadVersions, mediaFile, refresh, restoreTo, revision, tabs, tell, timeline, versions } from '../store';
+import { rpc, type Commit, type Unit } from '../api';
+import {
+  active,
+  activeTab,
+  composition,
+  docItem,
+  info,
+  loadVersions,
+  mediaFile,
+  refresh,
+  restoreTo,
+  reviseProject,
+  tabs,
+  tell,
+  timeline,
+  versions,
+} from '../store';
 import { layerFocus } from './layer-focus';
 import { Chip } from '../ui/chip';
 import { compositionIcon, compositionLabel } from './labels';
@@ -29,7 +44,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped } from '../scope';
 import { spot } from '../ui/spot';
 
-const OPS = new Set([
+const OPS_WORDED = [
   'start',
   'outside',
   'put_composition',
@@ -54,9 +69,10 @@ const OPS = new Set([
   'new_composition',
   'set_format',
   'nest_composition',
-]);
+] as const;
+const OPS = new Set<string>(OPS_WORDED);
 /** An operation in words, in the app's language; one without words keeps its name. */
-export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o}`) : o);
+export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o as (typeof OPS_WORDED)[number]}`) : o);
 /** What a commit did, in words: a snapshot's name, the message the author wrote, or the operation and what it touched. */
 export function commitTitle(c: Commit) {
   if (c.snapshot) return c.snapshot;
@@ -117,22 +133,41 @@ export function showVersion(id: string) {
 const looked = () => (comparing() && !against() ? (target()?.to ?? null) : null);
 /** The tab in front is its own composition or element looked at as it is now against a version (diffAgainst). */
 export const against = () => !!activeTab()?.compare?.against;
-/** At the end of the compare bar: back to how the project was before the version looked at (a version still waiting is
- * rejected), or against a version, the element or composition in front back to that version; then ✕, the tab out of
- * compare mode. */
+/** At the start of the compare bar, before how the two versions are looked at: the tab out of compare mode, back to its
+ * composition or element as it is. A filled pill, the bar's one, so the way out is found at once; not the bad colour,
+ * since leaving changes nothing. */
+export function ExitCompare() {
+  return <Button label={tr('history.diff_close')} icon="x" size="md" onPress={endDiff} testID="diff-close" />;
+}
+
+/** At the end of the compare bar, with the history row's icons and a word each: the version looked at taken back (only
+ * what it changed, later versions kept; a version still waiting is rejected), or against a version, the element or
+ * composition in front back to that version. The longer words are what a screen reader says. */
 export function RevertButton() {
   const c = () => versions().find((x) => x.id === looked());
   return (
     <>
       <If when={!against() && c()?.parent && !target()?.chat}>
-        <Button label={tr('history.before')} icon="undo-2" variant="tonal" size="sm" onPress={() => void revertVersion(c()!.id)} testID="compare-revert" />
+        <Button
+          label={tr('history.revert_short')}
+          accessibilityLabel={tr('history.revert')}
+          icon="undo-2"
+          variant="tonal"
+          size="md"
+          onPress={() => {
+            const v = c()!;
+            void (waitsFor(v) ? decideVersion(v, 'rollback') : revertChange(v, null));
+          }}
+          testID="compare-revert"
+        />
       </If>
       <If when={against()}>
         <Button
-          label={tr('history.restore')}
+          label={tr('history.restore_short')}
+          accessibilityLabel={tr('history.restore')}
           icon="rotate-ccw-clock"
           variant="tonal"
-          size="sm"
+          size="md"
           onPress={() => {
             const from = target()!.from;
             const s = scopeInFront();
@@ -142,7 +177,6 @@ export function RevertButton() {
           testID="diff-restore"
         />
       </If>
-      <IconButton icon="x" label={tr('history.diff_close')} size="sm" onPress={endDiff} testID="diff-close" />
     </>
   );
 }
@@ -180,9 +214,9 @@ export async function revertChange(c: Commit, s: Scope) {
   if (!c.parent) return;
   const w = here();
   const whole = async () => {
-    await op('revert', { commit: c.id });
+    await rpc('revert', { commit: c.id }, w);
     await w.run(() => {
-      revision.update((n) => n + 1);
+      reviseProject();
       return Promise.all([refresh(), loadVersions()]);
     });
   };
@@ -205,13 +239,17 @@ const inScope = (u: Unit, s: Scope) => !s || (u.composition === s.composition &&
 export async function restoreIn(s: Scope, commit: string, before = false) {
   if (!s) return restoreTo(commit, before);
   const w = here();
-  await op('restore', {
-    commit,
-    before,
-    ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.json`] }),
-  });
+  await rpc(
+    'restore',
+    {
+      commit,
+      before,
+      ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.json`] }),
+    },
+    w,
+  );
   await w.run(() => {
-    revision.update((n) => n + 1);
+    reviseProject();
     return Promise.all([refresh(), loadVersions()]);
   });
 }
@@ -439,7 +477,7 @@ export function HistoryTools() {
     const n = snapName().trim();
     if (!n) return;
     const w = here();
-    await op('snapshot', { name: n });
+    await rpc('snapshot', { name: n }, w);
     await w.run(() => {
       naming.set(false);
       snapName.set('');
@@ -509,7 +547,7 @@ export function HistoryPane() {
           <Looking />
           {/* no preview on screen: the version before and after, held in view over the list while it scrolls */}
           <If when={inline() && !inChat()}>
-            <InlineCompare bar={<CompareBar end={<RevertButton />} />} />
+            <InlineCompare bar={<CompareBar start={<ExitCompare />} end={<RevertButton />} />} />
           </If>
         </View>
       </If>
@@ -563,7 +601,7 @@ export function versionsIn(s: NonNullable<Scope>): Commit[] | null {
   if (!got && !busy.has(key)) {
     busy.add(key);
     const w = here();
-    void op<Commit[]>('history', { composition: s.composition, element: s.element, limit: 200 })
+    void rpc('history', { composition: s.composition, element: s.element, limit: 200 }, w)
       .then(
         (v) => w.run(() => elementLists.set({ ...elementLists(), [key]: v })),
         () => w.run(() => elementLists.set({ ...elementLists(), [key]: [] })),

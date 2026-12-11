@@ -3,6 +3,7 @@
 // test/prod isolation, duplicate deliveries, distinct renewals, stale/out-of-order updates, canceling vs canceled vs
 // natural expiry, and operation-first access through hub_test_checkout and hub_me.
 // Uses ephemeral in-memory RSA keys and synthetic fixture IDs (no real credentials or vendor IDs).
+import { seedPerson } from '../hub/people.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -135,7 +136,7 @@ async function makeHub(extra: Partial<Env> = {}) {
   after(() => server.close());
 
   async function addUser(id: string, name: string, o: { expiredTrial?: boolean } = {}) {
-    await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, name, `${id}@example.com`).run();
+    await seedPerson(env, id, name, `${id}@example.com`);
     await session(env, id, 'login', createHash('sha256').update(tokenOf(id)).digest('hex'));
     if (o.expiredTrial) await planAsk(env, id, { trial: '2020-01-01T00:00:00.000Z' });
     return (p: string, init: { method?: string; body?: unknown; token?: string } = {}) =>
@@ -529,6 +530,8 @@ test('activation, duplicates, distinct renewals, stale updates, canceling vs can
 
   // 10. Re-subscribing with new order activates Studio; delayed cancel on another older order cannot revoke it
   const chk2 = await alice('/v1/billing/test/checkout', { body: { plan: 'studio', interval: 'yearly' } });
+  // a second checkout opened before the first is paid (once one renews, another is refused: change its plan instead)
+  const chk3 = await alice('/v1/billing/test/checkout', { body: { plan: 'plus', interval: 'monthly' } });
   assert.equal(
     (
       await sendSub('subscription.activated', {
@@ -546,7 +549,7 @@ test('activation, duplicates, distinct renewals, stale updates, canceling vs can
   );
   assert.deepEqual([(await planOf(env, 'user_life1')).plan, await devicesOf(env, 'user_life1')], ['studio', 10]);
 
-  const chk3 = await alice('/v1/billing/test/checkout', { body: { plan: 'plus', interval: 'monthly' } });
+  assert.equal((await alice('/v1/billing/test/checkout', { body: { plan: 'plus', interval: 'monthly' } })).status, 409);
   const lateCancel = await sendSub('subscription.canceled', {
     orderId: 'ORD_life_old',
     orderStatus: 'canceled',

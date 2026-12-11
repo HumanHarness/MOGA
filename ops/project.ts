@@ -2,7 +2,8 @@
 //   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over MOGA's>",
 //                               forbiddenNames?: placeholder or other brands' names that must never appear (lint copy/product-name),
 //                               references?: videos linked where they already are on disk (not copied), see references.ts
-//                               codebases?: the product's source folders, linked the same way, see codebases.ts }
+//                               codebases?: the product's source folders, linked the same way, see codebases.ts,
+//                               cover?: the composition or the file its cover shows when picked by hand (set_cover) }
 //   media/                    videos and images kept with the project (references, footage)
 //   TASTE.md                  the project's taste: extends a style package (styles/<name>/STYLE.md), see taste.ts
 //   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
@@ -12,6 +13,7 @@
 //                             notes[] (where comments used to live) move there when it is read or written
 //   components/<tag>/         the project's own components: component.js + schema.json (components.ts); M3 Expressive's
 //                             own (m3e-button, m3e-shape…) come into a project the same way, as packages
+import type { CoverChoice, ShareView } from '../core/project-info.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
@@ -21,8 +23,9 @@ import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
 import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
+import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
-import { mediaIds, resolveMedia } from './media-ids.ts';
+import { mediaIds, mediaTable, mediaTableFile, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
@@ -34,7 +37,11 @@ export const CLI = import.meta.url.endsWith('.ts') ? 'cli/moga.ts' : 'dist/moga.
 export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
 type Config = {
+  compositionFiles?: boolean;
+  openingComposition?: string;
   name?: string;
+  /** A few lines on what the project is for (project_settings); a project package's description starts from them. */
+  about?: string;
   tokens?: string;
   lang?: string;
   forbiddenNames?: string[];
@@ -43,7 +50,26 @@ type Config = {
   codebases?: { name: string; path: string }[];
   /** How tall the clips kept with feedback are (a mark's stretch, a fix): 480, 720 or 1080; default 720. */
   clipHeight?: number;
+  /** Opened from a public link (cloud-share.ts shareOpen): this copy is for viewing, and no operation changes it. */
+  view?: ShareView;
+  /** What the project's cover shows when one picked it (set_cover): a composition's frame, or a picture or a video's
+   * frame kept with the project; else project_cover's default (main at 40%). */
+  cover?: CoverChoice;
 };
+export type { CoverChoice, ShareView } from '../core/project-info.ts';
+/** Why no change may be made to a project: it is a copy opened from a public link (cloud-share.ts shareOpen), there to
+ * view. null when changes may be made. */
+export function viewOnly(view: ShareView | undefined): string | null {
+  if (!view) return null;
+  return `this project is a view of a public link${view.publisher ? ` by ${view.publisher}` : ''}: nothing in it can be changed. Signed in, copy it into your own cloud (copy_shared) to work on it`;
+}
+
+/** Why a project may not be downloaded or exported whole: it is a view of a public link whose owner did not allow it.
+ * null when it may. */
+export function downloadRefused(view: ShareView | undefined): string | null {
+  if (!view || view.allow_download) return null;
+  return `this project is a view of a public link${view.publisher ? ` by ${view.publisher}` : ''} whose owner does not let it be downloaded or exported${view.allow_copy ? '. Signed in, copy it into your own cloud (copy_shared) instead' : ''}`;
+}
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
 // written in place, not beside and renamed over: Node's recursive fs.watch on Linux follows each file it found, and a
@@ -173,10 +199,17 @@ export class Project {
       ...walk(path.join(this.dir, 'sites')),
     ];
   }
-  /** Every file a composition's stage doc can be made from: the design values, the documents, the translations and
-   * the project's own components. A compiled composition is kept while none of them changes. */
+  /** Every file a composition's stage doc can be made from: the design values, the documents, the translations, the
+   * project's own components, and the media table with the file each id names, since a stage doc names a file by
+   * where it is now (resolveMedia): moved by move_media, relinked, or moved by hand and found again. A compiled
+   * composition is kept while none of them changes. */
   inputs(): string[] {
-    return [...this.tokenFiles(), ...['compositions', 'assets', 'locales', 'components'].flatMap((d) => walk(path.join(this.dir, d)))];
+    return [
+      ...this.tokenFiles(),
+      ...['compositions', 'assets', 'locales', 'components'].flatMap((d) => walk(path.join(this.dir, d))),
+      mediaTableFile(this.dir),
+      ...Object.values(mediaTable(this.dir)).map((e) => (path.isAbsolute(e.path) ? e.path : path.join(this.dir, e.path))),
+    ];
   }
   /** The design values, merged; kept until one of their files changes (shared: never change it in place). */
   tokens(): TokenTree {
@@ -285,6 +318,10 @@ export class Project {
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
+    if (kind === 'compositions' && this.config.compositionFiles) {
+      const doc = MG.migrate(v as Doc);
+      if (doc.elements?.some(MG.isGroup)) return putCompositionFiles(this, name, doc) as T;
+    }
     writeJSON(this.file(kind, name), v);
     return v;
   }
@@ -371,16 +408,14 @@ export class Project {
    * refused; one that does not exist is left out (lint names it).
    */
   withPrecomps(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    const precomps: Record<string, Doc> = {};
+    const precomps: Record<string, Doc> = Object.create(null);
     const have = new Set(this.list('compositions'));
     const visit = (d: Doc, chain: string[]) => {
       for (const name of MG.nestedNames(d)) {
         if (chain.includes(name)) throw new Error(`composition "${name}" nests itself: ${[...chain, name].join(' → ')}`);
-        if (!have.has(name)) continue;
-        if (!precomps[name]) {
-          const own = this.get('compositions', name);
-          precomps[name] = this.localize(this.withTaste({ ...own, assets: { ...assets, ...own.assets } }), lang);
-        }
+        if (!have.has(name) || precomps[name]) continue;
+        const own = this.get('compositions', name);
+        precomps[name] = this.localize(this.withTaste({ ...own, assets: { ...assets, ...own.assets } }), lang);
         visit(precomps[name], [...chain, name]);
       }
     };

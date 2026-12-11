@@ -1,5 +1,5 @@
-// Writing assets and compositions (FR1): put one whole, start one, its format, nest one, add code and sound, patch it,
-// move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
+// Writing assets and compositions (FR1): put one whole, start one, its format, nest one, nest elements in a new one,
+// add code and sound, patch it, move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
 // place, so the order every surface shows stays the same.
 import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
@@ -11,12 +11,15 @@ import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Compiled, Doc, Layer } from '../../core/types.ts';
 import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
 import { CLEAR } from '../../core/ground.ts';
-import type { Operation } from '../operation.ts';
+import type { CompositionUse } from '../../core/timeline-rpc.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
+import { NEST_ELEMENTS } from './nest-elements.ts';
+import { upgradeCompositions } from '../separate-compositions.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
-const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
+const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default layers)' };
 
 /**
  * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
@@ -33,6 +36,16 @@ export function outerTime(p: Record<string, unknown>, from: number, to: number, 
 }
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
+  {
+    name: 'separate_compositions',
+    fr: 'FR1',
+    description:
+      'Upgrade the project to independent composition files. Each former inline composition becomes a named file. Its parent places an instance by reference. Repeating the operation leaves existing files alone.',
+    mutates: true,
+    idempotent: true,
+    input: { type: 'object', properties: {} },
+    run: (ctx) => upgradeCompositions(ctx.project),
+  },
   {
     name: 'put_asset',
     idempotent: true,
@@ -58,7 +71,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and a film with several shots is one document whose shots are compositions nested inline (elements of type "composition" with their own start, end and elements), written in this one call rather than a composition per shot nested one by one. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and each composition is an independent definition in compositions/<name>.json. Place it with a composition element that names it. In a project using independent files, a tree submitted in one call writes each embedded definition to its own file. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
     input: {
       type: 'object',
@@ -157,7 +170,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, clapperboard).',
+      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, layers).',
     mutates: true,
     input: {
       type: 'object',
@@ -265,41 +278,33 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       };
     },
   },
-  {
-    name: 'used_in',
+  NEST_ELEMENTS,
+  rpcOperation('used_in', {
     fr: 'FR1',
     idempotent: true,
     description:
       'The compositions that nest this one: one row per element that shows it (composition, element, the nested composition it sits in, its start and end in seconds). With t (seconds into this composition), each row also gives at: the time in that composition where t of this one plays (in, start and rate of the element taken back, held inside its start and end). Empty for a composition nothing nests.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        t: { type: 'number', minimum: 0, description: 'A time in this composition (s): each row gives where it plays there' },
-      },
-    },
     positional: ['composition', 't'],
     run: (ctx, i) => {
-      const uses: { composition: string; element: string; name?: string; in: string; start: number; end: number; at?: number }[] = [];
+      const uses: CompositionUse[] = [];
       for (const n of ctx.project.list('compositions')) {
         if (n === i.composition || !MG.nestedNames(ctx.project.get('compositions', n)).includes(i.composition)) continue;
         const c = ctx.project.compiled({ composition: n });
         for (const l of MG.layersOf(c)) {
           if (l.type !== 'composition' || l.props.composition !== i.composition) continue;
-          const use: (typeof uses)[number] = { composition: n, element: l.id, ...(l.name ? { name: l.name } : {}), in: l.group, start: l.start, end: l.end };
+          const use: CompositionUse = { composition: n, element: l.id, ...(l.name ? { name: l.name } : {}), in: l.group, start: l.start, end: l.end };
           if (typeof i.t === 'number') use.at = outerTime(l.props, l.start, l.end, i.t, c.meta.fps, c.nested?.[i.composition]);
           uses.push(use);
         }
       }
       return uses;
     },
-  },
+  }),
   {
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box (the frame unless w, h are given: a small part, an icon or a badge, gets a box its own size; used in several places, make it a composition of that size and nest it), for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): declare each in params (its type, range, unit and the name a person sees: what the Studio\'s knobs for it are made from; a person tunes these, so declare every value the page reads), set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed, params; start; motion; keyframes) like any element.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box (the frame unless w, h are given: a small part, an icon or a badge, gets a box its own size; used in several places, make it a composition of that size and nest it), for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, logicalWidth, logicalHeight, previewScale, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. Use width/height for canvas backing pixels and logicalWidth/logicalHeight for layout. A smaller Studio preview asks for fewer drawing pixels (previewScale from 1 down to 1/16); exports are full size. Set the canvas CSS size independently (e.g. width:100%;height:100%). How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): declare each in params (its type, range, unit and the name a person sees: what the Studio\'s knobs for it are made from; a person tunes these, so declare every value the page reads), set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed, params; start; motion; keyframes) like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -361,7 +366,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     name: 'add_sound',
     fr: 'FR1',
     description:
-      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound is not played: add its file here to hear it.",
+      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound already plays with it (its props volume, fadeIn, fadeOut, muted): never add its file here too, or it plays twice.",
     mutates: true,
     input: {
       type: 'object',

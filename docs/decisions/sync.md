@@ -1,6 +1,6 @@
 # Live sync decisions
 
-Status: decided 2026-12-06, not built yet. It replaces [auto sync](hub.md#auto-sync-save-and-take-in-never-merge) once its first phase ships; until then auto sync stays as it is.
+Status: decided 2026-12-06, built and deployed; it replaced [auto sync](hub.md#auto-sync-save-and-take-in-never-merge).
 
 A project with live sync on is one document that every copy of it edits at once: the desktop app, the browser, two tabs of one browser, a local agent working through `moga mcp`. A change made in one shows in the others within a fraction of a second, its media follows with a progress bar, and its chats are the same chats everywhere. The person never settles a sync conflict and never sees two copies of a project side by side.
 
@@ -25,14 +25,34 @@ Why the room applies changes and does not run operations: an operation reads the
 - **Through the room, live:** `moga.json`, compositions, assets, locales, components' source, taste, library filing, the version history, and chats (`chats/<id>.json`).
 - **Through the cloud save's chunks, with progress:** media (video, pictures, sound). See [media](#media).
 - **Never:** renders and everything under `out/`, the MOGA home, API keys.
+- **Never either: what one person is looking at.** The playhead, playing or paused, a scrub, the selection, zoom, the open tabs, compare, the curve area, the listening volume and a value still held under the hand ([held values](studio.md#held-values)) are each copy's own: in the Studio's memory or its device storage, never in a project file, so never a change to the room. A value is sent once, when the hand lets go. If copies ever show each other where they are (a presence: who is watching, at which moment), it goes through the room as a passing message, as upload progress and a growing turn do, never stored and never a revision.
 
 <a id="opt-in"></a>
 
-## Turned on per project, or for every project
+## Every cloud project is live, with no switch
 
-Live sync is off by default. Turning it on for a project (`live_sync`, Settings › 账号's "实时同步这个工程") saves it to the cloud first when it is not there yet, with progress, and its cloud project is its room: the room is named by the cloud project's id, so opening the project on another computer (`cloud_open`) and turning live sync on there joins the same room. A setting of the person's account (`set_cloud_sync` `live`, "所有工程都实时同步"), also off by default, turns it on for every project the app opens, with no click. A project turned off stays off (`rooms.json` keeps it as off). Projects with it on leave auto sync.
+Every cloud project is live-synced, as a Figma file is: a project saved to the cloud, or opened from it (`cloud_open`), syncs through its room from then on, and its cloud project is its room, so opening it on another computer joins the same room. There is no switch to turn it off and no account setting for every project. A project never saved to the cloud stays on this computer only and is never synced; that is how a person keeps a client's project off the cloud. `live_sync { on: true }` puts a project in the cloud (saved first, with progress) and `room` joins another copy's room; `on: false` is refused for a cloud project.
 
-Why both: a person who keeps everything in the cloud should not click for each new project, and one who keeps a client's project off the cloud should not have to give up sync for the rest.
+How many devices edit a project at once is its owner's plan's ([plans](hub.md#plans)): Free edits on one device at a time, the paid plans on several. A device is a MOGA home (`ops/device.ts`): the desktop app and the agents working through its own `moga mcp` are one device, a browser is another, and an agent signed in to the account on another machine is another.
+
+Why always on: the room is the one place that can hold a project to one editing device, keep two copies from ever diverging, and show a [public link](hub.md#public-shares) the project as it is now; a switch would leave projects that have none of that, and a conflict to settle where a room would have none. Why it costs little: a room exists only once a copy connects, and it hibernates between messages (Cloudflare bills its time only while it runs), so an idle cloud project costs its storage alone.
+
+_Changed 2026-12-07, replacing "live sync is off by default, turned on per project or for every project": a switch per project and an account setting (`set_cloud_sync live`) are gone, and a project turned off before is live again once it is open in the app._
+
+<a id="create"></a>
+
+## Making a cloud project: listed only once its first save lands
+
+Decided 2026-12-08, after a project made by the Hub's MCP server ([remote MCP](#remote-mcp)) was listed but would not open ("this cloud project has no snapshot yet"). MOGA opens a cloud project from its newest save and then joins its room (`ops/cloud.ts` `cloudOpen`), so a project with no save opens nowhere. Every way to make one did it in two steps with a gap between them: the app, `cloud_save`, the CLI and `moga mcp` (`cloudSave`) make it (`POST /v1/projects`: its record and its place in its space's list), then send its chunks and save; the MCP server's `create_project` made it, wrote its room, then saved. A maker stopped between the steps (killed, offline, its quota refused, or a Worker cut off) left a project that every device of the space listed and none could open, counted against the plan's projects; the app deleted one only when it saw the error itself (`setLiveSync`, `deleteUnmade`).
+
+So:
+
+- **A project is listed, and counted, only by its first save.** `POST /v1/projects` makes its record (its id, whose it is, its life) and checks the plan's count, but adds it to its space's list only when its first save lands, which counts it again in one step of the space, so two made for the last place cannot both take it: the later first save is refused and its project let go. Until then no list shows it and nobody else can open it; its maker, who knows its id, saves to it as before.
+- **A day after making, its room settles it** (`hub/room-meta.ts` `MetaCore.settle`, the alarm set when its record is made). Never saved, and its room holds documents (an agent wrote them, and its save was refused): they become its first save (`hub/room-keep.ts`), which lists it, whatever the plan's count says, because it is the person's work. Never saved and its room holds nothing: it goes the way of a deleted project. Saved, but its maker stopped before its space listed it: it is listed now. A maker that comes back after it was let go has its save refused and makes another project (`cloudSave`).
+- **Opening from the room instead was the other way, and is not enough.** It covers the MCP server's projects, whose room holds the files, but not the app's: made, then stopped before its save, it has nothing anywhere.
+- The MCP server's `create_project` saves before it writes the room, and `open_in_moga` saves a project of its own that has none (a project made before this change).
+
+Checked (`formal/create/Create.tla`, `pnpm verify:create`) for both makers stopping at any step, coming back or not, with anyone of the space opening any listed project at any moment: every project a list shows opens (`ListedOpens`), nothing an agent wrote in a room is let go with it (`KeepsWork`), and in the end no record is kept without a save (`NoGhost`). Listing at making breaks `ListedOpens`; opening from the room instead still breaks it for the app's maker; never settling an unsaved record breaks `NoGhost`; settling by letting every unsaved record go breaks `KeepsWork`.
 
 <a id="join"></a>
 
@@ -48,11 +68,72 @@ A copy that opens the project says which revision it has, if any:
 
 _Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 changes": once the room applies changes per property (#room) it holds the whole project at every revision, so a separate snapshot would only be a second copy of it._
 
+<a id="layers"></a>
+
+## Three layers, one state machine across them
+
+A cloud project lives in three places at once, and each holds something different:
+
+| Layer                | Where                                                                         | Holds                                                                                                                                                               | Changes when                                            |
+| -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| **Copy**             | each device: the desktop app's folder, a browser's storage (OPFS)             | the project's files as this device has them (`disk`), what it last agreed with the room (`shadow`, kept in the MOGA home), the change on its way                    | an operation runs here, or the room sends a change      |
+| **Room**             | the project's Durable Object (`hub/room.ts`), its own SQLite storage          | the documents as they are now (every revision, the last 1,000 changes), the pointer `{ $bytes }` of each media file, who edits and who reads                        | a copy's change is applied, one message at a time       |
+| **R2 and the space** | R2 chunks by hash (`hub/projects.ts`), the owner's space (`hub/space.ts`), D1 | each media file's bytes in 32 MB chunks; which scopes hold them (a reservation, the room, a cloud save); the cloud saves; the project's life (live, deleting, gone) | an upload, the room linking a file, the sweep, a delete |
+
+The room never writes the documents to R2: it is where they live (_changed 2026-12-06_, [joining](#join)). R2 holds media bytes and the cloud saves a person makes. A copy opening a cloud project gets the documents from the room and then fetches the media the room names from R2 (all at once on the desktop, when needed in the browser). A media file goes the other way round: its chunks to R2 first, then the change naming it to the room, so no copy hears of bytes it cannot fetch.
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "Copy (each device)" as copy {
+    local --> joining: cloud save (A) / cloud_open (B)
+    joining --> live: room answers hello
+    live --> offline: socket drops
+    offline --> live: hello again: own changes on top
+    live --> local: told "deleted"
+    offline --> local: hello refused: "deleted"
+    state live {
+      edits --> reads: plan full / downgrade
+      reads --> edits: a place frees / upgrade
+    }
+  }
+  state "Room (Durable Object)" as room {
+    empty --> project: first copy's upload (its seed)
+    project --> project: change applied (rev + 1)
+    project --> purged: delete
+  }
+  state "R2 + space" as r2 {
+    none --> reserved: reserve size
+    reserved --> stored: chunks uploaded
+    stored --> linked: room names the file
+    reserved --> none: lapses (a day)
+    linked --> swept: nothing holds it
+  }
+```
+
+The first time a project goes to the cloud, its device saves it (a cloud save: its files in R2, listed in its room), joins its room and, finding it empty, sends its whole project as its first change (its seed). Another device opening it takes the room's project; if the room were still empty, it would start it from the same save. A copy that joins a room with a project before agreeing on one with it (just saved, just opened, or its first upload cut off) keeps what changed here since it started on top of the room's project (`base` in `ops/live-copy.ts`, kept with what it agreed while its first upload is not in the room). Before, it took the room's project whole, and an edit made between the save and the room's answer was lost.
+
+Each layer has its own model (`formal/sync`, `access`, `media`, `delete`, `presence`, `opfs`, `held`, `keys`); `formal/system/System.tla` (`pnpm verify:system`) checks where they meet, with a desktop that makes the project and a browser that opens it, edits online and offline, a media upload, the plan going up and down, the sweep and a delete:
+
+- never more devices edit than the plan allows (`WithinPlan`), however drops, rejoins and downgrades interleave;
+- nothing a reader sends lands, its change sent before it heard it was demoted included (`ReaderNoEffect`);
+- the room never names media R2 lacks, whatever a lapse, the sweep, a demotion or a delete did meanwhile (`NoDangling`);
+- a deleted project leaves an empty room nobody is in and nothing held (`DeletedEmpty`);
+- the first upload never loses the project (`ProjectKept`), and no edit is taken off a disk before the room had it (`NoLostEdit`);
+- a first upload never lands over a project the room has meanwhile (`SeedFirst`);
+- copies with nothing to send have the room's documents (`Agree`).
+
+A config per guard shows each fails without it (upload first, the sweep's guard on reservations, the room's filter of readers, its recheck of the plan, its fence after a delete, a seed from the copy, the copy's `base`, the room's refusal of a late seed). Two copies whose hellos both found the room empty, within the moment before the first one's seed lands, would both seed it, the second's whole files over the first's later edits (`DoubleSeed.cfg`). So a copy's first upload says so (`seed`), and the room takes it only while it is still empty; otherwise it answers with its project (`state`, `refused`) and fences the upload's number, and the copy takes that project with what changed here on top, as a join does (`SeedFirst`).
+
 <a id="offline"></a>
 
 ## Offline: replay, never merge, never two copies
 
 A copy that loses the room keeps editing; its changes queue in order. On reconnect, however long it was away, it catches up and then sends its queue. Each queued change is applied against the room's document as it is now: a property someone else set since is overwritten by this later change, and a change to an element that no longer exists is dropped. The person sees "N 处修改没能应用" when any were dropped; they stay in this copy's history and can be brought back.
+
+**Nobody is overwritten without knowing it** (`ops/live-over.ts`). When a value this copy changed while away was also set by another copy meanwhile, this copy's change still wins (it comes later), but it says so: its change carries which values it set over newer ones and whose they were (`over`, passed on by the room), and both devices are told once, "离线时改的 N 处覆盖了 Desk 后来改的值" here and "Laptop 离线时的修改覆盖了你后来改的 N 处" there. Each side keeps the value it lost and can put it back with one press (改回对方的 / 改回我的, `live_sync_restore`), which is an edit like any other and syncs. Two copies online that change one value within the same moment are told the same way.
+
+Why not keep the newer value and ask: that would make a copy's edits depend on whether it was online when it made them, and hold changes back until someone answers; a later change winning per property is the rule everywhere else (#room), so it stays, and what is lost is said and recoverable instead.
 
 Why: replaying operations per property needs no merge of files, so there is never the auto-sync conflict that opens two copies side by side.
 
@@ -70,8 +151,11 @@ Now:
 - **The copy's link is one state machine** (`ops/live-copy.ts` `Link`: connecting, catching, idle, uploading, sending, offline, error, with the moves allowed from each in `LINK`). A change on its way when the socket drops is _unsure_ until the answer comes. If it was applied, it is in what the room sent, and what changed here is measured from the room's files with it (an undo of it counts as a change). If not, it never will be, and what is still on disk is measured again and sent.
 - **Mixed versions.** A copy from before sends no id: the room names it by its socket and keeps no number, as before. A room from before ignores the id and answers without `last`: the new copy measures from the room's files alone, as before. Neither side breaks; the protection holds only when both are new.
 - **Not covered: a copy that quits with a change on its way.** The id and number live only in memory, so a restarted app is a new copy that measures from its kept shadow, as before.
+- **The answer says what was applied, never the fence** (`Seen.done` beside `Seen.seq`). Before, it said the fence the last hello raised: a copy whose hello's answer was lost too (two drops in a row) said hello again with the same number, heard that number back, took its change as applied, and never sent it. A record kept before this has no `done` and is read as its `seq`, as before.
+- **A room that fails part way through a change applies none of it.** When the Hub's count of the change's media (`bytes`: D1 and the owner's space) or the room's own write throws, the room puts its files, revision and record of the copy back as they were and answers `{ t: 'error', code: 'retry' }`; the copy lets the socket go and says hello again, and the answer says the change never landed, so it is sent again (later each time the room keeps refusing, `ops/live-answer.ts` helloWait). Before, the files kept the change in memory with no revision, no broadcast and no answer: copies that joined then saw it and copies already in did not, a restart of the Durable Object lost it, and the copy that sent it waited in `sending` for as long as its socket stayed open, every later edit behind it while the Studio said live. A copy from before hears `retry` as any error: it stops syncing and says so, instead of waiting in silence.
+- **A copy waits for an answer at most a minute** (`ANSWER_MS`). A room that fails without any answer is given up, and the copy says hello again. This is the last resort, not the fix: a copy that waited on a change the room silently gave up still measures its edits from that change, so an undo of it made meanwhile goes over another copy's later value (`Silent.cfg`), which is why the room answers `retry` whenever it can.
 
-Checked for every order in a small model (`formal/sync/Room.tla`): `Reconnect.cfg`, the code before, breaks `Once` (and `Kept`, checked alone). `Room.cfg`, the code, keeps `Agree`, `Kept`, `Once` and `Knows`. The real code is tested in `test/live-sync-order.test.ts`: a drop before the room applied the change, a drop after it applied it but before the answer arrived (with an undo, a later change from another copy, and a room restart), and a resend.
+Checked for every order in a small model (`formal/sync/Room.tla`): `Reconnect.cfg`, the code before, breaks `Once` (and `Kept`, checked alone). `Room.cfg`, the code, keeps `Agree`, `Kept`, `Once` and `Knows`, and the room's memory is its storage (`InStorage`). `Fails.cfg` lets the room fail once while handling a change and keeps every rule, with no copy waiting for good (`Answered`); `Ghost.cfg`, the room before, breaks `InStorage`; `NoWatchdog.cfg` breaks `Answered`. `TwoDrops.cfg` (two drops in a row) keeps `Kept`; `FencedLast.cfg`, the answer saying the fence, breaks it. The real code is tested in `test/live-sync-order.test.ts`: a drop before the room applied the change, a drop after it applied it but before the answer arrived (with an undo, a later change from another copy, and a room restart), and a resend; and in `test/live-sync-fail.test.ts`: a failed count of media or write, a room that never answers, and a hello said twice.
 
 <a id="keyframes"></a>
 
@@ -122,12 +206,12 @@ A media file is two things: its entry in the media index (`library/media.json`: 
 - Adding a file sends its entry at once, with what was measured from it (type, duration, size, frame rate) and `upload: { device, state }`, so every copy lays out the timeline and shows a placeholder while the bytes are on their way. Edits that use the file (an agent's, a trim, a rename) sync at once too; they never wait for the upload.
 - Progress (`上传中 45%`, `下载中`) goes through the room as a passing message, not stored, at most every 2 seconds.
 - When the upload is whole the entry says so (`upload` removed, `hash` set); then other copies can fetch it.
-- The desktop app downloads every file at once, so the project folder is whole for the CLI, agents and export. The browser downloads a file when it plays or exports it, and keeps it (browser storage is small). Both go through `media-later.ts` and `download.ts`: the file is listed as coming, downloads resumed and checked against its hash, written beside its place and moved in whole, and `media_state` says where it stands.
+- The desktop app downloads every file at once, so the project folder is whole for the CLI, agents and export. The browser downloads a file when it plays or exports it, and keeps it (browser storage is small). Both go through `media-later.ts` and `download.ts`: the file is listed as coming, downloads resumed and checked against its hash, written beside its place and moved in whole, and `media_state` says where it stands. A project opened by a download (one's own cloud project, a Hub package, a public link) opens with its documents and lists its large media as coming (`media-later.ts`); until one is in, a cloud save names it and live sync reads it as the cloud has it (its hash and chunks), never as removed, and a newer version or a removal from the room takes it off the list, so the old download is not written.
 - An upload or download cut off resumes at the next chunk, after a lost connection or a restart.
 - A file deleted anywhere goes to MOGA's trash on each copy (`ops/trash.ts`), and is kept 30 days in the cloud outside the quota, since the history may still use it.
 - The quota is the space's, as its [plan](hub.md#plans) gives; a full space says so where the person added the file, on every copy. A plan also caps how many devices edit a project at once.
 
-**Built so far** (#554, #555). The room keeps a media file as where its bytes are, `{ $bytes: { size, sha256, chunks } }` (`core/sync-patch.ts`), replaced whole, never patched; the media index (`library/*.json`, `descriptions.json`) syncs as a document. A copy uploads a changed file's missing chunks first (`cloud.uploadFile`, so a cut upload resumes at the next chunk), passing its progress (and its device's name) to the other copies, and only then sends the file's change, so no copy ever hears of bytes it cannot fetch. The documents changed with it go ahead without waiting for the upload, so an edit never waits on a large file: meanwhile another copy names the file and shows it coming, "MacBook 上传中 n%" (`media_state`: coming, with uploading), then 下载中 n% while it fetches it. Another copy fetches the chunks (`cloud.fetchBytes`, resumed per chunk and checked whole), writes them beside the file and moves them in whole, then records the change; until then reading the file answers the room's pointer, so a file not yet here is never taken for one removed here, and that list outlives a restart. The Hub keeps what a room's files point at in the owner's space (`r:<project>`, `hub/space.ts`; `room_chunks`, migration 0013, before): counted in the owner's space, readable by the owner, and when no file points at a chunk any more, kept 30 days outside the quota, then swept. A full space refuses the upload; the copy says so in the control bar and in Settings, and tries again on its own. The web version, whose storage is small, sends its own media up but leaves another copy's in the cloud (a lazy copy: reading such a file answers the room's pointer, so it is never taken for deleted) and brings a file when the preview, a file's tab or an export asks for it (`fetch_media` with its path; recording no commit, since the project did not change). _Not yet_: MOGA's trash for a file deleted by another copy (it is removed; the cloud keeps it 30 days).
+**Built so far** (#554, #555). The room keeps a media file as where its bytes are, `{ $bytes: { size, sha256, chunks } }` (`core/sync-patch.ts`), replaced whole, never patched; the media index (`library/*.json`, `descriptions.json`) syncs as a document. A copy uploads a changed file's missing chunks first (`cloud.uploadFile`, so a cut upload resumes at the next chunk), passing its progress (and its device's name) to the other copies, and only then sends the file's change, so no copy ever hears of bytes it cannot fetch. The documents changed with it go ahead without waiting for the upload, so an edit never waits on a large file: meanwhile another copy names the file and shows it coming, "MacBook 上传中 n%" (`media_state`: coming, with uploading), then 下载中 n% while it fetches it. Another copy fetches the chunks (`cloud.fetchBytes`, resumed per chunk and checked whole), writes them beside the file and moves them in whole, then records the change; until then reading the file answers the room's pointer, so a file not yet here is never taken for one removed here, and that list outlives a restart. The Hub keeps what a room's files point at in the owner's space (`r:<project>`, `hub/space.ts`; `room_chunks`, migration 0013, before): counted in the owner's space, readable by the owner, and when no file points at a chunk any more, kept 30 days outside the quota, then swept. A full space refuses the upload; the copy says so on the rail's cloud and in its panel, and tries again on its own. The web version, whose storage is small, sends its own media up but leaves another copy's in the cloud (a lazy copy: reading such a file answers the room's pointer, so it is never taken for deleted) and brings a file when the preview, a file's tab or an export asks for it (`fetch_media` with its path; recording no commit, since the project did not change). _Not yet_: MOGA's trash for a file deleted by another copy (it is removed; the cloud keeps it 30 days).
 
 <a id="media-cases"></a>
 
@@ -150,7 +234,7 @@ A adds a 10 GB video and keeps working; B is another copy.
 | 11  | B is a browser                                                    | Downloads it only when it plays or exports it, then keeps it.                                                                                                  |
 | 12  | A and B add the same file (same hash)                             | Two entries, one set of bytes: the second upload finds the chunks already there and sends nothing.                                                             |
 | 13  | A and B add different files at the same path                      | The copy whose entry reached the room second renames its own file (`clip-2.mp4`) and syncs the rename. Ids differ, so no reference is confused.                |
-| 14  | The space is full mid-upload                                      | The upload stops; every copy shows the entry as `空间不足`; A keeps its file.                                                                                  |
+| 14  | The space is full                                                 | Refused before the first chunk ([below](#media-quota)); every copy shows `只在 A 上 · 空间不足`, others look at its proxy; A keeps its file.                   |
 | 15  | A download is corrupt                                             | The hash does not match: it is not moved into place and is fetched again.                                                                                      |
 | 16  | An element names a file whose entry is gone                       | Shown as missing (`media_state` `missing`), as today; the history can bring the entry back within 30 days.                                                     |
 
@@ -166,6 +250,55 @@ A media file's state is two machines that move independently, each a fixed set o
 What a person sees comes from the two: 就绪, A 上传中 n%, 等 A 上线, 下载中 n%, 空间不足, 已删除 (可恢复), 出错可重试.
 
 Checked with TLA+ (`docs/models/media-sync/`): B never shows a version other than the one the project names, and until 30 days after a delete the cloud or A still has the bytes. Throwing bytes away as soon as nothing names them, or showing a finished download without checking its version, breaks both.
+
+<a id="media-quota"></a>
+
+### Media: a full space, large files and the browser
+
+Decided 2026-12-07. A file that does not fit in the space is a state every copy names, not a gap: its entry says the bytes are only on A and why, and other copies look at a proxy meanwhile. Checked with TLA+ (`formal/media/`, `pnpm verify:media`; the design in [a doc with the comparison and the UI table](https://claude.ai/artifact/VpoteVficV9WWNDoJS3uRA)).
+
+What was wrong before: the documents went ahead and the bytes stayed behind, refused with 413 and retried every 30 seconds for ever, while other copies showed the file as missing with no reason. A chunk counted only once the room linked it and the room linked without a limit, so one upload of any size went past the quota. The daily sweep could take the first chunks of an upload still sending its last ones, and the room then linked only the chunks it found. The web version held every media file in memory (memfs, a data URL for the preview, a second copy for mediabunny).
+
+- **Reserve, then send.** Before its first chunk a copy reserves the version's size (less the chunks the Hub has) in the space; reservations count in the quota with linked bytes. One that does not fit is refused at once with `{ used, quota, need }`, no chunk sent. A chunk is taken only under its uploader's reservation. A reservation lapses after a day without a chunk; the copy reserves again when back and sends only what the Hub lacks.
+- **A refusal is written on the entry.** `upload: { device, state: "over-quota", need }` goes into the file's index entry and syncs like any property, so every copy shows `只在 A 上 · 空间不足`. The copy reserves again when the quota changes and every 30 seconds; once it fits the entry says uploading again. A person may also keep a file off the cloud (`state: "kept"`): the same state, another reason, no retries.
+- **No link to bytes the cloud lacks.** A reservation holds its chunks in the space before they arrive, so the daily sweep (which deletes only chunks no space holds) leaves an upload in progress alone however long it takes.
+- **Proxies.** The desktop makes a 720p H.264 proxy (about 2.5 Mbps) of a video over 100 MB and uploads it apart from the original, in its own allowance (a tenth of the plan's space; 100 MB on Free), so the proxy goes up even when the original cannot. A device without the original previews from the proxy; renders, exports and an agent's final look read only the original, and say where it is when it is not here. Proxies are not project files and are not in the history.
+- **A copy is dropped only when the cloud has it whole.** The browser's cache (least recently used, within half of `navigator.storage.estimate()`, after asking `persist()`) and a desktop's "free up space" drop a copy only while every chunk of the version the room names is in the cloud and linked. A file only here is never dropped; on the web it is listed as `只在这个浏览器里` until it is up.
+- **The web version reads media from browser storage, not memory.** Bytes stay in OPFS; the service worker answers `/media/` with byte ranges from the stored `File`; mediabunny reads a `BlobSource`; the preview names files by URL, never as data: URLs.
+- **A desktop loads only what is near the playhead, and keeps its caches within a budget** (as After Effects, Premiere and WeftCut do). A video layer plays from the clip's own bytes, fetched by range a few MB at a time and decoded a few frames ahead (`runtime/footage.ts`); paused or scrubbed it shows stills made a second at a time (`ops/references.ts`). Those stills (`out/footage/`) are a cache: they keep within a tenth of the disk, 4 to 64 GiB (`ops/footage-cache.ts`, `MOGA_FOOTAGE_CACHE_MB`), the clip used longest ago going first, never one asked for in the last 5 minutes, and are made again when asked for. A sound is decoded once by the stage server into 48 kHz stereo float samples kept in the same budget (`ops/sound-conform.ts`, `/sound`), and the stage, or the app it hands its sounds to, plays it as it reads it, a 2-second window at a time scheduled on the sample after the last (`runtime/sound-stream.ts`): an hour of sound is 1.4 GB decoded, of which the page holds a few seconds. The web version, which has no ffmpeg, still decodes a sound whole. A clip taller than 720p, or in a codec the page cannot decode in hardware (ProRes, VP9 in a .mov), plays from a proxy (`ops/proxy.ts`): at most 720p, H.264 with a key frame every half second and no B-frames, every frame of the clip at its own time (a proxy with any other count of frames is not used), kept in the same budget and made the first time the stage asks to play the clip. Only the stage's decoder reads it, while playing or scrubbing (`/footage?…&proxy`; `stage.html?proxy=off` plays the clip itself); paused stills, renders and exports read the clip. The web version hands the preview's stage frame each media file once per page, as a data URL the frame turns into a `blob:` URL it reuses (`runtime/host.ts`, `files`), instead of inlining every file into each load; a stamp (size and mtime) says when a file must be handed again. Its decoder reads a file by range from the project (`web/src/media.ts`, mediabunny's `CustomSource`) rather than copying the whole file first.
+
+Two machines, each a table (`ops/media-machine.ts`, each a table run by `machine()` in `core/machine.ts`, which throws on a move with no row, as `LINK` in `ops/live-link.ts`): the cloud copy (`local`, `uploading`, `paused`, `over-quota`, `in-cloud`, `deleted`, `purged`) on the entry, and this device's copy (`none`, `downloading`, `paused`, `failed`, `ready`, `proxy`, `stale`), its own. What a person sees is one answer per pair (`shown`): bytes only on another device show as `elsewhere`, "only on A" with why; `missing` is left for a file nothing knows the bytes of.
+
+**Built so far**: the model; the reservation (`POST /v1/projects/<id>/reserve` before `uploadFile`, op `reserve` in `hub/space.ts` kept as scope `u:<project>:<sha256>`, `holds` letting its chunks in when the space is full, `settle` when the room links the file, lapsed by the daily cron after `RESERVE_MS`; a reserved chunk gets its D1 row at size 0 so the sweep leaves it and `chunks/missing` still lists it). Then, in order: the two tables and the refusal on the entry; the web version's media from browser storage; proxies.
+
+Checked: the space never keeps more than its quota (reservations included), the room never names bytes the cloud lacks, a refused upload always says why, the file can always be got back (A has it or the cloud has all of it), no export reads a proxy, and once there is room the file reaches the cloud and B. Each guard turned off breaks one of them (`formal/media/check.mjs`).
+
+<a id="delete"></a>
+
+## Deleting a cloud project while it is open
+
+Deleting a cloud project (`cloud_delete`, the rail's cloud panel) is a state machine on the Hub, `live → deleting → gone` (`hub/project-life.ts`), and every step of it is safe to run again:
+
+1. **Mark the room's record, in its turn.** The project's record in its room ([project rooms](hub.md#project-rooms), `hub/room-meta.ts`) says `deleting`, after the message already under way (`Room.turn`: one that read the project as live ends first). From then a room's hello is refused, a save is refused, a room's change links no media under it (`keepRoomBytes` is asked only for a live record), and its public link opens nothing. The room sets its alarm.
+2. **Hide it in its spaces' lists.** It is no longer listed or counted against the plan's limit ([project lists](hub.md#project-lists)).
+3. **Purge the room, in its turn.** The Hub posts `/purge` to the room's Durable Object, which tells every copy `{ t: 'error', code: 'deleted' }`, closes its socket (4410) and empties its storage (`deleteAll`) all but the record. A socket that comes later to a deleted project's room hears the same, and whatever the room still held is emptied again; nobody joins it, so no one takes over what is left of it.
+4. **Let go of its spaces at once.** `r:<project>` and its snapshots' scopes are unlinked with `drop` (not kept 30 days) in every space that may hold them (the record's owner, and any a move cut off half way names), and its uploads' reservations (`u:<project>:*`, [media quota](#media-quota)) are released (op `release`, whether or not the room linked them), so its bytes leave the quota now and the sweep takes the chunks nothing else holds an hour later. `reserve` answers 410 for a project being deleted, and one that raced the mark is released again as it lands; a chunk sent for a released reservation is no longer `holds`, so `putChunk` takes it only if the space has room of its own.
+5. **Mark the room's record gone.** It stays: a room whose project is gone refuses everyone however long after.
+6. **Drop it from its spaces' lists.**
+
+Deleting it again, or the room's alarm (`Room.alarm`, 10 minutes after step 1, again an hour later should it fail), carries on one that stopped half way (`hub/project-delete.ts`); no cron has to find it. A copy told `deleted` keeps its folder as a project of its own computer: it forgets the room and its binding (`ops/live-sync.ts` leftCloud), clears each media file's `upload` entry (over quota or kept off a cloud it no longer has), joins no more, and the app says so once.
+
+<a id="project-link"></a>
+
+### A folder's link to the cloud is one state machine
+
+Each project folder is in one of six states (`ops/project-link.ts`, table `PROJECT_LINK`): `local`, `joining` (turning sync on: the first save and the join), `live`, `viewing` (opened from a public link), `leaving` (its cloud project being deleted from this computer) and `left` (its room said it was deleted, here or on another computer). `local`, `live` and `viewing` are what the folder's files already say (`roomOf`); `leaving` and `left` are kept in the MOGA home (`sync/links.json`), so a restart in the middle of either still knows. A folder `left` joins no room again and the app says so once, across restarts, until `live_sync_seen` makes it `local`; a viewer that is `left` drops its link and is a project of its own. `cloud_delete` moves every folder here that syncs the project to `leaving` while the Hub deletes it, then `local`; when the Hub refuses, they are `live` again, and one cut off (`leaving` more than 10 minutes) is `live` again too, so deleting again carries the Hub's deletion on. Turning sync on makes a new cloud project only when none of the person's has the folder's name, or when asked for one (`fresh`, which the Studio's button passes): a folder that lost its binding, or a copy of a cloud project, would otherwise make a second one of the same name, and one the Hub cannot list makes none; it is joined instead (`room`) or opened (`cloud_open`). A cloud project opens in the folder its binding file names, and only a folder's own binding file (`cloud/<folder id>.json`) counts, never a stale one left for the same folder. A failed first save leaves `joining` for `local`, and a cloud project that turn-on made is deleted with it (or, offline, kept in `sync/unmade.json` and deleted once the Hub answers, `deleteUnmade` in `keepLive`), so a failed join leaves nothing in the cloud. Deleting from here forgets what the folder agreed with its room only once the Hub deleted it, so a refusal (or a cut-off) back to `live` still knows which edits the room lacks and sends them. A folder's first `cloud_save` (新建工程 in the cloud) makes it a cloud project in one operation, so it reads as `live` without passing through `joining`; that save joins its room at once in the host (`resumeLiveSync`), because a browser tab has no `keepLive` tick to find it later and the rail would say offline until a reload. `formal/project-link` (`pnpm verify:project-link`) checks all three: without the cleanup a cloud project nobody links to stays for good; forgetting what was agreed when deleting starts loses an edit; a save that does not join its room leaves a tab's cloud project out of its room for good (`Web`), which the desktop's tick covers (`Desktop`).
+
+Whether a project may change is said in one place, `readOnlyWhy` (`ops/live-sync.ts`), which `agent/claims.ts` and every mutating operation go by: a public link's view changes nothing; a device its room made a reader changes nothing either, notes included, whether it is past its plan's devices or its project belongs to an organization that may not edit now (unpaid or suspended: `devicesOf` is 0, and the room says `READ_ONLY_ORG`, not a device limit); a folder that is `local`, `leaving` or `left` may change, its edits staying on this computer. A reader edits again by itself when a device closes the project, or at the room's next look at the plan (an organization paid again).
+
+A file coming in has a machine of its own, its import job (`studio/features/import-job.ts`, table `JOB`): waiting, then sending, downloading (and retrying) or saving, then done; failed keeps it with a retry, and cancelled stops it. A job that is done or cancelled hears nothing more, so a download's late "done" or a progress tick after a stop never moves it back.
+
+Why in this order: each guard closes a case the model finds without it (`formal/delete`, `pnpm verify:delete`). Without the room's mark, a copy joins again after the purge and links a file after the space let go, or is still in the room when the row goes; without the turn, a message that read the project before the purge links its file after the unlink (the quota it returned is charged again, to a project nobody can delete); without the fence, a hello to the deleted project's room takes it over and fills its storage again; without the purge, the copies stay connected and the Durable Object keeps the project for good; and emptying the record with the rest lets a save that read the project live before the deletion write it live again, so a copy joins a project whose row is gone.
 
 <a id="chats"></a>
 
@@ -225,12 +358,75 @@ Delivery is pull, as in WeftCut's tacks (its ADR 0185): `inbox` answers what is 
 
 Why per reader, not one seen mark: with several people and agents, "an agent read it" does not tell a person whether their colleague has. Why not a blocking wait: it holds the agent's call open and returns as polling. An agent may close feedback an agent opened (a question, a finding); on a person's it says it is fixed and the person decides (`review_note`).
 
+<a id="remote-mcp"></a>
+
+## A cloud agent edits a cloud project: the Hub's remote MCP server
+
+Decided 2026-12-08. An agent with no MOGA on its computer (Claude, ChatGPT, any MCP client) works on a person's cloud projects through `https://hub.trymoga.app/mcp/projects`, signed in as that person. The anonymous `/mcp` (components, tokens, Hub media) stays as it is; the new server is its own address because a client signs in to an MCP server as a whole, and an anonymous one must keep working with no account.
+
+**Signing in is OAuth 2.1 with the Hub as its authorization server** (`hub/oauth.ts`), the person signing in with WorkOS as everywhere else:
+
+- `/.well-known/oauth-protected-resource/mcp/projects` (RFC 9728) names the Hub as the authorization server; `/.well-known/oauth-authorization-server` (RFC 8414) lists its endpoints. An MCP request without a valid token answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`, which starts the client's sign-in.
+- A client registers itself (`POST /oauth/register`, RFC 7591) or names itself by a URL whose JSON lists its redirect URIs (Client ID Metadata Documents, MCP 2025-11-25). Registration keeps nothing: the client id is its redirect URIs and name, signed by the Hub (`MCP_OAUTH_SECRET`), so no table grows with every client that registers.
+- `/oauth/authorize` checks the redirect URI against the client and sends the person to WorkOS's sign-in with the Hub's own PKCE challenge; what it must remember (the client's request and the Hub's verifier) travels in `state`, sealed with AES-GCM under the same secret. `/oauth/callback` takes WorkOS's code, makes a Hub session for the person exactly as a browser sign-in does, and hands the client a code sealed the same way, bound to its PKCE challenge, its redirect URI and five minutes. `/oauth/token` checks the verifier and answers the session token (`mh_<user>.<secret>`), so every check the Hub already makes of a signed-in person (their spaces, their organizations, their plan) holds for an agent unchanged, and signing out ends it. A code used twice answers the same session (PKCE binds it to the client that asked); _later_: scopes narrower than the whole account, and an access token that expires with a refresh token.
+- WorkOS has one redirect URI more to allow: `https://hub.trymoga.app/oauth/callback`.
+
+**Reading needs no copy.** The project's documents are in its room (`/view`) and its media's bytes in R2 by hash, so the Worker answers reads itself: `list_projects` (the person's and their organizations' cloud projects, from `/v1/me/projects`), `open_project` (its compositions, assets, media with their state and the room's revision), `read_file` (one document as the room has it now) and `list_media` (each file's id, type, duration, size, what a person said about it, and whether its bytes are in the cloud). Every tool checks the room's record (`room-meta.ts`) and `may` before reading, as a joining copy does.
+
+**Editing is MOGA's own operations, run by the Hub's Worker on the room's files** (decided 2026-12-08, replacing the first version's hand-off only). The remote server offers what `moga mcp` offers an agent on a computer, by the same names and JSON Schemas with the project's id added: the core operations (`get_composition`, `timeline`, `edit_elements`, `patch_composition`, `new_composition`, `put_composition`, `note`, `lookup`, `search`, `add_code`, `lint`…), `load_tools` and `run` for the rest, and `create_project`, which makes a cloud project as `new_project` makes one. So one agent works the same way on a computer and in a chat. Each call:
+
+1. reads the project as its room has it now (`/view`) and writes it into a folder of its own in a file system in memory (`hub/engine/run.ts`; the bundle swaps `node:fs` for `web/src/node/fs.ts`, as MOGA in the browser does);
+2. runs the operation there, as anywhere: its schema, its checks, its lint;
+3. sends what it changed, as changes per property, to the room (`POST /apply`, `hub/room-apply.ts`), which applies them as one more copy's change in its turn and sends them to every open copy, so the person watching the project in a browser sees each edit land.
+
+Nothing stays between calls, so there is no machine to keep, wake or pay for. The engine is the operations bundled once more (`hub/engine/build.ts`, 1.8 MB gzipped): each operation's Ajv validator compiled at build time, since a Worker may not compile code at run time, and the tokens, styles and skills the operations read put in the memory file system. Wrangler uploads it as a module of its own that the Worker imports on the first edit (about 0.2 s, once per isolate), so no other request loads it; an operation then takes tens of milliseconds.
+
+What needs a machine is not here: a render, a frame to look at (`look`), a download, a job that outlives the call, media bytes. Those are MOGA's in the browser or the app, and `open_in_moga` answers the project's links ([project links](hub.md#place-links)): the web one opens in any browser, the one built into Claude's and ChatGPT's desktop apps included, signed in as the person, where the project plays, renders and exports. An agent with a computer of its own can still run MOGA there (`npx -y moga-studio mcp`, `hub_sign_in`, `cloud_open`).
+
+Why not a machine per project instead (Cloudflare Containers about $0.05 to $0.08 an hour awake, boat.dev $0.018 an hour with a $20 monthly floor): it would add `look` and `render` for agents with no browser, at weeks of work and a bill per open project; the operations in the Worker cost one request each. Whether a machine comes later for frames depends on how often agents ask for them; the paragraph below is what it must keep.
+
+**Should the Hub ever run MOGA on a machine for an agent: an edit answers ok only once the room applied it, and never "maybe"** (`formal/agent/Agent.tla`, `pnpm verify:agent`, checked now so the design is ready). A machine can be stopped at any moment (idle, a deploy, the provider moving it, Free's session running out), and each start is a new copy with a new id, so the room's fence of a copy's numbers ([reconnect](#reconnect)) never covers what a new start sends. So:
+
+- an edit's answer waits for the room's `applied`, not for the machine's own files;
+- an edit whose machine stopped before its answer is settled by the Worker in the room's turn: the room fences that copy's numbers (as a hello does) and says whether the edit landed, so the agent hears ok or "not applied", never "it may have", and a message of the stopped copy still on the wire is ignored when it arrives;
+- a machine that starts again takes its documents from the room, never from what its disk kept (only media files, by hash, are reused), so nothing it applied and never sent lands later as a new copy's change.
+
+Checked for every order of calls, sends, arrivals, stops and starts: an edit the agent was told landed is in the room (`Acked`), and one it was told did not land never lands, so trying it again never applies it twice (`Settled`). Answering once the machine's files have it breaks `Acked`; saying "not applied" without the fence, or sending what a kept disk had not sent, breaks `Settled`.
+
+**Directories.** Both take the server as it is: streamable HTTP at a stable https URL, OAuth with a person signing in, and every tool with a `title` and `readOnlyHint` or `destructiveHint` (reads say they only read; `run` says it may remove).
+
+- **Claude's** ([submission](https://claude.com/docs/connectors/building/submission)): from the developer portal (claude.ai/directory/manage, any paid Claude plan), choosing MCP connector. It asks for a documentation URL, a privacy policy URL, a support contact, an icon, a name, a one-liner and a description, use cases, the company, how people sign in (the Hub registers Claude dynamically, so no client is entered), data handling, a confirmation that every tool was run as a custom connector, and seven policy acknowledgements. It is listed as a Community connector after an automatic scan; a Verified review asks for a test account by email. `open_in_moga`'s links are the allowed link URIs: `https://app.trymoga.app` and `moga:`.
+- **ChatGPT's** ([submission](https://developers.openai.com/apps-sdk/deploy/submission)): a plugin ZIP whose `mcp.json` names exactly one remote server, with `extensions["com.openai"].auth` `oauth`, its authorization and token URLs and `client.mode` `dcr` (with `registrationUrl`) or `cimd`, both of which the Hub serves; submitted by an organization owner after individual or business verification. It asks for a website, support, privacy policy and terms of service URLs, a logo, the domain proved by a token at `/.well-known/openai-apps-challenge` (the Hub answers `OPENAI_APPS_CHALLENGE`), a test account with sample data and no MFA, five test cases that should call tools and three that should not, a video walkthrough and release notes.
+
+**Order of work:**
+
+1. Sign-in, reading and the hand-off: OAuth, `list_projects`, `open_project`, `read_file`, `list_media`, `open_in_moga`, with the Hub's anonymous tools alongside. WorkOS allows the Hub's `/oauth/callback`; `MCP_OAUTH_SECRET` is set.
+2. Making and editing: `create_project`, the core operations, `load_tools` and `run`, in the Worker on the room's files.
+3. Directory listings: privacy policy and terms pages, example prompts, a test account with a sample cloud project, and the two submissions.
+4. Only if agents with no browser keep asking to see frames: `look` through a browser on the Hub's side (Cloudflare Browser Rendering), or a machine as checked above.
+
+Enforced by: [an agent signs in, makes and edits a cloud project](../../test/hub-mcp-projects.test.ts).
+
+<a id="e2ee"></a>
+
+## End-to-end encryption: the person chooses, the key stays on their devices
+
+_Decided 2026-12-08 by Vain._ Cloudflare encrypts R2, D1 and the rooms' storage at rest, but with keys it holds for us: anyone who runs MOGA Hub, or reaches its Cloudflare account, reads every project. So a project may be **end-to-end encrypted**: its files go to the Hub sealed with the person's **account key**, which only their devices hold. It is a choice per project, off by default (MOGA keeps the files readable and can help when a person loses a device); an organization may later require it.
+
+- **Keys.** `e2ee_setup` makes the account key (32 random bytes) in the device's MOGA home (`e2ee.json`, mode 600) and shows its **recovery key**, the key itself in Crockford base32 with a two-byte checksum, 55 characters. `e2ee_unlock` puts it on another device. There is no copy on the Hub: losing every device and the recovery key loses the sealed files. The key and the recovery key are the person's alone: their operations are `STUDIO_ONLY` (no agent tool), and the recovery key is named so the log hides it.
+- **A project.** `e2ee_project { on: true }` writes `e2ee: { key: <fingerprint>, salt }` in moga.json; the project key is HMAC(account key, salt), so every copy knows which key opens the project and two projects never share a key. moga.json itself is never sealed: it says how the rest is.
+- **Chunks** (`ops/seal.ts`). Each piece of a file is AES-256-GCM under its own key, HMAC(project key, the file's sha256 and the piece's index), with a zero nonce: one key only ever seals one plaintext, so the same file in one project seals to the same bytes (sent once, uploads resume) and in another project to other bytes (the Hub cannot tell who holds a known file). A sealed chunk is 16 bytes longer and is named by the sha256 of its sealed bytes, which the Hub checks as for any chunk; it accepts chunks up to `CHUNK + SEALED` and snapshot files whose chunks hold 16 bytes more per chunk. Nothing else on the Hub changed: quotas, reservations, the sweep and Range reads see bytes.
+- **What is sealed.** Live sync's media (`hubMedia`, `livePointer`) and every file of a cloud save but moga.json (`cloudSave`, `cloudOpen`, `cloudPull`, `fetchLater`). A pointer does not say whether its chunks are sealed: a copy takes them as they come when they hash to the file's sha256 (sent before the project was sealed) and otherwise opens them, the GCM tag refusing anything else (`openFile`). Turning it on sends media already in the cloud again, sealed; turning it off sends them plain again.
+- **A device without the key** never sends a sealed project's files plain: a save refuses, live sync keeps each media file as the room has it, and opening says to enter the recovery key. A public link of a sealed project is refused (its visitors hold no key), and a project package drops `e2ee` (publishing is choosing to show it).
+- **Not yet sealed.** The documents in the room (compositions, chats, feedback, the media index) and a file's plain sha256 in its pointer still reach the Hub readable. Sealing them is next: encrypted values under blinded paths, so the room still applies each property in order without reading it, then signatures per device, organization keys shared to members' devices, and a device paired by another instead of by the recovery key.
+
+Enforced by: [keys, chunks, saves and opening on another device](../../test/e2ee.test.ts), [live sync's sealed media](../../test/e2ee-live.test.ts).
+
 <a id="later"></a>
 
 ## Later
 
 - **Several people on one project.** The room already applies changes from any number of copies and every change records who made it, so this is permissions (inviting, editing or reading), presence (who is here, what they selected, where an agent is working) and undo per person on top.
-- **A remote MCP server** (`/mcp` with OAuth, for the Claude and ChatGPT directories): one more copy of the project, in the room, with previews drawn by an open Studio tab when there is one. It waits for live sync.
 
 <a id="phases"></a>
 

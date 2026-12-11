@@ -10,8 +10,20 @@ import { Button, Hint } from './button';
 import { phone } from '../features/phone-mode';
 
 /** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon or a colour
- * (`swatch`, a colour token's), shown before its title in the list and on the button. `short` is what the button says for it (the list says `title`). */
-export type PickerItem = { value: string; title: string; short?: string; disabled?: boolean; brand?: Brand; icon?: IconName; swatch?: string };
+ * (`swatch`, a colour token's), shown before its title in the list and on the button. `short` is what the button says for it (the list says `title`).
+ * `badge`: a small chip at the end of its row in the list (默认, the choice a split button's own half does). */
+export type PickerItem = { value: string; title: string; short?: string; disabled?: boolean; brand?: Brand; icon?: IconName; swatch?: string; badge?: string };
+
+/** An item's badge at the end of its row. */
+function Badge(props: { text?: string }) {
+  return (
+    <If when={props.text}>
+      <View class="shrink-0 rounded-(--radius-full) bg-secondary-container px-(--space-2) py-(--space-0)">
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-on-secondary-container">{props.text}</Text>
+      </View>
+    </If>
+  );
+}
 
 export function Picker(props: {
   items: PickerItem[];
@@ -103,6 +115,7 @@ export function Picker(props: {
                     <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
                       {e.title}
                     </Text>
+                    <Badge text={props.items[e.index]?.badge} />
                   </View>
                 )
               : undefined
@@ -152,6 +165,7 @@ export function Picker(props: {
                   <Text class="min-w-0 flex-1 truncate text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground group-selected:font-medium group-selected:text-on-secondary-container">
                     {item.title}
                   </Text>
+                  <Badge text={item.badge} />
                   <If when={item.value === props.value}>
                     <Icon name="check" size={18} tone="on-secondary-container" />
                   </If>

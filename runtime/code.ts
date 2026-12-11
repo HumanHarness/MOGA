@@ -19,6 +19,8 @@ export type CodeConfig = {
   fps: number;
   width: number;
   height: number;
+  /** The live preview's width and height multiplier, with dimensions otherwise kept at their logical size. */
+  scale?: number;
   seed: number;
   drive: CodeDrive | 'auto';
   theme: 'light' | 'dark';
@@ -49,7 +51,22 @@ function shim(cfg: CodeConfig) {
     const s = (lo + hi) / 2;
     return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
   };
-  W.MOGA_CODE = { fps: cfg.fps, width: cfg.width, height: cfg.height, seed: cfg.seed, theme: cfg.theme, colors: cfg.colors, t: 0, params: {}, bezier };
+  const previewScale = cfg.scale ?? 1;
+  const pixels = (size: number) => Math.max(1, Math.floor(size * previewScale));
+  W.MOGA_CODE = {
+    fps: cfg.fps,
+    width: previewScale === 1 ? cfg.width : pixels(cfg.width),
+    height: previewScale === 1 ? cfg.height : pixels(cfg.height),
+    logicalWidth: cfg.width,
+    logicalHeight: cfg.height,
+    previewScale,
+    seed: cfg.seed,
+    theme: cfg.theme,
+    colors: cfg.colors,
+    t: 0,
+    params: {},
+    bezier,
+  };
 
   // seeded random (mulberry32)
   let rs = cfg.seed >>> 0 || 1;
@@ -205,8 +222,9 @@ function shim(cfg: CodeConfig) {
   function snap(): ImageBitmap | null {
     const all = [...document.querySelectorAll('canvas')].filter((c) => c.width && c.height);
     if (!all.length) return null;
-    const out = new OffscreenCanvas(Math.max(1, innerWidth), Math.max(1, innerHeight));
+    const out = new OffscreenCanvas(pixels(innerWidth), pixels(innerHeight));
     const g = out.getContext('2d')!;
+    g.scale(out.width / Math.max(1, innerWidth), out.height / Math.max(1, innerHeight));
     for (const c of all) {
       const r = c.getBoundingClientRect();
       try {
@@ -245,16 +263,30 @@ export function codePage(html: string, cfg: CodeConfig, base: string): string {
 }
 
 type Reply = { mode: CodeDrive; errors: string[]; picture?: ImageBitmap | null };
+
+// Configuration and color tokens can arrive through an unordered native dictionary.
+function sameConfig(a: CodeConfig | undefined, b: CodeConfig): boolean {
+  if (!a) return false;
+  const fields = Object.keys(b) as (keyof CodeConfig)[];
+  if (fields.length !== Object.keys(a).length || fields.some((k) => k !== 'colors' && a[k] !== b[k])) return false;
+  const tokens = Object.keys(b.colors);
+  return tokens.length === Object.keys(a.colors).length && tokens.every((k) => a.colors[k] === b.colors[k]);
+}
+
 /** One code layer's frame on the stage: it keeps the page, and asks it for one time at a time. */
 export class CodeFrame {
   frame: HTMLIFrameElement;
-  private key = '';
+  private html?: string;
+  private base = '';
+  private config?: CodeConfig;
   private loaded: Promise<void> = Promise.resolve();
   private at = ''; // the time (ms) and params the page shows
   private want = '';
   private mode: CodeDrive | null = null;
   private seq = 0;
   private replies = new Map<number, (r: Reply | null) => void>();
+  private finishLoad?: () => void;
+  private disposed = false;
   private running: Promise<void> | null = null;
   private generation = 0; // pages loaded so far: a reply from an earlier one is not waited for
   private page = '';
@@ -271,28 +303,46 @@ export class CodeFrame {
     // browser prefers light, never shows
     this.frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:transparent;color-scheme:light dark';
     host.appendChild(this.frame);
-    window.addEventListener('message', (e) => {
-      if (e.source !== this.frame.contentWindow || e.data?.moga !== 'code') return;
-      const done = this.replies.get(e.data.seq);
-      this.replies.delete(e.data.seq);
-      done?.(e.data);
-    });
+    window.addEventListener('message', this.answer);
+  }
+
+  private answer = (e: MessageEvent) => {
+    if (e.source !== this.frame.contentWindow || e.data?.moga !== 'code') return;
+    const data = e.data as Reply & { seq: number };
+    const picture = typeof ImageBitmap !== 'undefined' && data.picture instanceof ImageBitmap ? data.picture : null;
+    const done = this.replies.get(data.seq);
+    if (done) done({ ...data, picture });
+    else picture?.close();
+  };
+
+  private reset() {
+    this.generation++;
+    this.finishLoad?.();
+    for (const done of this.replies.values()) done(null);
+    this.keep(null);
+  }
+
+  /** A retired view does not own a frame, a timer, or a bitmap. A late answer cannot paint it. */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('message', this.answer);
+    this.reset();
+    this.frame.remove();
   }
 
   private reload() {
     this.at = '';
-    this.keep(null);
     this.mode = null;
-    this.generation++;
-    // a page that is replaced never answers what it was asked
-    for (const done of this.replies.values()) done(null);
-    this.replies.clear();
+    this.reset();
     this.loaded = new Promise<void>((ok) => {
       const f = this.frame;
       const on = () => {
         f.removeEventListener('load', on);
+        this.finishLoad = undefined;
         ok();
       };
+      this.finishLoad = on;
       f.addEventListener('load', on);
       f.srcdoc = this.page;
     });
@@ -305,49 +355,64 @@ export class CodeFrame {
 
   /** Shows time ms of `html` with its params there; resolves when the page has drawn it. */
   show(html: string, cfg: CodeConfig, base: string, ms: number, params: Record<string, unknown> = {}): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     // the web's stage page asks for pictures (web/src/stage.ts); the desktop screenshots the frame itself
     if ((window as { mogaPictures?: boolean }).mogaPictures) cfg = { ...cfg, pictures: true };
-    const key = JSON.stringify([html, cfg, base]);
-    if (key !== this.key) {
-      this.key = key;
+    if (html !== this.html || base !== this.base || !sameConfig(this.config, cfg)) {
+      this.html = html;
+      this.base = base;
+      this.config = { ...cfg, colors: { ...cfg.colors } };
       this.page = codePage(html, cfg, base);
       this.reload();
     }
     this.want = JSON.stringify([ms, params]);
-    this.running ??= this.drive().finally(() => (this.running = null));
+    if (!this.running && this.want === this.at) return Promise.resolve();
+    this.running ??= Promise.resolve().then(() => this.drive());
     return this.running;
   }
 
   // the latest time asked for wins: a scrub that outruns the page skips the times in between
   private async drive() {
-    while (this.want !== this.at) {
-      const want = this.want;
-      const [ms, params] = JSON.parse(want) as [number, Record<string, unknown>];
-      // a clock only runs forward: to go back, start the page over
-      if (this.mode === 'clock' && this.at && ms < (JSON.parse(this.at) as [number])[0]) this.reload();
-      await this.loaded;
-      const gen = this.generation;
-      const seq = ++this.seq;
-      const reply = await new Promise<Reply | null>((ok) => {
-        this.replies.set(seq, ok);
-        this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq, params }, '*');
-        setTimeout(() => {
-          if (this.replies.delete(seq)) ok(null);
-        }, 20000);
-      });
-      if (gen !== this.generation) continue;
-      if (!reply) {
-        this.errors = [`the code layer did not answer for ${(ms / 1000).toFixed(3)} s`];
+    try {
+      while (!this.disposed && this.want !== this.at) {
+        const want = this.want;
+        const [ms, params] = JSON.parse(want) as [number, Record<string, unknown>];
+        // a clock only runs forward: to go back, start the page over
+        if (this.mode === 'clock' && this.at && ms < (JSON.parse(this.at) as [number])[0]) this.reload();
+        const gen = this.generation;
+        await this.loaded;
+        if (gen !== this.generation) continue;
+        const seq = ++this.seq;
+        const reply = await new Promise<Reply | null>((ok) => {
+          const done = (r: Reply | null) => {
+            this.replies.delete(seq);
+            clearTimeout(timer);
+            ok(r);
+          };
+          const timer = setTimeout(() => done(null), 20000);
+          this.replies.set(seq, done);
+          this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq, params }, '*');
+        });
+        if (gen !== this.generation) {
+          reply?.picture?.close();
+          continue;
+        }
+        if (!reply) {
+          this.errors = [`the code layer did not answer for ${(ms / 1000).toFixed(3)} s`];
+          this.at = want;
+          continue;
+        }
+        this.mode = reply.mode;
+        this.keep(reply.picture ?? null);
+        // which way the page is driven, for checks and people inspecting the stage
+        this.frame.dataset.drive = reply.mode;
+        this.errors = reply.errors;
+        for (const e of reply.errors) console.error('[code layer]', e);
         this.at = want;
-        continue;
       }
-      this.mode = reply.mode;
-      this.keep(reply.picture ?? null);
-      // which way the page is driven, for checks and people inspecting the stage
-      this.frame.dataset.drive = reply.mode;
-      this.errors = reply.errors;
-      for (const e of reply.errors) console.error('[code layer]', e);
-      this.at = want;
+    } finally {
+      // Release the driver in the same turn that checked want. A later show must be able to start it again.
+      this.running = null;
     }
   }
 }

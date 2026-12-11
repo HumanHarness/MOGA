@@ -5,7 +5,8 @@
 - `cloud-save`, `cloud-open`, `cloud-pull`, `cloud-projects`, `cloud-delete`: a private cloud save of the whole project (chats and version history included), opened on another computer.
 - `set-cloud-sync`, `cloud-sync`, `cloud-sync-status`: auto sync. With it on, `moga serve` and `moga mcp` save each project when it changes and take in another computer's saves; a writing CLI command syncs before it ends. Both changed: a conflict, nothing overwritten.
 - A composition or asset deleted on another device or by a cloud agent (live sync) closes its preview tabs and pins here, the others stay: the Studio hears of every file a change wrote, and asks what is left each time its event stream (re)connects. One renamed there (or here) keeps its tabs and pin under the new name: the last commit that removed its file wrote the same content at the new name (`history`, `tabs-gone.ts renamedTo`). `test/live-delete-tabs.test.ts`; `studio/test/remote-delete.test.tsx` against `moga serve` on 8796 with its own `MOGA_HOME` (another `moga serve` on 8790 sharing the home answers the Studio otherwise).
-- Sharing a project is publishing it to the Marketplace as a project package ([project-packages.md](project-packages.md)); the start screen's 发现项目 lists those. Public projects made before moved there (`node scripts/hub-move-projects.ts`).
+- `link`, project links (`core/place-link.ts`, `studio/features/place.ts`): the web version's address names the project, the tab in front and the change looked at (`?local=…&c=…&diff=…`), so a reload stays there; `moga://open?…` opens the same in the desktop app; `link { composition, diff }` hands an agent those links. Drive it on the web build (`pnpm web:build`, `vite preview`): open `/?local=<id>&c=<composition>` in a new tab (past the start screen, into the tab), reload (still there), open `&diff=<commit>` (the compare, kept on reload), close the compare (`diff` leaves the address), press the logo (the address is `/`). `test/place-link.test.ts`.
+- Sharing a project is publishing it to the Marketplace as a project package ([project-packages.md](project-packages.md)); the start screen's 发现项目 lists those.
 
 ## How to get to it (user POV)
 
@@ -19,7 +20,7 @@ Two computers are two MOGA homes signed in as the same person. Save on one (`clo
 
 The Agent journey (latest DeepSeek on OpenCode Go, see [agent-conversation.md](agent-conversation.md)): 「把这个工程保存到云端」 calls `cloud_save`; 「把这个工程发布到素材市场」 calls `hub_publish { whole_project: true }`; on the second home 「把我自己的云存档打开」 calls `cloud_projects` then `cloud_open`, and the opened project's `chats/` holds the conversation with its thinking.
 
-Studio: `studio/test/cloud-shots.test.tsx` (start screen, the 工程 menu, the publish dialog) and `studio/test/cloud-sync-shots.test.tsx` (a conflict, in Settings and as a notice) against `moga serve` on such a project.
+Studio: `studio/test/cloud-open-shots.test.tsx` (a cloud card on the Home opened: its bar and `正在下载 3 MB / 30 MB · 9%` follow the server's `cloud:<id>` download, the import module's job; behind a slow front for the local Hub, two cloud projects Tobs and Tobs Dark saved from another home), `studio/test/cloud-open-later-shots.test.tsx` (the same setup, each project with a 30 MB video: 3 s after the press the project is open and the library shows the video coming with its bar; on main the card was still at 6%), `studio/test/cloud-shots.test.tsx` (start screen, the 工程 menu, the publish dialog) and `studio/test/cloud-sync-shots.test.tsx` (a conflict, in Settings and as a notice) against `moga serve` on such a project.
 
 ## Gotchas
 

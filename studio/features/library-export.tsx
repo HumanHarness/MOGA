@@ -2,24 +2,26 @@
 // picked. Compositions render as video (the export dialog); compositions, 素材 and components each save as a file.
 import { t as tr } from 'nsh/i18n';
 import { Picker } from '../ui/select';
-import { exportFile, openExport } from './export';
+import { exportFiles, openExport } from './export';
 
 /** A picked row, as much of it as goes out. */
-type Picked = { kind: string; name: string; project?: unknown };
+type Picked = { kind: string; name: string; project?: unknown; inline?: unknown };
 
 /** What of the picked rows can go out: compositions as video, and compositions, 素材 and components each as a file
  * (a component packed as a package). The project's own only; what another project has goes out from there. */
 export const outOf = (rows: Picked[]) => {
-  const own = rows.filter((r) => !r.project);
+  const own = rows.filter((r) => !r.project && !r.inline);
   return {
     comps: own.filter((r) => r.kind === 'composition').map((r) => r.name),
-    files: own.filter((r) => r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component'),
+    files: own.filter(
+      (r): r is Picked & { kind: 'composition' | 'asset' | 'component' } => r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component',
+    ),
   };
 };
 export function exportVia(rows: Picked[], v: string) {
   const o = outOf(rows);
   if (v === 'video') return openExport(o.comps);
-  for (const r of o.files) void exportFile(r.kind as 'composition' | 'asset' | 'component', r.name);
+  void exportFiles(o.files);
 }
 
 /** 导出, beside 添加素材 while something that can go out is picked (Shift or ⌘ picks more): each way says how many it

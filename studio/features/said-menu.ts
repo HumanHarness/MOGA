@@ -1,7 +1,8 @@
 // The right-click menu of something said about the composition (a comment, a good or bad mark): on its tick on the
 // play bar and on its row in 反馈与历史. What its row's buttons do, and going to it.
 import { t as tr } from 'nsh/i18n';
-import { quote, refresh, settleNote, tell, timeline } from '../store';
+import { quote, refresh, tell, timeline } from '../store';
+import { settleNote } from '../notes';
 import { op } from '../api';
 import { here } from '../scope';
 import type { MenuEntries } from '../ui/menu';
@@ -40,11 +41,17 @@ export function saidMenu(it: Item): MenuEntries {
       testID: `said-read-${it.key}`,
     },
     { type: 'separator' },
-    (e || (it.note && comp)) && {
+    (e || (it.note && (comp || it.note.on))) && {
       label: tr('menu.preview.quote'),
       icon: 'quote',
       onSelect: () => {
-        quote(e ? { kind: 'example', id: e.id } : { kind: 'note', composition: comp!, id: it.note!.id });
+        quote(
+          e
+            ? { kind: 'example', id: e.id }
+            : it.note!.on
+              ? { kind: 'note', composition: '', on: it.note!.on, id: it.note!.id }
+              : { kind: 'note', composition: comp!, id: it.note!.id },
+        );
         tell(tr('comments.quoted'));
       },
       testID: `said-quote-${it.key}`,

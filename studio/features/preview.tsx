@@ -2,18 +2,21 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
+import { DEFAULT_ICON } from '../ui/labels';
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
-import { TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { Button, Hint, IconButton } from '../ui/button';
+import { cleanup, computed, createMotion, signal, Text, untracked, View, type PinchEvent, type ViewRef, type WheelEvent } from 'nsh';
+import { Button, IconButton } from '../ui/button';
 import { keyLabel, step } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { aroundWheel } from './preview-wheel';
+import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { op, WEB } from '../api';
-import { asset, composition, info, reference, mediaFile, docItem, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
+import { CommentButton, StillPane } from './item-notes';
+import { ReadOnlyChip, viewOnlyNow } from './read-only';
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
@@ -22,43 +25,51 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, picksOf } from './feedback';
-import { docTitle } from './tabs';
+import { selectElement, pickedHere, pickLayer, openLayer, picksOf, soundTab } from './feedback';
+import { SoundFrame } from './sound-frame';
+import { DocStage } from './preview-document';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
+import { BakeCount, BakePlayButton } from './bake-play';
 import { PreviewQuality } from './preview-quality-menu';
-import { BufferNote } from './bake-bar';
 import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
-import { RevertButton } from './history';
+import { ExitCompare, RevertButton } from './history';
 import { HistoryButton } from './history-popover';
 import { CheckCount } from './inbox';
+import { StageRefresh } from './stage-refresh';
 import { dragTime, PlayBar } from './preview-time';
+import { HandFeedback } from './hand-feedback';
 import { SnapToggle } from './param-keys';
 import { CurveArea, CurveToggle } from './curve-area';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
-import { ARROW, scrubCursor } from '../ui/cursors';
+import { scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { PlayOptions } from './play-options';
 import { Clock } from './preview-clock';
-import { DRAG_SLOP, pressBegins, secondPressAt } from './double-press';
+import { DRAG_SLOP, secondPressAt, type CanvasPress } from './double-press';
 import { picksAlone } from './pick-mode';
 import { PreviewTools } from './preview-tools';
-import { LASSO_STEP, opensAt, Outline, outlineBox, pickTool } from './preview-pick';
+import { PresenceStack } from './presence';
+import { FollowChip } from './follow';
+import { JustChanged, OthersOnStage } from './presence-stage';
+import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
-import { MediaNote, fileWaiting } from './preview-media';
+import { MediaChip, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
-import { StageView } from './stage-view';
+import { layoutDragging } from '../ui/collapse';
+import { StageFrame } from './stage-frame';
+import { canvasHover, hovered } from './element-hover';
 import {
   SLOW_MS,
   copyDiagnosis,
   failed,
   followed,
+  followList,
   hit,
-  hovered,
   loadProgress,
   picksKey,
   post,
@@ -68,7 +79,8 @@ import {
   st,
   stageHtml,
   trace,
-  type Picked,
+  pickAt,
+  stageOwner,
 } from './preview-stage';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
@@ -89,7 +101,13 @@ scopeEffect(() => {
           w.run(() => {
             const now = selection();
             const at = now?.from ?? now?.t ?? 0;
-            if (!now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
+            if (
+              !r ||
+              now?.scope !== 'frame' ||
+              !now.region ||
+              `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key
+            )
+              return;
             selection.set({
               ...now,
               layers: r.layers,
@@ -112,7 +130,9 @@ scopeEffect(() => {
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
-  void hit(t, s.region, undefined, s.path).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
+  void hit(t, s.region, undefined, s.path).then((r) =>
+    w.run(() => r && selection()?.region === s.region && +playhead().toFixed(3) === t && regionNow.set(r.boxes)),
+  );
 });
 
 /** The region already picked, drawn over the frame while it is selected. */
@@ -144,21 +164,6 @@ function PickedRegion(props: { width: number }) {
   );
 }
 
-function pickAt(x: number, y: number) {
-  return new Promise<Picked>((resolve) => {
-    st().pickWaiter = resolve;
-    post({ type: 'pick', x, y });
-    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
-  });
-}
-
-/** Which component is under the pointer, asked at most every 50 ms. */
-function hover(at: { x: number; y: number }, k: number) {
-  if (playing() || Date.now() - st().hoverAt < 50) return;
-  st().hoverAt = Date.now();
-  post({ type: 'pick', x: at.x / k, y: at.y / k, hover: true });
-}
-
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
@@ -167,16 +172,25 @@ function hover(at: { x: number; y: number }, k: number) {
  * picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component alone instead, and
  * again the one beneath it.
  */
-function Canvas(props: { width: number; height: number; onDown?: () => void }) {
+function Canvas(props: { width: number; height: number; onDown?: () => void; zoom?: FrameZoom }) {
   const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
+  const hover = canvasHover((x, y, seq) => post({ type: 'pick', x: x / k(), y: y / k(), hover: true, seq }));
+  let mounted = true;
+  cleanup(
+    bind(() => {
+      mounted = false;
+      hover.leave();
+    }),
+  );
   const to = signal<{ x: number; y: number } | null>(null);
   // the lasso's outline as it is drawn, in frame pixels
   const trail = signal<[number, number][]>([]);
   // with Option (Alt) a click picks the one element alone, and again the one beneath it
   let alone = false;
   let adding = false;
+  let held: Point['modifiers'];
   let single = false; // 点击只选一个 with no key held: a click or a marquee picks anew (pick-mode.tsx)
   const box = computed(() => {
     const a = from(),
@@ -184,21 +198,23 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     if (!a || !b) return null;
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
   });
-  // the pick a click asked the stage for, still on its way back
-  let picking: Promise<void> = Promise.resolve();
-  // what the last click landed on, which a double click opens
-  let clicked: { scene: string; layer: string } | null = null;
-  const click = async (x: number, y: number) => {
+  let began = 0;
+  let lastClick: { press: CanvasPress; current: () => boolean; result: ReturnType<typeof click> } | undefined;
+  const click = async (x: number, y: number, current: () => boolean) => {
+    const keys = held,
+      only = single,
+      cycle = alone;
     const r = await pickAt(x / k(), y / k());
-    clicked = opensAt(r);
+    if (!r || !mounted || !current()) return null;
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (!alone) return (single ? pickLayer : toggleLayer)(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      if (!cycle) return selectElement(r.scene, r.layers[0]!.layer, r.layers[0]!.box, keys, !only && !keys?.shift);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
     });
+    return r.layers[0] && { scene: r.scene, layer: r.layers[0].layer };
   };
   const marquee = async (b: Region, drawn: [number, number][]) => {
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
@@ -206,6 +222,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
     const t = +playhead().toFixed(3);
     const r = await hit(t, region, undefined, path);
+    if (!r) return;
     w.run(() => {
       // what was picked in another tab is left behind: a region here adds only to what this tab shows
       const before = adding ? pickedHere().map((p) => p.layer) : [];
@@ -225,10 +242,11 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
   let lassoing = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
-    pressBegins();
+    began = Date.now();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
+    held = e.modifiers;
     single = !alone && picksAlone(e.modifiers);
     adding = !alone && !single;
     from.set({ x: e.locationX, y: e.locationY });
@@ -263,18 +281,34 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (secondPressAt(a)) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
-    picking = click(a.x, a.y);
+    const press = { ...a, at: began };
+    const previous = lastClick;
+    if (!held?.shift && !held?.control && !held?.platform && previous?.current() && secondPressAt(previous.press, press)) {
+      lastClick = undefined;
+      return void previous.result.then((item) => {
+        if (item && mounted && previous.current()) w.run(() => openLayer(item.scene, item.layer));
+      });
+    }
+    const current = stageOwner();
+    const result = click(a.x, a.y, current);
+    lastClick = held?.shift || held?.control || held?.platform ? undefined : { press, current, result };
   };
   return (
     <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
       <View
         class="absolute inset-0"
-        onMouseMove={bind((e) => !from() && hover(e.position, k()))}
-        onMouseLeave={() => hovered.set(null)}
+        // a middle-button drag moves a zoomed-in picture, wherever on the frame it starts (preview-zoom.tsx)
+        onMouseMove={bind((e) => {
+          if (layoutDragging() || props.zoom?.middle(e) || e.pressedButton || playing() || from()) return;
+          hover.move(e.position.x, e.position.y);
+        })}
+        onMouseLeave={bind(hover.leave)}
+        onPinch={bind((e: PinchEvent) => props.zoom?.pinch(e))}
         // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
         // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
         onWheel={bind((e) => {
+          // a pinch's Ctrl/⌘ wheel zooms; zoomed in, two fingers move the picture (preview-view.ts)
+          if (props.zoom?.wheel(e)) return;
           const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
           if (t === null) return;
           playing.set(false);
@@ -322,10 +356,12 @@ function Outlines(props: { width: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const frame = computed(() => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 }));
   const picks = computed(() => picksOf(selection()));
-  const live = computed(() => {
+  // what the stage says it draws now, for this window's picks and the others' (presence-stage.tsx)
+  const all = computed(() => {
     const f = followed();
-    return f && f.key === picksKey(picks()) ? f.boxes : null;
+    return f && f.key === picksKey(followList()) ? f.boxes : null;
   });
+  const live = computed(() => all()?.filter((b) => picks().some((p) => p.layer === b.layer)) ?? null);
   const still = computed(() => {
     const s = selection();
     if (!s) return [];
@@ -359,6 +395,9 @@ function Outlines(props: { width: number }) {
           testID={`picked-box-${b.layer}`}
         />
       ))}
+      {/* where the others on this composition are: their picks outlined in their colour (presence-stage.tsx) */}
+      <OthersOnStage boxes={all()} k={k()} frame={frame()} />
+      <JustChanged boxes={all()} k={k()} frame={frame()} />
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
         <Box box={b} name={name} icon={elementIcon(name)} strong k={k()} frame={frame()} label={elementLabel(name)} testID={`region-now-${name}`} />
@@ -369,7 +408,8 @@ function Outlines(props: { width: number }) {
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
-const still = () => !!(mediaFile() || marketOn() || (docItem() && (!layerFocus() || layerSource())));
+const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
+const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -404,7 +444,7 @@ function CopyNote() {
       >
         <Icon name="folder-input" size={16} tone="on-secondary-container" />
         <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">
-          {wrote() || (confirming() ? tr('preview.write_back_confirm', { where: where(), name: from()?.name }) : tr('preview.copied_from', { where: where() }))}
+          {wrote() || (confirming() ? tr('preview.write_back_confirm', { where: where(), name: from()!.name }) : tr('preview.copied_from', { where: where() }))}
         </Text>
         <If when={!wrote()}>
           <If
@@ -420,7 +460,7 @@ function CopyNote() {
   );
 }
 
-function Toolbar() {
+function Toolbar(props: { compactQuality: boolean }) {
   // the format is changed in Settings: the header keeps the title and its tools at the right end, export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
@@ -429,17 +469,27 @@ function Toolbar() {
       <If when={composition()}>
         <UsedIn />
       </If>
+      {/* a refresh of the frame that takes a while, or failed (stage-refresh.tsx): never a cover over the frame */}
+      <StageRefresh />
+      {/* the media it uses still downloading, failed or only on another device (preview-media.tsx): a chip here, so the
+      frame below never moves as it comes and goes */}
+      <MediaChip />
+      {/* whom the preview follows, if anyone (follow.tsx), and who else is on the project: the other windows and the
+      agents at work (presence.tsx) */}
+      <FollowChip />
+      <ReadOnlyChip />
+      <PresenceStack />
       {/* how a click and a drag on the frame pick, in the free space, or folded into a settings button when it is narrow */}
       <PreviewTools on={!!composition() && !still() && !comparing()} />
       {/* how the preview draws while it plays (picked here, by the picture, and kept on this device); what the checks found */}
       <If when={composition() && !still()}>
-        <PreviewQuality />
+        <PreviewQuality compact={props.compactQuality} />
         <CheckCount />
       </If>
       {/* what changed the element or composition in front, and the whole project's versions, taken back from here */}
       <HistoryButton />
-      {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
-      <If when={layerFocus()}>
+      {/* Every composition can switch between its preview and its authored JSON. */}
+      <If when={composition() && !comparing()}>
         <IconButton
           icon={layerSource() ? 'clapperboard' : 'file-code'}
           label={layerSource() ? tr('preview.layer_preview') : tr('preview.layer_source')}
@@ -456,55 +506,6 @@ function Toolbar() {
         <ExportButton />
       </If>
     </PanelHeader>
-  );
-}
-
-type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
-// a document at reading size: body text, headings that step down, tables and code at the body's small size
-const DOC_MD = {
-  paragraph: 'text-(length:--type-body-large) leading-(--type-body-large-line)',
-  heading: 'mt-(--space-4) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold',
-  list: 'gap-(--space-1)',
-  code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-  codeBlock: 'rounded-(--radius) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-};
-function wrapCode(b: TextViewBlock): TextViewBlock {
-  if (b.type === 'codeBlock') return { ...b, wrap: true };
-  if (b.type === 'blockquote' || b.type === 'details') return { ...b, children: b.children.map(wrapCode) };
-  if (b.type === 'list') return { ...b, items: b.items.map((i) => ({ ...i, children: i.children.map(wrapCode) })) };
-  return b;
-}
-/** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
-function DocStage(props: { item: string }) {
-  const doc = signal<DocText | null>(null);
-  const failed = signal('');
-  effect(() => {
-    const [kind, ...rest] = props.item.split(':');
-    doc.set(null);
-    failed.set('');
-    op<DocText>('read_item', { kind, name: rest.join(':') }).then(doc.set, (e: Error) => failed.set(e.message));
-  });
-  // code shows as one block in its language; long lines wrap at the page's width, here and in a Markdown page's code
-  const page = (): TextViewDocument => {
-    const d = doc();
-    if (!d) return { blocks: [] };
-    if (d.format === 'code') return { blocks: [{ type: 'codeBlock', language: d.language ?? undefined, code: d.text.replace(/\n$/, ''), wrap: true }] };
-    const md = TextView.parse(d.text);
-    return { ...md, blocks: md.blocks.map(wrapCode) };
-  };
-  return (
-    <View class="flex-1 pl-(--space-3)" testID="doc-stage">
-      <If when={!failed()} else={<Empty icon="circle-exclamation-point" title={docTitle(props.item)} body={failed()} />}>
-        <Scroll class="flex-1 rounded-(--radius-xl) bg-surface-container-lowest" contentClass="gap-(--space-3) p-(--space-6)">
-          <If when={doc()?.path}>
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="doc-path">
-              {doc()?.path ?? ''}
-            </Text>
-          </If>
-          <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
-        </Scroll>
-      </If>
-    </View>
   );
 }
 
@@ -595,8 +596,11 @@ const FRAME_TOP = 16;
  * it is --space-5 here and the body's --space-3, or the column's own --space-3 (tab-column.tsx). */
 const FRAME_LEFT = 24;
 const FRAME_RIGHT = 16;
-/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. */
-const ROW_WORDS = 480;
+/** How wide the control row must be for 批注 to say its name; narrower, it is its icon, as tall as play beside it. Where
+ * the preview bakes, bake, then play sits between them (40 px and a gap). */
+const ROW_WORDS = WEB ? 480 : 532;
+/** The room the right group must have free at its left for how far a bake, then play is (BakeCount, "55 / 55 秒"). */
+const COUNT_ROOM = 88;
 
 /** An action's name with its keys as this platform writes them, for a tooltip; the name alone when it has none. */
 const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with_keys', { label, keys: keyLabel(id) }) : label);
@@ -604,38 +608,39 @@ const withKeys = (label: string, id: string) => (keyLabel(id) ? tr('preview.with
 export function PreviewPane() {
   const jump = signal('');
   const rowWidth = signal(0);
+  /** The right group's free room at its left (its controls sit at its right end). */
+  const restRoom = signal(0);
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
-  const size = computed(() => {
-    const w = timeline()?.width ?? 16,
-      h = timeline()?.height ?? 9;
-    const k = Math.max(0, Math.min(room().width / w, room().height / h));
-    return { width: Math.floor(w * k), height: Math.floor(h * k) };
-  });
+  // zoomed in, the frame grows past its box up to the whole room and is cut to it (preview-zoom.tsx)
+  const zoom = previewZoom(room, () => comparing() || !showing());
+  const shown = zoom.shown;
+  const bodyWheel = aroundWheel(() => frameWidth(), showing);
   const d = computed(() => duration() || 1);
   // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
   // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
   // plays, as in an editor, even after Tab had focused a control
   let keys: ViewRef | undefined;
   const takeKeys = () => keys?.focus();
-  const frameWidth = () => (comparing() ? compareFrame(room()).width : size().width);
+  const frameWidth = () => (comparing() ? compareFrame(room()).width : shown().mask.width);
   const around = dragTime(frameWidth, () => showing(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
-      <Toolbar />
+      <Toolbar compactQuality={rowWidth() < ROW_WORDS} />
       <CopyNote />
-      <MediaNote />
-      <BufferNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* the tab column at the preview's side (none when the tabs run along its header) */}
         <TabSide>
-          {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
-          <If
-            when={!still() && !fileWaiting()}
-            else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
-          >
-            {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts) */}
-            <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" onWheel={aroundWheel(frameWidth, showing)}>
+          <If when={(!still() || layerSource()) && !fileWaiting()}>
+            {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts); a pinch zooms, Space the hand */}
+            <View
+              ref={(r: ViewRef) => (keys = r)}
+              focusable={!layerSource()}
+              accessibilityElementsHidden={!!layerSource()}
+              class="flex-1"
+              style={{ pointerEvents: layerSource() ? 'none' : 'auto' }}
+              {...zoom.body(bind((e: WheelEvent) => bodyWheel(e)))}
+            >
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel), and a tap plays or pauses, around compare mode's frames too; a frame keeps its presses */}
               <View
@@ -646,40 +651,36 @@ export function PreviewPane() {
                 ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
-                <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If when={showing()} else={<Empty icon={DEFAULT_ICON} title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, cursor: ARROW }} onStartShouldSetResponder={() => true}>
-                      <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
-                        <If when={stageHtml()}>
-                          <StageView />
-                        </If>
-                        {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
-                tells a stage that never loaded from a picture that misses the WebView */}
-                        <If when={ready()}>
-                          <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                        </If>
-                        <PickedRegion width={size().width} />
-                      </View>
-                      <Canvas width={size().width} height={size().height} onDown={takeKeys} />
-                      <Outlines width={size().width} />
-                      <CropFrame k={size().width / (timeline()?.width ?? 1920)} />
-                      {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
+                    {/* a sound: its card where the frame would be, played here on the same bar (sound-frame.tsx) */}
+                    <If when={!soundTab()} else={<SoundFrame room={room()} />}>
+                      <ZoomedFrame zoom={zoom} stage={<StageFrame gliding={zoom.gliding} />}>
+                        <PickedRegion width={shown().image.width} />
+                        <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
+                        <Outlines width={shown().image.width} />
+                        <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
+                        {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
-                      <If when={!ready()}>
-                        <StageSkeleton />
-                      </If>
-                    </View>
+                        <If when={!ready()}>
+                          <StageSkeleton />
+                        </If>
+                      </ZoomedFrame>
+                    </If>
                   </If>
                 </If>
                 {/* what was said, opened from its icon on the play bar (or its row in 历史): its thread, over the frame's foot */}
                 <SaidCard />
               </View>
               <If when={showing()}>
-                <View class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)">
-                  {/* compare mode: how the two versions are looked at, over the bar they play on, and going back to before */}
-                  <CompareBar end={<RevertButton />} />
-                  {/* the play bar, a line of its own as wide as the preview: rows of moments over its track grow it upward */}
-                  <View class="flex-row">
+                <View
+                  class="gap-(--space-1) pl-(--space-7) pr-(--space-5) pb-(--space-3) pt-(--space-3)"
+                  style={{ visibility: layerSource() ? 'hidden' : 'visible' }}
+                >
+                  {/* compare mode: the way out, how the two versions are looked at, over the bar they play on, and taking the change back */}
+                  <CompareBar start={<ExitCompare />} end={<RevertButton />} />
+                  {/* the play bar, a line of its own as wide as the preview, with air under its handle: rows of moments grow it upward */}
+                  <View class="flex-row pb-(--space-2)">
                     <PlayBar d={d()} onDown={takeKeys} badge />
                   </View>
                   {/* an element's tab: the curve of the value picked, right under the track, its time lined up with it (curve-area.tsx) */}
@@ -695,62 +696,66 @@ export function PreviewPane() {
                         onPress={() => playing.set(!playing())}
                         testID="play"
                       />
-                      {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is; its hint names
-                    its key (C, or what the person set in Settings); as tall as play, and in a narrow row its icon alone */}
-                      <If when={composition()}>
-                        <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
-                          <If
-                            when={rowWidth() >= ROW_WORDS}
-                            else={
-                              <IconButton
-                                icon="message-square-plus"
-                                label={tr('common.comment')}
-                                variant="tonal"
-                                onPress={commentOnPreviewed}
-                                testID="comment-frame"
-                              />
-                            }
-                          >
-                            <Button
-                              label={tr('common.comment')}
-                              icon="message-square-plus"
-                              variant="tonal"
-                              onPress={commentOnPreviewed}
-                              testID="comment-frame"
-                            />
-                          </If>
+                      {/* bake the seconds from here on, then play them at the film's rate (bake-play.tsx) */}
+                      <If when={!soundTab()}>
+                        <BakePlayButton />
+                      </If>
+                      {/* 批注 (item-notes.tsx); nothing to write on a project this device only views (a link's view, a reader) */}
+                      <If when={(composition() || noteOn()) && !viewOnlyNow()}>
+                        <CommentButton words={rowWidth() >= ROW_WORDS} />
+                      </If>
+                      {/* the batch of notes for the person's own agent, handed over at once (hand-feedback.tsx) */}
+                      <If when={!viewOnlyNow()}>
+                        <HandFeedback />
+                      </If>
+                      {/* undo and redo the project's last change, as their keys do (none where it only views); their keys on hover */}
+                      <If when={!viewOnlyNow()}>
+                        <View class="flex-row items-center gap-(--space-1)">
+                          <IconButton
+                            icon="undo-2"
+                            label={tr('shortcut.undo')}
+                            hint={withKeys(tr('shortcut.undo'), 'undo')}
+                            onPress={() => void step('undo')}
+                            testID="playbar-undo"
+                          />
+                          <IconButton
+                            icon="redo-2"
+                            label={tr('shortcut.redo')}
+                            hint={withKeys(tr('shortcut.redo'), 'redo')}
+                            onPress={() => void step('redo')}
+                            testID="playbar-redo"
+                          />
                         </View>
                       </If>
-                      {/* undo and redo the project's last change, as their keys do; each names its keys on hover */}
-                      <View class="flex-row items-center gap-(--space-1)">
-                        <IconButton
-                          icon="undo-2"
-                          label={tr('shortcut.undo')}
-                          hint={withKeys(tr('shortcut.undo'), 'undo')}
-                          onPress={() => void step('undo')}
-                          testID="playbar-undo"
-                        />
-                        <IconButton
-                          icon="redo-2"
-                          label={tr('shortcut.redo')}
-                          hint={withKeys(tr('shortcut.redo'), 'redo')}
-                          onPress={() => void step('redo')}
-                          testID="playbar-redo"
-                        />
-                      </View>
                     </View>
-                    <View class="min-w-0 shrink grow flex-row flex-wrap items-center justify-end gap-(--space-3)" testID="tool-row-rest">
-                      {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
-                      <SnapToggle />
-                      {/* the curve area under the track opened and shut (curve-area.tsx) */}
-                      <CurveToggle />
-                      <Clock jump={jump()} onJump={jump.set} />
-                      {/* how loud it is heard here (never what is exported), and looping */}
-                      <PlayOptions />
+                    <View class="min-w-0 shrink grow flex-row items-center justify-end" testID="tool-row-rest">
+                      {/* how many seconds bake, then play has baked, over the room left of the group, if there is enough
+                      (bake-play.tsx): laid over it, so showing it moves nothing */}
+                      <BakeCount room={restRoom() >= COUNT_ROOM} />
+                      <View
+                        class="min-w-0 shrink flex-row flex-wrap items-center justify-end gap-(--space-3)"
+                        onLayout={(e) => restRoom.set(e.bounds.origin.x)}
+                      >
+                        {/* an element's tab with keyframes: snapping time to them on and off (param-keys.tsx) */}
+                        <SnapToggle />
+                        {/* the curve area under the track opened and shut (curve-area.tsx) */}
+                        <CurveToggle />
+                        <Clock jump={jump()} onJump={jump.set} />
+                        {/* how loud it is heard here (never what is exported), and looping */}
+                        <PlayOptions />
+                      </View>
                     </View>
                   </View>
                 </View>
               </If>
+            </View>
+          </If>
+          {/* Cover the paused stage at its existing size. Collapsing its web view also discards its painted frame. */}
+          <If when={still() || fileWaiting()}>
+            <View class="absolute inset-0 bg-surface-container-low">
+              <StillPane>
+                {docItem().startsWith('tokens:') ? <TokensPane /> : sourceItem() ? <DocStage item={sourceItem()} /> : <StillMedia path={mediaFile()} />}
+              </StillPane>
             </View>
           </If>
         </TabSide>
@@ -759,4 +764,4 @@ export function PreviewPane() {
   );
 }
 
-export { DocStage, Outlines, PlayBar, StageSkeleton, pickAt, quote, showing, still };
+export { DocStage, Outlines, PlayBar, StageSkeleton, quote, showing, still };

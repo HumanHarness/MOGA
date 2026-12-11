@@ -37,16 +37,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     // the toolbar is about the composition, one whole: no element is picked
     await app.waitFor('id:level-composition', { timeout: 5000 });
-    expect(app.shows('id:level-frame')).toBe(true);
+    expect(app.shows('id:toolbar-range')).toBe(true);
     expect(app.texts().some((t) => t.endsWith('个组件'))).toBe(false);
     expect(app.shows('id:picked-box-headline')).toBe(false);
     await app.wait(400);
     await app.screenshot(out(`comment-frame-open-${colorScheme}`));
     const text = `整帧太暗 ${colorScheme}`;
-    // noted (Alt+Enter: kept and quoted, not handed to the agent): it lands on the play bar's row (its own icon, or a
+    // noted (Enter: 批注, the default, kept and not handed to the agent): it lands on the play bar's row (its own icon, or a
     // row of the chip it shares with what was said at the same moment)
     await app.type('id:toolbar-draft', text);
-    await app.keyboard.press('alt+enter');
+    await app.keyboard.press('enter');
     // (the note's toolbar closed first: it floats over the bar)
     await app.keyboard.press('Escape');
     await app.wait(300);

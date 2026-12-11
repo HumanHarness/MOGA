@@ -1,0 +1,5 @@
+# Tests run by hand, in no script: each says how at its top. One file per line, kept sorted.
+test/return-key-ipad.test.ts
+test/studio-composition-source.test.ts
+test/studio-media-state.test.ts
+test/studio-missing-media.test.ts

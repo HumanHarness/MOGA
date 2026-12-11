@@ -7,14 +7,17 @@ import { menuShowing } from './menu';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
 import { progressFrames } from './progress';
+import { KeyCap } from './keycap';
 
-type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
+/** danger-text: a text button for an action that ends something (退出登录), in the error colour. */
+type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger' | 'danger-text';
 const SURFACE: Record<Variant, string> = {
   filled: 'bg-primary hover:bg-primary/90 active:bg-primary/80',
   tonal: 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70',
   outlined: 'bg-surface-container-high hover:bg-surface-container-highest active:bg-muted',
   text: 'hover:bg-accent active:bg-muted',
   danger: 'bg-bad hover:bg-bad/80 active:bg-bad/70',
+  'danger-text': 'hover:bg-destructive/10 active:bg-destructive/20',
 };
 const LABEL: Record<Variant, string> = {
   filled: 'text-primary-foreground',
@@ -22,6 +25,7 @@ const LABEL: Record<Variant, string> = {
   outlined: 'text-primary',
   text: 'text-primary',
   danger: 'text-bad-foreground',
+  'danger-text': 'text-destructive',
 };
 const TONE: Record<Variant, Tone> = {
   filled: 'primary-foreground',
@@ -29,6 +33,7 @@ const TONE: Record<Variant, Tone> = {
   outlined: 'primary',
   text: 'primary',
   danger: 'bad-foreground',
+  'danger-text': 'destructive',
 };
 
 export function Button(props: {
@@ -37,6 +42,8 @@ export function Button(props: {
   accessibilityLabel?: string;
   variant?: Variant;
   icon?: IconName;
+  /** A second, smaller icon over the icon's lower right corner: where it goes (发消息: the chat, sent). */
+  iconBadge?: IconName;
   /** sm 32 px, md 40 px, lg 44 px (a finger's: ui/touch.ts). */
   size?: 'sm' | 'md' | 'lg';
   /** The leading half of an M3 split button: its outer corners half its height (large at sm, 32 px; large-increased at
@@ -45,6 +52,8 @@ export function Button(props: {
   split?: boolean | 'end';
   disabled?: boolean;
   onPress?: () => void;
+  /** The key that presses it, drawn on it after the label (ui/keycap.tsx), instead of words about it elsewhere. */
+  shortcut?: string;
   testID?: string;
 }) {
   // the trailing half (\`split="end"\`) mirrors it: its right corners round, its left ones against the leading half
@@ -66,14 +75,28 @@ export function Button(props: {
       style={props.disabled ? { cursor: DISABLED } : undefined}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
-      class={`flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : props.size === 'lg' ? 'h-11 px-(--space-6)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`max-w-full min-w-0 flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : props.size === 'lg' ? 'h-11 px-(--space-6)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
-      {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
+      {props.icon ? (
+        <View class="shrink-0">
+          <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} />
+          {props.iconBadge ? (
+            <View
+              class={`absolute -bottom-(--space-2) -right-(--space-2) rounded-(--radius-full) p-(--space-1) ${SURFACE[v()].split(' ')[0]}`}
+              style={{ pointerEvents: 'none' }}
+            >
+              <Icon name={props.iconBadge} size={10} tone={TONE[v()]} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {/* a label longer than the room it has (回到 and a long project's name) ends in …, the button no wider than its row */}
       <Text
-        class={`${sm ? 'text-(length:--type-body-small) leading-(--type-body-small-line)' : 'text-(length:--type-body-medium) leading-(--type-body-medium-line)'} font-medium ${LABEL[v()]}`}
+        class={`min-w-0 shrink truncate ${sm ? 'text-(length:--type-body-small) leading-(--type-body-small-line)' : 'text-(length:--type-body-medium) leading-(--type-body-medium-line)'} font-medium ${LABEL[v()]}`}
       >
         {props.label}
       </Text>
+      {props.shortcut ? <KeyCap k={props.shortcut} on={v() === 'filled' ? 'primary' : 'surface'} testID={props.testID && `${props.testID}-key`} /> : null}
     </BaseButton>
   );
 }

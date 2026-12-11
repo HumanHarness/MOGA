@@ -2,6 +2,7 @@
 import { project, lensBlur, nearFade, depthIndex, linePoints, linePieces, type Cam } from '../core/depth.ts';
 import { clamp } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
+import { anchorOffset } from './props.ts';
 
 /**
  * Places an element already painted flat (paintLayer: its own move, rotation, scale, opacity, blur) into the camera's
@@ -26,7 +27,7 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
     else e.style.display = 'none';
     return 0;
   }
-  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${(p.rotate || 0) - (cam.roll || 0)}deg) scale(${(p.scale ?? 1) * q.s})`;
+  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${(p.rotate || 0) - (cam.roll || 0)}deg) scale(${(p.scale ?? 1) * q.s})${anchorOffset(p)}`;
   // an element on a card is drawn in its card's depth, so the card's parts keep their order however it turns
   e.style.zIndex = depthIndex(p.cardZ === undefined ? q.d : cam.lens + cam.z - Number(p.cardZ));
   // front: drawn over everything else in the space wherever its depth puts it (a carrier that must never go behind a
@@ -226,40 +227,4 @@ export function tilt(p: Record<string, any>, eye: number): string {
 /** How far the eye is from a flat composition's elements when they tilt: as a 50 mm lens sees a 1080 px frame. */
 export const FLAT_EYE = 2000;
 
-// Cards: an element whose `card` names another element of its group turns and travels with it as one plane.
-const RAD = Math.PI / 180;
-const n = (v: unknown, d = 0): number => (v === undefined || v === null || v === '' ? d : Number(v) || 0);
-/**
- * An element's props on its card (l.card), at this frame: where its place on the card is now that the card has moved,
- * turned (rotate, tiltX, tiltY), scaled and faded from where it rests, and the card's z as cardZ (its depth order).
- * `now` gives an element's props at this frame. Answers p itself for an element on no card.
- */
-export function onCard(l: CompiledLayer, p: Record<string, any>, layers: CompiledLayer[], now: (l: CompiledLayer) => Record<string, any>): Record<string, any> {
-  const card = l.card ? layers.find((m) => m.id === l.card && m !== l && !m.card) : undefined;
-  if (!card) return p;
-  const q = now(card),
-    r = card.props as Record<string, any>;
-  const k = n(q.scale, 1) / (n(r.scale, 1) || 1),
-    turn = n(q.rotate) - n(r.rotate),
-    ty = n(q.tiltY) - n(r.tiltY),
-    tx = n(q.tiltX) - n(r.tiltX);
-  // its place on the card at rest, scaled, turned in the card's plane, then the card's tilts (as CSS does them)
-  let dx = (n(p.x) - n(r.x)) * k,
-    dy = (n(p.y) - n(r.y)) * k,
-    dz = (n(p.z) - n(r.z)) * k;
-  [dx, dy] = [dx * Math.cos(turn * RAD) - dy * Math.sin(turn * RAD), dx * Math.sin(turn * RAD) + dy * Math.cos(turn * RAD)];
-  [dx, dz] = [dx * Math.cos(ty * RAD) + dz * Math.sin(ty * RAD), -dx * Math.sin(ty * RAD) + dz * Math.cos(ty * RAD)];
-  [dy, dz] = [dy * Math.cos(-tx * RAD) - dz * Math.sin(-tx * RAD), dy * Math.sin(-tx * RAD) + dz * Math.cos(-tx * RAD)];
-  return {
-    ...p,
-    x: n(q.x) + dx,
-    y: n(q.y) + dy,
-    z: n(q.z) + dz,
-    rotate: n(p.rotate) + turn,
-    tiltX: n(p.tiltX) + tx,
-    tiltY: n(p.tiltY) + ty,
-    scale: n(p.scale, 1) * k,
-    opacity: n(p.opacity, 1) * Math.max(0, Math.min(1, n(q.opacity, 1))),
-    cardZ: n(q.z),
-  };
-}
+export { onCard } from '../core/depth.ts';

@@ -7,6 +7,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { MG } from '../ops/project.ts';
+import { inlineCompositions } from '../core/labels.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -23,6 +24,37 @@ test('timeline groups layers into tracks by the asset they show', async () => {
     ['headline', 'ask', 'logo'],
   );
   assert.equal(t.tracks.find((x: any) => x.track === 'botCard').parts.length, 3);
+});
+
+test('the library opens the source of each composition definition once, including deep inline compositions', async () => {
+  const leaf = { id: 'inner', type: 'composition', elements: [{ id: 'caption', type: 'text', props: { text: 'Hello' } }] };
+  const outer = { id: 'outer', type: 'composition', elements: [leaf] };
+  const local = createContext(tmpProject());
+  const doc = {
+    version: 2,
+    meta: { duration: 4 },
+    elements: [outer, ...['one', 'two'].map((id) => ({ id, type: 'composition', props: { composition: 'teaser' } }))],
+  };
+  await registry.run('put_composition', { name: 'shelf', composition: doc }, local);
+  const listing = (await registry.run('browse', { kind: ['composition'] }, local)) as { items: { name: string; inline?: { parent: string } }[] };
+  assert.equal(listing.items.filter((row) => row.name === 'teaser').length, 1);
+  assert.deepEqual(
+    listing.items.filter((row) => row.name.startsWith('shelf')).map((row) => [row.name, row.inline?.parent]),
+    [
+      ['shelf', undefined],
+      ['shelf#outer', ''],
+      ['shelf#inner', 'outer'],
+    ],
+  );
+  for (const [name, expected] of [
+    ['shelf', doc],
+    ['shelf#outer', outer],
+    ['shelf#inner', leaf],
+  ] as const) {
+    const result = (await registry.run('read_item', { kind: 'composition', name }, local)) as { language: string; text: string };
+    assert.equal(result.language, 'json');
+    assert.deepEqual(JSON.parse(result.text), expected);
+  }
 });
 
 test('a layer reads as it is written: an inline one as JSON, a code layer as its page', async () => {
@@ -105,6 +137,29 @@ test('every scope can be judged, and the snapshot keeps exactly what was judged'
   );
 });
 
+test('listing an old nested composition mark gives its current address and keeps the snapshot out of the list', async (t) => {
+  const dir = path.join(ctx.project.dir, 'library/examples');
+  const record = {
+    id: 'xold1',
+    scope: 'scene',
+    scene: 'intro',
+    composition: 'removed',
+    verdict: 'bad',
+    author: 'human',
+    note: 'hold',
+    createdAt: '2019-01-01',
+  };
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, record.id + '.json');
+  fs.writeFileSync(file, JSON.stringify({ ...record, snapshot: { scene: { id: 'intro' } } }));
+  t.after(() => fs.rmSync(file));
+  const { scene, ...fields } = record;
+  assert.deepEqual(await run('list_examples', { verdict: 'bad', composition: 'removed', open: true }), [
+    { ...fields, scope: 'layer', layer: scene, address: 'removed/intro', gone: true },
+  ]);
+  assert.deepEqual(await run('list_examples', { verdict: 'good', composition: 'removed' }), []);
+});
+
 test('a bad element that comes back unchanged fails lint; changing it clears the failure', async () => {
   const e = await run('mark_example', {
     composition: 'teaser',
@@ -156,10 +211,8 @@ test('a good layer becomes an asset; a good scene becomes a clip template that i
 
   const scene = await run('mark_example', { composition: 'teaser', scope: 'scene', scene: 'team', verdict: 'good', note: '三张卡片依次弹出', still: false });
   await run('promote_example', { id: scene.id, name: 'cardTrio' });
-  assert.deepEqual(
-    (await run('list_templates', {})).map((t: any) => [t.name, t.kind]),
-    [['cardTrio', 'clip']],
-  );
+  const { duration } = await run('get_template', { name: 'cardTrio' });
+  assert.deepEqual(await run('list_templates', {}), [{ name: 'cardTrio', kind: 'clip', duration, description: scene.note, from: scene.id }]);
   const out = await run('use_template', { template: 'cardTrio', composition: 'teaser', at: 8 });
   assert.deepEqual(
     out.elements.map((s: any) => [s.id, s.start, s.end]),
@@ -226,71 +279,8 @@ test('every judgement has an address, and search finds things by words, path and
   assert.ok((await run('search', { q: 'button', kind: 'asset' })).some((h: any) => h.id === 'ctaButton'));
 });
 
-test('marks are scored on the library dimensions, and feedback phrases are linked, counted and carry their tags', async () => {
-  await run('set_dimension', { id: '可读性', description: '文字能不能一眼读完', scale: { '1': '读不完', '5': '一眼读完' } });
-  await run('set_dimension', { id: 'rhythm' });
-  await assert.rejects(
-    run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'teaser', scene: 'team', note: 'x', scores: { 品牌感: 2 }, still: false }),
-    /not defined/,
-  );
-  await assert.rejects(
-    run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'teaser', scene: 'team', note: 'x', scores: { rhythm: 7 } }),
-    /1 to 5|<= 5/,
-  );
-  await assert.rejects(run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'teaser', scene: 'team', still: false }), /note, or phrases/);
-
-  // said once in words, then picked by its id: one phrase, used twice, its tags travel with it
-  const a = await run('mark_example', {
-    verdict: 'bad',
-    scope: 'scene',
-    composition: 'teaser',
-    scene: 'team',
-    phrases: ['画面太简陋'],
-    tags: ['density'],
-    scores: { 可读性: 2 },
-    still: false,
-  });
-  assert.equal(a.note, '画面太简陋');
-  assert.deepEqual(a.scores, { 可读性: 2 });
-  const [ph] = await run('list_phrases', { q: '简陋' });
-  assert.equal(ph.text, '画面太简陋');
-  assert.deepEqual(ph.tags, ['density']);
-  const b = await run('mark_example', {
-    verdict: 'bad',
-    scope: 'scene',
-    composition: 'teaser',
-    scene: 'action',
-    phrases: [ph.id],
-    note: '卡片太空',
-    still: false,
-  });
-  assert.deepEqual(b.phrases, [ph.id]);
-  assert.ok(b.tags.includes('density'), 'the phrase brings its tag');
-  assert.equal((await run('list_phrases', { tag: 'density' }))[0].uses, 2);
-  // the same text again links rather than copies
-  await run('rate_example', { id: b.id, phrases: ['画面太简陋'], scores: { rhythm: 4, 可读性: 3 } });
-  assert.equal((await run('list_phrases', {})).filter((x: any) => x.text === '画面太简陋').length, 1);
-
-  // the library filters by score, by phrase, and search reads both
-  assert.deepEqual(
-    (await run('list_examples', { dimension: '可读性', max: 2 })).map((e: any) => e.id),
-    [a.id],
-  );
-  assert.equal((await run('list_examples', { phrase: ph.id })).length, 2);
-  const low = await run('search', { q: '可读性<=2', kind: 'example' });
-  assert.deepEqual(
-    low.map((h: any) => h.id),
-    [a.id],
-  );
-  assert.ok((await run('search', { q: '简陋' })).some((h: any) => h.kind === 'phrase'));
-  const dims = await run('list_dimensions', {});
-  assert.deepEqual(
-    dims.map((d: any) => [d.id, d.scored, d.mean]),
-    [
-      ['可读性', 2, 2.5],
-      ['rhythm', 1, 4],
-    ],
-  );
+test('a mark needs a note', async () => {
+  await assert.rejects(run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'teaser', scene: 'team', still: false }), /a note/);
 });
 
 test('part of an element is judged on both clocks: the film and the element itself', async () => {
@@ -378,7 +368,9 @@ test('everything can be filed in folders, like a project panel; browse shows a f
   });
 
   const top = await run('browse', {});
-  assert.deepEqual(top.folders, [{ path: '片头', name: '片头', items: 3 }]);
+  const doc = ctx.project.get('compositions', 'teaser');
+  const definitions = inlineCompositions(doc);
+  assert.deepEqual(top.folders, [{ path: '片头', name: '片头', items: 3 + definitions.length }]);
   assert.ok(!top.items.some((r: any) => r.name === 'teaser'));
   assert.ok(top.items.some((r: any) => r.kind === 'composition' && r.name === 'teaser-slash'));
 
@@ -386,7 +378,7 @@ test('everything can be filed in folders, like a project panel; browse shows a f
   assert.deepEqual(inside.folders, [{ path: '片头/卡片', name: '卡片', items: 2 }]);
   assert.deepEqual(
     inside.items.map((r: any) => r.name),
-    ['teaser'],
+    ['teaser', ...definitions.map((el) => `teaser#${el.id}`)],
   );
 
   // a search looks in every folder below; kind narrows it

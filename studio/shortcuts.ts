@@ -5,9 +5,9 @@
 // and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
 // does, undone by ⌘Z.
 import { effect, keymap, platform, signal, Storage } from 'nsh';
-import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { composition, loadProject, noteOn, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
-import { op } from './api';
+import { rpc } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
@@ -20,6 +20,9 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
+import { spaceOverPreview } from './features/preview-zoom';
+import { spaceOverCurve } from './features/curve-tools';
+import { columnTabs } from './features/pins';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
@@ -50,7 +53,7 @@ export async function step(name: 'undo' | 'redo') {
   if (name === 'undo' && undoLook()) return;
   const w = here();
   try {
-    const r = await op<{ message: string }>(name, {});
+    const r = await (name === 'undo' ? rpc('undo', {}, w) : rpc('redo', {}, w));
     await w.run(loadProject);
     // the server says "撤回：set_format teaser"; in words, in the app's language: Undid: change format teaser
     const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
@@ -127,7 +130,8 @@ export const ACTIONS: Action[] = [
     },
     keys: 'space',
     overClicked: true,
-    run: () => playing.set(!playing()),
+    // over the curve area, or a zoomed-in preview, Space takes the hand there instead (curve-tools.tsx, preview-zoom.tsx)
+    run: () => spaceOverCurve() || spaceOverPreview() || playing.set(!playing()),
   },
   {
     id: 'prev-frame',
@@ -221,7 +225,7 @@ export const ACTIONS: Action[] = [
     // the preview's 批注 button: what the preview shows, whole, at the playhead; what is picked stays picked
     keys: 'c',
     run: () => {
-      if (!composition() || !free()) return;
+      if ((!composition() && !noteOn()) || !free()) return;
       commentOnPreviewed();
     },
   },
@@ -369,6 +373,19 @@ export const ACTIONS: Action[] = [
       if (p) pressSwitch(p.id);
     },
   })),
+  // Alt and a number goes to the preview tab at that spot down the tab column, the pinned ones counted first (as a
+  // browser's pinned tabs are); not in a text field, where Alt and a number types a character on a Mac
+  ...RAIL_KEYS.map((n): Action => ({
+    id: `tab-${n}`,
+    get label() {
+      return tr('shortcut.tab', { n });
+    },
+    keys: `alt+${n}`,
+    run: () => {
+      const t = columnTabs()[n - 1];
+      if (t && free()) openTab(t);
+    },
+  })),
   {
     // ⌘, on a Mac, Ctrl+, elsewhere, as in most apps; again (like the rail's button) goes back to the panels
     id: 'settings',
@@ -415,7 +432,7 @@ export function setKeys(id: string, keys: string): string | null {
   else {
     if (!shown(k)) return tr('shortcut.not_keys', { keys });
     const other = ACTIONS.find((x) => x.id !== id && keysOf(x) === k);
-    if (other) return tr('shortcut.taken', { keys: shown(k), action: other.label });
+    if (other) return tr('shortcut.taken', { keys: shown(k)!, action: other.label });
     next[id] = k;
   }
   custom.set(next);

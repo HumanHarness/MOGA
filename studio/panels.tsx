@@ -35,7 +35,8 @@ export type PanelDef = {
   source?: 'moga' | 'plugin';
   /** Rail only: pinned to the bottom (settings). */
   bottom?: boolean;
-  /** What sits at the right end of its header (counts, a button): drawn with the header, whichever tab is in front. */
+  /** What sits at the right end of its header (counts, a button, the library's grid/list switch): drawn with the header,
+   * whichever tab is in front. */
   actions?: () => JSX.Element;
   /** A figure on its rail switch (what waits in it), so it is seen while the panel is closed; 0 shows none. */
   badge?: () => number;
@@ -48,8 +49,6 @@ export type PanelDef = {
   note?: () => string;
   /** false: render draws its own Panel and header (the preview), so it has a place of its own, no tabs. */
   chrome?: boolean;
-  /** Controls at the right end of its header while it shows (the library's grid/list switch). */
-  actions?: () => JSX.Element;
 };
 
 /** The panels of a window: MOGA's own and its project's plugins. */
@@ -92,15 +91,50 @@ export function inRailOrder<T extends { id: string }>(first: T[], saved: string[
   });
   return out;
 }
-/** The rail's switches a person can move, top to bottom: the ones Ctrl/⌘ 1 to 9 press. */
-export const railPanels = () =>
+/** Every switch the rail can have, top to bottom, those taken off it included: what its blank space's right-click menu
+ * lists. */
+export const railChoices = () =>
   inRailOrder([...panels().filter((p) => p.place === 'side' && !p.bottom), ...panels().filter((p) => p.place === 'sub' && !p.bottom)], railOrder());
+/** The rail's switches a person can move, top to bottom: the ones Ctrl/⌘ 1 to 9 press. */
+export const railPanels = () => railChoices().filter((p) => !railHidden().includes(p.id));
+
+// ---------------------------------------------------------------- what the rail leaves out
+// A person who never uses a panel (the conversation, the library, the Marketplace) takes its switch off the rail, from
+// the switch's right-click menu or the rail's blank space's (which lists every switch, checked while it is on the rail,
+// and puts one back). Taken off, the panel closes too, wherever it shows (a window of its own included); the palette
+// still finds it. Kept on this computer for every window, as the order is. The pinned ones (Settings) always stay.
+const HIDDEN_KEY = 'moga.rail-hidden';
+export const railHidden = signal<string[]>([]);
+void Storage.getItem(HIDDEN_KEY).then((v) => {
+  try {
+    const ids = v ? (JSON.parse(v) as unknown) : null;
+    if (Array.isArray(ids)) railHidden.set(ids.filter((x): x is string => typeof x === 'string'));
+  } catch {
+    /* a broken entry: every switch shows */
+  }
+});
+/** Whether panel `id`'s switch is on the rail. */
+export const onRail = (id: string) => !railHidden().includes(id);
+/** Puts panel `id`'s switch on the rail, or takes it off and closes the panel. */
+export function setOnRail(id: string, shown: boolean) {
+  if (shown === onRail(id)) return;
+  const next = shown ? railHidden().filter((x) => x !== id) : [...railHidden(), id];
+  railHidden.set(next);
+  void Storage.setItem(HIDDEN_KEY, JSON.stringify(next));
+  if (!shown) hide(id);
+}
 /** Puts panel `id` at `index` among the rail's other switches, and keeps the order. */
 export function moveOnRail(id: string, index: number) {
-  const rest = railPanels()
+  // `index` counts the switches on the rail; the ones taken off it keep their spots among them, for when they come back
+  const rest = railChoices()
     .map((p) => p.id)
     .filter((x) => x !== id);
-  rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id);
+  const shown = railPanels()
+    .map((p) => p.id)
+    .filter((x) => x !== id);
+  const i = Math.max(0, Math.min(index, shown.length));
+  const at = i < shown.length ? rest.indexOf(shown[i]!) : shown.length ? rest.indexOf(shown[shown.length - 1]!) + 1 : rest.length;
+  rest.splice(at, 0, id);
   // panels not here now (a plugin of another project) keep their spot after the ones saved
   const next = [...rest, ...railOrder().filter((x) => !rest.includes(x))];
   railOrder.set(next);
@@ -125,17 +159,16 @@ const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
 /** The conversation and the preview: every other panel is a switch on the rail away, and the history is the preview
  * header's (features/history-popover.tsx). */
 const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
-/** The conversation alone: files dropped on it come into the project, and each change is looked at before and after
- * under its reply. The preview and every other panel are a switch on the rail away, for when the film itself is
- * wanted. */
-const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat')] });
+/** The preview alone, for a person who makes the film from Claude Code or another MCP client and only watches it here.
+ * The conversation and every other panel are a switch on the rail away. */
+const PREVIEW_ONLY = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack(PREVIEW)] });
 const DEFAULT = SIMPLE;
 
-/** Ways to lay the window out to start from, asked the first time a project opens: all by talking (each change seen
- * before and after), or talking beside the preview (the other panels a switch on the rail away). Each is a place to
- * start; panels can still be moved and opened after. The third, the preview with 反馈与历史 beside it, went with the
- * History panel: a layout saved as it is read as the simple one. */
-export type Preset = 'chat' | 'simple';
+/** Ways to lay the window out to start from, asked the first time a project opens, one for each way MOGA is driven:
+ * talking to the built-in agent beside the preview, or the preview alone while Claude Code or another MCP client
+ * makes the changes. Each is a place to start; panels can still be moved and opened after. The chat-only layout (仅对话)
+ * gave way to the preview-only one: a layout saved as it is stays as it was. */
+export type Preset = 'simple' | 'preview';
 const PRESET = (id: Preset, title: () => string, body: () => string, make: () => Node) => ({
   id,
   get title() {
@@ -148,16 +181,16 @@ const PRESET = (id: Preset, title: () => string, body: () => string, make: () =>
 });
 export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
   PRESET(
-    'chat',
-    () => tr('preset.chat'),
-    () => tr('preset.chat_body'),
-    CHAT,
-  ),
-  PRESET(
     'simple',
     () => tr('preset.simple'),
     () => tr('preset.simple_body'),
     SIMPLE,
+  ),
+  PRESET(
+    'preview',
+    () => tr('preset.preview'),
+    () => tr('preset.preview_body'),
+    PREVIEW_ONLY,
   ),
 ];
 
@@ -174,8 +207,10 @@ export const floating = scoped<string[]>([]);
 const KEY = 'moga.layout.v2';
 /** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
  * and their marks), and the timeline (its picking moved onto the preview and the selection toolbar: the toolbar's
- * stretch and its nearby elements), removed, and History (反馈与历史), now a popover in the preview header. */
-const RETIRED = ['marks', 'timeline', 'history'];
+ * stretch and its nearby elements), removed, History (反馈与历史), now a popover in the preview header, and the
+ * projects panel (工程), now the start screen. A place left naming only one of them is an empty place that keeps its
+ * room: closing the panel beside it left the column standing, blank. */
+const RETIRED = ['marks', 'timeline', 'history', 'projects'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
@@ -503,6 +538,9 @@ export const draggingPanel = scoped<string | null>(null);
 export const dragAt = scoped<{ x: number; y: number } | null>(null);
 /** A preview tab being dragged along its strip to another spot: its icon and title, for the chip under the pointer. */
 export const draggingTab = scoped<{ icon: IconName; title: string } | null>(null);
+/** The active resize handle belongs to this window. The preview keeps its bake scale while a panel, tab or edge is held. */
+export const resizing = scoped<string | null>(null);
+export const layoutDragging = () => !!resizing() || !!draggingPanel() || !!draggingTab();
 /** Where a drag lands: a panel's target, its switch's spot on the rail (`rail`), or (with neither) a spot in the
  * preview's tab strip. */
 export type Drop = {

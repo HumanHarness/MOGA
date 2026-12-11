@@ -7,10 +7,9 @@
 // what this copy changed is always the difference between it and the files on disk, so nothing is queued apart from the
 // files themselves: an edit made while the app was closed, by an agent or in an editor, is sent when it opens.
 //
-// Atomic (sync.md#atomic): the files are read and written under the project's lock (history.exclusiveDir), so a read
-// never sees half of an operation and an operation never sees half of a remote change; one message carries what the
-// operations since the last one changed, and the room applies it as one revision. A remote change is recorded in the
-// history as its own commit.
+// Atomic (sync.md#atomic): files are read and written under the project's lock (history.exclusiveDir), so a read never
+// sees half of an operation and an operation never sees half of a remote change; one message carries what operations
+// since the last one changed, the room applies it as one revision, and a remote change is its own commit in history.
 //
 // The link to the room is a state machine (ops/live-link.ts, sync.md#reconnect).
 import crypto from 'node:crypto';
@@ -22,98 +21,30 @@ import {
   formatFile,
   isBytes,
   parseFile,
+  readOnly,
   same,
   type Applied,
   type Ask,
   type Bytes,
+  type Change,
   type Device,
   type Files,
   type FromRoom,
   type Origin,
+  type RoomPresence,
   type ToRoom,
 } from '../core/sync-patch.ts';
-import { LIVE_ROOTS, syncedBytes, syncedNow } from './sync-kinds.ts';
-import { hashFile, type Cached, type ManifestFile } from './cloud.ts';
-import { flightOf, move, stateOf, unsureOf, type Flight, type Link, type SyncState } from './live-link.ts';
+import { keepView, syncedBytes, syncedNow } from './sync-kinds.ts';
+import { hashFile, livePointer, type Cached } from './cloud.ts';
+import { trySealOf } from './seal.ts';
+import { dropLater } from './media-later.ts';
+import { flightOf, move, stateOf, unsureOf, type Flight, type Link } from './live-link.ts';
+import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
+import { overlap, Overs } from './live-over.ts';
+import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
+import { livePaths } from './live-files.ts';
 
-/** What a socket must do for live sync: the browser's WebSocket and Node's are both this. */
-export type Socket = {
-  send(text: string): void;
-  close(): void;
-  onopen: (() => void) | null;
-  onmessage: ((e: { data: unknown }) => void) | null;
-  onclose: (() => void) | null;
-  onerror: ((e: unknown) => void) | null;
-};
-
-export type { SyncState };
-/** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
- * room's project arrives. */
-/** dropped: how many of this copy's changes the room could not apply since it started (an element another copy
- * deleted meanwhile); they stay in this copy's history. */
-/** uploading: this copy's file on its way to the Hub; incoming: other copies' (by file, with the device's name);
- * fetching: files this copy is getting, with how far (total 0 until the first chunk is in); full: set when the Hub refused an upload for want of space (sync.md#media-states). */
-export type SyncStatus = {
-  room: string;
-  state: SyncState;
-  rev: number;
-  joining?: true;
-  dropped?: number;
-  uploading?: { file: string; done: number; total: number };
-  incoming?: Record<string, { done: number; total: number; name?: string }>;
-  fetching?: Record<string, { done: number; total: number }>;
-  /** files a lazy copy left in the cloud, by size: brought when played or exported */
-  away?: Record<string, number>;
-  full?: string;
-  error?: string;
-};
-
-/** How a copy moves a file's bytes (sync.md#media): up to the Hub's chunks before the change that points at them is
- * sent, down from them once the room says a file is new. */
-export type MediaMover = {
-  upload(abs: string, rel: string, f: ManifestFile, progress: (done: number, total: number) => void): Promise<void>;
-  fetch(rel: string, f: ManifestFile, progress?: (done: number) => void): Promise<Uint8Array>;
-  /** Fetches a file only when asked (bring): the browser, whose storage is small, gets a file when it plays or
-   * exports it, and meanwhile leaves it in the cloud. */
-  lazy?: boolean;
-};
-/** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here. */
-export type Agreed = { rev: number; files: Files; fetching?: Record<string, Bytes> };
-
-export type LiveSyncOptions = {
-  token: () => string | undefined;
-  connect: () => Socket;
-  /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
-  lock?: <T>(fn: () => T) => Promise<T>;
-  /** Where the change about to be sent came from (this device, the commits it carries); asked inside the lock, once
-   * per message sent. */
-  origin?: () => Origin | undefined;
-  /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
-   * for the room's own project taken in whole. */
-  commit?: (from: Origin | undefined) => void;
-  /** What the room and this copy last agreed on, from before a restart. */
-  agreed?: Agreed | null;
-  /** Told what the room and this copy agree on now, to keep it. */
-  onAgreed?: (a: Agreed) => void;
-  /** Told after this copy wrote what the room sent (the Studio shows it). */
-  onRemote?: (files: string[]) => void;
-  /** Told whenever the state changes. */
-  onState?: (s: SyncStatus) => void;
-  /** How long a write waits for the ones that come with it before they are sent together (ms). */
-  gather?: number;
-  /** Media: without it this copy carries documents only (its media files stay as they are). */
-  media?: MediaMover;
-  /** Files not to send yet, though changed: a conversation while a turn runs in it, sent whole once the turn ends. */
-  holds?: (rel: string) => boolean;
-  /** This device, said on joining: the room sends it the asks to the chats whose home it is. */
-  device?: Device;
-  /** Runs an ask here, this device being its chat's home: resolves once the turn ended. */
-  run?: (chat: string, input: Record<string, unknown>) => Promise<void>;
-  /** Stops the turn running here in a chat, another copy having asked. */
-  stop?: (chat: string) => void;
-  /** A chat's shown state changed here without its file changing: an ask came or ended, or the home device's turn grew. */
-  onChat?: (chat: string) => void;
-};
+export type { Agreed, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running'; later?: 'queued'; [k: string]: unknown };
@@ -124,27 +55,28 @@ export class LiveSync {
   private o: LiveSyncOptions;
   /** The project as the room has it, at `rev`; null until the room first answered. */
   private shadow: Files | null = null;
+  /** The documents as this copy started, until it agreed on a project with the room: kept under what changes here. */
+  private base: Files | null = null;
   private rev = 0;
   /** This copy's id while it runs, said on hello: the room names it by it and keeps the last of its numbers applied. */
   private readonly id = crypto.randomUUID();
-  /** The last number this copy gave a change. */
-  private seq = 0;
+  /** The last number this copy gave a change. */ private seq = 0;
   /** The link to the room: one change on its way at a time, so a change never lands after another copy's later one. */
   private link: Link = { s: 'connecting' };
-  /** This copy's name in the room. */
-  private you = '';
+  /** This copy's name in the room. */ private you = '';
   /** The room takes keyframes per prop (`@<prop>`, sync.md#keyframes), as its hello's answer said. */ private keys = false;
-  /** Files written here since the room last agreed with them. */
-  private dirty = new Set<string>();
-  /** True while this copy writes what the room sent, so those writes are not sent back. */
-  private writing = false;
+  /** Files written here since the room last agreed with them. */ private dirty = new Set<string>();
+  /** True while this copy writes what the room sent, so those writes are not sent back. */ private writing = false;
   /** Everything this copy does with the files, one after another: what the room says, what is sent. */
   private chain: Promise<void> = Promise.resolve();
   private socket: Socket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private retry = 0;
+  /** the room's `retry` answers in a row */ private refusals = 0;
+  /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
   private stopped = false;
   private dropped = 0;
+  /** values overwritten one way or the other (sync.md#offline) */ private overs = new Overs();
   /** Bytes files on their way here: the room's pointer for each, which reading the file answers meanwhile (so a file
    * not yet here is never taken for one removed here). */
   private fetching = new Map<string, Bytes>();
@@ -159,6 +91,8 @@ export class LiveSync {
   /** Whose commits a file's bytes held back from the last change come from: its own change says so too. */
   private later?: Origin;
   private full?: string;
+  /** Why this copy only views (the room said so: 'read'), the plan's limit or taken over (moved); null when it edits. */
+  private reading: { limit: number; moved?: true } | null = null;
   /** Asks waiting for their home device, every copy's (and whether it is online); this copy's not yet sent. */
   private asks = new Map<string, { ask: Ask; online: boolean }>();
   private outbox = new Map<string, Ask>();
@@ -181,16 +115,17 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
-    if (o.agreed) {
+    if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
+    else if (o.agreed) {
       this.shadow = o.agreed.files;
       this.rev = o.agreed.rev;
-      // what changed here while this copy was away is found by comparing every file; a file still on its way is not
-      // a change here
+      // what changed here while away: every file compared; a file still on its way is not a change here
       for (const [f, b] of Object.entries(o.agreed.fetching ?? {})) this.fetching.set(f, b);
       if (o.media?.lazy)
         for (const [f, v] of Object.entries(this.shadow)) if (isBytes(v) && !this.fetching.has(f) && !fs.existsSync(path.join(dir, f))) this.away.set(f, v);
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     }
+    if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => !syncedBytes(f)));
   }
 
   start() {
@@ -202,6 +137,7 @@ export class LiveSync {
   }
   stop() {
     this.stopped = true;
+    this.watch.clear();
     for (const t of this.streaming.values()) clearTimeout(t);
     this.streaming.clear();
     const s = this.socket;
@@ -216,6 +152,7 @@ export class LiveSync {
       rev: this.rev,
       ...(this.shadow ? {} : { joining: true }),
       ...(this.dropped ? { dropped: this.dropped } : {}),
+      ...(this.overs.status() ? { over: this.overs.status() } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
       ...(Object.keys(this.incoming).length ? { incoming: { ...this.incoming } } : {}),
       ...(this.fetching.size
@@ -224,6 +161,7 @@ export class LiveSync {
       ...(this.away.size ? { away: Object.fromEntries([...this.away].map(([f, b]) => [f, b.$bytes.size])) } : {}),
       ...(this.full ? { full: this.full } : {}),
       ...(this.error ? { error: this.error } : {}),
+      ...(this.reading !== null ? { read: readOnly(this.reading.limit, this.reading.moved) } : {}),
     };
   }
   /** Resolves once everything this copy has to do with the files so far is done, files on their way included. */
@@ -236,13 +174,11 @@ export class LiveSync {
   }
 
   /** Whether this copy carries the file: documents always, media when it can move bytes. */
-  private carries(rel: string) {
-    return syncedNow(rel) || (!!this.o.media && syncedBytes(rel));
-  }
+  private carries = (rel: string) => syncedNow(rel) || (!!this.o.media && syncedBytes(rel));
 
   /** Something wrote this path (absolute): sent to the room once the writes around it are done. */
   noteWrite(abs: string) {
-    if (this.writing) return;
+    if (this.writing || this.o.share) return;
     const rel = path.relative(this.dir, abs).split(path.sep).join('/');
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
     // a folder written or removed whole stands for every file known under it
@@ -340,6 +276,13 @@ export class LiveSync {
     return { ...c, messages };
   }
 
+  /** The overwritten values to put back (the person asked), as changes to write here; said no more after. */
+  overBack(): Change[] {
+    const back = this.overs.restore();
+    this.emit();
+    return back;
+  }
+
   /** Sends what is held back once nothing holds it (a turn ended). */
   poke() {
     if (this.dirty.size) this.schedule();
@@ -362,8 +305,10 @@ export class LiveSync {
 
   /** Sends what changed here since the room last agreed: read under the project's lock, so only whole operations. */
   private async flush() {
-    if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size) return;
+    if (!this.shadow || this.link.s !== 'idle' || !this.dirty.size || this.o.share) return;
     const shadow = this.shadow;
+    // a reader sends nothing (the room takes nothing from it); what changed here waits until it edits again
+    if (this.reading !== null) return;
     const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
     if (!ready.length) return;
     const out = await this.lock(() => {
@@ -383,8 +328,14 @@ export class LiveSync {
     if (!out.changes.length || this.link.s !== 'idle') return;
     const flight: Flight = { seq: ++this.seq, changes: out.changes };
     const send = () => {
-      this.link = move(this.link, { s: 'sending', flight });
-      this.send({ t: 'change', seq: flight.seq, changes: out.changes, ...(out.from ? { from: out.from } : {}) });
+      const sending: Link = { s: 'sending', flight };
+      this.link = move(this.link, sending);
+      const s = this.socket!;
+      const still = () => this.link === sending && this.socket === s;
+      this.watch.arm(this.o.answerMs ?? ANSWER_MS, still, () => this.lost(s, true));
+      const over = this.overs.take(out.changes, this.shadow!);
+      const seed = this.base && !Object.keys(this.shadow!).length ? { seed: true as const } : {};
+      this.send({ t: 'change', seq: flight.seq, changes: out.changes, ...seed, ...(out.from ? { from: out.from } : {}), ...(over.length ? { over } : {}) });
     };
     if (!out.changes.some((c) => 'value' in c && isBytes(c.value) && this.o.media)) return send();
     // a file's bytes go up to the Hub first, so no copy ever hears of a file it cannot fetch
@@ -428,8 +379,8 @@ export class LiveSync {
       this.retry = 0;
       // a copy that has the project says which revision, and catches up from it; a new one gets the whole project. Its
       // id and last number: the answer says whether the change on its way when the socket dropped was applied
-      const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}) };
-      this.send({ t: 'hello', token: this.o.token(), copy: this.id, seq: this.seq, keys: true, ...has });
+      const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}), ...(this.o.fp ? { fp: this.o.fp } : {}) };
+      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, keys: true, ...has });
     };
     s.onmessage = (e) => {
       let m: FromRoom;
@@ -442,16 +393,19 @@ export class LiveSync {
       this.queue(() => (this.socket === s ? this.receive(m) : undefined));
     };
     s.onerror = () => {};
-    s.onclose = () => {
-      if (this.socket !== s) return;
-      this.socket = null;
-      if (this.stopped || this.link.s === 'error') return;
-      this.gone();
-      this.emit();
-      // back in 1, 2, 4 … 30 seconds; what changed here meanwhile stays on disk and is sent once back
-      const wait = Math.min(30_000, 1000 * 2 ** this.retry++);
-      setTimeout(() => !this.stopped && this.open(), wait);
-    };
+    s.onclose = () => this.lost(s);
+  }
+
+  /** The socket is lost (close: let go here, the room having applied none of the change on its way, `retry`, or never
+   * answered): offline, and hello again later; what is still changed here is sent then (its answer says what landed). */
+  private lost(s: Socket, close = false) {
+    if (this.socket !== s) return;
+    this.socket = null;
+    if (close) s.close();
+    if (this.stopped || this.link.s === 'error') return;
+    this.gone();
+    this.emit();
+    setTimeout(() => !this.stopped && this.open(), helloWait(this.retry++, this.refusals));
   }
 
   /** The socket is gone: offline, with the change that was on its way unsure (the room may have applied it). */
@@ -461,6 +415,10 @@ export class LiveSync {
     this.link = move(this.link, { s: 'offline', ...(unsure ? { unsure } : {}) });
   }
 
+  /** Tells the other copies who is on the project on this device (a viewer tells nothing); fresh: just joined. */
+  sayPresence(list: RoomPresence[], fresh = false) {
+    if (!this.o.share) this.send({ t: 'presence', list, ...(this.o.device ? { device: this.o.device.name } : {}), ...(fresh ? { fresh: true } : {}) });
+  }
   private send(m: ToRoom) {
     this.socket?.send(JSON.stringify(m));
   }
@@ -468,12 +426,31 @@ export class LiveSync {
     this.o.onState?.(this.status());
   }
   private agreed() {
-    if (this.shadow) this.o.onAgreed?.({ rev: this.rev, files: this.shadow, ...(this.fetching.size ? { fetching: Object.fromEntries(this.fetching) } : {}) });
+    const base = this.base && !Object.keys(this.shadow ?? {}).length ? { base: this.base } : {};
+    if (this.shadow)
+      this.o.onAgreed?.({ rev: this.rev, files: this.shadow, ...base, ...(this.fetching.size ? { fetching: Object.fromEntries(this.fetching) } : {}) });
   }
 
   /** What the room said. */
   private async receive(m: FromRoom) {
     if (m.t === 'state' || m.t === 'catchup') this.keys = m.keys === true;
+    if (m.t === 'read') {
+      this.reading = m.limit === null ? null : { limit: m.limit, ...(m.moved ? { moved: m.moved } : {}) };
+      this.emit();
+      // editing again: what waited goes now
+      if (m.limit === null) await this.flush();
+      return;
+    }
+    if (m.t === 'error' && m.code === 'retry') {
+      this.refusals++;
+      if (this.socket) this.lost(this.socket, true);
+      return;
+    }
+    if (m.t === 'error' && m.code === 'read') {
+      this.error = m.error;
+      this.emit();
+      return;
+    }
     if (m.t === 'error') {
       this.link = move(this.link, { s: 'error' });
       this.error = m.error;
@@ -487,24 +464,24 @@ export class LiveSync {
       // this copy's change: in this state when the room says it applied it; else still on its way on this socket (a
       // resync), kept on top; else never applied, and measured again from disk (so too with a room from before: no last)
       const flight = l.s === 'connecting' ? l.unsure : flightOf(l);
-      const inState = !!flight && typeof m.last === 'number' && m.last >= flight.seq;
-      const onWay = !!flight && !inState && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
+      const inState = !!flight && !m.refused && typeof m.last === 'number' && m.last >= flight.seq;
+      const onWay = !!flight && !inState && !m.refused && typeof m.last === 'number' && (l.s === 'sending' || l.s === 'uploading');
       const sent = flight && (inState || onWay) ? flight.changes : [];
       let took = false;
       await this.lock(() => {
         if (this.link !== l) return;
         took = true;
         this.you = m.you;
+        // joining a room with a project before agreeing on one (or with this copy's first upload not applied): the
+        // room's project, with what changed here since this copy started on top (formal/system, KeepBase)
+        if (this.base && (m.rev > 0 || Object.keys(m.files).length) && !Object.keys(this.shadow ?? {}).length) {
+          this.shadow = this.base;
+          for (const f of this.localPaths()) this.dirty.add(f);
+        }
         if (!this.shadow) {
-          if (m.rev === 0 && !Object.keys(m.files).length) {
-            // a new room: this copy's project starts it
-            this.shadow = {};
-            for (const f of this.localPaths()) this.dirty.add(f);
-          } else {
-            // joining a room: this copy becomes the room's project
-            this.shadow = m.files;
-            this.writeLocal(new Set([...this.localPaths(), ...Object.keys(m.files)]), m.files, true);
-          }
+          // a new room: this copy's project starts it
+          this.shadow = {};
+          for (const f of this.localPaths()) this.dirty.add(f);
         } else {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
@@ -512,6 +489,7 @@ export class LiveSync {
           const base = this.pick(here);
           applyAll(base, sent);
           const mine = diffFiles(base, this.read(here), here);
+          this.overs.note(overlap(mine, diffFiles(this.shadow, m.files, files), undefined));
           this.shadow = m.files;
           const next = this.pick(files);
           if (onWay) applyAll(next, sent);
@@ -556,6 +534,10 @@ export class LiveSync {
       this.o.stop?.(m.chat);
       return;
     }
+    if (m.t === 'presence') {
+      if (m.by !== this.you) this.o.onPresence?.(m.by, m.list, m.device, m.fresh === true);
+      return;
+    }
     if (m.t === 'progress') {
       if (m.by === this.you) return;
       this.incoming[m.file] = { done: m.done, total: m.total, ...(m.name ? { name: m.name } : {}) };
@@ -586,6 +568,7 @@ export class LiveSync {
       return;
     }
     if (m.t === 'applied') {
+      if (m.by === this.you) this.refusals = 0;
       if (!(await this.applyRemote(m))) return;
       this.emit();
       this.agreed();
@@ -641,6 +624,10 @@ export class LiveSync {
       const base = this.pick(here);
       applyAll(base, sent);
       const mine = diffFiles(base, this.read(here), here);
+      if (m.by !== this.you) {
+        this.overs.note(overlap(mine, m.changes, m.from?.device));
+        this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
+      }
       applyAll(shadow, m.changes);
       this.rev = m.rev;
       const next = this.pick(files);
@@ -664,7 +651,7 @@ export class LiveSync {
     return out;
   }
 
-  /** The files on disk at these paths (absent ones left out). */
+  /** The files on disk at these paths (absent ones left out; one still to come from the Hub as the cloud names it). */
   private read(files: Iterable<string>): Files {
     const out: Files = {};
     for (const f of files) {
@@ -672,10 +659,7 @@ export class LiveSync {
         if (!syncedBytes(f)) out[f] = parseFile(f, fs.readFileSync(path.join(this.dir, f), 'utf8'));
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
-        else {
-          const { size, sha256, chunks } = hashFile(path.join(this.dir, f), f, this.hashes);
-          out[f] = { $bytes: { size, sha256, chunks } } satisfies Bytes;
-        }
+        else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f]);
       } catch {}
     }
     return out;
@@ -744,15 +728,45 @@ export class LiveSync {
     return fs.existsSync(path.join(this.dir, rel));
   }
 
-  /** Makes the files at these paths on disk what `want` says (absent: removed), touching only those that differ, and
-   * records them as one commit when `record`, said to come from `from`. */
+  /** Lets a file go from this device, a lazy copy's (the web version, short of storage): only while its bytes here are
+   * the very ones the room names, which the cloud has whole (sync.md#media-quota, MediaQuota.tla BEvicts), and nothing
+   * here changed it since. Then it is left in the cloud as another device's file is, and brought again when played.
+   * True when it went. */
+  async evict(rel: string): Promise<boolean> {
+    if (!this.o.media?.lazy || !this.shadow) return false;
+    return this.lock(() => {
+      const want = this.shadow?.[rel];
+      const p = path.join(this.dir, rel);
+      if (!isBytes(want) || this.dirty.has(rel) || this.fetching.has(rel) || !fs.existsSync(p)) return false;
+      let here: { size: number; sha256: string };
+      try {
+        here = hashFile(p, rel, this.hashes, trySealOf(this.dir));
+      } catch {
+        return false;
+      }
+      if (here.size !== want.$bytes.size || here.sha256 !== want.$bytes.sha256) return false;
+      this.away.set(rel, want);
+      this.writing = true;
+      try {
+        fs.rmSync(p, { force: true });
+      } finally {
+        this.writing = false;
+      }
+      this.emit();
+      return true;
+    });
+  }
+
+  /** Makes these paths on disk what `want` says (absent: removed), touching only those that differ; one commit from `from` when `record`. */
   private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin) {
     const have = this.read(files);
+    if (this.o.share) want = keepView(have, want); // a view stays one: the room's moga.json is the owner's
     const wrote: string[] = [];
     this.writing = true;
     try {
       for (const f of files) {
         if (!this.carries(f) || same(have[f], want[f])) continue;
+        if (isBytes(have[f])) dropLater(this.dir, f); // a file still to come that the room changed: not that download
         const p = path.join(this.dir, f);
         if (isBytes(want[f])) {
           // bytes come from the Hub, not the room: fetched, then put in place; a lazy copy leaves them there until
@@ -782,19 +796,5 @@ export class LiveSync {
   }
 
   /** Every synced file of the project on disk. */
-  private localPaths(): string[] {
-    const out: string[] = [];
-    const walk = (rel: string) => {
-      let st: fs.Stats;
-      try {
-        st = fs.statSync(path.join(this.dir, rel));
-      } catch {
-        return;
-      }
-      if (st.isDirectory()) for (const n of fs.readdirSync(path.join(this.dir, rel)) as string[]) walk(`${rel}/${n}`);
-      else if (this.carries(rel)) out.push(rel);
-    };
-    for (const f of LIVE_ROOTS) walk(f);
-    return out;
-  }
+  private localPaths = () => livePaths(this.dir, (rel) => this.carries(rel));
 }

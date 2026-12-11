@@ -2,6 +2,14 @@
 
 Decisions about what a composition document holds and how its parts are named. Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
+## Independent composition definitions
+
+<a id="independent-compositions"></a>
+
+Each composition has one definition in `compositions/<name>.json`. A parent places it with an element whose `props.composition` names the definition. The source owns its elements, camera, ground and format. Each instance owns its placement, start and end. The library lists the definition once, regardless of how many elements reference it. Opening its source shows that file.
+
+New projects use this format. The `separate_compositions` operation upgrades an older project's embedded definitions in one history change. The description of inline composition storage below describes the older format.
+
 ## 1. A composition holds elements and compositions; there are no scenes
 
 <a id="no-scenes"></a>
@@ -23,6 +31,13 @@ Music, a voice-over or an effect is an element of type `audio` (props `src`, `in
 Why: a sound beside the picture in `meta` was a second timeline with its own fields (`at`, `dur`) that the timeline, feedback and nesting could not reach, and `rect` and `shape` were two names for "a drawn shape". With one kind of element per kind of thing, the element types are video, audio, text, image, code (with components) and shape, plus nested compositions.
 
 Enforced by: `test/migrate.test.ts` (the sound track and its mix, an audio element draws nothing), the `add_sound` test, and the render goldens, which did not change.
+
+<a id="own-sound"></a>
+A video element plays its own sound (its file's, 原声), as a clip does in an editor: compiling puts it on the same sound track (`meta.sounds`, marked `video`) from where its footage plays (its start plus `props.start`, `in` seconds into the file) for as long as it shows, at its `volume` (keyframed as a volume curve; `fadeIn`, `fadeOut`), and leaves it out when `muted`, at volume 0, or when the footage plays at another speed (`rate`, or a keyframed `in`), which sound at its own speed would leave behind. A file with no sound adds nothing. The timeline draws it with its video, not as a track; the params panel tunes it (volume, mute).
+
+Why: a person expects a video they place to be heard, and a second audio element of the same file would have to be moved, trimmed and nested with the video by hand: WeftCut pairs a linked audio layer with each video it imports, which works only because its links move both together, and MOGA has no links. Carried by the element, the sound cannot fall out of step with its picture.
+
+Enforced by: `test/video-sound.test.ts` (compiled sound, muted, rate, volume curve, timeline, params, and `sound/twice` for an audio element that repeats it) and `test/video-sound-render.test.ts` (a film of footage, music, effects, pictures and components, its render and its preview measured: every sound within a frame of where it belongs).
 
 ## 3. Every tool names an element `element`
 
@@ -73,3 +88,61 @@ In the Studio, a picked composition element gets a crop switch on the selection 
 Why: agents made a full-frame code element or composition for a small part (an icon, a badge's loop) because the default box is the frame, and could not reuse one composition for two different parts of it. A part made at its own size renders, exports and nests at that size (`render` of a 40×40 composition writes a 40×40 video), and a crop lets one picture serve several places instead of copies of it.
 
 Enforced by: `test/crop-render.test.ts` (a crop shows only its region, pixel for pixel; a crop outside the picture is `composition/crop` and the default box is the crop's size; a 40×40 composition renders and stills at 40×40), `test/format.test.ts` (`fitNested`), `test/crop-fit.test.ts` (the Studio's copy gives the renderer's answer).
+
+## 7. A board is a composition that says it is no film
+
+<a id="boards"></a>
+
+A storyboard, a contact sheet or a board of variants is an ordinary composition: shots nested as composition elements with `loop: true`, laid out side by side on a large frame, so they play together and a director reviews the whole look at once. We did not add a new kind of document for it. What differs is only the check: the rules that judge a film's cuts, pacing and 1080p reading report false problems on a board (a loop wrapping reads as a handoff, labels on a 4K sheet as too small). The composition opts out with `meta.allow.film`, a reason a reviewer reads, as a layer opts out of a rule with `allow`; `FILM_ONLY` in `core/lint.ts` names the rules it leaves out, and every other check (tokens, components, media, code, nested compositions) stays. An empty reason opts out of nothing.
+
+## 8. Animation made once lives in a composition; elements are nested, components carry no timeline
+
+<a id="nest-elements"></a>
+_Accepted with nest_elements._
+
+The model is After Effects': every element has a stretch of time in the composition that holds it (`start` / `end`, a still picture too), its keyframes count from its own start, and a composition element shows another composition through `in` (the nested composition's second at the element's start) and `rate`, so time goes down one level at a time: `t_inner = in + (t_outer − start) × rate`, the same rule at every depth (`nestedTime` in `core/core.ts`). A composition nested in several places is one document: a keyframe changed in it changes every place, and a place that wants only part of it sets `in` and `end` (seconds 4 to 6 of a 10-second B at 0 to 2 of A: `start: 0, end: 2, props: { in: 4 }`). The project is a graph of compositions, not a tree.
+
+`nest_elements` is After Effects' Pre-compose: elements of a composition move into a new composition, of the same size, frame rate and theme with a transparent ground, lasting from the first of them to the last, their times shifted to start at 0 and their keyframes unchanged; a composition element covering the frame takes their place in the drawing order and over their stretch, so every frame draws as before. It moves only the composition's own elements, not those inside a group, and refuses a sequence (times follow from order), a depth space (each element has its own depth), an element `fixed` under a camera, and an element pinned (`on`, `card`) or focused on across the move, so nothing changes on screen without saying so. In the Studio it is 预合成 on the menu of what is picked.
+
+A component gives its element a box and draws from the element's time (`ctx.duration`); it has no timeline of its own and no keyframes. An animation made once and used in many places is a composition, not a component's built-in timeline, because a composition's keyframes are edited in the Studio like any others and it nests any depth; a component's code would hide them.
+
+We compared three ways ([prototype](https://claude.ai/artifact/D5JLEoAbaxtLayrnyxxptB)): referenced compositions (this one), inline copies (`elements` of a group, kept for a part used once: each copy is changed by itself and its keyframes are shifted by hand), and components with their own timeline (rejected: a black box in the hierarchy, edited only in code).
+
+Enforced by: `test/nest-elements.test.ts` (the frames before and after are the same, keyframes kept, the new composition nested elsewhere is used in both, what cannot move is refused and nothing is half done), `test/format.test.ts` and `test/used-in.test.ts` (`in`, `rate`, `loop` and the time taken back).
+
+## Anchor point and placement
+
+A drawn element places its local anchor point at `x`, `y` in the coordinate system of the composition holding it. `anchorX` and `anchorY` are independent pixel offsets from the top-left of its displayed box, after fitting a referenced composition or its crop into that box. Omit either axis to follow the midpoint of that dimension on every frame. Existing documents therefore keep their centered rotation and scale, including text whose size comes from its contents.
+
+A flat nested composition draws its contents, camera and ground together. Its placement in the parent applies to that whole picture. An inline composition uses the dimensions of the enclosing frame. Each reference to another composition has its own placement. Editing a placement leaves the coordinates and keyframes of its contents in their own space. A composition with `space: "shared"` uses the shared depth space described above.
+
+`element_params` describes the properties and their keyframes. `edit_elements` sets them together on the placement. Anchor coordinates, position, scale, rotation and opacity can each be keyframed on the element's clock. Changing the numeric anchor keeps the authored position, so the picture moves relative to that position.
+
+## HTML presentation
+
+An HTML deck uses the original composition timeline: each page is a half-open
+range on that clock and stops on its last frame. Moving between pages plays the
+new range; the person can pause or replay it. A deck is not a video element or
+a new editable document type. The single file embeds the MOGA stage and the
+document data for the whole composition, without review notes or unused assets.
+It does not fetch the original project or run its code.
+
+`moga export-html main` picks page boundaries from contiguous, sequential
+top-level compositions. For other structures, give explicit page starts,
+for example `moga export-html main --breaks '[4,8]'`. Decks support native text, shapes, nested compositions and selected project-local
+audio and video containers. Source media is embedded without flattening a page into
+video. The exported viewport contains only the composition, fit without cropping.
+Arrow keys and single-finger swipes turn pages. Tap/click or Space plays or pauses,
+and R replays the current page. The first audio playback needs a gesture, as
+required by the browser. Add
+audio on the main composition's clock; separately referenced nested composition
+audio is not yet supported. The exporter limits embedded media to 48 MiB and
+rejects remote files, missing files, and linked files. Playback depends on browser
+codec support.
+
+Built custom components run only with `--allow_components true` and only for
+projects you trust. Their stage is an opaque-origin sandbox, with CSP restricting
+external resource loads and no permission to navigate the parent. The raw document
+does not carry unused modules. Other code elements and linked fonts are reported,
+not silently flattened. System fonts can differ
+across devices. The export is available in the CLI and in Web Studio.

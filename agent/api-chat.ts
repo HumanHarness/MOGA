@@ -8,6 +8,7 @@ import { citeMade, compactResult } from './results.ts';
 import { HANDOUTS } from './orchestrate.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { clearLimit, LimitError, noteLimit, readLimit } from './limits.ts';
+import { webBlocked } from './providers.ts';
 
 export type { Image, Tool, Tools } from './turn.ts';
 /** `provider` names the service in the usage ledger (a ProviderId). */
@@ -22,7 +23,6 @@ type Msg = {
   reasoning_content?: string;
 };
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
-const STEPS = 48;
 /** A tool answer longer than this is made one line once its turn is over. */
 const KEEP = 600;
 function settled(m: Msg, all: Msg[]): Msg {
@@ -49,7 +49,8 @@ function settled(m: Msg, all: Msg[]): Msg {
 // each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it. A quota
 // used up, or a wait longer than a minute, is not waited out: the turn ends at once and says so (limits.ts). A request
 // whose answer has not arrived whole within `wait` (a connection that went quiet) is asked again too, instead of
-// holding the turn for ever.
+// holding the turn for ever, and so is one whose connection dropped (a Studio run on DeepSeek ended on "fetch failed"
+// after its second request).
 export const RETRY = { tries: 8, ms: 2000, wait: Number(process.env.MOGA_REQUEST_MS ?? 240_000) };
 const WAIT_MAX = 60_000;
 async function post(send: (signal: AbortSignal) => Promise<Response>, signal?: AbortSignal): Promise<{ res: Response; body: unknown }> {
@@ -65,7 +66,10 @@ async function post(send: (signal: AbortSignal) => Promise<Response>, signal?: A
       res = await send(both);
       body = await res.json().catch((e: Error) => (quiet.aborted ? Promise.reject(e) : {}));
     } catch (e) {
-      if (!quiet.aborted || signal?.aborted || n >= RETRY.tries) throw e;
+      // a connection that went quiet or dropped ("fetch failed") is asked again; a stopped turn is not
+      const dropped = (e as Error).message === 'fetch failed' && (e as { cause?: { code?: string } }).cause?.code !== 'ENOTFOUND';
+      if (signal?.aborted || n >= RETRY.tries || !(quiet.aborted || dropped)) throw e;
+      if (!quiet.aborted) await new Promise((r) => setTimeout(r, Math.min(WAIT_MAX, RETRY.ms * 2 ** (n - 1))));
       continue;
     } finally {
       clearTimeout(timer);
@@ -140,7 +144,8 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       if (t) messages.push({ role: 'user', content: t });
       return !!t;
     };
-    for (let step = 0; step < STEPS; step++) {
+    // no bound on the steps: a turn goes on until the model answers without a call, or the person stops it
+    for (let step = 0; ; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
       if (step) steered();
       const { res, body: answered } = await post(
@@ -155,6 +160,8 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
             },
             body: JSON.stringify({ model: api.model, messages, tools: set.functions(), tool_choice: 'auto', ...quick }),
             signal,
+          }).catch((e: unknown) => {
+            throw webBlocked(e, api.url) ?? e;
           }),
         i.signal,
       );
@@ -278,7 +285,6 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         messages.push({ role: 'user', content: found });
       }
     }
-    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };
   } finally {
     // a lint left for the next turn still needs the tools it runs on: they close once it is done
     const owed = deferred.get(i.conversation);

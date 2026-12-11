@@ -28,6 +28,9 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     );
     const hints = (name: string) => tools.find((t) => t.name === name)!.annotations;
     assert.deepEqual(hints('get_composition'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.equal(hints('history')!.readOnlyHint, true);
+    assert.equal(hints('snapshot')!.readOnlyHint, false);
+    assert.equal(hints('snapshot')!.idempotentHint, false);
     // writes outside the history (a job, a file in out/) is not read-only either
     assert.equal(hints('jobs')!.readOnlyHint, false);
     assert.equal(hints('export_item')!.readOnlyHint, false);
@@ -47,6 +50,8 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     // what it changes waits for review as one batch, named after the program that connected
     await client.callTool({ name: 'set_props', arguments: { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 } } });
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
+    const history = await client.callTool({ name: 'history', arguments: { pending: true } });
+    assert.deepEqual(history.content, waiting.content);
     const [batch] = JSON.parse((waiting.content as { text: string }[])[0].text);
     assert.equal(batch.client, 'moga-test');
     assert.equal(batch.surface, 'mcp');
@@ -70,6 +75,10 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     // what MOGA's own agent reads before its first step comes with the server's instructions: the composition as an index
     assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
+    assert.ok(tools.some((tool) => tool.name === 'element_params'));
+    const placement = JSON.parse(text(await client.callTool({ name: 'element_params', arguments: { composition: 'teaser', element: 'intro', t: 0 } })));
+    assert.deepEqual([placement.now.anchorX, placement.now.anchorY], [960, 540]);
+    assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'anchorX' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;
     assert.match(load.description!, /Versions: history, snapshot, restore, undo, redo/);
     assert.match(

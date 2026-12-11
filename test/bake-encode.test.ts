@@ -12,6 +12,9 @@ test('a stopped encode settles and its writes fail', async () => {
   const frame = Buffer.alloc(1920 * 1080 * 4, 128);
   let writes = 0;
   let failed: unknown = null;
+  let fed!: () => void;
+  // the encode can settle (ffmpeg killed) a moment before the feed's pending write fails: wait for both
+  const feedDone = new Promise<void>((r) => (fed = r));
   const done = encode(
     ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', '1920x1080', '-framerate', '60', '-i', '-'],
     1920 * 1080,
@@ -28,6 +31,8 @@ test('a stopped encode settles and its writes fail', async () => {
       } catch (e) {
         failed = e;
         throw e;
+      } finally {
+        fed();
       }
     },
   );
@@ -39,6 +44,7 @@ test('a stopped encode settles and its writes fail', async () => {
     new Promise((r) => setTimeout(() => r('hung'), 15000).unref()),
   ]);
   assert.equal(result, 'rejected');
+  await Promise.race([feedDone, new Promise((r) => setTimeout(r, 15000).unref())]);
   assert.ok(failed, 'a write after the stop fails');
   assert.ok(writes < 600);
   fs.rmSync(dir, { recursive: true, force: true });

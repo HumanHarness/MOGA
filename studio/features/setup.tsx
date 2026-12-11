@@ -3,12 +3,10 @@
 // invite-code screen offer the language; the rest is asked when the first project opens (LayoutDialog); Settings shows
 // the same controls.
 import { Image, signal, Storage, Text, View } from 'nsh';
-import chatLight from '../presets/chat-light.webp';
-import chatDark from '../presets/chat-dark.webp';
 import simpleLight from '../presets/simple-light.webp';
 import simpleDark from '../presets/simple-dark.webp';
-import defaultLight from '../presets/default-light.webp';
-import defaultDark from '../presets/default-dark.webp';
+import previewLight from '../presets/preview-light.webp';
+import previewDark from '../presets/preview-dark.webp';
 import { Button as Press, Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
@@ -59,7 +57,7 @@ export function AppearancePick() {
   return <Segmented value={appearance()} onChange={(m) => setMode(m)} items={APPEARANCES} />;
 }
 
-const SEEDS: { id: string; title: string }[] = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'].map((id) => ({
+const SEEDS: { id: string; title: string }[] = (['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'] as const).map((id) => ({
   id,
   get title() {
     return tr(`settings.seed.${id}`);
@@ -174,10 +172,9 @@ export function SeedPick() {
 }
 
 /** Each layout as it really looks (test/layout-shots.test.tsx makes them), in the light or dark it is seen in. */
-const SHOTS: Record<Preset, { light: typeof chatLight; dark: typeof chatLight }> = {
-  chat: { light: chatLight, dark: chatDark },
+const SHOTS: Record<Preset, { light: typeof simpleLight; dark: typeof simpleLight }> = {
   simple: { light: simpleLight, dark: simpleDark },
-  default: { light: defaultLight, dark: defaultDark },
+  preview: { light: previewLight, dark: previewDark },
 };
 function Shot(props: { id: Preset }) {
   return (

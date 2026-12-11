@@ -4,7 +4,8 @@
 // hidden or off every screen), and takeSnapshot reads each one back at the composition's full size. On an M3 four views
 // gave 100–130 frames a second of the sample's heaviest stretch, frame for frame the pixels of visible windows.
 //
-// Asked on stdin, one JSON line a request: {"id", "url" (the stage page), "width", "height", "fit", "frames": [n, …]}.
+// Asked on stdin, one JSON line a request: {"id", "url" (the stage page), "width", "height", "fit", "frames": [n, …],
+// "views" (optional: paint with at most this many of the views)}.
 // A new url or size loads every view again (another composition, theme, or version of it). fit: the page is width ×
 // height and the stage, laid out at the composition's size, is scaled down whole to it (a smaller picture without
 // zooming the page, which keeps small text at WebKit's smallest size). Answers on stdout, in the order asked:
@@ -145,7 +146,9 @@ func nextRequest() {
     let height = (r["height"] as? NSNumber)?.doubleValue, let frames = r["frames"] as? [Int]
   else { return failed(id, "bad request") }
   let fit = r["fit"] as? Bool ?? false
-  if let s = shown, s.url == url, s.width == width, s.height == height { return paint(id, frames, width) }
+  // "views": paint with at most this many views (fewer while the preview plays, so it keeps the cores it needs)
+  let use = max(1, min(views.count, r["views"] as? Int ?? views.count))
+  if let s = shown, s.url == url, s.width == width, s.height == height { return paint(id, frames, width, use) }
   shown = nil
   var left = views.count, ok = true
   for v in views {
@@ -155,14 +158,15 @@ func nextRequest() {
       guard left == 0 else { return }
       if !ok { return failed(id, "the stage did not load") }
       shown = (url, width, height)
-      paint(id, frames, width)
+      paint(id, frames, width, use)
     }
   }
 }
 
 /** Paints the frames on every view in turn, and sends them in the order asked; a view runs at most two frames a view
  * ahead of the oldest not yet sent, so a slow one does not leave the others' pictures piling up. */
-func paint(_ id: UInt32, _ frames: [Int], _ width: Double) {
+func paint(_ id: UInt32, _ frames: [Int], _ width: Double, _ use: Int) {
+  let painters = Array(views.prefix(use))
   var got: [Int: (Data, Int, Int)] = [:]
   var sent = 0, next = 0, stopped = false
   var parked: [View] = []
@@ -182,7 +186,7 @@ func paint(_ id: UInt32, _ frames: [Int], _ width: Double) {
   }
   func feed(_ v: View) {
     guard !stopped, next < frames.count else { return }
-    if next >= sent + 2 * views.count { return parked.append(v) }
+    if next >= sent + 2 * painters.count { return parked.append(v) }
     let k = next
     next += 1
     v.paint(frames[k], width: width) { d, w, h in
@@ -197,7 +201,7 @@ func paint(_ id: UInt32, _ frames: [Int], _ width: Double) {
     }
   }
   if frames.isEmpty { return flush() }
-  views.forEach(feed)
+  painters.forEach(feed)
 }
 
 var input = Data()

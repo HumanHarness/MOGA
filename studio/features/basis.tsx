@@ -2,6 +2,7 @@
 // named on its operations (`basis`), shown under the elements it changed, so a person sees why the change is the way
 // it is. Each is a chip; pressing one opens it in a few lines (lookup), with the elements it shaped and a way to go
 // to it: a piece of feedback on the timeline, an earlier change before and after. Nothing here edits.
+import { DEFAULT_ICON } from '../ui/labels';
 import { computed, signal, Text, View } from 'nsh';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -16,13 +17,17 @@ export const BASIS_ICON: Record<Basis['kind'], IconName> = {
   taste: 'palette',
   feedback: 'message-square',
   commit: 'rotate-ccw-clock',
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   asset: 'shapes',
   template: 'layout-template',
-  phrase: 'quote',
   reference: 'video',
   media: 'image',
   skill: 'slash',
+  component: 'component',
+  codebase: 'folder-code',
+  token: 'swatch-book',
+  site: 'globe',
+  document: 'file-text',
 };
 
 /** A ref in a few words, for its chip: the rule's id, the feedback's or change's own words. */
@@ -45,7 +50,10 @@ function said(d: RefDetail | undefined): string {
 /** The detail's heading: its kind, and its name where the text under it does not already say it (a rule's id, an
  * asset's name; a piece of feedback or an earlier change is its own words, shown in full below). */
 const headOf = (b: Basis) => {
-  const kind = tr(`basis.kind_${b.kind}`);
+  const kind =
+    b.kind === 'component' || b.kind === 'codebase' || b.kind === 'token' || b.kind === 'site' || b.kind === 'document'
+      ? tr(`library.kind.${b.kind}`)
+      : tr(`basis.kind_${b.kind}`);
   if (b.kind === 'feedback' || b.kind === 'commit') return kind;
   return `${kind} · ${b.kind === 'taste' ? tr('basis.taste') : b.title}`;
 };

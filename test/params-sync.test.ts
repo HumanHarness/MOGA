@@ -53,6 +53,16 @@ test('a document change refreshes, showing the last answer until the next one co
   assert.deepEqual(dataOf(st), { n: 2 });
 });
 
+test('switching projects with identical element and composition names forgets the previous project’s values', () => {
+  const a = { ...at('kiko', '0'), project: 'a' };
+  const b = { ...a, project: 'b' };
+  const ready = answer(aim<D>(IDLE, a, 1), 1, { n: 1 });
+  const next = aim(ready, b, 2);
+  assert.equal(next.s, 'loading');
+  assert.equal(dataOf(next), undefined);
+  assert.equal(answer(next, 1, { n: 99 }), next);
+});
+
 test('a stale answer is dropped: one for a version since changed, and one for an element since left', () => {
   // two changes in a row: the answer to the first comes last and must not win
   let st: ParamsSync<D> = answer(aim<D>(IDLE, at('a', '0'), 1), 1, { n: 1 });
@@ -208,4 +218,28 @@ test("the values worked out from element_params' stops are its own now, at every
   assert.ok(slim.params.every((p: { stops?: unknown }) => p.stops === undefined));
   assert.equal(slim.keys, undefined);
   assert.equal(typeof slim.now.angle, 'number');
+});
+
+test('a timeline can carry the same editable values as element_params for just its direct rows', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx) as Promise<any>;
+  try {
+    const composition = 'disclosure';
+    const shape = { id: 'leaf', type: 'shape', props: { w: 20, h: 40 }, anim: [{ prop: 'x', at: 0, dur: 1, from: 0, to: 10 }] };
+    await run('put_composition', {
+      name: composition,
+      composition: { version: 2, meta: { duration: 2 }, elements: [{ id: 'inside', type: 'composition', elements: [shape] }] },
+    });
+    assert.equal((await run('timeline', { composition })).rowParams, undefined);
+    assert.deepEqual(Object.keys((await run('timeline', { composition, paramsFor: '' })).rowParams), ['inside']);
+    const rows = (await run('timeline', { composition, paramsFor: 'inside' })).rowParams;
+    assert.deepEqual(Object.keys(rows), ['leaf']);
+    assert.deepEqual(rows.leaf, await run('element_params', { composition, element: 'leaf' }));
+    await run('set_param', { composition, element: 'leaf', name: 'x', t: 1, value: 42 });
+    const updated = (await run('timeline', { composition, paramsFor: 'inside' })).rowParams.leaf;
+    assert.equal(updated.keys.at(-1).values.x, 42);
+    assert.equal(rows.leaf.keys.at(-1).values.x, 10);
+  } finally {
+    await ctx.renderer.close();
+  }
 });

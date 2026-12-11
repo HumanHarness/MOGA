@@ -18,6 +18,8 @@ import pin from '../icons/pin.svg';
 import pinOff from '../icons/pin-off.svg';
 import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
+import hardDrive from '../icons/hard-drive.svg';
+import userPlus from '../icons/user-plus.svg';
 import folderCode from '../icons/folder-code.svg';
 import layoutGrid from '../icons/layout-grid.svg';
 import list from '../icons/list.svg';
@@ -29,6 +31,7 @@ import cloudUpload from '../icons/cloud-upload.svg';
 import cloudCheck from '../icons/cloud-check.svg';
 import cloudAlert from '../icons/cloud-alert.svg';
 import cloudOff from '../icons/cloud-off.svg';
+import cloudDownload from '../icons/cloud-download.svg';
 import folderCog from '../icons/folder-cog.svg';
 import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
@@ -49,8 +52,10 @@ import stickyNote from '../icons/sticky-note.svg';
 import eye from '../icons/eye.svg';
 import eyeOff from '../icons/eye-off.svg';
 import focus from '../icons/focus.svg';
+import crosshair from '../icons/crosshair.svg';
 import zoomIn from '../icons/zoom-in.svg';
 import zoomOut from '../icons/zoom-out.svg';
+import hand from '../icons/hand.svg';
 import type from '../icons/type.svg';
 import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
@@ -83,6 +88,7 @@ import scan from '../icons/scan.svg';
 import crop from '../icons/crop.svg';
 import film from '../icons/film.svg';
 import layers from '../icons/layers.svg';
+import layersPlus from '../icons/layers-plus.svg';
 import box from '../icons/box.svg';
 import clapperboard from '../icons/clapperboard.svg';
 import plus from '../icons/plus.svg';
@@ -186,6 +192,12 @@ import magnet from '../icons/magnet.svg';
 import spline from '../icons/spline.svg';
 import rotateCcw from '../icons/rotate-ccw.svg';
 import redo2 from '../icons/redo-2.svg';
+import creditCard from '../icons/credit-card.svg';
+import mail from '../icons/mail.svg';
+import minus from '../icons/minus.svg';
+import crown from '../icons/crown.svg';
+import receipt from '../icons/receipt.svg';
+import lock from '../icons/lock.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
 
@@ -209,6 +221,8 @@ export const ICONS = {
   'pin-off': pinOff,
   'folder-plus': folderPlus,
   'folder-input': folderInput,
+  'hard-drive': hardDrive,
+  'user-plus': userPlus,
   'folder-code': folderCode,
   'layout-grid': layoutGrid,
   list: list,
@@ -220,6 +234,7 @@ export const ICONS = {
   'cloud-check': cloudCheck,
   'cloud-alert': cloudAlert,
   'cloud-off': cloudOff,
+  'cloud-download': cloudDownload,
   'folder-cog': folderCog,
   'badge-check': badgeCheck,
   ruler: ruler,
@@ -240,8 +255,10 @@ export const ICONS = {
   eye: eye,
   'eye-off': eyeOff,
   focus: focus,
+  crosshair: crosshair,
   'zoom-in': zoomIn,
   'zoom-out': zoomOut,
+  hand: hand,
   type: type,
   image: image,
   'rectangle-horizontal': rectangleHorizontal,
@@ -274,6 +291,7 @@ export const ICONS = {
   crop: crop,
   film: film,
   layers: layers,
+  'layers-plus': layersPlus,
   box: box,
   clapperboard: clapperboard,
   plus: plus,
@@ -377,6 +395,12 @@ export const ICONS = {
   spline: spline,
   'rotate-ccw': rotateCcw,
   'redo-2': redo2,
+  'credit-card': creditCard,
+  mail: mail,
+  minus: minus,
+  crown: crown,
+  receipt: receipt,
+  lock: lock,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
 };

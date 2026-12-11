@@ -3,7 +3,8 @@
 // text editor with one inline node of its own (the chip); the draft's quotes and references (store.ts) stay the truth
 // of what is sent, and the chips follow them both ways: one added anywhere (a quote from the timeline, a drop) appears
 // in the text, one deleted from the text leaves the draft.
-import { refLook } from './labels';
+import { DEFAULT_ICON } from '../ui/labels';
+import { elementLook, refLook } from './labels';
 import { effect, Text, View } from 'nsh';
 import { createRichEditor, defineExtension, history, RichEditorPlugin, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -19,14 +20,14 @@ export type Draft = { quote: Quote } | { ref: Ref };
 /** What makes two drafts the same (the store's own test: a quote by its whole value, a reference by what it names). */
 export const keyOf = (d: Draft) => ('quote' in d ? 'q:' + JSON.stringify(d.quote) : `r:${d.ref.kind}:${d.ref.scene ?? ''}:${d.ref.id}`);
 
-/** The chip a reference shows as, with an icon for its kind. */
-export const REF_ICON: Record<Ref['kind'], IconName> = {
+/** The chip a reference shows as, with an icon for its kind; an element's is its own (refIcon). */
+export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = {
   media: 'image',
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   asset: 'shapes',
-  scene: 'film',
+  component: 'component',
+  scene: DEFAULT_ICON,
   track: 'layers',
-  layer: 'component',
   example: 'quote',
   note: 'message-square',
   template: 'layout-template',
@@ -54,6 +55,10 @@ export const span = (from?: number, to?: number) => {
 };
 const named = (name: string, time?: string) => (time ? `${name} · ${time}` : name);
 
+/** A reference's icon: an element's as its composition has it (labels.ts elementLook), a composition's own, else its kind's. */
+export const refIcon = (r: Pick<Ref, 'kind' | 'id' | 'composition'>): IconName =>
+  r.kind === 'layer' ? elementLook(r.id, r.composition).icon : (refLook(r).icon ?? REF_ICON[r.kind]);
+
 type ChipTone = 'neutral' | 'good' | 'bad';
 export type ChipLook = { label: string; icon: IconName; tone: ChipTone; ink?: Tone };
 
@@ -65,7 +70,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
     const look = refLook(d.ref);
     return {
       label: d.ref.label ?? d.ref.id,
-      icon: sound ? 'mic' : (look.icon ?? REF_ICON[d.ref.kind]),
+      icon: sound ? 'music' : refIcon(d.ref),
       tone: 'neutral',
       ...(look.ink ? { ink: look.ink } : {}),
     };
@@ -85,7 +90,17 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
   if (q.kind === 'note') {
     const n = notes.find((x) => x.id === q.id);
     if (!n) return { label: tr('quote.note', { id: q.id }), icon: 'message-square', tone: 'neutral' };
-    return { label: named(n.layer ?? q.composition, span(n.t, n.to)), icon: 'message-square', tone: n.verdict ?? 'neutral' };
+    const on = q.on
+      ? (q.on
+          .slice(q.on.indexOf(':') + 1)
+          .split('/')
+          .pop() ?? q.on)
+      : '';
+    return {
+      label: named(n.layer ?? (on || q.composition), n.on && !n.t && n.to === undefined ? '' : span(n.t, n.to)),
+      icon: 'message-square',
+      tone: n.verdict ?? 'neutral',
+    };
   }
   const x = q.excerpt ?? '';
   return { label: x ? tr('quote.excerpt', { text: x.length > 16 ? x.slice(0, 16) + '…' : x }) : tr('quote.message'), icon: 'quote', tone: 'neutral' };
@@ -96,7 +111,7 @@ const INK: Record<ChipTone, string> = { neutral: 'text-foreground', good: 'text-
 const ICON_TONE: Record<ChipTone, Tone> = { neutral: 'muted-foreground', good: 'good-foreground', bad: 'bad-foreground' };
 
 /** The chip node: an inline atom, its text `@label` when the message is read as words. */
-const ChipNode = defineExtension({
+export const ChipNode = defineExtension({
   name: 'chip',
   node: {
     group: 'inline',
@@ -145,9 +160,8 @@ function paletteKeys() {
   return p;
 }
 
-/** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
-export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEditorPlugin): RichEditorSession {
-  // the editor takes these keys natively and says which one was pressed
+/** The editor takes the Enter keys natively and says which one was pressed. */
+function enterKeys(onEnter: (key: EnterKey) => void) {
   const enter = new RichEditorPlugin('moga.send').captureKeys([...SEND_KEYS], (key) => {
     const k = SEND_KEYS.find((x) => x === key);
     // Ctrl/⌘ or Alt with Enter: a keyboard of keys (the on-screen one has neither)
@@ -155,6 +169,42 @@ export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEdito
     if (k) onEnter(k);
   });
   enter.capturing = true;
+  return enter;
+}
+
+/** The words of a note (the selection toolbar's): text and the chips of what it @-mentions, undo, and the @ that opens
+ * the palette to pick (say-mentions.tsx; no list of its own, so it takes no keys); `onEnter` hears its Enter keys. */
+export function noteEditor(onEnter: (key: EnterKey) => void): RichEditorSession {
+  const enter = enterKeys(onEnter);
+  // Escape is the app's (shortcuts.ts clear: 批注's toolbar closes first, then the pick goes), as it was in a plain
+  // field: the editor would keep it for itself
+  const escape = new RichEditorPlugin('moga.escape').captureKeys(['Escape'], () => ACTIONS.find((a) => a.id === 'clear')?.run());
+  escape.capturing = true;
+  return createRichEditor({
+    extensions: [
+      defineExtension({ name: 'doc', topNode: true, node: { content: 'paragraph+' } }),
+      defineExtension({ name: 'paragraph', node: { group: 'block', content: 'inline*' } }),
+      defineExtension({ name: 'text', node: { group: 'inline' } }),
+      ChipNode,
+      defineExtension({
+        name: 'note-keys',
+        priority: 10000,
+        addProseMirrorPlugins: () => [escape, suggestion({ key: 'at', char: '@' }), enter],
+      }),
+    ],
+    plugins: [history()],
+  });
+}
+
+/** A note's words as text, each chip its @label (what the note says, and what a person reads back). */
+export const textOf = (doc: RichNodeJSON) =>
+  (doc.content ?? [])
+    .map((b) => (b.content ?? []).map((n) => (n.type === 'text' ? (n.text ?? '') : n.type === 'chip' ? `@${String(n.attrs?.label ?? '')}` : '')).join(''))
+    .join('\n');
+
+/** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
+export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEditorPlugin): RichEditorSession {
+  const enter = enterKeys(onEnter);
   return createRichEditor({
     extensions: [
       defineExtension({ name: 'doc', topNode: true, node: { content: 'paragraph+' } }),

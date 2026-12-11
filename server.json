@@ -5,15 +5,15 @@
   "description": "Agent-first motion graphics: write, lint, preview and render animated MP4s, headless.",
   "websiteUrl": "https://trymoga.app",
   "repository": {
-    "url": "https://github.com/humanharness/moga",
+    "url": "https://github.com/HumanHarness/MOGA",
     "source": "github"
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "npm",
-      "identifier": "moga",
-      "version": "0.2.0",
+      "identifier": "moga-studio",
+      "version": "0.3.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
     }

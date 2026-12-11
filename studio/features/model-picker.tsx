@@ -92,9 +92,18 @@ export function ModelPicker(props: {
   testPrefix: string;
   menuTestID?: string;
   footerTestID?: string;
+  /** A row for what is typed, listed first while it names no row: a model id a service takes but does not list (a
+   * custom OpenAI-compatible service's). */
+  typed?: (q: string) => PickerRow | null;
 }) {
   const open = signal(false);
   const query = signal('');
+  const own = computed(() => {
+    const q = query().trim();
+    const r = q && props.typed ? props.typed(q) : null;
+    return r && !props.rows.some((x) => x.id === r.id) ? r : null;
+  });
+  const all = computed(() => (own() ? [own()!, ...props.rows] : props.rows));
   const family = signal<string>(ALL);
   const familyTitle = (k: string) =>
     k === ALL
@@ -128,7 +137,9 @@ export function ModelPicker(props: {
       k === FAV
         ? props.rows.filter(starred).sort((a, b) => favorites().indexOf(a.fav!) - favorites().indexOf(b.fav!))
         : // one maker's models together (a header each), the order the services list them in kept within it
-          props.rows.filter((r) => k === ALL || r.family === k).sort((a, b) => families().indexOf(a.family) - families().indexOf(b.family));
+          all()
+            .filter((r) => k === ALL || r.family === k)
+            .sort((a, b) => families().indexOf(a.family) - families().indexOf(b.family));
     return rows.map((r) => ({
       id: r.id,
       label: r.label,
@@ -138,7 +149,7 @@ export function ModelPicker(props: {
       disabled: r.disabled,
     }));
   });
-  const rowOf = (id: string) => props.rows.find((r) => r.id === id);
+  const rowOf = (id: string) => all().find((r) => r.id === id);
   const setOpen = (o: boolean) => {
     // it opens on the favorites when there are any, else on every model
     if (o && !open()) family.set(anyStarred() ? FAV : ALL);

@@ -2,10 +2,10 @@
 // touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export it, or publish
 // it (or everything picked) to the Marketplace.
 import { t as tr } from 'nsh/i18n';
-import { op, type Ref } from '../api';
+import { op, rpc, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
 import { isOpen, openSide, PREVIEW } from '../panels';
-import { here } from '../scope';
+import { here, type Win } from '../scope';
 import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { afterYes } from '../ui/ask';
 import { RENAMED, renameItem } from './rename-item';
@@ -16,11 +16,12 @@ import type { Gone } from './tabs-gone';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
-import { allFolders, moveRows, pickedRows } from './assets-folders';
-import { browse, importing, keyOf, picked, type Row } from './assets-library';
+import { allFolders, askRenameFolder, enter, moveFolder, moveRows, pickedRows, removeFolder } from './assets-folders';
+import { browse, importing, keyOf, picked, refOf, type Row } from './assets-library';
 import { tagging, taggable } from './assets-tags';
 import { importTokens } from './assets-tokens';
 import { openExport } from './export';
+import { coverEntry } from './project-cover';
 import { importFromProject } from './imports';
 import { exportVia, outOf } from './library-export';
 import { kindOf, openTokens } from './tokens';
@@ -28,7 +29,7 @@ import { kindOf, openTokens } from './tokens';
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
 export function cite(r: Row, quiet = false) {
-  const ref = r.kind === 'skill' ? null : refOf(r);
+  const ref = refOf(r);
   if (r.kind === 'skill') draftSkill.set(r.name);
   else if (ref) mention(ref);
   else return;
@@ -47,8 +48,10 @@ export function said(text: string, refs: Ref[], skill = false) {
     run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)),
   });
 }
-/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
+/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. As in After
+ * Effects, a shape, a text or a component is seen in the compositions that use it, never opened on its own. */
 export const opens = (r: Row) =>
+  r.kind !== 'asset' &&
   r.kind !== 'template' &&
   r.kind !== 'codebase' &&
   r.kind !== 'site' &&
@@ -72,7 +75,12 @@ export function open(r: Row) {
   // a file that is not there opens the list of missing files, at it
   if (r.missing) return openMissing(r.missing.src);
   if (!opens(r)) return cite(r);
-  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
+  if (r.inline) {
+    const { composition, parent, element, start } = r.inline;
+    openPreview({ kind: 'doc', name: `layer:${composition}#${parent}#${element}` });
+    return seek(start);
+  }
+  if (r.kind === 'composition' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
   // a token opens in the project's tokens, to be set
@@ -106,7 +114,7 @@ export async function importRow(r: Row) {
     await w.run(refresh);
     await w.run(browse);
     w.run(() => {
-      if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
+      if (r.kind === 'composition') openTab({ kind: r.kind, name: got.name });
       tell(tr('library.copied_in', { title: r.title }));
     });
   } catch (e) {
@@ -115,12 +123,6 @@ export async function importRow(r: Row) {
     w.run(() => importing.set(''));
   }
 }
-export const refOf = (r: Row): Ref | null =>
-  r.project || r.kind === 'skill' || r.kind === 'component'
-    ? null
-    : r.kind === 'example'
-      ? { kind: 'example', id: r.name, label: r.title }
-      : { kind: r.kind, id: r.name, label: r.title };
 
 /** The menu a right click (or a held finger on a touch screen) opens on a row or a card: what its buttons do and more.
  * It acts on everything picked when the row is among them (as Finder's does), else on the row alone. */
@@ -143,6 +145,9 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     if (lost.from) out.push({ label: tr('missing.refetch'), icon: 'download', onSelect: () => void refetch(lost), testID: `menu-refetch-${r.name}` });
   }
   if (!many && opens(r) && !r.missing) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
+  // the project's cover: a composition's frame, or a picture or a video kept with it
+  if (!many && !r.missing && !r.inline && (r.kind === 'composition' || (r.kind === 'media' && (r.media === 'image' || r.media === 'video'))))
+    out.push(coverEntry(r.kind === 'composition' ? { composition: r.name } : { media: r.name }, r.title, `menu-cover-${r.kind}-${r.name}`));
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
     out.push({
@@ -177,7 +182,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   const publishing = publishEntry(rows);
   if (publishing) out.push(publishing);
   // filing, naming and deleting: what the library's operations already do, from the menu
-  const filed = rows.filter((x) => FILED.has(x.kind));
+  const filed = rows.every((x) => !x.inline) ? rows.filter((x) => FILED.has(x.kind)) : [];
   out.push(
     { type: 'separator' },
     filed.length > 0 && {
@@ -190,6 +195,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       testID: `menu-move-${r.kind}-${r.name}`,
     },
     !many &&
+      !r.inline &&
       RENAMED.has(r.kind) && {
         label: tr('menu.library.rename'),
         icon: 'pencil-line',
@@ -198,7 +204,8 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       },
     !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
   );
-  const gone = rows.filter((x) => DELETE[x.kind]);
+  const w = here();
+  const gone = rows.filter((x) => !x.inline && DELETE[x.kind]);
   if (gone.length && gone.length === rows.length)
     out.push(
       { type: 'separator' },
@@ -212,7 +219,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
             body: tr('menu.library.delete_body'),
             action: tr('menu.delete'),
           },
-          () => deleteRows(gone),
+          () => deleteRows(gone, w),
         ),
         testID: `menu-delete-${r.kind}-${r.name}`,
       },
@@ -227,13 +234,12 @@ const DELETE: Partial<Record<string, (r: Row) => Promise<unknown>>> = {
   composition: (r) => op('delete_composition', { name: r.name }),
   asset: (r) => op('delete_asset', { name: r.name }),
   reference: (r) => op('delete_reference', { path: r.name }),
-  example: (r) => op('remove_example', { id: r.name }),
+  example: (r) => rpc('remove_example', { id: r.name }),
 };
-async function deleteRows(rows: Row[]) {
-  const w = here();
+async function deleteRows(rows: Row[], w: Win) {
   try {
     for (const r of rows) {
-      await DELETE[r.kind]!(r);
+      await w.run(() => DELETE[r.kind]!(r));
       // what it was is gone from the preview too: its tabs close, its pins go
       if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') w.run(() => dropGone([{ kind: r.kind as Gone['kind'], name: r.name }]));
     }
@@ -257,13 +263,43 @@ export function publishEntry(rows: Row[]): MenuEntry | null {
     testID: `menu-publish-${r.kind}-${r.name}`,
   };
 }
-export const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
-  {
-    label: tr('account.publish_folder_menu'),
-    icon: 'cloud-upload',
-    onSelect: () => void startPublishFolder(f.path, f.name),
-  },
-];
+/** A folder's right-click menu: open, rename, move it into another, publish it as a bundle, and remove it (what it
+ * holds moves up a level, nothing is deleted). */
+export const folderMenu = (f: { path: string; name: string }) => (): MenuEntries => {
+  const parent = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+  // not into itself or a folder inside it, and not where it already is
+  const into = allFolders().filter((x) => x !== f.path && !x.startsWith(`${f.path}/`) && x !== parent);
+  return [
+    { label: tr('library.folder_open'), icon: 'folder-open', onSelect: () => enter(f.path), testID: `menu-open-folder-${f.path}` },
+    { label: tr('menu.library.rename'), icon: 'pencil-line', onSelect: () => void askRenameFolder(f), testID: `menu-rename-folder-${f.path}` },
+    (parent || into.length > 0) && {
+      label: tr('menu.library.move'),
+      icon: 'folder-input',
+      submenu: [
+        ...(parent ? [{ label: tr('library.top'), icon: 'house' as const, onSelect: () => void moveFolder(f.path, '') }] : []),
+        ...into.map((x) => ({ label: x, icon: 'folder' as const, onSelect: () => void moveFolder(f.path, x) })),
+      ],
+      testID: `menu-move-folder-${f.path}`,
+    },
+    { type: 'separator' },
+    {
+      label: tr('account.publish_folder_menu'),
+      icon: 'cloud-upload',
+      onSelect: () => void startPublishFolder(f.path, f.name),
+    },
+    { type: 'separator' },
+    {
+      label: tr('menu.library.delete_folder'),
+      icon: 'trash',
+      destructive: true,
+      onSelect: afterYes(
+        { title: tr('menu.library.delete_folder_ask', { name: f.name }), body: tr('menu.library.delete_folder_body'), action: tr('menu.delete') },
+        () => void removeFolder(f),
+      ),
+      testID: `menu-delete-folder-${f.path}`,
+    },
+  ];
+};
 export function citeAll(rows: Row[]) {
   rows.forEach((r) => cite(r, true));
   said(

@@ -10,19 +10,46 @@
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
+/** A zoom about a composition point, resolved against the stage's visible viewport as it resizes. */
+export type PreviewCamera = { zoom: number; centre: { x: number; y: number }; aspect: number };
+
 /** How a load goes: `progress` hears each of its LOAD_STEPS steps done (compiled, components and colour looks, the
  * elements built, fonts, pictures decoded); the first frame painted after them ends it. */
-export type LoadOptions = { wait?: number; live?: boolean; at?: number; progress?: (done: number, total: number) => void };
+export type LoadOptions = {
+  wait?: number;
+  live?: boolean;
+  /** A flat capture always paints live. A handed preview uses the original media paths for segment keys. */
+  cache?: boolean;
+  bakeDoc?: Doc;
+  previewScale?: number;
+  at?: number;
+  /** Which live composition and preview settings the host is loading. Different targets never reuse a view. */
+  previewKey?: string;
+  /** The host can supersede a load while it is still fetching the next document. */
+  isCurrent?: () => boolean;
+  progress?: (done: number, total: number) => void;
+};
 export const LOAD_STEPS = 5;
 
 export type Stage = {
+  /** A resized preview plays the seconds baked for its new size. */
+  setBakeScale(scale: unknown): void;
   /**
    * Loads a document and paints its first frame; `wait` caps how long that waits for video clips. `live` (the
    * preview) paints it from frames decoded in the page, as scrub does, instead of waiting for stills. `at` is the
    * time painted (default: the time painted last).
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
+  refreshBake(): void;
+  frameParts(parts: import('../core/preview-frames.ts').PreviewFrames[] | null, replace?: boolean): void;
+  /** Updates layer geometry for a pick on a frame the preview showed from a baked segment. */
+  inspectFrame(t?: number): void;
   setTheme(theme: 'light' | 'dark'): void;
+  /** Elements whose nodes the host reads while playing (the followed ones' boxes): they are never drawn into a run's
+   * canvas (runtime/batch.ts). */
+  keep(ids: string[]): void;
+  /** Frames painted, elements painted and those painted as the frame before, since the page loaded (runtime/diag.ts). */
+  readonly tally: { frames: number; painted: number; still: number };
   /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
   play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
   /** Stops playing and returns the time of the frame on screen. */
@@ -38,6 +65,14 @@ export type Stage = {
    * of the document's own at every time from the next paint on, until replaced (null: none). Renders never tune.
    */
   tune(over: Record<string, Record<string, unknown>> | null): void;
+  /** Shows an inline composition in its own coordinates in the Studio. An empty id shows the document. */
+  viewGroup(id: string): void;
+  /**
+   * Which adjustment elements grade nothing (by element id): those the Studio's solo or hide leaves out, as an After
+   * Effects solo turns off the adjustment layers not soloed. From the next paint on; null grades with all. Renders never
+   * call it.
+   */
+  ungrade(off: ((id: string) => boolean) | null): void;
   readonly compiled: Compiled;
   readonly theme: 'light' | 'dark';
   inspect?: (t: number) => Issue[];

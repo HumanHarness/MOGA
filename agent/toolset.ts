@@ -17,18 +17,20 @@ const ASK_TOOL = 'ask_person';
 const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'element_params', 'edit_elements', 'patch_composition', 'look', 'search', 'describe', 'inbox'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
-    'info list_engines list_agent_models list_providers set_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync live_sync live_sync_status track ' +
+    'info list_engines list_agent_models list_providers set_provider add_model remove_model list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence presence_set track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
-    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project rename_project duplicate_project forget_project delete_project ' +
-    'jobs cancel ci bake undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
-    // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
-    'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
+    'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
+    'jobs cancel ci bake bake_status cut_still undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
+    // what the person does in the Studio: settling feedback
+    'set_note_status review_note ' +
+    // what an agent outside MOGA waits on: the Studio's own agent is woken by the person's messages
+    'wait_feedback hand_feedback feedback_state'
   ).split(' '),
 );
 /** What only the person does, in the Studio or on the command line: their beta pass, analytics, prices and model keys,
@@ -36,19 +38,21 @@ export const APP_ONLY = new Set(
  * even one connected from outside over MCP: an agent does not judge its own work or sign the person in. */
 export const STUDIO_ONLY = new Set(
   (
-    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync live_sync live_sync_status track ' +
-    'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage activity record_activity ' +
+    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence presence_set track ' +
+    'list_prices set_price list_engines list_agent_models list_providers set_provider add_model remove_model list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
-    'review_change edit_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
+    'review_change edit_change review_note set_note_status hand_feedback feedback_state reveal undo_state clip_height ' +
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
-    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite save_curve_preset delete_curve_preset hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete hub_test_checkout clean ' +
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite save_curve_preset delete_curve_preset hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete hub_checkout hub_cancel_plan hub_billing_portal hub_test_checkout hub_test_change hub_test_cancel hub_test_portal clean ' +
     // their organizations: who is in them, invitations sent by email, and which space a project is in
-    'hub_orgs hub_org hub_org_create hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move ' +
+    'hub_orgs hub_org hub_org_create hub_org_checkout hub_org_cancel hub_org_rename hub_org_delete hub_org_invite hub_org_revoke hub_org_role hub_org_remove hub_org_leave cloud_move cloud_share_info cloud_share cloud_unshare cloud_share_reset hub_org_share_policy share_open copy_shared ' +
+    // their end-to-end encryption key and its recovery key, which no agent should ever read
+    'e2ee_status e2ee_setup e2ee_unlock e2ee_project ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
-    // folders they keep projects in, a .moga file they open, a bug report they send
-    'read_picture hub_cover indexed_folders index_folder open_pack export_logs rename_project duplicate_project forget_project delete_project'
+    // memory MOGA may use on it, the folders they keep projects in and their projects' covers there, a .moga file they open, a bug report they send
+    'read_picture hub_cover indexed_folders index_folder memory set_memory open_pack export_logs rename_project project_settings duplicate_project move_project forget_project delete_project project_cover set_cover'
   ).split(' '),
 );
 /** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
@@ -73,7 +77,6 @@ export const REPLACED: Record<string, string> = {
   set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
   set_param: 'edit_elements',
-  element_params: 'lookup',
   move_element: 'edit_elements',
   stagger_layers: 'edit_elements',
   still: 'look',
@@ -83,7 +86,7 @@ export const REPLACED: Record<string, string> = {
   ...Object.fromEntries(
     (
       'browse list_assets list_compositions list_tokens list_motion list_components list_packages list_styles list_notes list_examples ' +
-      'list_dimensions list_phrases list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
+      'list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
       'list_plugins list_skills list_projects list_features hub_search hub_outdated'
     )
       .split(' ')
@@ -116,10 +119,12 @@ export const AREAS: [string, string[]][] = [
     [
       'new_composition',
       'put_composition',
+      'separate_compositions',
       'put_asset',
       'set_format',
       'set_label',
       'nest_composition',
+      'nest_elements',
       'add_code',
       'add_adjustment',
       'add_sound',
@@ -130,7 +135,7 @@ export const AREAS: [string, string[]][] = [
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_read', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
-  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert', 'link']],
   [
     'Files, references, library',
     [
@@ -156,7 +161,7 @@ export const AREAS: [string, string[]][] = [
       'show_in_studio',
     ],
   ],
-  ['Output', ['render', 'pin', 'doctor']],
+  ['Output', ['render', 'export_html', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   [
     'Packages and MOGA Hub',

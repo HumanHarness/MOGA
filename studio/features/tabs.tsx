@@ -11,10 +11,12 @@ import { Picker } from '../ui/select';
 import { spot } from '../ui/spot';
 import { IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
+import { iconOfComposition } from '../ui/labels';
 import { KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 export { docTitle, isSound, KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 import { active, closeOtherTabs, closeTab, closeTabsRight, info, mention, openTab, references, switchTab, tabs, tell, type Tab } from '../store';
 import { dragAt, draggingTab, dropAt } from '../panels';
+import { clearHover } from './element-hover';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
 import { TabPeek } from './tab-card';
@@ -23,6 +25,7 @@ import { tabItem } from './publish-pick';
 import { flipTabs, iconsOnly, otherSide, tabsPlace } from './tab-layout';
 import { boxOf, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
+import { othersOn, RowFaces } from './presence-rows';
 
 /** Moving the column to the other side, in words and as an icon: the side button and a tab's right-click menu. */
 const SIDE_LABEL = { left: 'preview.tabs_left', right: 'preview.tabs_right' } as const;
@@ -138,10 +141,20 @@ export type Peeking = { hover: { onMouseEnter: () => void; onMouseLeave: () => v
 
 /** Down the column at the preview's side, every tab with its name cut short with … (only its icon while the column is
  * narrow). `add: false` leaves out the + that opens another tab. */
+/** How tall the list of open tabs is with nothing cut: its tabs, the gap, and the row with + and the side button. The
+ * column gives its top part no more than this (tab-column.tsx). */
+const listContent = scoped(0);
+const listFoot = scoped(0);
+export const listNeeds = () => listContent() + listFoot() + 2;
+
 export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const items = computed(() => [
-    { value: 'new:composition', title: tr('preview.new_composition') },
-    ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `${tr('preview.kind.composition')} · ${c.title}` })),
+    { value: 'new:composition', title: tr('preview.new_composition'), icon: 'layers-plus' as const },
+    ...(info()?.compositions ?? []).map((c) => ({
+      value: `composition:${c.name}`,
+      title: `${tr('preview.kind.composition')} · ${c.title}`,
+      icon: iconOfComposition(c.icon),
+    })),
     ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `${tr('preview.kind.asset')} · ${a}` })),
     ...references().map((r) => ({ value: `reference:${r.path}`, title: `${tr('preview.reference')} · ${r.name}` })),
   ]);
@@ -247,6 +260,7 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
       grant: (e) => {
         const t = tabs()[i];
         if (!t) return;
+        clearHover();
         draggingTab.set({ icon: tabIcon(t), title: title(t) });
         dragged.set(i);
         dragAt.set({ x: e.pageX, y: e.pageY });
@@ -306,7 +320,13 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
         onWheel={bind(() => byHand())}
         onLayout={bind((e) => view.set(e.bounds.size.height))}
       >
-        <View class="gap-(--space-1) pb-(--space-2)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
+        <View
+          class="gap-(--space-1) pb-(--space-2)"
+          onLayout={bind((e) => {
+            content.set(e.bounds.size.height);
+            listContent.set(e.bounds.size.height);
+          })}
+        >
           {tabs().map((t, i) => {
             if (hidden(t)) return null;
             const drag = tabDrag(i);
@@ -353,6 +373,10 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
                     </TabPeek>
                   </TabMenu>
                 </DragHandle>
+                {/* the others with this composition in front (presence-rows.tsx) */}
+                <If when={named() && t.kind === 'composition'}>
+                  <RowFaces who={othersOn(t.name)} bare testID={`tab-presence-${t.name}`} />
+                </If>
                 {/* an icon-only tab has no ×, as a browser's narrow tabs: its right-click menu closes it */}
                 <If when={named()}>
                   <IconButton
@@ -369,7 +393,10 @@ export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = 
         </View>
       </Scroll>
       {/* down a narrow column the + and the side button stand one over the other */}
-      <View class={iconsOnly() ? 'items-center gap-(--space-1)' : 'flex-row items-center justify-between'}>
+      <View
+        class={iconsOnly() ? 'items-center gap-(--space-1)' : 'flex-row items-center justify-between'}
+        onLayout={bind((e) => listFoot.set(e.bounds.size.height))}
+      >
         {add()}
         <SideButton />
       </View>

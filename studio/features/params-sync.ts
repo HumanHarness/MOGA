@@ -14,10 +14,11 @@
 // Every request carries the number (seq) the state that sent it was given. An answer or a failure is heard only by the
 // state still waiting for that number: one for an element or a version since left behind is dropped, so a slow answer
 // never overwrites a newer one.
+import { machine } from '../../core/machine.ts';
 
 /** What the Studio wants shown: an element of a composition, at a version of the document (the files' revision and the
  * values set here, `revision#mine`). */
-export type Want = { composition: string; element: string; version: string };
+export type Want = { project?: string; composition: string; element: string; version: string };
 
 /** Where the element's values are (see the drawing at the top); a state object is replaced, never changed. */
 export type ParamsSync<T> =
@@ -38,13 +39,14 @@ export const SYNC: Record<ParamsSync<unknown>['s'], ParamsSync<unknown>['s'][]> 
 
 export const IDLE: ParamsSync<never> = { s: 'idle' };
 
+const machineOf = machine('element params', SYNC);
 /** The sync's next state; a move not in SYNC is a bug. */
 export function move<T>(from: ParamsSync<T>, to: ParamsSync<T>): ParamsSync<T> {
-  if (!SYNC[from.s].includes(to.s)) throw new Error(`element params: cannot go from ${from.s} to ${to.s}`);
+  machineOf.move(from.s, to.s);
   return to;
 }
 
-const sameElement = (a: Want, b: Want) => a.composition === b.composition && a.element === b.element;
+const sameElement = (a: Want, b: Want) => a.project === b.project && a.composition === b.composition && a.element === b.element;
 const same = (a: Want, b: Want) => sameElement(a, b) && a.version === b.version;
 
 /** The last answer a state holds, if any. */

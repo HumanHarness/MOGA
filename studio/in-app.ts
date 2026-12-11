@@ -3,6 +3,7 @@
 // it as messages instead of over HTTP. Everything that asks the server with `fetch` (operations, the event stream)
 // works unchanged: a request to IN_APP_ORIGIN is answered by that page, streamed back in pieces.
 import { platform, signal, Storage } from 'nsh';
+import { note } from './log';
 
 /** The address the Studio's server is while MOGA runs in the app: requests to it never reach the network. */
 export const IN_APP_ORIGIN = 'http://moga.app';
@@ -54,13 +55,26 @@ const b64 = (b: Uint8Array) => {
 
 /** A message from the page (the web view's onMessage). */
 export function heard(data: string) {
-  let m: { id?: number; head?: [number, Record<string, string>]; chunk?: string; end?: true; ready?: true; failed?: string };
+  let m: {
+    id?: number;
+    head?: [number, Record<string, string>];
+    chunk?: string;
+    end?: true;
+    ready?: true;
+    failed?: string;
+    ms?: number;
+    serviceWorker?: boolean;
+    worker?: boolean;
+  };
   try {
     m = JSON.parse(data);
   } catch {
     return;
   }
-  if (m.ready) return readyNow();
+  if (m.ready) {
+    note('info', 'studio.in_app.ready', { data: { ms: m.ms ?? null, serviceWorker: m.serviceWorker ?? null, worker: m.worker ?? null } });
+    return readyNow();
+  }
   if (m.failed) return failEngine(m.failed);
   const p = m.id === undefined ? undefined : pending.get(m.id);
   if (!p) return;
@@ -91,7 +105,9 @@ export function inAppFetch(network: typeof fetch): typeof fetch {
           : raw instanceof Uint8Array
             ? b64(raw)
             : b64(new Uint8Array(await new Response(raw).arrayBuffer()));
-    return new Promise<Response>((resolve) => {
+    const aborted = () => new DOMException('The operation was aborted.', 'AbortError');
+    if (init?.signal?.aborted) throw aborted();
+    return new Promise<Response>((resolve, reject) => {
       let ctl!: ReadableStreamDefaultController<Uint8Array>;
       const stream = new ReadableStream<Uint8Array>({
         start: (c) => void (ctl = c),
@@ -100,10 +116,22 @@ export function inAppFetch(network: typeof fetch): typeof fetch {
           post({ id, close: true });
         },
       });
-      init?.signal?.addEventListener('abort', () => {
-        pending.delete(id);
-        post({ id, close: true });
-      });
+      // stopped, the call ends as a fetch's does (an AbortError, before or after the answer began): left waiting, a
+      // background bake the Studio stopped held every later one behind it
+      init?.signal?.addEventListener(
+        'abort',
+        () => {
+          if (!pending.delete(id)) return;
+          post({ id, close: true });
+          reject(aborted());
+          try {
+            ctl.error(aborted());
+          } catch {
+            /* the stream was done */
+          }
+        },
+        { once: true },
+      );
       pending.set(id, {
         head: (status, h) => resolve(new Response(status === 204 || status === 304 ? null : stream, { status, headers: h })),
         chunk: (b) => ctl.enqueue(b),
@@ -142,9 +170,12 @@ export function viewable(url: string | undefined): string {
 }
 const pictures = new Map<string, ReturnType<typeof signal<string>>>();
 
-/** The stage page of MOGA in the app, for a project's base (`${IN_APP_ORIGIN}/p/<id>`): on the engine page's site, where
- * the service worker hands what the stage asks for (/api/stage, the media) to the engine page. '' when not in the app. */
+/** The stage page of MOGA in the app, for a project's base (`${IN_APP_ORIGIN}/p/<id>`): the engine page's site's own
+ * build of it, asked to ask the app (`ask=app`, runtime/footage.ts) for what it reads, as the web version's preview does.
+ * A web view of the app has no service worker (WKWebView gives one only to domains the app binds, which NSH does not),
+ * so the stage cannot reach the engine page itself: the Studio hands it the document and the media, and answers its
+ * asks for baked seconds. '' when not in the app. */
 export function inAppStage(base: string): string {
   if (!inApp() || !base.startsWith(IN_APP_ORIGIN)) return '';
-  return `${new URL(enginePage()).origin}${base.slice(IN_APP_ORIGIN.length)}/runtime/stage.html`;
+  return `${new URL(enginePage()).origin}/stage?ask=app`;
 }

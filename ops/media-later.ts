@@ -1,17 +1,26 @@
-// Media that come after their project (FR1): a project opened from the web (a sample's .moga file on trymoga.app, a
-// public project on MOGA Hub) opens as soon as its documents are in, and its large media (video, sound, big pictures)
-// download afterwards, one file at a time, each with its own progress, while the person already looks around.
+// Media that come after their project (FR1): every project that opens by a download (a sample's .moga file on
+// trymoga.app, a project package from MOGA Hub, one's own cloud project, a public link) opens as soon as its documents
+// are in, and its large media (video, sound, big pictures) download afterwards, one file at a time, each with its own
+// progress, while the person already looks around.
 //   - which files: under media/ and at least LATER_MIN bytes; everything else (documents, history, small pictures)
 //     comes with the project.
 //   - the list: library/media-later.json, each file with where its bytes are (a stretch of a .moga file on the web,
-//     or a Hub project's chunks). It travels with the project, so a copy packed before they arrived still finds them.
+//     or a Hub project's, package's or public link's chunks). It travels with the project when packed, so a copy packed
+//     before they arrived still finds them; it is this copy's own to live sync (sync-kinds.ts).
+//   - not there is not deleted: a file still to come whose bytes are on the Hub stands in for the file, by its hash and
+//     chunks (`pointer`), wherever the project is compared with the cloud (cloud.ts manifestOf, live-copy.ts read), so a
+//     cloud save names it and live sync never sends it as removed. Once the cloud changes or removes it, it leaves the
+//     list (`dropLater`) and a download still on its way is not written.
 //   - fetch_media downloads them (all, or one by path) through download.ts: resumed, retried, checked, cancellable,
 //     each listed in downloads as later:<path> so the Studio's library shows its bar.
+import type { FetchedMedia } from '../core/library.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateSync } from 'fflate';
 import { download, downloadGroup, type Download } from './download.ts';
+import { authed } from './hub-session.ts';
+import { openFile, trySealOf } from './seal.ts';
 
 /** Files under media/ this size or larger come after the project. */
 export const LATER_MIN = 256 * 1024;
@@ -22,7 +31,8 @@ export const comesLater = (rel: string, size: number) => rel.startsWith('media/'
 export type LaterSource =
   | { zip: string; start: number; length: number; method: number; compressed: number; crc: number }
   | { cloud: string; hub: string; sha256: string; chunks: string[] }
-  | { package: string; hub: string; sha256: string; chunks: string[] };
+  | { package: string; hub: string; sha256: string; chunks: string[] }
+  | { share: string; hub: string; sha256: string; chunks: string[] };
 export type Later = { path: string; size: number; from: LaterSource };
 
 const listFile = (dir: string) => path.join(dir, 'library', 'media-later.json');
@@ -57,6 +67,30 @@ export function dropLater(dir: string, rel: string) {
     );
 }
 
+/** The file as the cloud names it ({ size, sha256, chunks }, the hash `sha256-<hex>`) when its bytes are on the Hub;
+ * null for a stretch of a file on the web, which no cloud save can name. */
+export function pointer(x: Later): { size: number; sha256: string; chunks: string[] } | null {
+  if ('zip' in x.from) return null;
+  return { size: x.size, sha256: `sha256-${x.from.sha256.replace(/^sha256-/, '')}`, chunks: [...x.from.chunks] };
+}
+
+/** The files still to come that are not here, by path, each as the cloud names it (pointer); a stretch of a file on the
+ * web is left out. */
+export function comingPointers(dir: string): Map<string, { size: number; sha256: string; chunks: string[] }> {
+  const out = new Map<string, { size: number; sha256: string; chunks: string[] }>();
+  for (const x of mediaLater(dir)) {
+    const p = pointer(x);
+    if (p && !fs.existsSync(path.join(dir, ...x.path.split('/')))) out.set(x.path, p);
+  }
+  return out;
+}
+
+/** One file still to come and not here, as the cloud names it (pointer); undefined otherwise. */
+export function comingPointer(dir: string, rel: string): { size: number; sha256: string; chunks: string[] } | undefined {
+  const x = mediaLater(dir).find((y) => y.path === rel);
+  return (x && !fs.existsSync(path.join(dir, ...rel.split('/'))) && pointer(x)) || undefined;
+}
+
 /** What a file is, by its extension (as import_file says it). */
 export function kindOf(rel: string): 'video' | 'audio' | 'image' {
   const ext = rel.split('.').pop()?.toLowerCase() ?? '';
@@ -70,21 +104,25 @@ export const laterKey = (rel: string) => `later:${rel}`;
 
 /** Downloads the files still to come (only `only` when given) into the project, one after another; a file is written
  * whole or not at all, and leaves the list once it is in. Returns what came in. */
-export async function fetchLater(
-  dir: string,
-  o: { only?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {},
-): Promise<{ kind: 'video' | 'audio' | 'image'; name: string; path: string }[]> {
+export async function fetchLater(dir: string, o: { only?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {}): Promise<FetchedMedia[]> {
   const todo = mediaLater(dir).filter((x) => !o.only || x.path === o.only);
   if (o.only && !todo.length && !fs.existsSync(path.join(dir, ...o.only.split('/'))))
     throw new Error(`${o.only} is not coming into this project (fetch_media lists what is)`);
-  const got: { kind: 'video' | 'audio' | 'image'; name: string; path: string }[] = [];
+  const got: FetchedMedia[] = [];
+  // still listed, as it was: live sync may have brought another version of it, or removed it, meanwhile
+  const listed = (x: Later) => mediaLater(dir).some((y) => y.path === x.path && JSON.stringify(y.from) === JSON.stringify(x.from));
   for (const x of todo) {
+    if (!listed(x)) continue;
     const f = path.join(dir, ...x.path.split('/'));
     if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep) || x.path.split('/').includes('..')) throw new Error(`${x.path} is outside the project`);
     const name = x.path.split('/').pop()!;
     const group = downloadGroup(laterKey(x.path), name, x.size, { project: path.resolve(dir), signal: o.signal, onProgress: o.onProgress });
     try {
       const bytes = await bytesOf(x, name, path.resolve(dir), group.signal, (n) => group.add(n));
+      if (!listed(x)) {
+        group.end();
+        continue;
+      }
       fs.mkdirSync(path.dirname(f), { recursive: true });
       const tmp = `${f}.partial`;
       fs.writeFileSync(tmp, bytes);
@@ -123,14 +161,22 @@ async function bytesOf(x: Later, label: string, project: string, signal: AbortSi
     return zipEntry(raw, s, x.size);
   }
   const parts: Uint8Array[] = [];
+  const query =
+    'cloud' in s
+      ? `project=${encodeURIComponent(s.cloud)}`
+      : 'share' in s
+        ? `share=${encodeURIComponent(s.share)}`
+        : `package=${encodeURIComponent(s.package)}`;
   for (const c of s.chunks) {
     let seen = 0;
     parts.push(
-      await download(`${s.hub}/v1/chunks/${c}?${'cloud' in s ? `project=${encodeURIComponent(s.cloud)}` : `package=${encodeURIComponent(s.package)}`}`, {
+      await download(`${s.hub}/v1/chunks/${c}?${query}`, {
         label,
         project,
         sha256: c,
-        key: `${'cloud' in s ? 'cloud' : 'hub'}-${c.slice(7, 39)}`,
+        key: `${'package' in s ? 'hub' : 'cloud'}-${c.slice(7, 39)}`,
+        // one's own cloud project is read as oneself
+        ...('cloud' in s ? { headers: authed() } : {}),
         onProgress: (d) => {
           if (d.received > seen) add(d.received - seen);
           seen = Math.max(seen, d.received);
@@ -139,10 +185,8 @@ async function bytesOf(x: Later, label: string, project: string, signal: AbortSi
       }),
     );
   }
-  const bytes = Buffer.concat(parts);
-  if (bytes.length !== x.size || crypto.createHash('sha256').update(bytes).digest('hex') !== s.sha256.replace(/^sha256-/, ''))
-    throw new Error(`${x.path} did not arrive whole; try again`);
-  return bytes;
+  // one's own end-to-end encrypted project's chunks come sealed (seal.ts); openFile takes plain ones as they are
+  return openFile(parts, { size: x.size, sha256: `sha256-${s.sha256.replace(/^sha256-/, '')}` }, 'cloud' in s ? trySealOf(project) : null, x.path);
 }
 
 /** A zip entry's bytes from its local header and data: unpacked and checked against its size and CRC. */

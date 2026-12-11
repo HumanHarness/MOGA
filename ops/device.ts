@@ -63,3 +63,40 @@ export function thisDevice(): Device {
   } catch {}
   return (known = d);
 }
+
+/** A hash of what this machine or browser is (not secret, not stable across a new computer or browser): the computer's
+ * name, processors, memory and network cards' addresses; in a browser, what the page can read of it. The room counts
+ * devices by the sign-in, this and the address together (hub/room.ts seat), so one sign-in copied to another machine
+ * counts as another device. A changed client may say anything here; the address it cannot (formal/access). */
+export function fingerprint(): string {
+  const n = ((globalThis as unknown as { navigator?: Record<string, unknown> }).navigator ?? {}) as Record<string, unknown>;
+  let parts: unknown[];
+  if (inBrowser()) {
+    let zone = '';
+    try {
+      zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {}
+    parts = [n.userAgent, n.platform, n.hardwareConcurrency, n.deviceMemory, n.languages ?? n.language, zone];
+  } else {
+    let macs: string[] = [];
+    try {
+      macs = Object.values(os.networkInterfaces())
+        .flat()
+        .filter((i) => i && !i.internal && i.mac !== '00:00:00:00:00:00')
+        .map((i) => i!.mac);
+    } catch {}
+    parts = [os.hostname(), os.platform(), os.arch(), os.cpus()[0]?.model, os.cpus().length, os.totalmem(), [...new Set(macs)].sort()];
+  }
+  return hash(JSON.stringify(parts));
+}
+
+/** Two 32-bit FNV-1a passes, as 16 hex digits: enough to tell machines apart, and the same in Node and a browser. */
+function hash(s: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ s.length;
+  for (let i = 0; i < s.length; i++) {
+    a = Math.imul(a ^ s.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ s.charCodeAt(s.length - 1 - i), 0x01000193);
+  }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+}

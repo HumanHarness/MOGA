@@ -28,6 +28,10 @@ type Where = { layer?: string; t?: number };
 // Every rule has an id, a severity and a fix hint, so an agent can act on the report without a human.
 export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'token/unresolved': { sev: 'error', doc: 'A {token} reference does not exist in the token set.' },
+  'sound/twice': {
+    sev: 'warn',
+    doc: 'An audio element plays the file of a video element in step with it, so its sound is heard twice: a video element plays its own sound (before, adding its file as audio was the only way to hear it).',
+  },
   'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 scheme drive it.' },
   'token/theme-object': {
     sev: 'error',
@@ -289,6 +293,20 @@ const SIZE_FITS: [RegExp, RegExp][] = [
 
 // flight: false leaves out the rules that sample every frame (flightIssues), for a caller that runs them (runFlight).
 // packaged: the components that came as packages (moga.json packages), whose params their package's author groups.
+/**
+ * The rules that judge a composition as a film: its cuts and their handoffs, its timeline, holds and reading time, and
+ * text size, safe area and fill at 1080p. A composition with `meta.allow.film` (a storyboard, a contact sheet) is not
+ * one, so these are left out of its check; tokens, components, media, code and nested compositions are still checked.
+ */
+export const FILM_ONLY = (rule: string) =>
+  rule.startsWith('continuity/') ||
+  rule.startsWith('timeline/') ||
+  ['motion/dead-hold', 'text/reading-time', 'text/too-small', 'layout/safe-area', 'layout/frame-fill', 'layout/crowded'].includes(rule);
+
+/** The issues that count for this composition: all of them, or for one that says it is no film, the rest. */
+export const forComposition = <T extends { rule: string }>(issues: T[], meta: { allow?: { film?: string } }): T[] =>
+  meta.allow?.film ? issues.filter((x) => !FILM_ONLY(x.rule)) : issues;
+
 export function lintDoc(
   c: Compiled,
   opts: {
@@ -754,5 +772,19 @@ export function lintDoc(
   });
   for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
   if (opts.flight !== false) for (const f of flightIssues(c)) add(f.rule, { layer: f.layer, t: f.t }, f.message, f.fix);
+  // a video's own sound plays with it: an audio element of the same file, in step with it, plays it a second time
+  const sounds = c.meta.sounds ?? [];
+  for (const v of sounds.filter((s) => s.video))
+    for (const a of sounds.filter((s) => !s.video && s.id && s.src === v.src)) {
+      const [va, aa] = [v.at ?? 0, a.at ?? 0];
+      const overlap = Math.min(va + (v.dur ?? Infinity), aa + (a.dur ?? Infinity)) - Math.max(va, aa);
+      if (overlap > 0 && Math.abs(va - (v.in ?? 0) - (aa - (a.in ?? 0))) < 1 / c.meta.fps)
+        add(
+          'sound/twice',
+          { layer: a.id, t: Math.max(va, aa) },
+          `${a.id} plays ${v.id}'s own sound again, in step with it`,
+          `Delete ${a.id}: a video element plays its own sound (set its volume, or muted: true, on ${v.id}).`,
+        );
+    }
   return issues;
 }

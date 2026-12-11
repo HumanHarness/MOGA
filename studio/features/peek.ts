@@ -3,13 +3,13 @@
 // light box), never picking it. A finger let go on it is the row's own press (it picks); one dragged off it cancels the
 // press, and the outline goes with the finger. Used by the tab column's element rows and tabs and the selection
 // toolbar's chips.
-import { untracked } from 'nsh';
-import type { Region } from '../api';
-import { here } from '../scope';
+import { cleanup, untracked } from 'nsh';
+import { bind, here } from '../scope';
 import { composition, timeline, type Tab } from '../store';
-import { drawn, hovered } from './preview-stage';
+import { drawn } from './preview-stage';
+import { beginHover, clearHover, showHover, type HoveredElement } from './element-hover';
 
-export type Peeked = { layer: string; box: Region } | null;
+export type Peeked = HoveredElement;
 
 /**
  * The handlers that outline what `find` names: `hover` for the view the mouse rests on, `press` for its button (its
@@ -19,20 +19,22 @@ export type Peeked = { layer: string; box: Region } | null;
 export function peek(find: () => Peeked | Promise<Peeked>) {
   let mouse = false;
   let held = false;
-  let mine: string | null = null;
+  let request: number | undefined;
   const w = here();
-  const show = () =>
-    void Promise.resolve(find()).then((p) =>
-      w.run(() => {
-        if ((!mouse && !held) || !p) return;
-        mine = p.layer;
-        hovered.set(p);
-      }),
-    );
+  const show = bind(() => {
+    const seq = beginHover();
+    if (seq === undefined) return;
+    request = seq;
+    void Promise.resolve(find()).then((p) => w.run(() => showHover(seq, p)));
+  });
+  const leave = bind(() => {
+    if (request === undefined) return;
+    clearHover(request);
+    request = undefined;
+  });
+  cleanup(leave);
   const hide = () => {
-    if (mouse || held || !mine) return;
-    if (untracked(hovered)?.layer === mine) hovered.set(null);
-    mine = null;
+    if (!mouse && !held) leave();
   };
   return {
     hover: {
@@ -63,6 +65,7 @@ export function peek(find: () => Peeked | Promise<Peeked>) {
 export async function drawnOf(elements: string[]): Promise<Peeked> {
   if (!elements.length) return null;
   const all = await drawn();
+  if (!all) return null;
   for (const id of elements) {
     const d = all.find((x) => x.element === id);
     if (d) return { layer: id, box: d.box };

@@ -361,6 +361,16 @@ shortcut.rail:
   de: 'Panel %{n} der Leiste öffnen'
   fr: 'Ouvrir le panneau %{n} de la barre latérale'
   pt: 'Abrir o painel %{n} da barra lateral'
+shortcut.tab:
+  en: 'Go to preview tab %{n} (pinned tabs first)'
+  zh: '切到第 %{n} 个预览标签（固定的标签在前）'
+  zh-Hant: '切到第 %{n} 個預覽標籤（固定的標籤在前）'
+  ja: '%{n} 番目のプレビュータブへ（固定タブが先）'
+  ko: '%{n}번째 미리보기 탭으로 (고정 탭 먼저)'
+  es: 'Ir a la pestaña de vista previa %{n} (las fijadas primero)'
+  de: 'Zu Vorschau-Tab %{n} (angeheftete zuerst)'
+  fr: 'Aller à l’onglet d’aperçu %{n} (épinglés d’abord)'
+  pt: 'Ir para a aba de pré-visualização %{n} (fixadas primeiro)'
 shortcut.up_level:
   en: 'Up to the composition that uses this one'
   zh: '回到用到这个合成的上一级'

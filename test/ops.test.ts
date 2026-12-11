@@ -430,6 +430,35 @@ test('edit_elements script computes and assigns many elements in one edit', asyn
   }
 });
 
+test('edit_elements scripts place local anchors in the parent and read the resting box edges', async () => {
+  const c = createContext(tmpProject());
+  const composition = 'pivot-script';
+  const elements = [
+    { id: 'part', type: 'composition', elements: [{ id: 'box', type: 'shape', props: { x: 100, y: 60, w: 40, h: 20 } }] },
+    { id: 'space', type: 'composition', space: 'shared', elements: [] },
+  ];
+  await registry.run(
+    'put_composition',
+    { name: composition, composition: { version: 2, meta: { width: 400, height: 200, fps: 30, duration: 2 }, elements } },
+    c,
+  );
+  const script = async (script: string) => ((await registry.run('edit_elements', { composition, script }, c)) as any).script;
+  const placed = await script(`
+    const part = el('part'), box = el('box');
+    const defaults = [part.anchorX, part.anchorY, part.x, part.y, part.left, part.top, part.right, part.bottom];
+    part.anchorX = 0; part.anchorY = 30; part.left = 10; part.top = 20;
+    box.w = 80; box.anchorY = 0; box.right = 150; box.bottom = 75;
+    return [defaults, [part.x, part.y, part.left, part.top], [box.anchorX, box.anchorY, box.x, box.y, box.right, box.bottom]];
+  `);
+  assert.deepEqual(placed.result, [
+    [200, 100, 200, 100, 0, 0, 400, 200],
+    [10, 50, 10, 20],
+    [40, 0, 110, 55, 150, 75],
+  ]);
+  assert.deepEqual(placed.changed.part, { anchorX: 0, anchorY: 30, x: 10, y: 50 });
+  await assert.rejects(script("el('space').anchorX = 10"), /shared/i);
+});
+
 test('patching a name that is no composition fails instead of making an empty one', async () => {
   const before = (await run('info', {})).compositions.map((c: any) => c.name);
   await assert.rejects(
@@ -469,7 +498,7 @@ test('an edit that sets a prop the element type lacks fails and names the one it
     }),
     /card1: shape has no width; use w/,
   );
-  await assert.rejects(run('edit_elements', { composition: 'teaser', elements: [{ element: 'team', props: { opacity: 0.5 } }] }), /a group has no props/);
+  await assert.rejects(run('edit_elements', { composition: 'teaser', elements: [{ element: 'team', props: { fill: '#f00' } }] }), /a group has no fill/);
   // the type's own props, and char: keyframes on a split text, go through
   await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: '#111', letterSpacing: -0.02 } }] });
   await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: null, letterSpacing: null } }] });

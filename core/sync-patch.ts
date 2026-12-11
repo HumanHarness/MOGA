@@ -38,27 +38,77 @@ export type ToRoom =
   | {
       t: 'hello';
       token?: string;
+      /** a public link's token (hub/shares.ts): follow the project read-only, as anyone holding the link may */
+      share?: string;
       rev?: number;
       device?: Device;
+      /** this device's fingerprint (ops/device.ts): with the sign-in and the address, how the room counts devices */
+      fp?: string;
       copy?: string;
       seq?: number;
       keys?: boolean;
     }
-  | { t: 'change'; seq: number; changes: Change[]; from?: Origin }
+  /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
+   * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
+  | { t: 'change'; seq: number; changes: Change[]; from?: Origin; over?: Over[]; seed?: true }
   | { t: 'resync' }
   | { t: 'progress'; file: string; done: number; total: number; name?: string }
   | { t: 'ask'; ask: Ask }
   | { t: 'turn'; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
-  | { t: 'stop'; chat: string };
+  | { t: 'stop'; chat: string }
+  /** who is on the project on this device now (presence, studio.md#presence): passed on, never kept; device: its name;
+   * fresh: this copy just joined, so the others tell theirs back */
+  | { t: 'presence'; list: RoomPresence[]; device?: string; fresh?: true };
 export type Device = { id: string; name: string };
+/** One participant as a device tells the others (ops/presence.ts Participant, without its clocks). */
+export type RoomPresence = {
+  id: string;
+  kind: 'person' | 'agent';
+  name: string;
+  client?: string;
+  chat?: string;
+  state: 'here' | 'looking' | 'editing' | 'away';
+  where?: { composition?: string; elements?: string[]; t?: number };
+};
+/** How many participants one device tells of, at most. */
+const PRESENCE_MAX = 50;
+const str = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max;
+/** A presence list as a device sent it, checked and cut to what a room passes on; null when it is not one. */
+export function presenceList(v: unknown): RoomPresence[] | null {
+  if (!Array.isArray(v) || v.length > PRESENCE_MAX) return null;
+  const out: RoomPresence[] = [];
+  for (const x of v as Record<string, unknown>[]) {
+    if (!x || !str(x.id, 120) || !str(x.name, 80) || (x.kind !== 'person' && x.kind !== 'agent')) return null;
+    if (!['here', 'looking', 'editing', 'away'].includes(x.state as string)) return null;
+    const w = (x.where ?? {}) as Record<string, unknown>;
+    const elements = Array.isArray(w.elements) ? w.elements.filter((e) => str(e, 200)).slice(0, 200) : undefined;
+    const where = {
+      ...(str(w.composition, 200) ? { composition: w.composition as string } : {}),
+      ...(elements?.length ? { elements: elements as string[] } : {}),
+      ...(typeof w.t === 'number' && Number.isFinite(w.t) && w.t >= 0 ? { t: w.t } : {}),
+    };
+    out.push({
+      id: x.id as string,
+      kind: x.kind,
+      name: x.name as string,
+      ...(str(x.client, 80) ? { client: x.client as string } : {}),
+      ...(str(x.chat, 120) ? { chat: x.chat as string } : {}),
+      state: x.state as RoomPresence['state'],
+      ...(Object.keys(where).length ? { where } : {}),
+    });
+  }
+  return out;
+}
+/** A value a change set over a newer one another copy set while it was away; device: whose value it was. */
+export type Over = { file: string; path: Seg[]; device?: Device };
 /** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
  * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
 export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
 
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
-export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number };
+export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number; over?: Over[] };
 /** What a room says to a copy. last: the last number of this copy's changes the room applied (a copy that said hello
  * with its id, sync.md#reconnect); keys: the room takes changes to a prop-keyed array (`@<prop>`, sync.md#keyframes). */
 export type FromRoom =
@@ -69,6 +119,8 @@ export type FromRoom =
       files: Files;
       last?: number;
       keys?: true;
+      /** the copy's first upload refused: the room had a project by then, and this is it */
+      refused?: true;
     }
   | {
       t: 'catchup';
@@ -84,7 +136,42 @@ export type FromRoom =
   | { t: 'turn'; by: string; chat: string; messages: unknown[] }
   | { t: 'done'; id: string }
   | { t: 'stop'; chat: string }
-  | { t: 'error'; error: string };
+  /** who is on the project on another copy's device (an empty list: that copy left) */
+  | { t: 'presence'; by: string; device?: string; list: RoomPresence[]; fresh?: true }
+  // deleted: the room's cloud project was deleted (hub/project-life.ts); the copy keeps its folder as a project of its own.
+  // retry: the room failed while applying this copy's change and applied none of it; the copy says hello again (its
+  // answer says so) and sends what is still changed here
+  | { t: 'error'; error: string; code?: 'devices' | 'read' | 'deleted' | 'retry' }
+  /** this copy only views now (limit: the plan's devices, all editing; moved: the same sign-in took it over from
+   * another network, hub/room-seat.ts takenOver), or edits again (null) */
+  | { t: 'read'; limit: number | null; moved?: true };
+
+/** What a room says to a device one past its plan's limit (hub/room.ts), and how a copy knows it was that (ops/live-sync.ts
+ * keeps the project read-only then, and asks again). */
+export const devicesFull = (limit: number) =>
+  `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows: close it on one (this one joins again by itself), or upgrade (Plus edits on 3)`;
+export const isDevicesFull = (error: string | undefined) => !!error && /^this project is open on \d+ devices? at once/.test(error);
+/** What a device past its plan's limit may still do (hub/room.ts lets it join as a reader): view the project as it
+ * changes, and write nothing to it, notes included. */
+export const readOnly = (limit: number, moved?: boolean) =>
+  moved
+    ? READ_ONLY_MOVED
+    : limit === 0
+      ? READ_ONLY_ORG
+      : `this project is open on ${limit} device${limit === 1 ? '' : 's'} at once, as many as its plan allows, so this one only views it and changes nothing, notes included: it edits by itself once another device closes the project, or upgrade (Plus edits on 3)`;
+/** What a copy hears when the same sign-in, on the same machine, joined from another network (the device moved off
+ * its Wi-Fi, or a VPN turned on: hub/room-seat.ts takenOver): the newest edits, this one only views, whatever the plan. */
+export const READ_ONLY_MOVED =
+  'this project is being edited from another network signed in as you (this device changed networks, or its sign-in is open elsewhere), so this one only views it and changes nothing, notes included: it edits by itself once that one closes the project';
+/** What every device of an organization that may not be written to (unpaid or suspended: hub/org-life.ts, its devices
+ * limit 0) hears: it only views the project until the plan is paid again. */
+export const READ_ONLY_ORG =
+  "this project's organization may not edit now (its plan is unpaid or suspended), so this device only views it and changes nothing, notes included: it edits by itself once the plan is paid again";
+
+/** What a room says when its cloud project was deleted (hub/project-life.ts), with code 'deleted', and how a copy knows
+ * it was that (ops/live-sync.ts keeps the folder as a project of this computer alone). */
+export const PROJECT_DELETED = 'this cloud project was deleted';
+export const isProjectDeleted = (error: string | undefined) => error === PROJECT_DELETED;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -254,6 +341,17 @@ function slot(holder: unknown, seg: Seg) {
 /** Applies one change to the files, in place. False when it could not apply: what it changes inside was removed (an
  * element another copy deleted), so it is dropped. Never makes a missing holder: a property set on a deleted element
  * must not bring back a piece of it. */
+/** The value at a change's path in a file (undefined when it is not there). */
+export function valueAt(file: unknown, path: Seg[]): unknown {
+  let x = file;
+  for (const seg of path) {
+    const s = slot(x, seg);
+    if (!s) return undefined;
+    x = s.get();
+  }
+  return x;
+}
+
 export function apply(files: Files, c: Change): boolean {
   if (!c.path.length) {
     if ('del' in c) delete files[c.file];

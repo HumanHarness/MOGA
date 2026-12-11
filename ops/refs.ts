@@ -5,7 +5,7 @@
 //   taste                   the project's TASTE.md (its style, overrides and prose)
 //   feedback:<id>           a comment, finding or good / bad mark
 //   commit:<id>             an earlier change in the history
-//   composition:<name>  asset:<name>  template:<name>  phrase:<id>  reference:<path>  media:<path>  skill:<name>
+//   composition:<name>  asset:<name>  template:<name>  reference:<path>  media:<path>  skill:<name>
 //   token:<id>  component:<tag>  site:<name>  codebase:<name>
 //   document:<name>         a PDF, Word file or notes the person brought; document:<name>#p12 its page 12
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
@@ -18,7 +18,6 @@ import * as history from './history.ts';
 import { Library, type Example } from './library.ts';
 import { statusOf } from './feedback.ts';
 import { describeRules, readTaste } from './taste.ts';
-import { phrases } from './ratings.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
 import { elementIds } from '../core/core.ts';
@@ -28,27 +27,8 @@ import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
 import { cardOf, getDocument, readDocument } from './documents.ts';
 
-export const REF_KINDS = [
-  'rule',
-  'taste',
-  'feedback',
-  'commit',
-  'composition',
-  'asset',
-  'template',
-  'phrase',
-  'reference',
-  'media',
-  'skill',
-  'token',
-  'component',
-  'site',
-  'codebase',
-  'document',
-] as const;
-export type RefKind = (typeof REF_KINDS)[number];
-/** A ref in a few words: enough to show it as a chip, or to choose whether to open it. */
-export type RefBrief = { ref: string; kind: RefKind; id: string; title: string; summary?: string; tags?: string[] };
+import { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
+export { REF_KINDS, type RefKind, type RefBrief } from '../core/change-review.ts';
 
 /** A summary is one line: long text is cut at about this many characters. */
 export const SUMMARY = 140;
@@ -72,7 +52,6 @@ const exampleBrief = (e: Example): RefBrief => ({
   id: e.id,
   title: brief(e.note, 80),
   summary: [e.verdict, statusOf(e), e.author, e.address].filter(Boolean).join(' · '),
-  ...(e.tags.length ? { tags: e.tags } : {}),
 });
 const commitBrief = (c: history.Commit): RefBrief => ({
   ref: `commit:${c.id}`,
@@ -160,11 +139,6 @@ export function describe(ctx: Context, ref: string): RefBrief {
     case 'template': {
       const t = new Library(p).template(id);
       return one({ title: id, summary: brief(`${t.kind} · ${t.description}`) });
-    }
-    case 'phrase': {
-      const f = phrases(p).find((x) => x.id === id);
-      if (!f) throw new Error(`no phrase "${id}"`);
-      return one({ title: f.text, summary: [f.verdict, f.dimension].filter(Boolean).join(' · '), ...(f.tags.length ? { tags: f.tags } : {}) });
     }
     case 'reference': {
       const r = listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, id));
@@ -316,8 +290,6 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
         const t = new Library(p).template(b.id);
         return { kind: t.kind, description: t.description, duration: t.duration, scenes: t.scenes.map((s) => s.id), assets: Object.keys(t.assets) };
       }
-      case 'phrase':
-        return phrases(p).find((x) => x.id === b.id);
       case 'reference':
         return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));
       case 'media': {

@@ -4,9 +4,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { tmpProject } from './helpers.ts';
+import { REPO, tmpProject } from './helpers.ts';
 
 const seen: any[] = [];
 let srv: http.Server;
@@ -66,6 +67,34 @@ test('skills are listed from skills/', async () => {
   for (const n of ['mark', 'fix-notes', 'reuse', 'lesson']) assert.ok(names.includes(n), n);
 });
 
+test('a running chat sees built-in skill edits, project overrides and removals', async (t) => {
+  const { Chats } = await import('../agent/chat.ts');
+  const { Project } = await import('../ops/project.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-skill-edits-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const project = path.join(dir, 'project');
+  const shipped = path.join(dir, 'skills', 'cards', 'SKILL.md');
+  const local = path.join(project, 'skills', 'cards', 'SKILL.md');
+  fs.mkdirSync(path.dirname(shipped), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'skills', 'README.md'), 'Index');
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(path.join(project, 'moga.json'), '{}');
+  const chats = new Chats(new Project(project), dir);
+  fs.writeFileSync(shipped, 'Original');
+  assert.equal(chats.skills()[0].body, 'Original');
+  fs.writeFileSync(shipped, 'Updated instructions');
+  assert.equal(chats.skills()[0].body, 'Updated instructions');
+  fs.writeFileSync(local, 'Local');
+  assert.deepEqual(
+    chats.skills().map((s) => s.body),
+    ['Local'],
+  );
+  fs.unlinkSync(local);
+  assert.equal(chats.skills()[0].body, 'Updated instructions');
+  fs.unlinkSync(shipped);
+  assert.deepEqual(chats.skills(), []);
+});
+
 test('every project has the guides: the agent is told them on every turn and reads one whole with lookup', async () => {
   const chats = ctxRef.chats;
   const guides = chats
@@ -85,6 +114,24 @@ test('every project has the guides: the agent is told them on every turn and rea
   assert.match(body, /import \* as THREE from 'three'/);
 });
 
+test('extract-taste is a guide, and {skill_dir} in a skill names its own folder so it runs the scripts beside it', () => {
+  const s = ctxRef.chats.skills().find((x: any) => x.name === 'extract-taste');
+  assert.equal(s.kind, 'guide');
+  const dir = path.join(REPO, 'skills', 'extract-taste');
+  assert.ok(s.body.includes(`node ${dir}/measure.mjs`) && !s.body.includes('{skill_dir}'));
+  assert.ok(fs.existsSync(path.join(dir, 'measure.mjs')) && fs.existsSync(path.join(dir, 'canvas', 'canvas.js')));
+  assert.match(s.body, /## 7\. Write into MOGA/);
+});
+
+test('filming-software is a guide; its companions are skills it reads', () => {
+  const all = ctxRef.chats.skills();
+  assert.equal(all.find((x: any) => x.name === 'filming-software').kind, 'guide');
+  for (const n of ['photographing-software', 'device-frames']) {
+    const s = all.find((x: any) => x.name === n);
+    assert.ok(s && s.kind === undefined && s.description.length > 40, n);
+  }
+});
+
 test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {
   const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
   const r = await run('chat_send', {
@@ -96,6 +143,7 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
       { kind: 'composition', id: 'teaser', focus: true },
       { kind: 'layer', id: 'cta', scene: 'action' },
       { kind: 'asset', id: 'ctaButton' },
+      { kind: 'component', id: 'm3e-button', label: 'Button' },
     ],
   });
   assert.equal(r.reply.status, 'done', r.reply.error);
@@ -126,14 +174,16 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
   assert.match(
     prompt,
-    /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" trail="none">/,
+    /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" frame="186" trail="none">/,
   );
-  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1" nesting="action" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
   assert.match(prompt, /<mention kind="element" composition="teaser">\n  <element id="cta" path="\/elements\/2\/elements\/1">/);
   assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
+  assert.match(prompt, /<mention kind="component" id="m3e-button" ref="component:m3e-button" title="Button">/);
+  assert.match(prompt, /"type":"component","props":\{"tag":"m3e-button"\}/);
   const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(
     bad.map((e: any) => [e.scope, e.t, e.layers]),
@@ -478,9 +528,11 @@ test('a note brings everything it is about as it is now: several picked elements
       quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
     });
   };
-  const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" time="[\\d.]+–[\\d.]+s">`);
+  // each with its JSON Pointer, the nested compositions it sits in, and its time in the film (ops/where.ts, as list_notes gives it)
+  const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" nesting="\\w+" time="[\\d.]+–[\\d.]+s">`);
   // several elements picked together: each in full, not only the first
-  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'] });
+  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'], mentions: ['component:m3e-button'] });
+  assert.match(many, /mentions="component:m3e-button"/);
   assert.match(many, /<note [^>]*elements="card1, card2, card3"[^>]*trail="none">/);
   for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
   assert.doesNotMatch(many.split('<composition-now')[0], /<element id="label1"/);
@@ -492,7 +544,7 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.doesNotMatch(track.split('<composition-now')[0], /<element id="card1"/);
   // a stretch with nothing picked: what is on screen in it, on whole frames (5.333 is where action starts)
   const range = await prompt({ t: 5.333, to: 8 });
-  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" elements-here="cta, ask" trail="none">/);
+  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" frame="160" to-frame="240" elements-here="cta, ask" trail="none">/);
   assert.match(range, block('ask'));
   assert.match(range, block('cta'));
   // 批注 in a nested composition's tab: about it whole, and where the moment falls on its own clock (team starts at 2.667)
@@ -504,6 +556,9 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.match(whole, /<note [^>]*elements-here="/);
   // earlier feedback on what it points at comes with it, so the agent need not read the trail
   const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
+  const mentioned = ctxRef.chats.compose(c, { refs: [{ kind: 'note', id: first.id, composition: 'teaser' }], text: '改这一条' });
+  assert.match(mentioned, /<mention kind="note"[^>]*mentions="component:m3e-button"/);
+  assert.match(mentioned, block('card2'));
   await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
   const again = await prompt({ t: 2.667, to: 5.333, elements: ['card2'] });
   assert.match(

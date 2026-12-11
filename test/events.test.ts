@@ -11,7 +11,7 @@ import { createContext } from '../ops/context.ts';
 import { createHandler, failed, listen } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
 
-test('folders that come and go under the project do not crash the live-update stream', async () => {
+test('folders that come and go under the project do not crash the live-update stream', async (t) => {
   const ctx = createContext(tmpProject());
   const srv = await listen(createHandler(ctx.project, { ctx }));
   const crashes: Error[] = [];
@@ -19,6 +19,12 @@ test('folders that come and go under the project do not crash the live-update st
   process.on('uncaughtException', onCrash);
   const port = (srv.address() as { port: number }).port;
   const req = http.get(`http://127.0.0.1:${port}/api/events`);
+  t.after(async () => {
+    req.destroy();
+    process.off('uncaughtException', onCrash);
+    await ctx.renderer.close();
+    srv.close();
+  });
   let events = '';
   req.on('response', (res) => res.on('data', (d) => (events += d)));
   await new Promise((r) => req.once('response', r));
@@ -36,16 +42,11 @@ test('folders that come and go under the project do not crash the live-update st
   await new Promise((r) => spawn(process.execPath, ['-e', code], { stdio: 'inherit' }).on('exit', r));
   // and the stream still tells the Studio about an edit after it
   fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'after.json'), '{}');
-  await new Promise((r) => setTimeout(r, 300));
-  req.destroy();
-  process.off('uncaughtException', onCrash);
-  await ctx.renderer.close();
-  srv.close();
+  await t.waitFor(() => assert.match(events, /data: \{"file":"compositions[\\/]+after\.json"\}/), { timeout: 5000 });
   assert.deepEqual(
     crashes.map((e) => e.message),
     [],
   );
-  assert.match(events, /after\.json/);
 });
 
 test('a request that fails after its answer began is cut off, not answered twice (which would end the server)', async () => {

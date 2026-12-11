@@ -1,5 +1,6 @@
 // What an operation is, shared by ops/registry.ts and the modules under ops/registry/ that hold groups of operations.
 import type { ValidateFunction } from 'ajv';
+import { rpcInputs, type RpcInput, type RpcName, type RpcResults } from '../core/operation-rpc.ts';
 import type { Context } from './context.ts';
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
@@ -8,7 +9,7 @@ export type Operation = {
   name: string;
   fr: string;
   description: string;
-  input: { type: 'object'; required?: string[]; properties: Record<string, unknown> };
+  input: { type: 'object'; required?: readonly string[]; properties: Record<string, unknown> };
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
@@ -35,6 +36,28 @@ export type Operation = {
   validate?: ValidateFunction;
 };
 
+/** The registry normalizes legacy arguments and validates this schema before calling run. */
+export function rpcOperation<N extends RpcName, P = undefined>(
+  name: N,
+  spec: Omit<Operation, 'input' | 'name' | 'prepare' | 'run'> &
+    (
+      | { prepare?: never; run(ctx: Context, input: RpcInput<NoInfer<N>>): RpcResults[NoInfer<N>] | Promise<RpcResults[NoInfer<N>]> }
+      | {
+          prepare(ctx: Context, input: RpcInput<NoInfer<N>>): Promise<P>;
+          run(ctx: Context, input: RpcInput<NoInfer<N>>, prepared: NoInfer<P>): RpcResults[NoInfer<N>] | Promise<RpcResults[NoInfer<N>]>;
+        }
+    ),
+): Operation {
+  const { prepare, run, ...fields } = spec;
+  return {
+    ...fields,
+    name,
+    input: rpcInputs[name],
+    ...(prepare && { prepare: (ctx, input) => prepare(ctx, input as RpcInput<N>) }),
+    run: (ctx, input, prepared) => run(ctx, input as RpcInput<N>, prepared),
+  };
+}
+
 let byName: Record<string, Operation> = {};
 
 /** An operation by name, to call its run directly (no second log step or input check), from a module the registry
@@ -57,6 +80,11 @@ export const runOperation: Runner = (name, input, ctx) => {
   if (!runner) throw new Error(`the operation registry is not loaded (running ${name})`);
   return runner(name, input, ctx);
 };
+
+/** Nested calls to an rpcOperation keep its checked input and result across registry dispatch. */
+export function runRpcOperation<N extends RpcName>(name: N, input: RpcInput<NoInfer<N>>, ctx: Context): Promise<RpcResults[N]> {
+  return runOperation(name, input, ctx) as Promise<RpcResults[N]>;
+}
 
 export function setRunner(run: Runner, ops: Record<string, Operation> = {}) {
   runner = run;

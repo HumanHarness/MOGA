@@ -7,7 +7,7 @@
 // (close-project.ts) before the operation stops the reply and lets go of the project (close: true).
 import { Clipboard, platform } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, WEB, type ProjectEntry } from '../api';
+import { op, rpc, WEB, type ProjectEntry } from '../api';
 import { askFirst, askName } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { info, tellError } from '../store';
@@ -16,6 +16,9 @@ import { openProject, windowOf } from '../windows';
 import { closeWindowsOn, isOpen } from './close-project';
 import { marketLink } from './market-link';
 import { cloudLink } from './cloud-link';
+import { sharePublicly } from './public-share';
+import { folderName, indexed } from './home-nav';
+import { pickFolder } from './folder';
 import type { HubCard } from './online';
 
 /** What the menu last did or why it could not, said under the projects: the start screen covers the window's toasts. */
@@ -63,7 +66,7 @@ export async function deleteProject(p: ProjectEntry, reload: () => unknown, w = 
   if (!yes) return;
   w.run(() => closeWindowsOn(p.id));
   const gone = (forever: boolean) =>
-    op<ProjectEntry & { trashed: boolean }>('delete_project', { id: p.id, trash: !forever, close: true }, w).then((r) =>
+    rpc('delete_project', { id: p.id, trash: !forever, close: true }, w).then((r) =>
       tr(r.trashed ? 'launcher.menu.deleted_bin' : 'launcher.menu.deleted', { name: p.name, bin: bin() }),
     );
   await act(
@@ -97,13 +100,15 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
   const rename = async () => {
     const name = await askName({ title: tr('launcher.menu.rename_ask', { name: p.name }), name: p.name, action: tr('menu.rename') });
     if (!name) return;
-    const w = here();
-    await act(async () => {
-      await op('rename_project', { id, name }, w);
-      // a window on it shows its new name at once
-      for (const s of [w, windowOf(id)]) s?.run(() => info()?.id === id && info.set({ ...info()!, name }));
-      return tr('launcher.menu.renamed', { name });
-    }, o.reload);
+    await act(
+      async () => {
+        await rpc('rename_project', { id, name }, at);
+        for (const s of [at, windowOf(id)]) s?.run(() => info()?.id === id && info.set({ ...info()!, name }));
+        return tr('launcher.menu.renamed', { name });
+      },
+      o.reload,
+      at,
+    );
   };
   const duplicate = async () => {
     const name = await askName({
@@ -112,8 +117,7 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
       action: tr('launcher.menu.duplicate_go'),
     });
     if (!name) return;
-    const w = here();
-    await act(async () => tr('launcher.menu.duplicated', { name: (await op<ProjectEntry>('duplicate_project', { id, name }, w)).name }), o.reload);
+    await act(async () => tr('launcher.menu.duplicated', { name: (await rpc('duplicate_project', { id, name }, at)).name }), o.reload, at);
   };
   // taking a project open in a window off the list closes it: asked first
   const forget = async () => {
@@ -126,8 +130,38 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
       if (!yes) return;
     }
     at.run(() => closeWindowsOn(id));
-    await act(async () => (await op('forget_project', { id, close: true }, at), tr('launcher.menu.forgotten', { name: p.name })), o.reload, at);
+    await act(async () => (await rpc('forget_project', { id, close: true }, at), tr('launcher.menu.forgotten', { name: p.name })), o.reload, at);
   };
+  // 移动到: another folder projects are kept in, or any folder picked; open in a window, it closes first (asked)
+  const move = async (to: string | null) => {
+    const picked = to ?? (await pickFolder());
+    const folder =
+      picked === 'unavailable'
+        ? await askName({ title: tr('launcher.menu.move_ask', { name: p.name }), name: '', action: tr('launcher.menu.move_go') })
+        : picked;
+    if (!folder) return;
+    if (closing(p).length) {
+      const yes = await askFirst({
+        title: tr('launcher.menu.move_ask', { name: p.name }),
+        body: said(tr('launcher.menu.move_body', { dir: folder }), p),
+        action: tr('launcher.menu.move_go'),
+      });
+      if (!yes) return;
+    }
+    at.run(() => closeWindowsOn(id));
+    await act(
+      async () => (await rpc('move_project', { id, folder, close: true }, at), tr('launcher.menu.moved', { name: p.name, to: folderName(folder) })),
+      o.reload,
+      at,
+    );
+  };
+  const moveTo: MenuEntries = [
+    ...indexed()
+      .filter((f) => f !== p.folder)
+      .map((f) => ({ label: folderName(f), icon: 'folder' as const, onSelect: () => void move(f), testID: `project-menu-move-${folderName(f)}-${id}` })),
+    { type: 'separator' },
+    { label: tr('launcher.menu.move_pick'), icon: 'folder-search', onSelect: () => void move(null), testID: `project-menu-move-pick-${id}` },
+  ];
   if (p.missing)
     return [
       { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir), testID: `project-menu-path-${id}` },
@@ -138,14 +172,16 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
     { label: tr('launcher.menu.open'), icon: 'folder-open', onSelect: () => void o.enter(id), testID: `project-menu-open-${id}` },
     !WEB && { label: tr('launcher.menu.new_window'), icon: 'app-window', onSelect: () => void openProject(id), testID: `project-menu-window-${id}` },
     !!o.cloud && { label: tr('cloud.copy_link'), icon: 'link', onSelect: () => copy(cloudLink(o.cloud!)), testID: `project-menu-link-${id}` },
+    !!o.cloud && { label: tr('public.menu'), icon: 'globe', onSelect: () => sharePublicly(o.cloud!), testID: `project-menu-public-${id}` },
     { type: 'separator' },
     { label: tr('menu.rename'), icon: 'pencil-line', onSelect: () => void rename(), testID: `project-menu-rename-${id}` },
     { label: tr('launcher.menu.duplicate'), icon: 'copy-plus', onSelect: () => void duplicate(), testID: `project-menu-duplicate-${id}` },
+    !WEB && { label: tr('launcher.menu.move'), icon: 'folder-input', submenu: moveTo, testID: `project-menu-move-${id}` },
     { type: 'separator' },
     !WEB && {
       label: tr(platform.os === 'macos' ? 'launcher.menu.reveal_mac' : 'launcher.menu.reveal'),
       icon: 'folder-search',
-      onSelect: () => void op('reveal', { path: p.dir }).catch((e: Error) => launchNote.set({ text: e.message, error: true })),
+      onSelect: () => void rpc('reveal', { path: p.dir }, at).catch((e: Error) => at.run(() => launchNote.set({ text: e.message, error: true }))),
       testID: `project-menu-reveal-${id}`,
     },
     { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir), testID: `project-menu-path-${id}` },
@@ -194,6 +230,8 @@ export function cloudMenu(
     { label: tr('cloud.open'), icon: 'folder-open', onSelect: () => void open(), testID: `cloud-menu-open-${p.id}` },
     // its address: opens it on another computer, or for a member of its organization (cloud-link.ts)
     { label: tr('cloud.copy_link'), icon: 'link', onSelect: () => copy(cloudLink(p.id)), testID: `cloud-menu-link-${p.id}` },
+    // a read-only link anyone opens without an account (public-share.tsx)
+    { label: tr('public.menu'), icon: 'globe', onSelect: () => sharePublicly(p.id), testID: `cloud-menu-public-${p.id}` },
     !!p.dir && { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir!), testID: `cloud-menu-path-${p.id}` },
     !!to.length && {
       label: tr('cloud.move_to'),

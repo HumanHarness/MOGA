@@ -2,7 +2,9 @@
 // transform, opacity, filters, clip and mask for each transition type (core/types.ts TRANSITIONS says what each does
 // on the frame). Pure: the same phase always gives the same look.
 import { clamp } from '../core/core.ts';
-import type { TransitionType } from '../core/types.ts';
+import type { Compiled, Live, TransitionType } from '../core/types.ts';
+import { nextGroup } from '../core/compiled-layers.ts';
+import { anchorOffset } from './props.ts';
 
 export const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 // how fast eIO moves at k (its slope), for motion blur on the moving transitions
@@ -39,6 +41,42 @@ export type GroupLook = {
   sx: number;
   round: number;
 };
+
+/** In the parent, the next sibling's entrance is this group's exit. Opening the group shows its local frame. */
+export function frameLook(c: Compiled, live: Live, localFrame = false) {
+  return groupLook({
+    inType: localFrame ? null : live.inType,
+    outType: localFrame ? null : live.outType,
+    pin: live.pin,
+    pout: live.pout,
+    W: c.meta.width,
+    H: c.meta.height,
+    fps: c.meta.fps,
+    inDur: live.group.transition?.dur || 0.001,
+    outDur: nextGroup(c, live.group)?.transition?.dur || 0.001,
+  });
+}
+
+/** The transition draws the contents of the frame. Its placement moves that whole result in the parent. */
+export function applyGroupLook(se: HTMLDivElement, worlds: HTMLDivElement[], id: string, look: GroupLook, p: Record<string, any> | undefined, c: Compiled) {
+  se.style.filter = look.filter;
+  for (const world of worlds) world.style.filter = look.worldFilter;
+  se.style.clipPath = look.clip;
+  se.style.webkitMaskImage = look.mask;
+  se.style.maskImage = look.mask;
+  se.style.zIndex = look.z;
+  se.style.transformOrigin = look.origin;
+  se.style.backfaceVisibility = look.hide;
+  sceneBlur(se, id, look.sx, look.round);
+  const dx = p ? p.x - c.meta.width / 2 : 0;
+  const dy = p ? p.y - c.meta.height / 2 : 0;
+  const transform =
+    p && (dx || dy || p.rotate || p.scale !== 1 || p.anchorX != null || p.anchorY != null)
+      ? `translate(${dx}px,${dy}px) rotate(${p.rotate}deg) scale(${p.scale})${anchorOffset(p)} `
+      : '';
+  se.style.transform = transform + look.tr;
+  se.style.opacity = String(look.op * clamp(p?.opacity ?? 1));
+}
 
 /** The look of a group at phase pin (its transition in, 0 → 1) and pout (the next one's, over it). */
 export function groupLook(a: {
@@ -177,32 +215,40 @@ export function groupLook(a: {
   return { tr, op, filter, worldFilter, drift, clip, mask, z, origin, hide, sx: mbx * 0.3, round };
 }
 
-/** A hidden <svg> for filters, added to `root`. */
-export function svgDefs(root: HTMLElement): SVGSVGElement {
-  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  defs.setAttribute('width', '0');
-  defs.setAttribute('height', '0');
-  defs.style.position = 'absolute';
-  root.appendChild(defs);
-  return defs;
+const SVG = 'http://www.w3.org/2000/svg';
+const definitions = new WeakMap<HTMLElement, { svg: SVGSVGElement; filters: Map<string, SVGFilterElement> }>();
+let filterId = 0;
+
+/** Chromium snapshots the contents of a drawable canvas for a grade. Referenced filters must be inside that snapshot. */
+export function stageFilter(parent: HTMLElement, key: string): SVGFilterElement {
+  let defs = definitions.get(parent);
+  if (!defs) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('width', '0');
+    svg.setAttribute('height', '0');
+    svg.style.position = 'absolute';
+    parent.appendChild(svg);
+    defs = { svg, filters: new Map() };
+    definitions.set(parent, defs);
+  }
+  let filter = defs.filters.get(key);
+  if (!filter) {
+    filter = document.createElementNS(SVG, 'filter');
+    filter.id = `moga-blur-${++filterId}`;
+    defs.svg.appendChild(filter);
+    defs.filters.set(key, filter);
+  }
+  return filter;
 }
 
-/** A moving shot's motion blur: a Gaussian stretched along x (an SVG filter in `defs`), plus a round defocus. */
-export function sceneBlurrer(defs: () => SVGSVGElement, depth: number) {
-  return (se: HTMLDivElement, id: string, sx: number, round: number) => {
-    const keep = se.style.filter.replace(/url\(#tb-[^)]*\)\s*/g, '');
-    if (sx < 0.3 && round < 0.05) return void (se.style.filter = keep);
-    const d = defs();
-    const fid = `tb-${depth}-${id}`.replace(/[^\w-]/g, '_');
-    let f = d.querySelector<SVGFilterElement>('#' + fid);
-    if (!f) {
-      f = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
-      f.id = fid;
-      for (const [k, v] of Object.entries({ x: '-10%', y: '-10%', width: '120%', height: '120%' })) f.setAttribute(k, v);
-      f.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'feGaussianBlur'));
-      d.appendChild(f);
-    }
-    f.firstElementChild!.setAttribute('stdDeviation', `${(sx + round).toFixed(2)} ${round.toFixed(2)}`);
-    se.style.filter = `url(#${fid}) ${keep}`.trim();
-  };
+/** A moving shot's motion blur: a Gaussian stretched along x, plus a round defocus. */
+export function sceneBlur(se: HTMLDivElement, id: string, sx: number, round: number) {
+  if (sx < 0.3 && round < 0.05) return;
+  const f = stageFilter(se.parentElement!, 'transition:' + id);
+  if (!f.firstElementChild) {
+    for (const [k, v] of Object.entries({ x: '-10%', y: '-10%', width: '120%', height: '120%' })) f.setAttribute(k, v);
+    f.appendChild(document.createElementNS(SVG, 'feGaussianBlur'));
+  }
+  f.firstElementChild!.setAttribute('stdDeviation', `${(sx + round).toFixed(2)} ${round.toFixed(2)}`);
+  se.style.filter = `url(#${f.id}) ${se.style.filter}`.trim();
 }

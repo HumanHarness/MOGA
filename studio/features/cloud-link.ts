@@ -3,10 +3,10 @@
 // they have one, else the project from the cloud (cloud_open). The Hub decides who may: its owner, and the members of
 // the organization whose space keeps it (hub/who.ts may); anyone else is told there is no such project, so the
 // address can go to a teammate or to one's own other computer, and is no use to anybody else.
-import { op, WEB, type ProjectEntry } from '../api';
+import { rpc, op, WEB, type ProjectEntry } from '../api';
+// where the web version lives: links point there from the desktop app too, so they open on any computer
+import { WEB_APP } from '../../core/place-link.ts';
 
-/** Where the web version lives: links point there from the desktop app too, so they open on any computer. */
-export const WEB_APP = 'https://app.trymoga.app/';
 const PROJECT_ID = /^pj[a-z2-7]{20}$/;
 type Page = { location: { href: string } };
 
@@ -29,6 +29,39 @@ export function linkedCloud(href: string): string | null {
 export async function openCloud(id: string): Promise<ProjectEntry> {
   const mine = await op<{ projects: { id: string; dir?: string }[] }>('cloud_projects', { space: 'all' }).catch(() => null);
   const dir = mine?.projects.find((p) => p.id === id)?.dir;
-  if (dir) return op<ProjectEntry>('open_project', { dir });
-  return op<ProjectEntry>('cloud_open', { id });
+  if (dir) return rpc('open_project', { dir });
+  return op<ProjectEntry>('cloud_open', { id, later: true });
+}
+
+type Back = { state: string; verifier: string; back: string };
+const SIGNING_IN = 'moga.signing-in';
+
+/** Signs this browser in by sending the page to the sign-in page (hub_sign_in redirect_uri), which brings it back to
+ * this origin with ?code and ?state; finishSignIn then puts the address back as it was (back: a cloud project's), so
+ * the link opens the project once the person signed in. The verifier waits in this browser's storage meanwhile. */
+export async function signInAway(page: Page & { location: { assign(u: string): void } }, save: (k: string, v: string) => Promise<unknown>) {
+  const back = page.location.href;
+  const state = crypto.randomUUID();
+  const r = await op<{ url: string; code_verifier: string }>('hub_sign_in', { redirect_uri: new URL('/', back).href, state });
+  await save(SIGNING_IN, JSON.stringify({ state, verifier: r.code_verifier, back } satisfies Back));
+  page.location.assign(r.url);
+}
+
+/** The page back from the sign-in page (?code and ?state, the state signInAway kept): signs in with the code, and the
+ * address it left from (null: not back from signing in). Throws when the code does not sign in. */
+export async function finishSignIn(
+  href: string,
+  read: (k: string) => Promise<string | null>,
+  drop: (k: string) => Promise<unknown>,
+): Promise<{ back: string } | null> {
+  const u = new URL(href);
+  const code = u.searchParams.get('code');
+  const state = u.searchParams.get('state');
+  if (!code || !state) return null;
+  const kept = await read(SIGNING_IN).catch(() => null);
+  const b = kept ? (JSON.parse(kept) as Back) : null;
+  if (!b || b.state !== state) return null;
+  await drop(SIGNING_IN);
+  await op('hub_sign_in_check', { code, code_verifier: b.verifier });
+  return { back: b.back };
 }

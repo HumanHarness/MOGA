@@ -3,7 +3,7 @@
 // by it and compare mode's outlines draw in the same colour: changed amber, added green, removed red.
 import type { Unit } from '../api';
 import { activeTab } from '../store';
-import { scoped, scopedComputed } from '../scope';
+import { scopedComputed } from '../scope';
 import type { Label } from '../ui/labels';
 import { changes } from './review';
 
@@ -27,7 +27,7 @@ export type DiffStatus = Unit['status'];
 export const DIFF_LOOK: Record<DiffStatus, Label> = { changed: 'amber', added: 'green', removed: 'red' };
 
 /** The element a unit is about, by the id the element list and the stage know it by: a layer, or a nested composition. */
-const elementOf = (u: Unit) => (u.kind === 'layer' ? u.layer : u.kind === 'scene' ? u.scene : undefined);
+const elementOf = (u: Unit) => (u.kind === 'layer' ? u.layer : undefined);
 /** The step's unit for each element of the composition shown, by id; empty outside compare mode. */
 export const diffUnits = scopedComputed(() => {
   const out = new Map<string, Unit>();
@@ -49,6 +49,3 @@ export const insideUnits = scopedComputed(() => {
 export const diffStatus = scopedComputed(() => new Map([...diffUnits()].map(([id, u]) => [id, u.status] as const)));
 /** The step's removed elements, in the order the diff lists them: the after side lacks them, so the list adds them. */
 export const removedElements = scopedComputed(() => [...diffStatus()].flatMap(([id, s]) => (s === 'removed' ? [id] : [])));
-
-/** The element list's row the pointer rests on in compare mode: its outline on the frame stands out. */
-export const diffHovered = scoped<string | null>(null);

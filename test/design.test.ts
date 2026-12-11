@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkDesign, checkImports, checkSize, checkStudioStyle, REPO, tightenSize } from '../scripts/design-lint.ts';
+import { checkDesign, checkImports, checkProtocols, checkSize, checkStudioStyle, REPO, tightenSize } from '../scripts/design-lint.ts';
 
 const design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
 const rules = (xs: { rule: string }[]) => xs.map((x) => x.rule).sort();
@@ -87,6 +87,21 @@ test('the desktop Studio separates with tonal blocks, never lines', () => {
   assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
 });
 
+test('a studio element takes its icon from elementLook, never one written in place', () => {
+  const mention = `out.push({ key, label: p.layer, icon: 'component', ref: { kind: 'layer', id: p.layer, label: p.layer } });`;
+  const map = `export const REF_ICON: Record<Ref['kind'], IconName> = { media: 'image', layer: 'component', example: 'quote' };`;
+  const ternary = `<Icon name={scope()!.element ? 'component' : 'clapperboard'} size={14} />`;
+  for (const bad of [mention, map, ternary]) assert.deepEqual(rules(checkStudioStyle('studio/features/x.tsx', bad)), ['style/element-icon']);
+  const good = [
+    `out.push({ key, label: p.layer, icon: elementLook(p.layer, tl.composition).icon, ref: { kind: 'layer', id: p.layer } });`,
+    `export const REF_ICON: Record<Exclude<Ref['kind'], 'layer'>, IconName> = { media: 'image', example: 'quote' };`,
+    `<Icon name={scope()!.element ? elementLook(scope()!.element!).icon : compositionIcon(c)} size={14} />`,
+    // a quote of a moment is not an element: its own icon
+    `out.push({ key, icon: 'scan', run: () => quoteSelection(null) });`,
+  ];
+  for (const ok of good) assert.deepEqual(checkStudioStyle('studio/features/x.tsx', ok), []);
+});
+
 test('a studio dialog takes a share of the window, never a fixed height', () => {
   const bad = `<Dialog open={a()} onOpenChange={({ open }) => !open && a.set(null)} style={{ width: 560, maxHeight: 640 }} class="m-auto">`;
   assert.deepEqual(rules(checkStudioStyle('studio/X.tsx', bad)), ['style/dialog-fit']);
@@ -139,4 +154,32 @@ function B() { return (<View class="rounded-(--radius-xl) p-(--space-2)"><TextFi
   const files = [{ rel: 'studio/features/x.tsx', text: bad }];
   assert.deepEqual(checkCorners(files, { 'studio/features/x.tsx': 2 }), []);
   assert.equal(checkCorners(files, { 'studio/features/x.tsx': 1 }).length, 2);
+});
+
+test('a protocol whose ends sit in two DPs, skip its contract or have no model is rejected', () => {
+  const sync = { name: 'live sync', contract: 'core/sync-patch.ts', ends: ['ops/live-copy.ts', 'hub/room.ts'], model: 'formal/system/System.tla' };
+  const both = [
+    { rel: 'ops/live-copy.ts', text: "import { diffFiles } from '../core/sync-patch.ts';" },
+    { rel: 'hub/room.ts', text: "import { applyAll } from '../core/sync-patch.ts';" },
+  ];
+  const d = { ...structuredClone(design), protocols: [sync] };
+  assert.deepEqual(
+    checkProtocols(d, both, () => true),
+    [],
+  );
+  // the copy moved back into the document model: each end relies on the other, so the matrix cannot order them
+  const apart = structuredClone(d);
+  apart.frs[0].modules.push('ops/live-copy.ts');
+  for (const f of apart.frs.slice(1)) f.modules = (f.modules ?? []).filter((m: string) => m !== 'ops/live-copy.ts');
+  assert.deepEqual(rules(checkProtocols(apart, both, () => true)), ['axiom/protocol']);
+  // an end with messages of its own, and no model
+  const own = [both[0], { rel: 'hub/room.ts', text: "type ToRoom = { t: 'change' };" }];
+  assert.deepEqual(rules(checkProtocols(d, own, () => false)), ['axiom/protocol', 'axiom/protocol']);
+});
+
+test('the repo protocols hold', () => {
+  const files = (design.protocols ?? []).flatMap((p: { ends: string[] }) =>
+    p.ends.map((rel) => ({ rel, text: fs.readFileSync(path.join(REPO, rel), 'utf8') })),
+  );
+  assert.deepEqual(checkProtocols(design, files), []);
 });

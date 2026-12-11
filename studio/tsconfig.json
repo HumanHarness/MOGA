@@ -1,5 +1,5 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "compilerOptions": { "allowImportingTsExtensions": true },
+  "compilerOptions": { "allowImportingTsExtensions": true, "lib": ["ES2023", "ESNext.Disposable", "DOM"] },
   "include": ["**/*.ts", "**/*.tsx"]
 }

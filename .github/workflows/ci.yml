@@ -1,40 +1,57 @@
 name: moga-ci
-# Light on purpose: format, lint (including the design lint), types and fast tests, with no ffmpeg.
-# Rendering and scene CI with golden frames run locally in `pnpm check`
-# (the pre-push hook), where the machine already has Chromium and ffmpeg. One browser check runs here: the web Studio
-# must start (test/web-boot.test.ts), since a Node module with no browser version turns the page white as it loads.
-# A PR runs once (pull_request) and main once (push): a push to a PR branch no longer runs the same checks twice, and
-# a newer push to a PR cancels the run it replaces.
-# A change only to docs/ or to Markdown at the top (README, AGENTS, GLOSSARY) runs nothing: no check reads them, except
-# the design lint, which reads docs/design.md. Markdown elsewhere (skills/, examples/) is what MOGA reads, so it runs.
+# A trusted main push also triggers UAT after this workflow succeeds. Keep the main docs filter for that deploy.
+# Start the workflow for every PR so each job reports a status, including on prose-only changes.
 on:
   push:
     branches: [main]
     paths: ['**', '!docs/**', 'docs/design.md', '!*.md']
   pull_request:
-    paths: ['**', '!docs/**', 'docs/design.md', '!*.md']
 concurrency:
   group: moga-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ci: ${{ steps.paths.outputs.ci }}
+      ui: ${{ steps.paths.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          sparse-checkout: |
+            scripts
+            test
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, package-manager-cache: false }
+      # For a PR, HEAD is the tested merge commit. A push may span several commits; if its old tip is
+      # outside the shallow clone (or was force-pushed away), changes.ts selects every check.
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/changes.ts "$BASE" >> "$GITHUB_OUTPUT"
   check:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:fast
   web:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
+        with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       # The runner image already has Chrome's system libraries, so only Playwright's headless shell is downloaded (no
       # apt step, which took 20 s to 5 min), and it is cached per Playwright version.
@@ -46,3 +63,38 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
+  # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
+  ui-perf:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ui != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Install verified NSH release
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
+          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$archive"
+          printf '%s  %s\n' d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm exec playwright install --only-shell chromium
+      - run: pnpm web:build
+      - run: pnpm ui:budget
+      - if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-perf
+          path: out/ui-budget/
+          retention-days: 14

@@ -10,9 +10,27 @@ MOGA makes motion videos that people and agents edit as data, check against a pe
 A folder that holds compositions, assets, media, a taste and a library.
 _Avoid_: workspace, repo
 
+**About** (简介):
+A project's own few lines on what it is for and who it is for, set in its settings (工程设置, `project_settings`) and kept in `moga.json`. Publishing the project as a project package starts its description from them.
+_Avoid_: description (that is what someone wrote after looking at an item), summary, metadata
+
 **Composition**:
-A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
+A video with its own size, frame rate, length and elements. Every composition is independent and has one entry in the project's library. Several elements can show the same composition.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
+
+**Nesting elements** (预合成):
+Moving elements of a composition into a new composition and putting a composition element that shows it in their place, so every frame draws as before and the animation, made once, can be nested elsewhere (`nest_elements`). After Effects calls it Pre-compose.
+_Avoid_: precomp (the result is a composition), grouping
+
+**Composition instance**:
+An element that shows a composition inside another. Its placement and timing belong to the parent. Its contents belong to the composition it shows.
+
+**Anchor point** (锚点):
+The point of an element that its position (`x`, `y`) places in the composition that holds it. Rotation and scale act around this point. Each axis (`anchorX`, `anchorY`) is measured in pixels from the element box's top-left corner and defaults to the midpoint of that axis. Each can have its own keyframes.
+
+**Adjusting an element** (调整):
+Showing one picked element's values and keyframes in the composition it is in: its values under its row in the element list, its keyframes over the play bar. Only a composition opens in a tab of its own, so this is where a shape, a text or a component is tuned.
+_Avoid_: element tab (no new one opens), inspector (the frame's hover tool)
 
 **Crop**:
 The region of a nested composition a composition element shows (`crop: { x, y, w, h }`, in that composition's own pixels), fitted into the element's box. The composition itself is unchanged; another element can show another region of it.
@@ -31,8 +49,12 @@ One thing a composition shows or plays, with its own start and end in that compo
 _Avoid_: layer, track, item, node
 
 **Video element**:
-An element that plays footage from the project's media.
+An element that plays footage from the project's media, with its own sound.
 _Avoid_: footage layer, clip
+
+**Own sound**:
+The sound a video element's file carries, played with it in the Studio and in renders (原声): from where its footage plays, for as long as it shows, at its `volume` (keyframed as a volume curve), silent with `muted`. Never added again as an audio element.
+_Avoid_: original audio, linked audio, embedded track; 视频音频
 
 **Audio element**:
 An element that plays music, a voice-over or a sound effect.
@@ -98,17 +120,45 @@ _Avoid_: skin, theme alone (light or dark), taste (a project's rules)
 The few lines beside the player that make a component follow another tool's clock: React's props, Remotion's current frame, HyperFrames' seek.
 _Avoid_: adapter (HyperFrames' own word for its runtime plugins), integration, plugin (MOGA's are project plugins)
 
+**Project link** (工程链接):
+An address that opens a project at a place in it: the tab in front and the change looked at. The web version keeps it in its address bar, the desktop app opens it as `moga://open?…`, and an agent gets one with `link` to hand the person.
+_Avoid_: deep link, permalink, URL state
+
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
+
+**Cloud render** (云端成品):
+A video a render wrote, sent to a space on MOGA Hub so its people download it on any computer: by a person (上传到云端 on an export) or by an agent rendering on any computer (`cloud_render`), which hands the person a download link instead of passing the file through a chat. Private to the space, counted in its quota, listed in the Home's 云端成品, deleted to give its room back ([decision](docs/decisions/hub.md#cloud-renders)).
+_Avoid_: cloud export, upload (for the thing kept), output
+
+**End-to-end encryption** (端到端加密):
+A project's setting (`e2ee_project`, moga.json `e2ee`) that sends its files to MOGA Hub sealed with a key only the person's devices hold, so neither the Hub nor anyone who runs it can read them. Off by default: then MOGA keeps the files readable and can help recover them ([decision](docs/decisions/sync.md#e2ee)).
+_Avoid_: E2EE (in what a person reads), encryption at rest (Cloudflare's, which MOGA's own staff can read through), zero-knowledge
+
+**Account key** (加密密钥):
+The 32 random bytes that seal a person's end-to-end encrypted projects, made on a device by `e2ee_setup` and kept only in that device's MOGA home; a project names it by its fingerprint, never by the key.
+_Avoid_: password, master password, private key (there is no key pair yet)
+
+**Recovery key** (恢复密钥):
+The account key written out as 55 letters and digits in groups of five, the one way to open encrypted projects on another device (`e2ee_unlock`) or after every device is lost. MOGA never sees it and cannot recover it.
+_Avoid_: recovery code, backup code, seed phrase, mnemonic
+
+**Encryption at rest** (静态加密):
+What the Hub does to everything it keeps (media chunks, cloud saves, covers, a room's project and change log) before Cloudflare's storage holds it: it seals it with the Hub's own key, so a copy of the bucket or of a room's storage is unreadable without that key. The running Hub still reads it all; it is not end-to-end encryption, and nobody sets anything up for it ([decision](docs/decisions/hub.md#at-rest)).
+_Avoid_: E2EE, zero-knowledge (for this)
 
 **Private package**:
 A package a person published that only lives in their private space: it opens by its link (its page, its file) for them and for MOGA, but is in no list, search or hot tags, and its pages say noindex. Every upload starts private unless its publisher is trusted; it counts toward the private space's quota (1 GB) with their cloud saves.
 _Avoid_: secret, hidden, draft, unlisted (unlisting is the publisher taking a package off the Hub entirely)
 
 **Publication request** (申请公开):
-A package's owner asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. An update of a public package from an owner who is not trusted is reviewed on its own, while the version approved before stays listed.
+A package's owner, a Marketplace creator, asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. An update of a public package from an owner who is not trusted is reviewed on its own, while the version approved before stays listed.
 _Avoid_: submission, moderation ticket
+
+**Marketplace creator** (素材市场创作者):
+A person who may ask for their packages to be listed on the Marketplace: they redeemed an invite code from trymoga.app on their MOGA Hub account (`hub_creator`), or staff made them one. Anyone signed in still publishes to their private space; trusted publishers and staff are creators already. One invite makes one account a creator.
+_Avoid_: beta tester, member (the beta's word for who redeemed a code), verified
 
 **Trusted publisher**:
 A person MOGA marked trusted: what they publish is public at once, with no publication request, and MOGA can still take it down with a reason.
@@ -117,6 +167,22 @@ _Avoid_: verified (a word for who someone is, not for what MOGA lets them do), w
 **Staff** (MOGA 管理员):
 A person who runs MOGA Hub: the role org-moga-admin in MOGA's own WorkOS organization. Signed in as themselves, they review uploads, trust people and set plans, and for any one action may act as MOGA (publish under @moga/, take a package down), which the Hub's audit trail records under their name.
 _Avoid_: admin token (MOGA's break-glass key, not a person), superuser, moderator
+
+**Organization** (组织):
+A space several people share on MOGA Hub, its people kept by WorkOS, one owner who pays for it. It opens only once its seats are paid for, by a subscription or a period paid once; a person's own plan never pays for one ([lifecycle](docs/decisions/hub.md#lifecycle)).
+_Avoid_: team (Team is its plan), workspace, group
+
+**Seat** (席位):
+A place in an organization, taken by a member or an open invitation, paid for by the organization's owner; it brings its storage to the organization's pooled space, never to the member's own.
+_Avoid_: license, member (a member takes a seat; a seat can be free)
+
+**Prepaid period** (单次购买):
+A plan paid once for 1, 3 or 12 months and renewed by hand (the way to pay with WeChat Pay), beside the subscription that renews by card; one or the other at a time.
+_Avoid_: one-off subscription, top-up
+
+**Past due** (扣费失败):
+A paid period ended and its charge failed: everyone keeps working, nobody new joins, and 7 days later, unpaid, it is suspended (read only).
+_Avoid_: overdue, frozen, locked
 
 **Auto sync**:
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
@@ -142,6 +208,10 @@ _Avoid_: host, runner, executor
 MOGA's own short film with its footage, pictures and music, to try things on and where the onboarding tour runs: the official project package @moga/sample (or @moga/sample-en), opened from the Marketplace as a copy of one's own; MOGA does not ship it.
 _Avoid_: demo project, template, starter
 
+**Public link**:
+A read-only link to a cloud project (app.trymoga.app/s/<token>) that anyone opens in the browser without an account, showing the project as it is now: its work always, and its chats, version history, documents and feedback only when its owner ticked them. Paid plans only; an organization's policy decides whether its members may make one.
+_Avoid_: public project (the older way), share link (say which: a project link opens only for members), embed
+
 **Public project**:
 A cloud save its owner made public before projects were packages. The ones under an open license moved into the Marketplace as project packages; the others can still be opened by their id, and no new one is made.
 _Avoid_: for anything new (a project is shared as a project package), shared project, fork (an opened copy is the opener's own)
@@ -154,8 +224,20 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Proxy** (代理):
+A small copy of a large video (720p H.264) made where the video was added and kept in the cloud beside it, so another device can look, trim and keyframe before the original arrives, or when it never will. Never rendered or exported from.
+_Avoid_: preview file, low-res, thumbnail (a still)
+
+**Only on A** (只在 A 上):
+A media file whose bytes are on one device only and named by the project everywhere, with the reason on its entry: still uploading, the device offline, the space full, or kept off the cloud on purpose. Every copy shows it so; it is never a missing file.
+_Avoid_: half-synced, partial sync, missing (for this)
+
+**Reservation**:
+Room in a space taken for one upload before its first chunk is sent: the whole file's size, counted in the quota until the room links the file or the reservation lapses (a day without a chunk). An upload that does not fit is refused before it starts.
+_Avoid_: hold, lock, quota check (for this)
+
 **Missing file**:
-A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away) and is not still coming. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
+A media file an element shows that is no longer where it was (deleted or moved by hand, lost from the browser's storage, a linked video moved away), is not still coming and is not only on another device. It keeps its id, so the elements that show it are unchanged; they show nothing until it is relinked or downloaded again.
 _Avoid_: offline media, broken file, lost asset
 
 **Relink**:
@@ -221,16 +303,20 @@ An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: t
 _Avoid_: bezier handles, easing graph
 
 **Curve area**:
-The plot under the play bar's track in an element's tab: the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project (存到工程) or as one of the person's own presets for every project (我的预设, synced with their account).
+The plot under the play bar's track while an element is adjusted (or in an element's tab): the picked value's keyframes over its time, lined up with the track, in 数值曲线 (the value) or 速度曲线 (each move as progress 0 to 1). The speed curve into the picked keyframes shows its handles; 曲线预设 sets any ease, and keeps one as an ease token of the project (存到工程) or as one of the person's own presets for every project (我的预设, synced with their account).
 _Avoid_: graph editor, curve editor
 
 **Volume curve**:
-An audio element's volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
+An audio element's (or a video element's own sound's) volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
 _Avoid_: envelope, automation
 
 **Param**:
 A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that. A component's props are params too (`attr:<name>`, declared in its `schema.json`, `title` the name a person reads, `x-moga-group` the visible part of the picture it changes, such as 标题 or 注释; a component with more than 6 groups every one, and the params without a group form one group). Either kind is one of five: number, color, boolean, text, choice. In an element's own tab the Studio lists them under the tabs, and the moments any of them has a keyframe at are its keyframes A, B, C, each a press away there and on the play bar; a value set at one sets that keyframe (`set_param`). The agent and a person edit the same keyframes, and each sees the other's changes.
 _Avoid_: uniform, variable
+
+**Held value**:
+A value a person is still moving (a slider or number dragged, a colour dragged, a keyframe slid along the play bar, a field typed in): shown at once in its row and on the stage, never written; it is written once, as one change, when the hand lets go ([decision](docs/decisions/studio.md#held-values)).
+_Avoid_: live edit, autosave
 
 **Token**:
 A named design value (a colour, a corner, a spring, a type size) that elements use instead of a raw value.
@@ -251,7 +337,7 @@ _Avoid_: constraint, policy
 ### Judging a video
 
 **Feedback**:
-What a person or a model says about a moment, a stretch, an element or a whole composition.
+What a person or a model says about a moment, a stretch, an element or a whole composition, or about any other library item: a video, a picture, a sound, an asset, a rule, a skill or a code file.
 _Avoid_: note, comment, review note
 
 **Verdict**:

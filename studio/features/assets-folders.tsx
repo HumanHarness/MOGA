@@ -4,12 +4,13 @@ import { unzoom } from '../ui/zoom';
 import { computed, untracked, platform, Text, View, type PanEvent, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
-import { op } from '../api';
-import { info, tell, tellError } from '../store';
+import { rpc } from '../api';
+import { askName } from '../ui/ask';
+import { tell, tellError } from '../store';
 import { beforeProject } from '../before-project';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
-import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Listing, type Row } from './assets-library';
+import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Row } from './assets-library';
 
 export const enter = (f: string) => {
   folder.set(f);
@@ -17,7 +18,7 @@ export const enter = (f: string) => {
 };
 export async function moveRows(rows: Row[], to: string) {
   const w = here();
-  await op('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
+  await rpc('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
   await w.run(() => {
     picked.set([]);
     tell(tr('library.moved', { n: rows.length, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) });
@@ -35,7 +36,7 @@ export async function makeFolder() {
   for (let i = 1; taken.has(name); i++) name = `${base} ${i}`;
   const path = folder() ? `${folder()}/${name}` : name;
   const w = here();
-  await op('make_folder', { folder: path });
+  await rpc('make_folder', { folder: path });
   await w.run(async () => {
     await browse();
     newName.set(name);
@@ -52,9 +53,46 @@ export async function renameFolder() {
   if (!name || name === from.slice(parent ? parent.length + 1 : 0)) return;
   const w = here();
   try {
-    await op('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
+    await rpc('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
   } catch (e) {
     w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+  }
+  await w.run(() => browse());
+}
+
+/** Renames a folder from its right-click menu: asks for the new name, as an item's 重命名 does. */
+export async function askRenameFolder(f: { path: string; name: string }) {
+  const to = (await askName({ title: tr('menu.library.rename_ask', { name: f.name }), name: f.name, action: tr('menu.rename') }))?.trim().replaceAll('/', ' ');
+  if (!to || to === f.name) return;
+  const parent = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+  const w = here();
+  try {
+    await rpc('rename_folder', { folder: f.path, to: parent ? `${parent}/${to}` : to });
+  } catch (e) {
+    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+  }
+  await w.run(() => browse());
+}
+/** Moves a folder, with everything filed under it, into another (or to the top: ''). */
+export async function moveFolder(from: string, to: string) {
+  const name = from.slice(from.lastIndexOf('/') + 1);
+  const w = here();
+  try {
+    await rpc('rename_folder', { folder: from, to: to ? `${to}/${name}` : name });
+    w.run(() => tell(tr('library.moved', { n: 1, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) }));
+  } catch (e) {
+    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
+  }
+  await w.run(() => browse());
+}
+/** Removes a folder and the folders in it; what was filed there moves up to its parent, nothing is deleted. */
+export async function removeFolder(f: { path: string; name: string }) {
+  const w = here();
+  try {
+    await rpc('remove_folder', { folder: f.path });
+    w.run(() => tell(tr('library.folder_removed', { name: f.name })));
+  } catch (e) {
+    w.run(() => tellError((e as Error).message, e));
   }
   await w.run(() => browse());
 }
@@ -73,7 +111,7 @@ scopeEffect(() => {
   listing();
   if (beforeProject()) return;
   const w = here();
-  void op<{ folders: { path: string }[] }>('browse', {
+  void rpc('browse', {
     folder: '',
     deep: false,
   }).then(async (top) => {
@@ -81,7 +119,7 @@ scopeEffect(() => {
     const walk = async (fs: { path: string }[]) => {
       for (const f of fs) {
         out.push(f.path);
-        await walk((await op<Listing>('browse', { folder: f.path }, w)).folders);
+        await walk((await rpc('browse', { folder: f.path }, w)).folders);
       }
     };
     await walk(top.folders);
@@ -101,7 +139,7 @@ export function Crumbs() {
         testID="crumb-top"
       >
         <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${folder() ? 'text-muted-foreground' : 'font-medium text-foreground'}`}>
-          {info()?.name ?? tr('library.project')}
+          {tr('panel.library')}
         </Text>
       </Press>
       {parts().map((p, k) => (
@@ -165,8 +203,9 @@ export async function dropAt(p: { x: number; y: number }) {
 export const dragProps = (r: Row) => ({
   panActivation: DRAG_SIDEWAYS,
   onPanStart: () => {
-    if (r.project) return;
+    if (r.project || r.inline) return;
     const many = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [];
+    if (many.some((x) => x.inline)) return;
     carrying.set(many.length > 1 ? many : [r]);
   },
   onPanEnd: (e: PanEvent) => {

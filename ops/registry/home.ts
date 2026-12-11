@@ -7,6 +7,7 @@ import type { Entry } from '../../core/log.ts';
 import type { Operation } from '../operation.ts';
 import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
+import { memoryState, setMemoryCap } from '../memory.ts';
 import { PERIODS, recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
@@ -25,6 +26,28 @@ import {
 } from '../beta.ts';
 
 export const HOME_OPERATIONS: Operation[] = [
+  {
+    name: 'memory',
+    fr: 'FR1',
+    description:
+      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window), and how many pages paint at once for a render (`render_workers`, unless render is given workers), a desktop bake (`bake_pages`) and the web version's bake (`web_bake_stages`). `available` is the GiB the device has free now; below `reserve`, every page of a job but its first pauses until memory is back.",
+    input: { type: 'object', properties: {} },
+    run: () => memoryState(),
+  },
+  {
+    name: 'set_memory',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      "Cap the memory MOGA may use on this device, in GiB (0: MOGA decides, half of the machine's); 1.5 GiB of it stays with the Studio's window. Fewer pages then paint at once, so renders and bakes take longer but leave the rest of the computer room. Kept in the MOGA home; returns what memory answers.",
+    input: { type: 'object', required: ['gib'], properties: { gib: { type: 'number', minimum: 0, maximum: 256, description: 'GiB, or 0 for automatic' } } },
+    positional: ['gib'],
+    run: (_ctx, i) => {
+      setMemoryCap(i.gib);
+      return memoryState();
+    },
+  },
   {
     name: 'usage',
     fr: 'FR10',
@@ -92,7 +115,7 @@ export const HOME_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR11',
     description:
-      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). In a project it also carries the agent conversations those steps belong to (the latest five; chat names one to put first): each message with the tools it called, and for the conversations MOGA runs itself what the model was sent, request by request (system prompt, messages, tool answers), so a report shows why the agent did what it did; conversations: false leaves them out. Returns the file's path, in a project its URL under /files/, and with inline its contents.",
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). In a project it also carries the agent conversations those steps belong to (the latest five; chat names one to put first): each message with the tools it called, and for the conversations MOGA runs itself what the model was sent, request by request (system prompt, messages, tool answers), so a report shows why the agent did what it did; conversations: false leaves them out. Returns the file's path, in a project its URL under /files/ for the default destination, and with inline its contents.",
     input: {
       type: 'object',
       properties: {
@@ -103,6 +126,7 @@ export const HOME_OPERATIONS: Operation[] = [
         entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
         chat: { type: 'string', pattern: '^c[a-z0-9]{4,24}$', description: 'A conversation to carry first, whether or not its steps are in the log' },
         conversations: { type: 'boolean', default: true, description: 'Carry the agent conversations (default true)' },
+        to: { type: 'string', minLength: 1, description: 'Destination folder for the export' },
         inline: { type: 'boolean', default: false, description: "Also return the file's contents (the web app saves them as a download)" },
       },
     },
@@ -119,12 +143,12 @@ export const HOME_OPERATIONS: Operation[] = [
       const traces = at && i.conversations !== false ? scrubHome(tracesOf(at, base.entries, i.chat)) : [];
       const bundle = traces.length ? { ...base, conversations: traces, counts: { ...base.counts, conversations: traces.length } } : base;
       const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
-      const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
+      const dir = i.to ? path.resolve(at ?? '.', i.to) : ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, name);
       const content = JSON.stringify(bundle, null, 2);
       fs.writeFileSync(file, content);
-      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), ...(i.inline ? { content } : {}), counts: bundle.counts };
+      return { path: file, ...(!i.to && ctx.outDir ? { url: `/files/logs/${name}` } : {}), ...(i.inline ? { content } : {}), counts: bundle.counts };
     },
   },
   {

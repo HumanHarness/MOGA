@@ -1,65 +1,44 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
 // Protocol (shared with the promo render.cjs): window.ready, window.TOTAL, window.renderFrame(t).
-// Frame-exact: window.FRAMES and window.renderFrameIndex(n).
 // Component layers are the project's own custom elements (doc.components: a module whose default export is the element
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
 import { bakedPlayer } from './baked.ts';
-import { clipPainter } from './clip-video.ts';
-import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
-import {
-  compile,
-  layerProps,
-  groupsAt,
-  groupOf,
-  layerLive,
-  layersOf,
-  duration,
-  clamp,
-  resolve,
-  easeAt,
-  easeSpec,
-  mixValue,
-  unitDelays,
-  MOTION_DEFAULTS,
-  nestedTime,
-} from '../core/core.ts';
+import { Runs, paintRun, type Painter } from './batch.ts';
+import { previewClips } from './preview-clips.ts';
+import { layerWindows, LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
+import { compile, layerProps, groupsAt, groupOf, layerLive, layersOf, duration, clamp, resolve, unitDelays, nestedTime } from '../core/core.ts';
+import { groupTransform } from '../core/compiled-layers.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
+import { previewScaleOf } from '../core/bake-scale.ts';
 import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
-import { Footage, clipSrc, drawFrame } from './footage.ts';
+import { clipSrc, localMedia as local } from './footage.ts';
 import * as diag from './diag.ts';
-import { loadFonts } from './fonts-load.ts';
-import { params, propsOf, tune } from './props.ts';
+import { FONTS, finishStage, onlyPaintValues, prepareStage, StageLoads, within } from './stage-load.ts';
+import { anchorOffset, drawsPath, hasTune, params, pathOf, propsOf, tune, ungrade, ungraded, viewedGroup, viewGroup } from './props.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
-import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
+import { makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
-import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
-import { seeded, settled } from './component-ctx.ts';
-import { own, componentError, loadComponents, keepComponents, componentElement, dropKept } from './own-components.ts';
-import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
+import { applyGroupLook, frameLook, stageFilter } from './transitions.ts';
+import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
+import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
+import { cameraProps, camOf, spaceOf, hiddenByProps, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter, motionLevel } from './depth.ts';
-import { paintTyping, typedText } from './typing.ts';
+import { paintTyping, paintUnits, typedText } from './typing.ts';
 import { unzoomed } from './text-zoom.ts';
 import { groundOf } from '../core/ground.ts';
 import { fitNested } from '../core/fit.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
-/**
- * How a video layer's clip is asked of the stage server: a path in the project ("/media/a.mp4" as "media/a.mp4"), or
- * a video linked where it is, by its absolute path (POSIX "/Users/…", Windows "C:\…"), which the server tells apart by
- * the project's links (ops/stage-server.ts). Paths under the project's own folders keep the leading slash off.
- */
 type Element_ = HTMLElement & { renderAt?: (t: number, props?: Record<string, unknown>, ctx?: Record<string, unknown>) => void };
-type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame; _box?: string };
-/** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
-type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
+type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _code?: CodeFrame; _box?: string };
 /**
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
  * which draws its own groups, camera and transitions at its own size and frame rate (AE's precomp).
  */
-type View = { C: Compiled; paint(t: number): void; style(): void; clips(): string[] };
+type View = { readonly C: Compiled; replace(C: Compiled): void; dispose(): void; paint(t: number): void; style(): void; clips(): string[] };
 type Theme = 'light' | 'dark';
 
 {
@@ -69,71 +48,30 @@ type Theme = 'light' | 'dark';
     view: View | null = null,
     lastT = 0;
 
-  // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
-  // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
-  function local(src: string) {
-    return src.startsWith('/') ? '..' + src : src;
-  }
-
-  // An "html" layer shows a frozen piece of a website (props.src: /sites/<name>/html/….html, every style written on
-  // its elements): fetched once, its own /sites/… pictures pointed at this page's project like local() does.
-  const frozenHtml = new Map<string, Promise<string>>();
-  async function fillHtml(e: HTMLElement, src: string) {
-    if (!frozenHtml.has(src))
-      frozenHtml.set(
-        src,
-        fetch(local(src))
-          .then((r) => (r.ok ? r.text() : ''))
-          .then((h) => h.replace(/(["(])\/sites\//g, '$1../sites/'))
-          .catch(() => ''),
-      );
-    const f = e.firstElementChild as HTMLElement;
-    f.innerHTML = await frozenHtml.get(src)!;
-    const root = f.firstElementChild as HTMLElement | null;
-    e.dataset.w = String(parseFloat(root?.style.width || '') || 0);
-    // the blocks a build reveals: down through single-child wrappers to the first level with several children
-    let box = root;
-    while (box && box.children.length === 1) box = box.firstElementChild as HTMLElement;
-    (e as HTMLElement & { _blocks?: HTMLElement[] })._blocks = box ? ([...box.children] as HTMLElement[]) : [];
-    await Promise.all([...f.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-  }
-
-  // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
-  // scale, fontWeight) are evaluated for unit i at lt − its delay (stagger per step, from staggerFrom, bent by staggerEase),
-  // so one preset gives each unit the same move, one after another.
-  function units(text: string, by: string): string[] {
-    if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
-    return Array.from(text);
-  }
-
-  const FONTS: Record<string, string> = {
-    sans: '',
-    serif: "'Noto Serif', 'Noto Sans SC', serif",
-    mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
-    // M3 Expressive's own face (runtime/m3e.css): a variable font, so fontWeight can move smoothly from 1 to 1000
-    flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
-  };
-
-  // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
-  function propValue(v: unknown, type: string | undefined, C: Compiled): unknown {
-    if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, C.tokens, theme) ?? v;
-    if (type === 'number') return typeof v === 'number' ? v : Number(v);
-    if (type === 'boolean') return v === true || v === 'true';
-    return v;
-  }
-
   let cubes = new Map<string, Cube | null>();
   let pending: Promise<void>[] = [];
+  /** Elements whose nodes the host reads while playing (the followed ones' boxes): their runs stay nodes. */
+  let kept = new Set<string>();
+  /** The preview (a live load), playing, and not an export: runs of components draw into canvases (runtime/batch.ts). */
+  let liveLoad = false;
+  let scale = 1;
+  const batching = () => liveLoad && playing && !document.documentElement.classList.contains('flat');
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
+    C = C.presentation ?? C;
+    // A tune addresses an id in the open composition. A referenced composition can use the same id.
+    const viewProps = depth ? layerProps : propsOf;
     const nodes = new Map<string, LayerEl>(),
       // the marks of texts and shapes not built yet (nodeOf)
       later = new Map<string, Comment>(),
+      visitLayers = layerWindows(),
       sceneEls = new Map<string, HTMLDivElement>(),
       // a group's world, split at each adjustment element (runtime/adjust.ts splitWorlds)
       worldEls = new Map<string, HTMLDivElement[]>(),
+      // runs of consecutive components drawn into one canvas while playing (runtime/batch.ts)
+      runs = new Runs(C.meta.width, C.meta.height),
       grounds = new Map<string, HTMLElement>(),
       passes = new Map<string, Pass>(),
-      subs: View[] = [];
+      subs: { view: View; name: string }[] = [];
     function cssVars() {
       // components read --md-sys-* from the token stylesheet (m3e.css), selected by mode and seed
       root.dataset.m3eMode = theme;
@@ -153,23 +91,7 @@ type Theme = 'light' | 'dark';
     function componentCtx() {
       if (ctxFor?.theme === theme) return ctxFor.v;
       const th = theme;
-      // an ease is parsed once (a spring's settle time is worked out on the way), then only evaluated
-      const specs = new Map<unknown, ReturnType<typeof easeSpec>>();
-      const progress = (ease: unknown, s: number, dur?: number) => {
-        const key = typeof ease === 'string' && dur === undefined ? ease : JSON.stringify([ease, dur]);
-        if (!specs.has(key)) specs.set(key, easeSpec({ ease: ease as never, dur }, C.tokens));
-        return easeAt(specs.get(key)!, s);
-      };
-      const v = {
-        theme: th,
-        colors: colorTokens(),
-        /** progress (0 → 1, past 1 where a spring swings) of a move s seconds in, on any ease a keyframe takes */
-        ease: progress,
-        /** a number or colour from a to b along an ease, s seconds into the move */
-        tween: (a: unknown, b: unknown, ease: unknown, s: number, dur?: number) => mixValue(a as never, b as never, progress(ease, s, dur), C.tokens, th),
-        /** a token's value in the theme shown: token('md.sys.color.primary'), token('{md.sys.shape.corner.large}') */
-        token: (name: string) => resolve(name.startsWith('{') ? name : `{${name}}`, C.tokens, th),
-      };
+      const v = { theme: th, colors: colorTokens(), ...motionCtx(C.tokens, th) };
       ctxFor = { theme: th, v };
       return v;
     }
@@ -218,8 +140,10 @@ type Theme = 'light' | 'dark';
     }
     function buildElements(g: CompiledGroup, se: HTMLDivElement, world: HTMLDivElement) {
       const byId = new Map(g.layers.map((l) => [l.id, l]));
+      const run = runs.builder(g.id, world, !!g.shared);
       for (const ch of g.children) {
         if (ch.group !== undefined) {
+          run.end();
           buildGroup(groupOf(C, ch.group)!, world);
           continue;
         }
@@ -231,7 +155,9 @@ type Theme = 'light' | 'dark';
         else se.insertBefore(at, world);
         if (at instanceof HTMLDivElement) nodes.set(l.id, at);
         else later.set(l.id, at as Comment);
+        run.add(l, at);
       }
+      run.end();
       const marks = g.children.flatMap((ch) => (ch.layer !== undefined && byId.get(ch.layer)?.type === 'adjustment' ? [ch.layer] : []));
       if (g.shared) return;
       const ground = splitWorlds(se, worldEls.get(g.id)!, marks, nodes, passes, () => makePass(C.meta.width, C.meta.height, passes.size + depth * 1000));
@@ -263,11 +189,8 @@ type Theme = 'light' | 'dark';
         const mine = own.get(String(l.props.tag));
         // an unknown tag draws nothing (lint: component/unknown)
         e._c = mine ? componentElement(`${depth}/${l.id}/${mine.name}`, mine.name) : document.createElement('div');
-        // the element fills the layer's box (w × h) when it has one
-        if (mine) {
-          e._c.style.cssText = 'width:100%;height:100%';
-          e.classList.add('own');
-        }
+        // it fills the layer's box (w × h) when it has one (componentElement)
+        if (mine) e.classList.add('own');
         e.appendChild(e._c);
       }
       e.classList.add('layer', l.type);
@@ -280,7 +203,7 @@ type Theme = 'light' | 'dark';
           inner.className = 'precomp';
           e.appendChild(inner);
           e._v = makeView(inner, child, depth + 1);
-          subs.push(e._v);
+          subs.push({ view: e._v, name: String(l.props.composition) });
         }
       }
       // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
@@ -293,7 +216,7 @@ type Theme = 'light' | 'dark';
         if (l.props.src) e.dataset.src = String(l.props.src);
       }
       // a shape with a path draws it in SVG; one without is a box (fill, radius, stroke)
-      if (l.type === 'shape' && l.props.d !== undefined) {
+      if (l.type === 'shape' && drawsPath(l.props)) {
         const svg = document.createElementNS(SVG, 'svg');
         const path = document.createElementNS(SVG, 'path');
         path.setAttribute('pathLength', '1');
@@ -302,41 +225,12 @@ type Theme = 'light' | 'dark';
       }
       if (l.type === 'image' || l.type === 'video') {
         const img = document.createElement('img');
+        // The Studio's sandbox has an opaque origin. A grading canvas can capture project pictures only with CORS.
+        if (l.type === 'image' && /^\.?\/?media\//.test(String(l.props.src))) img.crossOrigin = 'anonymous';
         if (l.type === 'image') img.src = local(String(l.props.src));
         e.appendChild(img);
       }
       return e;
-    }
-
-    function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
-      const split = String(l.props.split);
-      const key = split + '|' + text;
-      if (e._units !== key) {
-        e.replaceChildren(
-          ...units(text, split).map((u) => {
-            if (/^\s+$/.test(u)) return document.createTextNode(u);
-            const span = document.createElement('span');
-            span.className = 'unit';
-            span.textContent = u;
-            return span;
-          }),
-        );
-        e._units = key;
-      }
-      const spans = e.querySelectorAll<HTMLSpanElement>(':scope > .unit');
-      const delays = unitDelays(l.props, spans.length, C.tokens);
-      let i = 0;
-      for (const span of spans) {
-        const q = layerProps(l, lt - delays[i], C, theme);
-        const v = (k: string) => (q[k] === undefined ? MOTION_DEFAULTS[k] : Number(q[k]));
-        span.style.opacity = String(clamp(v('char:opacity')));
-        span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
-        const b = v('char:blur');
-        span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
-        // a weight wave: each unit's weight on the same curve, one after another (with font: flex it moves smoothly)
-        span.style.fontWeight = q['char:fontWeight'] === undefined ? '' : String(Number(q['char:fontWeight']));
-        i++;
-      }
     }
 
     // a focus written "@<element>" follows that element's z (core/depth.ts)
@@ -346,14 +240,14 @@ type Theme = 'light' | 'dark';
       const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
       const w = p.w || 0,
         h = p.h || 0;
-      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})`;
+      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})${anchorOffset(p)}`;
       e.style.opacity = String(clamp(p.opacity));
       // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
       // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
       if (p.clipW && p.clipH) {
         const s = p.scale || 1,
-          lx = p.x - w / 2,
-          ly = p.y - h / 2;
+          lx = p.x - (p.anchorX ?? w / 2),
+          ly = p.y - (p.anchorY ?? h / 2);
         const at = (v: number, c: number) => c + (v - c) / s;
         const top = at(p.clipY - p.clipH / 2, p.y) - ly,
           left = at(p.clipX - p.clipW / 2, p.x) - lx,
@@ -361,7 +255,7 @@ type Theme = 'light' | 'dark';
           bottom = ly + h - at(p.clipY + p.clipH / 2, p.y);
         e.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${(p.clipR || 0) / s}px)`;
       } else e.style.clipPath = '';
-      const gone = p.opacity <= 0.001 || p.scale <= 0.001;
+      const gone = hiddenByProps(p);
       // a code layer stays in layout while it is invisible (see hideScene)
       if (l.type === 'code') e.style.visibility = gone ? 'hidden' : '';
       else e.style.display = gone ? 'none' : '';
@@ -379,7 +273,15 @@ type Theme = 'light' | 'dark';
         const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
         // a split line enters unit by unit; typing (typed, caret) writes it out instead
         if (l.typing) paintTyping(e, l, p, full, lt, C.meta.fps);
-        else if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
+        else if (p.split && !p.caret && p.typed === undefined)
+          paintUnits(
+            e,
+            l,
+            full,
+            lt,
+            (x) => layerProps(l, x, C, theme),
+            (n) => unitDelays(l.props, n, C.tokens),
+          );
         else if (p.caret || p.typed !== undefined) {
           // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
           // rest's space instead, so the typed part never moves
@@ -411,7 +313,7 @@ type Theme = 'light' | 'dark';
           e.classList.toggle('wrap', !!p.wrap);
         }
       } else if ((l.type === 'shape' && !(e.firstElementChild instanceof SVGSVGElement)) || l.type === 'image' || l.type === 'video') {
-        if (l.type === 'video') paintFootage(e, p, lt);
+        if (l.type === 'video') clips.paint(e, p, lt, C.meta.fps);
         e.style.width = w + 'px';
         e.style.height = h + 'px';
         e.style.background = p.fill || 'transparent';
@@ -419,7 +321,7 @@ type Theme = 'light' | 'dark';
         // an outline (a ring, a frame, a line drawing): stroke is its colour, strokeWidth its px, drawn inside the box
         e.style.boxSizing = 'border-box';
         e.style.border = p.stroke ? `${p.strokeWidth ?? 2}px solid ${p.stroke}` : '';
-        if (p.shadow) e.style.boxShadow = '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)';
+        e.style.boxShadow = p.shadow ? '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)' : '';
       } else if (l.type === 'html') {
         // the piece keeps its own size and layout; w (when given) scales it, keeping its proportions
         const native = Number(e.dataset.w) || w;
@@ -447,7 +349,7 @@ type Theme = 'light' | 'dark';
         const svg = e.firstElementChild as SVGSVGElement;
         svg.setAttribute('viewBox', `0 0 ${w || 1} ${h || 1}`);
         const path = svg.firstElementChild as SVGPathElement;
-        if (path.getAttribute('d') !== String(p.d || '')) path.setAttribute('d', String(p.d || ''));
+        if (path.getAttribute('d') !== pathOf(p, w, h)) path.setAttribute('d', pathOf(p, w, h));
         path.setAttribute('fill', p.fill || 'none');
         path.setAttribute('stroke', p.stroke || 'none');
         path.setAttribute('stroke-width', String(p.strokeWidth ?? 8));
@@ -487,7 +389,7 @@ type Theme = 'light' | 'dark';
         pending.push(
           e._code!.show(
             String(p.html ?? ''),
-            { fps, width: w, height: h, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
+            { fps, width: w, height: h, scale, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
             // the page's base (a stage loaded as HTML is at about:srcdoc); without one, media come inlined (web/src/serve.ts)
             /^https?:/.test(document.baseURI) ? new URL('..', document.baseURI).href : '',
             ms,
@@ -496,139 +398,49 @@ type Theme = 'light' | 'dark';
         );
       } else if (l.type === 'component' && own.has(String(p.tag))) {
         // renderAt gets every prop typed, defaults filled in and tokens resolved, no attributes
-        const mine = own.get(String(p.tag))!;
         const ce = e._c!;
         if (w) e.style.width = w + 'px';
         if (h) e.style.height = h + 'px';
-        const props: Record<string, unknown> = { ...mine.defaults, ...p.attrs };
-        for (const k in p) if (k.startsWith('attr:')) props[k.slice(5)] = p[k];
-        for (const k in props) props[k] = propValue(props[k], mine.props[k]?.type, C);
-        const fps = C.meta.fps;
         try {
-          const seed = Number(p.seed) || 1;
-          // duration: how long the element is on screen, so a component can time its exit to land at its end
-          ce.renderAt?.(lt, props, {
-            ...componentCtx(),
-            fps,
-            frame: Math.round(lt * fps),
-            width: w,
-            height: h,
-            duration: Math.max(0, l.end - l.start),
-            seed,
-            random: seeded(seed),
-            wait: (w: Promise<unknown>) => void pending.push(settled(w)),
-            src: local,
-          });
+          ce.renderAt?.(lt, componentProps(p), componentCtxOf(l, p, lt));
         } catch (err) {
           componentError(String(p.tag), err);
         }
       }
     }
 
-    // a video layer shows the still for its clip's frame (stage server /footage): clip time = in + (lt − start) × rate,
-    // held on the first frame before start and on the last past the clip's end. A new still is waited for, so a render
-    // never captures a frame whose footage has not arrived (renderFrame returns that wait).
+    /** What a project component draws from: every prop typed, defaults filled in and tokens resolved, no attributes. */
+    const componentProps = (p: Record<string, any>) => typedProps(own.get(String(p.tag))!, p, C.tokens, theme);
+    function componentCtxOf(l: CompiledLayer, p: Record<string, any>, lt: number) {
+      const fps = C.meta.fps;
+      const seed = Number(p.seed) || 1;
+      // duration: how long the element is on screen, so a component can time its exit to land at its end
+      return {
+        ...componentCtx(),
+        fps,
+        frame: Math.round(lt * fps),
+        width: p.w || 0,
+        height: p.h || 0,
+        duration: Math.max(0, l.end - l.start),
+        seed,
+        random: seeded(seed),
+        wait: (w: Promise<unknown>) => void pending.push(settled(w)),
+        src: local,
+      };
+    }
+
     // motion blur, as a camera shutter draws it (After Effects' layer motion blur): the layer is smeared along the way
     // it moved while the shutter was open, so the faster it moves the longer the streak, and at rest it is sharp. The
     // shutter is open for motionBlur degrees of the frame (180 by default) ending on this frame; the streak is a
     // directional blur (the layer averaged along its move, runtime/depth.ts streakFilter) on top of any blur it already has.
-    let defs: SVGSVGElement | null = null;
     function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam, prev: Cam | null) {
       const angle = motionLevel() === 'off' ? 0 : prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
       // a shutter of 0 (or the preview's motion blur off) draws no streak, a camera's move included
       const [dx, dy] = angle ? streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height) : [0, 0];
       if (Math.hypot(dx, dy) < 1) return;
-      defs ??= svgDefs(root);
-      const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
-      let f = defs.querySelector<SVGFilterElement>('#' + id);
-      if (!f) {
-        f = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
-        f.id = id;
-        defs.appendChild(f);
-      }
+      const f = stageFilter(e.parentElement!, 'motion:' + l.id);
       // the streak's region is a fraction of the box: a text sized by its content has no w and h (an unknown box cost a second a letter on an iPad)
-      if (streakFilter(f, dx, dy, Number(p.w) || e.offsetWidth, Number(p.h) || e.offsetHeight)) e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
-    }
-
-    function paintFootage(e: LayerEl, p: Record<string, any>, lt: number) {
-      const fps = C.meta.fps;
-      const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
-      // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
-      if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
-      const img = e.firstElementChild as HTMLImageElement;
-      const clip = clipSrc(String(p.src));
-      const n = Math.floor(t * fps + 1e-6);
-      img.style.objectFit = String(p.fit || 'cover');
-      let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
-      // playing: the frame decoded in the page, never a wrong one (a frame not ready yet keeps the picture as it is)
-      const key = clip + '@' + fps;
-      const dec = playing || scrubbing ? decoded.get(key) : undefined;
-      // scrubbing, a clip whose decoder is still opening waits for it rather than asking for a still it will not need
-      if (!dec && scrubbing && opening.has(key) && !stillsOnly.has(key)) return;
-      if (dec) {
-        if (!cv) {
-          cv = document.createElement('canvas');
-          cv.className = 'footage';
-          e.appendChild(cv);
-        }
-        cv.style.objectFit = img.style.objectFit;
-        const got = diag.span('footage.frame', () => dec.frame(n));
-        // a layer whose frame is late keeps the latest one decoded before it, and says how late it is
-        const painted = !!got && cv.dataset.n !== String(got.n);
-        if (got && painted) {
-          const f = got.frame;
-          // drawn no larger than the layer needs (cover fills the box, so the larger of the two ratios)
-          const k = Math.min(1, Math.max(e.offsetWidth / f.displayWidth, e.offsetHeight / f.displayHeight) || 1);
-          const w = Math.max(1, Math.round(f.displayWidth * k)),
-            h = Math.max(1, Math.round(f.displayHeight * k));
-          diag.span('footage.draw', () => drawFrame(cv!, f, w, h));
-          cv.dataset.n = String(got.n);
-          cv.style.display = '';
-          img.style.display = 'none';
-        }
-        if (got?.n !== n) held++;
-        e.dispatchEvent(new CustomEvent('moga:frame', { bubbles: true, detail: { n: Number(cv.dataset.n ?? -1), target: n, painted } }));
-        return;
-      }
-      // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
-      const src = '../footage?src=' + encodeURIComponent(clip) + '&fps=' + fps + '&n=' + n;
-      const st = (e._still ??= { want: img.getAttribute('src') ?? '', busy: false, waiters: [] });
-      if (st.want !== src) {
-        st.want = src;
-        pending.push(new Promise((done) => st.waiters.push({ src, done })));
-        if (!st.busy) showStills(e, st);
-      } else if (!st.busy && cv && cv.style.display !== 'none' && !playing && img.complete) [cv.style.display, img.style.display] = ['none', ''];
-    }
-
-    // A still is loaded aside and put in when it has arrived, one at a time, the latest asked for next: while the
-    // playhead is dragged the layer keeps showing the last still that arrived (a new src on every move would cancel
-    // each load before it lands, and nothing would show until the pointer stops). A wait for a still the playhead
-    // has already left ends when the one after it shows.
-    async function showStills(e: LayerEl, st: Still) {
-      st.busy = true;
-      for (;;) {
-        const want = st.want;
-        const next = new Image();
-        next.src = want;
-        const ok = await next.decode().then(
-          () => true,
-          () => false,
-        );
-        const img = e.firstElementChild as HTMLImageElement;
-        if (ok) {
-          next.style.cssText = img.style.cssText;
-          e.replaceChild(next, img);
-          // after playing, the decoded picture stays up until the still for this frame is there
-          const cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
-          if (cv && cv.style.display !== 'none') {
-            if (playing || st.want !== want) next.style.display = 'none';
-            else [cv.style.display, next.style.display] = ['none', ''];
-          }
-        }
-        st.waiters = st.waiters.filter((w) => (w.src === st.want && st.want !== want ? true : (w.done(), false)));
-        if (st.want === want) break;
-      }
-      st.busy = false;
+      if (streakFilter(f, dx, dy, Number(p.w) || e.offsetWidth, Number(p.h) || e.offsetHeight)) e.style.filter = `url(#${f.id}) ${e.style.filter}`.trim();
     }
 
     // a group with a code layer is hidden without taking it out of layout: a browser stops drawing a page in a frame
@@ -639,20 +451,10 @@ type Theme = 'light' | 'dark';
       else park(se);
     }
 
-    // the group after this one, whose transition in is this one's way out
-    const next = (g: CompiledGroup): CompiledGroup | undefined => {
-      if (g.parent === null) return undefined;
-      const sibs = C.groups
-        .find((x) => x.id === g.parent)!
-        .children.filter((x) => x.group !== undefined)
-        .map((x) => x.group!);
-      const id = sibs[sibs.indexOf(g.id) + 1];
-      return id === undefined ? undefined : C.groups.find((x) => x.id === id);
-    };
-    const sceneBlur = sceneBlurrer(() => (defs ??= svgDefs(root)), depth);
-
     function paint(t: number) {
-      const live = groupsAt(C, t);
+      const opened = depth ? null : viewedGroup(C);
+      const groups = groupsAt(C, t);
+      const live = opened ? groups.filter(({ group }) => opened.path.has(group.id) || opened.contents.has(group.id)) : groups;
       const ids = new Set(live.map((x) => x.group.id));
       for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
       // a shared group out of its window: its elements, which sit in another group's world, go with it
@@ -663,39 +465,24 @@ type Theme = 'light' | 'dark';
             if (e) hideScene(g.id, e);
           }
       const cams = new Map<string, Cam | null>();
-      live.forEach(({ group: scene, lt, pin, inType, pout, outType }) => {
+      live.forEach((frame) => {
+        const { group: scene, lt } = frame;
         // a shared group is seen through the camera of the space it shares, and has no frame of its own to paint
         if (scene.shared) return paintLayers(scene, cams.get(spaceOf(C, scene).id) ?? null, t);
         const se = sceneEls.get(scene.id)!;
         unpark(se);
         se.style.display = '';
         se.style.visibility = '';
-        const look = groupLook({
-          inType,
-          outType,
-          pin,
-          pout,
-          W: C.meta.width,
-          H: C.meta.height,
-          fps: C.meta.fps,
-          inDur: scene.transition?.dur || 0.001,
-          outDur: next(scene)?.transition?.dur || 0.001,
-        });
-        se.style.filter = look.filter;
-        for (const w of worldEls.get(scene.id)!) w.style.filter = look.worldFilter;
-        se.style.clipPath = look.clip;
-        se.style.webkitMaskImage = look.mask;
-        se.style.maskImage = look.mask;
-        se.style.zIndex = look.z;
-        se.style.transformOrigin = look.origin;
-        se.style.backfaceVisibility = look.hide;
-        sceneBlur(se, scene.id, look.sx, look.round);
-        se.style.transform = look.tr;
-        se.style.opacity = String(look.op);
+        const localFrame = opened?.path.has(scene.id);
+        const ancestor = localFrame && opened!.id !== scene.id;
+        const look = frameLook(C, frame, localFrame);
+        const placement = scene.transform ?? (!depth && hasTune(scene.id) ? groupTransform(C, scene) : undefined);
+        const p = placement && !localFrame ? viewProps(placement, lt, C, theme) : undefined;
+        applyGroupLook(se, worldEls.get(scene.id)!, scene.id, look, p, C);
         // the composition paints its ground ("transparent" paints none); a group only the one it names
         const ground = scene.background || (scene.parent === null ? groundOf(C.meta.background) : '');
-        (grounds.get(scene.id) ?? se).style.background = ground && resolve(ground, C.tokens, theme);
-        const cam = cameraAt(scene, lt, t);
+        (grounds.get(scene.id) ?? se).style.background = ancestor ? '' : ground && resolve(ground, C.tokens, theme);
+        const cam = localFrame && opened!.camera !== scene.id ? null : cameraAt(scene, lt, t);
         cams.set(scene.id, cam);
         // a flat group inside a depth space is drawn at the depth of life size
         const outer = scene.parent === null ? null : cams.get(scene.parent);
@@ -708,49 +495,110 @@ type Theme = 'light' | 'dark';
       });
     }
     function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
-      for (const l of scene.layers) {
+      const group = !depth && viewedGroup(C);
+      if (group && !group.contents.has(scene.id)) {
+        for (const l of scene.layers) {
+          const e = nodes.get(l.id);
+          if (e && l.type === 'code') e.style.visibility = 'hidden';
+          else if (e) park(e);
+        }
+        return;
+      }
+      const owed = runs.frame(scene.id, batching());
+      let measured: Map<string, Record<string, any>> | undefined;
+      function cardProps(card: CompiledLayer) {
+        const cached = measured?.get(card.id);
+        if (cached) return cached;
+        const own = t - card.start;
+        const p = viewProps(card, own, C, theme);
+        const intrinsic = card.type === 'text' || card.type === 'html' || card.type === 'component';
+        if (intrinsic && ((!p.w && p.anchorX != null) || ((!p.h || card.type === 'text') && p.anchorY != null))) {
+          // A text or component can size itself. Read its local box at this frame even if its follower is listed first.
+          paintNode(card, p, own, cam, prev);
+          const e = nodeOf(card);
+          const css = getComputedStyle(e);
+          p.w = parseFloat(css.width) || 0;
+          p.h = parseFloat(css.height) || 0;
+          if (!layerLive(card, scene, t)) park(e);
+          (measured ??= new Map()).set(card.id, p);
+        }
+        return p;
+      }
+      visitLayers(scene, t, (l) => {
         if (l.type === 'adjustment') {
-          const e = nodes.get(l.id)!;
-          // outside its window the pass still draws what is under it, ungraded
-          e.style.display = 'none';
-          const live = layerLive(l, scene, t);
-          const p = live ? layerProps(l, t - l.start, C, theme) : {};
+          // outside its window, or left out by a solo or hide (props.ts ungraded), the pass draws what is under it as it is
+          nodes.get(l.id)!.style.display = 'none';
+          const live = layerLive(l, scene, t) && !ungraded(l.id);
+          const p = live ? viewProps(l, t - l.start, C, theme) : {};
           passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
-          continue;
+          return;
         }
         // outside its own window, or unseen in it (no opacity, no scale), it is gone (a code layer stays in layout, see
         // hideScene): out of the page, and a text or a shape not even built (runtime/window-dom.ts)
         const own = t - l.start;
-        const live = layerLive(l, scene, t);
-        const p = live ? onCard(l, propsOf(l, own, C, theme), scene.layers, (m) => propsOf(m, t - m.start, C, theme)) : null;
-        if (!p || (l.type !== 'code' && (p.opacity <= 0.001 || p.scale <= 0.001))) {
+        const p = layerLive(l, scene, t) ? onCard(l, viewProps(l, own, C, theme), scene.layers, cardProps) : null;
+        if (!p || (l.type !== 'code' && hiddenByProps(p))) {
           const e = nodes.get(l.id);
           if (l.type === 'code') e!.style.visibility = 'hidden';
           else if (e && LAZY.has(l.type)) unmount(l.id, e);
           else if (e) park(e);
-          continue;
+          return;
         }
-        const e = nodeOf(l);
-        unpark(e);
-        paintLayer(e, l, p, own, cam || NO_CAM);
-        const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
-        if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
-      }
+        const r = owed && runs.runOf(l.id);
+        if (r) owed.get(r)!.push({ l, p, own });
+        else paintNode(l, p, own, cam, prev);
+      });
+      // as many pixels as a canvas takes on screen: the device's ratio, the host's fit of the stage (host.ts sets it as
+      // the stage's transform) and the camera's zoom; a canvas the compositor scales down loses its smooth edges
+      const fit = Number(/scale\(([\d.e-]+)\)/.exec(stage.style.transform)?.[1]) || 1;
+      if (owed)
+        for (const [r, items] of owed)
+          paintRun(r, items, {
+            width: C.meta.width,
+            height: C.meta.height,
+            nodesOnly: !!(cam?.lens || cam?.aperture || prev),
+            scale: (devicePixelRatio || 1) * fit * Math.max(1, cam?.zoom ?? 1),
+            theme,
+            kept,
+            out: ungraded,
+            component: (l) => (own.has(String(l.props.tag)) ? (nodeOf(l)._c as Painter) : undefined),
+            asNode: (o) => paintNode(o.l, o.p, o.own, cam, prev),
+            park: (l) => park(nodeOf(l)),
+            props: componentProps,
+            ctx: componentCtxOf,
+            error: componentError,
+          });
     }
-
+    function paintNode(l: CompiledLayer, p: Record<string, any>, own: number, cam: Cam | null, prev: Cam | null) {
+      const e = nodeOf(l);
+      unpark(e);
+      paintLayer(e, l, p, own, cam || NO_CAM);
+      const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
+      if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
+    }
     build();
     return {
-      C,
+      get C() {
+        return C;
+      },
+      replace(next) {
+        C = next.presentation ?? next;
+        for (const sub of subs) sub.view.replace(next.nested![sub.name]!);
+      },
+      dispose() {
+        for (const { view } of subs) view.dispose();
+        for (const e of nodes.values()) e._code?.dispose();
+      },
       paint,
       style() {
         cssVars();
-        for (const s of subs) s.style();
+        for (const s of subs) s.view.style();
       },
       clips: () => [
         ...layersOf(C)
           .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
           .map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
-        ...subs.flatMap((s) => s.clips()),
+        ...subs.flatMap((s) => s.view.clips()),
       ],
     };
   }
@@ -758,34 +606,28 @@ type Theme = 'light' | 'dark';
   // Playing on the stage's own clock: frame n is always t = n / fps, counted from when play began, so a slow frame
   // never stretches time; video layers decode their clips in the page while it plays (runtime/footage.ts).
   let playing = false;
+  let starting = false;
   /** painting as the playhead is jumped or dragged (scrub): decoded frames, not stills */
   let scrubbing = false;
   let playGen = 0;
   /** video layers whose frame was not decoded yet in the last frame painted */
   let held = 0;
-  const decoded = new Map<string, Footage>();
-  const opening = new Map<string, Promise<Footage | null>>();
   /** Plays from time t; onFrame hears each frame painted, and the end (null). Resolves once the clock has started. */
   async function play(from: number, onFrame?: (t: number | null) => void) {
-    pause();
+    stopClock();
     clearTimeout(idle);
     const gen = ++playGen;
+    starting = true;
     const fps = C.meta.fps;
     const n0 = Math.round(from * fps);
-    // open every clip and decode its first frame before the clock starts, as a player buffers before it plays
-    await Promise.all(
-      [...new Set(view!.clips())].map(async (key) => {
-        // a nested composition's clips decode at its own frame rate
-        const at = key.lastIndexOf('@');
-        const f = await openClip(key, at);
-        if (f) decoded.set(key, f);
-      }),
-    );
+    // A live start opens its sources before the clock starts. A baked start needs only its segment.
+    if (!previewPicture(n0 / fps, true)) await clips.prepare();
     if (gen !== playGen) return;
+    starting = false;
     playing = true;
     // the first frame of every layer is decoded before the clock starts (at most a few seconds)
     for (let i = 0; i < 100 && gen === playGen; i++) {
-      await renderFrame(n0 / fps);
+      await previewFrame(n0 / fps);
       if (!held) break;
       await new Promise((r) => setTimeout(r, 30));
     }
@@ -809,26 +651,11 @@ type Theme = 'light' | 'dark';
       if (n !== last) {
         last = n;
         // a baked stretch draws its pictures over the page, which is not painted meanwhile (runtime/baked.ts)
-        if (baked.frame(n / fps)) lastT = n / fps;
-        else renderFrame(n / fps);
+        previewFrame(n / fps);
         onFrame?.(n / fps);
       }
     };
     requestAnimationFrame(step);
-  }
-  function openClip(key: string, at: number) {
-    if (!opening.has(key))
-      opening.set(
-        key,
-        Footage.open(key.slice(0, at), Number(key.slice(at + 1)))
-          .then((f) => {
-            // paused, a frame decoded is painted when it is the one waited for (or nearer to it than what shows)
-            if (f) f.onFrame = () => scrubbing && !playing && repaintSoon();
-            return f;
-          })
-          .catch(() => null),
-      );
-    return opening.get(key)!;
   }
   let repainting = false;
   // a stage left alone lets its decoders go, as after playing: counted from the last thing done, a clip opened or a
@@ -844,170 +671,247 @@ type Theme = 'light' | 'dark';
       repainting = false;
       if (!scrubbing || playing) return;
       keep();
-      renderFrame(lastT);
+      previewFrame(lastT);
     });
   }
-  /** Paints t paused, from decoded frames: the preview's playhead jumped or dragged (protocol.ts scrub). */
-  /** clips the page cannot decode (another codec, no hardware decoder): their layers show stills, scrubbing too */
-  const stillsOnly = new Set<string>();
+
   /**
    * Paints t from decoded frames, as scrub does, and resolves when every video layer shows its own frame (or its
    * still, for a clip the page cannot decode), or after `wait` ms: the preview's first frame of a composition, with
    * no still made for it (a 4K still takes ffmpeg a second, a decoder a tenth of that).
    */
-  async function show(t: number, wait: number) {
+  async function show(t: number, wait: number, current: () => boolean) {
     const keys = [...new Set(view!.clips())];
-    scrub(t);
+    const paint = scrub(t);
+    if (baked.visible()) return;
     const end = performance.now() + wait;
     const until = (ok: () => boolean) =>
       new Promise<void>((done) => {
-        const tick = () => (ok() || performance.now() > end ? done() : setTimeout(tick, 8));
+        const tick = () => (!current() || ok() || performance.now() > end ? done() : setTimeout(tick, 8));
         tick();
       });
-    await until(() => keys.every((k) => decoded.has(k) || stillsOnly.has(k)));
-    if (keys.some((k) => stillsOnly.has(k))) {
-      const first = renderFrame(lastT);
-      if (first) await Promise.race([first, until(() => false)]);
+    await until(() => baked.visible() || keys.every((k) => clips.isReady(k)));
+    if (!current() || baked.visible()) return;
+    if (keys.some((k) => clips.usesStills(k))) {
+      const first = previewFrame(lastT);
+      if (first) await within(first, end - performance.now());
     }
     await until(() => !repainting && held === 0);
+    if (paint) await within(paint, end - performance.now());
   }
   function scrub(t: number) {
-    if (playing) pause();
+    if (playing || starting) stopClock();
     scrubbing = true;
     keep();
-    for (const key of new Set(view!.clips())) {
-      if (decoded.has(key)) continue;
-      const at = key.lastIndexOf('@');
-      openClip(key, at).then((f) => {
-        if (!scrubbing || !opening.get(key)) return;
-        // a clip the page cannot decode shows its stills
-        if (!f) stillsOnly.add(key);
-        else if (!f.closed) decoded.set(key, f);
-        keep();
-        repaintSoon();
-      });
-    }
-    renderFrame(t);
+    if (previewPicture(t, false)) return;
+    void clips.prepare();
+    return paintLive(t);
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
-  function pause() {
+  function stopClock() {
+    playing = false;
     scrubbing = false;
+    starting = false;
     playGen++;
     sounds.stop();
     clearTimeout(idle);
-    if (decoded.size || opening.size) idle = setTimeout(release, IDLE);
-    if (!playing) return lastT;
-    playing = false;
-    renderFrame(lastT);
+    idle = setTimeout(release, IDLE);
+  }
+  function pause() {
+    const settle = playing;
+    stopClock();
+    if (settle) scrub(lastT);
     return lastT;
   }
+  const sounds = new Sounds(local, (src) => (/^\/?media\//.test(src) ? '../sound?src=' + encodeURIComponent(src) : null));
 
-  const sounds = new Sounds(local);
-
-  // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
-  const paintClip = clipPainter((p) => pending.push(p));
-
-  const baked = bakedPlayer(stage, local);
-  function renderFrame(t: number): Promise<void> | void {
-    if (!playing) baked.stop(t);
+  const clips = previewClips({
+    sources: () => view!.clips(),
+    playing: () => playing,
+    scrubbing: () => scrubbing,
+    late: () => held++,
+    wait: (p) => pending.push(p),
+    repaint() {
+      if (scrubbing && !playing) {
+        keep();
+        repaintSoon();
+      }
+    },
+  });
+  let previewing = false;
+  let filtered = false;
+  let tuning = false;
+  let bakeDocument: Compiled;
+  let liveTime = -1;
+  let bakeRepaint = false;
+  const baked = bakedPlayer(
+    stage,
+    local,
+    () => scale,
+    () => {
+      if (bakeRepaint || !previewing || playing || starting) return;
+      bakeRepaint = true;
+      requestAnimationFrame(() => {
+        bakeRepaint = false;
+        if (previewing && !playing && !starting) scrub(lastT);
+      });
+    },
+    (second, key, ok) => stage.dispatchEvent(new CustomEvent('moga:baked', { detail: { second, key, ok } })),
+  );
+  function previewPicture(t: number, play: boolean) {
     lastT = t;
+    previewing = true;
+    if (filtered || tuning) baked.stop();
+    else if (baked.frame(t, play)) {
+      held = 0;
+      if (kept.size && liveTime !== t) paintLive(t);
+      return true;
+    }
+    return false;
+  }
+  function previewFrame(t: number) {
+    if (previewPicture(t, playing)) return;
+    if (playing || scrubbing) void clips.prepare();
+    return paintLive(t);
+  }
+  function renderFrame(t: number) {
+    previewing = false;
+    baked.stop();
+    lastT = t;
+    return paintLive(t);
+  }
+  function paintLive(t: number): Promise<void> | void {
+    liveTime = t;
     pending = [];
     held = 0;
     diag.span('stage.paint', () => view!.paint(t));
     if (pending.length) return Promise.all(pending).then(() => {});
   }
-
-  // Decoders, their frames and their bytes held after playing stops: a stage paused for a while lets them go (a
-  // hardware decoder is the system's, and 4K frames are about 12 MB each); playing again opens them from the key frame.
+  // Drop idle decoders and their frames; playback reopens them from the key frame.
   const IDLE = 2000;
   let idle: ReturnType<typeof setTimeout> | undefined;
   function release() {
     clearTimeout(idle);
     scrubbing = false;
-    for (const f of decoded.values()) f.close();
-    decoded.clear();
-    opening.clear();
-    stillsOnly.clear();
+    baked.release();
+    clips.release();
   }
-
-  /** Loads a document and paints the frame shown. `wait` caps, in ms, how long that first frame waits for its video
-   * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
-   * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
-  async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress }: LoadOptions = {}) {
-    // how far the load is, for the Studio's progress line: each step below, of LOAD_STEPS
-    const step = (
-      (done) => () =>
-        progress?.(++done, LOAD_STEPS)
-    )(0);
-    pause();
-    const loading = playGen;
-    // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
-    release();
-    sounds.clear();
-    const next = compile(doc, tokens);
-    step();
-    // the project's own components are defined before the build creates them (no wait when there are none, so the
-    // page never paints the new document with the old view)
-    if (next.doc.components) await loadComponents(next);
-    else own.clear();
-    cubes = await loadCubes(
-      [next, ...Object.values(next.nested || {})].flatMap((c) =>
-        layersOf(c)
-          .filter((l) => l.type === 'adjustment' && l.props.lut)
-          .map((l) => String(l.props.lut)),
-      ),
-      local,
-    );
-    C = next;
-    theme = C.meta.theme || theme;
-    step();
-    view = makeView(stage, C);
-    // the preview alone plays baked stretches; a render paints every frame
-    void baked.use(C, theme, !!live);
-    step();
-    const docs = [C, ...Object.values(C.nested || {})];
-    // a kept site's own fonts, then its frozen pieces
-    for (const href of new Set(docs.flatMap((c) => c.meta.fonts ?? []))) {
-      if (document.querySelector(`link[data-fonts="${href}"]`)) continue;
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = local(href);
-      link.dataset.fonts = href;
-      const done = new Promise((r) => (link.onload = link.onerror = r));
-      document.head.appendChild(link);
-      await done;
+  // A live load time-boxes first paint for slow media; renders wait for every clip.
+  const loads = new StageLoads();
+  let target: string | undefined;
+  async function load(
+    doc: Doc,
+    tokens: TokenTree,
+    { wait, live, at, progress, previewKey, previewScale, bakeDoc, cache = true, isCurrent = () => true }: LoadOptions = {},
+  ) {
+    const load = loads.begin(isCurrent);
+    const { current } = load;
+    try {
+      let done = 0;
+      const step = () => {
+        if (current()) progress?.(++done, LOAD_STEPS);
+      };
+      pause();
+      previewing = false;
+      baked.stop();
+      const loading = playGen;
+      const next = compile(doc, tokens);
+      step();
+      const nextScale = previewScaleOf(previewScale);
+      const reuse =
+        live &&
+        liveLoad &&
+        load.canReuse() &&
+        view &&
+        target === previewKey &&
+        scale === nextScale &&
+        !C.presentation &&
+        !next.presentation &&
+        onlyPaintValues(C, next);
+      const prepared = reuse ? null : await prepareStage(next, local);
+      if (!load.prepared()) return;
+      if (prepared) {
+        if (!load.replacing()) return;
+        // A file can change at the same path; structural loads open its decoders and sounds again.
+        release();
+        sounds.clear();
+        own.clear();
+        for (const [tag, entry] of prepared.components) own.set(tag, entry);
+        cubes = prepared.cubes;
+        theme = next.meta.theme || theme;
+        view?.dispose();
+        view = makeView(stage, next);
+      } else view!.replace(next);
+      if (!load.installed()) return;
+      C = next;
+      target = previewKey;
+      liveLoad = !!live;
+      scale = nextScale;
+      step();
+      bakeDocument = bakeDoc && live && cache ? compile(bakeDoc, tokens) : C;
+      useBake = !!live && cache;
+      selectBake();
+      if (at !== undefined) lastT = Math.min(at, duration(C));
+      if (live) void renderFrame(lastT);
+      step();
+      if (reuse) {
+        step();
+        step();
+      } else await finishStage(stage, next, local, step, current);
+      if (!current()) return;
+      const first = live ? playGen === loading && show(lastT, wait ?? 3000, current) : renderFrame(lastT);
+      if (first) await (wait === undefined || live ? first : within(first, wait));
+      if (!load.painted()) return;
+      [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
+    } catch (error) {
+      if (!current()) return;
+      load.fail();
+      throw error;
     }
-    await Promise.all([...stage.querySelectorAll<HTMLElement>('.layer.html[data-src]')].map((e) => fillHtml(e, e.dataset.src!)));
-    await loadFonts(docs, FONTS);
-    step();
-    await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    step();
-    if (at !== undefined) lastT = Math.min(at, duration(C));
-    // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
-    // playing began while the document loaded, which paints it
-    const first = live ? playGen === loading && show(lastT, wait ?? 3000) : renderFrame(lastT);
-    if (first) await (wait === undefined || live ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
-    // the duration says the load is done: a host that waits for it paints after the load's own first frame, not before
-    if (C !== next) return;
-    [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
+  }
+  let useBake = false;
+  function selectBake() {
+    baked.use(bakeDocument, theme, useBake, viewedGroup(C)?.id ?? '');
   }
   function setTheme(th: Theme) {
     theme = th;
     if (!view) return;
-    void baked.use(C, th);
+    selectBake();
     view.style();
-    renderFrame(lastT);
+    previewFrame(lastT);
   }
-
   window.renderFrame = renderFrame;
-  // frame-exact entry point for renders: frame n is always t = n / fps
   window.renderFrameIndex = (n: number) => renderFrame(n / C.meta.fps);
   // ?diag=1: the spans kept while it ran (runtime/diag.ts)
   if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
   window.MOGA = {
     load,
+    setBakeScale: baked.setScale,
     setTheme,
-    tune,
+    refreshBake: baked.refresh,
+    frameParts: baked.frameParts,
+    inspectFrame(at = lastT) {
+      if (view && liveTime !== at) paintLive(at);
+    },
+    tune(over) {
+      tune(over);
+      tuning = !!over && Object.keys(over).length > 0;
+    },
+    viewGroup(id) {
+      viewGroup(id);
+      baked.setGroup(id);
+    },
+    keep(ids: string[]) {
+      kept = new Set(ids);
+    },
+    /** frames painted, elements painted and those painted as the frame before, since the page loaded (runtime/diag.ts) */
+    get tally() {
+      return { ...diag.tally };
+    },
+    ungrade(off) {
+      ungrade(off);
+      filtered = !!off && !viewedGroup(C);
+    },
     play,
     pause,
     scrub,
@@ -1031,9 +935,10 @@ type Theme = 'light' | 'dark';
       doc: Doc;
       tokens: TokenTree;
     };
+    viewGroup(q.get('group') ?? '');
     const th = q.get('theme');
     if (th === 'light' || th === 'dark') doc.meta = { ...doc.meta, theme: th };
-    await load(doc, tokens);
+    await load(doc, tokens, { previewScale: Number(q.get('previewScale')) });
     if (q.get('t')) renderFrame(Number(q.get('t')));
   })();
 }

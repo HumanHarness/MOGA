@@ -17,6 +17,7 @@ import { hubUrl, info } from './hub.ts';
 import { readAny } from './package-format.ts';
 import { home } from './projects.ts';
 import { MG, Project } from './project.ts';
+import { mogaAgent } from './user-agent.ts';
 
 /** How many package versions the cache keeps. */
 export const KEEP = 8;
@@ -53,7 +54,7 @@ export async function marketStage(name: string, item: string): Promise<MarketSta
   if ((kind !== 'component' && kind !== 'composition') || !what) throw new Error(`item is component:<tag> or composition:<name>, not "${item}"`);
   const pkg = await info(name);
   if (kind === 'component') {
-    const r = await fetch(`${hubUrl()}/v1/stage/${pkg.hash}`, { headers: { 'user-agent': 'moga' } });
+    const r = await fetch(`${hubUrl()}/v1/stage/${pkg.hash}`, { headers: mogaAgent() });
     if (!r.ok) throw new Error(`the Hub has no preview of ${name} (${r.status})`);
     const stage = (await r.json()) as { items: { tag: string; doc?: Doc; error?: string }[]; tokens: unknown };
     const one = stage.items.find((i) => i.tag === what);

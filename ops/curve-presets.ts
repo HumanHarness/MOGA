@@ -85,7 +85,8 @@ export async function savePreset(i: { name: string; ease: unknown; id?: string }
     id: was?.id ?? crypto.randomUUID(),
     name,
     ease,
-    updated: Math.max(Date.now(), (was?.updated ?? 0) + 1),
+    // later than every preset kept, so the one saved last lists first even when two are saved in the same millisecond
+    updated: Math.max(Date.now(), ...s.presets.map((x) => x.updated + 1)),
     ...(was?.account ? { account: was.account } : {}),
   };
   save({ presets: merge(s.presets, [p]) });

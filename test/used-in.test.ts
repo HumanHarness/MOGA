@@ -5,6 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { recent } from '../core/log.ts';
+import { head } from '../ops/history.ts';
+import { createHandler, listen } from '../server/http.ts';
+import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -49,10 +53,55 @@ test('a composition nested in several, and twice in one, lists each element; one
     ],
   });
   const uses = await run('used_in', { composition: 'logo', t: 0.5 });
-  const by = (id: string) => uses.find((u: any) => u.element === id);
-  assert.deepEqual(new Set(uses.map((u: any) => u.composition)), new Set(['intro', 'outro']));
-  assert.equal(uses.length, 3);
-  // inside the inline nested composition end-card, its times are the outer composition's: 2 + 1
-  assert.deepEqual(by('logo-end'), { composition: 'outro', element: 'logo-end', in: 'end-card', start: 3, end: 5, at: 3.5 });
-  assert.equal(by('logo-again').at, 0.5);
+  assert.deepEqual(uses, [
+    { composition: 'intro', element: 'badge', in: '', start: 3, end: 6, at: 3 },
+    { composition: 'outro', element: 'logo-again', in: '', start: 0, end: 1, at: 0.5 },
+    // Inside end-card, the instance starts 2 + 1 seconds into outro.
+    { composition: 'outro', element: 'logo-end', in: 'end-card', start: 3, end: 5, at: 3.5 },
+  ]);
+});
+
+test('HTTP lists named instances and maps a loop to the nearest outer frame through the read-only operation', async (t) => {
+  const local = createContext(tmpProject());
+  t.after(() => local.renderer.close());
+  await registry.run('new_composition', { name: 'badge', duration: 2 }, local);
+  await registry.run(
+    'put_composition',
+    {
+      name: 'parent',
+      composition: {
+        version: 2,
+        meta: { duration: 8, fps: 24 },
+        elements: [
+          { type: 'composition', id: 'copy', name: 'Badge copy', start: 1, end: 7, props: { composition: 'badge', in: 0.75, start: 0.5, rate: 2, loop: true } },
+        ],
+      },
+    },
+    local,
+  );
+  const before = head(local.project)?.id;
+  local.project.config.view = { hub: '', token: '', project: '', name: 'Preview', include: [], allow_copy: false, size: 0, opened: '' };
+  await assert.rejects(registry.run('new_composition', { name: 'blocked' }, local), /view of a public link/);
+  const server = await listen(createHandler(local.project, { registry, ctx: local }));
+  t.after(() => {
+    server.close();
+  });
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const row = { composition: 'parent', element: 'copy', name: 'Badge copy', in: '', start: 1, end: 7 };
+  const query = (composition: string, t?: number) => requestOperation(base, 'used_in', { composition, t }).then((r) => r.json());
+  assert.deepEqual(await query('badge'), { ok: true, result: [row] });
+  assert.deepEqual(await query('parent'), { ok: true, result: [] });
+  // Offset 0.75 in a 2 s loop, start delay 0.5, double speed: 1 + 0.5 + (2 + 0.2 - 0.75)/2, snapped to frame 53.
+  const timed = { ok: true, result: [{ ...row, at: 53 / 24 }] };
+  assert.deepEqual(await query('badge', 0.2), timed);
+  const legacy = await fetch(base + '/api/ops/used_in', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ composition: 'badge', t: '0.2', extra: true }),
+  });
+  assert.deepEqual(await legacy.json(), timed);
+  const bad = await query('badge', -1);
+  assert.ok(!bad.ok && bad.ref && bad.error.includes('invalid input'));
+  assert.ok(recent().some((e) => e.ev === 'op.used_in' && e.surface === 'http' && e.ref === bad.ref));
+  assert.equal(head(local.project)?.id, before);
 });

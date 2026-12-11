@@ -8,13 +8,18 @@ import path from 'node:path';
 import { createHandler } from '../../server/http.ts';
 import { onClosed, projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
+import { bakedFile, serveBaked } from './serve-baked.ts';
 import { dataUrl, inlineMedia, mediaPaths } from './inline.ts';
+import { inlineCode } from './stage.ts';
 import fs, { written } from './node/fs.ts';
 import { ensureProject, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
+import { bakeEvents, type BakeProgress } from '../../ops/registry/bake.ts';
+import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../../ops/presence.ts';
+import { presenceHost } from '../../ops/presence-agent.ts';
 import { heard, liveBring } from '../../ops/live-sync.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
 
@@ -144,6 +149,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       }
       return;
     }
+    if (isPresenceFile(f)) return readFiles(o.projectDir);
     if (f.startsWith('out') || !(f.endsWith('.json') || f.startsWith('components/'))) return;
     pending.add(f);
     clearTimeout(timer);
@@ -154,8 +160,17 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
   });
 
   // and how this project's downloads are going (hub_import), as the desktop server sends them
+  presenceHost();
+  presenceEvents.on('presence', (dir: string, presence: Participant[]) => {
+    if (dir === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ presence })}\n\n`));
+  });
   downloadEvents.on('download', (download: Download) => {
     if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
+  });
+  // and how far the second baking for the preview got (ops/registry/bake.ts), as the desktop server sends it: the
+  // bake button's ring and the play bar's growing stretch follow it
+  bakeEvents.on('bake', (bake: BakeProgress) => {
+    if (bake.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ bake })}\n\n`));
   });
 
   // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)
@@ -222,13 +237,35 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
         // what live sync left in the cloud comes first (sent inline, the frame cannot ask for it later)
         void Promise.all(mediaPaths(doc).map((rel) => liveBring(o.projectDir, rel))).finally(() => {
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
+          // refs: the media named, each with its stamp, for the app to hand the frame as files (blob: URLs there, read
+          // from storage as they play); 1: the media inlined as data: URLs (whole files in the message, kept for the compare)
+          if (u.searchParams.get('inline') === 'refs') {
+            let inlined = false;
+            const shown = inlineCode(doc, o.projectDir, () => (inlined = true));
+            const media = Object.fromEntries(
+              mediaPaths(shown).flatMap((rel) => {
+                const st = fs.statSync(path.join(o.projectDir, rel), { throwIfNoEntry: false });
+                return st?.isFile() ? [[rel, `${st.size}-${Math.round(st.mtimeMs)}`]] : [];
+              }),
+            );
+            res.end(
+              JSON.stringify({ doc: shown, tokens: version || asset ? p.tokens() : p.tokensFor(composition), media, ...(inlined ? { bakeDoc: doc } : {}) }),
+            );
+          } else res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
         });
       } catch (e) {
         // an answer, not a hang: the preview says it cannot open
         res.writeHead(404, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: (e as Error).message }));
       }
+      return;
+    }
+    if (u.pathname === '/api/media-stamp') {
+      // a file's stamp (size and time), so the app hands the stage's frame its bytes only when they changed
+      const f = path.resolve(o.projectDir, u.searchParams.get('path') || '');
+      const st = f.startsWith(o.projectDir + path.sep) ? fs.statSync(f, { throwIfNoEntry: false }) : undefined;
+      res.writeHead(st?.isFile() ? 200 : 404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(st?.isFile() ? { stamp: `${st.size}-${Math.round(st.mtimeMs)}` } : { error: 'no such file' }));
       return;
     }
     if (u.pathname === '/reference' && u.searchParams.get('inline')) {
@@ -242,9 +279,14 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     if (u.pathname === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('retry: 1000\n\n');
+      res.write(`data: ${JSON.stringify({ presence: participants(o.projectDir) })}\n\n`);
       live.add(res);
       return;
     }
+    // baked seconds of the preview (ops/registry/bake.ts): out/baked/, its index.json and its videos, which the preview
+    // plays (runtime/baked.ts, asking the app: runtime/app-fetch.ts) by the index and byte ranges below
+    const baked = bakedFile(u, o.projectDir);
+    if (baked) return serveBaked(baked, u, req.headers.range, res);
     if (u.pathname === '/footage') {
       // a video layer's still for one frame, decoded here (media.ts)
       const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');

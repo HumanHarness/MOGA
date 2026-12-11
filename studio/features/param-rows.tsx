@@ -5,10 +5,10 @@
 // changed, nothing moving), or its diamond starts keyframes at the playhead. Over them, a chip for all and one per value
 // with keyframes, in its colour: the play bar shows every keyframe, or that value's alone, and a press on one there
 // takes the playhead to it.
-import { computed, List, Scroll, signal, Text, View, type ListRef } from 'nsh';
+import { computed, List, Scroll, signal, Text, View, type JSX, type ListRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { stamp } from '../store';
+import { playhead, stamp } from '../store';
 import { POINTER } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -21,26 +21,11 @@ import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { colorOf, tokenList, tokenTitle } from './choices';
 import { seek } from './feedback';
-import { layerFocus } from './layer-focus';
-import {
-  draft,
-  easeStop,
-  filtered,
-  frameOf,
-  keyFilter,
-  keyHere,
-  keyName,
-  keyed,
-  lookOf,
-  momentOf,
-  params,
-  setParam,
-  shown,
-  stopHere,
-  type Param,
-  type Params,
-  type Stop,
-} from './params';
+import { holdParam, setHeldParam } from './held-param';
+import { layerFocus, openGroup } from './layer-focus';
+import { valueFocus } from './adjusted';
+import { KeyChips } from './param-chips';
+import { draft, easeStop, filtered, frameOf, lookOf, momentOf, params, setParam, shown, stopHere, type Param, type Params, type Stop } from './params';
 import { iconsOnly, paramsOpen, setTabs } from './tab-layout';
 
 /** The design system's colours a colour value offers, by role, each set as its token so it follows the theme. */
@@ -70,7 +55,7 @@ function stepOf(x: Param) {
 }
 
 /** The curves into a keyframe offered by name; one set otherwise (by the agent) reads as 自定义. */
-const EASES: { value: string; ease: unknown }[] = [
+const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease: unknown }[] = [
   { value: 'smooth', ease: [0.2, 0, 0, 1] },
   { value: 'emphasized', ease: [0.05, 0.7, 0.1, 1] },
   { value: 'in', ease: [0.3, 0, 1, 1] },
@@ -80,6 +65,33 @@ const EASES: { value: string; ease: unknown }[] = [
 const flat = (e: unknown) => JSON.stringify(e && typeof e === 'object' && 'bezier' in e ? (e as { bezier: unknown }).bezier : (e ?? [0.2, 0, 0, 1]));
 const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
 
+/** A choice as a person reads it: a colour look by its file's name, none as none. */
+const choiceTitle = (o: string) => (o === '' ? tr('preview.params_none') : /\.cube$/i.test(o) ? o.slice(o.lastIndexOf('/') + 1, -5) : o);
+
+const automaticAnchor = (p: Params, x: Param) => (x.prop === 'anchorX' || x.prop === 'anchorY') && shown(p, x) === null;
+
+/** An intrinsically sized element's centre is known only when drawn. Entering a local pixel position makes it explicit. */
+function AutoAnchorField(props: { label: string; id: string; set: (v: number) => void }) {
+  const input = signal('');
+  const commit = () => {
+    const s = input().trim();
+    input.set('');
+    if (s && Number.isFinite(Number(s))) props.set(Number(s));
+  };
+  return (
+    <TextField
+      value={input()}
+      onChange={(v) => input.set(v)}
+      onBlur={commit}
+      onSubmit={commit}
+      onEscape={() => input.set('')}
+      placeholder={tr('preview.params_auto_center')}
+      label={props.label}
+      testID={props.id}
+    />
+  );
+}
+
 /** One value's control, as its kind has it. `id`: its test ids' start (param-<name>). `onValue`: hears every change as
  * it is made (a slider dragged, a key typed, a colour picked) and nothing is set here (a keyframe's open value,
  * key-edit.ts, writes it as it closes). */
@@ -88,9 +100,15 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
   const v = () => shown(props.p, x());
   const id = () => props.id ?? `param-${x().name}`;
   const label = () => x().label;
-  const set = (n: unknown) => (props.onValue ? props.onValue(n) : setParam(x(), n));
-  /** A value on its way (a slider held, a field typed in): shown at once; set when it ends. */
-  const moving = (n: unknown) => (props.onValue ? props.onValue(n) : draft.set({ ...draft(), [x().name]: n }));
+  /** The value written, once: as a slider or a colour is let go, a field is left, a choice is made. The stage keeps
+   * drawing what was tuned until what was written has loaded, so the old value never shows in between. */
+  const set = (n: unknown) => (props.onValue ? props.onValue(n) : void setHeldParam(props.p, x(), n));
+  /** A value on its way (a slider held, a colour dragged, a field typed in): shown at once in its row and on the stage
+   * (tune, once a display frame), nothing written; `set` writes it when it ends. */
+  const moving = (n: unknown) => {
+    if (props.onValue) return props.onValue(n);
+    holdParam(props.p, x(), n);
+  };
   if (x().type === 'number') {
     const ranged = () => x().min !== undefined && x().max !== undefined;
     const num = () => Number(v()) || 0;
@@ -103,7 +121,12 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
         <If when={ranged()}>
           <Slider value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} size="sm" label={label()} testID={`${id()}-range`} />
         </If>
-        <NumberField value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />
+        <If
+          when={automaticAnchor(props.p, x())}
+          else={<NumberField value={num()} min={min()} max={max()} step={step()} onChange={moving} onEnd={set} label={label()} testID={`${id()}-field`} />}
+        >
+          <AutoAnchorField label={label()} id={`${id()}-auto`} set={set} />
+        </If>
       </View>
     );
   }
@@ -115,6 +138,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
         color={colorOf(s(), props.composition)}
         title={isToken(s()) ? tokenTitle(s()) : s()}
         presets={colorPresets(props.composition)}
+        onMove={moving}
         onChange={set}
         label={label()}
         testID={`${id()}-color`}
@@ -125,7 +149,7 @@ export function Control(props: { p: Params; x: Param; composition: string; id?: 
   if (x().type === 'choice')
     return (
       <Picker
-        items={(x().options ?? []).map((o) => ({ value: o, title: o }))}
+        items={(x().options ?? []).map((o) => ({ value: o, title: choiceTitle(o) }))}
         value={String(v() ?? '')}
         onChange={set}
         label={label()}
@@ -196,12 +220,14 @@ function ShortStops(props: { p: Params; x: Param }) {
   );
 }
 
-/** Past this many keyframes (a baked path), a value's list makes only the rows near its window. */
-export const LONG = 200;
 /** A keyframe row's height (h-8) and the gap under it, for the rows not laid out yet. */
 const STOP_ROW = 34;
 /** How tall a long list's window is: about nine rows. */
-const LONG_HEIGHT = 9 * STOP_ROW;
+const STOP_WINDOW = 9;
+const LONG_HEIGHT = STOP_WINDOW * STOP_ROW;
+/** A short animation opens its stops inline. With more than two windows of moments, keep the counts and the play
+ * bar visible and mount each property’s stop editors when the person opens it. */
+const INLINE_STOPS = 2 * STOP_WINDOW;
 
 /** The keyframe the playhead is on, or the last one before it (the first before them all). */
 export function stopAtPlayhead(stops: readonly Stop[], frame: number, fps: number) {
@@ -258,14 +284,18 @@ function LongStops(props: { p: Params; x: Param }) {
 
 /** One value: its colour, name (and unit), how many keyframes it has (a press unfolds them), its keyframe diamond, and
  * its control under them. */
-function ParamRow(props: { p: Params; x: Param; composition: string }) {
+function ParamRow(props: { p: Params; x: Param; composition: string; showStops?: boolean }) {
   const x = () => props.x;
-  const open = signal(false);
+  const open = signal(!!props.showStops);
   const atKey = () => !!stopHere(props.p, x());
   const n = () => x().stops?.length ?? 0;
   const look = () => PARAM_LOOK[lookOf(props.p, x().name)];
   return (
-    <View class="gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent" testID={`param-row-${x().name}`}>
+    // the value picked (its chip) is lit in its colour where it stands in the list, so it is found at a glance
+    <View
+      class={`gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${filtered() === x().name ? look().fill : 'hover:bg-accent'}`}
+      testID={`param-row-${x().name}`}
+    >
       <View class="h-8 flex-row items-center gap-(--space-2)">
         <View class={`h-2 w-2 rounded-(--radius-full) ${look().solid}`} />
         <View class="min-w-0 flex-1 flex-row items-center gap-(--space-1)" tooltip={x().description ? <Hint>{x().description!}</Hint> : undefined}>
@@ -295,14 +325,18 @@ function ParamRow(props: { p: Params; x: Param; composition: string }) {
             size="sm"
             tone={n() ? look().ink : 'muted-foreground'}
             label={atKey() ? tr('preview.params_key_remove') : tr('preview.params_key_add')}
+            disabled={automaticAnchor(props.p, x())}
             onPress={() => (atKey() ? setParam(x(), undefined, { remove: true }) : setParam(x(), shown(props.p, x()), { key: true }))}
             testID={`param-key-toggle-${x().name}`}
           />
         </If>
       </View>
       <Control p={props.p} x={x()} composition={props.composition} />
+      <If when={x().type === 'color'}>
+        <GradedNote p={props.p} name={x().name} />
+      </If>
       <If when={open() && n() > 0}>
-        <If when={n() > LONG} else={<ShortStops p={props.p} x={x()} />}>
+        <If when={n() > INLINE_STOPS} else={<ShortStops p={props.p} x={x()} />}>
           <LongStops p={props.p} x={x()} />
         </If>
       </If>
@@ -310,83 +344,139 @@ function ParamRow(props: { p: Params; x: Param; composition: string }) {
   );
 }
 
-/** A chip for all the values' keyframes, and one per value with keyframes, in its colour with how many it has: the
- * play bar shows the picked one's alone. */
-function Filters(props: { p: Params }) {
+/** The adjustment elements grading the element at the playhead, by the names a person reads. */
+export const gradersNow = (p: Params, t: number) => (p.graded ?? []).filter((g) => t >= g.start && t < g.end).map((g) => g.name || g.id);
+
+/** Under a colour value: the adjustment elements that grade it at the playhead, so the colour set here is not
+ * mistaken for the colour the film shows. */
+function GradedNote(props: { p: Params; name: string }) {
+  const names = () => gradersNow(props.p, playhead());
   return (
-    <View class="flex-row flex-wrap gap-(--space-1) px-(--space-2)" testID="param-filters">
-      <Chip
-        label={tr('preview.params_all')}
-        count={String(props.p.keys.length)}
-        selected={!filtered()}
-        size="sm"
-        onPress={() => keyFilter.set(null)}
-        testID="param-filter-all"
-      />
-      {keyed(props.p).map((x) => (
-        <Chip
-          label={x.label}
-          count={String(x.stops!.length)}
-          icon="diamond-filled"
-          ink={ink(props.p, x.name)}
-          look={filtered() === x.name ? PARAM_LOOK[lookOf(props.p, x.name)] : undefined}
-          size="sm"
-          onPress={() => keyFilter.set(filtered() === x.name ? null : x.name)}
-          testID={`param-filter-${x.name}`}
-        />
-      ))}
-    </View>
+    <If when={names().length > 0}>
+      <View class="flex-row items-center gap-(--space-1) px-(--space-1)" testID={`param-graded-${props.name}`}>
+        <Icon name="sliders-horizontal" size={14} tone="muted-foreground" />
+        <Text class="min-w-0 shrink text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+          {tr('preview.params_graded', { names: names().join(', ') })}
+        </Text>
+      </View>
+    </If>
   );
 }
 
-/** The column's part for an element's own tab: its values, folded to its heading on a press. */
+/** The values list shows: an element's own tab in front, with values to tune, and the column wide enough for names. */
+export const paramsShown = () => {
+  const p = params();
+  return !!p && p.params.length > 0 && !iconsOnly() && ((openGroup() === null && !!layerFocus()) || valueFocus()?.layer.endsWith('@camera'));
+};
+
+/** The column's part for an element's own tab: its values, folded to its heading on a press. Open, the heading and the
+ * chips scroll away with the values (nothing stays fixed over them), so many keyframed values still leave room. */
 export function ParamList() {
-  const any = computed(() => {
-    const p = params();
-    return !!layerFocus() && !!p && p.params.length > 0;
-  });
+  const heading = () => (
+    <Press
+      onPress={() => setTabs({ params: !paramsOpen() })}
+      accessibilityLabel={paramsOpen() ? tr('preview.params_fold') : tr('preview.params_unfold')}
+      class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
+      testID="param-list-toggle"
+    >
+      <Icon name={paramsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+        {tr('preview.params', { n: params()!.params.length })}
+      </Text>
+    </Press>
+  );
   return (
-    <If when={any() && !iconsOnly()}>
+    <If when={paramsShown()}>
       <View class={`min-h-0 gap-(--space-1) ${paramsOpen() ? 'flex-1' : ''}`} testID="param-list">
-        <Press
-          onPress={() => setTabs({ params: !paramsOpen() })}
-          accessibilityLabel={paramsOpen() ? tr('preview.params_fold') : tr('preview.params_unfold')}
-          class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent"
-          testID="param-list-toggle"
-        >
-          <Icon name={paramsOpen() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-          <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-            {tr('preview.params', { n: params()!.params.length })}
-          </Text>
-          <If when={params()!.keys.length > 0}>
-            <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-              {keyHere() >= 0 ? tr('preview.params_at_key', { name: keyName(keyHere()) }) : tr('preview.params_keys', { n: params()!.keys.length })}
-            </Text>
-          </If>
-        </Press>
-        <If when={paramsOpen()}>
-          <Rows />
+        <If when={paramsOpen()} else={heading()}>
+          <Rows heading={heading()} />
         </If>
       </View>
     </If>
   );
 }
 
-function Rows() {
+/** The picked value's control, pinned under its chip in its colour: tuned there without finding its row in the list
+ * (which stays where it is, lit). */
+function Pinned(props: { p: Params; name: string; composition: string }) {
+  const x = () => props.p.params.find((v) => v.name === props.name);
+  return (
+    <If when={x()}>
+      <View class={`rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${PARAM_LOOK[lookOf(props.p, props.name)].fill}`} testID={`param-pin-${props.name}`}>
+        <Control p={props.p} x={x()!} composition={props.composition} id={`param-pin-${props.name}`} />
+      </View>
+    </If>
+  );
+}
+
+function Rows(props: { heading: JSX.Element }) {
+  return (
+    <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
+      {props.heading}
+      <Values />
+    </Scroll>
+  );
+}
+
+/** An element's values: the chips of those with keyframes, then a row for each (with `keyedOnly`, only those with
+ * keyframes, while it has any). */
+function Values(props: { keyedOnly?: boolean }) {
   const p = () => params()!;
-  const comp = () => layerFocus()?.composition ?? '';
+  const openStops = computed(() => p().params.reduce((n, x) => n + (x.stops?.length ?? 0), 0) <= INLINE_STOPS);
+  const comp = () => valueFocus()?.composition ?? '';
   // the colours a value offers are the composition's: asked for once
   tokenList(comp());
   return (
-    <View class="min-h-0 flex-1 gap-(--space-2)">
+    <>
       <If when={p().keys.length > 0}>
-        <Filters p={p()} />
+        <View class="pb-(--space-1)">
+          <KeyChips p={p()} pinned={(name) => <Pinned p={p()} name={name} composition={comp()} />} />
+        </View>
       </If>
-      <Scroll class="flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="param-rows">
-        {p().params.map((x) => (
-          <ParamRow p={p()} x={x} composition={comp()} />
-        ))}
-      </Scroll>
+      <Each
+        of={p().params.filter((x) => !props.keyedOnly || !p().keys.length || x.stops?.length)}
+        key={(x: Param) => JSON.stringify([p().element, x.name, x.type])}
+      >
+        {(x: () => Param) => <ParamRow p={p()} x={x()} composition={comp()} showStops={props.keyedOnly !== undefined && openStops()} />}
+      </Each>
+    </>
+  );
+}
+
+/** Under an element's row in a composition's tab: only its values with keyframes (the ones a person comes back to), or
+ * all of them; kept while the app is open. */
+const keyedOnly = signal(true);
+
+/** The values of the element adjusted in a composition's tab, opened under its row in the element list
+ * (tab-elements.tsx), so with many elements they are where the element is, never a scroll away under the list. */
+export function ElementValues(props: { id: string }) {
+  const here = () => valueFocus()?.layer === props.id && params()?.element === props.id;
+  return (
+    <View
+      class="ml-(--space-4) gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low px-(--space-2) py-(--space-2)"
+      testID={`element-values-${props.id}`}
+    >
+      <If
+        when={here() && params()!.params.length > 0}
+        else={
+          <Text class="px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {here() ? tr('preview.adjust_none') : tr('common.loading')}
+          </Text>
+        }
+      >
+        <If when={params()!.keys.length > 0}>
+          <View class="flex-row px-(--space-1)">
+            <Chip
+              label={keyedOnly() ? tr('preview.values_all', { n: params()!.params.length }) : tr('preview.values_keyed')}
+              icon={keyedOnly() ? 'list-filter' : 'diamond-filled'}
+              size="sm"
+              onPress={() => keyedOnly.set(!keyedOnly())}
+              testID={`element-values-toggle-${props.id}`}
+            />
+          </View>
+        </If>
+        <Values keyedOnly={keyedOnly()} />
+      </If>
     </View>
   );
 }

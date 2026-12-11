@@ -28,8 +28,16 @@ function jar() {
   return f;
 }
 
-/** expect: each config's name and 'pass' or the invariant(s) it should break. */
-export function check(here, module, expect) {
+/** expect: each config's name and 'pass' or the invariant(s) it should break; more: another module's checks run after
+ * (its own configs' results counted with these). */
+export function check(here, module, expect, more = []) {
+  let wrong = run(here, module, expect);
+  for (const m of more) wrong += run(here, m.module, m.expect);
+  process.exit(wrong ? 1 : 0);
+}
+
+/** Runs one module's configs: answers how many gave other than expected. */
+function run(here, module, expect) {
   const tlc = jar();
   const java = process.env.JAVA ?? 'java';
   let wrong = 0;
@@ -41,7 +49,9 @@ export function check(here, module, expect) {
     });
     fs.rmSync(meta, { recursive: true, force: true });
     const out = `${r.stdout}${r.stderr}`;
-    const broken = /Invariant (\w+) is violated/.exec(out)?.[1];
+    // a temporal property broken (a liveness one) reads "temporal violated"
+    const broken =
+      /(?:Invariant|Action property) (\w+) is violated/.exec(out)?.[1] ?? (out.includes('Temporal properties were violated') ? 'temporal' : undefined);
     const passed = out.includes('Model checking completed. No error has been found.');
     if (!broken && !passed) {
       console.error(`${cfg}: TLC did not finish\n${out}`);
@@ -56,5 +66,5 @@ export function check(here, module, expect) {
       console.log(out.slice(out.indexOf('Error:'), out.indexOf('states generated')));
     }
   }
-  process.exit(wrong ? 1 : 0);
+  return wrong;
 }

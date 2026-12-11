@@ -1,6 +1,7 @@
 // MOGA core (DP1): pure, deterministic evaluation of a motion document. No wall clock anywhere.
 // Runs unchanged in Node and in the stage page (the stage server strips the types on the way out).
 import { readDoc } from './collapse.ts';
+import { compileSources, transitionPictures } from './composition-transitions.ts';
 import type {
   Compiled,
   CompiledGroup,
@@ -29,9 +30,12 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
+import { groupOf, layerOf } from './compiled-layers.ts';
+import { compilePlacement, setRestingAnchors } from './placement.ts';
 import { nestedSize } from './fit.ts';
 import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
 import { migrate } from './migrate.ts';
+import { audioSound, instanceSounds, videoSound } from './sound-track.ts';
 export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
 export const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
@@ -383,14 +387,11 @@ function expandMotion(
 
 // Load: flatten tokens, expand asset references and motion presets, snap times to frames. Returns a "compiled" doc:
 // the composition and each of its groups, with the elements each holds placed on the composition's own clock.
-export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<string, Compiled>): Compiled {
+export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<string, Compiled>, picture = true): Compiled {
   // a sequence's times follow from its order: written out before anything reads them
   const doc = readDoc(input);
   // nested compositions first (one shared map, so a composition nested twice compiles once and every depth sees it)
-  if (!nested && doc.precomps) {
-    nested = {};
-    for (const [name, d] of Object.entries(doc.precomps)) nested[name] = compile({ ...d, precomps: undefined }, tokenTree, nested);
-  }
+  if (!nested && doc.precomps) nested = compileSources(doc, nestedNames, (d, children) => compile(d, tokenTree, children));
   const tokens = flattenTokens(tokenTree, { seed: doc.meta?.seed, variant: doc.meta?.variant });
   const assets = doc.assets || {};
   const meta: Compiled['meta'] = { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta };
@@ -420,17 +421,20 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   }
 
   function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
-    const a = l.use ? assets[l.use] : null;
-    const props = restingAttrs({ ...LAYER_DEFAULTS, ...(a && a.props), ...l.props }, [...((a && a.anim) || []), ...(l.anim || [])], doc.components);
+    const a = l.use ? assets[l.use] : undefined;
+    const authored = [...(a?.anim ?? []), ...(l.anim ?? [])];
+    const props = restingAttrs({ ...LAYER_DEFAULTS, ...a?.props, ...l.props }, authored, doc.components);
     const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
     const own = child && nestedSize(props, child.meta.width, child.meta.height); // drawn at its own size (its crop's) unless the layer gives a box
     if (own) Object.assign(props, { w: props.w || own.w, h: props.h || own.h });
-    const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
+    const uses = l.motion ?? a?.motion ?? [];
+    setRestingAnchors(props, authored, uses, presets);
+    const keyed = authored.map((seg, j): CompiledSegment => ({
       ...keyedValues(seg, props, tokens),
       at: at(seg.at || 0, { layer: l.id, field: `anim[${j}].at` }) / fps,
     }));
     const moved = expandMotion(
-      l.motion || (a && a.motion) || [],
+      uses,
       presets,
       props,
       tokens,
@@ -476,6 +480,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   const groups: CompiledGroup[] = [];
   // the sound track: every audio element, on the composition's clock (it is heard, not drawn, so it is no layer)
   const sounds: Sound[] = [];
+  const audioLayers: CompiledLayer[] = [];
   // a group and everything in it, its window [startFrame, endFrame) on the composition's clock
   function place(
     id: string,
@@ -483,7 +488,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
     elements: Layer[],
     startFrame: number,
     endFrame: number,
-    extra: Pick<CompiledGroup, 'transition' | 'background' | 'camera' | 'shared'>,
+    extra: Pick<CompiledGroup, 'transition' | 'background' | 'camera' | 'shared' | 'transform'>,
   ): void {
     const g: CompiledGroup = {
       id,
@@ -506,27 +511,37 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
           type: l.transition.type,
           dur: l.transition.dur === undefined ? undefined : at(l.transition.dur, { layer: l.id, field: 'transition.dur' }) / fps,
         };
+        const transform = compilePlacement(l, meta, (target) => layer(target, id, s, e));
         g.children.push({ group: l.id });
         place(l.id, id, l.elements || [], s, e, {
+          ...(transform ? { transform } : {}),
           ...(transition ? { transition } : {}),
           ...(l.background !== undefined ? { background: l.background } : {}),
           ...(l.camera ? { camera: camera(l.camera, l.id, s, e) } : {}),
           ...(l.space === 'shared' ? { shared: true } : {}),
         });
       } else if ((l.type || (l.use && assets[l.use]?.type)) === 'audio') {
-        const p = { ...(l.use ? assets[l.use]?.props : {}), ...l.props };
-        const sound: Sound = { src: String(p.src ?? ''), id: l.id, at: s / fps, dur: Math.max(0, e - s) / fps };
-        for (const k of ['in', 'volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
-        // a keyframed volume: its curve, sampled, in place of the one level
-        const keyed = layer(l, id, s, e).anim.filter((g) => g.prop === 'volume');
-        if (keyed.length && Number.isFinite(sound.dur)) {
-          sound.gain = volumeEnvelope(keyed, (p.volume ?? 1) as Value, sound.dur!, tokens, meta.theme);
-          delete sound.volume;
-        }
-        if (sound.src) sounds.push(sound);
+        const cl = layer(l, id, s, e);
+        audioLayers.push(cl);
+        const sound = audioSound(
+          l.id,
+          { ...(l.use ? assets[l.use]?.props : {}), ...l.props },
+          cl.anim,
+          s / fps,
+          Math.max(0, e - s) / fps,
+          tokens,
+          meta.theme,
+          keyedAt,
+        );
+        if (sound) sounds.push(sound);
       } else {
         g.children.push({ layer: l.id });
-        g.layers.push(layer(l, id, s, e));
+        const cl = layer(l, id, s, e);
+        g.layers.push(cl);
+        const own = cl.type === 'video' ? videoSound(cl, s / fps, (e - s) / fps, tokens, meta.theme, keyedAt) : null;
+        if (own) sounds.push(own);
+        const source = cl.type === 'composition' ? nested?.[String(cl.props.composition)] : undefined;
+        if (source?.meta.sounds) sounds.push(...instanceSounds(cl, source.meta.sounds, duration(source)));
       }
     }
   }
@@ -541,7 +556,20 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   place('', null, elements, 0, endFrame, doc.camera ? { camera: camera(doc.camera, '', 0, endFrame) } : {});
   const frames = Math.max(0, ...groups.map((g) => g.endFrame));
   if (sounds.length) meta.sounds = sounds;
-  return { doc, tokens, groups, meta, frames, offFrame, unknownMotion, ...(nested ? { nested } : {}) };
+  const layout = picture && transitionPictures(doc, nested);
+  const presentation = layout ? compile(layout, tokenTree, nested, false) : undefined;
+  return {
+    doc,
+    tokens,
+    groups,
+    meta,
+    frames,
+    offFrame,
+    unknownMotion,
+    ...(presentation ? { presentation } : {}),
+    ...(audioLayers.length ? { audioLayers } : {}),
+    ...(nested ? { nested } : {}),
+  };
 }
 
 /** The type an element draws as: rect is the old name of a shape with no path. */
@@ -549,9 +577,6 @@ export const shapeOf = (t: LayerType): LayerType => (t === 'rect' ? 'shape' : t)
 
 /** A group: an element of type composition that holds its own elements (one that names a composition file is not). */
 export const isGroup = (l: Pick<Layer, 'type' | 'elements'>): boolean => l.type === 'composition' && Array.isArray(l.elements);
-
-/** Every element of a compiled composition that is not a group, in every group, in order. */
-export const layersOf = (c: Compiled): CompiledLayer[] => c.groups.flatMap((g) => g.layers);
 
 /**
  * Every element of a document that is not a group, at any depth, with the group it is in ("" for none). A version 1
@@ -616,34 +641,8 @@ export function elementIds(doc: Doc): string[] {
   return out;
 }
 
-/** A group of a compiled composition by id ("" is the composition itself). */
-export const groupOf = (c: Compiled, id: string): CompiledGroup | undefined => c.groups.find((g) => g.id === id);
+export { groupOf, layerOf, layersOf, siblingGroups, prevGroup, nextGroup } from './compiled-layers.ts';
 
-/** A compiled element (not a group) by id. */
-export const layerOf = (c: Compiled, id: string): CompiledLayer | undefined => {
-  for (const g of c.groups) {
-    const l = g.layers.find((x) => x.id === id);
-    if (l) return l;
-  }
-  return undefined;
-};
-
-/** The groups that share a group's parent, in order (the composition itself has none). */
-export const siblingGroups = (c: Compiled, g: CompiledGroup): CompiledGroup[] => {
-  if (g.parent === null) return [];
-  const p = groupOf(c, g.parent)!;
-  return p.children.filter((x) => x.group !== undefined).map((x) => groupOf(c, x.group!)!);
-};
-/** The group a group's transition replaces (the sibling before it), and the one that replaces it. */
-export const prevGroup = (c: Compiled, g: CompiledGroup): CompiledGroup | undefined => {
-  const s = siblingGroups(c, g);
-  return s[s.indexOf(g) - 1];
-};
-export const nextGroup = (c: Compiled, g: CompiledGroup): CompiledGroup | undefined => {
-  const s = siblingGroups(c, g);
-  const i = s.indexOf(g);
-  return i < 0 ? undefined : s[i + 1];
-};
 /**
  * An element with its own times (anim, typing, path) counted from its group's start instead of its own, for checks
  * that compare elements of one group on one clock.
@@ -794,22 +793,6 @@ function keyedAlong(segs: CompiledSegment[], specs: (EaseSpec | null)[], base: V
 
 export { pathAt } from './pointer-path.ts';
 import { pathAt } from './pointer-path.ts';
-
-/** Points of a sound's keyframed volume (seconds from its start, level), SOUND_RATE a second and
- * only where it bends, so a mixer joins them with straight lines and hears the curve. */
-const SOUND_RATE = 60;
-export function volumeEnvelope(segs: CompiledSegment[], base: Value, dur: number, tokens: Tokens, theme: string): [number, number][] {
-  const n = Math.max(1, Math.ceil(dur * SOUND_RATE));
-  const at = (k: number) => Math.min(dur, k / SOUND_RATE);
-  const vs = Array.from({ length: n + 1 }, (_, k) => Math.max(0, Number(keyedAt(segs, base, at(k), tokens, theme)) || 0));
-  const out: [number, number][] = [];
-  for (let k = 0; k <= n; k++) {
-    // a point between two it lies on the line of adds nothing
-    if (k > 0 && k < n && Math.abs(vs[k]! - (vs[k - 1]! + vs[k + 1]!) / 2) < 1e-4) continue;
-    out.push([+at(k).toFixed(4), +vs[k]!.toFixed(4)]);
-  }
-  return out;
-}
 
 // what layerProps reads of a layer that time does not change, worked out once per layer, tokens and theme (the motion
 // and depth rules ask for every element on every frame of a film)

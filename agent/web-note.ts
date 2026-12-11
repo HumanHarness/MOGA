@@ -26,12 +26,15 @@ export const DESKTOP_ONLY_INPUTS: Record<string, Record<string, { why: string; v
 const PERSON_ONLY = new Set([
   // the person exports the video with the Export button
   'render',
+  'export_html',
   'jobs',
   'cancel',
   'list_projects',
   'open_project',
   'indexed_folders',
   'index_folder',
+  'memory',
+  'set_memory',
   'export_project',
   'new_project',
   'rename_project',
@@ -57,6 +60,8 @@ const PERSON_ONLY = new Set([
   'list_providers',
   'list_models',
   'set_provider',
+  'add_model',
+  'remove_model',
 ]);
 
 type Schema = { properties?: Record<string, Record<string, unknown>> } & Record<string, unknown>;

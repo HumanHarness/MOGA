@@ -33,9 +33,11 @@ export type Invite = { code: string; link: string; state: 'available' | 'used'; 
 // web/src/boot.ts marks a web build that asks (VITE_MOGA_BETA=1); the desktop app's release has a version, a development run none
 type Page = { mogaBeta?: boolean; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
-/** This build asks for an invite code: the released desktop app, a web build made with VITE_MOGA_BETA=1, or a test that
- * turned it on. The phone app does not ask while it is in beta (Vain, 2026-12-04). */
-export const betaBuild = signal(WEB ? !!page.mogaBeta : !!shellInfo()?.version && platform.os !== 'ios' && platform.os !== 'android');
+/** The released desktop app: it carries MOGA and waits behind the lock's starting screen until MOGA answers. */
+const desktopRelease = !WEB && !!shellInfo()?.version && platform.os !== 'ios' && platform.os !== 'android';
+/** This build asks for an invite code: a web build made with VITE_MOGA_BETA=1, or a test that turned it on. The desktop
+ * app asks no more since its launch in 0.3.0, and the phone app does not ask while it is in beta (Vain, 2026-12-04, 2026-12-08). */
+export const betaBuild = signal(WEB ? !!page.mogaBeta : false);
 const forced = Storage.getItem('moga.beta')
   .then((v) => void (v === 'on' && betaBuild.set(true)))
   .catch(() => {});
@@ -54,14 +56,15 @@ export const loadBeta = () =>
 const first = Promise.all([forced, loadBeta()]);
 void ensureEngine().then((up) => void (up && !beta() && loadBeta()));
 
-/** The lock shows in a build that asks until MOGA says this computer holds a valid pass: no answer locks too. */
-export const locked = () => betaBuild() && !beta()?.unlocked;
+/** The lock shows in a build that asks until MOGA says this computer holds a valid pass (no answer locks too), and in
+ * the released desktop app until its MOGA answers, as the screen that says MOGA is starting or how to start it. */
+export const locked = () => (betaBuild() && !beta()?.unlocked) || (desktopRelease && reachable() !== true);
 
 /** Resolves once the lock is not showing (at once in a build that does not ask). While MOGA does not answer, asks
  * again every two seconds. True when MOGA answered only after the launch, so what the launch loaded is to load again. */
 export async function untilUnlocked(): Promise<boolean> {
   await first;
-  const late = betaBuild() && reachable() === false;
+  const late = (betaBuild() || desktopRelease) && reachable() === false;
   for (let k = 1; locked(); k++) {
     if (!beta() && k % 7 === 0) await loadBeta();
     await new Promise((r) => setTimeout(r, 300));
@@ -467,7 +470,7 @@ function Sent() {
 
 /** Over the whole window while this build asks for a code and none is held. */
 // ---- MOGA is not running: the desktop app is the Studio only, and works on what `moga serve` serves
-export const SERVE_COMMAND = 'npx -y moga serve';
+export const SERVE_COMMAND = 'npx -y moga-studio serve';
 const commandCopied = signal(false);
 async function copyCommand() {
   await Clipboard.writeText(SERVE_COMMAND).catch(() => {});

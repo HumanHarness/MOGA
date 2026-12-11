@@ -1,12 +1,9 @@
 // The web Studio's first script (DP9). It starts MOGA in this page (the project, the registry, the HTTP surface of
 // serve.ts behind the service worker), then starts the Studio: the NSH app packaged from studio/, unchanged, which
 // talks to this origin as the desktop app talks to `moga serve`.
-import { start, contextOf, registry } from './moga.ts';
-import { server } from './serve.ts';
-import { flush, PROJECT } from './store.ts';
 import { log, setSource } from '../../core/log.ts';
 import { keepAlive } from './alive.ts';
-import { startAnalytics } from '../../ops/analytics.ts';
+import { engineInWorker, startEngineWorker, type EngineAsk as Ask } from './engine-host.ts';
 import { steadyComposition } from './ime.ts';
 import { quietMenu } from '../../runtime/quiet-menu.ts';
 import type { BootStep } from './boot-tile.ts';
@@ -16,35 +13,16 @@ import themes from '../../studio/themes.json';
 /** The loading tile's progress line (src/boot-tile.ts, run before this script). */
 const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(error: string): void } }).mogaBoot;
 
-type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
+/** Where MOGA's engine runs: a worker of this tab, or (?engine=page, a browser without module workers) the page. */
+const inWorker = engineInWorker();
 
 async function run() {
-  await start((s) => progress?.step(s));
   setSource('web');
-  ended();
-  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch)
-  startAnalytics();
-  const handle = server({ registry, projectDir: PROJECT, contextOf });
-  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
-    const d = e.data as Ask;
-    if (d?.moga !== 'request') return;
-    const port = e.ports[0];
-    const closed = new AbortController();
-    port.onmessage = (m) => m.data === 'close' && closed.abort();
-    handle(
-      d,
-      {
-        head: (status, headers) => port.postMessage({ head: [status, headers] }),
-        chunk: (b) => port.postMessage({ chunk: b }),
-        end: () => {
-          port.postMessage({ end: true });
-          // what the request wrote (a provider's key, a chat) is in browser storage before the next one
-          void flush();
-        },
-      },
-      closed.signal,
-    );
-  });
+  // the projects live in this site's storage: asked to be kept, the browser does not clear it when the disk runs short
+  // (only the person can); what is kept within its share is budget.ts's part
+  void navigator.storage?.persist?.().catch(() => false);
+  if (inWorker) await startWorker();
+  else await startInPage();
   navigator.serviceWorker.startMessages();
   // the Studio's requests must pass the service worker: on a first visit it takes over this page as it activates
   // (clients.claim); a hard reload (Shift+F5) loads the page past a worker already active, which never claims it on
@@ -57,13 +35,14 @@ async function run() {
   }
   (globalThis as { mogaInPage?: boolean }).mogaInPage = true;
   // the web version is open to anyone: only a production build made with VITE_MOGA_BETA=1 asks for an invite code
-  // (studio/features/beta.tsx); the released desktop app stays in the beta
+  // (studio/features/beta.tsx); since 0.3.0 the desktop app is open to anyone too
   (globalThis as { mogaBeta?: boolean }).mogaBeta = import.meta.env.PROD && import.meta.env.VITE_MOGA_BETA === '1';
   hearStage();
   // the Studio's own start script, named by the packaged page
   progress?.step('studio');
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
-  await import(/* @vite-ignore */ new URL(nsh, location.href).href);
+  // against the page's base, not its address: a public link (/s/<token>) is the same page under another path
+  await import(/* @vite-ignore */ new URL(nsh, document.baseURI).href);
   handOver();
   followGround();
   steadyComposition();
@@ -156,6 +135,48 @@ function followGround() {
   new MutationObserver(ground).observe(root, { attributes: true, attributeFilter: ['class'] });
   addEventListener('storage', ground);
   setInterval(ground, 2000);
+}
+
+/** MOGA in a worker (engine-host.ts). */
+async function startWorker() {
+  progress?.step('worker');
+  await startEngineWorker({ starting: () => progress?.step('project') });
+  ended();
+}
+
+/** MOGA in this page, as before the worker (loaded only then: the page's own script stays small). */
+async function startInPage() {
+  const [{ start, contextOf, registry }, { server }, { flush, PROJECT }, { startAnalytics }] = await Promise.all([
+    import('./moga.ts'),
+    import('./serve.ts'),
+    import('./store.ts'),
+    import('../../ops/analytics.ts'),
+  ]);
+  await start((s) => progress?.step(s));
+  ended();
+  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch);
+  startAnalytics();
+  const handle = server({ registry, projectDir: PROJECT, contextOf });
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as Ask;
+    if (d?.moga !== 'request') return;
+    const port = e.ports[0];
+    const closed = new AbortController();
+    port.onmessage = (m) => m.data === 'close' && closed.abort();
+    handle(
+      d,
+      {
+        head: (status, headers) => port.postMessage({ head: [status, headers] }),
+        chunk: (b) => port.postMessage({ chunk: b }),
+        end: () => {
+          port.postMessage({ end: true });
+          // what the request wrote (a provider's key, a chat) is in browser storage before the next one
+          void flush();
+        },
+      },
+      closed.signal,
+    );
+  });
 }
 
 // from the loading tile on: a right click shows the Studio's menus, a field's or a selection's, never the browser's own

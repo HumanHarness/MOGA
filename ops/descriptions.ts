@@ -7,21 +7,13 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { DescribeResult, Description, Span } from '../core/library.ts';
 import type { Project } from './project.ts';
 import { componentsDir } from './components.ts';
 import { idOf, MEDIA_ID, MEDIA_REF, pathOf } from './media-ids.ts';
 import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 
-/** A stretch of a video, a sound or a composition and what happens in it. Seconds on its own clock. */
-export type Span = { from: number; to: number; text: string };
-export type Description = {
-  text: string;
-  spans?: Span[];
-  tags?: string[];
-  /** Fingerprint of what was described: a different one now means it changed since. */
-  of: string;
-  at: string;
-};
+export type { Description, Span } from '../core/library.ts';
 export const DESCRIBED_KINDS = ['media', 'component', 'preset', 'asset', 'composition'] as const;
 export type DescribedKind = (typeof DESCRIBED_KINDS)[number];
 
@@ -156,11 +148,7 @@ export function describedLine(d: (Description & { stale?: true }) | undefined): 
 }
 
 /** Write (or with empty text remove) a ref's description, fingerprinted as the thing is now. */
-export function writeDescription(
-  p: Project,
-  ref: string,
-  i: { text: string; spans?: Span[]; tags?: string[] },
-): { ref: string; description?: Description; removed?: true } {
+export function writeDescription(p: Project, ref: string, i: { text: string; spans?: Span[]; tags?: string[] }): DescribeResult {
   const { ref: r } = describedRef(ref, p.dir);
   const of = fingerprint(p, r);
   const all = readDescriptions(p);

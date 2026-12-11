@@ -10,10 +10,12 @@ import { asks, isLive, keepLive } from '../ops/live-sync.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
+import { nodeCheck } from '../ops/registry/setup.ts';
 import { startAnalytics } from '../ops/analytics.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
@@ -44,7 +46,9 @@ function coerce(v: unknown, schema: Schema = {}): unknown {
   }
 }
 
-function help(name?: string) {
+async function help(name?: string) {
+  // what an agent working from a terminal reads first: the same guide an MCP client gets as the server's instructions
+  if (name === 'guide') return console.log((await import('../mcp/server.ts')).guide());
   if (name && OPS[name]) {
     const o = OPS[name];
     console.log(`moga ${name.replace(/_/g, '-')} ${(o.positional || []).map((p) => `<${p}>`).join(' ')}\n\n${o.description}\n`);
@@ -57,7 +61,7 @@ function help(name?: string) {
   console.log('moga <operation> [args] [--flag value] [--input <json>] [--project <dir>] [--json]\n');
   for (const o of registry.operations) console.log(`  ${o.name.replace(/_/g, '-').padEnd(18)} ${o.description.split('. ')[0]}`);
   console.log(
-    `  ${'serve'.padEnd(18)} Studio + HTTP API (POST /api/ops/<name>)\n  ${'mcp'.padEnd(18)} MCP server over stdio, one tool per operation\n\nmoga help <operation> for its flags.`,
+    `  ${'serve'.padEnd(18)} Studio + HTTP API (POST /api/ops/<name>)\n  ${'mcp'.padEnd(18)} MCP server over stdio, one tool per operation\n\nmoga help <operation> for its flags; moga help guide for how to make a film in few steps.`,
   );
 }
 
@@ -93,6 +97,11 @@ function serveStart(): string {
   return newProject(name).dir;
 }
 
+// behind a proxy (HTTPS_PROXY, as on a company network or in an agent's sandbox) Node's fetch and WebSocket go direct
+// unless told; live sync's room is a WebSocket, so it would stay offline there
+if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_USE_ENV_PROXY)
+  (http as { setGlobalProxyFromEnv?: () => void }).setGlobalProxyFromEnv?.();
+
 (async () => {
   if (cmd === 'help') return help(pos[0] && pos[0].replace(/-/g, '_'));
   // every MOGA process on the computer keeps its steps in the same daily log (logs, export_logs)
@@ -124,20 +133,29 @@ function serveStart(): string {
   }
   // the project operations (new_project, list_projects, ...) run anywhere; every other one needs a project
   const free = ANY_PROJECT.has(cmd) && !project && !findProject();
-  // `moga serve` outside a project (npx -y moga serve, for the desktop app) starts on the project opened last, or on
+  // `moga serve` outside a project (npx -y moga-studio serve, for the desktop app) starts on the project opened last, or on
   // a copy of the sample the first time
   const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
   const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start), surface: 'cli' as const };
   if (cmd === 'serve') {
+    // an older Node serves, but its Studio can miss changes to the files (ops/registry/setup.ts nodeCheck): said first
+    const node = nodeCheck();
+    if (!node.ok) console.error(`MOGA: ${node.detail} is older than it needs (${node.need}); the Studio may not redraw every change. ${node.fix}`);
     // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer;
     // one closed (deleted, or taken off the list with close) is served no more
     let base = '';
+    const { serveProjectMcp } = await import('../mcp/http.ts');
+    const handlerFor = (c: Context) => createHandler(c.project, { registry, ctx: c, mcp: (req, res) => serveProjectMcp(c, req, res) });
     const served = servedProjects((dir, id) => {
       const c = { ...createContext(dir), surface: 'cli' as const };
       c.renderer.baseUrl = `${base}/p/${id}`;
-      return { handler: createHandler(c.project, { registry, ctx: c }), ctx: c };
+      return { handler: handlerFor(c), ctx: c };
     });
-    const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), served.of), +(flags.port || 8790));
+    const handler = withProjects(handlerFor(ctx), served.of);
+    const srv = await listen(handler, +(flags.port || 8790)).catch((e: NodeJS.ErrnoException) => {
+      if (flags.desktop && e.code === 'EADDRINUSE') return listen(handler, 0);
+      throw e;
+    });
     const port = (srv.address() as { port: number }).port;
     base = `http://127.0.0.1:${port}`;
     ctx.renderer.baseUrl = base;

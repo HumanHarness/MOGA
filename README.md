@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#download"><b>Download 0.1.0</b></a> ·
+  <a href="#download"><b>Download 0.3.0</b></a> ·
   <a href="https://app.trymoga.app">Try it in your browser</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#use-it-from-claude-code-or-codex">MCP</a> ·
@@ -35,108 +35,74 @@ MOGA treats a video like code. A video is a JSON document, rendering is a pure f
 
 ## Download
 
-**MOGA 0.1.0** is the first release ([what it brings](https://trymoga.app/en/changelog#v0.1.0)).
+**MOGA 0.3.0** is the desktop app's public launch ([what it brings](https://trymoga.app/en/changelog#v0.3.0)).
 
 | Platform             | Download                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| macOS, Apple silicon | [MOGA-0.1.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-aarch64.tar.gz) (signed and notarized) |
-| macOS, Intel         | [MOGA-0.1.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-x86_64.tar.gz) (signed and notarized)   |
-| Windows x64          | [MOGA-0.1.0-windows-x86_64.zip](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-windows-x86_64.zip)                            |
-| Linux x64            | [MOGA-0.1.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-linux-x86_64.tar.gz)                          |
+| macOS, Apple silicon | [MOGA-0.3.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-aarch64.tar.gz) (signed and notarized) |
+| macOS, Intel         | [MOGA-0.3.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-x86_64.tar.gz) (signed and notarized)   |
+| Windows x64          | [MOGA-0.3.0-windows-x86_64.zip](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-windows-x86_64.zip)                            |
+| Linux x64            | [MOGA-0.3.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-linux-x86_64.tar.gz)                          |
 | Browser              | [app.trymoga.app](https://app.trymoga.app), nothing to install                                                                |
 
-Every version is on [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) and [trymoga.app](https://trymoga.app/en). The desktop app updates itself. During the beta the app opens with an invite code; without one, join the waitlist from its lock screen or at [trymoga.app](https://trymoga.app/en).
+Every version is on [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) and [trymoga.app](https://trymoga.app/en). The desktop app updates itself. Anyone can download it and start: no invite code or waitlist.
 
 ## Features, one by one
 
-Each one as a motion sketch; open "In the real Studio" for the same thing as it looks in the app.
+Each one as it looks in the Studio.
 
 ### Direct an agent in chat
 
-![Direct an agent in chat](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-en.webp)
-
 Say what you want ("add a logo, pop the title in"). Claude Code, Codex or DeepSeek adds the layers and motion, and every step shows in the reply.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Circle what is off
 
-![Circle what is off](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-en.webp)
-
 Circle a region on the frame or pick a layer. The note knows the layer, the scene and the exact frame, so the agent gets the whole context.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Good or bad, with one line of why
 
-![Good or bad, with one line of why](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-en.webp)
-
-Thumbs up or down, a line of why, scores on your own dimensions and tags. Each one is a case of your taste.
-
-<details><summary>In the real Studio</summary>
+Thumbs up or down, and a line of why. Each one is a case of your taste.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Compare before and after
 
-![Compare before and after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-en.webp)
-
 See what a change did, side by side, before you keep it.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### Turn a feeling into a rule
-
-![Turn a feeling into a rule](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-en.webp)
 
 One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
 
 ### Checked on every video after
 
-![Checked on every video after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-en.webp)
-
 The rule lints every composition in the project and points at the one that breaks it.
 
 ### The agent reviews its own work
 
-![The agent reviews its own work](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-en.webp)
-
 An AI review finds what is off ("the logo sits 52 px below the title") and fixes it before you look.
-
-<details><summary>In the real Studio</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-light.webp" alt="" width="100%">
 </picture>
-
-</details>
 
 ## An agent makes the video
 
@@ -145,12 +111,6 @@ Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They fi
 ## You say what's off, once
 
 A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
-
-## What it makes
-
-![A promo opener rendered by MOGA from real footage and music](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-en.webp)
-
-This promo opener was made end to end by an agent with MOGA: real footage, music cut to the beat, M3 Expressive type and motion. Nobody touched a keyframe. Swap the footage and the same shots and timing carry over.
 
 ## Why it holds up
 
@@ -167,7 +127,7 @@ The Studio is where a person watches and judges. Play the video, click or circle
 
 ### The workspace
 
-Chat with the agent on the left and the preview in the middle, with a column beside it for the open tabs and the composition's elements. There is no timeline panel: you pick elements and moments on the preview itself. History (feedback and changes) opens when you need it. What the agent changed in a reply waits for your OK.
+Chat with the agent on the left and the preview in the middle, with a column beside it for the open tabs and the composition's elements. There is no timeline panel: you pick elements and moments on the preview itself. History opens from the preview's header when you need it. What the agent changed in a reply waits for your OK.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
@@ -230,7 +190,7 @@ Drag a box on the frame to talk about exactly that part.
 
 ### Good or bad, with one line of why
 
-A bad mark becomes a regression case lint runs every time; a good one becomes a reusable example. Score it on your rating dimensions.
+A bad mark becomes a regression case lint runs every time; a good one becomes a reusable example.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-dark.webp">
@@ -248,20 +208,11 @@ Solo the picked element to judge it without the rest of the frame.
 
 ### Comments on the play bar
 
-Each comment and good or bad mark is a tick on the play bar, coloured by kind; a press jumps there and opens it in History.
+Each comment and good or bad mark is a tick on the play bar, coloured by kind; a press jumps there and opens its card.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-light.webp" alt="Comments on the play bar" width="100%">
-</picture>
-
-### Assets on their own tab
-
-Open an asset next to the composition and play it on its own.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-en-light.webp" alt="Assets on their own tab" width="100%">
 </picture>
 
 ### Frame size and rate
@@ -341,15 +292,6 @@ Video, pictures, audio, subtitles, code and websites brought into the project.
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-light.webp" alt="Media" width="100%">
 </picture>
 
-### Feedback
-
-Every comment and every good or bad mark in one list: search it, filter it, resolve it, or turn a bad example into a lint rule.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-light.webp" alt="Feedback" width="100%">
-</picture>
-
 ### History
 
 Every change is a version: who made it, what it touched, compare it, restore it, or go back to before it.
@@ -413,15 +355,6 @@ Every shortcut, and your own keys for any of them.
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-en-light.webp" alt="Shortcuts" width="100%">
 </picture>
 
-### Rating dimensions
-
-The dimensions every good or bad mark is scored on, shared by the whole library.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-en-light.webp" alt="Rating dimensions" width="100%">
-</picture>
-
 ### Panels
 
 Show, hide and rearrange panels; a plugin panel with the same name replaces the built-in one.
@@ -474,10 +407,10 @@ moga ci                            # lint, golden frames and contact sheets for 
 Add it once from npm, no clone needed:
 
 ```bash
-claude mcp add moga -s user -- npx -y moga mcp
+claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
-For Codex, or any other MCP client, the command is `npx -y moga mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.65.0 install chromium`, once) and ffmpeg on your `PATH`; `npx -y moga doctor` checks both and prints the command for what is missing (`--fix` downloads Chromium). The [package page](https://www.npmjs.com/package/moga) has the details.
+For Codex, or any other MCP client, the command is `npx -y moga-studio@latest mcp` (`@latest` has npx fetch the newest MOGA when it starts, not the copy it cached the first time). Rendering needs Playwright's Chromium (`npx -y playwright@1.65.0 install chromium`, once) and ffmpeg on your `PATH`; `npx -y moga-studio doctor` checks both and prints the command for what is missing (`--fix` downloads Chromium). The [package page](https://www.npmjs.com/package/moga-studio) has the details.
 
 The server lists the eight tools an agent uses on almost every step (`get_composition`, `timeline`, `trail`, `edit_elements`, `patch_composition`, `look`, `search`, `describe`), plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
 
@@ -524,7 +457,8 @@ MOGA is built with [axiomatic design](https://github.com/HumanHarness/MOGA/blob/
 
 ```bash
 pnpm check:fast   # what CI runs: format, lint (including design lint), types, fast tests
-pnpm check        # before pushing: also render tests and scene CI
+pnpm check        # before pushing: also affected render tests, scene CI, UI budgets, an 80-step fuzz and the heavy poster
+pnpm ui:check     # rerun the local UI budget, 400-step seeded fuzz and heavy poster (requires NSH and FFmpeg)
 ```
 
 ## Community

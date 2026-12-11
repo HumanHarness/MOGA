@@ -28,7 +28,7 @@ test('deleting a project open in another window closes that window', async () =>
   // on the desktop the menu is the system's
   await app.rightClick(row);
   const item = (app.menu() ?? []).find((m) => m.label === '删除…');
-  expect(item?.enabled ?? true).toBe(true);
+  expect(item?.disabled ?? false).toBe(false);
   await app.chooseMenuItem('删除…');
   await app.waitFor('id:ask-first', { timeout: 3000 });
   expect(app.texts().some((t: string) => t.includes('它现在打开着：会先关闭它打开的所有窗口。'))).toBe(true);

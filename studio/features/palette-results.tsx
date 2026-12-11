@@ -1,34 +1,58 @@
 // What the palette found, as the library shows things: a grid of cards with their pictures (the default), or rows with
-// the picture at their end. Cards and rows are the library's own (library-tile.tsx, library-cover.tsx); a picture is
-// drawn only once its card comes near the part of the list on screen, and a frame asked for once is kept, so typing
-// never waits on pictures. The arrows move in two directions in the grid: across a row, and up and down a column
+// the picture at their end. Cards and rows are the library's own (library-tile.tsx, library-cover.tsx); an element's
+// picture is cut from a frame of its composition (element-cover.tsx). A picture is drawn only once its card comes near
+// the part of the list on screen, then ahead of other background work (a person is waiting on it), and a frame asked
+// for once is kept, so typing never waits on pictures. The arrows move in two directions in the grid: across a row, and up and down a column
 // within a kind's group of cards. Each card and row carries the quote button (引用到对话, as Shift+Enter does: shown while
 // hovered or highlighted, always on a touch screen) and a menu on a right click or a held finger.
-import { computed, effect, Scroll, signal, Text, View, type JSX, type ViewRef } from 'nsh';
+import { cleanup, computed, effect, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
+import { KeyCap } from '../ui/keycap';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { TOUCH } from '../ui/touch';
-import { LOOK, kindLabel, labelOf } from '../ui/labels';
+import { LOOK } from '../ui/labels';
 import { bind } from '../scope';
 import { iconOf, inkOf, type Kind, type Row } from './assets-library';
-import { iconOfTrack } from './labels';
-import { CARD_IDLE, CARD_MIN, IconCover, TileCard } from './library-tile';
-import { Cover, Thumb } from './library-cover';
+import { lookOfHit } from './labels';
+import type { ElementHit } from '../../core/element-search.ts';
+import { CARD_IDLE, CARD_MIN, IconCover, PICTURE_RADIUS, TileCard } from './library-tile';
+import { Picture } from '../ui/surface';
+import type { Ref } from '../api';
+import { Cover, frameKey, Thumb, wantSoon } from './library-cover';
+import { ElementCover, elementFrameKey, ElementThumb } from './element-cover';
 
 /** An element as the search operation finds it (search kind element). */
-export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string };
+export type El = Pick<ElementHit, 'composition' | 'id' | 'name' | 'type' | 'in' | 'time' | 'text' | 'shows' | 'group'> & { at?: number };
 /** What the chips narrow by: the library's kinds, and elements. */
-export type ChipKind = Kind | 'element';
-export type Entry = { key: string; chip: ChipKind; title: string; detail: string; fields: string[]; row?: Row; el?: El };
-export type Group = ChipKind | 'open' | 'recent';
+export type ChipKind = Kind | 'element' | 'feedback';
+export type Entry = {
+  key: string;
+  chip: ChipKind;
+  title: string;
+  detail: string;
+  fields: string[];
+  row?: Row;
+  el?: El;
+  /** Feedback already given (a comment, a good or bad example), as @ in the chat offers it: what it names, its icon and
+   * colour, and the frame saved with it. */
+  ref?: Ref;
+  icon?: IconName;
+  ink?: Tone;
+  thumb?: string;
+};
+export type Group = ChipKind | 'open' | 'recent' | 'now';
 export type Item = { entry: Entry; group: Group };
 export type Layout = 'grid' | 'list';
 
 /** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
-export const iconOfEntry = (e: Entry): IconName => (e.row ? iconOf(e.row) : iconOfTrack({ type: e.el?.type ?? '' }));
-export const inkOfEntry = (e: Entry): Tone => (e.row ? inkOf(e.row) : LOOK[(e.el?.type && kindLabel(e.el.type)) || labelOf(undefined)].ink);
+export const iconOfEntry = (e: Entry): IconName => (e.icon ? e.icon : e.row ? iconOf(e.row) : lookOfHit(e.el).icon);
+export const inkOfEntry = (e: Entry): Tone => (e.ink ? e.ink : e.row ? inkOf(e.row) : LOOK[lookOfHit(e.el).label].ink);
+
+/** The key an entry's picture is kept under while it is made: none for what has no picture to make, or one in another
+ * project. */
+const soonKeyOf = (e: Entry) => (e.el ? elementFrameKey(e.el) : e.row && !e.row.project ? frameKey(e.row) : null);
 
 /** The gap between cards (--space-3), as the library's grid has it. */
 const GAP = 8;
@@ -81,6 +105,10 @@ export function Results(props: {
   onColumns: (n: number) => void;
   refs: ViewRef[];
   empty?: string;
+  /** Picking several (@ in a note): whether each is checked, drawn as a check in place of the quote button. */
+  checked?: (key: string) => boolean;
+  /** The key that checks the highlighted card, drawn on it beside its check. */
+  checkKey?: string;
 }) {
   const width = signal(0);
   const offset = signal(0);
@@ -135,6 +163,8 @@ export function Results(props: {
                   citable={props.citable}
                   menu={props.menu}
                   refs={props.refs}
+                  checked={props.checked}
+                  checkKey={props.checkKey}
                 />
               )
             }
@@ -152,6 +182,7 @@ const sameEntry = (a: Entry, b: Entry) =>
   a.title === b.title &&
   a.detail === b.detail &&
   a.row === b.row &&
+  a.thumb === b.thumb &&
   (a.el === b.el || (!!a.el && !!b.el && a.el.type === b.el.type && a.el.in === b.el.in && a.el.time === b.el.time && a.el.text === b.el.text));
 
 /** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
@@ -168,14 +199,22 @@ function Found(props: {
   citable: (e: Entry) => boolean;
   menu: (i: number) => MenuEntries;
   refs: ViewRef[];
+  checked?: (key: string) => boolean;
+  checkKey?: string;
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
   const hovered = signal(false);
   const shown = signal(false);
+  // once on screen its picture is drawn, ahead of other background work while the card is there: a person waits on it
+  let release = () => {};
   effect(() => {
     const b = box();
-    if (!shown() && b && props.near(b.y, b.h)) shown.set(true);
+    if (shown() || !b || !props.near(b.y, b.h)) return;
+    shown.set(true);
+    const k = untracked(() => soonKeyOf(props.item().entry));
+    if (k) release = wantSoon(k);
   });
+  cleanup(() => release());
   // the same entry while the list is worked out again (each keystroke makes new objects): the card's parts are drawn
   // again only when what they show changed
   const e = computed(() => props.item().entry, { equals: sameEntry });
@@ -184,8 +223,16 @@ function Found(props: {
   const place = bind((ev: { bounds: { origin: { y: number }; size: { height: number } } }) => box.set({ y: ev.bounds.origin.y, h: ev.bounds.size.height }));
   // the quote button: a finger's size and always there on a touch screen, else small and shown while hovered or
   // highlighted (it stays in its place meanwhile, so the card never changes height)
+  const on = () => !!props.checked?.(e().key);
   const quote = () =>
-    props.citable(e()) ? (
+    props.checked ? (
+      <View class="flex-row items-center gap-(--space-2)">
+        {props.checkKey && props.selected() ? <KeyCap k={props.checkKey} testID={`pick-check-key-${e().key}`} /> : null}
+        <View class={`h-7 w-7 items-center justify-center rounded-(--radius-full) ${on() ? 'bg-primary' : ''}`} testID={`pick-check-${e().key}`}>
+          <Icon name={on() ? 'check' : 'circle'} size={on() ? 16 : 20} tone={on() ? 'primary-foreground' : 'muted-foreground'} />
+        </View>
+      </View>
+    ) : props.citable(e()) ? (
       <View class={TOUCH || hovered() || props.selected() ? '' : 'opacity-0'}>
         <IconButton
           icon="quote"
@@ -204,13 +251,16 @@ function Found(props: {
       {body}
     </RightMenu>
   );
-  const hover = { onMouseEnter: () => hovered.set(true), onMouseLeave: () => hovered.set(false) };
+  const hover = {
+    onMouseEnter: () => hovered.set(true),
+    onMouseLeave: () => hovered.set(false),
+  };
   if (props.grid)
     return (
       <View ref={(r: ViewRef) => (props.refs[props.index()] = r)} onLayout={place} {...hover} style={{ width: props.width }}>
         {withMenu(
           <TileCard
-            fill={props.selected() ? 'bg-secondary-container' : CARD_IDLE}
+            fill={on() ? 'bg-primary-container' : props.selected() ? 'bg-secondary-container' : CARD_IDLE}
             width={props.width}
             testID={`palette-row-${e().key}`}
             onPress={() => props.onChoose(props.index())}
@@ -219,6 +269,17 @@ function Found(props: {
             cover={
               e().row ? (
                 <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
+              ) : e().thumb ? (
+                <View class="overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+                  <Picture src={e().thumb!} class="absolute inset-0 h-full w-full object-cover" />
+                </View>
+              ) : e().el ? (
+                <ElementCover
+                  el={e().el!}
+                  shown={shown()}
+                  fallback={<Icon name={iconOfEntry(e())} size={24} tone={inkOfEntry(e())} />}
+                  testID={`palette-picture-${e().key}`}
+                />
               ) : (
                 <IconCover icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
               )
@@ -257,7 +318,16 @@ function Found(props: {
             <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{e().detail}</Text>
           </View>
           {quote()}
-          {e().row ? <Thumb r={e().row!} shown={shown()} testID={shown() ? `palette-thumb-${e().key}` : undefined} /> : null}
+          {e().row ? (
+            <Thumb r={e().row!} shown={shown()} testID={shown() ? `palette-thumb-${e().key}` : undefined} />
+          ) : e().el ? (
+            <ElementThumb
+              el={e().el!}
+              shown={shown()}
+              fallback={<Icon name={iconOfEntry(e())} size={16} tone={inkOfEntry(e())} />}
+              testID={`palette-picture-${e().key}`}
+            />
+          ) : null}
         </View>,
       )}
     </View>

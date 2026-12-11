@@ -12,10 +12,16 @@ import { home } from './projects.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
+let hubOverride: string | undefined;
+/** Sets the Hub URL explicitly for this runtime (used by web/src/moga.ts, since browser builds fold process.env). */
+export function setHubUrl(url: string | undefined) {
+  hubOverride = url?.trim() ? url.trim().replace(/\/+$/, '') : undefined;
+}
+export const hubUrl = () => (hubOverride ?? env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
 
 export type Session = { hub: string; token: string; user: HubUser };
-export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan; staff?: boolean };
+/** creator: may ask for a package to be listed on the Marketplace (an invite code from trymoga.app, hub_creator) */
+export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan; staff?: boolean; creator?: boolean };
 
 const sessionFile = () => path.join(home(), 'hub.json');
 /** The session signed in on this computer, for the Hub in use. */
@@ -65,7 +71,15 @@ export const token = () => (mogaNow() ? (viaSession() ? session()!.token : admin
 /** Whether Hub calls go as MOGA itself rather than as a person. */
 export const actingAsMoga = () => (mogaNow() && (viaSession() || !!admin())) || (!session() && !!admin());
 const bearer = (t: string | undefined): Record<string, string> => (t ? { authorization: `Bearer ${t}` } : {});
-export const authed = (): Record<string, string> => ({ ...bearer(token()), ...(mogaNow() && viaSession() ? { 'x-moga-as': 'moga' } : {}) });
+export const authed = (): Record<string, string> => ({ ...bearer(token()), ...(mogaNow() && viaSession() ? { 'x-moga-as': 'moga' } : {}), ...surfaceHeader() });
+/** Which of MOGA's surfaces is calling (the Studio's server, the command line, an agent's MCP server), so the Hub counts
+ * what each costs (hub/usage.ts; registry.ts says which surface runs the call). A tab says nothing: a header of its own would cost every plain request a preflight. */
+export const calledFrom: { surface?: () => string | undefined } = {};
+export const surfaceHeader = (): Record<string, string> => {
+  const g = globalThis as { document?: unknown; WorkerGlobalScope?: unknown };
+  if (g.document !== undefined || g.WorkerGlobalScope !== undefined) return {};
+  return { 'x-moga-surface': calledFrom.surface?.() ?? 'node' };
+};
 /** Reviewing, trusting, people and plans (hub_review, hub_trust, hub_users, hub_plan): the staff member signed in here
  * as themselves; MOGA's admin token only when nobody who runs the Hub is signed in. */
 export const adminAuthed = (): Record<string, string> => bearer(staff() ? session()!.token : admin() || token());

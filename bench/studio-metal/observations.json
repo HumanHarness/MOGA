@@ -1,0 +1,834 @@
+{
+  "studioBase": "741cc82f",
+  "experiment": "0865d9133b7bd8aa560f2950ffa09123757925f8",
+  "displayHz": 144,
+  "stagePoints": [694, 390],
+  "runs": [
+    {
+      "label": "quad-fx.native.6",
+      "scene": "quad-fx",
+      "mode": "native",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 20.90311050415039,
+        "maxGapMs": 22.32217788696289,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916275.450758,
+        "lastWall": 1796916281.4345899
+      },
+      "present": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 20.84660530090332,
+        "maxGapMs": 27.79531478881836,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916275.4640844,
+        "lastWall": 1796916281.4469721
+      },
+      "presentCadence": {
+        "events": 360,
+        "updatesPerSecond": 60.0,
+        "empty60HzBins": 39,
+        "gapsOverOneFrame": 148,
+        "gapsOverTwoFrames": 0,
+        "maxGapMs": 27.79531478881836
+      },
+      "deadline": {
+        "basis": "Metal presentedTime",
+        "late": 47,
+        "checked": 360
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 36.18675950651073,
+        "coreMsPerFrame": 6.031126584418455,
+        "cpuSeconds": 2.171205570390644,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 21,
+        "pidTransitions": 0,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 20,
+        "rssMiB": 504.078125,
+        "footprintMiB": 1876.9432220458984,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "nsh-macos-host"]
+      },
+      "warnings": [],
+      "audit": {
+        "coversTrial": true,
+        "visibilitySamples": 277,
+        "occludedSamples": 0,
+        "longestCheckGapMs": 29.248952865600586,
+        "streamError": null,
+        "changes": {
+          "events": 361,
+          "updatesPerSecond": 60.166666666666664,
+          "empty60HzBins": 11,
+          "gapsOverOneFrame": 146,
+          "gapsOverTwoFrames": 1,
+          "maxGapMs": 34.7440242767334
+        },
+        "orderedCompleteTimestamps": true,
+        "startGridMeanError8bit": 1.3055555555555556,
+        "endGridMeanError8bit": 0.9259259259259259
+      },
+      "eligible": true
+    },
+    {
+      "label": "quad-fx.page.4",
+      "scene": "quad-fx",
+      "mode": "page",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 29.000043869018555,
+        "maxGapMs": 35.00008583068848,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916291.957,
+        "lastWall": 1796916297.934
+      },
+      "present": null,
+      "presentCadence": null,
+      "deadline": {
+        "basis": "WK time message",
+        "late": 23,
+        "checked": 360
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 67.35788080366466,
+        "coreMsPerFrame": 11.226313467277443,
+        "cpuSeconds": 4.041472848219879,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 21,
+        "pidTransitions": 1,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 20,
+        "rssMiB": 1114.125,
+        "footprintMiB": 1978.741195678711,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "com.apple.WebKit.WebContent", "nsh-macos-host"]
+      },
+      "warnings": [],
+      "audit": {
+        "coversTrial": true,
+        "visibilitySamples": 279,
+        "occludedSamples": 0,
+        "longestCheckGapMs": 25.471210479736328,
+        "streamError": null,
+        "changes": {
+          "events": 429,
+          "updatesPerSecond": 71.5,
+          "empty60HzBins": 13,
+          "gapsOverOneFrame": 79,
+          "gapsOverTwoFrames": 0,
+          "maxGapMs": 27.795076370239258
+        },
+        "orderedCompleteTimestamps": true,
+        "startGridMeanError8bit": 1.25,
+        "endGridMeanError8bit": 0.8356481481481481
+      },
+      "eligible": true
+    },
+    {
+      "label": "quad-mmd.native.4",
+      "scene": "quad-mmd",
+      "mode": "native",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 20.77317237854004,
+        "maxGapMs": 22.84693717956543,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916307.449761,
+        "lastWall": 1796916313.433641
+      },
+      "present": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 20.84636688232422,
+        "maxGapMs": 27.795076370239258,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916307.4630926,
+        "lastWall": 1796916313.445982
+      },
+      "presentCadence": {
+        "events": 360,
+        "updatesPerSecond": 60.0,
+        "empty60HzBins": 9,
+        "gapsOverOneFrame": 149,
+        "gapsOverTwoFrames": 0,
+        "maxGapMs": 27.795076370239258
+      },
+      "deadline": {
+        "basis": "Metal presentedTime",
+        "late": 16,
+        "checked": 360
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 68.06372313388931,
+        "coreMsPerFrame": 11.343953855648218,
+        "cpuSeconds": 4.083823388033359,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 22,
+        "pidTransitions": 0,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 21,
+        "rssMiB": 620.109375,
+        "footprintMiB": 2041.6943435668945,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "com.apple.WebKit.WebContent", "nsh-macos-host"]
+      },
+      "warnings": [],
+      "model": {
+        "validReceipts": 359,
+        "distinctPoses": 359,
+        "activeTicks": 360,
+        "observedTicks": 360,
+        "p95LagFrames": 1,
+        "maxLagFrames": 1,
+        "aheadTicks": 0,
+        "cameraAndPoseMatches": 359,
+        "distinctBonePoses": 153,
+        "heldLocalSeconds": [6, 12]
+      },
+      "audit": {
+        "coversTrial": true,
+        "visibilitySamples": 285,
+        "occludedSamples": 0,
+        "longestCheckGapMs": 24.95884895324707,
+        "streamError": null,
+        "changes": {
+          "events": 685,
+          "updatesPerSecond": 114.16666666666667,
+          "empty60HzBins": 0,
+          "gapsOverOneFrame": 1,
+          "gapsOverTwoFrames": 0,
+          "maxGapMs": 20.84636688232422
+        },
+        "orderedCompleteTimestamps": true,
+        "startGridMeanError8bit": 1.587962962962963,
+        "endGridMeanError8bit": 1.25
+      },
+      "eligible": true
+    },
+    {
+      "label": "quad-mmd.page.4",
+      "scene": "quad-mmd",
+      "mode": "page",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 28.999805450439453,
+        "maxGapMs": 29.999971389770508,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916323.678,
+        "lastWall": 1796916329.655
+      },
+      "present": null,
+      "presentCadence": null,
+      "deadline": {
+        "basis": "WK time message",
+        "late": 12,
+        "checked": 360
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 75.10656123857923,
+        "coreMsPerFrame": 12.517760206429871,
+        "cpuSeconds": 4.506393674314754,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 22,
+        "pidTransitions": 1,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 21,
+        "rssMiB": 1152.96875,
+        "footprintMiB": 2078.6004333496094,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "com.apple.WebKit.WebContent", "nsh-macos-host"]
+      },
+      "warnings": [],
+      "model": {
+        "validReceipts": 359,
+        "distinctPoses": 359,
+        "activeTicks": 360,
+        "observedTicks": 360,
+        "p95LagFrames": 1,
+        "maxLagFrames": 1,
+        "aheadTicks": 0,
+        "cameraAndPoseMatches": 359,
+        "distinctBonePoses": 151,
+        "heldLocalSeconds": [6, 12]
+      },
+      "audit": {
+        "coversTrial": true,
+        "visibilitySamples": 285,
+        "occludedSamples": 0,
+        "longestCheckGapMs": 26.072025299072266,
+        "streamError": null,
+        "changes": {
+          "events": 431,
+          "updatesPerSecond": 71.83333333333333,
+          "empty60HzBins": 8,
+          "gapsOverOneFrame": 73,
+          "gapsOverTwoFrames": 0,
+          "maxGapMs": 27.795076370239258
+        },
+        "orderedCompleteTimestamps": true,
+        "startGridMeanError8bit": 1.5231481481481481,
+        "endGridMeanError8bit": 1.224537037037037
+      },
+      "eligible": true
+    },
+    {
+      "label": "quad-fx.native.7",
+      "scene": "quad-fx",
+      "mode": "native",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 20.864009857177734,
+        "maxGapMs": 23.77605438232422,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916387.846873,
+        "lastWall": 1796916393.830812
+      },
+      "present": {
+        "events": 359,
+        "unique": 359,
+        "fps": 59.833333333333336,
+        "eventHz": 59.833333333333336,
+        "missing": 1,
+        "dropPct": 0.2777777777777778,
+        "gapP95Ms": 20.84636688232422,
+        "maxGapMs": 27.79555320739746,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916387.8601816,
+        "lastWall": 1796916393.829175
+      },
+      "presentCadence": {
+        "events": 359,
+        "updatesPerSecond": 59.833333333333336,
+        "empty60HzBins": 94,
+        "gapsOverOneFrame": 150,
+        "gapsOverTwoFrames": 0,
+        "maxGapMs": 27.79555320739746
+      },
+      "deadline": {
+        "basis": "Metal presentedTime",
+        "late": 138,
+        "checked": 359
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 33.06197104397233,
+        "coreMsPerFrame": 5.510328507328722,
+        "cpuSeconds": 1.9837182626383396,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 22,
+        "pidTransitions": 1,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 21,
+        "rssMiB": 517.640625,
+        "footprintMiB": 1884.0527801513672,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "nsh-macos-host"]
+      },
+      "warnings": []
+    },
+    {
+      "label": "quad-fx.page.5",
+      "scene": "quad-fx",
+      "mode": "page",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 29.000043869018555,
+        "maxGapMs": 31.000137329101562,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916372.215,
+        "lastWall": 1796916378.193
+      },
+      "present": null,
+      "presentCadence": null,
+      "deadline": {
+        "basis": "WK time message",
+        "late": 40,
+        "checked": 360
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 69.51956955653553,
+        "coreMsPerFrame": 11.586594926089255,
+        "cpuSeconds": 4.1711741733921315,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 22,
+        "pidTransitions": 1,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 21,
+        "rssMiB": 1099.953125,
+        "footprintMiB": 1967.5691375732422,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "com.apple.WebKit.WebContent", "nsh-macos-host"]
+      },
+      "warnings": []
+    },
+    {
+      "label": "quad-mmd.native.5",
+      "scene": "quad-mmd",
+      "mode": "native",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 20.904064178466797,
+        "maxGapMs": 22.524118423461914,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916355.813108,
+        "lastWall": 1796916361.7970371
+      },
+      "present": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 20.84636688232422,
+        "maxGapMs": 27.795076370239258,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916355.826421,
+        "lastWall": 1796916361.8093123
+      },
+      "presentCadence": {
+        "events": 360,
+        "updatesPerSecond": 60.0,
+        "empty60HzBins": 16,
+        "gapsOverOneFrame": 146,
+        "gapsOverTwoFrames": 0,
+        "maxGapMs": 27.795076370239258
+      },
+      "deadline": {
+        "basis": "Metal presentedTime",
+        "late": 26,
+        "checked": 360
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 62.57477924864251,
+        "coreMsPerFrame": 10.429129874773752,
+        "cpuSeconds": 3.7544867549185503,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 21,
+        "pidTransitions": 0,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 20,
+        "rssMiB": 616.8125,
+        "footprintMiB": 2048.444320678711,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "com.apple.WebKit.WebContent", "nsh-macos-host"]
+      },
+      "warnings": [],
+      "model": {
+        "validReceipts": 359,
+        "distinctPoses": 359,
+        "activeTicks": 360,
+        "observedTicks": 360,
+        "p95LagFrames": 1,
+        "maxLagFrames": 1,
+        "aheadTicks": 0,
+        "cameraAndPoseMatches": 359,
+        "distinctBonePoses": 153,
+        "heldLocalSeconds": [6, 12]
+      }
+    },
+    {
+      "label": "quad-mmd.page.5",
+      "scene": "quad-mmd",
+      "mode": "page",
+      "visible": true,
+      "stage": {
+        "events": 360,
+        "unique": 360,
+        "fps": 60.0,
+        "eventHz": 60.0,
+        "missing": 0,
+        "dropPct": 0.0,
+        "gapP95Ms": 29.000043869018555,
+        "maxGapMs": 29.999971389770508,
+        "distinctOutOfSpan": 0,
+        "missingWall": 0,
+        "firstWall": 1796916340.3,
+        "lastWall": 1796916346.276
+      },
+      "present": null,
+      "presentCadence": null,
+      "deadline": {
+        "basis": "WK time message",
+        "late": 16,
+        "checked": 360
+      },
+      "fourTracksExact": 360,
+      "perTrack": [
+        {
+          "id": "v0",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v1",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v2",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        },
+        {
+          "id": "v3",
+          "exact": 360,
+          "missing": 0,
+          "unknown": 0,
+          "wrongSource": 0
+        }
+      ],
+      "resources": {
+        "cpuPct": 75.6857244522232,
+        "coreMsPerFrame": 12.614287408703866,
+        "cpuSeconds": 4.5411434671333915,
+        "coveredSeconds": 6.0,
+        "coveragePct": 100.0,
+        "observedIntervals": 23,
+        "pidTransitions": 0,
+        "nsPerMachTick": 41.666666666666664,
+        "memorySamples": 22,
+        "rssMiB": 1323.796875,
+        "footprintMiB": 2301.3665161132812,
+        "members": ["VTDecoderXPCService", "com.apple.WebKit.GPU", "com.apple.WebKit.Networking", "com.apple.WebKit.WebContent", "nsh-macos-host"]
+      },
+      "warnings": [],
+      "model": {
+        "validReceipts": 359,
+        "distinctPoses": 359,
+        "activeTicks": 360,
+        "observedTicks": 360,
+        "p95LagFrames": 1,
+        "maxLagFrames": 1,
+        "aheadTicks": 0,
+        "cameraAndPoseMatches": 359,
+        "distinctBonePoses": 151,
+        "heldLocalSeconds": [6, 12]
+      }
+    }
+  ],
+  "heldFrameComparison": {
+    "quad-fx-start": {
+      "meanAbsoluteRGB": [1.684663415355058, 1.5229586935638808, 1.3460984260696076],
+      "psnrDB": 39.21832894723486
+    },
+    "quad-mmd-start": {
+      "meanAbsoluteRGB": [1.9919566984408483, 1.6503399098499962, 1.4820401980344344],
+      "psnrDB": 32.66836333190501
+    },
+    "overlay-start": {
+      "pageChangedPixels": 33728,
+      "nativeChangedPixels": 33549,
+      "intersectionOverUnion": 0.9836945304437564,
+      "backgroundPixels": 236745,
+      "background": {
+        "meanAbsoluteRGB": [1.69895034742022, 1.5242560560941096, 1.336632241441213],
+        "psnrDB": 39.33788557140383
+      }
+    },
+    "quad-fx-end": {
+      "meanAbsoluteRGB": [1.6696039311313087, 2.3273036281681816, 1.3468816965935122],
+      "psnrDB": 38.782563898350915
+    },
+    "quad-mmd-end": {
+      "meanAbsoluteRGB": [1.9713552057932462, 2.356413951082539, 1.440393852065322],
+      "psnrDB": 32.675260150661394
+    },
+    "overlay-end": {
+      "pageChangedPixels": 30155,
+      "nativeChangedPixels": 29941,
+      "intersectionOverUnion": 0.981273902149545,
+      "backgroundPixels": 240328,
+      "background": {
+        "meanAbsoluteRGB": [1.6832828467760728, 2.313018042009254, 1.3423779168469758],
+        "psnrDB": 38.7530750882016
+      }
+    }
+  }
+}

@@ -8,10 +8,9 @@ import type { Project } from './project.ts';
 import { tracked } from './history.ts';
 
 import { namedEase } from '../core/eases.ts';
-import { TOKEN_TYPES as TYPES } from './package-format.ts';
+import { TOKEN_TYPES, type TokenType } from '../core/types.ts';
+export { TOKEN_TYPES, type TokenType };
 
-export type TokenType = (typeof TYPES)[number];
-export const TOKEN_TYPES: TokenType[] = [...TYPES];
 type Node = { [k: string]: unknown };
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -95,7 +94,7 @@ export function useCounts(p: Project): Map<string, number> {
 export function putToken(
   p: Project,
   i: { ref: string; type?: TokenType; value?: unknown; dark?: unknown; description?: string; name?: string },
-  known?: { type: string },
+  known?: { type?: string },
 ): string {
   const parts = pathOf(i.ref);
   const type = i.type ?? known?.type;

@@ -2,10 +2,12 @@
 // click on an element not yet picked picks it first (as a click would, alone), so the menu is about what it shows; a
 // right click on nothing is about the whole frame, as 批注 is. 删除 comes last, in the error colour, and takes what is
 // picked out of the composition (one change, undone by the snack bar's 撤回 or the undo key; delete-elements.ts); a
-// nested composition picked as a whole (its row in the element list) has it too.
+// nested composition picked as a whole (its row in the element list) has it too. 打开 is there only for a nested
+// composition (only a composition opens), and 预合成 moves the elements picked into a new composition (precompose.ts).
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { composition, selection, timeline } from '../store';
+import { composition, info, playhead, selection, timeline } from '../store';
+import { frameCoverEntry } from './project-cover';
 import { keysFor } from '../shortcuts';
 import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
@@ -14,6 +16,7 @@ import { openLayerExport } from './export';
 import {
   isFocused,
   openLayer,
+  opensLayer,
   pickedHidden,
   pickedTracks,
   pickLayer,
@@ -25,7 +28,8 @@ import {
   toggleFocus,
   toggleHide,
 } from './feedback';
-import { hovered } from './preview-stage';
+import { hovered } from './element-hover';
+import { precomposable, precomposePicked } from './precompose';
 
 /** As the menu opens: the element under the pointer joins nothing, it is picked alone, unless it is picked already. */
 export function pickUnderPointer() {
@@ -35,7 +39,8 @@ export function pickUnderPointer() {
   const part = untracked(timeline)
     ?.tracks.flatMap((t) => t.parts)
     .find((p) => p.layer === h.layer);
-  if (part) pickLayer(part.scene, h.layer, h.box);
+  const group = untracked(timeline)?.compositions?.find((g) => g.id === h.layer);
+  if (part || group) pickLayer(part?.scene ?? group?.parent ?? '', h.layer, h.box);
 }
 
 /** What the menu offers for what is picked now (or the frame, with nothing picked). */
@@ -77,6 +82,9 @@ export function previewMenu(): MenuEntries {
         onSelect: quotePreviewed,
         testID: 'menu-quote',
       },
+      { type: 'separator' },
+      // the project's cover: this frame of this composition (a composition's own preview, not an element's)
+      frameCoverEntry(composition()!, info()?.compositions.find((c) => c.name === composition())?.title ?? composition()!, untracked(playhead)),
     ];
   const one = picks.length === 1 ? picks[0]! : null;
   const tracks = pickedTracks().length > 0;
@@ -84,7 +92,19 @@ export function previewMenu(): MenuEntries {
     { label: tr('menu.preview.comment'), icon: 'message-square-plus', shortcut: keysFor('comment'), onSelect: sayAboutIt, testID: 'menu-comment' },
     { label: tr('menu.preview.quote'), icon: 'quote', shortcut: keysFor('cite'), onSelect: () => quoteSelection(selection()), testID: 'menu-quote' },
     { type: 'separator' },
-    one && { label: tr('menu.preview.open'), icon: 'app-window', onSelect: () => openLayer(one.scene, one.layer), testID: 'menu-open' },
+    one &&
+      opensLayer(one.scene, one.layer) && {
+        label: tr('menu.preview.open'),
+        icon: 'app-window',
+        onSelect: () => openLayer(one.scene, one.layer),
+        testID: 'menu-open',
+      },
+    precomposable().length > 0 && {
+      label: tr('menu.preview.precompose'),
+      icon: 'combine',
+      onSelect: () => void precomposePicked(),
+      testID: 'menu-precompose',
+    },
     {
       label: isFocused() ? tr('menu.preview.show_all') : tr('menu.preview.solo'),
       icon: isFocused() ? 'eye' : 'focus',

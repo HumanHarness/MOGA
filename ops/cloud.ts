@@ -10,15 +10,19 @@
 // pull only updates a folder with no changes of its own since base (otherwise the cloud's is opened as a copy beside
 // it). cache keeps each file's hash by size and modification time, so an unchanged video is not read again.
 // Left out of every upload: out/ (renders and caches), .git, node_modules, .env files, OS litter and partial
-// downloads.
+// downloads. An end-to-end encrypted project (moga.json `e2ee`, seal.ts) sends every file but moga.json sealed: its
+// chunks are named by their sealed bytes, and opening or pulling opens them with this device's key.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, idOf, openProject, type ProjectEntry } from './projects.ts';
+import { COVER_FILE, home, idOf, onMoved, openProject, viewIn, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
-import { addLater, comesLater } from './media-later.ts';
+import { addLater, comesLater, comingPointer, comingPointers, dropLater, mediaLater, pointer } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
+import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
+import type { Bytes } from '../core/sync-patch.ts';
+import { mogaAgent } from './user-agent.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
@@ -50,7 +54,8 @@ export type Progress = {
   progress?: (p: { done: number; total: number | null; message: string }) => void;
 };
 
-export type Cached = { size: number; mtimeMs: number; sha256: string; chunks: string[] };
+/** sealed: the sealing its chunks were named under (seal.ts Seal id); none when they are its plain pieces. */
+export type Cached = { size: number; mtimeMs: number; sha256: string; chunks: string[]; sealed?: string };
 /** The last auto sync of a folder (cloud-sync.ts): what it did, when, and why it stopped. */
 export type SyncReport = {
   state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error';
@@ -68,9 +73,18 @@ type State = {
   baseFiles: Record<string, string>;
   cache: Record<string, Cached>;
   sync?: SyncReport;
+  /** The SHA-256 of the cover last sent to the cloud project (sendCover). */
+  coverSha?: string;
 };
 
 const stateFile = (dir: string) => path.join(home(), 'cloud', `${idOf(dir)}.json`);
+// a project moved to another folder stays bound to its cloud project
+onMoved.add((from, to) => {
+  if (!fs.existsSync(stateFile(from))) return;
+  const s = JSON.parse(fs.readFileSync(stateFile(from), 'utf8')) as State;
+  writeFileAtomic(stateFile(to), JSON.stringify({ ...s, dir: to }, null, 2));
+  fs.rmSync(stateFile(from), { force: true });
+});
 function loadState(dir: string): State | null {
   try {
     const s = JSON.parse(fs.readFileSync(stateFile(dir), 'utf8')) as State;
@@ -89,6 +103,10 @@ export const cloudOf = (dir: string) => loadState(path.resolve(dir))?.project ??
 export function bindingOf(dir: string): { project: string; base: string | null; sync?: SyncReport } | null {
   const s = loadState(path.resolve(dir));
   return s && { project: s.project, base: s.base, sync: s.sync };
+}
+/** Forgets the folder's cloud project (it was deleted: sync.md#delete): the folder stays, a project of this computer. */
+export function unbind(dir: string, project: string) {
+  if (loadState(path.resolve(dir))?.project === project) fs.rmSync(stateFile(path.resolve(dir)), { force: true });
 }
 /** Keeps the folder's last auto sync with its binding. */
 export function recordSync(dir: string, sync: SyncReport) {
@@ -133,6 +151,7 @@ export function leftOut(rel: string): boolean {
 }
 
 type Entry = { rel: string; abs?: string; bytes?: Uint8Array; size: number; mtimeMs: number };
+const LATER_LIST = 'library/media-later.json';
 
 /** The files an upload takes, and what it leaves out that the person may want to know about. */
 export function scan(dir: string): { entries: Entry[]; outside: string[] } {
@@ -150,6 +169,16 @@ export function scan(dir: string): { entries: Entry[]; outside: string[] } {
     }
   };
   walk(dir);
+  // the files still to come whose bytes are on the Hub are named by the manifest itself (manifestOf); the list keeps
+  // only those it cannot name (a stretch of a .moga file on the web), so another computer still finds them
+  const at = entries.findIndex((e) => e.rel === LATER_LIST);
+  if (at >= 0) {
+    const rest = mediaLater(dir).filter((x) => !pointer(x));
+    if (rest.length) {
+      const bytes = new TextEncoder().encode(JSON.stringify(rest, null, 2) + '\n');
+      entries[at] = { rel: LATER_LIST, bytes, size: bytes.length, mtimeMs: 0 };
+    } else entries.splice(at, 1);
+  }
   // references and codebases are linked where they are on this computer: never uploaded
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
   const refs = (config.references as string[] | undefined) ?? [];
@@ -179,35 +208,49 @@ function piece(e: Entry, index: number): Uint8Array {
   }
 }
 
-/** A file's sha256 and its chunks' (from the cache while its size and time are unchanged). */
-function hashEntry(e: Entry, cache: Record<string, Cached>): ManifestFile {
+/** Whether a file goes to the Hub sealed in a sealed project: all but moga.json, which says how the rest is sealed. */
+export const sealable = (rel: string) => rel !== 'moga.json';
+
+/** A file's sha256 and its chunks' (from the cache while its size and time are unchanged, and its sealing). Sealed,
+ * a chunk is named by the sha256 of its sealed bytes (seal.ts). */
+function hashEntry(e: Entry, cache: Record<string, Cached>, seal: Seal | null = null): ManifestFile {
+  const s = seal && sealable(e.rel) ? seal : null;
   const c = e.abs ? cache[e.rel] : undefined;
-  if (c && c.size === e.size && c.mtimeMs === e.mtimeMs) return { size: c.size, sha256: c.sha256, chunks: c.chunks };
+  if (c && c.size === e.size && c.mtimeMs === e.mtimeMs && c.sealed === s?.id) return { size: c.size, sha256: c.sha256, chunks: c.chunks };
   const whole = crypto.createHash('sha256');
+  const pieces: Uint8Array[] = [];
   const chunks: string[] = [];
   for (let i = 0; i * CHUNK < e.size; i++) {
     const b = piece(e, i);
     whole.update(b);
-    chunks.push(h(b));
+    if (s) pieces.push(b);
+    else chunks.push(h(b));
   }
-  const f = { size: e.size, sha256: 'sha256-' + whole.digest('hex'), chunks };
-  if (e.abs) cache[e.rel] = { ...f, mtimeMs: e.mtimeMs };
+  const sha256 = 'sha256-' + whole.digest('hex');
+  // sealing needs the whole file's hash first: each piece's key comes from it
+  if (s) pieces.forEach((b, i) => chunks.push(h(sealChunk(s, sha256, i, b))));
+  const f = { size: e.size, sha256, chunks };
+  if (e.abs) cache[e.rel] = { ...f, mtimeMs: e.mtimeMs, ...(s ? { sealed: s.id } : {}) };
   return f;
 }
 
-/** The manifest of a folder as it is now (hashes from the cache where nothing changed). */
+/** The manifest of a folder as it is now (hashes from the cache where nothing changed). A media file still to come
+ * from the Hub (media-later.ts) is in it as the cloud names it: not here yet is not removed, so a save keeps it and a
+ * pull or auto sync does not take it for a change here. */
 export function manifestOf(dir: string, name: string, o: { cache?: Record<string, Cached> } = {}) {
   const { entries, outside } = scan(dir);
   const cache = o.cache ?? {};
+  const seal = sealOf(dir);
   const files: Record<string, ManifestFile> = {};
-  for (const e of entries) files[e.rel] = hashEntry(e, cache);
+  for (const e of entries) files[e.rel] = hashEntry(e, cache, seal);
+  for (const [rel, f] of comingPointers(dir)) if (!files[rel] && !leftOut(rel)) files[rel] = f;
   return { manifest: { format: 1, name, files } as Manifest, entries, outside, cache };
 }
 
 async function raw(p: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
   let res: Response;
   try {
-    res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...authed(), ...init.headers } });
+    res = await fetch(hubUrl() + p, { ...init, headers: { ...mogaAgent(), ...authed(), ...init.headers } });
   } catch (e) {
     throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
   }
@@ -221,9 +264,14 @@ async function raw(p: string, init: RequestInit = {}): Promise<{ status: number;
   return { status: res.status, body };
 }
 
-async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress): Promise<{ sent: number; bytes: number }> {
+async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress, seal: Seal | null = null): Promise<{ sent: number; bytes: number }> {
   const where = new Map<string, [Entry, number]>();
   for (const e of entries) manifest.files[e.rel].chunks.forEach((c, i) => where.set(c, [e, i]));
+  // the bytes a chunk's name stands for: its piece, sealed in a sealed project (as hashEntry named it)
+  const bytesOf = (e: Entry, i: number) => {
+    const b = piece(e, i);
+    return seal && sealable(e.rel) ? sealChunk(seal, manifest.files[e.rel].sha256, i, b) : b;
+  };
   const all = [...where.keys()];
   const lacking: string[] = [];
   for (let i = 0; i < all.length; i += 1000) {
@@ -235,12 +283,12 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress): Pr
     lacking.push(...r.missing);
   }
   let bytes = 0;
-  const total = lacking.reduce((n, c) => n + piece(...where.get(c)!).length, 0);
+  const total = lacking.reduce((n, c) => n + Math.min(CHUNK, where.get(c)![0].size - where.get(c)![1] * CHUNK), 0);
   // several at once, as opening does: one after another, each small file waits a whole round trip
   await inParallel(lacking, openTuning.upAtOnce, async (c) => {
     if (o.signal?.aborted) throw new Error('cancelled');
     const [e, i] = where.get(c)!;
-    const b = piece(e, i);
+    const b = bytesOf(e, i);
     for (let attempt = 1; ; attempt++) {
       const r = await raw(`/v1/chunks/${c}`, { method: 'PUT', body: b as unknown as BodyInit, headers: { 'content-type': 'application/octet-stream' } }).catch(
         (err: Error) => ({ status: 0, body: { error: err.message } }),
@@ -269,34 +317,84 @@ export type SaveResult = {
   outside: string[];
 };
 
+/** The folders whose first cloud save is on its way (resolved paths): bound to their cloud project from its making,
+ * with no snapshot yet, so not in their room yet either (live-sync.ts liveSyncStatus says connecting, not offline). */
+const firstSaving = new Set<string>();
+export const firstSaveRunning = (dir: string) => firstSaving.has(path.resolve(dir));
+
 /** Saves the project to the cloud: a new snapshot, only its owner sees it. force: save even when another computer
  * saved since this folder last matched the cloud (that save stays in the history). */
 export async function cloudSave(dir: string, name: string, o: Progress & { force?: boolean; space?: string } = {}): Promise<SaveResult> {
+  const d = path.resolve(dir);
+  const first = !loadState(d)?.base && !firstSaving.has(d);
+  if (first) firstSaving.add(d);
+  try {
+    return await saveOnce(dir, name, o);
+  } finally {
+    if (first) firstSaving.delete(d);
+  }
+}
+async function saveOnce(dir: string, name: string, o: Progress & { force?: boolean; space?: string }): Promise<SaveResult> {
   needAccount('saving to the cloud');
   const d = path.resolve(dir);
+  // a view of someone's public link becomes one's own only through copy_shared, which asks its owner's leave
+  if (viewIn(d)) throw new Error('this project is a view of a public link: copy it into your cloud with copy_shared instead');
   let s = loadState(d);
-  if (!s) {
+  const make = async () => {
     // space: an organization of theirs keeps it (hub/orgs.ts), else their own
     const created = await call<{ id: string }>('/v1/projects', {
       method: 'POST',
       body: JSON.stringify({ name, ...(o.space ? { space: o.space } : {}) }),
       headers: { ...authed(), 'content-type': 'application/json' },
     });
-    s = { hub: hubUrl(), dir: d, project: created.id, base: null, baseFiles: {}, cache: {} };
-    saveState(s);
-  }
+    const made: State = { hub: hubUrl(), dir: d, project: created.id, base: null, baseFiles: {}, cache: s?.cache ?? {} };
+    saveState(made);
+    return made;
+  };
+  s ??= await make();
   const { manifest, entries, outside, cache } = manifestOf(d, name, { cache: s.cache });
   s.cache = cache;
   saveState(s);
-  const r = await commit(s.project, manifest, entries, { ...o, base: s.base, force: o.force });
+  let r: Awaited<ReturnType<typeof commit>>;
+  try {
+    r = await commit(s.project, manifest, entries, { ...o, base: s.base, force: o.force, seal: sealOf(d) });
+  } catch (e) {
+    // one made here and never saved is let go by the Hub a day later (docs/decisions/sync.md#create): another is made
+    if (s.base !== null || !/no such project|being deleted|deleted/.test((e as Error).message)) throw e;
+    s = await make();
+    r = await commit(s.project, manifest, entries, { ...o, base: null, force: o.force, seal: sealOf(d) });
+  }
   s.base = r.snapshot;
   s.baseFiles = Object.fromEntries(Object.entries(manifest.files).map(([p, f]) => [p, f.sha256]));
   saveState(s);
+  // its card's picture goes with it; a cover that does not go stays for the next save
+  await sendCover(d).catch(() => false);
   return { ...r, outside };
 }
 
-async function commit(project: string, manifest: Manifest, entries: Entry[], o: Progress & { base?: string | null; force?: boolean }) {
-  let uploaded = (await sendChunks(entries, manifest, o)).bytes;
+/** The most the Hub keeps of a cover (hub/projects.ts setCover). */
+const MAX_COVER = 2 * 1024 * 1024;
+
+/** Sends the folder's cover (project_cover's light picture) to its cloud project, the picture its card shows on the
+ * Home and the Hub, when it changed since it was last sent. Nothing when the folder is not in the cloud, no one is
+ * signed in, or it has no cover yet. Whether it sent one. */
+export async function sendCover(dir: string): Promise<boolean> {
+  const d = path.resolve(dir);
+  const s = loadState(d);
+  const file = path.join(d, COVER_FILE('light'));
+  if (!s || s.hub !== hubUrl() || !token() || !fs.existsSync(file)) return false;
+  const bytes = fs.readFileSync(file);
+  const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (s.coverSha === sha || bytes.length > MAX_COVER) return false;
+  const r = await raw(`/v1/projects/${s.project}/cover`, { method: 'POST', body: bytes, headers: { 'content-type': 'image/png' } });
+  if (r.status !== 200) throw new Error(r.body?.error ?? `sending the cover failed (${r.status})`);
+  const now = loadState(d);
+  if (now?.project === s.project) saveState({ ...now, coverSha: sha });
+  return true;
+}
+
+async function commit(project: string, manifest: Manifest, entries: Entry[], o: Progress & { base?: string | null; force?: boolean; seal?: Seal | null }) {
+  let uploaded = (await sendChunks(entries, manifest, o, o.seal)).bytes;
   for (let again = 0; ; again++) {
     const r = await raw(`/v1/projects/${project}/snapshots`, {
       method: 'POST',
@@ -315,7 +413,7 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
       };
     // chunks the Hub swept between asking and saving: send them again, once
     if (r.status === 409 && r.body?.missing && !again) {
-      uploaded += (await sendChunks(entries, manifest, o)).bytes;
+      uploaded += (await sendChunks(entries, manifest, o, o.seal)).bytes;
       continue;
     }
     throw new Error(r.body?.error ?? `saving failed (${r.status})`);
@@ -323,15 +421,20 @@ async function commit(project: string, manifest: Manifest, entries: Entry[], o: 
 }
 
 /** The person's cloud projects, what they use and may keep, and which of them are on this computer (dir). */
-export async function cloudProjects(space?: string): Promise<{ projects: (OwnCard & { dir?: string })[]; used: number; quota: number | null }> {
+/** max_projects: how many cloud projects that space may keep (Free: 3, hub/plans.ts projectsOf), null for no limit;
+ * counted: how many count against it. An older Hub says neither. */
+export type CloudList = { projects: OwnCard[]; used: number; quota: number | null; max_projects?: number | null; counted?: number };
+export async function cloudProjects(space?: string): Promise<Omit<CloudList, 'projects'> & { projects: (OwnCard & { dir?: string })[] }> {
   needAccount('cloud projects');
   const q = space ? `?space=${encodeURIComponent(space)}` : '';
-  const r = await call<{ projects: OwnCard[]; used: number; quota: number | null }>(`/v1/me/projects${q}`, { headers: authed() });
+  const r = await call<CloudList>(`/v1/me/projects${q}`, { headers: authed() });
   const here = new Map<string, string>();
   try {
     for (const f of fs.readdirSync(path.join(home(), 'cloud'))) {
       const s = JSON.parse(fs.readFileSync(path.join(home(), 'cloud', f), 'utf8')) as State;
-      if (s.hub === hubUrl() && fs.existsSync(path.join(s.dir, 'moga.json'))) here.set(s.project, s.dir);
+      // only the folder's own binding: a stale one for the same folder (left by a path that changed) would open this
+      // cloud project in a folder now bound to another (bindingOf reads the same file)
+      if (s.hub === hubUrl() && path.join(home(), 'cloud', f) === stateFile(s.dir) && fs.existsSync(path.join(s.dir, 'moga.json'))) here.set(s.project, s.dir);
     }
   } catch {
     // nothing bound yet
@@ -362,7 +465,7 @@ export const projectInfo = info;
 export const openTuning = { atOnce: 48, upAtOnce: 8, budget: 256 * 1024 * 1024 };
 /** Runs work on every item, at most n at a time and, past the first, at most `budget` of their sizes at once (a few
  * large files do not all sit in memory together); the first failure stops what has not started and is thrown. */
-async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>, size: (x: T) => number = () => 0, budget = Infinity) {
+export async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>, size: (x: T) => number = () => 0, budget = Infinity) {
   let next = 0;
   let failed: unknown = null;
   let held = 0;
@@ -388,10 +491,14 @@ async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
   if (failed !== null) throw failed;
 }
-/** Downloads one file of a snapshot, chunk by chunk, and checks it whole. */
-/** A file of a snapshot, its chunks one after another; onBytes hears each new byte of them as it comes (a large file
- * moves a bar while it downloads, not only once it is in). */
-async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void }): Promise<Uint8Array> {
+/** A file of a snapshot, its chunks one after another, checked whole; onBytes hears each new byte of them as it comes (a
+ * large file moves a bar while it downloads, not only once it is in). seal opens a sealed project's chunks (seal.ts). */
+export async function fetchFile(
+  project: string,
+  rel: string,
+  f: ManifestFile,
+  o: Progress & { onBytes?: (n: number) => void; seal?: Seal | null },
+): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   for (const c of f.chunks) {
     let seen = 0;
@@ -401,45 +508,87 @@ async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progr
       seen = Math.max(seen, d.received);
     };
     parts.push(
-      await download(`${hubUrl()}/v1/chunks/${c}?project=${project}`, {
+      await download(`${hubUrl()}/v1/chunks/${c}?${project.startsWith('share=') ? project : `project=${project}`}`, {
         label: rel,
         headers: authed(),
         sha256: c,
         key: `cloud-${c.slice(7, 39)}`,
-        maxBytes: CHUNK,
+        maxBytes: CHUNK + SEAL_OVERHEAD,
         ...(o.onProgress || o.onBytes ? { onProgress: heard } : {}),
         ...(o.signal ? { signal: o.signal } : {}),
       }),
     );
   }
-  const bytes = Buffer.concat(parts);
-  if (bytes.length !== f.size || h(bytes) !== f.sha256) throw new Error(`${rel} did not arrive whole; open it again`);
-  return bytes;
+  return openFile(parts, f, o.seal, rel);
 }
 
-/** One file's hashes as a snapshot names it (live sync's bytes, sync.md#media): from the cache while its size and time
- * are the same. */
-export function hashFile(abs: string, rel: string, cache: Record<string, Cached>): ManifestFile {
+/** One file's hashes as a snapshot names it (live sync's bytes, sync.md#media): from the cache while its size, time and
+ * sealing are the same. */
+export function hashFile(abs: string, rel: string, cache: Record<string, Cached>, seal: Seal | null = null): ManifestFile {
   const st = fs.statSync(abs);
-  return hashEntry({ rel, abs, size: st.size, mtimeMs: st.mtimeMs }, cache);
+  return hashEntry({ rel, abs, size: st.size, mtimeMs: st.mtimeMs }, cache, seal);
 }
-/** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk). */
-export async function uploadFile(abs: string, rel: string, f: ManifestFile, o: Progress = {}): Promise<{ sent: number; bytes: number }> {
+/** A media file of a live-synced project as its room is to name it (sync.md#media): still to come, as the cloud names
+ * it; else its hashes here, sealed in an end-to-end encrypted project. On a device without that project's key, what the
+ * room has (`room`), so it is never sent plain nor taken for removed; with nothing in the room either, it throws. */
+export function livePointer(dir: string, rel: string, cache: Record<string, Cached>, room: unknown): unknown {
+  const coming = comingPointer(dir, rel);
+  if (coming) return { $bytes: { size: coming.size, sha256: coming.sha256, chunks: coming.chunks } } satisfies Bytes;
+  let seal: Seal | null;
+  try {
+    seal = sealOf(dir);
+  } catch (e) {
+    if (room === undefined) throw e;
+    return structuredClone(room);
+  }
+  const { size, sha256, chunks } = hashFile(path.join(dir, rel), rel, cache, seal);
+  return { $bytes: { size, sha256, chunks } } satisfies Bytes;
+}
+/** Takes room in the space for one file of a live-synced project's room before its first chunk (sync.md#media-quota).
+ * Throws "the cloud space is full: …" (with used, quota and need on the error) when it does not fit; a Hub from before
+ * reservations answers 404 and the upload goes on as it did. */
+export async function reserveFile(project: string, f: ManifestFile): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${hubUrl()}/v1/projects/${encodeURIComponent(project)}/reserve`, {
+      method: 'POST',
+      headers: { ...mogaAgent(), ...authed(), 'content-type': 'application/json' },
+      body: JSON.stringify({ sha256: f.sha256, size: f.size, chunks: f.chunks }),
+    });
+  } catch (e) {
+    throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
+  }
+  if (res.ok || res.status === 404) return;
+  const b = (await res.json().catch(() => ({}))) as { error?: string; used?: number; quota?: number | null; need?: number };
+  throw Object.assign(
+    new Error(b.error ?? `the online library answered ${res.status}`),
+    res.status === 413 ? { full: { used: b.used, quota: b.quota, need: b.need } } : {},
+  );
+}
+
+/** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk); sealed, in a sealed
+ * project, as hashFile named them. */
+export async function uploadFile(
+  abs: string,
+  rel: string,
+  f: ManifestFile,
+  o: Progress & { seal?: Seal | null } = {},
+): Promise<{ sent: number; bytes: number }> {
   const st = fs.statSync(abs);
-  return sendChunks([{ rel, abs, size: st.size, mtimeMs: st.mtimeMs }], { format: 1, name: rel, files: { [rel]: f } }, o);
+  return sendChunks([{ rel, abs, size: st.size, mtimeMs: st.mtimeMs }], { format: 1, name: rel, files: { [rel]: f } }, o, o.seal);
 }
 /** One file of a live-synced project (its room's cloud project), fetched by its chunks and checked whole. */
-export const fetchBytes = (project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void } = {}) =>
+export const fetchBytes = (project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void; seal?: Seal | null } = {}) =>
   fetchFile(project, rel, f, o);
 
-function writeInto(dir: string, rel: string, bytes: Uint8Array) {
+export function writeInto(dir: string, rel: string, bytes: Uint8Array) {
   const f = path.join(dir, ...rel.split('/'));
   if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep)) throw new Error(`${rel} is outside the project`);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, bytes);
 }
 
-const freeDir = (name: string) => {
+export const freeDir = (name: string) => {
   const base = name.replace(/[\\/:*?"<>|]/g, '-') || 'project';
   const root = path.join(home(), 'projects');
   let d = path.join(root, base);
@@ -459,18 +608,22 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   if (!sid) throw new Error(own ? 'this cloud project has no snapshot yet' : 'this project is not public');
   const manifest = await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${sid}${own ? '' : '?open=1'}`, { headers: authed() });
   const dir = freeDir(o.name || (own ? p.name : p.title || p.name));
-  // someone else's project opens before its large media are in (fetch_media brings them); one's own comes whole, as
-  // syncing it compares every file with the cloud's
-  const later = o.later && !own ? Object.entries(manifest.files).filter(([rel, f]) => comesLater(rel, f.size)) : [];
+  // the project opens before its large media are in (fetch_media brings them), one's own too: until one is here, the
+  // manifest and live sync take it as the cloud names it (manifestOf, live-copy.ts read), never as removed
+  const later = o.later ? Object.entries(manifest.files).filter(([rel, f]) => comesLater(rel, f.size)) : [];
   const files = Object.entries(manifest.files).filter(([rel]) => !later.some(([r]) => r === rel));
   const total = files.reduce((n, [, f]) => n + f.size, 0);
   // one entry for the whole project (downloads lists it, the Studio follows it): its files are many small requests
   const all = downloadGroup(`cloud:${id}`, own ? p.name : p.title || p.name, total, { signal: o.signal, onProgress: o.onProgress });
   let done = 0;
   try {
+    // moga.json first, never sealed: it says whether and how the rest is (seal.ts), and this device must hold that key
+    const config = files.find(([rel]) => rel === 'moga.json');
+    if (config) writeInto(dir, 'moga.json', await fetchFile(id, 'moga.json', config[1], { signal: all.signal }));
+    const seal = sealOf(dir);
     // several files at once: one after another, each small file waits a whole round trip (224 files took a minute)
     await inParallel(
-      files,
+      files.filter(([rel]) => rel !== 'moga.json'),
       openTuning.atOnce,
       async ([rel, f]) => {
         let counted = 0;
@@ -479,7 +632,7 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
           counted += n;
           all.add(n);
         };
-        writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, { signal: all.signal, onBytes: count }) : new Uint8Array());
+        writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, { signal: all.signal, onBytes: count, seal }) : new Uint8Array());
         done += f.size;
         all.add(f.size - counted);
         o.progress?.({ done, total, message: rel });
@@ -554,13 +707,23 @@ export async function cloudPull(
       : { conflict: true, theirs: p.latest, opened: await cloudOpen(s.project, { ...o, snapshot: p.latest, name: `${p.name} (cloud)` }) };
   const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
   const updated: string[] = [];
+  const changed = Object.entries(theirs.files).filter(([rel, f]) => mine[rel] !== f.sha256);
+  // their moga.json first, never sealed: it says how the rest of their save is sealed (seal.ts)
+  const config = changed.find(([rel]) => rel === 'moga.json');
+  if (config) {
+    writeInto(d, 'moga.json', await fetchFile(s.project, 'moga.json', config[1], o));
+    updated.push('moga.json');
+  }
+  const seal = sealOf(d);
   // fetched together like an open; a file is written as it arrives, so a failure leaves base as it was and pulls again
   await inParallel(
-    Object.entries(theirs.files).filter(([rel, f]) => mine[rel] !== f.sha256),
+    changed.filter(([rel]) => rel !== 'moga.json'),
     openTuning.atOnce,
     async ([rel, f]) => {
-      const bytes = f.size ? await fetchFile(s.project, rel, f, o) : new Uint8Array();
+      const bytes = f.size ? await fetchFile(s.project, rel, f, { ...o, seal }) : new Uint8Array();
       writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(path.join(d, rel)), bytes) : bytes);
+      // a file still to come is here now, in the cloud's newer version
+      dropLater(d, rel);
       updated.push(rel);
     },
     ([, f]) => f.size,
@@ -568,7 +731,10 @@ export async function cloudPull(
   );
   updated.sort();
   const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !r.startsWith('history/'));
-  for (const r of removed) fs.rmSync(path.join(d, ...r.split('/')), { force: true });
+  for (const r of removed) {
+    fs.rmSync(path.join(d, ...r.split('/')), { force: true });
+    dropLater(d, r);
+  }
   s.base = p.latest;
   s.baseFiles = Object.fromEntries(Object.entries(theirs.files).map(([r, f]) => [r, f.sha256]));
   saveState(s);

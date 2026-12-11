@@ -1,0 +1,68 @@
+// Comments as the Studio writes and answers them, on whatever the tab in front shows: its composition, or the library
+// item it is on (noteOn: an asset, a reference video, a picture or sound, a rule, skill or code file). Split from store.ts.
+import { rpc, type Region } from './api';
+import { composition, extras, noteAt, noteOn, refer, refresh, type Rating } from './store';
+import { here } from './scope';
+
+/** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
+export async function addNote(
+  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string; region?: Region; untimed?: boolean },
+  text: string,
+  rating: Rating = {},
+) {
+  const [w, on, item] = [here(), composition(), noteOn()];
+  // on anything else the tab shows, the item itself: its own seconds (none for what has no time) and pixels, no elements
+  const n = await rpc(
+    'add_note',
+    on
+      ? {
+          composition: on,
+          t: +at.t.toFixed(3),
+          ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
+          ...(at.layer ? { element: at.layer } : {}),
+          ...(at.layers?.length ? { elements: at.layers } : {}),
+          ...(at.track ? { track: at.track } : {}),
+          ...(at.region ? { region: at.region } : {}),
+          text,
+          ...extras(rating),
+        }
+      : {
+          on: item,
+          ...(at.untimed ? {} : { t: +at.t.toFixed(3) }),
+          ...(!at.untimed && at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
+          ...(at.region ? { region: at.region } : {}),
+          text,
+          ...extras(rating),
+        },
+    w,
+  );
+  await w.run(refresh);
+  if (rating.quote !== false) w.run(() => refer(on ? { kind: 'note', composition: on, id: n.id } : { kind: 'note', composition: '', on: item, id: n.id }));
+  return n;
+}
+// An empty item still goes through the registry's missing-target error when the tab has no feedback.
+const threadTarget = () => noteAt() ?? { on: '' };
+
+export async function resolveNote(id: string) {
+  const w = here();
+  await rpc('resolve_note', { ...threadTarget(), id }, w);
+  await w.run(refresh);
+}
+/** A person marks feedback (a note or a good / bad mark) handled, or open again. */
+export async function settleNote(id: string, status: 'open' | 'resolved') {
+  const w = here();
+  await rpc('set_note_status', { ...threadTarget(), id, status }, w);
+  await w.run(refresh);
+}
+/** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
+export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
+  const w = here();
+  await rpc('review_note', { ...threadTarget(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) }, w);
+  await w.run(refresh);
+}
+export async function replyNote(id: string, text: string) {
+  if (!text.trim()) return;
+  const w = here();
+  await rpc('reply_note', { ...threadTarget(), id, text: text.trim() }, w);
+  await w.run(refresh);
+}

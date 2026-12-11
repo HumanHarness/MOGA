@@ -3,7 +3,7 @@
 // import_file (upload=<id>) takes the whole file. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
 import os from 'node:os';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { findMedia } from '../references.ts';
 import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
@@ -43,20 +43,12 @@ export const FILE_OPERATIONS: Operation[] = [
     positional: ['query'],
     run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
   },
-  {
-    name: 'fetch_media',
+  rpcOperation('fetch_media', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       'The media files still to come into this project (one opened from the web: open_pack url, cloud_open later; or, in the web version, a live-synced file left in the cloud, brought with path): with list, each with path and size, downloading nothing; else downloads them (only path, when given) one after another, each resumed, retried and checked, listed in downloads as later:<path> while it comes. Answers what came in (kind, name, path). Until a file is in, the elements that show it are blank.',
-    input: {
-      type: 'object',
-      properties: {
-        list: { type: 'boolean', description: 'Only list what is still to come' },
-        path: { type: 'string', description: 'Only this file (media/…)' },
-      },
-    },
     positional: ['path'],
     run: async (ctx, i) => {
       // a file live sync left in the cloud (the web version keeps another device's media there until it needs them)
@@ -67,42 +59,24 @@ export const FILE_OPERATIONS: Operation[] = [
         ? mediaLater(ctx.project.dir).map((x) => ({ path: x.path, size: x.size, kind: kindOf(x.path) }))
         : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got));
     },
-  },
-  {
-    name: 'media_state',
+  }),
+  rpcOperation('media_state', {
     fr: 'FR1',
     description:
-      'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; missing: named by an element but not in the project and not coming) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, missing, or a format MOGA does not read). composition or asset: the media it uses (nested compositions and assets included); path: one file; nothing: every file still to come. Read-only.',
-    input: {
-      type: 'object',
-      properties: {
-        composition: { type: 'string', description: 'The media this composition uses' },
-        asset: { type: 'string', description: 'The media this asset uses' },
-        path: { type: 'string', description: 'One file (media/…)' },
-      },
-    },
+      'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; elsewhere: its bytes are only on another device, with only {from: that device, why: over-quota (the cloud space was full; need: the bytes short), kept (kept off the cloud) or paused}, and it goes up by itself once it can; missing: named by an element but not in the project, not coming and on no other device) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, elsewhere, missing, or a format MOGA does not read). composition or asset: the media it uses (nested compositions and assets included); path: one file; nothing: every file still to come. Read-only.',
     positional: ['composition'],
     run: (ctx, i) => {
       const dir = ctx.project.dir;
       if (i.path) return mediaStates(dir, [i.path]);
-      if (i.composition || i.asset) return mediaStates(dir, mediaUsed(ctx.project, i.asset ? { asset: i.asset } : { composition: i.composition }));
+      if (i.asset) return mediaStates(dir, mediaUsed(ctx.project, { asset: i.asset }));
+      if (i.composition) return mediaStates(dir, mediaUsed(ctx.project, { composition: i.composition }));
       return mediaStates(dir);
     },
-  },
-  {
-    name: 'upload_part',
+  }),
+  rpcOperation('upload_part', {
     fr: 'FR1',
     description:
       'Send a large file in parts before import_file takes it, so the sender can show how far it has got: each part is the next bytes in base64 at offset (the bytes sent so far), under an id the sender picks; then import_file with upload=<id> and name brings the whole file in. Parts are kept in memory until then (an upload left for 10 minutes is dropped). Returns { upload, bytes } (bytes received so far).',
-    input: {
-      type: 'object',
-      required: ['upload', 'data', 'offset'],
-      properties: {
-        upload: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'An id for this file, the same on every part' },
-        data: { type: 'string', description: 'The next bytes, base64' },
-        offset: { type: 'integer', minimum: 0, description: 'Where these bytes start in the file: the bytes sent before them' },
-      },
-    },
     run: (_ctx, i) => {
       const now = Date.now();
       for (const [id, u] of uploads) if (now - u.at > UPLOAD_TTL) uploads.delete(id);
@@ -115,5 +89,5 @@ export const FILE_OPERATIONS: Operation[] = [
       uploads.set(i.upload, u);
       return { upload: i.upload, bytes: u.bytes };
     },
-  },
+  }),
 ];

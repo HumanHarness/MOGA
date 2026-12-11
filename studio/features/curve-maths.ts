@@ -1,10 +1,11 @@
 // The curve area's maths, worked out without drawing anything (test/curve-maths.test.ts): a value's keyframes as the
-// engine moves it (core's easeSpec, easeAt and keyedAt over the segments edit_elements writes, core/params.ts), each
-// keyframe's curve as progress 0 → 1, a speed curve's handles and what a drag on one makes of it, the quadratic form
-// (one control point Q, kept as the cubic [⅔Qx, ⅔Qy, ⅓+⅔Qx, ⅓+⅔Qy]), and the scale the plot is drawn on.
-import { easeAt, easeSpec, keyedAt } from '../../core/core.ts';
-import { segmentsOf } from '../../core/params.ts';
-import type { CompiledSegment, EaseSpec, Tokens } from '../../core/types.ts';
+// engine moves it (core/sampler.ts: core's easeSpec, easeAt and mixValue over the segments edit_elements writes,
+// compiled once per list of keyframes and read by binary search, so it gives what keyedAt gives), each keyframe's curve
+// as progress 0 → 1, a speed curve's handles and what a drag on one makes of it, the quadratic form (one control point
+// Q, kept as the cubic [⅔Qx, ⅔Qy, ⅓+⅔Qx, ⅓+⅔Qy]), and the scale the plot is drawn on, from what the window shows.
+import { easeAt } from '../../core/core.ts';
+import { sampler, type Sampler } from '../../core/sampler.ts';
+import type { EaseSpec, Tokens } from '../../core/types.ts';
 
 export type Bez = [number, number, number, number];
 /** A keyframe as element_params gives it: t from the element's start, its value, the curve into it. */
@@ -66,29 +67,48 @@ export function dragged(b: Bez, which: Handle, u: number, y: number): Bez {
 }
 
 // ---------------------------------------------------------------- the engine's curves
-/** A stop's ease as the segment edit_elements writes for it: the way the engine reads it (its time, the gap). */
-function segment(a: CurveStop, b: CurveStop) {
-  return segmentsOf('v', [a, b])[0]!;
+const compiled = new WeakMap<readonly CurveStop[], { tokens: Tokens; s: Sampler }>();
+/** A value's keyframes compiled (core/sampler.ts), once per list of keyframes and tokens: what every read below goes
+ * through, so a plot that reads the value at each pixel never parses an ease twice. */
+export function samplerOf(stops: readonly CurveStop[], tokens: Tokens): Sampler {
+  const c = compiled.get(stops);
+  if (c && c.tokens === tokens) return c.s;
+  const s = sampler(stops, tokens);
+  compiled.set(stops, { tokens, s });
+  return s;
 }
 /** The curve into stop i, parsed as the engine parses it (null: it jumps). */
-export const specInto = (stops: readonly CurveStop[], i: number, tokens: Tokens): EaseSpec | null => easeSpec(segment(stops[i - 1]!, stops[i]!), tokens);
+export const specInto = (stops: readonly CurveStop[], i: number, tokens: Tokens): EaseSpec | null => samplerOf(stops, tokens).spec(i);
 /** How far the move into stop i has gone at t (seconds from the element's start): 0 at the stop before, 1 once it
  * lands, past 1 where it swings past. */
 export const progressAt = (stops: readonly CurveStop[], i: number, t: number, tokens: Tokens, spec = specInto(stops, i, tokens)) =>
   easeAt(spec, t - stops[i - 1]!.t);
-/** A number's value at t along its keyframes, as the stage draws it (keyedAt over its segments). */
+/** A number's value at t along its keyframes, as the stage draws it (what keyedAt gives over its segments). */
 export function valueAt(stops: readonly CurveStop[], t: number, tokens: Tokens): number {
-  if (stops.length < 2) return Number(stops[0]?.v) || 0;
-  return Number(keyedAt(segmentsOf('v', [...stops]) as CompiledSegment[], stops[0]!.v as number, t, tokens, 'light')) || 0;
+  return samplerOf(stops, tokens).numberAt(t);
 }
 /** The view a value can be shown in: a number both, anything else (a colour) only as speed. */
 export const viewsOf = (stops: readonly CurveStop[]): CurveView[] => (stops.every((s) => typeof s.v === 'number') ? ['value', 'speed'] : ['speed']);
 
+/** The keyframes a window (seconds from the element's start) shows, as indices [first, last]: those inside it, and the
+ * one just outside each side, whose move into or out of it the window shows a part of. */
+export function shownStops(s: Sampler, from: number, to: number): [number, number] {
+  return [Math.max(0, s.after(from) - 1), Math.min(s.stops.length - 1, s.before(to) + 1)];
+}
+
 // ---------------------------------------------------------------- the plot's scale
-/** The values the plot spans: every value the curve passes (sampled `n` times over `span` seconds), every keyframe, and
- * every speed-curve handle (so none ever leaves the plot and the scale does not jump when another is picked), with a
- * tenth's margin; in speed view 0 to 1 and whatever each move swings to. */
-export function yRange(stops: readonly CurveStop[], view: CurveView, tokens: Tokens, span: [number, number], n = 400): [number, number] {
+/** The values the plot spans over the window `span` (seconds from the element's start): every value the curve passes
+ * there (sampled `n` times, or the samples already taken: one per pixel), every keyframe there, and the speed-curve
+ * handles of the moves there (so none leaves the plot and the scale does not jump when another is picked), with a
+ * tenth's margin; in speed view 0 to 1 and whatever each move there swings to. Outside the window costs nothing. */
+export function yRange(
+  stops: readonly CurveStop[],
+  view: CurveView,
+  tokens: Tokens,
+  span: [number, number],
+  n = 400,
+  samples?: Float64Array,
+): [number, number] {
   let lo = view === 'speed' ? 0 : Infinity,
     hi = view === 'speed' ? 1 : -Infinity;
   const see = (v: number) => {
@@ -96,25 +116,35 @@ export function yRange(stops: readonly CurveStop[], view: CurveView, tokens: Tok
     lo = Math.min(lo, v);
     hi = Math.max(hi, v);
   };
+  const sm = samplerOf(stops, tokens);
+  const [from, to] = span;
   if (view === 'value') {
-    for (const s of stops) see(Number(s.v));
-    for (let k = 0; k <= n; k++) see(valueAt(stops, span[0] + ((span[1] - span[0]) * k) / n, tokens));
+    if (stops.length === 1) see(Number(stops[0]!.v));
+    const e = sm.extent(from, to);
+    if (e) e.forEach(see);
+    for (const v of samples ?? sm.sample(from, to, n)) see(v);
   }
-  for (let i = 1; i < stops.length; i++) {
-    const a = stops[i - 1]!,
-      b = stops[i]!;
-    const spec = specInto(stops, i, tokens);
-    if (view === 'speed') for (let k = 0; k <= 60; k++) see(progressAt(stops, i, a.t + ((b.t - a.t) * k) / 60, tokens, spec));
-    const z = bezOf(b.ease);
+  const [a, b] = shownStops(sm, from, to);
+  for (let i = Math.max(1, a); i <= b; i++) {
+    const s0 = stops[i - 1]!,
+      s1 = stops[i]!;
+    if (view === 'speed') {
+      // as many looks at the move as it has of the window's samples, at least its ends and at most 60
+      const k = Math.min(60, Math.max(2, Math.ceil((n * (s1.t - s0.t)) / Math.max(1e-9, to - from))));
+      const spec = sm.spec(i);
+      for (let j = 0; j <= k; j++) see(easeAt(spec, ((s1.t - s0.t) * j) / k));
+    }
+    const z = bezOf(s1.ease);
     if (!z) continue;
     if (view === 'speed') [z[1], z[3]].forEach(see);
     else {
-      const v0 = Number(a.v),
-        d = Number(b.v) - v0;
+      const v0 = Number(s0.v),
+        d = Number(s1.v) - v0;
       [z[1], z[3]].forEach((y) => see(v0 + y * d));
     }
   }
   if (!(hi > lo)) {
+    if (!Number.isFinite(lo)) lo = hi = 0;
     const d = Math.abs(hi) * 0.2 || 1;
     lo -= d;
     hi += d;
@@ -188,10 +218,21 @@ export function inBox(points: readonly { i: number; x: number; y: number }[], bo
  * playhead (frame `at`). */
 export function activeStops(stops: readonly CurveStop[], picked: readonly number[], at: number, fps: number): number[] {
   if (picked.length) return picked.filter((i) => i > 0 && i < stops.length).sort((a, b) => a - b);
-  const i = stops.findIndex((s, k) => k > 0 && Math.round(s.t * fps) === at);
+  // the first stop on that frame, by binary search over the stops in time order
+  let lo = 0,
+    hi = stops.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (Math.round(stops[m]!.t * fps) < at) lo = m + 1;
+    else hi = m;
+  }
+  const i = lo < stops.length && Math.round(stops[lo]!.t * fps) === at ? lo : -1;
   return i > 0 ? [i] : [];
 }
+/** Two lists of keyframes the same: what the curve area's picks compare by, so a playhead that moves within one
+ * stretch changes nothing drawn. */
+export const sameIds = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** A tokens map (what easeSpec reads) from list_tokens' answer. */
-export const tokenMap = (list: readonly { ref: string; type: string; value: unknown }[] | null | undefined): Tokens =>
+export const tokenMap = (list: readonly { ref: string; type?: string; value: unknown }[] | null | undefined): Tokens =>
   Object.fromEntries((list ?? []).map((x) => [x.ref.replace(/^\{|\}$/g, ''), { type: x.type, value: x.value }]));

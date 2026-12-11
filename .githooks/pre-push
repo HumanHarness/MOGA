@@ -4,6 +4,8 @@
 # `pnpm check` (scripts/check.ts) runs format, lint and types always, and each heavier step only when the change since
 # main can reach it: a push of docs runs no tests, one of the Studio no render tests or scene CI. Before rendering it
 # downloads Playwright's Chromium when it is missing (on a fresh machine or a cloud sandbox the render tests used to hang
-# without it).
+# without it). Each step has a time limit, so a hang fails the push with the step's name instead of holding it; a failed
+# test or scene CI project runs once more on its own and passes as "flaky" when that run passes; frames are compared so
+# that another machine's text rendering does not fail them (ops/frame-diff.ts).
 set -e
 exec pnpm check

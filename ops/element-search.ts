@@ -3,6 +3,7 @@
 // uses, its words), and through the asset it uses; each hit is the element with its JSON Patch path and the fields that
 // matched, so "where is primary used" is one call instead of reading every composition and asset.
 import { MG, type Project } from './project.ts';
+import type { ElementHit } from '../core/element-search.ts';
 import { layersOf } from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
 
@@ -11,24 +12,10 @@ const LIMIT = 50;
 /** A field's value is cut to this in a hit. */
 const SHOWN = 120;
 
-export type ElementHit = {
-  kind: 'element';
-  composition: string;
-  id: string;
-  name?: string;
-  /** Its kind (text, image, rect, video, composition…), so a hit can be drawn as the timeline draws its track. */
-  type?: string;
-  /** Its JSON Patch path in the composition (what patch_composition and edit_elements take). */
-  path: string;
-  /** The nested composition it is in, when it is in one. */
-  in?: string;
-  /** When it shows, in seconds on the composition's clock. */
-  time?: string;
-  /** Its words, when it has some. */
-  text?: string;
-  /** Where it matched: its own field (props.fill), or one it takes from its asset (asset ctaButton: props.tag). */
-  matched: string[];
-};
+/** A track of the timeline: every element showing the same thing, with when each part is on screen. */
+/** A group's own look (its colour label and icon), for an element with elements of its own. */
+export const groupOf = (l: Pick<Layer, 'elements' | 'label' | 'icon'> | undefined): { group?: { label?: string; icon?: string } } =>
+  l && Array.isArray(l.elements) ? { group: { ...(l.label ? { label: l.label } : {}), ...(l.icon ? { icon: l.icon } : {}) } } : {};
 
 /** q as a test on text: /pattern/flags is a regular expression; anything else is the text itself, any case. */
 export function matcher(q: string): (s: string) => boolean {
@@ -98,6 +85,8 @@ export function searchElements(project: Project, q: string, o: { composition?: s
             id: l.id,
             ...(l.name ? { name: l.name } : {}),
             ...(typeof l.type === 'string' ? { type: l.type } : {}),
+            ...(l.type === 'composition' && typeof l.props?.composition === 'string' ? { shows: l.props.composition } : {}),
+            ...groupOf(l),
             path,
             ...(parent ? { in: parent } : {}),
             ...(span.has(l.id) ? { time: span.get(l.id) } : {}),

@@ -16,14 +16,16 @@ import { LinearProgress } from '../ui/progress';
 import { Picture } from '../ui/surface';
 import { fraction, hubJob, openProjectFromHub, size, status, stopJob, type Job } from './imports';
 import { concentric } from '../ui/shape';
-import { op, WEB, type ProjectEntry } from '../api';
+import { rpc, op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
-import { loadOrgs, myOrgs } from './orgs';
+import { loadOrgs, myOrgs } from './org-data';
 import { inSpace, loadSpacePackages, SpacePackages, SpaceSwitch, spaceLine } from './cloud-space';
 import { exportProject, packProject } from './projects';
+import { openProjectSettings } from './project-settings';
 import { startPublishWhole } from './publish';
+import { sharePublicly } from './public-share';
 import type { HubCard } from './online';
 import { OFFICIAL_SAMPLES, officialSample } from './sample';
 import { RightMenu } from '../ui/menu';
@@ -52,7 +54,7 @@ type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSiz
 export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
 
 /** The control bar's 工程 menu: what is done with the whole project, apart from what the library exports of its items.
- * A .moga file, a copy in a project folder, or a project package on the Marketplace that whoever opens it gets as a
+ * Its settings first (its name and about, project-settings.tsx), then a .moga file, a copy in a project folder, or a project package on the Marketplace that whoever opens it gets as a
  * project of their own (publish.tsx). */
 export function ProjectMenu() {
   return (
@@ -63,6 +65,7 @@ export function ProjectMenu() {
       value={null}
       align="end"
       items={[
+        { value: 'settings', title: tr('projects.settings_menu'), icon: 'sliders-horizontal' },
         { value: 'pack', title: tr('cloud.project_pack'), icon: 'box' },
         // a tab cannot reach the computer's folders (agent/web-note.ts DESKTOP_ONLY)
         {
@@ -72,8 +75,20 @@ export function ProjectMenu() {
           disabled: WEB,
         },
         { value: 'market', title: tr('publish.project_menu'), icon: 'store' },
+        // a read-only link to the cloud project, anyone opens it (public-share.tsx)
+        { value: 'public', title: tr('public.menu'), icon: 'globe' },
       ]}
-      onChange={(v) => (v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : startPublishWhole())}
+      onChange={(v) =>
+        v === 'settings'
+          ? void openProjectSettings()
+          : v === 'pack'
+            ? void packProject()
+            : v === 'folder'
+              ? void exportProject()
+              : v === 'public'
+                ? sharePublicly()
+                : startPublishWhole()
+      }
       wide
       testID="project-menu"
     />
@@ -259,7 +274,7 @@ export function ProjectShelves(props: {
     try {
       // a project from the Marketplace downloads as a job of the import module (hub_import), its bar on the card, and
       // opens as a new project of one's own; one's own cloud project opens from the cloud
-      const p = c ? await openProjectFromHub(c) : await op<ProjectEntry>('cloud_open', { id });
+      const p = c ? await openProjectFromHub(c) : await op<ProjectEntry>('cloud_open', { id, later: true });
       if (!p) return;
       await w.run(() => props.enter(p.id));
     } catch (e) {
@@ -279,7 +294,7 @@ export function ProjectShelves(props: {
   };
   const openMine = (p: OwnCard) => {
     if (!p.dir) return void open(p.id);
-    void op<ProjectEntry>('open_project', { dir: p.dir }).then(
+    void rpc('open_project', { dir: p.dir }).then(
       (e) => props.enter(e.id),
       (e: Error) => tellError(e.message, e),
     );
@@ -332,39 +347,45 @@ export function ProjectShelves(props: {
                 {tr('cloud.space_no_projects')}
               </Text>
             )}
-            {mineShown().map((p) => (
-              <RightMenu
-                items={() => (opening() ? [] : cloudMenu(p, () => openMine(p), loadMine, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined))}
-                testID={`cloud-menu-${p.id}`}
-              >
-                <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p.id}`}>
-                  <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
-                    <Icon name="cloud" size={16} tone="muted-foreground" />
-                  </View>
-                  <View class="flex-1 gap-(--space-1)">
-                    <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
-                    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-                      {p.dir ?? bytes(p.latestSize)}
-                    </Text>
-                  </View>
-                  {p.public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p.id}`} /> : null}
-                  {opening() === p.id ? (
-                    <View class="w-24">
-                      <LinearProgress />
+            <Each of={mineShown()} key={(p: OwnCard) => p.id}>
+              {(p: () => OwnCard) => (
+                <RightMenu
+                  items={() =>
+                    opening() ? [] : cloudMenu(p(), () => openMine(p()), loadMine, account() ? { me: account()!.id, orgs: myOrgs() ?? [] } : undefined)
+                  }
+                  testID={`cloud-menu-${p().id}`}
+                >
+                  <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p().id}`}>
+                    <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
+                      <Icon name="cloud" size={16} tone="muted-foreground" />
                     </View>
-                  ) : (
-                    <Button
-                      label={tr('cloud.open')}
-                      variant="text"
-                      size="sm"
-                      disabled={!!opening()}
-                      onPress={() => openMine(p)}
-                      testID={`cloud-open-${p.id}`}
-                    />
-                  )}
-                </View>
-              </RightMenu>
-            ))}
+                    <View class="flex-1 gap-(--space-1)">
+                      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">
+                        {p().name}
+                      </Text>
+                      <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
+                        {p().dir ?? bytes(p().latestSize)}
+                      </Text>
+                    </View>
+                    {p().public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p().id}`} /> : null}
+                    {opening() === p().id ? (
+                      <View class="w-24">
+                        <LinearProgress />
+                      </View>
+                    ) : (
+                      <Button
+                        label={tr('cloud.open')}
+                        variant="text"
+                        size="sm"
+                        disabled={!!opening()}
+                        onPress={() => openMine(p())}
+                        testID={`cloud-open-${p().id}`}
+                      />
+                    )}
+                  </View>
+                </RightMenu>
+              )}
+            </Each>
             <If when={mineAll().length > mineCount()}>
               <View class="flex-row px-(--space-1)">
                 <Button
@@ -412,9 +433,11 @@ export function ProjectShelves(props: {
             ) : exploreList().length ? (
               <>
                 <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
-                  {exploreShown().map((c) => (
-                    <PublicCard c={c} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
-                  ))}
+                  <Each of={exploreShown()} key={(c: HubCard) => c.name}>
+                    {(c: () => HubCard) => (
+                      <PublicCard c={c()} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
+                    )}
+                  </Each>
                   {/* the next page on its way: cards in outline where it will be */}
                   {explore.loadingMore()
                     ? Array.from({ length: Math.max(0, exploreCount() - exploreShown().length) }, () => <CardSkeleton class="min-w-0 grow basis-56" />)

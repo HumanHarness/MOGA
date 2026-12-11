@@ -2,6 +2,8 @@
 // past and come back, Anime.js's named curves (core/eases.ts), and M3's springs as the motion tokens name them. Each is an
 // ease as a keyframe takes it (set_param ease), so applying one writes exactly this; the project's own ease tokens come
 // after them (curve-area.tsx), and a spring by feel is made with two sliders.
+import type { PersonalCurvePreset } from '../../core/curve-preset-rpc.ts';
+
 /** A speed curve's four numbers (curve-maths.ts Bez). */
 type Bez = [number, number, number, number];
 
@@ -10,7 +12,7 @@ type Bez = [number, number, number, number];
 export type CurvePreset = {
   key?: string;
   name?: string;
-  ease: Bez | string | { bounce: number; dur: number } | { stiffness: number; damping: number };
+  ease: PersonalCurvePreset['ease'];
   /** One of the person's own (ops/curve-presets.ts): its id. */
   id?: string;
 };
@@ -93,7 +95,10 @@ export const DRAFT_SPRING = { bounce: 0.3, dur: 0.6 };
 /** An ease as the value of a project token that names the same curve (put_token): a speed curve as cubicBezier, a
  * spring by feel or a spring token's own numbers as spring, a named curve as curve (both spanning the keyframe's time
  * where they are used), linear as the straight speed curve. Another ease token is kept as itself (null). */
-export function asToken(ease: unknown, tokens: Record<string, { type?: string; value: any }>): { type: string; value: unknown } | null {
+export function asToken(
+  ease: unknown,
+  tokens: Record<string, { type?: string; value: any }>,
+): { type: 'cubicBezier' | 'curve' | 'spring'; value: unknown } | null {
   if (Array.isArray(ease)) return { type: 'cubicBezier', value: ease };
   if (ease === 'linear') return { type: 'cubicBezier', value: [0, 0, 1, 1] };
   if (ease && typeof ease === 'object' && 'bezier' in ease) return { type: 'cubicBezier', value: (ease as { bezier: unknown }).bezier };

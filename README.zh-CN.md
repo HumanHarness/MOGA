@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载"><b>下载 0.1.0</b></a> ·
+  <a href="#下载"><b>下载 0.3.0</b></a> ·
   <a href="https://app.trymoga.app">在浏览器里试用</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#在-claude-code-或-codex-里用">MCP</a> ·
@@ -35,108 +35,74 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ## 下载
 
-**MOGA 0.1.0** 是第一个版本（[更新了什么](https://trymoga.app/changelog#v0.1.0)）。
+**MOGA 0.3.0** 是桌面版正式发布的版本（[更新了什么](https://trymoga.app/changelog#v0.3.0)）。
 
 | 平台              | 下载                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| macOS，Apple 芯片 | [MOGA-0.1.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-aarch64.tar.gz)（已签名、已公证） |
-| macOS，Intel      | [MOGA-0.1.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-x86_64.tar.gz)（已签名、已公证）   |
-| Windows x64       | [MOGA-0.1.0-windows-x86_64.zip](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-windows-x86_64.zip)                       |
-| Linux x64         | [MOGA-0.1.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-linux-x86_64.tar.gz)                     |
+| macOS，Apple 芯片 | [MOGA-0.3.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-aarch64.tar.gz)（已签名、已公证） |
+| macOS，Intel      | [MOGA-0.3.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-macos-x86_64.tar.gz)（已签名、已公证）   |
+| Windows x64       | [MOGA-0.3.0-windows-x86_64.zip](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-windows-x86_64.zip)                       |
+| Linux x64         | [MOGA-0.3.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.3.0/MOGA-0.3.0-linux-x86_64.tar.gz)                     |
 | 浏览器            | [app.trymoga.app](https://app.trymoga.app)，不用安装                                                                     |
 
-所有版本都在 [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) 和 [trymoga.app](https://trymoga.app)。桌面版会自己更新。公测期间打开 app 要输入邀请码；没有邀请码，可以在锁屏上或 [trymoga.app](https://trymoga.app) 加入候补名单。
+所有版本都在 [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) 和 [trymoga.app](https://trymoga.app)。桌面版会自己更新。下载就能用，不需要邀请码，也不用排队。
 
 ## 功能，一个一个看
 
-每个功能先用一段动画示意；展开「真实界面」看它在 app 里的样子。
+每个功能在 Studio 里的样子。
 
 ### 在对话里指挥 Agent
 
-![在对话里指挥 Agent](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-zh.webp)
-
 说一句想要什么（「加个 logo，标题弹进来」），Claude Code、Codex 或 DeepSeek 就加上图层和动效，每一步都列在回复里。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 圈出哪里不对
 
-![圈出哪里不对](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-zh.webp)
-
 在画面上圈一块，或者点选一个图层。批注会带上图层、场景和具体的帧，Agent 拿到的是完整的上下文。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 好还是不好，一句话说原因
 
-![好还是不好，一句话说原因](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-zh.webp)
-
-点赞或点踩，写一句原因，按你自己的维度打分、打标签。每一条都是你品味的一个例子。
-
-<details><summary>真实界面</summary>
+点赞或点踩，写一句原因。每一条都是你品味的一个例子。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 改动前后对比
 
-![改动前后对比](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-zh.webp)
-
 留下一个改动之前，先并排看它前后差在哪。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-zh-light.webp" alt="" width="100%">
 </picture>
 
-</details>
-
 ### 把感觉变成规则
-
-![把感觉变成规则](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-zh.webp)
 
 一句「不好」变成一条量出来的界限（`enter.overshoot ≤ 0.055`），写进 `TASTE.md`。
 
 ### 之后每条视频都检查
 
-![之后每条视频都检查](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-zh.webp)
-
 这条规则会检查工程里的每个合成，指出哪一条违反了它。
 
 ### Agent 先自己审一遍
 
-![Agent 先自己审一遍](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-zh.webp)
-
 AI 审阅先找出问题（「logo 比标题低了 52 px」），在你看之前就改好。
-
-<details><summary>真实界面</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-zh-light.webp" alt="" width="100%">
 </picture>
-
-</details>
 
 ## Agent 做视频
 
@@ -145,12 +111,6 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 ## 你只说一次哪里不好
 
 带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。`distill` 量出这些案例的特征，提出规则（`enter.overshoot ≤ 0.055`），你接受后写进 `TASTE.md`。之后每条视频 `moga lint` 都会检查它，改动把它弄坏了 `moga ci` 就判失败。[品味如何变成规则 →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
-
-## 做出来的样子
-
-![MOGA 用实拍素材和配乐渲染的宣传片开场](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-zh.webp)
-
-这段宣传片开场由 Agent 用 MOGA 从头做到尾：实拍素材、按拍剪的配乐、M3 Expressive 的字体和动效，没有人手调过一个关键帧。换一组素材，镜头和节奏原样保留。
 
 ## 为什么靠得住
 
@@ -167,7 +127,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 工作区
 
-左边和 Agent 对话，中间是预览，预览旁边一列是打开的标签和当前合成的元素。没有时间线面板：选元素、选时间都在预览上完成。「历史」（反馈和改动）需要时再打开。Agent 一次回复改了什么，都在对话里等你点头。
+左边和 Agent 对话，中间是预览，预览旁边一列是打开的标签和当前合成的元素。没有时间线面板：选元素、选时间都在预览上完成。「历史」在预览顶栏，需要时再打开。Agent 一次回复改了什么，都在对话里等你点头。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-dark.webp">
@@ -230,7 +190,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 好或不好，加一句为什么
 
-说「不好」会变成每次 lint 都会跑的反例，说「好」会变成可复用的正例，还能按评价维度打分。
+说「不好」会变成每次 lint 都会跑的反例，说「好」会变成可复用的正例。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-zh-dark.webp">
@@ -248,20 +208,11 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 播放条上的批注
 
-每条批注和好/坏标记都是播放条上的一个刻度，颜色区分种类；点一下就跳到那里，并在「历史」里展开。
+每条批注和好/坏标记都是播放条上的一个刻度，颜色区分种类；点一下就跳到那里，打开它的卡片。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-zh-dark.webp">
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-zh-light.webp" alt="播放条上的批注" width="100%">
-</picture>
-
-### 素材单独开标签
-
-把素材在合成旁边单独打开，单独播放。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-zh-light.webp" alt="素材单独开标签" width="100%">
 </picture>
 
 ### 画幅和帧率
@@ -341,15 +292,6 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-zh-light.webp" alt="媒体" width="100%">
 </picture>
 
-### 反馈
-
-所有批注和好坏标记在一个列表里：搜索、筛选、标为已处理，或把反例变成 lint 规则。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-zh-light.webp" alt="反馈" width="100%">
-</picture>
-
 ### 历史
 
 每次改动都是一个版本：谁改的、改了什么，可以对比、恢复或回到它之前。
@@ -413,15 +355,6 @@ Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API k
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-zh-light.webp" alt="快捷键" width="100%">
 </picture>
 
-### 评价维度
-
-每条好坏标记打分用的维度，整个素材库共用。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-zh-light.webp" alt="评价维度" width="100%">
-</picture>
-
 ### 面板
 
 显示、隐藏和摆放面板，同名的插件面板会替换自带的。
@@ -474,10 +407,10 @@ moga ci                            # 每个 composition：lint + golden 帧比�
 从 npm 加一次就行，不用克隆仓库：
 
 ```bash
-claude mcp add moga -s user -- npx -y moga mcp
+claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
-Codex 或其他 MCP 客户端，命令同样是 `npx -y moga mcp`。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.65.0 install chromium`）和 `PATH` 里的 ffmpeg；`npx -y moga doctor` 会检查这两样，并给出缺的那个的安装命令（`--fix` 会自动下载 Chromium）。详见 [npm 包页面](https://www.npmjs.com/package/moga)。
+Codex 或其他 MCP 客户端，命令同样是 `npx -y moga-studio@latest mcp`（`@latest` 让 npx 每次启动时取最新版的 MOGA，而不是一直用第一次缓存的那份）。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.65.0 install chromium`）和 `PATH` 里的 ffmpeg；`npx -y moga-studio doctor` 会检查这两样，并给出缺的那个的安装命令（`--fix` 会自动下载 Chromium）。详见 [npm 包页面](https://www.npmjs.com/package/moga-studio)。
 
 服务器默认只列出 agent 几乎每一步都要用的 8 个工具（`get_composition`、`timeline`、`trail`、`edit_elements`、`patch_composition`、`look`、`search`、`describe`），另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
 
@@ -526,7 +459,8 @@ golden/                   CI 的基准帧
 
 ```bash
 pnpm check:fast   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
-pnpm check        # push 前：再加渲染测试、场景 CI
+pnpm check        # 推送前也运行受变更影响的渲染测试、场景 CI、UI 预算、80 步 fuzz 和海报压力场景
+pnpm ui:check     # 单独复跑 UI 预算、固定种子的 400 步 fuzz 和海报压力场景，需要 NSH 与 FFmpeg
 ```
 
 ## 社区

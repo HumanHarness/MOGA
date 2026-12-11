@@ -1,7 +1,8 @@
 // Deleting an element from the preview: a right click on its row in the tab column's element list (or on it on the
 // frame) picks it and offers 删除 last, in the error colour; it takes the element out of the composition in one change,
 // and the snack bar's 撤回 brings it back. Delete (Backspace) does the same to what is picked, and ⌘Z undoes it. A
-// double click on any row opens its element in a tab of its own, as the menu's 打开 does. Desktop and iPad sizes,
+// double click on a nested composition's row opens it in a tab of its own, as the menu's 打开 does; on any other
+// element's, nothing (only a composition opens). Desktop and iPad sizes,
 // light and dark; pictures land in out/studio-nsh/element-delete-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/element-delete.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -47,7 +48,8 @@ for (const size of SIZES)
         // a right click on a row picks it and offers the preview's menu, 删除 last
         await app.rightClick('id:element-row-demo-card');
         await app.waitFor('id:menu-delete', { timeout: 3000 });
-        expect(app.shows('id:menu-open')).toBe(true);
+        // a shape does not open: only a composition does (docs/decisions/studio.md#only-compositions-open)
+        expect(app.shows('id:menu-open')).toBe(false);
         expect(app.shows('id:menu-copy-id')).toBe(true);
         expect(app.shows('id:selection-toolbar')).toBe(true);
         await app.wait(300);
@@ -90,13 +92,18 @@ for (const size of SIZES)
         await app.wait(300);
         await app.keyboard.press('Escape');
 
-        // a double click on an element's row opens it alone in a tab of its own
+        // a double click on a text's row opens nothing (only a composition opens); on a nested composition's, it opens
+        // that composition in a tab of its own
         // (a slow headless page can take longer than a double click between two presses: then it tries again)
-        const opened = 'id:tab-doc-layer:list-demo##demo-caption';
+        await app.press('id:element-row-demo-caption');
+        await app.press('id:element-row-demo-caption');
+        await app.wait(1000);
+        expect(app.shows('id:tab-doc-layer:list-demo##demo-caption')).toBe(false);
+        const opened = 'id:tab-doc-layer:list-demo##demo-inner';
         for (let i = 0; i < 3 && !app.shows(opened); i++) {
           await app.wait(600);
-          await app.press('id:element-row-demo-caption');
-          await app.press('id:element-row-demo-caption');
+          await app.press('id:element-row-demo-inner');
+          await app.press('id:element-row-demo-inner');
           await app.wait(1000);
         }
         await app.waitFor(opened, { timeout: 5000 });

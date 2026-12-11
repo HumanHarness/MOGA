@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { compile, type Doc, type Layer } from '../core/core.ts';
+import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { tmpProject } from './helpers.ts';
@@ -20,6 +22,37 @@ const keysOf = (dir: string, composition: string) => {
 };
 const changed = (a: string[], b: string[]) => a.filter((k, n) => k !== b[n]).length;
 
+test('an inline composition anchor only invalidates the frames it moves, including through a retimed composition element', () => {
+  const meta = { width: 64, height: 48, fps: 4, duration: 3 };
+  const group: Layer = {
+    id: 'world',
+    type: 'composition',
+    start: 0.5,
+    end: 2,
+    elements: [{ id: 'picture', type: 'shape', props: { x: 25, y: 14, w: 12, h: 8 } }],
+  };
+  const child: Doc = { version: 2, meta, elements: [group] };
+  const film: Doc = {
+    version: 2,
+    meta,
+    precomps: { child },
+    elements: [{ id: 'insert', type: 'composition', start: 1, end: 2.5, props: { composition: 'child' }, anim: [{ prop: 'in', from: 0.5, to: 0.5 }] }],
+  };
+  const keys = () => {
+    const c = compile(film, {});
+    const frames = Array.from({ length: c.frames }, (_, n) => n);
+    return [frames.map(bakeFrameKeyer(c, 'light')), frameKeys(c, frames, { scale: 1, quality: 90 })];
+  };
+  const before = keys();
+  group.anim = [{ prop: 'anchorX', at: 0.5, from: 32, to: 16, ease: 'linear', dur: 0.5 }];
+  keys().forEach((after, i) =>
+    assert.deepEqual(
+      after.flatMap((key, n) => (key === before[i]![n] ? [] : [n])),
+      [7, 8, 9],
+    ),
+  );
+});
+
 test('a picture replaced under the same name renders again where it shows, and nowhere else', () => {
   const dir = tmpProject('sample');
   const keys = keysOf(dir, 'promo');
@@ -29,6 +62,21 @@ test('a picture replaced under the same name renders again where it shows, and n
   fs.copyFileSync(path.join(dir, 'media/coffee.webp'), path.join(dir, 'media/postcard.webp'));
   const n = changed(before, keys());
   assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
+});
+
+test('keys kept with one compiled snapshot are checked against its file stamps', () => {
+  const dir = tmpProject('sample');
+  const ctx = createContext(dir);
+  const c = ctx.project.compiled({ composition: 'promo' });
+  const frames = Array.from({ length: c.frames }, (_, n) => n);
+  const keys = () => frameKeys(c, frames, { scale: 1, quality: 90, dir });
+  const before = keys();
+  assert.deepEqual(keys(), before);
+  fs.copyFileSync(path.join(dir, 'media/coffee.webp'), path.join(dir, 'media/postcard.webp'));
+  const after = keys();
+  const n = changed(before, after);
+  assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
+  assert.deepEqual(after, keysOf(dir, 'promo')());
 });
 
 test("a component's schema default renders again; a comment in its code does not", () => {
@@ -90,4 +138,35 @@ test('a nested composition counts only on the frames it can be seen on (its keyf
   fs.writeFileSync(file, JSON.stringify(doc));
   const n = changed(before, keys());
   assert.ok(n > 0 && n < before.length / 2, `${n} of ${before.length} frames`);
+});
+
+test('a one-frame curve with identical endpoints changes only the shutter sample between them, in any seek order', () => {
+  const film = (ease: string, motionBlur: boolean): Doc => ({
+    version: 2,
+    meta: { width: 64, height: 48, fps: 30, duration: 3 },
+    elements: [
+      { id: 'back', type: 'shape', props: { x: 18, y: 16, w: 8, h: 8 } },
+      {
+        id: 'front',
+        type: 'shape',
+        motionBlur,
+        props: { x: 20, w: 8, h: 8 },
+        anim: [{ prop: 'x', at: '44f', from: 20, to: 40, ease, dur: 1 / 30 }],
+      },
+    ],
+  });
+  const order = Array.from({ length: 90 }, (_, i) => (i * 43) % 90);
+  const keys = (ease: string, motionBlur: boolean) => {
+    const c = compile(film(ease, motionBlur), {});
+    return [order.map(bakeFrameKeyer(c, 'light')), frameKeys(c, order, { scale: 1, quality: 90 })];
+  };
+  for (const blur of [false, true]) {
+    const before = keys('linear', blur);
+    keys('inQuad', blur).forEach((after, i) =>
+      assert.deepEqual(
+        order.filter((_, n) => before[i]![n] !== after[n]),
+        blur ? [45] : [],
+      ),
+    );
+  }
 });

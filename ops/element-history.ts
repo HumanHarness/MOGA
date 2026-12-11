@@ -11,26 +11,13 @@ import { conflictsIn, type Conflict } from './change-conflicts.ts';
 import { changes, fileAt, record, setAt, type Version } from './review.ts';
 import { valueAt } from './trail.ts';
 import * as history from './history.ts';
-import type { Commit } from './history.ts';
+import type { Commit, ListedCommit } from '../core/history.ts';
 import type { Project } from './project.ts';
 
 const fileOf = (composition: string) => `compositions/${composition}.json`;
 
-/** What `history` takes on top of its own inputs, and what `restore` takes (ops/registry.ts). */
-export const LIST_INPUT = {
-  composition: { type: 'string', description: 'Only the commits that changed this composition' },
-  element: { type: 'string', description: "With composition: only the commits that changed this element (a component layer's code too)" },
-};
-export const RESTORE_INPUT = {
-  commit: { type: 'string' },
-  before: { type: 'boolean', default: false },
-  paths: { type: 'array', items: { type: 'string' } },
-  composition: { type: 'string', description: 'With element: the composition it is in' },
-  element: { type: 'string', description: 'With composition: only this element goes back' },
-};
-
 /** `history`'s list: every commit newest first, or those that changed a file, a composition or one element of it. */
-export function listed(p: Project, i: { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }) {
+export function listed(p: Project, i: { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }): ListedCommit[] {
   if (i.composition && i.element) return elementCommits(p, i.composition, i.element, i.limit ?? 50);
   const file = i.path ?? (i.composition ? fileOf(i.composition) : undefined);
   return history
@@ -83,10 +70,10 @@ function changed(p: Project, c: Commit, composition: string, id: string): boolea
 
 /** The versions that changed one element of a composition, newest first: its fields, it coming or going, and for a
  * component layer its component's files (its code is the element too). `limit` versions at most. */
-export function elementCommits(p: Project, composition: string, id: string, limit = 50): Omit<Commit, 'tree'>[] {
+export function elementCommits(p: Project, composition: string, id: string, limit = 50): ListedCommit[] {
   const tag = tagOf(elementNow(p, composition, id));
   const code = tag ? `components/${tag}/` : null;
-  const out: Omit<Commit, 'tree'>[] = [];
+  const out: ListedCommit[] = [];
   for (const c of history.commits(p).reverse()) {
     if (out.length >= limit) break;
     const start = c.op === 'start' && !!elementAt(p, c.id, composition, id);

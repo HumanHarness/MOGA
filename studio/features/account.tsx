@@ -19,23 +19,46 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { ask as cachedAsk } from '../query';
 import { mode, tell, tellError } from '../store';
-import { OrgsSection } from './orgs';
-import { PlanSection, type HubPlan } from './plan';
+import { type HubPlan } from './plan';
+import { Identity } from './identity';
+import { Creator } from './creator';
+import { avatarInitials, safeDisplayName } from './home-account';
 
-export type HubUser = { id: string; name: string; email?: string; avatar?: string; plan?: HubPlan };
-type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
+export type HubUser = {
+  id: string;
+  name: string;
+  email?: string;
+  avatar?: string;
+  plan?: HubPlan;
+  /** may ask for a package to be listed on the Marketplace (an invite code from trymoga.app: hub_creator) */
+  creator?: boolean;
+};
+type SignIn = {
+  device_code: string;
+  user_code: string;
+  verification_uri_complete: string;
+  interval: number;
+  expires_in: number;
+};
 
 /** Who is signed in (null: nobody; undefined: not asked yet). */
 export const account = signal<HubUser | null | undefined>(undefined);
+let loadingAccount: Promise<HubUser | null> | null = null;
 export const loadAccount = () =>
-  op<{ user: HubUser | null }>('hub_me').then(
-    (r) => (account.set(r.user), r.user),
-    () => account.set(null),
-  );
+  (loadingAccount ??= op<{ user: HubUser | null }>('hub_me')
+    .then(
+      (r) => (account.set(r.user), r.user),
+      () => (account.set(null), null),
+    )
+    .finally(() => {
+      loadingAccount = null;
+    }));
 
 const signInOpen = signal(false);
 const code = signal<SignIn | null>(null);
 const signInError = signal('');
+/** Whether the person opened the confirmation page for this code yet: the code comes first, the browser only on their press. */
+const opened = signal(false);
 let then: (() => void) | null = null;
 let attempt = 0;
 
@@ -44,8 +67,17 @@ export function requireSignIn(next: () => void) {
   if (account()) return next();
   then = next;
   code.set(null);
+  opened.set(false);
   signInError.set('');
   signInOpen.set(true);
+}
+
+/** Opens WorkOS's confirmation page for the code shown, only when the person asks: they read the code first. */
+function openConfirmPage() {
+  const s = code();
+  if (!s) return;
+  opened.set(true);
+  void openUrl(s.verification_uri_complete).catch(() => {});
 }
 
 async function beginSignIn() {
@@ -53,8 +85,8 @@ async function beginSignIn() {
   signInError.set('');
   try {
     const s = await op<SignIn>('hub_sign_in');
+    opened.set(false);
     code.set(s);
-    void openUrl(s.verification_uri_complete).catch(() => {});
     let every = Math.max(1, s.interval || 5) * 1000;
     const until = Date.now() + (s.expires_in || 300) * 1000;
     while (mine === attempt && signInOpen() && Date.now() < until) {
@@ -64,7 +96,11 @@ async function beginSignIn() {
       if (r.user) {
         account.set(r.user);
         signInOpen.set(false);
-        tell(tr('account.signed_in', { name: r.user.name }));
+        tell(
+          tr('account.signed_in', {
+            name: safeDisplayName(r.user) ?? tr('launcher.account'),
+          }),
+        );
         const next = then;
         then = null;
         next?.();
@@ -97,18 +133,31 @@ export function Labeled(props: { label: string; children: JSX.Element }) {
   );
 }
 
-/** A person's picture, or the first letter of their name in a circle. */
-export function Avatar(props: { user?: { name: string; avatar?: string } | null; size?: number }) {
-  const size = props.size ?? 24;
-  const u = props.user;
+/** A person's picture, or their initials in a circle (or a user icon when no safe name is available). */
+export function Avatar(props: {
+  user?: {
+    name?: string | null;
+    email?: string | null;
+    avatar?: string | null;
+  } | null;
+  size?: number;
+}) {
+  const size = () => props.size ?? 24;
+  // the user icon at half the circle, in the nearest size icons come in
+  const iconSize = () => ([24, 20, 18, 16, 14] as const).find((s) => s <= size() * 0.5) ?? 12;
+  const initials = () => {
+    const raw = props.user?.name?.trim() ?? '';
+    if (raw === '?') return '?';
+    return avatarInitials(props.user);
+  };
   return (
-    <View class="items-center justify-center overflow-hidden rounded-(--radius-full) bg-primary-container" style={{ width: size, height: size }}>
-      {u?.avatar ? (
-        <Image src={u.avatar} class="h-full w-full object-cover" />
+    <View class="items-center justify-center overflow-hidden rounded-(--radius-full) bg-primary-container" style={{ width: size(), height: size() }}>
+      {props.user?.avatar ? (
+        <Image src={props.user.avatar} class="h-full w-full object-cover" />
+      ) : initials() ? (
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-primary-container">{initials()}</Text>
       ) : (
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-primary-container">
-          {(u?.name ?? '?').slice(0, 1).toUpperCase()}
-        </Text>
+        <Icon name="user" size={iconSize()} tone="on-primary-container" />
       )}
     </View>
   );
@@ -138,16 +187,20 @@ function SignInDialog() {
       </View>
       {code() ? (
         <View class="gap-(--space-3)">
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('account.confirm_code')}</Text>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+            {tr(opened() ? 'account.confirm_code' : 'account.check_code')}
+          </Text>
           <View class="items-center rounded-(--radius-lg) bg-surface-container-highest py-(--space-4)">
             <Text class="tabular-nums text-(length:--type-title-large) leading-(--type-title-large-line) font-medium text-foreground" testID="sign-in-code">
               {code()!.user_code}
             </Text>
           </View>
-          <View class="flex-row items-center gap-(--space-2)">
-            <Icon name="refresh-cw" size={16} tone="muted-foreground" />
-            <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.waiting')}</Text>
-          </View>
+          {opened() ? (
+            <View class="flex-row items-center gap-(--space-2)">
+              <Icon name="refresh-cw" size={16} tone="muted-foreground" />
+              <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.waiting')}</Text>
+            </View>
+          ) : null}
         </View>
       ) : (
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('account.sign_in_body')}</Text>
@@ -157,10 +210,11 @@ function SignInDialog() {
         <Button label={tr('common.cancel')} variant="text" onPress={() => signInOpen.set(false)} testID="sign-in-cancel" />
         {code() ? (
           <Button
-            label={tr('account.open_again')}
+            label={tr(opened() ? 'account.open_again' : 'account.open_page')}
             icon="external-link"
-            variant="tonal"
-            onPress={() => void openUrl(code()!.verification_uri_complete).catch(() => {})}
+            variant={opened() ? 'tonal' : 'filled'}
+            onPress={openConfirmPage}
+            testID="sign-in-open"
           />
         ) : (
           <Button label={tr('account.sign_in')} icon="log-in" onPress={() => void beginSignIn()} testID="sign-in-go" />
@@ -221,7 +275,10 @@ export function CoverPicker(props: {
     props.onChoose(c);
   };
   const choose = async () => {
-    const [img] = await Picker.pickImages({ maxDimension: 1920, quality: 0.9 }).catch(() => []);
+    const [img] = await Picker.pickImages({
+      maxDimension: 1920,
+      quality: 0.9,
+    }).catch(() => []);
     if (img?.file) take(new Uint8Array(await img.file.arrayBuffer()));
   };
   const pasteClipboard = async () => {
@@ -367,7 +424,11 @@ async function saveCover(reset: boolean) {
   try {
     await op('hub_cover', reset ? { name: c.name, reset: true } : { name: c.name, image_data: newCover()!.data });
     covering.set(null);
-    tell(tr(reset ? 'account.cover_reset_done' : 'account.cover_saved', { name: c.name }));
+    tell(
+      tr(reset ? 'account.cover_reset_done' : 'account.cover_saved', {
+        name: c.name,
+      }),
+    );
     await loadMine();
   } catch (e) {
     coverError.set((e as Error).message);
@@ -383,7 +444,10 @@ export const loadMine = () =>
   );
 
 async function choosePicture() {
-  const [img] = await Picker.pickImages({ maxDimension: 256, quality: 0.9 }).catch(() => []);
+  const [img] = await Picker.pickImages({
+    maxDimension: 256,
+    quality: 0.9,
+  }).catch(() => []);
   if (!img?.file) return;
   const bytes = new Uint8Array(await img.file.arrayBuffer());
   let bin = '';
@@ -461,7 +525,9 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
             ) : null}
             {c.local ? null : (
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {tr('account.no_local', { tag: c.kind === 'bundle' ? (c.folder ?? c.name) : c.tag })}
+                {tr('account.no_local', {
+                  tag: c.kind === 'bundle' ? (c.folder ?? c.name) : c.tag,
+                })}
               </Text>
             )}
           </View>
@@ -475,11 +541,18 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
               label={busy() === c.name ? tr('account.updating') : tr('account.update')}
               size="sm"
               disabled={!!busy()}
-              onPress={() => void act(c, 'hub_update', (r) => tr('account.updated', { name: c.name, version: String(r.version) }))}
+              onPress={() =>
+                void act(c, 'hub_update', (r) =>
+                  tr('account.updated', {
+                    name: c.name,
+                    version: String(r.version),
+                  }),
+                )
+              }
               testID={`my-update-${c.name}`}
             />
           ) : null}
-          {hidden && state !== 'pending' ? (
+          {hidden && state !== 'pending' && account()?.creator ? (
             <IconButton
               icon="send"
               label={tr('account.visibility_request')}
@@ -496,7 +569,13 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
             label={off ? tr('account.relist') : tr('account.unlist')}
             size="sm"
             disabled={!!busy()}
-            onPress={() => void act(c, off ? 'hub_relist' : 'hub_unlist', () => tr(off ? 'account.relisted_now' : 'account.unlisted_now', { name: c.name }))}
+            onPress={() =>
+              void act(c, off ? 'hub_relist' : 'hub_unlist', () =>
+                tr(off ? 'account.relisted_now' : 'account.unlisted_now', {
+                  name: c.name,
+                }),
+              )
+            }
             testID={`my-${off ? 'relist' : 'unlist'}-${c.name}`}
           />
           <IconButton
@@ -515,7 +594,7 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
 }
 
 /** Settings → 账号. */
-export function AccountPage(props: { Row: (p: { title: string; body?: string; children?: JSX.Element }) => JSX.Element }) {
+export function AccountPage(props: { Row: (p: { title: string; body?: string; children?: JSX.Element }) => JSX.Element; go: (to: 'org' | 'billing') => void }) {
   const Row = props.Row;
   if (account() === undefined) void loadAccount();
   // the page follows signing in and out while it is open
@@ -546,7 +625,14 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
                   <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{account()!.email}</Text>
                 ) : null}
               </View>
-              <Button label={tr('account.sign_out')} icon="log-out" variant="text" size="sm" onPress={() => void signOut()} testID="account-page-sign-out" />
+              <Button
+                label={tr('account.sign_out')}
+                icon="log-out"
+                variant="danger-text"
+                size="sm"
+                onPress={() => void signOut()}
+                testID="account-page-sign-out"
+              />
             </View>
             <View class="flex-row flex-wrap items-center gap-(--space-2)">
               <Button
@@ -583,8 +669,8 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
           </View>
         )}
       </Row>
-      <PlanSection Row={Row} plan={() => account()?.plan} onRefresh={() => void loadAccount()} />
-      {account() ? <OrgsSection me={account()?.id} Row={Row} /> : null}
+      {account() ? <Identity Row={Row} plan={() => account()?.plan} go={props.go} /> : null}
+      {account() ? <Creator Row={Row} Labeled={Labeled} creator={() => !!account()?.creator} reload={loadAccount} /> : null}
       {account() ? (
         <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>
           {myError() ? (
@@ -645,7 +731,9 @@ function DeleteDialog() {
     <Dialog
       open={!!deleting()}
       onOpenChange={({ open }) => !open && deleting.set(null)}
-      accessibilityLabel={tr('account.delete_title', { name: deleting()?.name ?? '' })}
+      accessibilityLabel={tr('account.delete_title', {
+        name: deleting()?.name ?? '',
+      })}
       style={dialogBox(440)}
       class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"

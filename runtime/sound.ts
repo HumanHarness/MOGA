@@ -11,11 +11,21 @@
 // The app that shows the stage sets how loud it is heard (its listening volume, host.ts "volume"): one gain every sound
 // goes through on its way out, so muting or turning it down changes nothing a render mixes.
 import { gainAt, type Sound } from '../core/types.ts';
+import { playStream, SoundStream } from './sound-stream.ts';
 
 /** One sound on the play clock (seconds since it started at the playhead): from `start`, `skip` seconds into its file,
  * for `len` seconds (to the file's end when left out); its level is `fade` times `gain`, each [clock seconds, level]
  * points joined by straight lines. */
-export type Voice = { url: string; start: number; skip: number; len?: number; fade: [number, number][]; gain: [number, number][] };
+export type Voice = {
+  url: string;
+  /** where its samples are read a window at a time (a desktop's stage server, ops/sound-conform.ts): played as read */
+  stream?: string;
+  start: number;
+  skip: number;
+  len?: number;
+  fade: [number, number][];
+  gain: [number, number][];
+};
 /** What the stage hands the app when it may not play sound: the voices, and when (Date.now()) its clock started. */
 export type HandOff = { voices: Voice[]; at: number } | { stop: true };
 
@@ -28,6 +38,22 @@ const outs = new Set<GainNode>();
 export function setVolume(v: number) {
   level = Math.max(0, Math.min(1.5, Number.isFinite(v) ? v : 1));
   for (const g of outs) g.gain.setTargetAtTime(level, g.context.currentTime, 0.015);
+  for (const el of heard) tune(el);
+}
+
+/** Media elements that play their own sound (a reference video, host.ts), heard at the listening volume. */
+const heard = new Set<HTMLMediaElement>();
+/** A media element plays at most as recorded (volume 1), so above 1 it plays at 1; at 0 it is muted. */
+function tune(el: HTMLMediaElement) {
+  el.muted = level === 0;
+  el.volume = Math.min(1, level);
+}
+/** Lets a media element's own sound be heard, at the listening volume now and as it changes; returns how to stop.
+ * Its owner calls it again before each play, to unmute one it muted when the page could not start sound. */
+export function hear(el: HTMLMediaElement): () => void {
+  heard.add(el);
+  tune(el);
+  return () => void heard.delete(el);
 }
 
 /** Where the sounds go when the page may not play them itself (the host's app), or null. */
@@ -36,7 +62,7 @@ export function handSoundTo(to: ((m: HandOff) => void) | null) {
 }
 
 /** The sounds heard from `from` on, as voices on the play clock. */
-export function voices(list: Sound[], from: number, url: (src: string) => string): Voice[] {
+export function voices(list: Sound[], from: number, url: (src: string) => string, streamOf?: (src: string) => string | null): Voice[] {
   const out: Voice[] = [];
   for (const x of list) {
     const at = (x.at ?? 0) - from;
@@ -50,7 +76,8 @@ export function voices(list: Sound[], from: number, url: (src: string) => string
     if (x.fadeOut && Number.isFinite(dur)) fade.push([start + Math.max(0, dur - x.fadeOut), vol], [start + dur, 0]);
     const gain: [number, number][] = [[start, x.gain ? gainAt(x, off) : 1]];
     for (const [t, v] of x.gain ?? []) if (t > off) gain.push([start + t - off, v]);
-    out.push({ url: url(x.src), start, skip: (x.in ?? 0) + off, ...(Number.isFinite(dur) ? { len: dur } : {}), fade, gain });
+    const stream = streamOf?.(x.src);
+    out.push({ url: url(x.src), ...(stream ? { stream } : {}), start, skip: (x.in ?? 0) + off, ...(Number.isFinite(dur) ? { len: dur } : {}), fade, gain });
   }
   return out;
 }
@@ -65,16 +92,26 @@ export function sing(ctx: BaseAudioContext, v: Voice, buf: AudioBuffer, clock: n
   const from = clock + v.start + late;
   const src = ctx.createBufferSource();
   src.buffer = buf;
-  let node: AudioNode = src;
+  src.connect(levels(ctx, v, clock, out));
+  src.start(from, skip, len);
+  return src;
+}
+
+/** A voice's fade and gain on the play clock, from now, into `out`: what its sound goes into. */
+export function levels(ctx: BaseAudioContext, v: Voice, clock: number, out: AudioNode): AudioNode {
+  const from = Math.max(ctx.currentTime, clock + v.start);
+  let head: AudioNode | null = null;
+  let tail: AudioNode | null = null;
   for (const points of [v.fade, v.gain]) {
     const g = ctx.createGain();
     g.gain.setValueAtTime(levelAt(points, from - clock), from);
     for (const [t, l] of points) if (clock + t > from) g.gain.linearRampToValueAtTime(l, clock + t);
-    node = node.connect(g);
+    if (tail) tail.connect(g);
+    head ??= g;
+    tail = g;
   }
-  node.connect(out);
-  src.start(from, skip, len);
-  return src;
+  tail!.connect(out);
+  return head!;
 }
 
 /** A level along [time, level] points joined by straight lines, held before the first and after the last. */
@@ -94,17 +131,24 @@ export class Sounds {
   private out: GainNode | null = null;
   private readonly buffers = new Map<string, Promise<AudioBuffer | null>>();
   private voices: AudioBufferSourceNode[] = [];
+  /** the stops of sounds played as they are read */
+  private streams: (() => void)[] = [];
   /** Whether the sounds playing were handed to the app. */
   private handed = false;
   /** Turns a sound's src into what the page fetches. */
   private readonly url: (src: string) => string;
-  constructor(url: (src: string) => string) {
+  /** Where a sound's samples are read a window at a time (the stage server's /sound), or null: decoded whole. */
+  private readonly streamOf?: (src: string) => string | null;
+  constructor(url: (src: string) => string, streamOf?: (src: string) => string | null) {
     this.url = url;
+    this.streamOf = streamOf;
   }
 
   stop() {
     for (const v of this.voices) v.stop();
     this.voices = [];
+    for (const stop of this.streams) stop();
+    this.streams = [];
     if (this.handed) handTo?.({ stop: true });
     this.handed = false;
   }
@@ -128,9 +172,17 @@ export class Sounds {
     const out = this.out;
     await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
     if (ctx.state !== 'running') return this.hand(list, from);
-    const plan = voices(list, from, this.url);
-    const bufs = await Promise.all(
-      plan.map((v) => {
+    const plan = voices(list, from, this.url, this.streamOf);
+    // a sound the server reads by window plays as it is read (its first window in before the clock starts); one it
+    // cannot (the web version) is decoded whole
+    const opened = await Promise.all(
+      plan.map(async (v) => {
+        const s = v.stream ? await SoundStream.open(ctx, v.stream) : null;
+        if (s === 'silent') return null;
+        if (s) {
+          await s.window(s.winOf(Math.round(v.skip * s.meta.rate)));
+          return s;
+        }
         if (!this.buffers.has(v.url))
           this.buffers.set(
             v.url,
@@ -145,8 +197,12 @@ export class Sounds {
     // scheduled a little ahead, so every sound starts on the same sample
     const t0 = ctx.currentTime + 0.05;
     plan.forEach((v, i) => {
-      const src = bufs[i] && sing(ctx, v, bufs[i], t0, out);
-      if (src) this.voices.push(src);
+      const o = opened[i];
+      if (o instanceof SoundStream) this.streams.push(playStream(ctx, o, v as Voice & { stream: string }, t0, levels(ctx, v, t0, out)));
+      else {
+        const src = o && sing(ctx, v, o, t0, out);
+        if (src) this.voices.push(src);
+      }
     });
     const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
     return () => ctx.currentTime - t0 - late;
@@ -155,7 +211,11 @@ export class Sounds {
   /** Hands the sounds to the app (whole addresses: it fetches them from its own page); the page's own clock runs. */
   private hand(list: Sound[], from: number): null {
     if (!handTo) return null;
-    handTo({ voices: voices(list, from, (src) => new URL(this.url(src), location.href).href), at: Date.now() });
+    const whole = (u: string) => new URL(u, location.href).href;
+    handTo({
+      voices: voices(list, from, (src) => whole(this.url(src)), this.streamOf && ((src) => (this.streamOf!(src) ? whole(this.streamOf!(src)!) : null))),
+      at: Date.now(),
+    });
     this.handed = true;
     return null;
   }

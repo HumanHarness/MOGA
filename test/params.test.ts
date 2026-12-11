@@ -105,8 +105,94 @@ test('element_params answers each component param with its group', async () => {
       ['title', 'attr:title', '标题'],
       ['note', 'attr:note', '注释'],
       ['scale', 'attr:scale', undefined],
+      // The component's scale keeps its name; the layer transform remains separately addressable.
+      ['anchorX', 'anchorX', 'transform'],
+      ['anchorY', 'anchorY', 'transform'],
+      ['x', 'x', 'transform'],
+      ['y', 'y', 'transform'],
+      ['transform:scale', 'scale', 'transform'],
+      ['rotate', 'rotate', 'transform'],
+      ['opacity', 'opacity', 'transform'],
     ],
   );
+});
+
+test('an agent can read and key a flat inline composition on its own clock', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const composition = 'film';
+  const world = { composition, element: 'world' };
+  const child = { id: 'title', type: 'text', props: { text: 'Hi' } };
+  await run('put_composition', {
+    name: composition,
+    composition: {
+      version: 2,
+      meta: { width: 320, height: 180, fps: 24, duration: 5 },
+      elements: [
+        { id: 'world', type: 'composition', start: 1, end: 4, elements: [child] },
+        { id: 'space', type: 'composition', space: 'shared', elements: [] },
+      ],
+    },
+  });
+  const get = () => ctx.project.compiled({ composition }).groups.find((g) => g.id === 'world')!;
+  assert.equal(get().transform, undefined);
+  const { params, now, start, end } = await run('element_params', { ...world, t: 0 });
+  assert.deepEqual([start, end], [1, 4]);
+  assert.deepEqual(
+    params.map((p: { name: string }) => p.name),
+    ['anchorX', 'anchorY', 'x', 'y', 'scale', 'rotate', 'opacity'],
+  );
+  assert.deepEqual(now, { anchorX: 160, anchorY: 90, x: 160, y: 90, scale: 1, rotate: 0, opacity: 1 });
+  await run('set_param', { ...world, name: 'anchorX', value: 0 });
+  await run('edit_elements', {
+    composition,
+    elements: [
+      {
+        element: 'world',
+        keyframes: {
+          rotate: [
+            { t: 0, v: 0 },
+            { t: 2, v: 90, ease: 'linear' },
+          ],
+        },
+      },
+    ],
+  });
+  await run('set_param', { ...world, name: 'anchorY', t: 0, value: 20 });
+  await run('set_param', { ...world, name: 'anchorY', t: 2, value: 40, ease: 'linear' });
+  const changed = await run('element_params', { ...world, t: 1 });
+  assert.deepEqual(changed.now, { ...now, anchorX: 0, anchorY: 30, rotate: 45 });
+  assert.equal(get().transform?.startFrame, 24);
+  assert.deepEqual((await run('get_composition', { name: composition })).elements[0].elements, [child]);
+  const title = { composition, element: 'title' };
+  const auto = await run('element_params', { ...title, t: 0 });
+  assert.equal(auto.now.anchorX, null);
+  await run('edit_elements', {
+    composition,
+    elements: [
+      {
+        element: 'title',
+        keyframes: {
+          w: [
+            { t: 0, v: 40 },
+            { t: 1, v: 80, ease: 'linear' },
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal((await run('element_params', { ...title, t: 0.5 })).now.anchorX, 30);
+  await run('new_composition', { name: 'shot', width: 200, height: 100 });
+  await run('nest_composition', { composition, nested: 'shot', id: 'instance', w: 120, h: 80 });
+  const instance = { composition, element: 'instance' };
+  const nested = await run('element_params', { ...instance, t: 0 });
+  assert.deepEqual([nested.now.anchorX, nested.now.anchorY], [60, 40]);
+  assert.ok(nested.params.some((p: { name: string }) => p.name === 'rate'));
+  await run('set_param', { ...instance, name: 'anchorX', value: -12, t: 0 });
+  assert.equal((await run('element_params', { ...instance, t: 0 })).now.anchorX, -12);
+  assert.deepEqual((await run('get_composition', { name: 'shot' })).elements, []);
+  await assert.rejects(run('element_params', { composition, element: 'space' }), /shares the parent depth space/);
+  await assert.rejects(run('edit_elements', { composition, elements: [{ element: 'space', props: { rotate: 12 } }] }), /shared composition/);
 });
 
 test('stops read back from the segments they write, and the moments they make', () => {
@@ -131,6 +217,28 @@ test('stops read back from the segments they write, and the moments they make', 
   );
 });
 
+test('camera property order survives edits to a keyframe and its resting value', async () => {
+  const ctx = createContext(tmpProject());
+  const target = { composition: 'c', element: '@camera' };
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_composition', {
+    name: 'c',
+    composition: {
+      version: 2,
+      meta: { width: 320, height: 180, fps: 30, duration: 3 },
+      elements: [],
+      camera: { props: { x: 160, y: 90, zoom: 1 }, anim: ['x', 'y', 'zoom'].map((prop) => ({ prop, at: 0, from: 1, to: 2, dur: 1 })) },
+    },
+  });
+  const names = async () => (await run('element_params', target)).params.map((p: { name: string }) => p.name);
+  const before = await names();
+  assert.equal(before.length, 3);
+  await run('set_param', { ...target, name: 'x', t: 1, value: 12 });
+  assert.deepEqual(await names(), before);
+  await run('set_param', { ...target, name: 'y', value: 75 });
+  assert.deepEqual(await names(), before);
+});
+
 test('element_params lists the values and their keyframes; set_param sets one where it rests or at a keyframe', async () => {
   const ctx = createContext(tmpProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -141,7 +249,7 @@ test('element_params lists the values and their keyframes; set_param sets one wh
   const before = await at();
   assert.deepEqual(
     before.params.map((p: any) => p.name),
-    ['angle', 'tint', 'on', 'mode'],
+    ['angle', 'tint', 'on', 'mode', 'anchorX', 'anchorY', 'x', 'y', 'scale', 'rotate', 'opacity'],
   );
   assert.deepEqual(before.keys, []);
 
@@ -313,4 +421,71 @@ test('set_param split adds a keyframe at a moment with the motion unchanged', as
   const again = await Promise.all(ts.map(now));
   for (let k = 0; k < ts.length; k++) assert.ok(Math.abs(before[k]! - again[k]!) < 1e-3, `${ts[k]}: ${before[k]} ${again[k]}`);
   await assert.rejects(run('set_param', { composition: 'c', element: 'cube', name: 'angle', t: 1, split: true, value: 3 }), /split takes no value/);
+});
+
+test('element_params says which adjustment elements grade an element: after it in its group, or after a group it is in', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_composition', {
+    name: 'c',
+    composition: {
+      version: 2,
+      meta: { width: 640, height: 360, fps: 30, duration: 4 },
+      elements: [
+        { id: 'w', type: 'composition', start: 0, end: 4, elements: [{ id: 'cube', type: 'rect', start: 0, end: 4, props: { w: 10, h: 10 } }] },
+        { id: 'side', type: 'rect', start: 0, end: 4, props: { w: 10, h: 10 } },
+      ],
+    },
+  });
+  await run('add_code', { composition: 'c', into: 'w', id: 'dial', html: '<script>window.seek = () => {}</script>', params: PARAMS });
+  const graded = async (element: string) => (await run('element_params', { composition: 'c', element })).graded?.map((g: { id: string }) => g.id);
+  assert.equal(await graded('dial'), undefined);
+  await run('add_adjustment', { composition: 'c', into: 'w', id: 'inner', saturation: 0 });
+  await run('add_adjustment', { composition: 'c', id: 'outer', saturation: 0.5 });
+  // dial was added before inner in w; w is drawn before outer
+  assert.deepEqual(await graded('dial'), ['inner', 'outer']);
+  // an element drawn after a grade is not graded by it
+  await run('add_code', { composition: 'c', into: 'w', id: 'over', html: '<script>window.seek = () => {}</script>', params: PARAMS });
+  assert.deepEqual(await graded('over'), ['outer']);
+});
+
+test("an adjustment element's grade is its values: tuned where it rests and keyframed like any other", async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('new_composition', { name: 'c' });
+  await run('add_adjustment', { composition: 'c', id: 'grade', saturation: 0.4 });
+  const at = () => run('element_params', { composition: 'c', element: 'grade' });
+  const r = await at();
+  // no LUT, no LUT strength
+  assert.deepEqual(
+    r.params.map((p: { name: string }) => p.name),
+    ['lut', 'opacity', 'exposure', 'contrast', 'saturation', 'temperature', 'tint'],
+  );
+  const sat = r.params.find((p: { name: string }) => p.name === 'saturation');
+  assert.deepEqual([sat.prop, sat.type, sat.min, sat.max, sat.value, sat.keyable], ['saturation', 'number', 0, 2, 0.4, true]);
+  assert.equal(r.params.find((p: { name: string }) => p.name === 'opacity').value, 1);
+  // its LUT is a choice among the project's colour looks, none first; picking one adds its strength
+  const cube = 'LUT_3D_SIZE 2\n' + [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n') + '\n';
+  fs.mkdirSync(path.join(ctx.project.dir, 'media', 'luts'), { recursive: true });
+  for (const n of ['warm', 'indigo']) fs.writeFileSync(path.join(ctx.project.dir, 'media', 'luts', `${n}.cube`), cube);
+  const lut = (await at()).params.find((p: { name: string }) => p.name === 'lut');
+  assert.deepEqual([lut.type, lut.value, lut.keyable, lut.options], ['choice', '', false, ['', '/media/luts/indigo.cube', '/media/luts/warm.cube']]);
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/luts/warm.cube' });
+  const looked = await at();
+  assert.equal(looked.params.find((p: { name: string }) => p.name === 'lut').value, '/media/luts/warm.cube');
+  assert.equal(looked.params.find((p: { name: string }) => p.name === 'lutMix').value, 1);
+  await assert.rejects(run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/luts/nope.cube' }));
+  // set where it rests, then keyframed at two moments
+  await run('set_param', { composition: 'c', element: 'grade', name: 'exposure', value: 0.5 });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'saturation', value: 0, t: 0 });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'saturation', value: 1, t: 1 });
+  const after = await at();
+  assert.equal(after.params.find((p: { name: string }) => p.name === 'exposure').value, 0.5);
+  assert.deepEqual(
+    after.params.find((p: { name: string }) => p.name === 'saturation').stops.map((s: { t: number; v: number }) => [s.t, s.v]),
+    [
+      [0, 0],
+      [1, 1],
+    ],
+  );
 });

@@ -1,0 +1,36 @@
+// Where the Home is: its sidebar picks what the main pane lists, as a file browser's does.
+// 首页 (what is going on and the projects opened lately), 最近 (every project, last opened first), 素材市场, each
+// indexed folder (the folders a person keeps projects in: indexed_folders), 其他位置 (projects opened from anywhere
+// else), 我的云端, 云端成品 (the videos renders sent to the cloud) and each organization's space. The words typed in the sidebar's search list what matches whatever is
+// picked. Each window keeps its own (a window, and later a tab, is a Home of its own).
+import { signal } from 'nsh';
+import { rpc } from '../api';
+import { scoped } from '../scope';
+import { account } from './account';
+
+export type HomeView = 'home' | 'recent' | 'market' | 'elsewhere' | 'cloud' | 'renders' | `folder:${string}` | `org:${string}`;
+
+/** What the main pane shows. */
+export const homeView = scoped<HomeView>('home');
+/** The words typed in the sidebar's search. */
+export const homeQuery = scoped('');
+
+/** The folders this person keeps projects in, as indexed_folders says (one list for every window: they share the server). */
+export const indexed = signal<string[]>([]);
+export const loadIndexed = () =>
+  rpc('indexed_folders', {}).then(
+    (l) => indexed.set(l),
+    () => {},
+  );
+
+/** A folder's last part, as the sidebar names it. */
+export const folderName = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
+
+/** The indexed folder a view lists, if it lists one. */
+export const viewFolder = (v: HomeView) => (v.startsWith('folder:') ? v.slice(7) : null);
+/** The organization a view lists, if it lists one. */
+export const viewOrg = (v: HomeView) => (v.startsWith('org:') ? v.slice(4) : null);
+
+/** Whether a cloud project is in one's own space: the Hub names it by one's account id (older ones by none), an
+ * organization's by the organization's id. */
+export const ownSpace = (space: string | undefined) => !space || space === account()?.id;

@@ -2,20 +2,27 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import type { FromSchema } from 'json-schema-to-ts';
+import { historyInputs } from '../core/change-rpc.ts';
+import { elementSearchInput } from '../core/element-search.ts';
+import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
-import { SORT_INPUT, sortRows } from './library-sort.ts';
+import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
+import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
+import { sortRows } from './library-sort.ts';
 import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject } from 'ajv';
-import { setRunner, type In, type Operation } from './operation.ts';
-import { PACKAGE_OPERATIONS } from './registry/packages.ts';
+import { rpcOperation, setRunner, type In, type Operation } from './operation.ts';
+import { ACCOUNT_ANYWHERE, PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
-import { PROJECT_OPERATIONS } from './registry/new-project.ts';
+import { IN_PROJECT, PROJECT_OPERATIONS } from './registry/new-project.ts';
+import { PRESENCE_OPERATIONS, callStarts } from './registry/presence.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
-import { ELEMENT_OPERATIONS } from './registry/elements.ts';
+import { ELEMENT_OPERATIONS, rowParams } from './registry/elements.ts';
 import { NOTE_OPERATIONS, NOTE_THREAD_OPERATIONS } from './registry/notes.ts';
 import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
@@ -25,23 +32,24 @@ import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
-import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
+import { aboutImported, DESCRIBE_OPERATION, TAGS_INPUT, FILING_OPERATIONS, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look, referenceStill } from './registry/look.ts';
+import { clipTimeline } from './registry/clip-timeline.ts';
 import { COVER, coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
-import { soundTracks } from './sound-tracks.ts';
+import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
-import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
+import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
-import { Library, applyTemplate, trackOf, type Example } from './library.ts';
+import { Library, applyTemplate, type Example } from './library.ts';
 import {
   codebases,
   checkCodebaseName,
@@ -57,7 +65,7 @@ import {
   type Codebase,
 } from './codebases.ts';
 import { notesOf } from './feedback.ts';
-import { unreadOn } from './inbox.ts';
+import { notesFor, notesOnFor, unreadOn, withUnread } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -68,13 +76,11 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
-import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
-import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
-import { COMPONENT_ERRORS, layerMoves, lintDoc, RULES, schemaReview } from '../core/lint.ts';
+import { layerMoves, RULES, schemaReview } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -84,14 +90,16 @@ import * as elementHistory from './element-history.ts';
 import { reminder } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
-import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
+import { labelRows, labelsOf, nestedOf, elementLayout } from './labels.ts';
 import { mediaLater } from './media-later.ts';
+import { mediaRows } from './browse-media.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { checkClaims } from '../agent/chat.ts';
+import { mayWrite, readOnlyWhy } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
@@ -104,14 +112,16 @@ import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
-import { nearIn, withPlace } from './registry/place.ts';
+import { elementsAt } from './registry/elements-at.ts';
+import { placeFrame } from './registry/place.ts';
+import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
 export { geometry } from './registry/place.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'rule', 'commit'] as const;
 /** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
  * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
@@ -127,19 +137,16 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   style: { op: () => 'list_styles' },
   note: { op: () => 'list_notes' },
   feature: { op: () => 'list_features', rows: (r) => r.features },
-  dimension: { op: () => 'list_dimensions' },
   plugin: { op: () => 'list_plugins' },
   computer_file: { op: () => 'find_media' },
   hub_package: { op: () => 'hub_search' },
   example: { op: () => 'list_examples' },
   feedback: { op: () => 'list_examples' },
   reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
-  phrase: { op: () => 'list_phrases' },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
 const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ...Object.keys(LISTS)])];
 
-// every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
 /** Whether two files hold the same bytes, read a megabyte at a time. */
@@ -375,13 +382,17 @@ function keepClip(ctx: Context, e: Example) {
   void job.finally(() => clipping.delete(job));
 }
 
+function readElement(ctx: Context, name: string, id: string) {
+  const doc = ctx.project.get('compositions', name);
+  const f = MG.findElement(doc, id);
+  if (!f) throw new Error(`no element "${id}" in ${name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+  return { path: f.path, element: f.el };
+}
+
 /**
  * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
  */
-/** Each note with how many of its messages the caller has not read, when any. */
-const withUnread = <N extends { id: string }>(unread: Map<string, number>, notes: N[]) =>
-  notes.map((n) => (unread.has(n.id) ? { ...n, unread: unread.get(n.id)! } : n));
 function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
   const file = `compositions/${composition}.json`;
   const since = new Map<string, string[]>();
@@ -442,13 +453,13 @@ function measuredOf(c: Compiled, element?: string): { in: string; element: strin
 
 export const OPERATIONS: Operation[] = [
   // ------------------------------------------------------------------ read
-  {
-    name: 'info',
+  rpcOperation('info', {
     fr: 'FR1',
     description:
-      'Project summary: name, compositions with their duration, assets, token count, and from ({ package, version }) when it was opened from a project package. A quick first look at a project; search lists every item in it.',
-    input: { type: 'object', properties: {} },
+      'Project summary: name, about (project_settings) when it has one, compositions with their duration, assets, token count, from ({ package, version }) when it was opened from a project package, and cover when one was picked (set_cover). A quick first look at a project; search lists every item in it.',
     run: (ctx) => ({
+      ...(ctx.project.config.openingComposition ? { openingComposition: ctx.project.config.openingComposition } : {}),
+      ...(!ctx.project.config.compositionFiles && !ctx.project.config.view && !readOnlyWhy(ctx.project.dir) ? { needsCompositionFiles: true } : {}),
       id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
@@ -471,10 +482,10 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-      // what came from elsewhere: media still to come (fetch_media brings them), the project package it was opened from
-      ...projects.cameFrom(ctx.project.dir, mediaLater(ctx.project.dir).length),
+      // what came from elsewhere (media still to come, the project package it was opened from), the cover and about set by hand
+      ...projects.cameFromAndSet(ctx.project.dir, mediaLater(ctx.project.dir).length, ctx.project.config),
     }),
-  },
+  }),
   {
     name: 'list_assets',
     fr: 'FR1',
@@ -543,39 +554,19 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['name'],
     run: (ctx, i) => {
-      const doc = ctx.project.get('compositions', i.name);
-      const id = i.element;
-      if (!id) return doc;
-      const f = MG.findElement(doc, id);
-      if (!f) throw new Error(`no element "${id}" in ${i.name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
-      return { path: f.path, element: f.el };
+      return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
   },
-  {
-    name: 'list_fonts',
+  rpcOperation('list_fonts', {
     fr: 'FR1',
     description:
       "List the font families installed on this machine, for a text layer's font (props.font takes a family name as well as sans, serif, mono or flex). A system font draws here, in the Studio and in renders made on this machine; another machine without it falls back to sans.",
-    input: { type: 'object', properties: {} },
     run: async () => ({ bundled: ['sans', 'serif', 'mono', 'flex'], system: await systemFonts() }),
-  },
-  {
-    name: 'list_tokens',
+  }),
+  rpcOperation('list_tokens', {
     fr: 'FR1',
     description:
       "List design tokens (DTCG: the M3 Expressive set plus MOGA video additions and the project's own) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). own: the project sets it (put_token); uses: how many places in the compositions, assets and templates name it. Springs include their settle time in seconds.",
-    input: {
-      type: 'object',
-      properties: {
-        type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' },
-        seed: { type: 'string', description: 'Colour seed, e.g. classic-blue, mist-purple, forest-green, warm-amber (default classic-blue)' },
-        variant: { type: 'string', description: 'Scheme variant: tonal-spot, vibrant, expressive, fidelity (default tonal-spot)' },
-        composition: {
-          type: 'string',
-          description: "The scheme of this composition (its meta.seed, meta.variant and the taste's): value is then the colour in its theme (meta.theme)",
-        },
-      },
-    },
     positional: ['type'],
     run: (ctx, i) => {
       const meta = i.composition ? ctx.project.stageDoc(i.composition).meta : undefined;
@@ -609,53 +600,25 @@ export const OPERATIONS: Operation[] = [
           };
         });
     },
-  },
-  {
-    name: 'put_token',
+  }),
+  rpcOperation('put_token', {
     fr: 'FR1',
     description:
       "Make a design token of the project's own, or change one: brand.red, size.title, space.gutter, font.display. Compositions use it as {brand.red}, and changing its value changes every place that uses it. Setting a kit token (md.sys.color.primary) makes the project's value win over the kit's. A colour can have its dark-theme value too. name gives it a name people read (the id stays what layers use). A known token can be renamed without its value. A new token needs its type; a known one keeps it. Each change is a step of the history, so undo takes it back.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['ref'],
-      properties: {
-        ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
-        type: {
-          enum: tokens.TOKEN_TYPES,
-          description: 'For a new token: color, dimension (px), number, fontFamily, duration (ms), spring, cubicBezier, curve or transition (eases)',
-        },
-        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2], { curve: "outQuart", dur: 1.4 }, a ref' },
-        dark: { description: "A colour's value in the dark theme" },
-        description: { type: 'string', description: 'A line on what it is for' },
-        name: {
-          type: 'string',
-          description: 'Its name as people call it, shown in place of the id (品牌红, Brand red), as a Figma variable has; "" takes it away',
-        },
-      },
-    },
     positional: ['ref', 'value'],
     run: (ctx, i) => {
       const known = MG.flattenTokens(ctx.project.tokens())[tokens.pathOf(i.ref).join('.')];
-      const ref = tokens.putToken(ctx.project, i as Parameters<typeof tokens.putToken>[1], known as { type: string } | undefined);
+      const ref = tokens.putToken(ctx.project, i, known);
       return { token: ref, uses: tokens.usesOf(ctx.project, ref).reduce((s, u) => s + u.count, 0) };
     },
-  },
-  {
-    name: 'delete_token',
+  }),
+  rpcOperation('delete_token', {
     destructive: true,
     fr: 'FR1',
     description:
       "Delete one of the project's own tokens. One still in use needs replace, the token to put in every place instead (the compositions, assets and templates are rewritten). A kit token cannot be deleted; deleting the project's value of one goes back to the kit's, and the places using it keep it.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['ref'],
-      properties: {
-        ref: { type: 'string', description: 'The token, {brand.red}' },
-        replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
-      },
-    },
     positional: ['ref', 'replace'],
     run: (ctx, i) => {
       const before = MG.flattenTokens(ctx.project.tokens());
@@ -664,25 +627,15 @@ export const OPERATIONS: Operation[] = [
       if (!inKit) forget(ctx.project, { kind: 'token', name: tokens.pathOf(i.ref).join('.') });
       return out;
     },
-  },
-  {
-    name: 'import_tokens',
+  }),
+  rpcOperation('import_tokens', {
     fr: 'FR1',
     description:
       "Copy tokens of another project's own into this project's own, as files are copied (project: its id, from search kind project; refs: which, default all of them). The copies are this project's: changing one never changes the other. One here already with the same value is shared. One here with another value is a conflict: without conflicts nothing is copied and they are listed (ref, mine, theirs); conflicts replace puts theirs in place of this project's, copy keeps both, theirs under a free name ({brand.red-2}).",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['project'],
-      properties: {
-        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
-        refs: { type: 'array', items: { type: 'string' }, description: 'The tokens to copy, {brand.red}; default: all of its own' },
-        conflicts: { enum: ['replace', 'copy'] },
-      },
-    },
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
-  },
+  }),
   {
     name: 'list_components',
     fr: 'FR1',
@@ -783,57 +736,7 @@ export const OPERATIONS: Operation[] = [
       return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used, ...schemaReview(i.tag, ctx.project.components()[i.tag]) };
     },
   },
-  {
-    name: 'preview_component',
-    fr: 'FR4',
-    description:
-      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), in a 1920×1080 frame, with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]). Unset, they come from its schema\'s "x-moga-preview" { w, h, x?, y?, attrs, anim, dur } (how the Hub\'s live preview and its packed cover show it: write one before publishing), else it covers the whole frame and every animatable number of a project component runs from its minimum to its maximum (else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
-    input: {
-      type: 'object',
-      required: ['tag'],
-      properties: {
-        tag: { type: 'string' },
-        attrs: { type: 'object', description: 'Props, as an element sets them' },
-        anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
-        dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, description: 'Seconds (default: its x-moga-preview dur, else 2)' },
-        frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
-        w: { type: 'number', minimum: 16, maximum: 1920, description: 'Its box (default: its x-moga-preview w, else the whole frame)' },
-        h: { type: 'number', minimum: 16, maximum: 1080, description: 'Its box (default: its x-moga-preview h, else the whole frame)' },
-        theme: { enum: ['light', 'dark', 'both'], default: 'both' },
-      },
-    },
-    positional: ['tag'],
-    image: true,
-    run: async (ctx, i) => {
-      const schema = ctx.project.components()[i.tag];
-      if (!schema) {
-        const broken = readProjectComponents(ctx.project.dir).problems.find((p) => p.tag === i.tag);
-        throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
-      }
-      const dur = i.dur ?? previewHint(schema).dur ?? 2;
-      const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
-      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => COMPONENT_ERRORS.has(x.rule));
-      if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
-      const n = i.frames ?? 6;
-      const frames = Array.from({ length: n }, (_, k) => Math.round(((dur * 30 - 1) * k) / Math.max(1, n - 1)));
-      const themes = i.theme === 'light' || i.theme === 'dark' ? [i.theme] : (['light', 'dark'] as const);
-      const out = path.join(ctx.outDir, 'components', i.tag);
-      const sheets: Record<string, string> = {};
-      const errors = new Set<string>();
-      let stills: { frame: number; t: number; file: string; theme: string }[] = [];
-      for (const theme of themes) {
-        const r = await ctx.renderer.docStills(ctx.project.withStageComponents(doc), frames, { theme, outDir: path.join(out, theme) });
-        r.errors.forEach((e) => errors.add(e));
-        stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
-        // one frame is its own sheet
-        sheets[theme] = rel(
-          ctx,
-          r.files.length > 1 ? await contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file,
-        );
-      }
-      return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
-    },
-  },
+  PREVIEW_COMPONENT,
   // ------------------------------------------------------------------ write
   ...PACKAGE_OPERATIONS,
   {
@@ -1037,11 +940,11 @@ export const OPERATIONS: Operation[] = [
     name: 'read_item',
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     input: {
       type: 'object',
       required: ['kind', 'name'],
-      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'element'] }, name: { type: 'string', minLength: 1 } },
+      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'element', 'composition'] }, name: { type: 'string', minLength: 1 } },
     },
     positional: ['kind', 'name'],
     run: async (ctx, i) => {
@@ -1070,6 +973,7 @@ export const OPERATIONS: Operation[] = [
         if (!k) throw new Error(`no skill "${i.name}"`);
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
       }
+      if (i.kind === 'composition') return compositionSource(ctx.project, i.name);
       if (i.kind === 'element') {
         // the element as the composition writes it, not compiled: what a person or an agent would change; a project
         // component's element opens at the component's source
@@ -1184,32 +1088,13 @@ export const OPERATIONS: Operation[] = [
   },
   ...NOTE_THREAD_OPERATIONS,
   // ------------------------------------------------------------------ timeline and the library
-  {
-    name: 'timeline',
+  rpcOperation('timeline', {
     fr: 'FR1',
     description:
       'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
-    input: {
-      type: 'object',
-      properties: {
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
-        to: { ...S.time, description: 'End of a stretch from t' },
-        element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
-        region: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
-          description: 'Only elements overlapping this rectangle, in composition pixels',
-        },
-        ...S.near,
-      },
-    },
     positional: ['composition', 't'],
-    run: async (ctx, i) => {
-      const whole = i.element && i.composition ? OPS.get_composition!.run(ctx, { name: i.composition, element: i.element }) : undefined;
+    run: async (ctx, i: FromSchema<typeof timelineInput>) => {
+      const whole = i.element && i.composition ? readElement(ctx, i.composition, i.element) : undefined;
       // an element alone: where it sits half-way through its time on screen, so one call answers "where is it"
       if (i.t === undefined && i.element && i.composition && whole) {
         const c = ctx.project.compiled(target(i));
@@ -1217,68 +1102,25 @@ export const OPERATIONS: Operation[] = [
         if (part) i.t = +((part.start + part.end) / 2).toFixed(3);
       }
       if (i.t !== undefined) {
-        const seen = (await OPS.elements_at!.run(ctx, {
+        const seen = await elementsAt(ctx, {
           ...(i.composition ? { composition: i.composition } : { asset: i.asset }),
           t: i.t,
           ...(i.to !== undefined ? { to: i.to } : {}),
           ...(i.region ? { region: i.region } : {}),
           ...(i.near ? { near: i.near, max: i.max } : {}),
-        })) as Record<string, any>;
-        const c = ctx.project.compiled(target(i));
-        const placed = (r: Record<string, any>) => ({
-          ...r,
-          elements: (r.elements as Record<string, any>[]).map((e) => withPlace(e, c.meta.width, c.meta.height)),
         });
-        const out = Array.isArray(seen) ? seen.map(placed) : placed(seen);
+        const c = ctx.project.compiled(target(i));
+        const out = Array.isArray(seen) ? seen.map((frame) => placeFrame(frame, c.meta)) : placeFrame(seen, c.meta);
         return whole
           ? { size: { width: c.meta.width, height: c.meta.height }, at: out, element: whole }
           : Array.isArray(out)
             ? out
             : { size: { width: c.meta.width, height: c.meta.height }, ...out };
       }
-      if (i.reference) {
-        // a reference is pixels: one track, the whole video, with the marks made on it
-        const r = probeReference(ctx.project.dir, i.reference);
-        return {
-          composition: null,
-          asset: null,
-          reference: r.path,
-          duration: r.duration,
-          fps: r.fps,
-          width: r.width,
-          height: r.height,
-          compositions: [],
-          tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ in: '', element: r.name, start: 0, end: r.duration }] }],
-          examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
-          notes: [],
-        };
-      }
+      if (i.reference || i.media) return clipTimeline(ctx, i);
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
-      const tracks = new Map<
-        string,
-        {
-          track: string;
-          asset: string | null;
-          composition: string | null;
-          type: string;
-          component?: string;
-          parts: { in: string; element: string; name?: string; start: number; end: number }[];
-        }
-      >();
-      // a component element drawing one of the project's own components says which: it can be packed (pack_component)
-      const own = new Set(readProjectComponents(ctx.project.dir).components.map((x) => x.tag));
-      for (const g of c.groups)
-        for (const l of g.layers) {
-          const rawLayer = raw ? MG.findElement(raw, l.id)?.el : undefined;
-          const key = rawLayer ? trackOf(rawLayer) : l.id;
-          const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
-          const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
-          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, ...(tag ? { component: tag } : {}), parts: [] };
-          t.parts.push({ in: g.id, element: l.id, ...(l.name !== undefined ? { name: l.name } : {}), start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
-          tracks.set(key, t);
-        }
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
       return {
         composition: i.composition ?? null,
@@ -1288,79 +1130,39 @@ export const OPERATIONS: Operation[] = [
         fps: c.meta.fps,
         width: c.meta.width,
         height: c.meta.height,
+        ...(raw && typeof i.paramsFor === 'string' ? { rowParams: rowParams(ctx.project, c, raw, i.paramsFor) } : {}),
         compositions: nestedOf(c),
+        ...(raw ? elementLayout(raw) : {}),
+        ...(c.groups.find((g) => g.parent === null)?.camera ? { camera: true } : {}),
         // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
-        tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
+        tracks: timelineTracks(ctx.project.dir, c, raw),
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
-        notes: i.composition ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition))) : [],
+        notes: i.composition
+          ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition)))
+          : notesOnFor(ctx, `asset:${i.asset}`),
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
         ...(whole ? { element: whole } : {}),
       };
     },
-  },
-  {
-    name: 'mark_example',
+  }),
+  rpcOperation('mark_example', {
     fr: 'FR1',
     description:
       "Record a judgement as an example: verdict good (an exemplar to reuse) or bad (a failure that must not come back, checked like a failing test). scope says what is judged: composition, range (from/to), frame (t, optionally a circled region in composition pixels and the elements in it), track (an asset name, or an element id for an inline element), element (an element, or a nested composition as a whole; from/to narrows it to part of the element's time, kept on the film's clock and as local seconds on the element's own), asset, or reference (a video under media/: from/to or t in its seconds, optionally a region in its own pixels; a good one says which part is worth copying). @names in the note are kept as mentions. A snapshot of exactly what was judged is kept, and the frame is rendered next to it unless still=false.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['verdict', 'scope'],
-      properties: {
-        verdict: { enum: ['good', 'bad'] },
-        scope: { enum: ['composition', 'range', 'frame', 'track', 'element', 'asset', 'reference'] },
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        track: { type: 'string' },
-        element: { type: 'string', description: 'With scope element: the element or nested composition judged' },
-        t: S.t,
-        from: S.t,
-        to: S.t,
-        region: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
-          description: 'The circled part of the frame, in composition pixels (a reference: in its own pixels)',
-        },
-        elements: { type: 'array', items: { type: 'string' }, description: 'Elements inside the region' },
-        note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence (may be left out when phrases say it)' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'e.g. typing, cursor-click, transition' },
-        scores: S.scores,
-        phrases: S.phrases,
-        mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
-        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
-
-        author: { type: 'string', default: 'human' },
-        still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
-        clip: {
-          type: 'boolean',
-          description:
-            'Keep the judged stretch as a small MP4 and a strip of frames (good or bad), rendered after the mark is saved. Default: on for a stretch (not a single frame) whenever still is on',
-        },
-      },
-    },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      // kept as the library keeps it: an element is a layer there
-      const { still, clip, phrases: said, element, elements, ...rest } = i;
-      if (rest.scope === 'element') rest.scope = 'layer';
-      if (element !== undefined) rest.layer = element;
-      if (elements !== undefined) rest.layers = elements;
-      if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
-      rest.scores = checkScores(ctx.project, rest.scores);
-      if (!rest.scores) delete rest.scores;
-      if (!rest.note && !said?.length) throw new Error('say what is good or bad: a note, or phrases');
-      if (said?.length) {
-        const used = usePhrases(ctx.project, said, { verdict: rest.verdict, tags: rest.tags });
-        rest.phrases = used.ids;
-        rest.tags = [...new Set([...(rest.tags ?? []), ...used.tags])];
-        rest.note ??= used.texts.join('；');
-      }
-      const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
+      const { still, clip, element, elements, scope, ...rest } = i;
+      if (rest.region && scope !== 'frame' && scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
+      if (!rest.note) throw new Error('say what is good or bad: a note');
+      const e = lib.make({
+        ...rest,
+        scope: scope === 'element' ? 'layer' : scope,
+        ...(element !== undefined ? { layer: element } : {}),
+        ...(elements !== undefined ? { layers: elements } : {}),
+      });
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
         e.still = rel(ctx, await referenceStill(ctx, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
@@ -1381,158 +1183,31 @@ export const OPERATIONS: Operation[] = [
       const { snapshot: _s, ...shown } = e;
       return shown;
     },
-  },
-  {
-    name: 'list_examples',
+  }),
+  rpcOperation('list_examples', {
     fr: 'FR1',
     description:
       'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
-    input: {
-      type: 'object',
-      properties: {
-        verdict: { enum: ['good', 'bad'], description: 'Only good or only bad ones' },
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        open: { type: 'boolean', description: 'Only open lessons' },
-        dimension: { type: 'string', description: 'Only marks scored on this dimension (search kind dimension), between min and max' },
-        min: { type: 'integer', minimum: 1, maximum: 5, description: 'Lowest score on dimension' },
-        max: { type: 'integer', minimum: 1, maximum: 5, description: 'Highest score on dimension' },
-        phrase: { type: 'string', description: 'Only marks that say this phrase (its id, search kind phrase)' },
-      },
-    },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
-  },
-  {
-    name: 'rate_example',
-    fr: 'FR1',
-    description:
-      'Add scores, reusable phrases, tags or a note to a judged example after the fact, e.g. scoring it on a dimension defined later. Scores merge (a dimension set again is replaced); phrases and tags are added.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string' },
-        scores: S.scores,
-        phrases: S.phrases,
-        tags: { type: 'array', items: { type: 'string' } },
-        note: { type: 'string', minLength: 1 },
-      },
-    },
-    positional: ['id'],
-    run: (ctx, i) => {
-      const lib = new Library(ctx.project);
-      const e = lib.example(i.id);
-      const scores = checkScores(ctx.project, i.scores);
-      if (scores) e.scores = { ...e.scores, ...scores };
-      if (i.tags?.length) e.tags = [...new Set([...e.tags, ...i.tags])];
-      if (i.phrases?.length) {
-        const used = usePhrases(ctx.project, i.phrases, { verdict: e.verdict, tags: e.tags });
-        e.phrases = [...new Set([...(e.phrases ?? []), ...used.ids])];
-        e.tags = [...new Set([...e.tags, ...used.tags])];
-      }
-      if (i.note) e.note = i.note;
-      lib.save(e);
-      const { snapshot: _s, ...shown } = e;
-      return shown;
-    },
-  },
-  {
-    name: 'list_dimensions',
-    fr: 'FR1',
-    description:
-      'The dimensions this library judges along (e.g. 可读性, 节奏, 品牌感), each scored 1 to 5 on marks, with how many marks are scored on it and their mean.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => {
-      const all = new Library(ctx.project).examples();
-      return dimensions(ctx.project).map((d) => {
-        const v = all.map((e) => e.scores?.[d.id]).filter((x): x is number => x !== undefined);
-        return { ...d, scored: v.length, mean: v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : null };
-      });
-    },
-  },
-  {
-    name: 'set_dimension',
-    fr: 'FR1',
-    description:
-      'Define or change a dimension to score marks on, for the whole library, e.g. { id: "可读性", description: "文字能不能一眼读完", scale: { "1": "读不完", "5": "一眼读完" } }.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'Short and stable: letters, digits, _ and -' },
-        name: { type: 'string' },
-        description: { type: 'string' },
-        scale: { type: 'object', additionalProperties: { type: 'string' }, description: 'What 1 and 5 (and steps between) mean' },
-      },
-    },
-    positional: ['id'],
-    run: (ctx, i) => setDimension(ctx.project, { id: i.id, name: i.name ?? i.id, description: i.description, scale: i.scale }),
-  },
-  {
-    name: 'remove_dimension',
-    fr: 'FR1',
-    description: 'Stop scoring on a dimension. Scores already given stay on the marks.',
-    mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => (removeDimension(ctx.project, i.id), { removed: i.id }),
-  },
-  {
-    name: 'list_phrases',
-    fr: 'FR1',
-    description:
-      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example.',
-    input: {
-      type: 'object',
-      properties: {
-        q: { type: 'string', description: 'Words to look for' },
-        tag: { type: 'string', description: 'Only phrases with this tag' },
-        verdict: { enum: ['good', 'bad'], description: 'Only phrases for good or for bad' },
-        limit: { type: 'integer', minimum: 1, maximum: 200, default: 20, description: 'Most phrases to return' },
-      },
-    },
-    positional: ['q'],
-    run: (ctx, i) => findPhrases(ctx.project, i),
-  },
-  {
-    name: 'set_phrase',
-    fr: 'FR1',
-    description: 'Edit a reusable phrase: its text, the verdict and dimension it speaks to, and the tags it goes with. Marks keep linking to it by id.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string' },
-        text: { type: 'string', minLength: 1 },
-        verdict: { enum: ['good', 'bad'] },
-        dimension: { type: 'string' },
-        tags: { type: 'array', items: { type: 'string' } },
-      },
-    },
-    run: (ctx, i) => setPhrase(ctx.project, i as Parameters<typeof setPhrase>[1]),
-  },
+  }),
   {
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits.',
     input: {
       type: 'object',
       properties: {
-        q: { type: 'string', description: 'Words, e.g. "button bad", "卡片"' },
+        q: elementSearchInput.properties.q,
         kind: {
           anyOf: [{ enum: ALL_SEARCH_KINDS }, { type: 'array', items: { enum: ALL_SEARCH_KINDS } }],
           description: "One kind, or a list of kinds (default: the project's own things)",
         },
         filter: { type: 'object', description: 'Options of that kind' },
-        composition: { type: 'string', description: 'Only things in or about this composition' },
+        composition: elementSearchInput.properties.composition,
         folder: { type: 'string', description: 'Library folder ("" the top)' },
         tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
-        limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Most results (default 20 with q, all without)' },
+        limit: elementSearchInput.properties.limit,
       },
     },
     positional: ['q'],
@@ -1566,17 +1241,8 @@ export const OPERATIONS: Operation[] = [
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
-      // 可读性<=2, 节奏>=4, readability=3: marks scored that way on a dimension
-      const cmp = words.map((w) => /^(.+?)(<=|>=|=|<|>)([1-5])$/u.exec(w)).filter((m): m is RegExpExecArray => !!m);
       // "screen recording" is one word to look for, not two
-      const terms = joinPhrases(words.filter((w) => !verdictWords[w] && !cmp.some((m) => m[0] === w)));
-      const okScore = (sc?: Record<string, number>) =>
-        cmp.every(([, d, op, n]) => {
-          const v = Object.entries(sc ?? {}).find(([k]) => k.toLowerCase() === d)?.[1];
-          if (v === undefined) return false;
-          return op === '<=' ? v <= +n : op === '>=' ? v >= +n : op === '<' ? v < +n : op === '>' ? v > +n : v === +n;
-        });
-      const said = new Map(phrases(ctx.project).map((f) => [f.id, f.text]));
+      const terms = joinPhrases(words.filter((w) => !verdictWords[w]));
       // feedback is what refs call an example (feedback:<id>)
       const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
@@ -1630,18 +1296,8 @@ export const OPERATIONS: Operation[] = [
           title: e.note,
           address: e.address!,
           verdict: e.verdict,
-          tags: [...e.tags, ...(e.mentions ?? []).map((m) => '@' + m), ...(e.phrases ?? []).map((f) => said.get(f) ?? f)],
+          tags: (e.mentions ?? []).map((m) => '@' + m),
           detail: [e.layer, e.track, e.asset, ...(e.layers ?? [])].filter(Boolean).join(' '),
-          ...(e.scores ? { scores: e.scores } : {}),
-        })),
-        ...phrases(ctx.project).map((f) => ({
-          kind: 'phrase',
-          id: f.id,
-          title: f.text,
-          address: `phrase:${f.id}`,
-          detail: `用过 ${f.uses} 次${f.dimension ? ` · ${f.dimension}` : ''}`,
-          tags: f.tags,
-          ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
         // the rest of the library, for a search without kind (asked for by kind, each comes from its own list, in full)
@@ -1689,7 +1345,7 @@ export const OPERATIONS: Operation[] = [
         ...out,
         ...all
           .filter((h) => found(h) && inComposition(h))
-          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
+          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
           .map((full) => {
             const { words: _, ...h } = full;
@@ -1709,12 +1365,10 @@ export const OPERATIONS: Operation[] = [
       ];
     },
   },
-  {
-    name: 'list_references',
+  rpcOperation('list_references', {
     fr: 'FR1',
     description:
       'Reference videos under media/: path, duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const marks = new Library(ctx.project).examples().filter((e) => e.reference);
       return listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
@@ -1723,7 +1377,7 @@ export const OPERATIONS: Operation[] = [
         bad: marks.filter((e) => e.reference === r.path && e.verdict === 'bad').map((e) => e.id),
       }));
     },
-  },
+  }),
   {
     name: 'link_reference',
     fr: 'FR1',
@@ -1811,37 +1465,19 @@ export const OPERATIONS: Operation[] = [
       return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
     },
   },
-  {
-    name: 'list_media',
+  rpcOperation('list_media', {
     fr: 'FR1',
     description:
       "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…; an image element's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
-    input: { type: 'object', properties: {} },
     run: (ctx) => listMedia(ctx.project.dir),
-  },
+  }),
   ...FILE_OPERATIONS,
   ...MISSING_OPERATIONS,
-  {
-    name: 'import_file',
+  rpcOperation('import_file', {
     fr: 'FR1',
     description:
       'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
     mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
-        data: { type: 'string', description: 'The bytes, base64' },
-        upload: { type: 'string', description: 'Or the id of a file sent in parts with upload_part (give its name too)' },
-        path: {
-          type: 'string',
-          description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
-        },
-        copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
-        replace: { type: 'boolean', default: false },
-        ...ABOUT_INPUT,
-      },
-    },
     run: async (ctx, i) => {
       if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
       const sent = i.upload ? takeUpload(i.upload, i.name) : undefined;
@@ -1851,7 +1487,7 @@ export const OPERATIONS: Operation[] = [
         const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
         return { kind: 'codebase', name: c.name, path: c.path };
       }
-      const base = path.basename(i.name ?? i.path);
+      const base = path.basename(i.name ?? i.path!);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
@@ -1859,9 +1495,9 @@ export const OPERATIONS: Operation[] = [
       // a file is named by its id from now on: a layer's src is "media:<id>", which holds wherever the file goes
       // a picture or clip just brought in also says when nothing describes it yet: whoever first looks at it says
       // what it shows (describe), for every later search and every moment picked on it
-      const named = (p: string) => {
+      const named = (kind: MediaKind, p: string) => {
         const id = idOf(ctx.project.dir, p)!;
-        const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
+        const r = { kind, name: base, path: p, id, src: `media:${id}` };
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
         return (
           aboutImported(ctx.project, r, i) ??
@@ -1873,7 +1509,7 @@ export const OPERATIONS: Operation[] = [
       // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
       if (media === 'video' && i.path && !i.data && !i.copy) {
         const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
-        return named(r.path);
+        return named(media, r.path);
       }
       // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
@@ -1881,7 +1517,7 @@ export const OPERATIONS: Operation[] = [
         const f = path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base);
         const rel = relPath(ctx.project.dir, f);
         if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return named(rel);
+          if (sameBytes(f, i.path)) return named(media, rel);
           throw new Error(`${rel} exists already (replace=true to replace it)`);
         }
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -1889,9 +1525,9 @@ export const OPERATIONS: Operation[] = [
         // beside the server, which keeps answering while a disk without clones copies gigabytes
         await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
         fs.renameSync(tmp, f);
-        return named(rel);
+        return named(media, rel);
       }
-      const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path));
+      const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
         if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
@@ -1900,7 +1536,7 @@ export const OPERATIONS: Operation[] = [
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
       };
-      if (media) return named(write(path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base)));
+      if (media) return named(media, write(path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base)));
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
         if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
@@ -1949,7 +1585,7 @@ export const OPERATIONS: Operation[] = [
         `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), document (.pdf, .docx, .txt), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
       );
     },
-  },
+  }),
   {
     name: 'remove',
     destructive: true,
@@ -2138,21 +1774,12 @@ export const OPERATIONS: Operation[] = [
       return { [how]: i.path, ...dropMarks(ctx, (e) => same(e.reference), i.examples) };
     },
   },
-  {
-    name: 'link_codebase',
+  rpcOperation('link_codebase', {
     openWorld: true,
     fr: 'FR1',
     description:
       'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        path: { type: 'string', description: 'Absolute path of the folder' },
-        url: { type: 'string', description: 'Or a Git remote: https://…, ssh://… or git@host:path' },
-        name: { type: 'string', description: 'What @ calls it (default: the folder or repository name)' },
-      },
-    },
     positional: ['path'],
     // a clone or a pull comes in before the project's lock is taken; under it the codebase is only listed
     prepare: async (ctx, i) => {
@@ -2172,10 +1799,11 @@ export const OPERATIONS: Operation[] = [
       await cloneRepo(url, dir);
       return { name, dir };
     },
-    run: (ctx, i, cloned?: { name: string; dir: string }) => {
+    run: (ctx, i, cloned) => {
       // a remote given where a path goes (moga link_codebase https://…) is a remote
-      const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
-      if (!url && !i.path) throw new Error('give the folder (path) or a Git remote (url)');
+      const folder = i.path ?? '';
+      const url = i.url ?? (isGitUrl(folder) ? folder : undefined);
+      if (!url && !folder) throw new Error('give the folder (path) or a Git remote (url)');
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       const all: Codebase[] = cfg.codebases ?? [];
@@ -2186,9 +1814,9 @@ export const OPERATIONS: Operation[] = [
         if (same) return summarize(same);
         ({ name, dir } = cloned);
       } else {
-        if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
-        dir = path.resolve(i.path);
-        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
+        if (!path.isAbsolute(folder)) throw new Error('link a codebase by its absolute path');
+        dir = path.resolve(folder);
+        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${folder}" is not a folder`);
         const same = all.find((c) => path.resolve(c.path) === dir);
         if (same) return summarize(same);
         name ??= nameFor(
@@ -2204,15 +1832,13 @@ export const OPERATIONS: Operation[] = [
       ctx.project.config.codebases = cfg.codebases;
       return summarize(cb);
     },
-  },
-  {
-    name: 'list_codebases',
+  }),
+  rpcOperation('list_codebases', {
     fr: 'FR1',
     description:
       'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => codebases(ctx.project.config).map(summarize),
-  },
+  }),
   {
     name: 'unlink_codebase',
     destructive: true,
@@ -2235,69 +1861,16 @@ export const OPERATIONS: Operation[] = [
     },
   },
   ...MATERIAL_OPERATIONS,
-  {
-    name: 'browse',
+  rpcOperation('browse', {
     fr: 'FR1',
     description:
       'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view; each with a file says when it was created and modified (ms), and sort/order list them by name, duration, created or modified. Each item has its tags, and tags lists the tags of what the view holds, most used first.',
-    input: {
-      type: 'object',
-      properties: {
-        folder: { type: 'string', default: '' },
-        kind: { type: 'array', items: { enum: [...KINDS] } },
-        q: { type: 'string' },
-        tag: { type: 'string' },
-        deep: { type: 'boolean', default: false },
-        scope: {
-          enum: ['here', 'all', 'shared'],
-          default: 'here',
-          description:
-            'here: this project; all: also the compositions and assets of every other project (to import); shared: what of this project other projects use',
-        },
-        ...SORT_INPUT,
-      },
-    },
     run: async (ctx, i) => {
       const at = folderPath(i.folder ?? '');
       const where = filed(ctx.project);
       const mediaOf = (type: string) =>
         (['image', 'video', 'audio'] as const).find((m) => m === type) ?? (/subtitle|caption/.test(type) ? ('subtitle' as const) : ('motion' as const));
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
-      type Row = Labelled & {
-        kind: (typeof KINDS)[number];
-        name: string;
-        title: string;
-        detail: string;
-        folder: string;
-        tags: string[];
-        good?: number;
-        bad?: number;
-        verdict?: 'good' | 'bad';
-        /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
-        duration?: number;
-        /** What kind of 素材 it is: code that moves (motion), or imported media. */
-        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
-        /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
-        role?: string;
-        isFolder?: boolean;
-        still?: string;
-        clip?: string;
-        gone?: boolean;
-        /** A file elements show that is not there (missing_media): how they name it, whether refetch_media can download
-         * it again, and how many compositions and assets use it. */
-        missing?: { src: string; refetch: boolean; uses: number };
-        /** In another project (scope all): import_item copies it here. */
-        project?: { id: string; name: string };
-        /** A copy taken from another project. */
-        from?: { project: string; projectName?: string; name: string; version?: string };
-        /** Other projects that copied it. */
-        usedBy?: { project: string; projectName: string; as: string }[];
-        /** A colour token's light and dark. */
-        swatches?: string[];
-        /** A token's type and its value as written. */
-        type?: string;
-        value?: string;
-      };
       const rows: Row[] = [];
       const lib = new Library(ctx.project);
       const ex = lib.examples();
@@ -2305,7 +1878,13 @@ export const OPERATIONS: Operation[] = [
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
-      for (const c of (await registry.run('list_compositions', {}, ctx)) as { name: string; title?: string; duration: number; elements: number }[])
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as {
+        name: string;
+        title?: string;
+        duration: number;
+        elements: number;
+        nested: number;
+      }[]) {
         rows.push({
           kind: 'composition',
           name: c.name,
@@ -2316,6 +1895,8 @@ export const OPERATIONS: Operation[] = [
           tags: [],
           ...count((e) => e.composition === c.name),
         });
+        if (c.nested) rows.push(...inlineLibraryRows(ctx.project, c.name, folderOf('composition', c.name)));
+      }
       for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'asset',
@@ -2356,16 +1937,8 @@ export const OPERATIONS: Operation[] = [
           good: r.good.length,
           bad: r.bad.length,
         });
-      for (const m of listMedia(ctx.project.dir))
-        rows.push({
-          kind: 'media',
-          name: m.path,
-          title: m.name,
-          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕', lut: 'LUT' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
-          media: m.kind,
-          folder: folderOf('media', m.path),
-          tags: [],
-        });
+      // the media files: on disk, or left in the cloud by live sync (the web version)
+      rows.push(...mediaRows(ctx.project.dir, folderOf));
       // files elements show that are not there: first, where they were, marked, to relink or download again
       rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
@@ -2382,7 +1955,7 @@ export const OPERATIONS: Operation[] = [
           tags: [],
           ...(c.missing ? { gone: true } : {}),
         });
-      for (const t of (await registry.run('list_templates', {}, ctx)) as { name: string; kind: string; duration: number; description: string }[])
+      for (const t of (await registry.run('list_templates', {}, ctx)) as TemplateSummary[])
         rows.push({
           kind: 'template',
           name: t.name,
@@ -2432,7 +2005,7 @@ export const OPERATIONS: Operation[] = [
           title: e.note,
           detail: e.address ?? '',
           folder: folderOf('example', e.id),
-          tags: e.tags,
+          tags: [],
           verdict: e.verdict,
           ...(e.still ? { still: e.still } : {}),
           ...(e.clip ? { clip: e.clip } : {}),
@@ -2501,7 +2074,7 @@ export const OPERATIONS: Operation[] = [
         exchange.usedElsewhere(ctx.project, scope === 'here' ? exchange.otherProjects(ctx.project) : others).map((x) => [`${x.kind}:${x.name}`, x.usedBy]),
       );
       for (const r of rows) {
-        if (r.kind !== 'composition' && r.kind !== 'asset') continue;
+        if (r.inline || (r.kind !== 'composition' && r.kind !== 'asset')) continue;
         const x = r.kind === 'composition' ? ctx.project.get('compositions', r.name).meta?.from : ctx.project.get('assets', r.name).from;
         if (x) r.from = x;
         const u = shared.get(`${r.kind}:${r.name}`);
@@ -2542,12 +2115,12 @@ export const OPERATIONS: Operation[] = [
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
         items: sortRows(withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
-        counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
+        counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])) as Record<Kind, number>,
         // the tags of what this view holds, below it too, before a tag narrows it: most used first
         tags: tagCounts(rows, at, i.kind),
       };
     },
-  },
+  }),
   ...FILING_OPERATIONS,
   DESCRIBE_OPERATION,
   {
@@ -2616,7 +2189,7 @@ export const OPERATIONS: Operation[] = [
     name: 'get_example',
     fr: 'FR1',
     description:
-      'One judged example in full: its verdict, note, scores, address, snapshot (exactly what was judged) and its frame as an image. search kind example lists the ids.',
+      'One judged example in full: its verdict, note, address, snapshot (exactly what was judged) and its frame as an image. search kind example lists the ids.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id (search kind example)' } } },
     positional: ['id'],
     image: true,
@@ -2625,21 +2198,19 @@ export const OPERATIONS: Operation[] = [
       return { ...e, file: e.still };
     },
   },
-  {
-    name: 'remove_example',
+  rpcOperation('remove_example', {
     destructive: true,
     fr: 'FR1',
     description:
       'Delete a judged example (a good or bad mark) whose judgement no longer holds: it leaves search kind example and the cases distill and check_examples read. The deletion is a commit: restore brings it back.',
     mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id (search kind example)' } } },
     positional: ['id'],
     run: (ctx, i) => {
       new Library(ctx.project).remove(i.id);
       forget(ctx.project, { kind: 'example', name: i.id });
       return { removed: i.id };
     },
-  },
+  }),
   {
     name: 'guard_example',
     fr: 'FR5',
@@ -2703,7 +2274,7 @@ export const OPERATIONS: Operation[] = [
       return {
         verdict: guarded.every((g) => g.caught) && !repeated.length ? 'pass' : 'fail',
         guarded,
-        open: bad.filter((x) => !x.guard).map((e) => ({ id: e.id, scope: e.scope, note: e.note, tags: e.tags })),
+        open: bad.filter((x) => !x.guard).map((e) => ({ id: e.id, scope: e.scope, note: e.note })),
         repeated,
       };
     },
@@ -2724,15 +2295,13 @@ export const OPERATIONS: Operation[] = [
       return r;
     },
   },
-  {
-    name: 'list_templates',
+  rpcOperation('list_templates', {
     fr: 'FR1',
     description:
       'Reusable clips, tracks and compositions promoted from good examples: name, kind, length and description. get_template reads one; use_template puts one in a composition.',
-    input: { type: 'object', properties: {} },
     run: (ctx) =>
       new Library(ctx.project).templates().map((t) => ({ name: t.name, kind: t.kind, duration: t.duration, description: t.description, from: t.from })),
-  },
+  }),
   {
     name: 'get_template',
     fr: 'FR1',
@@ -2893,156 +2462,13 @@ export const OPERATIONS: Operation[] = [
         );
     },
   },
-  {
-    name: 'show_in_studio',
-    writes: true,
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). Nothing in the project changes; an open Studio follows at once.",
-    input: {
-      type: 'object',
-      properties: {
-        composition: S.composition,
-        asset: { type: 'string', description: 'Asset name, instead of composition' },
-        t: { type: 'number', minimum: 0, description: 'Second to go to' },
-        element: { type: 'string', description: 'An element to pick (an element id is the same in every composition nested in it)' },
-        guide: {
-          type: 'string',
-          enum: ['onboarding', 'studio', 'library', 'timeline', 'preview', 'chat', 'comments', 'history', 'exports', 'projects'],
-          description:
-            "Plays a guide instead. onboarding (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it. library, timeline, preview, chat, comments (feedback), history, exports, projects: that panel's own guide, as its tab's ⓘ plays it (the pointer shows each use and says the mouse, touchpad and touch ways; rows the library demo needs are shown for the guide only, never saved).",
-        },
-        task: {
-          type: 'string',
-          enum: [
-            'composition',
-            'agent',
-            'range',
-            'feedback',
-            'chat',
-            'mention',
-            'find',
-            'filter',
-            'pick',
-            'bring',
-            'scrub',
-            'zoom',
-            'brush',
-            'circle',
-            'write',
-            'model',
-            'say',
-            'narrow',
-            'go',
-            'read',
-            'back',
-            'snapshot',
-            'start',
-            'queue',
-            'switch',
-            'new',
-            'move',
-          ],
-          description:
-            'With guide: start at this task. onboarding: composition … mention; library: find, filter, pick, bring; timeline: scrub, zoom, brush; preview: scrub, pick, circle; chat: write, mention, model; comments: say, narrow, go; history: read, back, snapshot; exports: start, queue; projects: switch, new, move.',
-        },
-        auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
-      },
-    },
-    run: (ctx, i) => {
-      if (!i.composition && !i.asset && !i.guide) throw new Error('say what to show: composition, asset or guide');
-      if (i.composition && !ctx.project.list('compositions').includes(i.composition)) throw new Error(`no composition "${i.composition}"`);
-      if (i.asset && !ctx.project.list('assets').includes(i.asset)) throw new Error(`no asset "${i.asset}"`);
-      // the Studio hears this file change on its event stream; out/ is never versioned
-      const show = { ...i, at: new Date().toISOString() };
-      fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });
-      fs.writeFileSync(path.join(ctx.project.dir, 'out', 'show.json'), JSON.stringify(show));
-      return show;
-    },
-  },
-  {
-    name: 'elements_at',
+  rpcOperation('elements_at', {
     fr: 'FR4',
     description:
       'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. With near, the other elements drawn nearest to the named ones, each with its gap. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
-    input: {
-      type: 'object',
-      required: ['t'],
-      properties: {
-        composition: S.composition,
-        asset: S.asset,
-        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }] },
-        to: { ...S.time, description: 'End of a stretch from t (seconds, "80f" or "4b"): what is on screen at any time in it' },
-        region: {
-          type: 'object',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
-          description: 'Only elements overlapping this rectangle, in composition pixels',
-        },
-        ...S.near,
-      },
-    },
     positional: ['composition', 't'],
-    run: async (ctx, i) => {
-      needTarget(i);
-      const c = ctx.project.compiled(target(i));
-      const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
-      // the renderer says layer and group; the answer says element and the composition it is in
-      const judged = <L extends { layer: string; group?: string }>({ layer: element, group, ...l }: L) => {
-        const asset = MG.layerOf(c, element)?.use ?? null;
-        const name = MG.layerOf(c, element)?.name;
-        const on = examples.filter((e) => e.layers?.includes(element) || e.layer === element || (asset && e.track === asset));
-        return {
-          element,
-          ...(name !== undefined ? { name } : {}),
-          ...(group ? { in: group } : {}),
-          ...l,
-          asset,
-          good: on.filter((e) => e.verdict === 'good').map((e) => e.id),
-          bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id),
-        };
-      };
-      const last = Math.max(0, c.frames - 1);
-      const clamp = (f: number) => Math.min(last, Math.max(0, f));
-      if (i.to !== undefined) {
-        if (i.near) throw new Error('near is about one frame: give t without to');
-        if (Array.isArray(i.t)) throw new Error('with to, t is one time: the start of the stretch');
-        const [a, b] = [clamp(toFrame(ctx, i, i.t)), clamp(toFrame(ctx, i, i.to))].sort((x, y) => x - y);
-        // every frame of a short stretch, at most 48 through a long one
-        const step = Math.max(1, Math.ceil((b - a) / 48));
-        const frames: number[] = [];
-        for (let f = a; f <= b; f += step) frames.push(f);
-        if (frames.at(-1) !== b) frames.push(b);
-        const seen = await layersAt(
-          ctx.renderer,
-          target(i),
-          frames.map((f) => f / c.meta.fps),
-          i.region,
-        );
-        return {
-          from: +(a / c.meta.fps).toFixed(3),
-          to: +(b / c.meta.fps).toFixed(3),
-          compositions: [...new Set(seen.flatMap((s) => s.groups))],
-          elements: overStretch(frames, c.meta.fps, seen).map(judged),
-        };
-      }
-      const frames = (Array.isArray(i.t) ? i.t : [i.t]).map((t: number | string) => clamp(toFrame(ctx, i, t)));
-      const seen = await layersAt(
-        ctx.renderer,
-        target(i),
-        frames.map((f) => f / c.meta.fps),
-        i.region,
-      );
-      const one = (f: number, r: (typeof seen)[number]) => ({
-        t: +(f / c.meta.fps).toFixed(3),
-        frame: f,
-        compositions: r.groups,
-        elements: i.near ? nearIn(r.layers, i.near, c.meta, i.max).map(({ l, gap }) => ({ ...judged(l), gap })) : r.layers.map(judged),
-      });
-      return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
-    },
-  },
+    run: elementsAt,
+  }),
   {
     name: 'still',
     fr: 'FR4',
@@ -3057,7 +2483,7 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       needTarget(i);
       const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
-      const draw = (outDir: string) => ctx.renderer.stills(target(i), frames, { theme: i.theme, outDir });
+      const draw = (outDir: string, requested = frames) => ctx.renderer.stills(target(i), requested, { theme: i.theme, outDir });
       const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
@@ -3141,24 +2567,18 @@ export const OPERATIONS: Operation[] = [
       return { file: rel(ctx, out) };
     },
   },
-  {
-    name: 'pin',
+  rpcOperation('pin', {
     writes: true,
     fr: 'FR4',
     description:
       'Freeze a composition as it is now, for a render later: returns a name (<composition>@<n>) that render takes as its composition and that keeps showing this version, whatever is edited after (its assets, translations and tokens too). A render of a pin releases it when it finishes; release=true drops one unused. Pins last while the server runs.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: { composition: S.composition, lang: S.lang, release: { type: 'boolean', default: false } },
-    },
     positional: ['composition'],
     run: (ctx, i) => {
       if (i.release) return { released: ctx.project.unpin(i.composition) };
       ctx.project.get('compositions', i.composition); // fails when there is no such composition
       return { pin: ctx.project.pin(i.composition, i.lang) };
     },
-  },
+  }),
   ...RENDER_OPERATIONS,
   {
     name: 'preview',
@@ -3290,92 +2710,71 @@ export const OPERATIONS: Operation[] = [
       };
     },
   },
-  {
-    name: 'list_projects',
+  rpcOperation('list_projects', {
     fr: 'FR1',
     description:
       'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name, and from ({ package, version }) for one opened from a project package; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
-    input: { type: 'object', properties: {} },
     run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
-  },
-  {
-    name: 'working_projects',
+  }),
+  rpcOperation('working_projects', {
     fr: 'FR1',
     description:
       'The projects the AI is answering in on this server right now, however the turn was started (a window, another window, MCP, the HTTP API): id and folder each. Read from memory, so cheap to ask often; the Studio asks every few seconds to mark them on its windows.',
-    input: { type: 'object', properties: {} },
     run: () => workingFolders().map((dir) => ({ id: projects.idOf(dir), dir })),
-  },
-  {
-    name: 'open_project',
+  }),
+  rpcOperation('open_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description: 'Remember a project folder (one with moga.json) and mark it opened now; returns its id.',
-    input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
     positional: ['dir'],
     run: (_ctx, i) => projects.openProject(i.dir),
-  },
-  {
-    name: 'indexed_folders',
+  }),
+  rpcOperation('indexed_folders', {
     fr: 'FR1',
     description:
       'The folders this person keeps projects in (a synced drive, a shared disk): every project in one lists with search kind project (found: that folder) without being opened first, so work continues on another computer from the files alone.',
-    input: { type: 'object', properties: {} },
     run: () => projects.indexedFolders(),
-  },
-  {
-    name: 'index_folder',
+  }),
+  rpcOperation('index_folder', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Index a folder this person keeps projects in (a synced drive, a shared disk), so search kind project lists every project in it without opening each; remove=true stops indexing it (its files stay). Kept in the MOGA home, not in a project; indexing a folder twice changes nothing. Returns the indexed folders.',
-    input: {
-      type: 'object',
-      required: ['dir'],
-      properties: {
-        dir: { type: 'string', description: 'Absolute path of the folder' },
-        remove: { type: 'boolean', default: false, description: 'Stop indexing dir instead' },
-      },
-    },
     positional: ['dir'],
     run: (_ctx, i) => projects.indexFolder(i.dir, i.remove),
-  },
-  {
-    name: 'export_project',
+  }),
+  rpcOperation('export_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where search kind project finds it on any computer that indexes that folder. Returns where it went.',
-    input: { type: 'object', properties: { to: { type: 'string', description: 'The folder to put it in (default: the first indexed folder)' } } },
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
-  },
+  }),
   {
     name: 'pack_project',
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
-      'Write this project as one .moga file (its folder zipped, all but out/) to out/<name>.moga, to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => {
-      const bytes = projects.packProject(ctx.project.dir);
-      const file = path.join(ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
-      fs.mkdirSync(ctx.outDir, { recursive: true });
+      'Write this project as one .moga file (its folder zipped, all but out/) to <to>/<name>.moga (to defaults to out/), to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
+    input: { type: 'object', properties: { to: { type: 'string', minLength: 1, description: 'Destination folder (default: out/)' } } },
+    run: (ctx, i) => {
+      const file = path.resolve(ctx.project.dir, i.to || ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
+      const bytes = projects.packProject(ctx.project.dir, file);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, bytes);
       return { file, bytes: bytes.length };
     },
   },
   ...FEEDBACK_EXPORT_OPERATIONS,
-  {
-    name: 'reveal',
+  rpcOperation('reveal', {
     writes: true,
     fr: 'FR4',
     description:
       "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. path is absolute or relative to the project. Returns the path.",
-    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', minLength: 1 } } },
     run: (ctx, i) => {
       const f = path.resolve(ctx.project.dir, i.path);
       if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
@@ -3383,15 +2782,16 @@ export const OPERATIONS: Operation[] = [
         process.platform === 'darwin'
           ? ['open', ['-R', f]]
           : process.platform === 'win32'
-            ? ['explorer.exe', [`/select,${f}`]]
+            ? ['explorer.exe', [`/select,"${f}"`]]
             : ['xdg-open', [path.dirname(f)]];
-      spawn(cmd, args, { detached: true, stdio: 'ignore' })
+      spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: process.platform === 'win32' })
         .on('error', () => {})
         .unref();
       return { path: f };
     },
-  },
+  }),
   ...PROJECT_OPERATIONS,
+  ...PRESENCE_OPERATIONS,
   {
     name: 'import_item',
     fr: 'FR1',
@@ -3523,21 +2923,8 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions; composition (with element: only those that changed that element, and for a component layer its component's code) only those that changed it. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.",
-    input: {
-      type: 'object',
-      properties: {
-        commit: { type: 'string', description: 'A commit id: what it changed, or with path that file as it was then' },
-        from: { type: 'string', description: 'With to: what changed over that stretch of commits' },
-        to: { type: 'string', description: 'Default: now' },
-        path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
-        ...elementHistory.LIST_INPUT,
-        snapshots: { type: 'boolean', default: false },
-        pending: { type: 'boolean', description: 'What agents changed that no one has looked at yet' },
-        all: { type: 'boolean', description: 'With pending: batches already decided too' },
-        limit: { type: 'integer', minimum: 1, default: 50 },
-      },
-    },
-    run: (ctx, i) => {
+    input: historyInputs.history,
+    run: (ctx, i: FromSchema<typeof historyInputs.history, { keepDefaultedPropertiesOptional: true }>) => {
       if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
       if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
       if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
@@ -3553,30 +2940,28 @@ export const OPERATIONS: Operation[] = [
     positional: ['from', 'to'],
     run: (ctx, i) => history.diff(ctx.project, i.from, i.to, i.path),
   },
-  {
-    name: 'changes',
+  rpcOperation('changes', {
     fr: 'FR1',
     description:
       'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per element, nested composition, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit. history and pending_changes give the commits; diff shows the raw file changes.',
-    input: review.CHANGES_INPUT,
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
-      const c = review.changes(ctx.project, r.from, r.to, undefined, { plays: i.plays === true });
+      const { basis, ...c } = review.changes(ctx.project, r.from, r.to, undefined, { plays: i.plays === true });
       // what the change was based on, in brief: a title and a line for each ref, and which elements it shaped
-      if (!c.basis) return c;
+      if (!basis) return c;
       const said = refs.describeAll(
         ctx,
-        c.basis.map((b) => b.ref),
+        basis.map((b) => b.ref),
       );
-      return { ...c, basis: c.basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
+      return { ...c, basis: basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
     },
-  },
+  }),
   {
     name: 'lookup',
     fr: 'FR1',
     description:
-      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
     input: {
       type: 'object',
       required: ['ref'],
@@ -3584,7 +2969,7 @@ export const OPERATIONS: Operation[] = [
         ref: {
           anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
           description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
         },
       },
     },
@@ -3595,20 +2980,12 @@ export const OPERATIONS: Operation[] = [
       return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
     },
   },
-  {
-    name: 'pending_changes',
+  rpcOperation('pending_changes', {
     fr: 'FR1',
     description:
       "What agents changed that no one has looked at yet, newest first: each batch is one agent's run of commits (a reply in a MOGA conversation, or an agent connected over MCP or the CLI, named by its program in client) up to anyone else's commit, with from..to for changes and review_change and the units still waiting for a decision. all=true lists decided batches too. Pass a batch's from and to to changes to see what it did field by field.",
-    input: {
-      type: 'object',
-      properties: {
-        limit: { type: 'integer', minimum: 1, default: 20, description: 'Most batches to return' },
-        all: { type: 'boolean', description: 'Also list batches already decided' },
-      },
-    },
     run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
-  },
+  }),
   {
     name: 'edit_change',
     fr: 'FR1',
@@ -3644,37 +3021,12 @@ export const OPERATIONS: Operation[] = [
       return { changed };
     },
   },
-  {
-    name: 'review_change',
+  rpcOperation('review_change', {
     fr: 'FR1',
     description:
       "Keep or take back elements of a change (units from history with commit or from..to; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays (only the fields the change touched, each to its value before it; an element it added goes, one it removed comes back); recorded as one commit, so undo puts it back; the feedback it answered opens again. A field a later edit changed again is left as it is and answered in conflicts (its value before, after and now), unless force=true writes it back too; changes lists them per unit beforehand. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
-    input: {
-      type: 'object',
-      required: ['decision'],
-      properties: {
-        from: { type: 'string' },
-        to: { type: 'string' },
-        commit: { type: 'string' },
-        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from history (c:teaser/endcard/logo); default every unit' },
-        decision: { enum: ['accept', 'rollback'] },
-        feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
-        tune: {
-          type: 'array',
-          description:
-            "accept only: values the person tuned before keeping it, each a path inside a field the unit changed (/elements/logo/props/fontSize) and its value. Written as one commit; where it differs from the agent's value it is told to the agent: on the thread of the feedback the element answered, or else as a resolved note on the element",
-          items: {
-            type: 'object',
-            required: ['unit', 'path', 'value'],
-            properties: { unit: { type: 'string' }, path: { type: 'string' }, value: {} },
-          },
-        },
-        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
-        force: { type: 'boolean', default: false, description: 'rollback only: also write back the fields a later edit changed again (conflicts)' },
-      },
-    },
     run: async (ctx, i) => {
       const r = stretch(ctx, i);
       const all = review.changes(ctx.project, r.from, r.to);
@@ -3686,7 +3038,7 @@ export const OPERATIONS: Operation[] = [
       });
       if (i.decision === 'accept') {
         // tuned first, as a commit of the person's own: what is kept is the agent's change with the person's values
-        const tune = (i.tune ?? []) as { unit: string; path: string; value: unknown }[];
+        const tune = i.tune ?? [];
         const tuned = tune.length
           ? await history.around(
               ctx.project,
@@ -3720,7 +3072,6 @@ export const OPERATIONS: Operation[] = [
             ...((u.layer ?? u.scene) ? { element: u.layer ?? u.scene } : {}),
             text: `留下了，但微调了：${review.tunedText(all.units, mine)}`,
             author: 'human',
-            tags: ['tuned'],
           })) as Note | undefined;
           if (note) await OPS.set_note_status!.run(ctx, { composition: u.composition, id: note.id, status: 'resolved' });
         }
@@ -3768,10 +3119,18 @@ export const OPERATIONS: Operation[] = [
           }
         const done = elementHistory.rollback(ctx.project, all.from, all.to, ids, { force: i.force === true, notes });
         const fb = review.settle(ctx.project, all.from, all.to, done.reverted, 'rolled_back', i.feedback);
-        return { decision: 'rolled_back', units: done.reverted, files: done.files, skipped: done.skipped, conflicts: done.conflicts, notes, ...feedbackOf(fb) };
+        return {
+          decision: 'rolled_back' as const,
+          units: done.reverted,
+          files: done.files,
+          skipped: done.skipped,
+          conflicts: done.conflicts,
+          notes,
+          ...feedbackOf(fb),
+        };
       });
     },
-  },
+  }),
   {
     name: 'show',
     fr: 'FR1',
@@ -3788,59 +3147,47 @@ export const OPERATIONS: Operation[] = [
     positional: ['commit', 'path'],
     run: (ctx, i) => history.show(ctx.project, i.commit, i.path),
   },
-  {
-    name: 'restore',
+  rpcOperation('restore', {
     fr: 'FR1',
     description:
       "Go back to a version: the files become what they were in that commit (before=true: what they were just before it, undoing it and everything after, as going back to before a message). paths= only those files. composition with element: only that element goes back (the rest of the project stays as it is now), with a component layer's code. Nothing is lost: the restore is a commit of its own, and restoring its parent undoes it.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['commit'],
-      properties: elementHistory.RESTORE_INPUT,
-    },
     positional: ['commit'],
-    run: (ctx, i) => elementHistory.restoreIn(ctx.project, { ...i, commit: i.commit }),
-  },
-  {
-    name: 'undo',
+    run: (ctx, i) => elementHistory.restoreIn(ctx.project, i),
+  }),
+  rpcOperation('undo', {
     fr: 'FR1',
     description:
       'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before.',
     mutates: true,
     keepsHistory: true,
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const c = history.undo(ctx.project, commitOf(ctx, 'undo', {}).author);
       return { id: c.id, message: c.message, undoes: c.undoes };
     },
-  },
-  {
-    name: 'revert',
+  }),
+  rpcOperation('revert', {
     fr: 'FR1',
     description:
       'Take back one change from history, any one, keeping every change after it (as git revert): its inverse is applied to the project as it is now, field by field, with elements found by id, so later changes to other elements or other fields stay. If a field it touched has changed again since, nothing is written and each conflict is named. Recorded as a commit, so it can be reverted in turn. history lists the commits.',
     mutates: true,
     keepsHistory: true,
-    input: { type: 'object', required: ['commit'], properties: { commit: { type: 'string', description: 'The commit to take back (history lists them)' } } },
     positional: ['commit'],
     run: (ctx, i) => {
       const r = revertCommit(ctx.project, i.commit, commitOf(ctx, 'revert', {}).author);
       return { id: r.commit?.id ?? null, message: r.commit?.message ?? 'nothing to take back: it is already undone', reverts: i.commit, files: r.files };
     },
-  },
-  {
-    name: 'redo',
+  }),
+  rpcOperation('redo', {
     fr: 'FR1',
     description: 'Put back the change the last undo took back. A new change after an undo means there is nothing to redo.',
     mutates: true,
     keepsHistory: true,
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const c = history.redo(ctx.project, commitOf(ctx, 'redo', {}).author);
       return { id: c.id, message: c.message, redoes: c.redoes };
     },
-  },
+  }),
   {
     name: 'undo_state',
     fr: 'FR1',
@@ -3852,21 +3199,16 @@ export const OPERATIONS: Operation[] = [
       return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
     },
   },
-  {
-    name: 'snapshot',
+  rpcOperation('snapshot', {
     writes: true,
     fr: 'FR1',
     description:
       'Name the current version (e.g. "给客户的第一版") with a commit in the history, so it is easy to find and go back to: history lists it, restore returns to it. The files do not change. Returns the commit.',
     keepsHistory: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: { name: { type: 'string', minLength: 1, maxLength: 80, description: 'What to call this version' } },
-    },
     positional: ['name'],
-    run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name }),
-  },
+    // A validated name is nonempty, so record writes a commit even when the files are unchanged.
+    run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name })!,
+  }),
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
@@ -3874,11 +3216,11 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  ...PROJECT_OPERATIONS.map((o) => o.name),
+  ...PROJECT_OPERATIONS.filter((o) => !IN_PROJECT.includes(o)).map((o) => o.name),
   'indexed_folders',
   'index_folder',
-  // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
-  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name),
+  // what MOGA keeps for the person (usage, the log, analytics, the beta), what it needs on the computer (doctor), and the account
+  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name).concat(ACCOUNT_ANYWHERE),
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
@@ -4048,6 +3390,8 @@ export const registry = {
     return withScope(scope, async () => {
       const t0 = performance.now();
       const mutates = !!OPS[name]?.mutates;
+      // an agent says where it is while it calls (ops/presence-agent.ts); a call never fails for it
+      const ended = parent ? () => {} : callStarts(ctx, name, input, mutates);
       try {
         const r = await registry.runOp(name, input, ctx);
         // a change is a step a person would look for; a read is kept only in memory, for an export
@@ -4057,6 +3401,8 @@ export const registry = {
       } catch (e) {
         logError(`op.${name}`, e, { ms: Math.round(performance.now() - t0), data: { input } });
         throw e;
+      } finally {
+        ended();
       }
     });
   },
@@ -4080,7 +3426,7 @@ export const registry = {
         if (!fixed || !validator(op)(fixed)) throw new Error(why);
         i = fixed;
       }
-      const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
+      const who = commitOf(ctx, name, op.mutates ? (mayWrite(ctx.project), checkClaims(ctx.project, ctx.by, i)) : i);
       checkChangeRefs(ctx, who);
       // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
       const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
@@ -4099,7 +3445,7 @@ export const registry = {
         ? [await change(), after()]
         : [await op.run(ctx, i, prepared), null];
     if (now) {
-      const r = reminder(before, now, notesOf(ctx.project, comp!));
+      const r = reminder(before, now, notesFor(ctx, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
     }
     // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that

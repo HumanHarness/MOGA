@@ -8,15 +8,17 @@
 import { Canvas, computed, Scroll, signal, Text, token, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { here } from '../scope';
+import { rpc } from '../api';
 import { tell } from '../store';
 import { Button, Hint } from '../ui/button';
 import { TextField } from '../ui/field';
 import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
 import { Slider } from '../ui/scrub';
 import { POINTER } from '../ui/cursors';
+import type { RpcResults } from '../../core/operation-rpc.ts';
 import type { Tokens } from '../../core/types.ts';
-import { layerFocus } from './layer-focus';
+import { valueFocus } from './adjusted';
 import { reloadTokens, tokenList } from './choices';
 import { easeStops } from './params';
 import { progressAt, specInto, type CurveStop } from './curve-maths';
@@ -32,18 +34,18 @@ const LIST_H = 420;
 const THUMB = { width: 64, height: 34 };
 
 /** The person's own presets as curve_presets last answered (null: not asked yet), and whether they are on the account. */
-type Mine = { presets: { id: string; name: string; ease: CurvePreset['ease'] }[]; synced: boolean };
-const mine = signal<Mine | null>(null);
-const keepMine = (r: Mine) => mine.set({ presets: r.presets, synced: r.synced });
-/** Asks for the person's own presets again (syncing them with the account when signed in). */
-const loadMine = () => void op<Mine>('curve_presets').then(keepMine, () => undefined);
-const deleteMine = (id: string) =>
-  void op<Mine>('delete_curve_preset', { id })
-    .then(keepMine)
-    .catch((e: Error) => tell(e.message));
+const mine = signal<RpcResults['curve_presets'] | null>(null);
+
+// Shared by all project windows. A confirmed write or a newer read supersedes an outstanding list.
+let listRequest = 0;
+function keepWrite(result: RpcResults['curve_presets']) {
+  listRequest++;
+  mine.set(result);
+}
 
 /** `name`: the value whose keyframes it eases; `stops` its keyframes, `active` the ones edited. */
 export function CurvePresets(props: { name: () => string | null; stops: () => CurveStop[]; active: () => number[]; tokens: () => Tokens }) {
+  const w = here();
   const open = signal(false);
   const name = signal('');
   const spring = signal(DRAFT_SPRING);
@@ -64,8 +66,8 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
   };
   /** The project's own ease tokens. */
   const own = computed(() =>
-    (tokenList(layerFocus()?.composition ?? '') ?? [])
-      .filter((t) => t.own && !t.kit && EASE_TYPES.has(t.type))
+    (tokenList(valueFocus()?.composition ?? '') ?? [])
+      .filter((t) => t.own && !t.kit && EASE_TYPES.has(t.type ?? ''))
       .map((t): CurvePreset => ({
         name: t.name || t.ref.replace(/^\{|\}$/g, ''),
         ease: t.ref,
@@ -77,26 +79,43 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
     if (!value) return tell(tr('curve.save_token_already'));
     const label = name().trim() || tr('curve.save_default_name');
     const taken = new Set((tokenList('') ?? []).map((t) => t.ref));
-    void op('put_token', { ref: easeRef(label, taken), ...value, name: label })
-      .then(() => {
-        reloadTokens();
-        name.set('');
-        tell(tr('curve.saved_project', { name: label }));
-      })
-      .catch((e: Error) => tell(e.message));
+    void rpc('put_token', { ref: easeRef(label, taken), ...value, name: label }, w)
+      .then(() =>
+        w.run(() => {
+          reloadTokens();
+          name.set('');
+          tell(tr('curve.saved_project', { name: label }));
+        }),
+      )
+      .catch((e: Error) => w.run(() => tell(e.message)));
   };
   const saveMine = () => {
     const ease = asOwn(eases()[0], props.tokens());
     if (!ease) return tell(tr('curve.save_token_already'));
     const label = name().trim() || tr('curve.save_default_name');
-    void op<Mine>('save_curve_preset', { name: label, ease })
-      .then((r) => {
-        keepMine(r);
-        name.set('');
-        tell(tr('curve.saved_mine', { name: label }));
-      })
-      .catch((e: Error) => tell(e.message));
+    void rpc('save_curve_preset', { name: label, ease }, w)
+      .then((r) =>
+        w.run(() => {
+          keepWrite(r);
+          name.set('');
+          tell(tr('curve.saved_mine', { name: label }));
+        }),
+      )
+      .catch((e: Error) => w.run(() => tell(e.message)));
   };
+  const loadMine = () => {
+    const request = ++listRequest;
+    void rpc('curve_presets', {}, w).then(
+      (r) => {
+        if (request === listRequest) w.run(() => mine.set(r));
+      },
+      () => undefined,
+    );
+  };
+  const deleteMine = (id: string) =>
+    void rpc('delete_curve_preset', { id }, w)
+      .then((r) => w.run(() => keepWrite(r)))
+      .catch((e: Error) => w.run(() => tell(e.message)));
   const saver = menuOpener();
   const saveItems = (): MenuEntries => [
     { label: tr('curve.save_mine'), icon: 'user', onSelect: saveMine, testID: 'curve-save-mine' },

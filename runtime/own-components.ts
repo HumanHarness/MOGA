@@ -44,7 +44,7 @@ function define(tag: string, c: StageComponent): Promise<string | null> {
   return defined.get(key)!;
 }
 export async function loadComponents(C: Compiled) {
-  own.clear();
+  const prepared = new Map<string, Own>();
   const used = new Set(
     [C, ...Object.values(C.nested || {})].flatMap((c) =>
       layersOf(c)
@@ -58,9 +58,10 @@ export async function loadComponents(C: Compiled) {
       .map(async ([tag, c]) => {
         const name = await define(tag, c);
         const defaults = Object.fromEntries(Object.entries(c.props).map(([k, p]) => [k, p.default]));
-        if (name) own.set(tag, { name, props: c.props, defaults });
+        if (name) prepared.set(tag, { name, props: c.props, defaults });
       }),
   );
+  return prepared;
 }
 
 // A project component's elements carried from the view a load replaces to the one it builds, by layer and element
@@ -75,10 +76,14 @@ export function keepComponents(root: HTMLElement): boolean {
     (spare.get(el.dataset.own!) ?? spare.set(el.dataset.own!, []).get(el.dataset.own!)!).push(el);
   return true;
 }
-/** A kept element for this layer and element name, marked as such, or a new one. */
+/** A kept element for this layer and element name, marked as such, or a new one, filling the layer's box. Only its
+ * size is set: a kept one styled itself when it first drew (a centred line: display flex) and builds only once, so its
+ * whole style written over drew it wrong after every load (a theme, a look such as the preview's half size, an edit). */
 export function componentElement(key: string, name: string): HTMLElement {
   const e = spare?.get(key)?.pop() ?? document.createElement(name);
   e.dataset.own = key;
+  e.style.width = '100%';
+  e.style.height = '100%';
   return e;
 }
 /** The build is done: what was kept and not used again goes. */

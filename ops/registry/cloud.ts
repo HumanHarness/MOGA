@@ -3,12 +3,68 @@
 // lists these right after the package and Hub operations, so they sit together on every surface.
 import type { Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
+import { RENDER_ANYWHERE, RENDER_OPERATIONS } from './cloud-renders.ts';
 import * as sync from '../cloud-sync.ts';
 import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 import { ORG_OPERATIONS } from './orgs.ts';
+import { SHARE_OPERATIONS } from './shares.ts';
+import { E2EE_OPERATIONS } from './e2ee.ts';
+import { listProjects, openProject } from '../projects.ts';
+import { placeLinks, WEB_APP, type Place } from '../../core/place-link.ts';
+
+/** The account and the cloud projects it keeps run outside a project too: an agent signs the person in before it has one.
+ * So does setting a person's plan (staff), which has nothing to do with a project. */
+export const ACCOUNT_ANYWHERE = [
+  'hub_sign_in',
+  'hub_sign_in_check',
+  'hub_sign_out',
+  'hub_me',
+  'cloud_projects',
+  'cloud_open',
+  'e2ee_status',
+  'e2ee_setup',
+  'e2ee_unlock',
+  'hub_plan',
+  ...RENDER_ANYWHERE,
+];
 
 export const CLOUD_OPERATIONS: Operation[] = [
+  {
+    name: 'link',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'A link that opens this project in MOGA at a place in it, to hand the person when they should look at something (a change to check, a composition): desktop opens it in the MOGA app on this computer (moga://), web in the browser on any computer the person signs in on (only for a project saved to the cloud: cloud_save). composition, asset or reference: the tab in front; diff: a version (the commit an edit answered) shows that change before and after, or from..to two versions; t: where the playhead stands, in seconds. The project is remembered as opened, so the app finds it.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: { type: 'string' },
+        asset: { type: 'string' },
+        reference: { type: 'string', description: 'A reference video, by its path' },
+        diff: { type: 'string', description: 'A version (commit), or <from>..<to>' },
+        t: { type: 'number', description: 'Seconds' },
+      },
+    },
+    run: (ctx, i) => {
+      const diff = typeof i.diff === 'string' && i.diff ? i.diff.split('..') : null;
+      const place: Place = {
+        project: cloud.bindingOf(ctx.project.dir)?.project,
+        local: openProject(ctx.project.dir).id,
+        tab: i.composition
+          ? { kind: 'composition', name: String(i.composition) }
+          : i.asset
+            ? { kind: 'asset', name: String(i.asset) }
+            : i.reference
+              ? { kind: 'reference', name: String(i.reference) }
+              : undefined,
+        diff: diff ? (diff.length > 1 ? { from: diff[0]!, to: diff[1]! } : { to: diff[0]! }) : undefined,
+        t: typeof i.t === 'number' ? i.t : undefined,
+      };
+      return placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP);
+    },
+  },
   {
     name: 'cloud_save',
     writes: true,
@@ -23,7 +79,13 @@ export const CLOUD_OPERATIONS: Operation[] = [
         space: { type: 'string', description: 'The first save only: an organization of yours (org_…, hub_orgs) to keep it, instead of your own space' },
       },
     },
-    run: (ctx, i) => cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space }),
+    run: async (ctx, i) => {
+      const r = await cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space });
+      // a project's first save makes it a cloud project, and every cloud project is live-synced: its room joined now,
+      // in the host. The web version has no keepLive tick to find it later, so the rail said offline until a reload
+      live.resumeLiveSync(ctx.project.dir);
+      return r;
+    },
   },
   {
     name: 'cloud_pull',
@@ -50,10 +112,10 @@ export const CLOUD_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Turn auto sync or live sync for every project on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). auto: every project MOGA works on is kept in step with its cloud save, so you can carry on from another computer. live: every project the app opens is live synced (see live_sync) with no click, saved to the cloud first; one turned off with live_sync stays off. What is left out stays as it was. Only the person's own answer sets them. Needs hub_sign_in to do anything.",
-    input: { type: 'object', properties: { auto: { type: 'boolean' }, live: { type: 'boolean' } } },
+      "Turn auto sync on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it): every project MOGA works on is kept in step with its cloud save by saving and taking in whole snapshots, so you can carry on from another computer. A cloud project the app or `moga serve` has open is live-synced instead (live_sync), always. Only the person's own answer sets it. Needs hub_sign_in to do anything.",
+    input: { type: 'object', properties: { auto: { type: 'boolean' } } },
     positional: ['auto'],
-    run: (_ctx, i) => sync.setAutoSync({ auto: i.auto, live: i.live }),
+    run: (_ctx, i) => sync.setAutoSync({ auto: i.auto }),
   },
   {
     name: 'live_sync',
@@ -61,17 +123,49 @@ export const CLOUD_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Turn live sync on or off for this project (docs/decisions/sync.md): every copy of it that is open, in another browser tab or on another computer, edits one project through its room on MOGA Hub, and a change made in one shows in the others at once. on: true saves the project to the cloud first when it is not there yet (with progress; cloud_save), and its cloud project is its room, so opening it on another computer (cloud_open) and turning live sync on there joins it; room joins another copy's room instead, which makes this project that one. on: false stops, and keeps it off when live sync is on for every project (set_cloud_sync live). Answers its state (connecting, live, offline, error, off), the room and its revision; joining: this copy is still getting the project. Only the person's own answer turns it on. Needs hub_sign_in.",
+      "Live sync for this project (docs/decisions/sync.md): every cloud project is live-synced, as a Figma file is, with no switch: every copy of it that is open, in another browser tab or on another computer, edits one project through its room on MOGA Hub, and a change made in one shows in the others at once (as many devices at once as its owner's plan allows). on: true puts a project not yet in the cloud there (with progress; cloud_save) and syncs it from then on; opening it on another computer (cloud_open) joins the same room; room joins another copy's room instead, which makes this project that one. on: false is refused for a cloud project (keep a copy that was never saved to the cloud, or cloud_delete it). Answers its state (connecting, live, offline, error, off), the room and its revision; joining: this copy is still getting the project. Only the person's own answer puts a project in the cloud. Needs hub_sign_in.",
     input: {
       type: 'object',
       required: ['on'],
       properties: {
         on: { type: 'boolean' },
         room: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', description: "Another copy's room to join; its project replaces this one's files" },
+        fresh: {
+          type: 'boolean',
+          description: 'Make a new cloud project even when one of the same name exists (refused otherwise: join that one with room, or open it)',
+        },
       },
     },
     positional: ['on'],
-    run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room, { ...reportTo(ctx), progress: ctx.progress }),
+    run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room, { ...reportTo(ctx), progress: ctx.progress, fresh: i.fresh }),
+  },
+  {
+    name: 'live_sync_restore',
+    writes: true,
+    fr: 'FR1',
+    description:
+      "Put back the values overwritten when a copy came back online (docs/decisions/sync.md#offline): live_sync_status says over { n, by, mine } when edits made away overwrote newer values another device set meanwhile (mine: false), or another device's did that to this one's (mine: true). This writes those values back as an edit here, which syncs like any other. Answers the files written.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.restoreOverwritten(ctx.project.dir),
+  },
+  {
+    name: 'live_sync_seen',
+    writes: true,
+    fr: 'FR1',
+    description:
+      "The person saw that this project's cloud project was deleted (live_sync_status says off with deleted): it becomes a project of this computer like any other, and the status no longer says deleted. Answers the folder's link (local, joining, live, viewing, leaving, left; ops/project-link.ts).",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.seenLeft(ctx.project.dir),
+  },
+  {
+    name: 'live_sync_reconnect',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Start live sync asking the room again after it stopped: a project offline for 10 minutes stops reconnecting on its own (live_sync_status says paused), so a Hub that cannot be reached costs nothing. Answers the status.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.reconnectLiveSync(ctx.project.dir),
   },
   {
     name: 'live_sync_status',
@@ -114,7 +208,11 @@ export const CLOUD_OPERATIONS: Operation[] = [
         id: { type: 'string', description: 'The cloud project (pj…)' },
         snapshot: { type: 'string' },
         name: { type: 'string', maxLength: 80 },
-        later: { type: 'boolean', description: "Someone else's project: open it before its large media files are in, and bring them with fetch_media" },
+        later: {
+          type: 'boolean',
+          description:
+            'Open it before its large media files are in, and bring them with fetch_media (one of your own too: until one is in, saving and live sync take it as the cloud has it, never as deleted)',
+        },
       },
     },
     positional: ['id'],
@@ -124,10 +222,15 @@ export const CLOUD_OPERATIONS: Operation[] = [
     name: 'cloud_delete',
     fr: 'FR1',
     description:
-      'Delete one of your cloud projects for good: its snapshots, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are. Needs hub_sign_in.',
+      'Delete one of your cloud projects for good: its snapshots and media, and its public page if it has one; its space comes back to your quota. Folders on any computer stay as they are and sync no more (a copy open here stops live sync). Needs hub_sign_in.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
-    run: (_ctx, i) => cloud.deleteCloudProject(i.id),
+    // every folder here that syncs it is leaving while the Hub deletes it, then local (ops/project-link.ts)
+    run: (ctx, i) =>
+      live.leaveCloud(i.id, [ctx.project.dir, ...listProjects().flatMap((e) => (e.missing ? [] : [e.dir]))], () => cloud.deleteCloudProject(i.id)),
   },
+  ...RENDER_OPERATIONS,
   ...ORG_OPERATIONS,
+  ...SHARE_OPERATIONS,
+  ...E2EE_OPERATIONS,
 ];

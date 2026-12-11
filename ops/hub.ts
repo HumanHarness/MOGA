@@ -23,7 +23,8 @@ import { addLater } from './media-later.ts';
 import type { MediaInfo } from './media-meta.ts';
 
 export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS, hubUrl, session, token, type HubAs, type HubUser } from './hub-session.ts';
-import { authed, hubUrl, saveSession, session, token, type HubUser } from './hub-session.ts';
+import { authed, hubUrl, saveSession, session, surfaceHeader, token, type HubUser } from './hub-session.ts';
+import { mogaAgent } from './user-agent.ts';
 
 export type HubCard = {
   name: string;
@@ -94,9 +95,12 @@ export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 
 export async function call<T>(p: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...init?.headers } });
+    res = await fetch(hubUrl() + p, { ...init, headers: { ...mogaAgent(), ...surfaceHeader(), ...init?.headers } });
   } catch (e) {
-    throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
+    // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
+    const err = e as Error & { cause?: unknown };
+    const cause = err.cause instanceof Error ? err.cause.message : err.cause ? String(err.cause) : '';
+    throw new Error(`the online library is unreachable (offline?): ${err.message}${cause ? ` (${cause})` : ''} [${err.name}, ${new URL(hubUrl()).host}]`);
   }
   const text = await res.text();
   let body: unknown;
@@ -428,22 +432,6 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
   return { ...openProject(dir), ...(later.length ? { later: later.length } : {}) };
 }
 
-/** open_pack's input: a packed project or a package, by its bytes or where it is. */
-export const OPEN_PACK_INPUT = {
-  type: 'object',
-  properties: {
-    data: { type: 'string', description: 'The file, base64' },
-    path: { type: 'string' },
-    name: { type: 'string', maxLength: 80 },
-    url: {
-      type: 'string',
-      description:
-        "Where it is on the web. Alone (no data or path), it is downloaded from there: a .moga file on a server that sends parts of files opens once its documents are in, and its large media come after it (fetch_media); a package is downloaded whole. With data, a package's record keeps it.",
-    },
-    builds: { type: 'object', description: "A package: its components' modules by tag (the Hub's live preview has them)" },
-  },
-} as const;
-
 /** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. Given only a
  * url, it is downloaded from there: a .moga file is read in pieces where the server can (open-link.ts), so it opens
  * before its large media are in. */
@@ -621,11 +609,26 @@ export type SignIn = {
 /** Starts signing in: a code for the person to confirm at verification_uri_complete (Google or GitHub). */
 export const signIn = () => call<SignIn>('/v1/auth/device', { method: 'POST' });
 
-/** Asks once whether the code was confirmed; when it was, keeps the session on this computer. */
-export async function signInCheck(deviceCode: string): Promise<{ pending: true; slow?: boolean } | { user: HubUser }> {
+/** Starts signing in in this browser, instead of with a code (the web version at a cloud project's address): the page
+ * to send the browser to, and the verifier to finish with (signInCheck { code, code_verifier }) once the sign-in
+ * page sends it back to redirect, with ?code and ?state. PKCE (S256), so the Hub needs no secret. */
+export function signInHere(redirect: string, state?: string): { url: string; code_verifier: string } {
+  // hex: the web version's Buffer has no base64url
+  const verifier = crypto.randomBytes(32).toString('hex');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const u = new URL('/v1/auth/authorize', hubUrl());
+  u.search = new URLSearchParams({ redirect_uri: redirect, code_challenge: challenge, ...(state ? { state } : {}) }).toString();
+  return { url: u.href, code_verifier: verifier };
+}
+
+/** Asks once whether the code was confirmed; when it was, keeps the session on this computer. With a browser's
+ * code (signInHere) instead of a device code, the session is kept at once, or the call fails. */
+export async function signInCheck(
+  deviceCode: string | { code: string; code_verifier: string },
+): Promise<{ pending: true; slow?: boolean } | { user: HubUser }> {
   const r = await call<{ pending?: boolean; slow?: boolean; token?: string; user?: HubUser }>('/v1/auth/token', {
     method: 'POST',
-    body: JSON.stringify({ device_code: deviceCode }),
+    body: JSON.stringify(typeof deviceCode === 'string' ? { device_code: deviceCode } : deviceCode),
     headers: { 'content-type': 'application/json' },
   });
   if (r.pending || !r.token || !r.user) return { pending: true, ...(r.slow ? { slow: true } : {}) };

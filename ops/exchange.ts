@@ -26,7 +26,7 @@ import { componentsDir } from './components.ts';
 import { folderHash, records, setRecord } from './packages.ts';
 import { collectText } from '../core/i18n.ts';
 import { resolveMedia } from './media-ids.ts';
-import type { Asset, Doc, MotionPreset, Origin, TokenTree } from '../core/types.ts';
+import type { Asset, Doc, Layer, MotionPreset, Origin, TokenTree } from '../core/types.ts';
 
 export type Kind = 'compositions' | 'assets';
 export type ImportResult = {
@@ -208,6 +208,41 @@ function addTokens(p: Project, add: TokenTree): void {
 
 /** Copies one composition or asset from `src` (a project, or an unpacked bundle laid out like one) into `dst`. */
 export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o: { as?: string; from?: Origin } = {}): ImportResult {
+  const names = new Map<string, string>();
+  const dependencies = kind === 'compositions' ? compositionDependencies(src, name) : [];
+  const copies = dependencies.map((child) => {
+    const copy = copyDefinition(src, dst, kind, child, {}, names);
+    names.set(child, copy.name);
+    return copy;
+  });
+  const result = copyDefinition(src, dst, kind, name, o, names);
+  for (const child of copies) {
+    for (const key of ['components', 'media', 'tokens', 'presets', 'warnings'] as const) result[key] = [...new Set([...result[key], ...child[key]])];
+    for (const key of ['copied', 'shared'] as const) result.assets[key] = [...new Set([...result.assets[key], ...child.assets[key]])];
+    result.assets.renamed.push(...child.assets.renamed);
+    for (const [lang, n] of Object.entries(child.strings)) result.strings[lang] = (result.strings[lang] ?? 0) + n;
+  }
+  return result;
+}
+
+function compositionDependencies(p: Project, root: string) {
+  const done = new Set<string>(),
+    visiting = new Set<string>(),
+    files = new Set(p.list('compositions'));
+  function visit(name: string) {
+    if (done.has(name) || !files.has(name)) return;
+    if (visiting.has(name)) throw new Error(`composition "${name}" nests itself`);
+    visiting.add(name);
+    MG.nestedNames(wholeOf(p, 'compositions', name)).forEach(visit);
+    visiting.delete(name);
+    done.add(name);
+  }
+  visit(root);
+  done.delete(root);
+  return [...done];
+}
+
+function copyDefinition(src: Project, dst: Project, kind: Kind, name: string, o: { as?: string; from?: Origin }, names: Map<string, string>): ImportResult {
   if (path.resolve(src.dir) === path.resolve(dst.dir)) throw new Error(`"${name}" is in this project already`);
   const from: Origin = o.from ?? { project: idOf(src.dir), projectName: src.name, name, version: head(src)?.id };
   const result: ImportResult = {
@@ -250,7 +285,11 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
   if (kind === 'compositions') {
     const doc = resolveMedia(src.dir, structuredClone(src.get('compositions', name)));
     if (result.presets.length) doc.motion = { ...bring, ...doc.motion };
-    for (const { layer: l } of MG.docLayers(doc, false)) if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
+    for (const { layer: l } of MG.docLayers(doc, false)) {
+      if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
+      const child = l.props?.composition;
+      if (l.type === 'composition' && typeof child === 'string' && names.has(child)) l.props = { ...l.props, composition: names.get(child)! };
+    }
     // its notes are a conversation about the original (the original project's library), not about this copy
     doc.meta = { ...doc.meta, from };
     dst.put('compositions', target, doc);
@@ -330,13 +369,19 @@ export function exportBundle(
   const files: [string, string][] = [];
   // the documents are written with their files' paths: the bundle is read as a small project of its own
   const docs: [string, unknown][] = [[path.join(out, kind, `${name}.json`), doc]];
-  if (kind === 'compositions')
-    for (const a of assetsUsed(doc as Doc)) if (p.list('assets').includes(a)) docs.push([path.join(out, 'assets', `${a}.json`), p.get('assets', a)]);
+  const dependencies = copy && kind === 'compositions' ? compositionDependencies(p, name) : [];
+  const definitions = dependencies.map((n) => wholeDoc(p, n));
+  if (kind === 'compositions') {
+    dependencies.forEach((n) => docs.push([path.join(out, kind, `${n}.json`), p.get(kind, n)]));
+    for (const a of new Set([doc as Doc, ...definitions].flatMap(assetsUsed)))
+      if (p.list('assets').includes(a)) docs.push([path.join(out, 'assets', `${a}.json`), p.get('assets', a)]);
+  }
   for (const [f, v] of docs) {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, JSON.stringify(resolveMedia(p.dir, v), null, 2) + '\n');
   }
   const whole = itemDoc(p, kind, name);
+  if (dependencies.length) whole.precomps = Object.fromEntries(dependencies.map((n, i) => [n, definitions[i]!]));
   const missing: string[] = [];
   for (const m of mediaIn(whole))
     if (fs.existsSync(path.join(p.dir, m))) files.push([path.join(p.dir, m), path.join(out, m)]);
@@ -362,6 +407,7 @@ export function exportBundle(
     whole.motion = { ...presets, ...whole.motion };
   }
   const strings = stringsOf(p, whole);
+  for (const d of definitions) for (const [lang, entries] of Object.entries(stringsOf(p, d))) Object.assign((strings[lang] ??= {}), entries);
   for (const [lang, m] of Object.entries(strings)) write(`locales/${lang}.json`, m);
   const tokens = tokensNeeded(p, whole, kitTokens());
   const hasTokens = flatRefs(tokens).length > 0;
@@ -539,12 +585,34 @@ export function usedElsewhere(p: Project, others = otherProjects(p)): Shared[] {
  * copy now follows that version. Assets the copy's layers use are pointed back at the original's names; the assets
  * themselves are not written back.
  */
+function originalElements(here: Project, elements: Layer[], original: Layer[]): Layer[] {
+  return elements.map((instance) => {
+    const was = original.find((e) => e.id === instance.id);
+    const name = instance.props?.composition;
+    if (!was?.elements || instance.type !== 'composition' || typeof name !== 'string') return instance;
+    const doc = here.get('compositions', name);
+    const { composition: _ref, ...props } = instance.props!;
+    return {
+      ...instance,
+      props,
+      camera: doc.camera,
+      background: doc.meta?.background,
+      sequence: doc.sequence,
+      label: doc.meta?.label,
+      icon: doc.meta?.icon,
+      elements: originalElements(here, doc.elements ?? [], was.elements),
+    };
+  });
+}
+
 export function pushBack(here: Project, origin: Project, kind: Kind, name: string): { project: string; name: string } {
   const mine = here.get(kind as 'compositions', name) as Doc & Asset;
   const from = kind === 'compositions' ? mine.meta?.from : mine.from;
   if (!from) throw new Error(`"${name}" was not copied from another project: there is no original to change`);
   const copy = structuredClone(mine);
   if (kind === 'compositions') {
+    const old = origin.get('compositions', from.name);
+    if (old.elements?.some(MG.isGroup)) copy.elements = originalElements(here, copy.elements ?? [], old.elements);
     // an asset copied under a new name (title-2) is the original's title there
     const back = new Map<string, string>();
     for (const a of here.list('assets')) {

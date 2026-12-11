@@ -1,11 +1,13 @@
 // What @ in the composer can point at, and how a query ranks it: open tabs, feedback already given, assets, the
 // parts of what is on screen, templates, skills, and the product's codebases, sites, documents and lint rules. Split from chat.tsx.
 import { type IconName } from '../ui/icon';
-import { fileUrl, type Codebase, type Example, type Ref } from '../api';
+import { fileUrl, type Codebase, type Example, type Ref, type Site } from '../api';
 import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote } from '../store';
 import { clock, span } from './draft';
-import { localDetail } from './assets';
+import { iconOf, localDetail, refOf, type Row } from './assets-library';
 import { quoteSelection } from './feedback';
+import { iconOfComposition } from '../ui/labels';
+import { compositionIcon, elementLook } from './labels';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 
@@ -31,11 +33,9 @@ export type Option = {
 // which searches every file; the look comes first: tokens, components, styles)
 export const codebases = scoped<Codebase[]>([]);
 /** Websites kept for their look (list_sites). */
-export const sites = scoped<{ name: string; url: string; title: string }[]>([]);
-/** Documents brought to read (a PDF, a Word file, notes), as browse lists them. */
-export const documents = scoped<{ name: string; title: string }[]>([]);
-/** The project's lint rules (taste rules), as browse lists them: @ one to talk about it. */
-export const rules = scoped<{ name: string; detail: string }[]>([]);
+export const sites = scoped<Site[]>([]);
+/** Items fetched across library folders when @ opens. */
+export const mentionRows = scoped<Row[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
 export type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
 export const codeHits = scoped<CodeRow[]>([]);
@@ -66,28 +66,6 @@ export function codeOptions(query: string): Option[] {
         search: w.url,
         ref: { kind: 'site', id: w.name, label: w.name },
       });
-  for (const d of documents())
-    if (words.every((x) => `${d.name} ${d.title} 文档 document pdf word`.toLowerCase().includes(x)))
-      out.push({
-        key: 'document:' + d.name,
-        label: d.name,
-        detail: tr('chat.document_detail', { title: d.title }),
-        group: tr('chat.g.assets'),
-        icon: 'file-text',
-        search: d.title,
-        ref: { kind: 'document', id: d.name, label: d.name },
-      });
-  for (const r of rules())
-    if (words.every((x) => `${r.name} ${r.detail} 规则 lint rule`.toLowerCase().includes(x)))
-      out.push({
-        key: 'rule:' + r.name,
-        label: r.name,
-        detail: localDetail(r.detail),
-        group: tr('chat.g.rules'),
-        icon: 'ruler',
-        search: r.detail,
-        ref: { kind: 'rule', id: r.name, label: r.name },
-      });
   for (const f of codeHits()) {
     const at = f.name.slice(0, f.name.lastIndexOf('/'));
     out.push({
@@ -108,11 +86,54 @@ export function fileOf(e: Example): { name: string; icon: IconName; time?: strin
   const time = span(e.from ?? e.t, e.to);
   if (e.reference) return { name: e.reference.split('/').pop() ?? e.reference, icon: 'video', time };
   if (e.asset && !e.composition) return { name: e.asset, icon: 'shapes', time };
-  return { name: e.composition ?? e.asset ?? e.id, icon: 'clapperboard', time };
+  return { name: e.composition ?? e.asset ?? e.id, icon: compositionIcon(e.composition), time };
 }
 /** Where a piece of feedback sits, as a path: project › scene › element (the file and its time are in the chip). */
 export const whereOf = (scene?: string, element?: string) => [info()?.name, scene, element].filter(Boolean).join(' › ');
 export const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
+/** Feedback already given: the open notes on the composition in front, then good and bad examples, newest first. It
+ * reads no playhead, so the palette's list built from it is not rebuilt on every frame while the preview plays. */
+export function feedbackOptions(): Option[] {
+  const tl = timeline();
+  const out: Option[] = [];
+  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
+    out.push({
+      key: 'note:' + n.id,
+      label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
+      detail: n.text,
+      file: { name: tl?.composition ?? '', icon: compositionIcon(tl?.composition), time: span(n.t, n.to) },
+      search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
+      group: tr('chat.g.feedback'),
+      icon: 'message-square',
+      ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
+    });
+  // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable
+  for (const e of examples().slice().reverse())
+    out.push({
+      key: 'example:' + e.id,
+      label: whereOf(e.scene, e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : undefined)),
+      detail: e.note,
+      file: fileOf(e),
+      verdict: e.verdict,
+      thumb: e.still ? fileUrl(e.still) : undefined,
+      group: tr('chat.g.feedback'),
+      icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
+      search: [
+        e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
+        ...(e.mentions ?? []).map((m) => '@' + m),
+        e.address,
+        e.reference,
+        e.layer,
+        e.track,
+        e.asset,
+        ...(e.layers ?? []),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      ref: { kind: 'example', id: e.id, label: `${e.address ?? ''} ${e.note.slice(0, 12)}`.trim() },
+    });
+  return out;
+}
 export function mentionOptions(query: string): Option[] {
   const tl = timeline();
   const out: Option[] = [];
@@ -135,7 +156,7 @@ export function mentionOptions(query: string): Option[] {
         label: sc.id,
         detail: tr('chat.scene_detail', { span: `${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s` }),
         group: tr('chat.g.now'),
-        icon: 'film',
+        icon: iconOfComposition(sc.icon),
         search: '合成 composition',
         ref: { kind: 'scene', id: sc.id, label: sc.id },
       });
@@ -146,9 +167,9 @@ export function mentionOptions(query: string): Option[] {
           label: p.layer,
           detail: tr('chat.layer_now', { scene: p.scene }),
           group: tr('chat.g.now'),
-          icon: 'component',
+          icon: elementLook(p.layer, tl.composition).icon,
           search: '组件 element layer',
-          ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
+          ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl.composition ?? undefined, label: p.layer },
         });
   }
   for (const t of tabs()) {
@@ -172,48 +193,13 @@ export function mentionOptions(query: string): Option[] {
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
       detail: t.kind === 'composition' ? tr('chat.composition') : tr('chat.asset'),
+      search: t.name,
       group: tr('chat.g.tabs'),
-      icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
+      icon: t.kind === 'composition' ? compositionIcon(t.name) : 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
   }
-  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
-    out.push({
-      key: 'note:' + n.id,
-      label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
-      detail: n.text,
-      file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
-      search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
-      group: tr('chat.g.feedback'),
-      icon: 'message-square',
-      ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
-    });
-  // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable
-  for (const e of examples().slice().reverse())
-    out.push({
-      key: 'example:' + e.id,
-      label: whereOf(e.scene, e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : undefined)),
-      detail: e.note,
-      file: fileOf(e),
-      verdict: e.verdict,
-      thumb: e.still ? fileUrl(e.still) : undefined,
-      group: tr('chat.g.feedback'),
-      icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
-      search: [
-        e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
-        ...e.tags,
-        ...(e.mentions ?? []).map((m) => '@' + m),
-        e.address,
-        e.reference,
-        e.layer,
-        e.track,
-        e.asset,
-        ...(e.layers ?? []),
-      ]
-        .filter(Boolean)
-        .join(' '),
-      ref: { kind: 'example', id: e.id, label: `${e.address ?? ''} ${e.note.slice(0, 12)}`.trim() },
-    });
+  out.push(...feedbackOptions());
   for (const r of references())
     out.push({
       key: 'reference:' + r.path,
@@ -232,9 +218,22 @@ export function mentionOptions(query: string): Option[] {
       detail: tr(`chat.media.${m.kind}`),
       search: m.path,
       group: tr('chat.g.assets'),
-      icon: ({ image: 'image', audio: 'mic', subtitle: 'type' } as const)[m.kind] ?? 'image',
+      icon: ({ image: 'image', audio: 'music', subtitle: 'type', lut: 'palette' } as const)[m.kind] ?? 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
+  for (const r of mentionRows()) {
+    const ref = refOf(r);
+    if (!ref || (r.kind === 'composition' && tabs().some((t) => t.kind === r.kind && t.name === r.name))) continue;
+    out.push({
+      key: r.kind + ':' + r.name,
+      label: r.title,
+      detail: localDetail(r.detail),
+      search: [r.kind, r.name, r.detail, r.kind === 'document' ? 'pdf word' : r.kind === 'rule' ? 'lint' : '', ...r.tags].join(' '),
+      group: tr(r.kind === 'rule' ? 'chat.g.rules' : 'chat.g.assets'),
+      icon: iconOf(r),
+      ref,
+    });
+  }
   for (const a of info()?.assets ?? [])
     if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
       out.push({ key: 'asset:' + a, label: a, detail: tr('chat.asset'), group: tr('chat.g.assets'), icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
@@ -244,7 +243,7 @@ export function mentionOptions(query: string): Option[] {
       label: s.id,
       detail: tr('chat.scene_detail', { span: `${s.start.toFixed(1)}–${s.end.toFixed(1)} s` }),
       group: tr('chat.g.in_frame'),
-      icon: 'film',
+      icon: iconOfComposition(s.icon),
       ref: { kind: 'scene', id: s.id, label: s.id },
     });
   for (const t of tl?.tracks ?? [])
@@ -254,8 +253,8 @@ export function mentionOptions(query: string): Option[] {
         label: p.layer,
         detail: tr('chat.layer_detail', { scene: p.scene }),
         group: tr('chat.g.in_frame'),
-        icon: 'component',
-        ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
+        icon: elementLook(p.layer, tl!.composition).icon,
+        ref: { kind: 'layer', id: p.layer, scene: p.scene, composition: tl!.composition ?? undefined, label: p.layer },
       });
   // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
   const words = query

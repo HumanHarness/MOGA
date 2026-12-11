@@ -37,6 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await pickOnFrame(app, SEEDED.cta);
     await app.wait(1100);
     await app.screenshot(out(`pick-${colorScheme}`));
+    await app.press('id:toolbar-range-add-end');
     await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
     await app.drag('id:toolbar-range-to', { x: -60 });
     await app.press('id:toolbar-bad');
@@ -58,11 +59,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(600);
     await app.screenshot(out(`circle-${colorScheme}`));
 
-    // a second tab: one asset on its own, next to the composition
+    // a second tab: another composition, next to the first
     await app.keyboard.press('mod+k');
-    await app.type('id:palette-input', 'ctaButton');
-    await app.press('id:palette-row-asset:ctaButton');
-    await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
+    await app.type('id:palette-input', 'teaser-slash');
+    await app.press('id:palette-row-composition:teaser-slash');
+    await app.waitFor('id:tab-composition-teaser-slash', { timeout: 10000 });
     await app.wait(1500);
     await app.press('id:play');
     await app.wait(1200);

@@ -1,0 +1,101 @@
+import { timeFields } from './timeline-rpc.ts';
+import type { Note, Where } from './types.ts';
+
+/** The library item a note is on (ops/note-on.ts): every feedback operation takes it in place of composition. */
+export const noteOnField = {
+  type: 'string',
+  description:
+    'In place of composition: the library item the note is on, as kind:name: reference:<video path>, media:<picture or sound path>, asset:<name>, component:<tag>, skill:<name>, rule:<id>, code:<id>',
+} as const;
+
+const subject = { composition: timeFields.composition, on: noteOnField } as const;
+const threadInputs = {
+  reply_note: {
+    type: 'object',
+    required: ['id', 'text'],
+    properties: {
+      ...subject,
+      id: { type: 'string', description: 'Note id' },
+      text: { type: 'string', minLength: 1, description: 'The reply' },
+    },
+  },
+  resolve_note: {
+    type: 'object',
+    required: ['id'],
+    properties: { ...subject, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
+  },
+  set_note_status: {
+    type: 'object',
+    required: ['id', 'status'],
+    properties: { ...subject, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
+  },
+  review_note: {
+    type: 'object',
+    required: ['id', 'verdict'],
+    properties: { ...subject, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
+  },
+} as const;
+
+export type NoteThreadOperation = keyof typeof threadInputs;
+
+export const noteInputs = {
+  ...threadInputs,
+  feedback_state: { type: 'object', properties: subject },
+  hand_feedback: {
+    type: 'object',
+    properties: {
+      composition: { ...timeFields.composition, description: 'Only the notes on this composition' },
+      on: { ...noteOnField, description: 'Only the notes on this library item (kind:name)' },
+      ids: { type: 'array', items: { type: 'string' }, description: 'Only these notes (one sent on its own)' },
+      to: { type: 'string', enum: ['agents', 'chat'], description: 'agents (default): every agent; chat: the built-in agent only, in its chat' },
+    },
+  },
+  list_notes: {
+    type: 'object',
+    properties: {
+      composition: { ...timeFields.composition, description: 'Only the notes on this composition (default: every composition and library item)' },
+      on: { ...noteOnField, description: 'Only the notes on this library item (kind:name)' },
+      status: { enum: ['open', 'resolved'], description: 'Only open or only resolved notes (default: both)' },
+      q: { type: 'string', description: 'Words the note or its replies hold' },
+      unread: { type: 'boolean', description: 'Only notes with messages you have not read' },
+      awaiting: { enum: ['person', 'agent'], description: "Only notes waiting for that side's move" },
+    },
+  },
+  add_note: {
+    type: 'object',
+    required: ['text'],
+    properties: {
+      ...subject,
+      t: { type: 'number', minimum: 0, description: 'Time in seconds (required with composition; with on, leave out for the whole item)' },
+      to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
+      text: { type: 'string', minLength: 1, description: 'What the note says' },
+      element: { type: 'string', description: 'The element (or nested composition) the note is about' },
+      elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+      track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
+      region: {
+        type: 'object',
+        required: ['x', 'y', 'w', 'h'],
+        properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
+        description: "A region drawn on the frame it is about (composition pixels; with on, the picture's or video's own pixels)",
+      },
+      author: { type: 'string', default: 'human', description: 'Who wrote it' },
+      held: { type: 'boolean', description: "A person's note kept for a batch: no agent sees it until hand_feedback hands the batch over" },
+      refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
+      about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
+      verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
+      mentions: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          "What else the note points at (a person's @ in the Studio), each kind:id: element:<composition>/<id>, composition:<name>, note:<id>, example:<id>, reference:<path>, media:<path>, asset:<name>",
+      },
+    },
+  },
+} as const;
+
+export type NoteTarget = { composition: string; on?: never } | { on: string; composition?: never };
+export type AddNoteTarget =
+  | { composition: string; on?: never; t: number }
+  | { on: string; composition?: never; element?: never; elements?: never; track?: never };
+
+export type ListedNote = Note & NoteTarget & { where?: Where; awaiting: 'person' | 'agent' | null; unread: number };

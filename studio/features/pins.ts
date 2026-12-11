@@ -87,3 +87,6 @@ export function gridSlot(cells: Box[], p: { x: number; y: number }) {
   const bar = at ? { x: at.x - 3, y: at.y + 4, w: 4, h: at.h - 8 } : last ? { x: last.x + last.w - 1, y: last.y + 4, w: 4, h: last.h - 8 } : null;
   return { index, bar };
 }
+/** The tabs down the column in the order they are drawn: the pinned ones first, then the open ones not pinned. Alt and a
+ * number goes to the one at that spot (shortcuts.ts). */
+export const columnTabs = (): Pin[] => [...pins(), ...tabs().filter((t) => !pinned(t))];

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
-import { runOperation, type Operation } from '../operation.ts';
+import { rpcOperation, runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
 import { LICENSES, readAny } from '../package-format.ts';
@@ -18,6 +18,7 @@ import { folders } from '../organize.ts';
 import { HOT_TAGS_OPERATION, PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
 import { describedOf, tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
+export { ACCOUNT_ANYWHERE } from './cloud.ts';
 import { HUB_REVIEW_OPERATIONS } from './hub-review.ts';
 import { AS, HUB_LISTING_OPERATIONS, HUB_YANK } from './hub-manage.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
@@ -140,7 +141,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         preview: {
           type: 'boolean',
           default: true,
-          description: 'Put light and dark covers in it (the frame of preview_component that shows the most of it), shown on its card',
+          description: 'Put light and dark covers in it (the frame of preview_component that shows the most of it, cut to what it draws), shown on its card',
         },
       },
     },
@@ -338,30 +339,22 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
     run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items }),
   },
-  {
-    name: 'open_pack',
+  rpcOperation('open_pack', {
     writes: true,
     fr: 'FR1',
     description:
       "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, path where it is, or url its web address. name names the copy (default: the name it was packed with; a taken name gets -2). From a url the project opens as soon as its documents are in: its large media files (video, sound, big pictures) come after it, listed by fetch_media and downloaded by it (later in the answer counts them). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
     openWorld: true,
-    input: hub.OPEN_PACK_INPUT,
-    run: (ctx, i) => hub.openFile({ ...i, signal: ctx.signal }),
-  },
-  {
-    name: 'downloads',
+    // its schema leaves a package's builds untyped, as before; each value is a module's source
+    run: (ctx, i) => hub.openFile({ ...i, builds: i.builds as Record<string, string> | undefined, signal: ctx.signal }),
+  }),
+  rpcOperation('downloads', {
     writes: true,
     fr: 'FR1',
     description:
       'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
-    input: {
-      type: 'object',
-      properties: {
-        cancel: { type: 'string', description: 'The id of a download to stop' },
-      },
-    },
     run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
-  },
+  }),
   {
     name: 'hub_outdated',
     openWorld: true,
@@ -380,7 +373,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
+      "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later; only a Marketplace creator asks: hub_creator); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
     input: {
       type: 'object',
       required: ['version'],
@@ -409,7 +402,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
         tags: PACKAGE_TAGS,
-        request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public)' },
+        request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public; a Marketplace creator only)' },
         private: { type: 'boolean', description: 'Keep it private even if you are a trusted publisher' },
         space: { type: 'string', description: 'A new package: an organization of yours (org_…, hub_orgs) to own it, counted in its space' },
         preview: { type: 'boolean', default: true },
@@ -465,10 +458,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_sign_in',
     fr: 'FR1',
     description:
-      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
+      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check. With redirect_uri (a browser signing itself in, as the web version does): no code, but the sign-in page to send the browser to (url) and a code_verifier; the page comes back to redirect_uri with ?code and ?state, finished by hub_sign_in_check { code, code_verifier }.',
     input: {
       type: 'object',
       properties: {
+        redirect_uri: { type: 'string', description: 'Sign this browser in: the page the sign-in comes back to (registered for MOGA)' },
+        state: { type: 'string', description: 'With redirect_uri: passed back to it unchanged' },
         wait: {
           type: 'boolean',
           default: false,
@@ -477,6 +472,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       },
     },
     run: async (_ctx, i) => {
+      if (i.redirect_uri) return hub.signInHere(i.redirect_uri, i.state);
       const s = await hub.signIn();
       if (!i.wait) return s;
       process.stderr.write(`Open ${s.verification_uri_complete} and confirm ${s.user_code}\n`);
@@ -495,14 +491,21 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_sign_in_check',
     fr: 'FR1',
     description:
-      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
+      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call. A browser coming back from hub_sign_in { redirect_uri } passes its code and code_verifier instead of device_code.',
     input: {
       type: 'object',
-      required: ['device_code'],
-      properties: { device_code: { type: 'string' } },
+      properties: {
+        device_code: { type: 'string' },
+        code: { type: 'string', description: 'The code the sign-in page came back with (hub_sign_in redirect_uri)' },
+        code_verifier: { type: 'string', description: "With code: hub_sign_in's code_verifier" },
+      },
     },
     positional: ['device_code'],
-    run: (_ctx, i) => hub.signInCheck(i.device_code),
+    run: (_ctx, i) => {
+      if (i.code && i.code_verifier) return hub.signInCheck({ code: i.code, code_verifier: i.code_verifier });
+      if (!i.device_code) throw new Error('device_code is missing (or code and code_verifier)');
+      return hub.signInCheck(i.device_code);
+    },
   },
   {
     name: 'hub_sign_out',
@@ -514,7 +517,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
   {
     name: 'hub_me',
     fr: 'FR1',
-    description: 'Who is signed in to MOGA Hub: { user } (staff: runs the Hub), or { user: null }; as: "moga" when calls go as MOGA.',
+    description:
+      'Who is signed in to MOGA Hub: { user } (staff: runs the Hub; creator: may ask for packages to be listed on the Marketplace, hub_creator), or { user: null }; as: "moga" when calls go as MOGA.',
     input: { type: 'object', properties: {} },
     run: async () => ({ user: await hub.me(), ...(hub.actingAsMoga() ? { as: 'moga' as const } : {}) }),
   },

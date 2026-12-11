@@ -1,10 +1,11 @@
 // Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance,
-// the colour scheme and the app icon, the language the preview shows, system notifications, the agent new conversations start with, shortcuts, rating
-// dimensions, project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
+// the colour scheme and the app icon, the language the preview shows, system notifications, the agent new conversations start with, shortcuts,
+// project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
 // the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
 // and the packages it published); and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
+import { copyMcpPrompt, desktopMcpUrl } from './agent-access';
 import { CloudSyncRow } from './cloud-sync';
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { phone } from './phone-mode';
@@ -21,13 +22,13 @@ import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { DiagnosticsPage } from './diagnostics';
-import { BetaPage } from './beta';
+import { BetaPage, beta, betaBuild } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
-import { op, server, DEFAULT_SERVER, WEB } from '../api';
-import { defaultEngine, dimensions, engineLabel, engines, info, lang, loadProject, refresh, saveSettings, scheme, sendKey, replySteps } from '../store';
+import { rpc, op, server, DEFAULT_SERVER, WEB } from '../api';
+import { defaultEngine, engineLabel, engines, info, lang, loadProject, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
-import { settingsOpen } from './settings-open';
+import { section, settingsOpen, type Section } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keyLabel, keysOf, setKeys, shown, type Action } from '../shortcuts';
@@ -37,14 +38,17 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
-import { BAKE_CACHES, bakeCache, setBakeCache } from './preview-quality';
+import { BAKE_CACHES, bakeCache, setBakeCache, framePreview, setFramePreview, supportsFramePreview } from './preview-quality';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
 import { SocialPage, SocialStack } from './social';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopeEffect } from '../scope';
+import { scopeEffect } from '../scope';
 import { AccountPage } from './account';
+import { OrgPage } from './orgs';
+import { BillingPage } from './billing-page';
+import { indexed, loadIndexed } from './home-nav';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -80,7 +84,10 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
               typed.set('');
               props.onEdit(true);
             }}
-            accessibilityLabel={tr('settings.key_change', { action: props.a.label, keys: shown(keysOf(props.a)) ?? keysOf(props.a) })}
+            accessibilityLabel={tr('settings.key_change', {
+              action: props.a.label,
+              keys: shown(keysOf(props.a)) ?? keysOf(props.a),
+            })}
             class="h-8 min-w-12 items-center justify-center rounded-(--radius-sm) bg-muted px-(--space-3) hover:bg-accent"
             testID={`key-edit-${props.a.id}`}
           >
@@ -149,9 +156,8 @@ function Row(props: { title: string; body?: string; children?: JSX.Element }) {
   );
 }
 
-/** Folders kept in sync between computers (or shared): projects in them list in 工程 without opening them first. */
-const indexed = signal<string[]>([]);
-const loadIndexed = () => op<string[]>('indexed_folders').then(indexed.set, () => indexed.set([]));
+/** Folders kept in sync between computers (or shared): projects in them list in 工程 without opening them first; the
+ * Home's sidebar lists the same (home-nav.ts). */
 function Folders() {
   const draft = signal('');
   const problem = signal('');
@@ -160,7 +166,7 @@ function Folders() {
     const d = draft().trim();
     if (!d) return;
     try {
-      indexed.set(await op<string[]>('index_folder', { dir: d }));
+      indexed.set(await rpc('index_folder', { dir: d }));
       draft.set('');
       problem.set('');
     } catch (e) {
@@ -177,7 +183,7 @@ function Folders() {
             icon="x"
             label={tr('settings.unindex', { folder: f })}
             size="sm"
-            onPress={async () => indexed.set(await op<string[]>('index_folder', { dir: f, remove: true }))}
+            onPress={async () => indexed.set(await rpc('index_folder', { dir: f, remove: true }))}
             testID={`unindex-${f}`}
           />
         </View>
@@ -216,7 +222,16 @@ function NotificationsPage() {
             icon="bell"
             variant="tonal"
             size="sm"
-            onPress={async () => tested.set((await notifyTest({ title: tr('notify.test_title'), body: tr('notify.test_body') })) ? 'shown' : 'not_shown')}
+            onPress={async () =>
+              tested.set(
+                (await notifyTest({
+                  title: tr('notify.test_title'),
+                  body: tr('notify.test_body'),
+                }))
+                  ? 'shown'
+                  : 'not_shown',
+              )
+            }
             testID="settings-notify-test"
           />
           <If when={tested()}>
@@ -249,30 +264,17 @@ function NotificationsPage() {
   );
 }
 
-export type Section =
-  | 'appearance'
-  | 'general'
-  | 'account'
-  | 'notifications'
-  | 'agent'
-  | 'usage'
-  | 'keys'
-  | 'rating'
-  | 'projects'
-  | 'panels'
-  | 'beta'
-  | 'diagnostics'
-  | 'about'
-  | 'community';
+export type { Section };
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
   ['account', 'user'],
+  ['org', 'users'],
+  ['billing', 'receipt'],
   ['notifications', 'bell'],
   ['agent', 'bot'],
   ['usage', 'chart-column-stacked'],
   ['keys', 'keyboard'],
-  ['rating', 'star'],
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
   ['beta', 'ticket'],
@@ -289,9 +291,11 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
   },
 }));
 /** Sections that are about the open project: left out while none is (Settings from the start screen). */
-const PROJECT_ONLY: Section[] = ['rating'];
-export const available = () => SECTIONS.filter((x) => !!info() || !PROJECT_ONLY.includes(x.id));
-export const section = scoped<Section>('appearance');
+const PROJECT_ONLY: Section[] = [];
+/** Settings › Beta only where it means something: a build that asks for a code, or a computer that holds a pass. */
+const betaShown = () => betaBuild() || !!beta()?.unlocked;
+export const available = () => SECTIONS.filter((x) => (!!info() || !PROJECT_ONLY.includes(x.id)) && (x.id !== 'beta' || betaShown()));
+export { section };
 // which pages people open: a usage event, sent only when they said yes to analytics
 scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
@@ -318,7 +322,25 @@ const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as 
   },
 }));
 const CACHES = BAKE_CACHES.map((g) => ({ value: String(g), label: `${g} GB` }));
-const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
+const MEMORY_CAPS = [0, 2, 4, 8, 16];
+/** The memory cap (ops/memory.ts set_memory), as the engine keeps it in the MOGA home. */
+function MemoryPick() {
+  const cap = signal<number | null>(null);
+  void op<{ cap: number }>('memory').then((m) => cap.set(m.cap));
+  const items = MEMORY_CAPS.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
+  return (
+    <Segmented
+      value={String(cap() ?? 0)}
+      onChange={(v) => {
+        cap.set(Number(v));
+        void op('set_memory', { gib: Number(v) });
+      }}
+      items={items}
+      testID="settings-memory"
+    />
+  );
+}
+const VARIANTS: { value: string; label: string }[] = (['tonal-spot', 'vibrant', 'fidelity'] as const).map((value) => ({
   value,
   get label() {
     return tr(`settings.variant.${value}`);
@@ -326,7 +348,6 @@ const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', '
 }));
 export function Page(props: { id: Section }) {
   const address = signal(server());
-  const dimension = signal('');
   const editingKey = signal<string | null>(null);
   switch (props.id) {
     case 'appearance':
@@ -348,7 +369,11 @@ export function Page(props: { id: Section }) {
           {ZOOMS ? (
             <Row
               title={tr('settings.zoom')}
-              body={tr('settings.zoom_body', { in: keyLabel('ui-zoom-in'), out: keyLabel('ui-zoom-out'), reset: keyLabel('ui-zoom-reset') })}
+              body={tr('settings.zoom_body', {
+                in: keyLabel('ui-zoom-in'),
+                out: keyLabel('ui-zoom-out'),
+                reset: keyLabel('ui-zoom-reset'),
+              })}
             >
               <ZoomPick />
             </Row>
@@ -366,10 +391,14 @@ export function Page(props: { id: Section }) {
     case 'account':
       return (
         <>
-          <AccountPage Row={Row} />
+          <AccountPage Row={Row} go={section.set} />
           <CloudSyncRow Row={Row} />
         </>
       );
+    case 'org':
+      return <OrgPage go={section.set} />;
+    case 'billing':
+      return <BillingPage Row={Row} />;
     case 'general':
       return (
         <>
@@ -380,6 +409,17 @@ export function Page(props: { id: Section }) {
           {WEB ? null : (
             <Row title={tr('settings.bake_cache')} body={tr('settings.bake_cache_body')}>
               <Segmented value={String(bakeCache())} onChange={(v) => setBakeCache(Number(v))} items={CACHES} testID="settings-bake-cache" />
+            </Row>
+          )}
+          {supportsFramePreview ? (
+            <Row title={tr('settings.frame_preview')} body={tr('settings.frame_preview_body')}>
+              <Switch checked={framePreview()} onChange={setFramePreview} label={tr('settings.frame_preview')} testID="settings-frame-preview" />
+            </Row>
+          ) : null}
+          {/* the memory MOGA's drawing may take (desktop: the web version can only go by what the browser says it has) */}
+          {WEB ? null : (
+            <Row title={tr('settings.memory')} body={tr('settings.memory_body')}>
+              <MemoryPick />
             </Row>
           )}
           {/* the preview's language is one of the open project's; none open (the start screen), there is none to pick */}
@@ -424,6 +464,11 @@ export function Page(props: { id: Section }) {
     case 'agent':
       return (
         <>
+          <Row title={tr('agent_access.choice')} body={tr('agent_access.help')}>
+            <If when={desktopMcpUrl()}>
+              <Button label={tr('agent_access.copy')} variant="outlined" onPress={() => void copyMcpPrompt()} />
+            </If>
+          </Row>
           <Row title={tr('settings.providers')} body={tr('settings.providers_body')}>
             <ProviderSettings />
           </Row>
@@ -531,46 +576,6 @@ export function Page(props: { id: Section }) {
             {ACTIONS.map((a) => (
               <KeyRow a={a} editing={editingKey() === a.id} onEdit={(on) => editingKey.set(on ? a.id : null)} />
             ))}
-          </View>
-        </Row>
-      );
-    case 'rating':
-      return (
-        <Row title={tr('settings.section.rating')} body={tr('settings.rating_body')}>
-          <View class="gap-(--space-2)">
-            {dimensions().map((d) => (
-              <View class="h-10 flex-row items-center gap-(--space-3)" testID={`dimension-${d.id}`}>
-                <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{d.name}</Text>
-                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {d.scored ? tr('settings.scored', { n: d.scored, mean: d.mean }) : tr('settings.unscored')}
-                </Text>
-                <IconButton
-                  icon="x"
-                  label={tr('settings.remove_dimension', { name: d.name })}
-                  size="sm"
-                  onPress={async () => {
-                    const w = here();
-                    await op('remove_dimension', { id: d.id });
-                    await w.run(refresh);
-                  }}
-                />
-              </View>
-            ))}
-            <TextField
-              value={dimension()}
-              onChange={dimension.set}
-              onSubmit={async () => {
-                const id = dimension().trim();
-                if (!id) return;
-                const w = here();
-                await op('set_dimension', { id, name: id });
-                dimension.set('');
-                await w.run(refresh);
-              }}
-              label={tr('settings.new_dimension')}
-              placeholder={tr('settings.new_dimension_hint')}
-              testID="settings-dimension"
-            />
           </View>
         </Row>
       );

@@ -10,10 +10,9 @@ import { untracked } from 'nsh';
 import { scoped, scopedComputed } from '../scope';
 import { playhead, playing } from '../store';
 import { seek } from './feedback';
-import { layerFocus } from './layer-focus';
-import { draft, filtered, frameOf, momentOf, params, removeStop, setStop, shown, splitAt, stopHere, undraft, type Param, type Params } from './params';
-import { tune, untune } from './preview-stage';
-import { toWrite } from './value-tune';
+import { valueFocus } from './adjusted';
+import { closeOpen, holdOpen, removeOpen, resetOpen } from './held-keys';
+import { filtered, frameOf, momentOf, params, shown, splitAt, stopHere, type Param, type Params } from './params';
 
 /** The keyframe picked out: its element, its value's name and its frame on the composition's clock. */
 export const keyFocus = scoped<{ element: string; name: string; frame: number } | null>(null);
@@ -51,7 +50,7 @@ export const ghost = scopedComputed(() => {
 
 const opened = (p: Params, x: Param, t: number, from: unknown, fresh: boolean): ValueOpen => ({
   fresh,
-  composition: layerFocus()?.composition ?? '',
+  composition: valueFocus()?.composition ?? '',
   element: p.element,
   name: x.name,
   prop: x.prop,
@@ -102,17 +101,13 @@ export function addGhost() {
 /** The open value moved by hand: shown at once (its control, its row) and on the stage, nothing written. */
 export function tuneValue(v: unknown) {
   const o = valueOpen();
-  if (!o) return;
-  draft.set({ ...draft(), [o.name]: v });
-  tune(o.element, o.prop, v);
+  if (o) holdOpen(o, v);
 }
 
 /** Puts the open value back to what it held as it opened (for a keyframe just added, what it was made with). */
 export function resetValue() {
   const o = valueOpen();
-  if (!o) return;
-  undraft(o.name);
-  untune();
+  if (o) resetOpen(o);
 }
 
 /** Closes the open value, writing it once (one history entry) when it changed; the stage keeps showing it until what
@@ -121,12 +116,7 @@ export function closeValue() {
   const o = untracked(valueOpen);
   if (!o) return;
   valueOpen.set(null);
-  const w = toWrite(o.name, o.from, untracked(draft));
-  if (!w) {
-    undraft(o.name);
-    return untune();
-  }
-  untune(setStop({ composition: o.composition, layer: o.element }, o.name, o.t, w.value));
+  void closeOpen(o);
 }
 
 /** Takes the picked-out keyframe away (the delete shortcut, its value's delete button); false when none is picked out.
@@ -136,8 +126,7 @@ export function deleteFocusedKey(): boolean {
   if (!f || (f.x.stops?.length ?? 0) < 2) return !!f;
   const o = valueOpen();
   valueOpen.set(null);
-  if (o) undraft(o.name);
-  untune(removeStop(f.x.name, f.s.t));
+  removeOpen(o, f.x.name, f.s.t);
   keyFocus.set(null);
   return true;
 }

@@ -4,6 +4,7 @@
 // sign-in dialog comes first (account.tsx), then this dialog: the name, title, version, description and cover, and for
 // a bundle what it holds and leaves out with why, for a project which composition its cover shows, and the tags it is
 // found by (hub_publish).
+import { DEFAULT_ICON, iconOfComposition } from '../ui/labels';
 import { Scroll, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -17,7 +18,7 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { info, refresh, tell } from '../store';
 import { account, Avatar, contentsLine, CoverPicker, Labeled, requireSignIn, type ChosenCover } from './account';
-import { loadOrgs, myOrgs } from './orgs';
+import { loadOrgs, myOrgs } from './org-data';
 import { descriptionOf, leftOutGroups, nameOf, publishable, type Picked as PickedRow } from './publish-pick';
 
 /** What is being published: a component (tag), library items picked (items) or a library folder (folder) as a bundle,
@@ -148,7 +149,8 @@ export function startPublishWhole() {
     pubTitle.set(info()?.name ?? '');
     pubCover.set(null);
     pubVersion.set('1.0.0');
-    pubDescription.set('');
+    // the project's about (工程设置) is where its description starts
+    pubDescription.set(info()?.about ?? '');
     pubError.set('');
     pubComposition.set(info()?.compositions[0]?.name ?? null);
     startTags({ whole_project: true });
@@ -176,7 +178,7 @@ async function publish() {
       ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
       ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
       tags: pubTags(),
-      ...(pubVisibility() === 'request' ? { request_public: true } : {}),
+      ...(pubVisibility() === 'request' && account()?.creator ? { request_public: true } : {}),
       ...(pubSpace() ? { space: pubSpace() } : {}),
     });
     publishing.set(null);
@@ -195,7 +197,7 @@ function WholeProject() {
   return (
     <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-3)" testID="publish-project">
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="clapperboard" size={16} tone="primary" />
+        <Icon name={DEFAULT_ICON} size={16} tone="primary" />
         <Text class="flex-1 tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
           {contentsLine({ composition: info()?.compositions.length ?? 0 })}
         </Text>
@@ -205,7 +207,7 @@ function WholeProject() {
         label={tr('publish.cover_composition')}
         lead="image"
         value={pubComposition()}
-        items={(info()?.compositions ?? []).map((c) => ({ value: c.name, title: c.title || c.name, icon: 'clapperboard' as const }))}
+        items={(info()?.compositions ?? []).map((c) => ({ value: c.name, title: c.title || c.name, icon: iconOfComposition(c.icon) }))}
         onChange={pubComposition.set}
         testID="publish-composition"
       />
@@ -334,20 +336,27 @@ export function PublishDialog() {
           </Labeled>
         ) : null}
         <Labeled label={tr('account.visibility')}>
-          <View class="gap-(--space-2)">
-            <Segmented
-              value={pubVisibility()}
-              onChange={pubVisibility.set}
-              items={[
-                { value: 'private' as const, label: tr('account.visibility_private') },
-                { value: 'request' as const, label: tr('account.visibility_request') },
-              ]}
-              testID="publish-visibility"
-            />
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {tr(pubVisibility() === 'request' ? 'account.visibility_request_note' : 'account.visibility_private_note')}
+          {/* only a Marketplace creator asks for a listing (hub/creators.ts); anyone else's stays private */}
+          {!account()?.creator ? (
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="publish-visibility-creator">
+              {tr('account.visibility_creator_note')}
             </Text>
-          </View>
+          ) : (
+            <View class="gap-(--space-2)">
+              <Segmented
+                value={pubVisibility()}
+                onChange={pubVisibility.set}
+                items={[
+                  { value: 'private' as const, label: tr('account.visibility_private') },
+                  { value: 'request' as const, label: tr('account.visibility_request') },
+                ]}
+                testID="publish-visibility"
+              />
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {tr(pubVisibility() === 'request' ? 'account.visibility_request_note' : 'account.visibility_private_note')}
+              </Text>
+            </View>
+          )}
         </Labeled>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.publish_note')}</Text>
       </Scroll>

@@ -98,6 +98,18 @@
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/roboto"
     },
     {
+      "name": "hono",
+      "version": "4.13.23",
+      "license": "MIT",
+      "url": "https://github.com/honojs/hono"
+    },
+    {
+      "name": "json-schema-to-ts",
+      "version": "3.1.1",
+      "license": "MIT",
+      "url": "https://github.com/ThomasAribart/json-schema-to-ts"
+    },
+    {
       "name": "@jsquash/webp",
       "version": "1.5.0",
       "license": "Apache-2.0",
@@ -134,6 +146,12 @@
       "url": "https://github.com/modelcontextprotocol/typescript-sdk"
     },
     {
+      "name": "@noble/ciphers",
+      "version": "2.4.0",
+      "license": "MIT",
+      "url": "https://github.com/paulmillr/noble-ciphers"
+    },
+    {
       "name": "@noble/hashes",
       "version": "2.4.0",
       "license": "MIT",
@@ -147,13 +165,13 @@
     },
     {
       "name": "oxfmt",
-      "version": "0.81.0",
+      "version": "0.82.0",
       "license": "MIT",
       "url": "https://github.com/oxc-project/oxc/tree/HEAD/npm/oxfmt"
     },
     {
       "name": "oxlint",
-      "version": "1.96.0",
+      "version": "1.97.0",
       "license": "MIT",
       "url": "https://github.com/oxc-project/oxc/tree/HEAD/npm/oxlint"
     },
@@ -207,7 +225,7 @@
     },
     {
       "name": "@types/node",
-      "version": "22.20.7",
+      "version": "26.6.11",
       "license": "MIT",
       "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/node"
     },

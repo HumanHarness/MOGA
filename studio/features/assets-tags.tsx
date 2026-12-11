@@ -4,21 +4,21 @@
 import { signal, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
 import { tellError } from '../store';
 import { Chip } from '../ui/chip';
 import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { spot } from '../ui/spot';
-import { scoped } from '../scope';
+import { here, scoped } from '../scope';
 import { FilterSection } from './assets-filters';
 import { browse, listing, type Row } from './assets-library';
 
 /** Which editor is open ('' none): the id of the button it opens from. */
 export const tagging = scoped('');
 /** What can be tagged: this project's own items, not a file inside a linked codebase. */
-export const taggable = (r: Row) => !r.project && r.kind !== 'code';
+export const taggable = (r: Row) => !r.project && !r.inline && r.kind !== 'code';
 /** A row's tags as one short line: #intro #minimal. */
 export const tagLine = (r: Row) => r.tags.map((t) => '#' + t).join(' ');
 
@@ -33,18 +33,19 @@ export const describedRef = (r: Row) =>
 
 /** Says what a row shows (describe; empty takes it away), then lists the library again. */
 async function describe(r: Row, text: string) {
+  const at = here();
   try {
-    await op('describe', { ref: describedRef(r), text: text.trim() });
-    await browse();
+    await rpc('describe', { ref: describedRef(r), text: text.trim() }, at);
+    await at.run(browse);
   } catch (e) {
-    tellError(tr('library.describe.error', { why: (e as Error).message }), e);
+    at.run(() => tellError(tr('library.describe.error', { why: (e as Error).message }), e));
   }
 }
 
 /** Puts tags on rows or takes them off, then lists the library again. */
 async function change(rows: Row[], c: { add?: string[]; remove?: string[] }) {
   try {
-    await op('tag', { items: rows.map((r) => ({ kind: r.kind, name: r.name })), ...c });
+    await rpc('tag', { items: rows.map((r) => ({ kind: r.kind, name: r.name })), ...c });
     await browse();
   } catch (e) {
     tellError(tr('library.tags.error', { why: (e as Error).message }), e);

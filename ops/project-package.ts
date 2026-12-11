@@ -22,12 +22,13 @@ import {
   NAME,
   PREVIEWS,
   projectPathKept,
+  portableConfigOf,
   readAny,
   VERSION,
   zipPackage,
   type ProjectManifest,
 } from './package-format.ts';
-import type { Project } from './project.ts';
+import { downloadRefused, type Project } from './project.ts';
 import { tagged } from './organize.ts';
 import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
@@ -68,12 +69,7 @@ function whyLeftOut(rel: string, used: Set<string>): string | null {
 
 /** moga.json as a package carries it: without the paths of this computer (linked codebases, references outside it). */
 function portableConfig(dir: string): Uint8Array {
-  const c = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>;
-  delete c.codebases;
-  if (Array.isArray(c.references)) {
-    c.references = (c.references as string[]).filter((r) => !path.isAbsolute(r));
-    if (!(c.references as string[]).length) delete c.references;
-  }
+  const c = portableConfigOf(JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as Record<string, unknown>);
   return new TextEncoder().encode(JSON.stringify(c, null, 2) + '\n');
 }
 
@@ -139,6 +135,8 @@ export const defaultName = (p: Project) =>
 
 /** Packs the whole project into one package (its bytes, manifest and what it left out), checked as opening checks it. */
 export function packProjectPackage(p: Project, o: ProjectPackOptions): { bytes: Uint8Array; manifest: ProjectManifest; skipped: Skipped[] } {
+  const refused = downloadRefused(p.config.view);
+  if (refused) throw new Error(refused);
   const name = o.name ?? defaultName(p);
   if (!NAME.test(name))
     throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. launch-film`);

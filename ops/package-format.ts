@@ -27,6 +27,7 @@
 // lists it only when asked (kind media), as a MOGA from before it refuses one.
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
+import { TOKEN_TYPES } from '../core/types.ts';
 import { parseCube } from '../core/grade.ts';
 import { checkMediaInfo, checkMediaLicence, mediaTypeOf, type MediaInfo } from './media-meta.ts';
 import { normaliseTags } from './tags.ts';
@@ -83,7 +84,7 @@ export const LUT_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A design token's name, its path in the tokens tree (iu.type.body): its file is tokens/<name>.json. */
 export const TOKEN_NAME = /^(?=.{1,160}$)[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
 /** The token types a bundle may carry: the ones a project's tokens file holds (ops/tokens.ts). */
-export const TOKEN_TYPES = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier', 'curve', 'transition'] as const;
+export { TOKEN_TYPES } from '../core/types.ts';
 /** Refuses a token file that is not one DTCG token of a known type, naming it. */
 export function checkTokenNode(name: string, text: string): Record<string, unknown> {
   let n: unknown;
@@ -253,6 +254,37 @@ export function projectPathKept(rel: string): boolean {
   if (['out', 'chats', 'history', 'golden', 'documents', 'node_modules'].includes(s[0])) return false;
   if (s[0] === 'library') return s.length === 2 && (s[1] === 'folders.json' || s[1] === 'media.json');
   return true;
+}
+
+/** What a public link may show besides the work itself (hub/shares.ts), each left out unless its owner ticks it. */
+export const SHARE_PARTS = ['chats', 'history', 'documents', 'feedback'] as const;
+export type SharePart = (typeof SHARE_PARTS)[number];
+/** Which part of a project a file is, as a public link sees it: the work (always shown), a part its owner may tick, or
+ * null for what is never shown (renders, golden frames, anything hidden, half-written or made on one computer). */
+export function sharePartOf(rel: string): 'work' | SharePart | null {
+  const s = rel.split('/');
+  const name = s.at(-1)!;
+  if (s.some((x) => x.startsWith('.') || x === 'node_modules') || /\.(part|lock)$/.test(name) || /^(Thumbs\.db|desktop\.ini)$/.test(name)) return null;
+  if (s[0] === 'out' || s[0] === 'golden') return null;
+  if (s[0] === 'chats') return 'chats';
+  if (s[0] === 'history') return 'history';
+  if (s[0] === 'documents') return 'documents';
+  if (s[0] === 'library' && !projectPathKept(rel)) return 'feedback';
+  return 'work';
+}
+
+const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+/** moga.json as others may read it: without the paths of its owner's computer (linked codebases, references outside it). */
+export function portableConfigOf(c: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...c };
+  delete out.codebases;
+  // how this project's own files are sealed in its cloud (ops/seal.ts) says nothing to anyone else's copy
+  delete out.e2ee;
+  if (Array.isArray(out.references)) {
+    out.references = (out.references as unknown[]).filter((r) => typeof r === 'string' && !ABSOLUTE.test(r));
+    if (!(out.references as string[]).length) delete out.references;
+  }
+  return out;
 }
 
 export type Manifest = {

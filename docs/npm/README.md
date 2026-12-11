@@ -9,7 +9,7 @@ Source, the desktop Studio and the full guide: [github.com/humanharness/moga](ht
 Claude Code:
 
 ```bash
-claude mcp add moga -s user -- npx -y moga mcp
+claude mcp add moga -s user -- npx -y moga-studio@latest mcp
 ```
 
 Codex (`~/.codex/config.toml`):
@@ -17,7 +17,7 @@ Codex (`~/.codex/config.toml`):
 ```toml
 [mcp_servers.moga]
 command = "npx"
-args = ["-y", "moga", "mcp"]
+args = ["-y", "moga-studio@latest", "mcp"]
 ```
 
 Any other MCP client (Claude Desktop, Cursor, VS Code, ...):
@@ -25,18 +25,18 @@ Any other MCP client (Claude Desktop, Cursor, VS Code, ...):
 ```json
 {
   "mcpServers": {
-    "moga": { "command": "npx", "args": ["-y", "moga", "mcp"] }
+    "moga": { "command": "npx", "args": ["-y", "moga-studio@latest", "mcp"] }
   }
 }
 ```
 
-One server works across projects: `new_project`, `list_projects`, `use_project` and `open_project` pick the one it works on, and `import_file` brings in files from your computer. Rendered frames come back as images, so the agent sees what it made. Pass `--project <folder>` to start on a project folder (one with `moga.json`).
+One server works across projects: `new_project`, `list_projects`, `use_project` and `open_project` pick the one it works on, and `import_file` brings in files from your computer. Rendered frames come back as images, so the agent sees what it made. Pass `--project <folder>` to start on a project folder (one with `moga.json`). `@latest` makes npx check npm for the newest MOGA each time it starts, instead of reusing the copy it cached the first time.
 
 ## What it needs once
 
-`npx -y moga doctor` checks all of it and prints the command for anything missing; `npx -y moga doctor --fix` downloads Chromium for you. Agents call the same check as the `doctor` tool, and `moga serve` shows it on the Studio's start screen.
+`npx -y moga-studio doctor` checks all of it and prints the command for anything missing; `npx -y moga-studio doctor --fix` downloads Chromium for you. Agents call the same check as the `doctor` tool, and `moga serve` shows it on the Studio's start screen.
 
-- **Node.js 22.18 or newer.**
+- **Node.js 26 or newer.**
 - **Chromium for Playwright.** MOGA renders every frame in a headless Chromium. The first render tells you if it is missing; download it once with:
 
   ```bash
@@ -50,16 +50,16 @@ One server works across projects: `new_project`, `list_projects`, `use_project` 
 The same operations run from a shell:
 
 ```bash
-npx -y moga help                        # every operation
-npx -y moga doctor                      # what is missing here, and how to install it
-npx -y moga new-project --name teaser   # a project to start from
-npx -y moga lint teaser                 # scene lint: data and render rules, light and dark
-npx -y moga still teaser 4.4 --theme dark
-npx -y moga render teaser               # MP4
-npx -y moga serve                       # the browser Studio at http://127.0.0.1:8790/
+npx -y moga-studio help                        # every operation
+npx -y moga-studio doctor                      # what is missing here, and how to install it
+npx -y moga-studio new-project --name teaser   # a project to start from
+npx -y moga-studio lint teaser                 # scene lint: data and render rules, light and dark
+npx -y moga-studio still teaser 4.4 --theme dark
+npx -y moga-studio render teaser               # MP4
+npx -y moga-studio serve                       # the browser Studio at http://127.0.0.1:8790/
 ```
 
-`npm install -g moga` gives you a `moga` command instead of `npx -y moga`.
+`npm install -g moga-studio` gives you a `moga` command instead of `npx -y moga-studio` (`npm update -g moga-studio` keeps it current).
 
 ## License
 

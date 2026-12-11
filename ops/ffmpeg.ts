@@ -1,5 +1,5 @@
 // ffmpeg, which encoding and reading footage need beyond MOGA's npm packages (Chromium: ops/chromium.ts). Installed
-// with npm (`npx -y moga mcp`), it may not be on the PATH yet; an error then says how to get it.
+// with npm (`npx -y moga-studio mcp`), it may not be on the PATH yet; an error then says how to get it.
 import { spawnSync } from 'node:child_process';
 
 /** The command that installs ffmpeg (with ffprobe) on each system. */

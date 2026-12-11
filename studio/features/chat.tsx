@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type Signal, type ViewRef } from 'nsh';
 import { viewable } from '../in-app';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { fileUrl, op, outUrl, working, type Codebase } from '../api';
+import { base, stillInProject, fileUrl, rpc, op, outUrl, working } from '../api';
 import {
   chat,
   error,
@@ -32,22 +32,25 @@ import {
   send,
   skills,
   stop,
+  shownNotes,
   timeline,
   sendKey,
   keepTyped,
   typedKey,
   typedOf,
 } from '../store';
+import { viewOnlyNow } from './read-only';
 
 import { ModelMenu } from './model-menu';
 import { noteSent, sendWait } from './send-throttle';
 import { sayLimit } from './model-limit';
 import { ContextRing } from './context-ring';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
+import { importPaste, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
 import { keyboardLift } from '../ui/keyboard-lift';
+import { ChatAgentChoice } from './agent-access';
 import { Starters } from './starters';
 import { frameOf } from './library-cover';
 import { AssignmentBar } from './assignments';
@@ -58,7 +61,7 @@ import { bind, here, perScope, scoped } from '../scope';
 import { phone } from './phone-mode';
 import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, fade, Messages, type Pane } from './chat-list';
-import { codeHits, codebases, documents, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
+import { codeHits, codebases, mentionRows, mentionOptions, rank, sites, tabTitle, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
@@ -73,7 +76,9 @@ const modelReady = () => engines().some((e) => e.ok);
  * became, a skill as /name. */
 async function bring(got: Promise<Imported[]>) {
   const w = here();
+  const current = stillInProject(w);
   const all = await got;
+  if (!current()) return;
   w.run(() => {
     if (all.length) asking.set(null);
     for (const x of all) {
@@ -175,7 +180,7 @@ function Composer() {
   const busy = computed(() => !!chat() && working(chat()!) && !chat()?.orchestrator);
   // everything that goes along, each a chip in the text
   const drafts = computed<Draft[]>(() => [...draftQuotes().map((q) => ({ quote: q })), ...draftRefs().map((r) => ({ ref: r }))]);
-  const look = (d: Draft) => lookOf(d, untracked(examples), untracked(timeline)?.notes ?? []);
+  const look = (d: Draft) => lookOf(d, untracked(examples), shownNotes());
   effect(() => {
     const ds = drafts();
     untracked(() => syncChips(ed, ds, look));
@@ -301,24 +306,19 @@ function Composer() {
   // the codebases when the @ list opens, and the files matching each query as it narrows (the last answer asked wins)
   let open = false;
   let latest = '';
-  function setQuery(a: { sign: string; query: string } | null) {
+  const setQuery = bind((a: { sign: string; query: string } | null) => {
     if (!a && !untracked(query)) return;
     query.set(a);
     const at = !!a && a.sign === '@';
     if (at && !open) {
       const setCodebases = codebases.set;
       const setSites = sites.set;
-      void op<Codebase[]>('list_codebases').then(setCodebases, () => setCodebases([]));
-      void op<{ name: string; url: string; title: string }[]>('list_sites').then(setSites, () => setSites([]));
-      const setDocuments = documents.set;
-      void op<{ items: { name: string; title: string }[] }>('browse', { kind: ['document'] }).then(
-        (r) => setDocuments(r.items),
-        () => setDocuments([]),
-      );
-      const setRules = rules.set;
-      void op<{ items: { name: string; detail: string }[] }>('browse', { kind: ['rule'] }).then(
-        (r) => setRules(r.items),
-        () => setRules([]),
+      void rpc('list_codebases', {}).then(setCodebases, () => setCodebases([]));
+      void rpc('list_sites', {}).then(setSites, () => setSites([]));
+      const setRows = mentionRows.set;
+      void rpc('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token', 'template'] }).then(
+        (r) => setRows(r.items),
+        () => setRows([]),
       );
     }
     open = at;
@@ -326,11 +326,11 @@ function Composer() {
     if (!latest) return codeHits.set([]);
     const q = latest;
     const setHits = codeHits.set;
-    void op<{ items: CodeRow[] }>('browse', { kind: ['code'], q }).then(
+    void rpc('browse', { kind: ['code'], q }).then(
       (r) => latest === q && setHits(r.items.slice(0, 8)),
       () => setHits([]),
     );
-  }
+  });
   const dismissed = signal('');
   const options = computed<Option[]>(() => {
     const a = query();
@@ -596,14 +596,7 @@ function Composer() {
               ime.change(e.composing);
               composing.set(e.composing);
             }}
-            onPasteFiles={(e) =>
-              void bring(
-                (async () => [
-                  ...(await Promise.all(e.paste.files.map((f) => importBytes(f.name, f.data)))).flat(),
-                  ...(e.paste.uris.length ? await importPaths(e.paste.uris) : []),
-                ])(),
-              )
-            }
+            onPasteFiles={(e) => void bring(importPaste(e.paste.files, e.paste.uris))}
             class="max-h-60 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
             classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
             testID="composer"
@@ -639,20 +632,21 @@ function Composer() {
 }
 
 /** Frames of compositions asked for a preview: by composition and time, the still's path once rendered. */
-const stills = scoped<Record<string, string>>({});
-const asked = perScope(() => new Set<string>());
+const stills = perScope(() => new Map<string, Signal<string | undefined>>());
 function stillOf(composition: string, t: number): string | undefined {
   // in the Studio's own light or dark, as the preview shows it
   const theme = mode();
-  const k = `${composition}@${t.toFixed(2)}:${theme}`;
-  if (!asked().has(k)) {
-    asked().add(k);
-    const update = stills.update;
-    void op<{ file: string }[]>('still', { composition, theme, t: [t] })
-      .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
-      .catch(() => undefined);
-  }
-  return stills()[k];
+  const k = JSON.stringify([base(), composition, t, theme]);
+  const cache = stills();
+  const got = cache.get(k);
+  if (got) return got();
+  const file = signal<string | undefined>(undefined);
+  cache.set(k, file);
+  // perf: once per still (by project, composition, time and theme)
+  void op<{ file: string }[]>('still', { composition, theme, t: [t] })
+    .then(([f]) => file.set(f?.file))
+    .catch(() => undefined);
+  return file();
 }
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 /** What a draft looks like, when it is something to see (a picture's address, '' when it is not): a mark's frame, an
@@ -666,6 +660,7 @@ function previewOf(d: Draft): string {
   if ('quote' in d) {
     const q = d.quote;
     if (q.kind === 'example') return still(q.id);
+    if (q.kind === 'note' && q.on) return q.on.startsWith('media:') && IMAGE.test(q.on) ? fileUrl(q.on.slice(6)) : '';
     if (q.kind === 'moment' || q.kind === 'note') {
       const t = q.kind === 'moment' ? q.t : timeline()?.notes.find((n) => n.id === q.id)?.t;
       const f = t !== undefined ? stillOf(q.composition, t) : undefined;
@@ -691,20 +686,24 @@ function previewOf(d: Draft): string {
 /** Over the words, the things one can see that go along (images, videos, frames of compositions), one row that
  * scrolls sideways when there are more than fit; the rest (an element, a skill, a file of code) is its chip alone. */
 function Previews(props: { drafts: Draft[] }) {
-  const seen = computed(() => props.drafts.map((d) => ({ d, p: previewOf(d) })).filter((x) => x.p));
+  const hasPictures = computed(() => props.drafts.some((d) => !!previewOf(d)));
   return (
-    <If when={seen().length}>
+    <If when={hasPictures()}>
       <Scroll horizontal class="px-(--space-1) pt-(--space-1)" contentClass="flex-row gap-(--space-2)" testID="draft-previews">
-        {seen().map(({ d, p }) => (
-          <View
-            class="w-24 overflow-hidden rounded-(--radius) bg-surface-container-high"
-            style={{ aspectRatio: 16 / 9 }}
-            tooltip={lookOf(d, examples(), timeline()?.notes ?? []).label}
-            testID="draft-preview"
-          >
-            <Image src={viewable(p)} class="absolute inset-0 h-full w-full object-cover" />
-          </View>
-        ))}
+        <Each of={props.drafts} key={keyOf}>
+          {(d) => (
+            <If when={previewOf(d())}>
+              <View
+                class="w-24 overflow-hidden rounded-(--radius) bg-surface-container-high"
+                style={{ aspectRatio: 16 / 9 }}
+                tooltip={lookOf(d(), examples(), shownNotes()).label}
+                testID="draft-preview"
+              >
+                <Image src={viewable(previewOf(d()))} class="absolute inset-0 h-full w-full object-cover" />
+              </View>
+            </If>
+          )}
+        </Each>
       </Scroll>
     </If>
   );
@@ -726,6 +725,7 @@ export function ChatPane() {
       testID="chat-pane"
     >
       <Header />
+      <ChatAgentChoice />
       <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1 overflow-hidden" ref={keyboard.ref} onLayout={bind(keyboard.onLayout)}>
@@ -760,7 +760,21 @@ export function ChatPane() {
           {/* over an on-screen keyboard it stands on the keyboard's top edge: the room it leaves under it is counted in
               the overlay, so the list's last message and 回到底部 rise with it (ui/keyboard-lift.ts) */}
           <View class="absolute inset-x-0 bottom-0" style={{ paddingBottom: keyboard.lift() }} onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
-            <Composer />
+            {/* a project opened from a public link is there to view: nothing to ask of it (public-share.tsx); nor of one
+                this device only views while it is edited on another (a reader, cloud-sync.tsx readerNow) */}
+            <If
+              when={!viewOnlyNow()}
+              else={
+                <Text
+                  class="p-(--space-4) text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+                  testID="composer-view-only"
+                >
+                  {tr(info()?.view ? 'public.view_chat' : 'cloud.reader_chat')}
+                </Text>
+              }
+            >
+              <Composer />
+            </If>
           </View>
         </View>
       </If>

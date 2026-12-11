@@ -214,7 +214,6 @@ test('people sign in to publish; a name is theirs; the card shows who made it an
     const ana = await signInAs('code-ana');
     assert.equal(ana.name, 'Ana Lima', 'the name the sign-in brought');
     assert.equal((await run(user, 'hub_me')).user.id, 'user_ana');
-    assert.equal((await env.DB.prepare(`SELECT count(*) AS n FROM sessions`).first<{ n: number }>())?.n, 0, "the session is in Ana's space");
     await assert.rejects(run(author, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: '@moga/ana', preview: false }), /MOGA's own/);
     await run(author, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'ana-price', preview: false });
     await run(user, 'hub_profile', { name: 'Ana L.' });
@@ -277,8 +276,7 @@ test('publishers manage their own packages: a next version, off and back on the 
     assert.equal(fs.readFileSync(path.join(other.project.dir, 'components', 'price-tag', 'component.js'), 'utf8'), copy);
     assert.equal((await run(other, 'hub_outdated'))[0].latest, '1.0.1');
 
-    // listed once MOGA approves its request (hub/review.ts; test/hub-review.test.ts)
-    await run(mine, 'hub_request_public', { name: 'cy-price' });
+    // listed once MOGA lists it (hub/review.ts; requests from Marketplace creators: test/hub-review.test.ts)
     await fetch(`${base}/v1/admin/reviews`, { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ approve: ['cy-price'] }) });
     // off the Hub: out of search, no downloads, still in 我的; back on: as before
     await run(mine, 'hub_unlist', { name: 'cy-price' });

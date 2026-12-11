@@ -74,6 +74,16 @@ test('two tabs: each hears the other, and edits made at once in both survive a r
     null,
     { timeout: 10_000, polling: 300 },
   );
+  const named = await op(a, 'snapshot', { name: 'Across tabs' });
+  assert.ok(named.ok && named.result.tree['compositions/tabs.json']);
+  await b.waitForFunction(
+    async (id) => {
+      const { result } = await (await fetch('/api/ops/history', { method: 'POST', body: JSON.stringify({ snapshots: true }) })).json();
+      return result.some((c: { id: string; tree?: unknown }) => c.id === id && !('tree' in c));
+    },
+    named.result.id,
+    { timeout: 10_000, polling: 300 },
+  );
   // both at once, before either mirror runs: different properties of one composition
   const [ra, rb] = await Promise.all([
     op(a, 'patch_composition', { name: 'tabs', patch: [{ op: 'add', path: '/meta/one', value: 'a' }] }),

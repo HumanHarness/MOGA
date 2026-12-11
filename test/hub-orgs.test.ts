@@ -1,6 +1,7 @@
 // Organizations on MOGA Hub (hub/orgs.ts, docs/decisions/hub.md#organizations): a space several people share, its
 // members and invitations kept by WorkOS (a stand-in here), its roles, seats and quota by its space. Against the Worker
 // in this process.
+import { seedPerson } from '../hub/people.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -34,7 +35,12 @@ const workos = http.createServer(async (req, res) => {
   }
   const org = /^\/organizations\/(org_\w+)$/.exec(u.pathname);
   if (org && req.method === 'PUT') return send({ ...orgs.get(org[1]!), name: b.name });
-  if (org && req.method === 'DELETE') return (orgs.delete(org[1]!), res.writeHead(202).end());
+  // WorkOS answers a delete with 202 and a plain-text body, not JSON (E-C280); one already gone with 404
+  if (org && req.method === 'DELETE') {
+    if (!orgs.has(org[1]!)) return send({ message: 'Organization not found' }, 404);
+    orgs.delete(org[1]!);
+    return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
+  }
   if (u.pathname === '/user_management/organization_memberships' && req.method === 'POST') {
     const m = { id: `om_${++n}`, user_id: b.user_id, organization_id: b.organization_id, status: 'active' };
     memberships.push(m);
@@ -44,11 +50,10 @@ const workos = http.createServer(async (req, res) => {
     return send({ data: memberships.filter((m) => m.user_id === u.searchParams.get('user_id') && orgs.has(m.organization_id)) });
   const om = /^\/user_management\/organization_memberships\/(om_\w+)$/.exec(u.pathname);
   if (om && req.method === 'DELETE') {
-    memberships.splice(
-      memberships.findIndex((m) => m.id === om[1]),
-      1,
-    );
-    return res.writeHead(202).end();
+    const at = memberships.findIndex((m) => m.id === om[1]);
+    if (at < 0) return send({ message: 'Organization membership not found' }, 404);
+    memberships.splice(at, 1);
+    return res.writeHead(202, { 'content-type': 'text/plain' }).end('Accepted');
   }
   if (u.pathname === '/user_management/invitations' && req.method === 'POST') {
     const i = { id: `inv_${++n}`, email: b.email, organization_id: b.organization_id, state: 'pending' };
@@ -84,7 +89,7 @@ const tokenOf = (id: string) => `mh_${id}.${createHash('sha256').update(id).dige
 
 /** Signs a person in: their user row, and a session in their own space. */
 async function person(id: string, name: string, email: string) {
-  await env.DB.prepare(`INSERT INTO users (id, name, email, created_at, updated_at) VALUES (?, ?, ?, '', '')`).bind(id, name, email).run();
+  await seedPerson(env, id, name, email);
   const token = tokenOf(id);
   await session(env, id, 'login', createHash('sha256').update(token).digest('hex'));
   return async (path: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; raw?: Uint8Array } = {}) => {
@@ -127,13 +132,24 @@ test('an organization: made by its owner, paid by the seat, invitations by WorkO
   assert.equal(made.status, 201);
   const org = made.body.id as string;
   assert.deepEqual(
-    { owner: made.body.owner, seats: made.body.seats, quota: made.body.quota, members: made.body.members.map((m: any) => [m.name, m.role]) },
-    { owner: 'user_ana', seats: 0, quota: 0, members: [['Ana', 'owner']] },
+    {
+      owner: made.body.owner,
+      state: made.body.state,
+      seats: made.body.seats,
+      quota: made.body.quota,
+      checkout: made.body.checkout,
+      members: made.body.members.map((m: any) => [m.name, m.role]),
+    },
+    { owner: 'user_ana', state: 'pending', seats: 0, quota: 0, checkout: null, members: [['Ana', 'owner']] },
   );
-  // none is free: no one is invited until it is on a plan
+  // none is free: it is pending, no one is invited, nothing is kept, until its seats are paid for
   assert.equal((await ana(`/v1/orgs/${org}/invitations`, { body: { email: 'bo@example.com' } })).status, 402);
-  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 1 })).error, 'team has at least 2 seats');
-  assert.equal((await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 3 })).quota, 150 * 1024 ** 3, 'Team: 50 GB a seat, pooled');
+  // one unpaid organization at a time
+  const second = await ana('/v1/orgs', { body: { name: 'Studio B' } });
+  assert.equal(second.status, 409);
+  assert.match(second.body.error, /waiting to be paid for/);
+  const paid = await moga(`/v1/admin/plans/${org}`, { plan: 'team', seats: 3 });
+  assert.deepEqual([paid.quota, paid.state], [300 * 1024 ** 3, 'active'], 'Team: 100 GB a seat, pooled; paid, it opens');
   assert.deepEqual(
     (await ana('/v1/me/orgs')).body.orgs.map((o: any) => [o.name, o.role]),
     [['Studio A', 'owner']],
@@ -164,7 +180,7 @@ test('an organization: made by its owner, paid by the seat, invitations by WorkO
   assert.equal((await bo(`/v1/orgs/${org}/members/user_bo`, { method: 'PUT', body: { role: 'owner' } })).status, 403);
 
   // MOGA gives it more seats
-  assert.equal((await moga(`/v1/admin/orgs/${org}`, { seats: 5 })).quota, 250 * 1024 ** 3);
+  assert.equal((await moga(`/v1/admin/orgs/${org}`, { seats: 5 })).quota, 500 * 1024 ** 3);
 });
 
 test("an organization's projects: its members work on them, its space counts them, a project moves in and out", async () => {
@@ -216,6 +232,19 @@ test('leaving, removing, and deleting an organization once it owns nothing', asy
   for (const x of projects) await ana(`/v1/projects/${x.id}`, { method: 'DELETE' });
   assert.deepEqual((await ana(`/v1/orgs/${org}`, { method: 'DELETE' })).body, { id: org, deleted: true });
   assert.deepEqual((await ana('/v1/me/orgs')).body.orgs, []);
+});
+
+test('deleting an organization WorkOS already deleted (a try that failed half way) finishes the job', async () => {
+  const made = (await ana('/v1/orgs', { body: { name: 'Half gone' } })).body;
+  await moga(`/v1/admin/plans/${made.id}`, { plan: 'team', seats: 2 });
+  await ana(`/v1/orgs/${made.id}/invitations`, { body: { email: 'cy@example.com' } });
+  // an earlier try deleted it at WorkOS, memberships and all, and failed before the Hub marked it deleted
+  orgs.delete(made.id);
+  for (let i = memberships.length - 1; i >= 0; i--) if (memberships[i]!.organization_id === made.id) memberships.splice(i, 1);
+  assert.deepEqual((await ana(`/v1/orgs/${made.id}`, { method: 'DELETE' })).body, { id: made.id, deleted: true });
+  assert.deepEqual((await ana('/v1/me/orgs')).body.orgs, []);
+  assert.equal(invitations.find((i) => i.organization_id === made.id)?.state, 'revoked', 'its open invitations are taken back');
+  assert.equal((await ana(`/v1/orgs/${made.id}`)).status, 404);
 });
 
 test('the operations: an organization made, a project saved into it and moved out, as the Studio and agents ask', async () => {

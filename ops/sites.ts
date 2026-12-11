@@ -7,57 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { relPath } from './rel.ts';
 
-export type SiteStyle = {
-  description: string;
-  colors: { color: string; share: number; as: 'background' | 'text' | 'border' }[];
-  /** The :root custom properties as the page computes them in light, and (darkVars) in dark. */
-  vars: Record<string, string>;
-  darkVars?: Record<string, string>;
-  fonts: { family: string; share: number }[];
-  radii: { radius: string; count: number }[];
-  headings: string[];
-  buttons: string[];
-};
-/** A part of the page as its own picture (the hero, a feature band, the pricing, the footer): what it says, where it starts on the page and its size. */
-export type SiteSection = { shot: string; heading: string; text: string; y: number; w: number; h: number };
-/**
- * A part of the page as the page itself: html is the /sites/<name>/html/… file of it with every style written on
- * (an "html" layer shows it), and its elements the pieces inside it frozen the same way (the header, headings,
- * buttons, inputs, cards, logos), at x, y within the part.
- */
-export type SitePart = {
-  heading: string;
-  text: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  html: string;
-  elements: { kind: string; text: string; x: number; y: number; w: number; h: number; html: string }[];
-};
-export type SiteCapture = {
-  url: string;
-  title: string;
-  shots: Record<string, string>;
-  style: SiteStyle;
-  sections?: SiteSection[];
-  full?: { w: number; h: number };
-  parts?: SitePart[];
-  /** /sites/<name>/fonts.css: the @font-face rules of the fonts the page uses, their files kept beside it. */
-  fonts?: string;
-};
-export type Site = {
-  name: string;
-  url: string;
-  title: string;
-  captured: string;
-  style: SiteCapture['style'];
-  shots: Record<string, string>;
-  sections?: SiteSection[];
-  full?: { w: number; h: number };
-  parts?: SitePart[];
-  fonts?: string;
-};
+import type { Site, SiteCapture } from '../core/library.ts';
+export type { Site, SiteCapture, SitePart, SiteSection, SiteStyle } from '../core/library.ts';
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export const sitesDir = (project: string) => path.join(project, 'sites');

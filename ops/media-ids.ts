@@ -17,14 +17,20 @@ export { withPlaceholders } from './placeholder.ts';
 export type MediaGiven = Pick<MediaInfo, 'use' | 'loop' | 'bpm' | 'key' | 'credit'>;
 /** The package a file came in from (hub_import, import_package), with the licence it carries. */
 export type MediaFrom = { package: string; version: string; license: string };
-export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven; from?: MediaFrom };
+/** Why a file's bytes are only on the device that added it, said on its entry so every copy shows it
+ * (sync.md#media-quota): over-quota, refused for want of space (with how much more it needs); kept, kept off the cloud
+ * on purpose. Removed once its upload is under way. */
+export type MediaUpload = { device: string; state: 'over-quota' | 'kept'; need?: number };
+export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven; from?: MediaFrom; upload?: MediaUpload };
 type Table = Record<string, MediaEntry>;
 
 /** "media:<id>": a file by its id. */
 export const MEDIA_REF = /^media:([\p{L}\p{N}_-]{1,48})$/u;
 /** An id alone (not a path). */
 export const MEDIA_ID = /^[\p{L}\p{N}_-]{1,48}$/u;
-const tableFile = (dir: string) => path.join(dir, 'library', 'media.json');
+/** Where a project keeps its media table. */
+export const mediaTableFile = (dir: string) => path.join(dir, 'library', 'media.json');
+const tableFile = mediaTableFile;
 // read once per change of the file: a stage doc is resolved on every frame request
 const cache = new Map<string, { mtime: number; table: Table }>();
 
@@ -267,4 +273,25 @@ export function setFrom(dir: string, id: string, from: MediaFrom): void {
   if (!t[id]) throw new Error(`no media ${id}`);
   t[id] = { ...t[id], from };
   save(dir, t);
+}
+
+/** The entry of the file at rel (media/…), if the project has one. */
+export const entryAt = (dir: string, rel: string): MediaEntry | undefined => {
+  const t = mediaTable(dir);
+  const id = idAt(t, rel.replace(/^\//, ''));
+  return id ? t[id] : undefined;
+};
+
+/** Says on the file's entry why its bytes are only here (or, null, that they are on their way): the room carries it to
+ * every copy. False when the file has no entry or it already said so. */
+export function setUpload(dir: string, rel: string, upload: MediaUpload | null): boolean {
+  const t = { ...mediaTable(dir) };
+  const id = idAt(t, rel.replace(/^\//, ''));
+  if (!id) return false;
+  const was = t[id]!.upload;
+  if (JSON.stringify(was ?? null) === JSON.stringify(upload)) return false;
+  const { upload: _, ...rest } = t[id]!;
+  t[id] = upload ? { ...rest, upload } : rest;
+  save(dir, t);
+  return true;
 }

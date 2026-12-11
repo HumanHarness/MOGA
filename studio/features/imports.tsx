@@ -6,34 +6,41 @@
 // Rail turns into a ring of how far all of it has got (overall), and the library shows a placeholder for each file with
 // its own bar; one that did not come in stays there, with why and a retry, and the switch marks it. A Hub package or a
 // project shows its bar on its own card. Callers never call import_file themselves: they call this module.
+import { DEFAULT_ICON } from '../ui/labels';
 import { Picker as Files, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
-import { op, type ProjectEntry, type Ref } from '../api';
+import type { ImportedFile } from '../../core/file-import-rpc.ts';
+import type { Download, FetchedMedia, PendingMedia } from '../../core/library.ts';
+import { base, op, rpc, stillInProject, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
-import { here, scoped, type Win } from '../scope';
+import { here, scoped, scopedComputed, type Win } from '../scope';
 import { tellError } from '../error-notice';
 import { tell } from '../store';
 import { follows } from './download-key';
+import { moveJob, over, type JobState } from './import-job';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = {
-  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill' | 'document';
-  name: string;
-  path: string;
-};
+export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'>;
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
-export const refOfImport = (x: Imported): Ref | null =>
-  x.kind === 'component' || x.kind === 'skill'
-    ? null
-    : x.kind === 'asset' || x.kind === 'composition' || x.kind === 'document'
-      ? { kind: x.kind, id: x.name, label: x.name }
-      : x.kind === 'video'
-        ? { kind: 'reference', id: x.path, label: x.name }
-        : { kind: 'media', id: x.path, label: x.name };
+export function refOfImport(x: Imported): Ref | null {
+  switch (x.kind) {
+    case 'skill':
+      return null;
+    case 'video':
+      return { kind: 'reference', id: x.path, label: x.name };
+    case 'image':
+    case 'audio':
+    case 'subtitle':
+    case 'lut':
+      return { kind: 'media', id: x.path, label: x.name };
+    default:
+      return { kind: x.kind, id: x.name, label: x.name };
+  }
+}
 
 /** Where a job's thing comes from: a file's bytes, a file copied from where it is, MOGA Hub, another project, or the
  * web a project was opened from (its media, which come after it: fetch_media). */
@@ -46,13 +53,16 @@ export type Job = {
   via: Via;
   bytes: number;
   done: number;
-  state: 'waiting' | 'sending' | 'downloading' | 'retrying' | 'saving' | 'done' | 'failed' | 'cancelled';
+  /** where its work is (import-job.ts JOB: each move checked) */
+  state: JobState;
   attempt?: number;
   error?: string;
   /** What it became, once in. */
   kind?: Imported['kind'] | 'component';
   /** A file of the project still to come (via later): where it lands, which opens in the preview while it comes. */
   path?: string;
+  /** The project's base when this window started the download. */
+  project?: string;
   /** Via live: the device it comes from, while that device still uploads it. */
   from?: string;
 };
@@ -60,7 +70,8 @@ export type Job = {
 export type Progress = { at(done: number, bytes?: number): void; state(s: Job['state'], attempt?: number): void };
 
 /** This window's jobs, oldest first. */
-export const jobs = scoped<Job[]>([]);
+const allJobs = scoped<Job[]>([]);
+export const jobs = scopedComputed(() => allJobs().filter((j) => j.project === undefined || j.project === base()));
 /** The files on their way in, and those that did not come in (with why and a retry), for the library's placeholders. */
 export const incoming = () => jobs().filter((j) => (!settled(j) || j.state === 'failed') && isFile(j));
 const settled = (j: Job) => j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
@@ -105,15 +116,19 @@ const LINGER = 1500;
 
 let seq = 0;
 const newId = () => `im${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-const patch = (w: Win, id: string, p: Partial<Job>) => w.run(() => jobs.update((all) => all.map((j) => (j.id === id ? { ...j, ...p } : j))));
+const patch = (w: Win, id: string, p: Partial<Job>) =>
+  w.run(() => allJobs.update((all) => all.map((j) => (j.id === id ? { ...j, ...p, ...(p.state ? { state: moveJob(j.name, j.state, p.state) } : {}) } : j))));
 const lingering = new Map<string, ReturnType<typeof setTimeout>>();
 /** Once nothing is coming in, what came in is let go a moment later (failures stay, in the library). */
 function settle(w: Win) {
   clearTimeout(lingering.get(w.key));
-  if (w.run(jobs).some((j) => !settled(j))) return;
+  const batch = w.run(jobs);
+  if (batch.some((j) => !settled(j))) return;
+  const finished = new Set(batch.filter((j) => !kept(j)).map((j) => j.id));
+  if (!finished.size) return;
   lingering.set(
     w.key,
-    setTimeout(() => w.run(() => !jobs().some((j) => !settled(j)) && jobs.set(jobs().filter(kept))), LINGER),
+    setTimeout(() => w.run(() => allJobs.update((all) => all.filter((j) => !finished.has(j.id)))), LINGER),
   );
 }
 /** Lists things before any starts, so a person sees at once everything they brought in. */
@@ -127,10 +142,11 @@ function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: s
     done: 0,
     state: 'waiting' as const,
     ...(x.path ? { path: x.path } : {}),
+    ...(x.via !== 'project' && x.via !== 'live' ? { project: base.of(w)() } : {}),
   }));
   // while anything is still coming in, these join its batch (the ring counts them all, what already came in too); once
   // everything came in, that batch is done with: the batch is this one, and the failures still waiting on a retry
-  w.run(() => jobs.update((all) => [...(all.some((j) => !settled(j)) ? all : all.filter(kept)), ...add]));
+  w.run(() => allJobs.update((all) => [...(all.some((j) => !settled(j)) ? all : all.filter(kept)), ...add]));
   return add.map((j) => j.id);
 }
 /** Stops a job that can be stopped (a download). */
@@ -138,7 +154,7 @@ export const stopJob = (id: string) => stops.get(id)?.();
 export function dismiss(id?: string) {
   const gone = jobs().filter((j) => (id ? j.id === id : settled(j)));
   gone.forEach((j) => (retries.delete(j.id), stops.delete(j.id)));
-  jobs.set(jobs().filter((j) => !gone.includes(j)));
+  allJobs.update((all) => all.filter((j) => !gone.includes(j)));
 }
 
 /** Runs one job: its work is told how far it has got through `p`; a failure stays, with a retry. */
@@ -147,12 +163,15 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
     at: (done, bytes) => patch(w, id, bytes === undefined ? { done } : { done, bytes }),
     state: (state, attempt) => patch(w, id, { state, attempt }),
   };
+  const current = stillInProject(w);
   // the maps first: the buttons read them when the job's state changes
+  retries.delete(id);
   if (stop) stops.set(id, stop);
   patch(w, id, { error: undefined, done: 0 });
   try {
     const got = await work(p);
-    patch(w, id, { state: 'done', kind: kindOf(got) });
+    // stopped meanwhile (its work came back anyway): it stays cancelled
+    if (w.run(jobs).find((j) => j.id === id)?.state !== 'cancelled') patch(w, id, { state: 'done', kind: kindOf(got) });
     retries.delete(id);
     stops.delete(id);
     return got;
@@ -160,11 +179,13 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
     const was = w.run(jobs).find((j) => j.id === id);
     stops.delete(id);
     retries.set(id, () =>
-      run(w, id, work, kindOf, stop).then(async (got) =>
-        tellImported(
-          w,
-          [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
-        ),
+      run(w, id, work, kindOf, stop).then(
+        async (got) =>
+          current() &&
+          tellImported(
+            w,
+            [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
+          ),
       ),
     );
     patch(w, id, was?.state === 'cancelled' ? {} : { state: 'failed', error: (e as Error).message });
@@ -175,8 +196,9 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
   }
 }
 async function tellImported(w: Win, got: Imported[]) {
-  if (!got.length) return;
-  for (const f of listeners) await w.run(() => f(got));
+  if (!got.length || w.closed) return;
+  const current = stillInProject(w);
+  for (const f of listeners) if (current()) await w.run(() => f(got));
 }
 
 /** A file to send: a browser File reads a part at a time; anything else is read once. */
@@ -184,7 +206,8 @@ export type Source = { size?: number; slice?: (a: number, b: number) => Blob; ar
 /** Sends a file's bytes for an operation that takes them (import_file, relink_media): a small one as data, a large one a
  * part at a time first (upload_part), so what has gone through moves the bar and nothing holds the whole file as
  * text. What to add to the operation's input. */
-export async function sendBytes(file: Source, p?: Progress): Promise<{ data: string } | { upload: string }> {
+export async function sendBytes(file: Source, w: Win, p?: Progress): Promise<{ data: string } | { upload: string }> {
+  const current = stillInProject(w);
   p?.state('sending');
   // only a browser File can be read a part at a time; anything else is read whole, once
   const whole = typeof file.slice === 'function' && typeof file.size === 'number' ? null : new Uint8Array(await file.arrayBuffer());
@@ -199,83 +222,86 @@ export async function sendBytes(file: Source, p?: Progress): Promise<{ data: str
   const upload = newId();
   for (let at = 0; at < size; at += PART) {
     const end = Math.min(size, at + PART);
-    await op('upload_part', { upload, offset: at, data: base64(await part(at, end)) });
+    const data = base64(await part(at, end));
+    if (!current()) throw new Error('The project changed during the upload');
+    await rpc('upload_part', { upload, offset: at, data }, w);
     p?.at(end);
   }
   return { upload };
 }
-/** Sends a file part by part, then has import_file take it. */
-async function sendFile(name: string, file: Source, p: Progress): Promise<Imported> {
-  const sent = await sendBytes(file, p);
-  p.state('saving');
-  return op<Imported>('import_file', { name, ...sent });
-}
+type FileToImport = { name: string; file: Source | null } | { name: string; path: string };
 
-/** Brings files into the project, each by what it is (the server decides): media, an asset, a package, a skill. All
- * of them are listed at once, then come in one after another, each showing how far it has got. */
-export async function importFiles(files: { name: string; file: Source | null }[]): Promise<Imported[]> {
+/** Picked, dropped and pasted files form one ordered batch in the project that received them. */
+export async function importFiles(files: FileToImport[]): Promise<ImportedFile[]> {
   const w = here();
+  const current = stillInProject(w);
   const ids = queue(
     w,
-    files.map((f) => ({ name: f.name, via: 'file' as const, bytes: f.file?.size ?? 0 })),
+    files.map((f) => ('path' in f ? { name: f.name, via: 'path' } : { name: f.name, via: 'file', bytes: f.file?.size })),
   );
-  const got: Imported[] = [];
+  const got: ImportedFile[] = [];
   for (const [n, f] of files.entries()) {
-    if (!f.file) {
+    if (!current()) break;
+    if ('file' in f && !f.file) {
       patch(w, ids[n], { state: 'failed', error: tr('imports.too_big') });
       continue;
     }
-    const file = f.file;
     await run(
       w,
       ids[n],
-      (p) => sendFile(f.name, file, p),
+      async (p) => {
+        if (!current()) throw new Error('The project changed during the import');
+        const source = 'path' in f ? { path: f.path } : { name: f.name, ...(await sendBytes(f.file!, w, p)) };
+        if (!current()) throw new Error('The project changed during the import');
+        p.state('saving');
+        return rpc('import_file', source, w);
+      },
       (x) => x.kind,
     )
       .then((x) => got.push(x))
       .catch(() => {});
   }
+  if (!current()) {
+    const abandoned = new Set(ids);
+    for (const id of ids) retries.delete(id);
+    allJobs.of(w).update((all) => all.filter((j) => !abandoned.has(j.id)));
+    return [];
+  }
   settle(w);
   await tellImported(w, got);
-  return got;
+  return current() ? got : [];
 }
-/** A file by its bytes: one pasted, or one the guide lets go over the library. */
-export const importBytes = (name: string, bytes: Uint8Array) =>
-  importFiles([{ name, file: { size: bytes.length, slice: undefined, arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer } }]);
-/** Files dropped from this computer: the server copies (or, a video, links) each from where it is. */
-export async function importPaths(uris: string[]): Promise<Imported[]> {
+
+/** Native file URIs name sources on the computer running MOGA. */
+function pathFiles(uris: string[]): FileToImport[] {
+  return uris.map((uri) => {
+    const path = decodeURIComponent(uri.replace(/^file:\/\//, ''));
+    return { name: path.split(/[\\/]/).pop() ?? path, path };
+  });
+}
+export const importPaths = (uris: string[]) => importFiles(pathFiles(uris));
+
+/** The composer can receive both clipboard bytes and file URIs in one paste. */
+export const importPaste = (files: { name: string; data: Uint8Array }[], uris: string[]) =>
+  importFiles([
+    ...files.map(({ name, data }) => ({ name, file: { size: data.length, arrayBuffer: async () => data.slice().buffer as ArrayBuffer } })),
+    ...pathFiles(uris),
+  ]);
+export const importBytes = (name: string, bytes: Uint8Array) => importPaste([{ name, data: bytes }], []);
+
+async function pick(choose: () => Promise<FileToImport[]>): Promise<Imported[]> {
   const w = here();
-  const paths = uris.map((u) => decodeURIComponent(u.replace(/^file:\/\//, '')));
-  const ids = queue(
-    w,
-    paths.map((p) => ({ name: p.split(/[\\/]/).pop() ?? p, via: 'path' as const })),
-  );
-  const got: Imported[] = [];
-  for (const [n, path] of paths.entries())
-    await run(
-      w,
-      ids[n],
-      (p) => (p.state('saving'), op<Imported>('import_file', { path })),
-      (x) => x.kind,
-    )
-      .then((x) => got.push(x))
-      .catch(() => {});
-  settle(w);
-  await tellImported(w, got);
-  return got;
+  const current = stillInProject(w);
+  try {
+    const files = await choose();
+    return files.length && current() ? await w.run(() => importFiles(files)) : [];
+  } catch (e) {
+    if (current()) w.run(() => tellError(tr('library.import_error', { why: (e as Error).message }), e));
+    return [];
+  }
 }
-/** Files picked from the computer come into the project; what each became. */
-export async function importPicked(): Promise<Imported[]> {
-  const w = here();
-  const files = await chooseFiles();
-  return files.length ? w.run(() => importFiles(files)) : [];
-}
-/** Photos picked from the device's photo library (iOS and Android, no permission required) come into the project. */
-export async function importPickedPhotos(): Promise<Imported[]> {
-  const w = here();
-  const photos = await choosePhotos();
-  return photos.length ? w.run(() => importFiles(photos)) : [];
-}
+export const importPicked = () => pick(chooseFiles);
+export const importPickedPhotos = () => pick(choosePhotos);
 /** Picks photos from the system photo library; HEIC and other non-web formats are converted to JPEG natively. */
 export async function choosePhotos() {
   const got = await Files.pickImages({ multiple: true, format: 'compatible' });
@@ -296,22 +322,18 @@ export function chooseFiles() {
   });
 }
 
-/** A download as the server tells it (ops/download.ts). */
-export type DownloadState = {
-  id: string;
-  url?: string;
-  label: string;
-  status: 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
-  received: number;
-  total: number | null;
-  attempt: number;
-};
-/** Downloads under way here, by what they fetch (hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
+/** Downloads under way in this project window, by what they fetch (later:<path>, hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
  * the server's download once it says which. */
-const followed = new Map<string, { w: Win; id: string; download?: string }>();
-const apply = (key: string, d: DownloadState) => {
-  const f = followed.get(key);
-  if (!f) return;
+type Following = { w: Win; id: string; download?: string };
+const followed = scopedComputed(() => {
+  base();
+  return new Map<string, Following>();
+});
+const ended = (d: Download) => d.status === 'done' || d.status === 'failed' || d.status === 'cancelled';
+const apply = (f: Following, d: Download) => {
+  // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
+  const j = f.w.run(jobs).find((x) => x.id === f.id);
+  if (!j || over(j.state) || (f.download ? f.download !== d.id : ended(d))) return;
   f.download = d.id;
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')
@@ -322,65 +344,77 @@ const apply = (key: string, d: DownloadState) => {
       bytes: d.total ?? 0,
     });
 };
-/** From the event stream (live.ts): a Hub package's download moves its job's bar. */
-export function downloadHeard(d: DownloadState) {
-  for (const key of followed.keys()) if (key.startsWith('hub:') && follows(key, d.url)) apply(key, d);
+/** From this project's event stream (live.ts): a download moves its job's bar. */
+export function downloadHeard(d: Download) {
+  for (const [key, f] of followed()) if (follows(key, d.url)) apply(f, d);
 }
 /** The job a download is, while it is one: the card that started it shows the same line. */
 export const downloadJob = (key: string) => {
-  const f = followed.get(key);
+  const f = followed().get(key);
   return f ? jobs().find((j) => j.id === f.id) : undefined;
-};
-/** Stops a download by what it fetches. */
-const stopDownload = (key: string) => {
-  const d = followed.get(key)?.download;
-  if (d) void op('downloads', { cancel: d }).catch(() => {});
 };
 /** Runs a download as a job: its bar follows the server's download of key, heard as events (hub) or asked for (a whole
  * project, on the start screen, where no project's events are heard). */
 async function downloading<T>(key: string, name: string, bytes: number, work: () => Promise<T>, kind: Job['kind']): Promise<T> {
   const w = here();
   const [id] = queue(w, [{ name, via: 'hub', bytes }]);
-  return follow(w, id, key, work, () => kind);
+  const project = base.of(w)();
+  return follow(
+    w,
+    id,
+    key,
+    work,
+    () => kind,
+    () => !w.closed && base.of(w)() === project,
+  );
 }
 /** Runs a queued job whose work is the server's download of key: the bar follows it. */
-async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind']): Promise<T> {
-  followed.set(key, { w, id });
+async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind'], current: () => boolean): Promise<T> {
+  if (!current()) throw new Error('The project changed during the download');
+  const f: Following = { w, id };
+  const downloads = followed.of(w)();
+  downloads.set(key, f);
+  let active = true;
+  // A stop pressed before the server reports its id is sent once the next poll finds it.
+  let stopRequested = false;
+  const stop = () => {
+    stopRequested = !f.download;
+    if (f.download && active && current()) void rpc('downloads', { cancel: f.download }, w).catch(() => {});
+  };
   // the server lists every download it is making (downloads): asked a few times a second, it moves the bar wherever
   // the event stream does not reach
   const timer = setInterval(() => {
-    void op<DownloadState[]>('downloads', {}, w)
+    if (!current()) return;
+    void rpc('downloads', {}, w)
       .then((all) => {
         // an earlier download of the same thing that already ended is not this one (its full bar would stay)
-        const ended = (x: DownloadState) => x.status === 'done' || x.status === 'failed' || x.status === 'cancelled';
-        const d = all.find((x) => follows(key, x.url) && (!ended(x) || x.id === followed.get(key)?.download));
-        if (d) apply(key, d);
+        const d = all.find((x) => follows(key, x.url) && (f.download ? x.id === f.download : !ended(x)));
+        if (d && active && current()) {
+          apply(f, d);
+          if (stopRequested && !ended(d)) stop();
+        }
       })
       .catch(() => {});
   }, ASK_EVERY);
   try {
-    return await run(
-      w,
-      id,
-      (p) => (p.state('downloading'), work()),
-      kindOf,
-      () => stopDownload(key),
-    );
+    return await run(w, id, (p) => (p.state('downloading'), w.run(work)), kindOf, stop);
   } catch (e) {
     // tried again, it is followed again, so its bar moves as the first time
     if (retries.has(id))
       retries.set(id, () =>
-        follow(w, id, key, work, kindOf).then((got) =>
-          tellImported(
-            w,
-            [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
-          ),
-        ),
+        follow(w, id, key, work, kindOf, current).then((got) => {
+          if (current())
+            return tellImported(
+              w,
+              [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
+            );
+        }),
       );
     throw e;
   } finally {
     clearInterval(timer);
-    followed.delete(key);
+    active = false;
+    if (downloads.get(key) === f) downloads.delete(key);
   }
 }
 /** How often a download's bar asks how far it has got. */
@@ -428,34 +462,51 @@ export const hubJob = (name: string) => downloadJob(`hub:${name}`);
 export const openFromHub = <T,>(c: { id: string; title: string; size: number }, open: () => Promise<T>) =>
   downloading(`cloud:${c.id}`, c.title, c.size, open, undefined);
 export const cloudJob = (id: string) => downloadJob(`cloud:${id}`);
-/** A file a project opened from the web still lacks (fetch_media list). */
-export type Later = { path: string; size: number; kind: 'video' | 'audio' | 'image' };
-/** Brings in the media a project opened from the web still lacks: all of them listed at once in the library, each with
- * its own bar, then downloaded one after another (fetch_media path). A file that did not come stays, with a retry. */
-export async function importLater(all: Later[]): Promise<Imported[]> {
+/** List every new file at once, then fetch them in order. A person's retry reuses the failed job.
+ * Claim those jobs before the first await so another press or automatic fetch sees them waiting. */
+export async function importLater(all: PendingMedia[], retry: boolean) {
   const w = here();
-  // one already here as a job (failed, waiting on its retry) is not listed twice
-  const name = (f: Later) => f.path.split('/').pop() ?? f.path;
-  const files = all.filter((f) => !w.run(jobs).some((j) => j.via === 'later' && j.name === name(f)));
-  if (!files.length) return [];
-  const ids = queue(
-    w,
-    files.map((f) => ({ name: name(f), via: 'later' as const, bytes: f.size, path: f.path })),
-  );
-  const got: Imported[] = [];
-  for (const [n, f] of files.entries())
-    await follow(
-      w,
-      ids[n],
-      `later:${f.path}`,
-      () => op<Imported[]>('fetch_media', { path: f.path }, w),
-      () => f.kind,
-    )
-      .then((x) => got.push(...x))
-      .catch(() => {});
+  const origin = base.of(w)();
+  const current = () => !w.closed && base.of(w)() === origin;
+  const files: { id: string; file: PendingMedia }[] = [];
+  for (const file of all) {
+    const job = jobs().find((j) => j.via === 'later' && j.path === file.path);
+    if (job) {
+      if (!retry || job.state !== 'failed') continue;
+      retries.delete(job.id);
+      patch(w, job.id, { state: 'waiting', done: 0, error: undefined });
+    }
+    const id = job?.id ?? queue(w, [{ name: file.path.split('/').pop()!, via: 'later', bytes: file.size, path: file.path }])[0];
+    files.push({ id, file });
+  }
+  const got: FetchedMedia[] = [];
+  let error: unknown;
+  if (!files.length) return { got };
+  for (const { id, file } of files) {
+    if (!current()) break;
+    try {
+      const received = await follow(
+        w,
+        id,
+        `later:${file.path}`,
+        () => rpc('fetch_media', { path: file.path }, w),
+        () => file.kind,
+        current,
+      );
+      got.push(...received);
+    } catch (e) {
+      error ??= e;
+    }
+  }
+  if (!current()) {
+    const ids = new Set(files.map(({ id }) => id));
+    allJobs.of(w).update((jobs) => jobs.filter((j) => !ids.has(j.id)));
+    for (const id of ids) retries.delete(id);
+    return { got: [] };
+  }
   settle(w);
   await tellImported(w, got);
-  return got;
+  return { got, error };
 }
 /** Copies another project's composition or asset into this one, as a job. */
 export async function importFromProject<T>(title: string, work: () => Promise<T>): Promise<T> {
@@ -495,14 +546,15 @@ export const fraction = (j: Job): number | null =>
 const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   video: 'film',
   image: 'image',
-  audio: 'mic',
+  audio: 'music',
   subtitle: 'type',
   lut: 'palette',
   asset: 'shapes',
-  composition: 'clapperboard',
+  composition: DEFAULT_ICON,
   component: 'component',
   skill: 'slash',
   document: 'file-text',
+  codebase: 'folder-code',
 };
 /** By what it became, or before that by the name's extension. */
 export function iconOf(j: Job): IconName {
@@ -512,7 +564,7 @@ export function iconOf(j: Job): IconName {
   const ext = j.name.split('.').pop()?.toLowerCase() ?? '';
   if (/^(mp4|mov|webm|m4v|mkv)$/.test(ext)) return 'film';
   if (/^(png|jpe?g|gif|webp|svg|avif)$/.test(ext)) return 'image';
-  if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'mic';
+  if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'music';
   if (/^(srt|vtt|ass)$/.test(ext)) return 'type';
   if (ext === 'json') return 'shapes';
   if (/^(pdf|docx|txt)$/.test(ext)) return 'file-text';

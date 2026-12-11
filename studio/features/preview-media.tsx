@@ -1,70 +1,74 @@
 // What the preview says about media not in the project yet (media-state.ts): over a composition or an asset whose
-// media still come, a note with how far they have got (what shows them draws once they are in) or which did not come,
-// with a retry; and a file's own tab (a video, a picture, a sound still coming) shows its progress until it is in, then
+// media still come, a chip in the preview's header with how far they have got (what shows them draws once they are in)
+// or which did not come, with a retry; and a file's own tab (a video, a picture, a sound still coming) shows its progress until it is in, then
 // the file. A file's own tab (a picture, a sound) is here too. Split from preview.tsx.
-import { Image, Text, View } from 'nsh';
+import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
-import { Button, IconButton } from '../ui/button';
-import { Slider } from '../ui/scrub';
+import { Button } from '../ui/button';
+import { Chip } from '../ui/chip';
 import { fileUrl } from '../api';
-import { heard, held, seekSound, sounding, toggleSound } from './listen';
-import { isSound } from './tabs';
-import { LinearProgress } from '../ui/progress';
+import { CircularProgress, LinearProgress } from '../ui/progress';
 import { mediaFile, reference } from '../store';
-import { scopedComputed } from '../scope';
+import { bind, scopedComputed } from '../scope';
 import { bring, mediaState, waiting, type MediaState } from './media-state';
 import { size } from './imports';
 import { openMissing } from './missing';
+import { PictureRegion } from './picture-region';
 
 const pct = (v: number) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
 
-/** Over a composition or an asset: the media it uses that are not in yet. */
-export function MediaNote() {
+/** Over a composition or an asset: the media it uses that are not in yet, as a chip in the preview's header beside the
+ * refresh ring (stage-refresh.tsx), never a note over the frame, so the frame keeps its place while they come and go.
+ * Coming, a ring fills with how far they have got; failed, a press downloads them again (a missing file opens the list
+ * of missing files to relink it); only on another device, where. The whole sentence is its hint. */
+export function MediaChip() {
   const w = waiting;
-  const shows = () => w().coming.length > 0 || w().failed.length > 0;
+  const shows = () => w().coming.length > 0 || w().failed.length > 0 || w().elsewhere.length > 0;
+  const missing = () => w().failed.filter((s) => s.phase === 'missing');
+  const broke = () => w().failed.filter((s) => s.phase === 'failed');
+  const away = () => !w().failed.length && !w().coming.length;
+  const sentence = () =>
+    w().failed.length
+      ? missing().length === w().failed.length
+        ? tr('missing.composition_note', { n: w().failed.length })
+        : tr('preview.media_failed', { n: w().failed.length })
+      : w().coming.length
+        ? tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })
+        : w().elsewhere.length === 1
+          ? `${w().elsewhere[0]!.path.split('/').pop()} · ${onlyOn(w().elsewhere[0]!)}`
+          : tr('preview.media_elsewhere', { n: w().elsewhere.length });
+  const label = () =>
+    w().failed.length
+      ? missing().length === w().failed.length
+        ? tr('preview.media_chip_missing', { n: w().failed.length })
+        : tr('preview.media_chip_failed', { n: w().failed.length })
+      : w().coming.length
+        ? tr('preview.media_chip_coming', { n: w().coming.length, pct: pct(w().progress) })
+        : tr('preview.media_chip_elsewhere', { n: w().elsewhere.length });
+  const press = bind(() => {
+    if (broke().length) return void bring(broke(), true);
+    if (missing().length) openMissing(missing()[0]!.path);
+  });
+  const action = () => (broke().length ? tr('preview.media_retry') : missing().length ? tr('missing.handle') : '');
+  // Chip chooses a button or a read-only view when mounted. A failure needs a fresh button.
+  const chip = (actionable: boolean) => (
+    <Chip
+      size="sm"
+      tone={w().failed.length ? 'bad' : away() ? 'neutral' : 'secondary'}
+      icon={w().failed.length ? 'circle-exclamation-point' : away() ? 'cloud-off' : undefined}
+      mark={<CircularProgress size={14} value={() => w().progress} track={() => 'surface-container-lowest'} testID="media-chip-progress" />}
+      label={label()}
+      hint={action() ? tr('preview.media_chip_hint', { what: sentence(), action: action() }) : sentence()}
+      onPress={actionable ? press : undefined}
+      testID={broke().length ? 'media-retry' : missing().length ? 'media-relink' : 'media-chip'}
+    />
+  );
   return (
     <If when={shows()}>
-      <View
-        class="mx-(--space-7) mb-(--space-2) gap-(--space-2) rounded-(--radius-lg) bg-secondary-container px-(--space-4) py-(--space-2)"
-        testID="media-note"
-      >
-        <View class="flex-row flex-wrap items-center gap-(--space-3)">
-          <Icon name={w().failed.length ? 'circle-exclamation-point' : 'download'} size={16} tone="on-secondary-container" />
-          <Text
-            class="flex-1 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container"
-            testID="media-note-text"
-          >
-            {w().failed.length
-              ? w().failed.every((s) => s.phase === 'missing')
-                ? tr('missing.composition_note', { n: w().failed.length })
-                : tr('preview.media_failed', { n: w().failed.length })
-              : tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })}
-          </Text>
-          {/* a file that is not there and not coming: relinked or downloaded again from the list of missing files */}
-          <If when={w().failed.some((s) => s.phase === 'missing')}>
-            <Button
-              label={tr('missing.handle')}
-              variant="text"
-              size="sm"
-              onPress={() => openMissing(w().failed.find((s) => s.phase === 'missing')!.path)}
-              testID="media-relink"
-            />
-          </If>
-          <If when={w().failed.some((s) => s.phase === 'failed')}>
-            <Button
-              label={tr('preview.media_retry')}
-              variant="text"
-              size="sm"
-              onPress={() => void bring(w().failed.filter((s) => s.phase === 'failed'))}
-              testID="media-retry"
-            />
-          </If>
-        </View>
-        <If when={!w().failed.length}>
-          <LinearProgress value={() => w().progress} testID="media-note-progress" />
-        </If>
-      </View>
+      <If when={w().failed.length > 0} else={chip(false)}>
+        {chip(true)}
+      </If>
     </If>
   );
 }
@@ -76,12 +80,22 @@ export const fileWaiting = scopedComputed((): MediaState | null => {
   return s && s.phase !== 'ready' ? s : null;
 });
 
+/** Where a file only on another device is, and why (ops/media-machine.ts `elsewhere`). */
+function onlyOn(s: MediaState): string {
+  const from = s.only?.from ?? '';
+  if (s.only?.why === 'over-quota')
+    return s.only.need ? tr('preview.media_only_full_need', { from, need: size(s.only.need) }) : tr('preview.media_only_full', { from });
+  if (s.only?.why === 'paused') return tr('preview.media_only_paused', { from });
+  return tr('preview.media_only_kept', { from });
+}
+
 /** A file's own tab while it comes: its kind, name, how far it has got, or why it did not come with a retry. */
 export function MediaWait() {
   const s = () => fileWaiting()!;
   const name = () => s().path.split('/').pop() ?? s().path;
   const failed = () => s().phase === 'failed' || s().phase === 'missing';
-  const icon = () => (failed() ? 'circle-exclamation-point' : s().kind === 'video' ? 'film' : s().kind === 'audio' ? 'mic' : 'image');
+  const away = () => s().phase === 'elsewhere';
+  const icon = () => (failed() ? 'circle-exclamation-point' : away() ? 'cloud-off' : s().kind === 'video' ? 'film' : s().kind === 'audio' ? 'music' : 'image');
   return (
     <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-wait">
       <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)">
@@ -95,74 +109,51 @@ export function MediaWait() {
             >
               {s().phase === 'missing'
                 ? tr('preview.media_missing')
-                : s().phase === 'failed'
-                  ? tr('preview.media_file_failed', { why: s().error ?? '' })
-                  : s().uploading && s().size
-                    ? tr('preview.media_file_uploading', { from: s().uploading!.from ?? '', pct: pct(s().uploading!.done / s().size) })
-                    : s().phase === 'downloading' && s().size
-                      ? tr('preview.media_file_downloading', { done: size(s().received ?? 0), size: size(s().size), pct: pct((s().received ?? 0) / s().size) })
-                      : tr('preview.media_file_coming', { size: size(s().size) })}
+                : away()
+                  ? onlyOn(s())
+                  : s().phase === 'failed'
+                    ? tr('preview.media_file_failed', { why: s().error ?? '' })
+                    : s().uploading && s().size
+                      ? tr('preview.media_file_uploading', { from: s().uploading!.from ?? '', pct: pct(s().uploading!.done / s().size) })
+                      : s().phase === 'downloading' && s().size
+                        ? tr('preview.media_file_downloading', {
+                            done: size(s().received ?? 0),
+                            size: size(s().size),
+                            pct: pct((s().received ?? 0) / s().size),
+                          })
+                        : tr('preview.media_file_coming', { size: size(s().size) })}
             </Text>
           </View>
           <If when={s().phase === 'missing'}>
             <Button label={tr('missing.handle')} variant="tonal" size="sm" onPress={() => openMissing(s().path)} testID="media-wait-relink" />
           </If>
           <If when={s().phase === 'failed'}>
-            <Button label={tr('preview.media_retry')} variant="tonal" size="sm" onPress={() => void bring([s()])} testID="media-wait-retry" />
+            <Button label={tr('preview.media_retry')} variant="tonal" size="sm" onPress={bind(() => void bring([s()], true))} testID="media-wait-retry" />
           </If>
         </View>
-        <If when={!failed()}>
+        <If when={!failed() && !away()}>
           <LinearProgress value={() => (s().size ? (s().uploading?.done ?? s().received ?? 0) / s().size : null)} testID="media-wait-progress" />
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('preview.media_file_then')}</Text>
+        </If>
+        <If when={away()}>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-wait-then">
+            {s().only?.why === 'over-quota' ? tr('preview.media_only_then_full') : tr('preview.media_only_then', { from: s().only?.from ?? '' })}
+          </Text>
         </If>
       </View>
     </View>
   );
 }
 
-const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
-
-/** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to; one
+/** A picture under media/ fills the room it has, whole (a sound plays on the preview's bar: sound-frame.tsx); one
  * still coming in shows how far it has got instead. */
 export function MediaStage(props: { path: string }) {
   const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
-  const mine = () => held() === props.path;
-  const t = () => (mine() ? heard().t : 0);
-  const d = () => (mine() ? heard().d : NaN);
   return (
     <If when={!fileWaiting()} else={<MediaWait />}>
       <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
-        {isSound(props.path) ? (
-          <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)" testID="media-sound">
-            <View class="flex-row items-center gap-(--space-4)">
-              <IconButton
-                icon={sounding() === props.path ? 'pause' : 'play'}
-                label={`${sounding() === props.path ? tr('preview.pause') : tr('preview.play')} ${name()}`}
-                variant="filled"
-                onPress={() => toggleSound(props.path)}
-                testID="media-play"
-              />
-              <View class="flex-1 gap-(--space-1)">
-                <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
-                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-time">
-                  {`${clockOf(t())} / ${clockOf(d())}`}
-                </Text>
-              </View>
-            </View>
-            <Slider
-              value={t()}
-              min={0}
-              max={Number.isFinite(d()) ? d() : 1}
-              step={0.1}
-              onChange={(v) => seekSound(props.path, v)}
-              time
-              label={tr('preview.heard')}
-              text={clockOf(t())}
-            />
-          </View>
-        ) : (
-          <Image src={fileUrl(props.path)} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
-        )}
+        {/* a box drawn on it circles the part a comment is about (picture-region.tsx) */}
+        <PictureRegion src={fileUrl(props.path)} name={name()} />
       </View>
     </If>
   );

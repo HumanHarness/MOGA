@@ -5,7 +5,20 @@
 // Slider out of the rest of the Studio.
 import { inContent } from './zoom';
 import { scrubCursor, VALUE_DRAG } from './cursors';
-import { Animated, cleanup, createAnimatedValue, Easing, effect, signal, Text, untracked, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
+import {
+  Animated,
+  cleanup,
+  computed,
+  createAnimatedValue,
+  Easing,
+  effect,
+  signal,
+  Text,
+  untracked,
+  View,
+  type GestureResponderEvent,
+  type KeyEvent,
+} from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
 import { Dashed } from './dashed';
@@ -105,12 +118,9 @@ function stepKeys(s: () => Scrub) {
   };
 }
 /** What screen readers hear of a value, and the increment and decrement they offer. */
-function adjustable(s: () => Scrub, label: string, text?: string) {
-  const x = s();
+function adjustable(s: () => Scrub) {
   return {
     role: 'adjustable' as const,
-    accessibilityLabel: label,
-    accessibilityValue: { min: x.min, max: x.max, now: x.value, text: text ?? fmt(x.value, x.step) },
     accessibilityActions: [{ name: 'increment' }, { name: 'decrement' }],
     onAccessibilityAction: ({ actionName }: { actionName: string }) => {
       const y = s();
@@ -130,20 +140,23 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
 /** The played position (px) of a bar whose value advances by itself, one unit a second (a film playing), as one
  * animated value: the native animation moves it on every frame, with no render. The values coming in (a few a second)
  * only set it again when it drifted from them by more than two frames, when it starts and when the bar changes width. */
-function glider(value: () => number, on: () => boolean, max: () => number, width: () => number, x: (v: number) => number) {
+function glider(value: () => number, on: () => boolean, max: () => number, width: () => number, x: (v: number) => number, min: () => number) {
   const glide = createAnimatedValue(0);
   let run: { stop(): void } | null = null;
   let from = 0,
     since = 0,
-    w = 0;
+    w = 0,
+    range = '';
   const go = (v: number) => {
     run?.stop();
     from = v;
     w = width();
+    range = `${min()}:${max()}`;
     since = performance.now();
     glide.set(x(v));
-    run = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear });
-    void run.start();
+    const anim = Animated.timing(glide, { toValue: width(), duration: Math.max(0, (max() - v) * 1000), easing: Easing.linear });
+    run = anim;
+    void anim.start();
   };
   effect(() => {
     const v = value();
@@ -152,11 +165,18 @@ function glider(value: () => number, on: () => boolean, max: () => number, width
       run = null;
       return;
     }
-    if (!run || width() !== w || Math.abs(v - (from + (performance.now() - since) / 1000)) > 2 / 30) untracked(() => go(v));
+    // a bar whose ends moved (the timeline zoomed, or turned to its next page) glides from where the value is on it now
+    const ends = `${min()}:${max()}`;
+    if (!run || width() !== w || ends !== range || Math.abs(v - (from + (performance.now() - since) / 1000)) > 2 / 30) untracked(() => go(v));
   });
   cleanup(() => run?.stop());
   return glide;
 }
+
+/** A buffered stretch's fill: the track's own tone moved toward the foreground (darker in light, lighter in dark). */
+const BUFFERED = 'bg-foreground/20';
+/** What is being made ready while it waits to play (a bake, then play), over the buffered tone: the primary colour, lighter. */
+const MAKING = 'bg-primary/45';
 
 export function Slider(
   props: Scrub & {
@@ -169,17 +189,30 @@ export function Slider(
      * handle, each in its label's container colour, the same on both sides of the handle (none: the tertiary colour);
      * `dashed`: what is gone there, a dashed outline alone, so what else changed there shows through it. */
     ranges?: { from: number; to: number; look?: Label; dashed?: boolean }[];
+    /** Stretches ready to play ahead of the handle (a film's baked seconds), drawn on the unplayed track a tone nearer
+     * the foreground, as a video player draws what it has buffered; under the played part they do not show. */
+    buffered?: { from: number; to: number }[];
+    /** Independently published preview frames stay visible on both sides of the playhead. */
+    frameCoverage?: { from: number; to: number }[];
+    /** Stretches being made ready while the handle waits (what a bake, then play has baked so far, growing frame by
+     * frame), drawn ahead of the handle in a lighter primary colour over the buffered tone; not while playing. */
+    making?: { from: number; to: number }[];
     testID?: string;
     handleTestID?: string;
     /** The value is advancing by itself, one unit a second (a film playing): the handle and track glide there on every
      * frame by themselves, drawn by the native animation, not by each value they are given. */
     playing?: boolean;
+    /** How fast a drag moves the value with these modifiers held, against the pointer's travel (1: under the pointer):
+     * the play bar's Alt slow and Shift fast (time-view.ts timeSpeed). Read on every move, so a key pressed mid-drag
+     * changes the speed from there on. */
+    speed?: (m: { shift: boolean; alt: boolean }) => number;
   },
 ) {
   const width = signal(0);
   const held = signal(false);
   const lg = props.size === 'lg';
-  const gap = lg ? 8 : 4;
+  const handleVisible = computed(() => props.value >= props.min - props.step / 2 && props.value <= props.max + props.step / 2);
+  const gap = () => (handleVisible() ? (lg ? 8 : 4) : 0);
   const span = () => props.max - props.min || 1;
   const x = (v: number) => ((Math.max(props.min, Math.min(props.max, v)) - props.min) / span()) * width();
   const valueAt = (px: number) => snap(props.min + (px / Math.max(1, width())) * span(), { ...props, step: props.step });
@@ -187,7 +220,11 @@ export function Slider(
     at = 0,
     v0 = 0,
     moved = false,
-    last = 0;
+    last = 0,
+    // where the drag has taken the value on the track (points), and the pointer's last place: the travel since is
+    // added at the speed the modifiers held give
+    pos = 0,
+    px0 = 0;
   const seg = (a: number, b: number, active: boolean) => {
     const w = b - a;
     if (w <= 0) return null;
@@ -207,8 +244,8 @@ export function Slider(
     const h = x(props.value);
     if (b - a < 2) [a, b] = [Math.max(0, (a + b) / 2 - 1), Math.min(width(), (a + b) / 2 + 1)];
     const parts = [
-      [a, Math.min(b, h - gap)],
-      [Math.max(a, h + gap), b],
+      [a, Math.min(b, h - gap())],
+      [Math.max(a, h + gap()), b],
     ].filter(([l, r]) => r! - l! >= 1);
     const h2 = lg ? 16 : 8;
     return parts.map(([l, r]) => (
@@ -230,6 +267,7 @@ export function Slider(
     () => props.max,
     width,
     x,
+    () => props.min,
   );
   const clip = `absolute left-0 right-0 ${lg ? 'h-4' : 'h-2'} overflow-hidden ${lg ? 'rounded-(--radius-sm)' : 'rounded-(--radius-full)'}`;
   return (
@@ -237,7 +275,9 @@ export function Slider(
       class={`${lg ? 'h-11' : 'h-7'} min-w-0 flex-1 justify-center rounded-(--radius-xs) focus-visible:bg-surface-container-high`}
       focusable
       onKeyDown={stepKeys(s)}
-      {...adjustable(s, props.label, props.text)}
+      {...adjustable(s)}
+      accessibilityLabel={props.label}
+      accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: props.text ?? fmt(props.value, props.step) }}
       onLayout={(e) => width.set(e.bounds.size.width)}
       style={props.time ? { cursor: scrubCursor(held()) } : undefined}
       onStartShouldSetResponder={() => true}
@@ -247,14 +287,18 @@ export function Slider(
         v0 = props.value;
         last = v0;
         moved = false;
+        pos = x(v0);
+        px0 = x0;
         held.set(true);
         props.onStart?.();
       }}
       onResponderMove={(e) => {
-        const dx = inContent(e).pageX - x0;
-        if (!moved && Math.abs(dx) < 3) return;
+        const p = inContent(e).pageX;
+        if (!moved && Math.abs(p - x0) < 3) return;
         moved = true;
-        last = valueAt(x(v0) + dx);
+        pos = Math.max(0, Math.min(width(), pos + (p - px0) * (props.speed?.(e.modifiers) ?? 1)));
+        px0 = p;
+        last = valueAt(pos);
         if (last !== props.value) props.onChange(last);
       }}
       onResponderRelease={() => {
@@ -272,8 +316,33 @@ export function Slider(
         when={props.playing && width() > 0}
         else={
           <>
-            {seg(0, x(props.value) - gap, true)}
-            {seg(x(props.value) + gap, width(), false)}
+            {seg(0, x(props.value) - gap(), true)}
+            {seg(x(props.value) + gap(), width(), false)}
+            {(props.buffered ?? []).map((r) => {
+              const l = Math.max(x(r.from), x(props.value) + gap());
+              const w = Math.min(x(r.to), width()) - l;
+              return w >= 1 ? (
+                <View
+                  class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${BUFFERED}`}
+                  style={{ left: l, width: w, pointerEvents: 'none' }}
+                  testID={props.testID ? `${props.testID}-buffered` : undefined}
+                />
+              ) : null;
+            })}
+            {(props.making ?? []).map((r) => {
+              const l = Math.max(x(r.from), x(props.value) + gap());
+              const w = Math.min(x(r.to), width()) - l;
+              return w >= 1 ? (
+                // on the track's own tone, so it is one colour over the buffered tone and the bare track alike
+                <View
+                  class={`absolute ${lg ? 'h-4' : 'h-2'} overflow-hidden rounded-(--radius-xs) bg-surface-container-highest`}
+                  style={{ left: l, width: w, pointerEvents: 'none' }}
+                  testID={props.testID ? `${props.testID}-making` : undefined}
+                >
+                  <View class={`absolute inset-0 ${MAKING}`} />
+                </View>
+              ) : null;
+            })}
             {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
           </>
         }
@@ -283,12 +352,26 @@ export function Slider(
         <View class={clip} style={{ pointerEvents: 'none' }}>
           <View
             class={`absolute top-0 bottom-0 rounded-r-(--radius-xs) bg-primary`}
-            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap - width()) }] }}
+            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(-gap() - width()) }] }}
           />
           <View
-            class={`absolute top-0 bottom-0 rounded-l-(--radius-xs) bg-surface-container-highest`}
-            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap) }] }}
-          />
+            class={`absolute top-0 bottom-0 overflow-hidden rounded-l-(--radius-xs) bg-surface-container-highest`}
+            style={{ left: 0, width: width(), transform: [{ translateX: glide.add(gap()) }] }}
+          >
+            {/* what is buffered, on the track's own coordinates: held still against the part's slide, so it stays
+                where its time is and only shows ahead of the handle */}
+            <View class="absolute top-0 bottom-0 left-0" style={{ width: width(), transform: [{ translateX: glide.add(gap()).mul(-1) }] }}>
+              {(props.buffered ?? [])
+                .filter((r) => r.to > props.min && r.from < props.max)
+                .map((r) => (
+                  <View
+                    class={`absolute top-0 bottom-0 rounded-(--radius-xs) ${BUFFERED}`}
+                    style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)) }}
+                    testID={props.testID ? `${props.testID}-buffered` : undefined}
+                  />
+                ))}
+            </View>
+          </View>
         </View>
         {(props.ranges ?? []).map((r) => (
           <View
@@ -297,11 +380,22 @@ export function Slider(
           />
         ))}
       </If>
+      {(props.frameCoverage ?? [])
+        .filter((r) => r.to > props.min && r.from < props.max)
+        .map((r) => (
+          <View
+            class="absolute top-0 h-2 rounded-(--radius-xs) bg-muted-foreground"
+            style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)), pointerEvents: 'none' }}
+            testID={props.testID ? `${props.testID}-buffered` : undefined}
+          />
+        ))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{
           left: props.playing && width() > 0 ? 0 : x(props.value),
           transform: props.playing && width() > 0 ? [{ translateX: glide }] : undefined,
+          // a value outside the range shown (the play bar zoomed in away from the playhead) has no handle on it
+          opacity: handleVisible() ? 1 : 0,
           pointerEvents: 'none',
         }}
         testID={props.handleTestID}
@@ -316,14 +410,15 @@ export function Slider(
  * A number to set by hand: a tap types into it (the caret at its end, so 490 is a backspace and a 5 from 495), a drag
  * across it steps it, as the scrub fields of video editors do. Return keeps what was typed, Escape puts the value back.
  */
-export function NumberField(props: Scrub & { label: string; changed?: boolean; testID?: string }) {
+export function NumberField(props: Scrub & { label: string; changed?: boolean; displayDecimals?: number; testID?: string }) {
+  const display = () => (props.displayDecimals === undefined ? fmt(props.value, props.step) : String(+props.value.toFixed(props.displayDecimals)));
   const editing = signal(false);
   const draft = signal('');
   let before = 0;
   const s = (): Scrub => props;
   const drag = scrubbing(s, () => {
     before = props.value;
-    draft.set(fmt(props.value, props.step));
+    draft.set(display());
     editing.set(true);
   });
   const typed = (t: string) => {
@@ -347,15 +442,15 @@ export function NumberField(props: Scrub & { label: string; changed?: boolean; t
       {...drag.props}
       focusable
       onKeyDown={stepKeys(s)}
-      {...adjustable(s, props.label)}
+      {...adjustable(s)}
+      accessibilityLabel={props.label}
+      accessibilityValue={{ min: props.min, max: props.max, now: props.value, text: display() }}
       class={`${box} justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
       // dragged across, it steps: the sideways arrows, as a scrubby field's
       style={{ cursor: VALUE_DRAG }}
       testID={props.testID}
     >
-      <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>
-        {fmt(props.value, props.step)}
-      </Text>
+      <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>{display()}</Text>
     </View>
   );
   return (

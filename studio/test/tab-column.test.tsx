@@ -1,6 +1,7 @@
 // The tab column, on the headless host (which can hold a drag): it starts down the preview's right side and goes to
-// the left from a tab's menu or its side button; its handle makes it wider or narrower, narrow it folds its tabs to their icons, and a double click on the
-// handle puts it back; the width is kept. Pinned tabs: pinned from a tab's right-click menu or dragged into the grid,
+// the left from a tab's menu or its side button; its handle makes it wider or narrower, narrow it folds its tabs to their icons; resting on the
+// handle says it drags and folds, a click on it folds the column to its narrowest and the next opens it back; the width is kept. Alt and a number goes to the
+// tab at that spot, the pinned ones counted first. Pinned tabs: pinned from a tab's right-click menu or dragged into the grid,
 // they leave the list of open tabs and stay after their tab is closed; a press opens one, the grid fits more to a row
 // as the column widens, and a pin dragged back over the list is an open tab again. nsh test test/tab-column.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -42,18 +43,15 @@ async function threeTabs(app: App) {
   await app.waitFor(`id:tab-${C}`, { timeout: 10000 });
   await app.wait(500);
 }
-/** Two clicks on the column's handle (a drag of no distance is a click there; the handle takes no press). */
-async function doubleClick(app: App) {
-  await app.drag(HANDLE, { x: 0, y: 0 }, { hold: 0 });
-  await app.drag(HANDLE, { x: 0, y: 0 }, { hold: 0 });
-}
+/** A click on the column's handle (a drag of no distance is a click there; the handle takes no press). */
+const click = (app: App) => app.drag(HANDLE, { x: 0, y: 0 }, { hold: 0 });
 /** How many pins share the first pin's row. */
 const perRow = (app: App, ids: string[]) => {
   const y = box(app, `id:pin-${ids[0]}`).y;
   return ids.filter((id) => Math.abs(box(app, `id:pin-${id}`).y - y) < 2).length;
 };
 
-test('the column goes right, resizes, folds to icons and comes back on a double click', async () => {
+test('the column goes right, resizes, folds to icons and folds and opens on a click', async () => {
   const app = await launch();
   await threeTabs(app);
   const stage = () => box(app, 'id:stage-frame');
@@ -91,12 +89,73 @@ test('the column goes right, resizes, folds to icons and comes back on a double 
   await app.press(`id:tab-handle-${A}`);
   await app.wait(300);
 
-  // a double click on the handle: back to where it started
-  await doubleClick(app);
+  // a click on the handle opens the folded column back to where it started, the next folds it again
+  await click(app);
   await app.wait(600);
   expect(Math.abs(box(app, 'id:tab-column').width - w0)).toBeLessThan(4);
   expect(app.shows(`id:tab-name-${B}`)).toBe(true);
+  await click(app);
+  await app.wait(600);
+  expect(box(app, 'id:tab-column').width).toBeLessThan(80);
+  expect(app.shows(`id:tab-name-${B}`)).toBe(false);
+  await click(app);
+  await app.wait(600);
+  expect(Math.abs(box(app, 'id:tab-column').width - w0)).toBeLessThan(4);
 }, 90000);
+
+test('resting on the handle says it drags and folds; a click folds and opens back to the width it had', async () => {
+  const app = await launch();
+  await threeTabs(app);
+  expect(app.shows('id:tabs-handle-tip')).toBe(false);
+  await app.hover(HANDLE);
+  await app.wait(800);
+  expect(app.shows('text:按住拖动调整宽度 · 点击收起')).toBe(true);
+  const w0 = box(app, 'id:tab-column').width;
+  await app.drag(HANDLE, { x: -60, y: 0 });
+  await app.wait(500);
+  const w1 = box(app, 'id:tab-column').width;
+  expect(w1).toBeGreaterThan(w0 + 40);
+  await click(app);
+  await app.wait(600);
+  expect(box(app, 'id:tab-column').width).toBeLessThan(60);
+  expect(app.shows(`id:tab-name-${B}`)).toBe(false);
+  // the pointer leaves the handle and comes back: the tooltip says a click opens it
+  await app.hover('id:stage-frame');
+  await app.wait(300);
+  expect(app.shows('text:按住拖动调整宽度 · 点击收起')).toBe(false);
+  await app.hover(HANDLE);
+  await app.wait(800);
+  expect(app.shows('text:按住拖动调整宽度 · 点击展开')).toBe(true);
+  await click(app);
+  await app.wait(600);
+  expect(Math.abs(box(app, 'id:tab-column').width - w1)).toBeLessThan(4);
+}, 60000);
+
+test('Alt and a number goes to the tab at that spot, the pinned ones first', async () => {
+  const app = await launch();
+  await threeTabs(app);
+  const front = (id: string, pin = false) => app.accessibility(`id:${pin ? 'pin' : 'tab'}-handle-${id}`)?.selected === true;
+  await app.keyboard.press('alt+1');
+  await app.wait(400);
+  expect(front(A)).toBe(true);
+  await app.keyboard.press('alt+3');
+  await app.wait(400);
+  expect(front(C)).toBe(true);
+  // B pinned: it is first now, and A second
+  await app.rightClick(`id:tab-handle-${B}`);
+  await app.chooseMenuItem('固定');
+  await app.waitFor(`id:pin-${B}`, { timeout: 3000 });
+  await app.keyboard.press('alt+1');
+  await app.wait(400);
+  expect(front(B, true)).toBe(true);
+  await app.keyboard.press('alt+2');
+  await app.wait(400);
+  expect(front(A)).toBe(true);
+  // a spot with no tab does nothing
+  await app.keyboard.press('alt+9');
+  await app.wait(300);
+  expect(front(A)).toBe(true);
+}, 60000);
 
 test('a narrow column is kept narrow', async () => {
   const app = await launch({ 'moga.tabs': JSON.stringify({ place: 'right', width: 60 }) });
@@ -151,7 +210,7 @@ test('pinned tabs stay at the top of the column, a grid as wide as it is', async
   await app.hover(`id:pin-handle-${B}`);
   await app.waitFor('text:ctaButton', { timeout: 3000 });
   expect(app.shows(`id:peek-${B}`)).toBe(true);
-  await doubleClick(app);
+  await click(app);
   await app.wait(600);
 
   // each pin shows its icon over its name (two lines at most)

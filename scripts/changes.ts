@@ -3,15 +3,19 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { testFiles } from './tests.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
-/** Files changed since the merge-base with origin/main, uncommitted and untracked included; null when git cannot say. */
-export function changedFiles(): string[] | null {
-  const git = (...a: string[]) => execFileSync('git', a, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+/** Local checks include the working tree. CI passes the base of the tested merge or push and compares commits. */
+export function changedFiles(ciBase?: string): string[] | null {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   try {
-    const base = git('merge-base', 'HEAD', 'origin/main');
-    return [...git('diff', '--name-only', base).split('\n'), ...git('ls-files', '--others', '--exclude-standard').split('\n')].filter(Boolean);
+    const base = ciBase ?? git('merge-base', 'HEAD', 'origin/main').trim();
+    // Keep both sides of renames and preserve filenames containing whitespace.
+    const tracked = git('diff', '--no-renames', '--name-only', '-z', base, ...(ciBase === undefined ? [] : ['HEAD']), '--');
+    const untracked = ciBase === undefined ? git('ls-files', '--others', '--exclude-standard', '-z') : '';
+    return (tracked + untracked).split('\0').filter(Boolean);
   } catch {
     return null;
   }
@@ -21,13 +25,12 @@ export function changedFiles(): string[] | null {
 // which always runs)
 const PROSE = [/^docs\//, /^[^/]+\.md$/, /^\.github\//, /^\.githooks\//];
 // the fast test files, as `pnpm test` lists them (a render test, test/helpers.ts or test/slow-test.ts runs the render tests)
-const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
-const FAST_TESTS = new Set(pkg.scripts.test.match(/test\/\S+\.test\.ts/g));
+const FAST_TESTS = new Set(testFiles('fast'));
 const fastTest = { test: (f: string) => FAST_TESTS.has(f) };
 
 // the example projects the render tests copy (tmpProject, examples/tobs by default): a change to any other example
 // reaches scene CI and the fast tests, not the render tests
-const RENDER_TESTS = pkg.scripts['test:render'].match(/test\/\S+\.test\.ts/g) ?? [];
+const RENDER_TESTS = testFiles('render');
 const RENDERED = new Set([
   'tobs',
   ...RENDER_TESTS.flatMap((f) => [...fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/tmpProject\('([^']+)'\)/g)].map((m) => m[1])),
@@ -46,5 +49,16 @@ export const SKIP = {
   render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, fastTest, otherExample],
 };
 
+// Unknown paths may feed the web build, the fixtures or the check itself. Skip only known unrelated files.
+const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//];
+export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
+export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
+
 /** Whether a change to these files can change the step's result (null: git cannot say, so yes). */
 export const reaches = (files: string[] | null, skip: { test: (f: string) => boolean }[]) => files === null || files.some((f) => !skip.some((r) => r.test(f)));
+
+if (import.meta.main) {
+  const files = changedFiles(process.argv[2]);
+  if (files === null) console.error('Cannot compare revisions; running all CI checks.');
+  console.log(`ci=${reachesCi(files)}\nui=${reachesUi(files)}`);
+}

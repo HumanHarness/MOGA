@@ -1,0 +1,20 @@
+// Model-checks formal/billing/Billing.tla (an organization's lifecycle as its payments move it) once per config and
+// compares each result with EXPECT. See formal/tlc.mjs.
+import path from 'node:path';
+import { check } from '../tlc.mjs';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+/** What each config gives on the code as it is (hub/org-life.ts, hub/space.ts applyOrgEvent, hub/orgs.ts remove). */
+const EXPECT = process.env.ONLY
+  ? { [process.env.ONLY]: 'pass' }
+  : {
+      // the code: made pending, opened by a paid order, every move checked against ORG, deleting lets everyone go
+      Billing: 'pass',
+      // before: any account made an organization, active and unpaid
+      Before: 'NeverUnpaid violated',
+      // an event applied whatever the table says: a late one brings a deleted organization back
+      NoTable: 'Moves DeletedStays violated',
+      // deleting it leaves its members in it
+      NoTeardown: 'NobodyInDeleted violated',
+    };
+check(here, 'Billing', EXPECT);

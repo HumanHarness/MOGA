@@ -18,6 +18,9 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
+import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
+import { isPresenceFile, participants, presenceEvents, readFiles, type Participant } from '../ops/presence.ts';
+import { presenceHost } from '../ops/presence-agent.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
 import { heard } from '../ops/live-sync.ts';
 
@@ -90,10 +93,25 @@ function sendStudio(res: ServerResponse, dir: string) {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html);
 }
 
-export function createHandler(project: Project, { registry, ctx }: { registry?: typeof Registry; ctx?: Context } = {}): RequestListener {
+export function createHandler(
+  project: Project,
+  { registry, ctx, mcp }: { registry?: typeof Registry; ctx?: Context; mcp?: RequestListener } = {},
+): RequestListener {
+  // this process serves the Studio: it holds who is on the project; agents in other processes write to it
+  presenceHost();
   const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
     const u = new URL(req.url || '/', 'http://x');
+    if (mcp && u.pathname === '/mcp') {
+      // Local harnesses use a loopback URL. Browser origins never need this transport.
+      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '') || req.headers.origin) return json(res, 403, { error: 'Local MCP clients only' });
+      try {
+        await mcp(req, res);
+      } catch (e) {
+        failed(res, 500, e, logError('server.mcp', e));
+      }
+      return;
+    }
     // the desktop app (and its web build) calls this server from another origin; it listens on 127.0.0.1 only
     res.setHeader('access-control-allow-origin', '*');
     if (req.method === 'OPTIONS') {
@@ -124,6 +142,8 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
             }
             return;
           }
+          // an agent in another process said where it is (ops/presence.ts)
+          if (f && isPresenceFile(f)) return readFiles(project.dir);
           // a project component's code is drawn too (components/<tag>/component.js)
           if (!f || f.startsWith('out') || !(f.endsWith('.json') || /^components[\\/]/.test(f))) return;
           pending.add(f);
@@ -145,6 +165,18 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
+        // and how far the second baking for the preview got (ops/registry/bake.ts)
+        const onBake = (bake: BakeProgress) => {
+          if (bake.project === mine) res.write(`data: ${JSON.stringify({ bake })}\n\n`);
+        };
+        bakeEvents.on('bake', onBake);
+        // and who is on the project (ops/presence.ts): the whole list, whenever it changes, and once now
+        const onPresence = (dir: string, presence: Participant[]) => {
+          if (dir === mine) res.write(`data: ${JSON.stringify({ presence })}\n\n`);
+        };
+        presenceEvents.on('presence', onPresence);
+        readFiles(mine);
+        res.write(`data: ${JSON.stringify({ presence: participants(mine) })}\n\n`);
         // and live sync's: a chat whose reply another device is making, a media file on its way (no write seen here)
         const onHeard = (dir: string, file: string) => {
           if (dir === mine) res.write(`data: ${JSON.stringify({ file })}\n\n`);
@@ -156,6 +188,8 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
+          bakeEvents.off('bake', onBake);
+          presenceEvents.off('presence', onPresence);
           heard.delete(onHeard);
           res.end();
         };

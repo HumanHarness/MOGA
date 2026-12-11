@@ -8,10 +8,10 @@ import { MOTION_SPEC } from '../packages/player/dist/spec.gen.ts';
 import { cors } from './base.ts';
 import { PRESET_SLUG } from './registry.ts';
 
-const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+export const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 type Rpc = { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: Record<string, unknown> };
-type Route = (path: string) => Promise<Response>;
+export type Route = (path: string, init?: RequestInit) => Promise<Response>;
 
 export const TOOLS = [
   {
@@ -90,7 +90,8 @@ export function itemPathOf(name: string): string {
   return (url ? url[1] : s).replace(/^@/, '').replace(/\.json$/, '');
 }
 
-async function call(name: string, a: Record<string, unknown>, route: Route, origin: string) {
+/** Runs one of TOOLS; null for a tool it does not have. The signed-in server (mcp-projects.ts) offers them too. */
+export async function call(name: string, a: Record<string, unknown>, route: Route, origin: string) {
   if (name === 'search_components') {
     const limit = Math.min(50, Math.max(1, Number(a.limit) || 20));
     const r = await route(`/v1/items?kind=component&limit=${limit}&q=${encodeURIComponent(String(a.query ?? ''))}`);

@@ -5,6 +5,10 @@ import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { recent } from '../core/log.ts';
+import { head } from '../ops/history.ts';
+import { createHandler, listen } from '../server/http.ts';
+import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -134,4 +138,40 @@ test('a picked moment or stretch says what its pictures show and which spans of 
     lines.find((l) => l.includes('"coffee"'))!,
     /src="media:coffee"/,
   );
+});
+
+test('HTTP saves and clears a description with its media ref and no history entry', async (t) => {
+  const local = createContext(tmpProject('sample'));
+  await registry.run('snapshot', { name: 'Before describing' }, local);
+  const before = head(local.project)!.id;
+  const server = await listen(createHandler(local.project, { registry, ctx: local }));
+  t.after(() => {
+    server.close();
+  });
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const ref = 'media:coffee';
+  const span = { from: 0, to: 1, text: 'Steam rises' };
+  const input = { ref: '/media/coffee.webp', text: '  Hot coffee  ', spans: [span], tags: ['Still Life'] };
+  const saved = await (await requestOperation(base, 'describe', input)).json();
+  assert.ok(saved.ok && 'description' in saved.result);
+  assert.equal(saved.result.ref, ref);
+  const { at, of, ...words } = saved.result.description;
+  assert.equal(new Date(at).toISOString(), at);
+  assert.match(of, /^[a-f0-9]{16}$/);
+  assert.deepEqual(words, { text: 'Hot coffee', spans: [span], tags: ['still-life'] });
+  const read = async () => {
+    const listing = await (await requestOperation(base, 'browse', { kind: ['media'] })).json();
+    assert.ok(listing.ok);
+    const row = listing.result.items.find((r) => r.name === 'media/coffee.webp');
+    assert.ok(row);
+    return row.described;
+  };
+  assert.equal(await read(), 'Hot coffee');
+  const bad = await (await requestOperation(base, 'describe', { ...input, spans: [{ ...span, from: 2 }] })).json();
+  assert.ok(!bad.ok && bad.ref && bad.error.includes('before it starts'));
+  assert.ok(recent().some((e) => e.ev === 'op.describe' && e.surface === 'http' && e.ref === bad.ref));
+  assert.equal(await read(), 'Hot coffee');
+  assert.deepEqual(await (await requestOperation(base, 'describe', { ref, text: '' })).json(), { ok: true, result: { ref, removed: true } });
+  assert.equal(await read(), undefined);
+  assert.equal(head(local.project)?.id, before);
 });

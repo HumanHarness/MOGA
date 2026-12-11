@@ -17,7 +17,7 @@ import { CircularProgress } from '../ui/progress';
 import { LOOK } from '../ui/labels';
 import { op } from '../api';
 import { ask as cachedAsk, kept } from '../query';
-import { mode, refresh, tell } from '../store';
+import { launching, mode, refresh, tell } from '../store';
 import { bind, here } from '../scope';
 import { importFromHub, importItemFromHub } from './imports';
 import { heard, sounding, toggleSound } from './listen';
@@ -444,7 +444,8 @@ export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen
             icon="eye"
             label={tr('market.preview.open_one', { title: i.title })}
             size="sm"
-            onPress={() => openMarketPreview(i)}
+            // beside a project, the preview's 素材预览 tab; on the Home (no project's preview) its own view, playing
+            onPress={() => (launching() ? props.m.onOpen?.(i) : openMarketPreview(i))}
             testID={`item-preview-${i.kind}-${i.name}`}
           />
         ) : null}

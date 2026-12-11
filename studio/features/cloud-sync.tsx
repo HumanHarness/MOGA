@@ -1,36 +1,39 @@
 // Auto sync in the Studio (ops/cloud-sync.ts does the syncing, in MOGA): Settings › 账号's switch, the open project's
-// last sync there and in the control bar (a turning ring while one runs), and a notice in each project window when
-// another computer's save and this one's changes meet. Live sync (ops/live-sync.ts) has its two switches beside it, this
-// project and every project, and the control bar says where the project's room stands once it is on.
+// last sync there, and a notice in each project window when another computer's save and this one's changes meet.
+// Every cloud project is live-synced (ops/live-sync.ts), with no switch; the rail's cloud (cloud-panel.tsx) says where
+// the project's room stands, from the status kept here.
 import type { Job } from './imports';
 import { signal, Text, View, type JSX } from 'nsh';
-import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Button, Hint } from '../ui/button';
-import { Icon, type IconName } from '../ui/icon';
-import { CircularProgress } from '../ui/progress';
-import { Picker } from '../ui/select';
+import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
-import { op } from '../api';
-import { launching, tell, tellError } from '../store';
-import { here, onScope, scoped } from '../scope';
+import { base, op } from '../api';
+import { info, launching, tell, tellError } from '../store';
+import { here, onScope, scoped, scopedComputed } from '../scope';
 import { account } from './account';
 import { when } from './history';
+import { cancelHeld } from './held-value';
 
 type Last = { state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error'; at: string; theirs?: string; error?: string };
 type Live =
-  | { state: 'off' }
+  /** deleted: when this project's cloud project was deleted (here or on another device); the folder stays */
+  | { state: 'off'; deleted?: string }
   | {
       state: 'connecting' | 'live' | 'offline' | 'error';
       room: string;
       rev: number;
       joining?: true;
       dropped?: number;
+      over?: { n: number; by: string[]; mine: boolean };
+      /** past the plan's limit or the organization unpaid: this copy is a reader and changes nothing (ops/live-options.ts) */
+      read?: string;
       uploading?: { file: string; done: number; total: number };
       incoming?: Record<string, { done: number; total: number; name?: string }>;
       fetching?: Record<string, { done: number; total: number }>;
       full?: string;
       error?: string;
+      /** offline so long it stopped asking the room: 重新连接 (live_sync_reconnect) starts it again */
+      paused?: boolean;
     };
 type Status = {
   auto: boolean;
@@ -44,7 +47,21 @@ type Status = {
 };
 
 const status = scoped<Status | null>(null);
-const busy = signal(false);
+/** This window's project's sync, as cloud_sync_status last said (null before it has). */
+export const syncStatus = () => status();
+/** This copy is a reader now (past the plan's devices, or its organization unpaid): it only views, notes included. */
+export const readerNow = () => {
+  const l = status()?.liveSync;
+  return !!(l && l.state !== 'off' && l.read);
+};
+export type { Status as SyncStatus, Live as LiveStatus };
+/** The cloud project this window's project is saved to (pj…), once the sync status says (null before, or none). */
+export const cloudProject = () => status()?.project ?? null;
+const projectBusy = scopedComputed(() => {
+  base();
+  return signal(false);
+});
+export const busy = Object.assign(() => projectBusy()(), { set: (value: boolean) => projectBusy().set(value) });
 /** How often a window asks again: often enough that the control bar shows a sync the loop in serve began, sooner
  * while one runs. */
 const EVERY = 15_000;
@@ -72,32 +89,89 @@ export function liveComing(): Job[] {
     ...Object.entries(l.fetching ?? {}).map(([p, x]) => job(p, x.done, x.total, 'downloading')),
   ];
 }
-/** Asks now (live sync said a media file moved): the control bar shows it at once, then follows it. */
-export const cloudStatusNow = () => void load();
-const load = (w = here()) =>
-  op<Status>('cloud_sync_status', {}, w).then(
-    (s) => w.run(() => status.set(s)),
+/** Each window's ask loop (below), to start again now. */
+const asking = new WeakMap<object, () => void>();
+/** Asks now (live sync said a media file moved, a first cloud save began): the control bar shows it at once, then
+ * follows it as often as its state needs. */
+export const cloudStatusNow = () => {
+  const again = asking.get(here());
+  if (again) again();
+  else void load();
+};
+const load = (w = here()) => {
+  // an answer about the project that was in front: kept only if it still is
+  const id = w.run(() => info()?.id);
+  return op<Status>('cloud_sync_status', {}, w).then(
+    (s) => w.run(() => info()?.id === id && status.set(s)),
     () => {},
   );
+};
 
 /** Asks again what the project's last sync did; a new conflict says so once, with what the person can do. */
 onScope((s) => {
   let told = '';
   let dropped = 0;
-  const ask = () => {
+  let gone = '';
+  let over = 0;
+  let reader = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** the project last asked about, when, and how long until the next ask */
+  let asked: { id: string | undefined; at: number; wait: number } | null = null;
+  /** looks every SOON; asks MOGA only when the wait is up, or another project is in front (opened in this window, a
+   * reload back into one), so the rail never shows one project's state over another for long */
+  const look = () => {
+    clearTimeout(timer);
     if (s.closed) return;
-    // not on the start screen, nor before it is known whether it shows (null): it asks about the project
-    if (s.run(() => launching() !== false)) return void setTimeout(ask, EVERY);
+    const id = s.run(() => info()?.id);
+    if (asked && asked.id === id && Date.now() - asked.at < asked.wait) return void (timer = setTimeout(look, SOON));
+    if (asked && asked.id !== id) s.run(() => status.set(null));
+    ask();
+  };
+  const ask = () => {
+    clearTimeout(timer);
+    if (s.closed) return;
+    // not on the start screen, nor before it is known whether it shows (null): it asks about the project. Until then
+    // it says nothing of the cloud (what it said was another project's)
+    if (s.run(() => launching() !== false)) {
+      s.run(() => status() && status.set(null));
+      asked = null;
+      return void (timer = setTimeout(look, SOON));
+    }
+    asked = { id: s.run(() => info()?.id), at: Date.now(), wait: EVERY };
     void load(s).then(() =>
       s.run(() => {
         const l = status()?.liveSync;
         // sooner while live sync moves a file, up or down, so its percentage moves
         const moving = l && l.state !== 'off' && (l.uploading || Object.keys(l.incoming ?? {}).length || Object.keys(l.fetching ?? {}).length);
-        setTimeout(ask, status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY);
+        if (asked) asked.wait = status()?.syncing || moving || (l && l.state !== 'off' && l.state !== 'live') ? SOON : EVERY;
+        clearTimeout(timer);
+        timer = setTimeout(look, SOON);
+        // this copy became a reader (past the plan's limit, the organization unpaid): a value held now is let go, not
+        // written into a project that may not change (docs/decisions/studio.md#held-values)
+        const read = !!(l && l.state !== 'off' && l.read);
+        if (read && !reader) cancelHeld();
+        reader = read;
+        // its cloud project deleted (here or on another device): said once; the project stays on this computer
+        if (l?.state === 'off' && l.deleted && l.deleted !== gone) {
+          gone = l.deleted;
+          tell(tr('cloud.live_deleted'));
+          // seen: a local project from now on, told once even across restarts (ops/project-link.ts left)
+          void op('live_sync_seen', {}, s).catch(() => {});
+        }
         // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
         if (n > dropped) tell(tr('cloud.live_dropped', { n: n - dropped }));
         dropped = n;
+        // values overwritten on reconnect, one way or the other: said once, with a way to put them back
+        const o = l && l.state !== 'off' ? l.over : undefined;
+        if (o && o.n > over) {
+          const by = o.by.join('、') || tr('cloud.live_over_someone');
+          tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
+            label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),
+            run: () => void op('live_sync_restore', {}),
+          });
+        }
+        over = o?.n ?? 0;
         const last = status()?.auto ? status()?.last : null;
         if (last?.state !== 'conflict' || last.theirs === told) return;
         told = last.theirs ?? last.at;
@@ -105,28 +179,35 @@ onScope((s) => {
       }),
     );
   };
+  asking.set(s, ask);
   ask();
 });
 
-async function act(name: string, input: Record<string, unknown>, done?: (r: any) => string) {
+export function act(name: string, input: Record<string, unknown>, done?: (r: any) => string) {
+  return syncAction(() => op(name, input), done);
+}
+
+export async function syncAction<T>(work: () => Promise<T>, done?: (r: T) => string) {
   const w = here();
-  busy.set(true);
+  const pending = projectBusy.of(w)();
+  const current = () => !w.closed && projectBusy.of(w)() === pending;
+  pending.set(true);
   try {
-    const r = await op<any>(name, input);
-    w.run(() => done && tell(done(r)));
+    const r = await work();
+    if (done && current()) w.run(() => tell(done(r)));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    if (current()) w.run(() => tellError((e as Error).message, e));
   } finally {
-    w.run(() => busy.set(false));
-    await load(w);
+    pending.set(false);
+    if (current()) await load(w);
   }
 }
 /** The cloud's newer save, opened as another project beside this one (both stay as they are). */
-const openTheirs = () => act('cloud_pull', {}, (r) => (r.opened ? tr('cloud.sync_opened', { name: r.opened.name }) : tr('cloud.sync_current')));
+export const openTheirs = () => act('cloud_pull', {}, (r) => (r.opened ? tr('cloud.sync_opened', { name: r.opened.name }) : tr('cloud.sync_current')));
 /** This computer's version, saved over the other one (which stays in the cloud's history). */
-const keepMine = () => act('cloud_save', { force: true }, () => tr('cloud.sync_kept'));
+export const keepMine = () => act('cloud_save', { force: true }, () => tr('cloud.sync_kept'));
 
-function lastLine(s: Status): string {
+export function lastLine(s: Status): string {
   const l = s.last;
   if (!s.signedIn) return tr('cloud.sync_signed_out');
   if (s.liveSync.state === 'error') return tr('cloud.sync_error', { error: s.liveSync.error ?? '' });
@@ -155,28 +236,6 @@ export function CloudSyncRow(props: { Row: (p: { title: string; body?: string; c
             testID="cloud-sync-auto"
           />
         </View>
-        <View class="flex-row items-center gap-(--space-4)">
-          <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('cloud.live_all')}</Text>
-          <Switch
-            checked={!!s()?.live}
-            disabled={!account() || busy()}
-            onChange={(live) => act('set_cloud_sync', { live })}
-            label={tr('cloud.live_all')}
-            testID="cloud-live-all"
-          />
-        </View>
-        {s() && !launching() ? (
-          <View class="flex-row items-center gap-(--space-4)">
-            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr('cloud.live_project')}</Text>
-            <Switch
-              checked={s()!.liveSync.state !== 'off'}
-              disabled={!account() || busy()}
-              onChange={(on) => act('live_sync', { on })}
-              label={tr('cloud.live_project')}
-              testID="cloud-live-project"
-            />
-          </View>
-        ) : null}
         {s() && !launching() && s()!.liveSync.state === 'off' ? (
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             <Text
@@ -219,82 +278,5 @@ export function CloudSyncRow(props: { Row: (p: { title: string; body?: string; c
         ) : null}
       </View>
     </props.Row>
-  );
-}
-
-/** What the control bar says of this project's sync, and its icon. */
-function short(s: Status, syncing: boolean): { label: string; icon: IconName; bad?: boolean } {
-  const live = s.liveSync;
-  if (live.state !== 'off') {
-    if (live.state === 'error') return { label: tr('cloud.status_error'), icon: 'cloud-off', bad: true };
-    if (live.state === 'offline') return { label: tr('cloud.status_offline'), icon: 'cloud-off' };
-    if (live.full) return { label: tr('cloud.status_full'), icon: 'cloud-alert', bad: true };
-    const up = live.uploading;
-    if (up) return { label: tr('cloud.status_uploading', { pct: Math.floor((100 * up.done) / Math.max(1, up.total)) }), icon: 'cloud-upload' };
-    // another device's file on its way up, then here: one percentage
-    const coming = [...Object.values(live.incoming ?? {}), ...Object.values(live.fetching ?? {})];
-    if (coming.length) {
-      const done = coming.reduce((n, c) => n + c.done, 0);
-      const total = coming.reduce((n, c) => n + c.total, 0);
-      return { label: tr('cloud.status_incoming', { pct: Math.floor((100 * done) / Math.max(1, total)) }), icon: 'cloud' };
-    }
-    if (live.state === 'connecting' || live.joining) return { label: tr('cloud.status_syncing'), icon: 'cloud' };
-    return { label: tr('cloud.status_live'), icon: 'cloud-check' };
-  }
-  if (syncing) return { label: tr('cloud.status_syncing'), icon: 'cloud' };
-  const l = s.last;
-  if (!l) return { label: s.project ? tr('cloud.status_sync') : tr('cloud.status_save'), icon: 'cloud-upload' };
-  if (l.state === 'error') return { label: tr('cloud.status_error'), icon: 'cloud-off', bad: true };
-  return { label: tr('cloud.status_synced'), icon: 'cloud-check' };
-}
-
-/** The control bar's cloud, signed in only: this project's last sync in a word (its time on hover), a turning ring
- * while a sync runs, and a press that syncs now (the first one makes its cloud save). A conflict is a menu of the two
- * ways out. */
-export function CloudStatus() {
-  const s = () => status();
-  const syncing = () => {
-    const l = s()?.liveSync;
-    return busy() || !!s()?.syncing || l?.state === 'connecting' || (l?.state === 'live' && !!l.joining);
-  };
-  const now = () => short(s()!, syncing());
-  return (
-    <If when={s()?.signedIn && !launching()}>
-      {s()!.last?.state === 'conflict' && !syncing() ? (
-        <Picker
-          lead="cloud-alert"
-          label={tr('cloud.sync_conflict')}
-          placeholder={tr('cloud.status_conflict')}
-          value={null}
-          align="end"
-          items={[
-            { value: 'theirs', title: tr('cloud.sync_open_theirs'), icon: 'folder-input' },
-            { value: 'mine', title: tr('cloud.sync_keep_mine'), icon: 'cloud-upload' },
-          ]}
-          onChange={(v) => void (v === 'theirs' ? openTheirs() : keepMine())}
-          testID="cloud-status"
-        />
-      ) : (
-        <Press
-          onPress={() => void act('cloud_sync', {})}
-          disabled={syncing()}
-          accessibilityLabel={`${now().label}. ${lastLine(s()!)}`}
-          testID="cloud-status"
-          class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-3) hover:bg-accent active:bg-muted"
-          tooltip={<Hint>{syncing() ? now().label : `${lastLine(s()!)} ${tr('cloud.status_press')}`}</Hint>}
-        >
-          {syncing() ? (
-            <CircularProgress size={16} testID="cloud-syncing" />
-          ) : (
-            <Icon name={now().icon} size={16} tone={now().bad ? 'destructive' : 'muted-foreground'} />
-          )}
-          <Text
-            class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${now().bad ? 'text-destructive' : 'text-muted-foreground'}`}
-          >
-            {now().label}
-          </Text>
-        </Press>
-      )}
-    </If>
   );
 }

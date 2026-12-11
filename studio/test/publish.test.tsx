@@ -27,12 +27,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`publish-menu-${colorScheme}`));
     await app.press('text:上传到云端…');
 
-    // signed out: the sign-in dialog first, then the code to confirm in the browser
+    // signed out: the sign-in dialog first, then the code, then the browser on their press
     await app.waitFor('id:sign-in-dialog', { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`publish-sign-in-${colorScheme}`));
     await app.press('id:sign-in-go');
     await app.waitFor('id:sign-in-code', { timeout: 5000 });
+    // the code comes first; the browser opens only when they press for it
+    expect(app.openedUrls().some((u) => u.includes('/activate'))).toBe(false);
+    await app.press('id:sign-in-open');
     expect(app.openedUrls().some((u) => u.includes('/activate'))).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`publish-code-${colorScheme}`));

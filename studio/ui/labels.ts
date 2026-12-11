@@ -6,6 +6,7 @@ import type { IconName } from './icons';
 export const LABELS = ['blue', 'purple', 'pink', 'red', 'clay', 'amber', 'green', 'teal'] as const;
 export type Label = (typeof LABELS)[number];
 export const COMPOSITION_ICONS = [
+  'layers',
   'clapperboard',
   'film',
   'sparkles',
@@ -25,7 +26,7 @@ export const COMPOSITION_ICONS = [
 ] as const satisfies readonly IconName[];
 export type CompositionIcon = (typeof COMPOSITION_ICONS)[number];
 export const DEFAULT_LABEL: Label = 'blue';
-export const DEFAULT_ICON: CompositionIcon = 'clapperboard';
+export const DEFAULT_ICON: CompositionIcon = 'layers';
 /** Each kind of element or asset's own colour. */
 export const KIND_LABEL: Record<string, Label> = {
   text: 'purple',
@@ -38,6 +39,8 @@ export const KIND_LABEL: Record<string, Label> = {
   image: 'green',
   video: 'clay',
   audio: 'pink',
+  // a colour grade, as the Marketplace's 调色风格 (ITEM_LOOK lut)
+  adjustment: 'clay',
   composition: DEFAULT_LABEL,
 };
 

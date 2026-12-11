@@ -7,6 +7,13 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHandler, listen, withProjects } from '../server/http.ts';
+import { operation } from '../ops/operation.ts';
+import { downloadGroup } from '../ops/download.ts';
+import { recent } from '../core/log.ts';
+import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -93,4 +100,66 @@ test('a damaged clip is refused and stays to come', async () => {
   assert.ok(!fs.existsSync(path.join(opened.dir, 'media', 'clip.mp4')));
   assert.equal((await run('fetch_media', { list: true }, there)).length, 1);
   await assert.rejects(run('fetch_media', { path: 'media/nope.mp4' }, there), /not coming/);
+});
+
+test('fetch_media and downloads preserve their HTTP branches and project scope', async (t) => {
+  const opened = await run('open_pack', { url: base + '/sample.moga' });
+  const there = createContext(opened.dir);
+  t.after(() => there.renderer.close());
+  const handler = (c: typeof ctx) => createHandler(c.project, { registry, ctx: c });
+  const http = await listen(withProjects(handler(ctx), () => handler(there)));
+  t.after(() => {
+    http.close();
+  });
+  const root = 'http://127.0.0.1:' + (http.address() as AddressInfo).port;
+  const at = root + '/p/p0000000001';
+  const plain = (where: string, name: string, input?: object) =>
+    fetch(where + '/api/ops/' + name, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.json());
+  const file = 'media/clip.mp4';
+  const pending = { path: file, size: clip.length, kind: 'video' };
+  const spec = operation('fetch_media');
+  assert.deepEqual(spec.positional, ['path']);
+  assert.ok(spec.writes && spec.openWorld && !spec.mutates);
+  const downloads = operation('downloads');
+  assert.ok(downloads.writes && !downloads.openWorld && !downloads.mutates && !downloads.positional);
+  assert.deepEqual(await plain(at, 'fetch_media', { list: true, path: 'ignored', extra: true }), { ok: true, result: [pending] });
+  assert.deepEqual(await plain(root, 'fetch_media', { list: true }), { ok: true, result: [] });
+  const cli = async (...args: string[]) =>
+    JSON.parse((await promisify(execFile)(process.execPath, ['cli/moga.ts', ...args, '--project', opened.dir, '--json'])).stdout);
+  assert.deepEqual(await cli('fetch_media', '--list'), [pending]);
+  assert.deepEqual(await cli('fetch_media', file), [{ kind: 'video', name: 'clip.mp4', path: file }]);
+  assert.deepEqual(await plain(at, 'fetch_media'), { ok: true, result: [] });
+  assert.deepEqual(await cli('downloads'), []);
+
+  const group = (project?: string) => downloadGroup('later:' + file, file, clip.length, { project });
+  const mine = group(there.project.dir),
+    other = group(ctx.project.dir),
+    shared = downloadGroup('open.moga', 'open.moga', null);
+  t.after(() => {
+    mine.end();
+    other.end();
+    shared.end();
+  });
+  const list = await (await requestOperation(at, 'downloads', {})).json();
+  assert.ok(list.ok);
+  assert.deepEqual(
+    list.result.filter((d) => d.status === 'downloading').map((d) => d.id),
+    [mine.id, shared.id],
+  );
+  assert.deepEqual(await plain(at, 'downloads', { cancel: '', extra: true }), list);
+  const stopped = await plain(at, 'downloads', { cancel: mine.id });
+  assert.deepEqual(
+    stopped.result,
+    list.result.find((d) => d.id === mine.id),
+  );
+  assert.ok(mine.signal.aborted && !other.signal.aborted && !shared.signal.aborted);
+  for (const [name, input] of [
+    ['downloads', { cancel: 'absent' }],
+    ['fetch_media', { list: 'not-a-boolean' }],
+  ] as const) {
+    const error = await plain(at, name, input);
+    assert.equal(error.ok, false);
+    assert.match(error.ref, /^E-/);
+    assert.ok(recent().some((e) => e.ev === 'op.' + name && e.surface === 'http' && e.ref === error.ref));
+  }
 });

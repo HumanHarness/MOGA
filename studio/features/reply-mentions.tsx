@@ -3,17 +3,21 @@
 // the chips under a tool call are (call-chips.tsx). Pressed, a version opens before and after in compare mode, an
 // element is picked in its composition's tab, the rest open in a tab or the conversation. What is gone is a muted chip
 // that cannot be pressed. Read in mention-refs.ts.
-import { Text, untracked, View, type JSX } from 'nsh';
-import type { MarkdownExtension, TextViewCustomNode } from 'nsh/base';
+import { context, signal, Text, untracked, View, type JSX } from 'nsh';
+import { TextView, type MarkdownExtension, type TextViewCustomNode } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { chats, media, openChat, versions } from '../store';
 import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { KIND_ICON } from './assets-library';
-import { ask, elementChip, itemChip, show, type Shown } from './call-chips';
+import { elementChip, itemChip, show, type Shown } from './call-chips';
+import { ask } from './element-types';
 import { commitTitle, shownIn } from './history';
 import { openCompare } from './review';
 import { changeOf, mentionOf, type Mention } from './mention-refs';
+
+/** The width of the reply's lines, which a mention chip is never wider than. */
+const LineWidth = context<(() => number) | null>(null);
 
 /** The syntax a reply's Markdown reads as mentions: <mention kind="…" id="…"/>. */
 export const MENTIONS: MarkdownExtension[] = [{ name: 'mention', tag: 'mention' }];
@@ -83,8 +87,11 @@ function MentionChip(props: { m: Mention }): JSX.Element {
     untracked(() => ask(c));
   }
   const x = () => drawn(props.m);
+  const line = LineWidth();
+  // the text lays a chip out whole: one that does not fit the rest of a line goes to the next, its label on one line in
+  // full; only a label longer than a whole line ends in … (its hint has it all)
   return (
-    <View class="min-w-0 max-w-56">
+    <View class="min-w-0" style={{ maxWidth: line?.() || 224 }}>
       <Chip
         size="inline"
         label={x().name}
@@ -103,4 +110,16 @@ function MentionChip(props: { m: Mention }): JSX.Element {
 export function renderMention(node: TextViewCustomNode): JSX.Element {
   const m = node.name === 'mention' ? mentionOf(node.attributes) : null;
   return m ? <MentionChip m={m} /> : <Text>{node.text ?? ''}</Text>;
+}
+
+/** A reply's Markdown with its mentions as chips, each no wider than the reply's lines. */
+export function ReplyText(props: Omit<Parameters<typeof TextView>[0], 'extensions' | 'renderCustom'>): JSX.Element {
+  const width = signal(0);
+  return (
+    <View onLayout={(e) => width.set(e.bounds.size.width)}>
+      <LineWidth.Provider value={width}>
+        <TextView {...props} extensions={MENTIONS} renderCustom={renderMention} />
+      </LineWidth.Provider>
+    </View>
+  );
 }

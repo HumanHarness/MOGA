@@ -7,11 +7,20 @@
 // value last tuned on it (the `tune` the Studio sent the stage last, on its own or with a load; runtime/props.ts draws
 // it, test/value-tune.test.ts), else the document's keyframe there; then `test.probe`, counted up once both are written.
 // F10 writes the same element with a baked angle of 600 keyframes, one every 4 frames (params-sync.test.tsx), and F11
-// deletes that.
+// deletes that. F12 zooms the play bar in to its second quarter (time-zoom.test.tsx), Shift+F12 to its first half (curve-zoom.test.tsx). F9 writes a dense one: a minute of an angle keyframed every second frame and a size keyframed on
+// the frames between (a baked path's density, 1799 moments), opened in its tab (dense-keys.test.tsx); F7 deletes it too.
+// Shift+F6 writes it under an adjustment element and opens it (params.test.tsx: the note under its colour), Shift+F3
+// then opens the adjustment element's own tab (its grade as values); F7 deletes it.
+// Shift+F10 writes a video element and opens its tab: its own sound's volume and mute as values; F7 deletes it.
+// Shift+F9 writes a star shape and opens its tab: its kind, points, inner radius, rounding and paint as values (params.test.tsx);
+// F7 deletes it.
+// F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
-import { op } from '../api';
+import { rpc, op } from '../api';
 import { st } from '../features/preview-stage';
-import { loadProject, openTab } from '../store';
+import { loadProject, openTab, playhead } from '../store';
+import { timeZoom, viewRange } from '../features/preview-time';
+import { keep } from '../features/time-view';
 import '../App';
 
 const PAGE = `<canvas id="c"></canvas>
@@ -101,7 +110,7 @@ function watchStage() {
 async function stageSize(): Promise<unknown> {
   const tuned = told?.spinner?.['param:size'];
   if (tuned !== undefined) return tuned;
-  const p = await op<{ params: { name: string; stops?: { t: number; v: unknown }[] }[] }>('element_params', {
+  const p = await rpc('element_params', {
     composition: 'params-demo',
     element: 'spinner',
   });
@@ -128,24 +137,156 @@ const BAKED = {
   ],
 };
 
+/** The angle hand-keyed along a swing: 20 keyframes 6 frames apart, each a little off the line (key-smooth.test.tsx). */
+const JITTER = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '手动关键帧' },
+  elements: [
+    {
+      ...DEMO.elements[0]!,
+      anim: Array.from({ length: 19 }, (_, i) => {
+        const v = (k: number) => Math.round(180 + 140 * Math.sin(k * 0.16 - 0.4) + ((k * 37) % 7) - 3);
+        return { prop: 'param:angle', from: v(i), to: v(i + 1), at: +(i * 0.2).toFixed(3), dur: 0.2, ease: 'linear' };
+      }),
+    },
+  ],
+};
+
+/** A minute at 30 fps: the angle keyframed on every even frame, the size on every odd one. */
+const dense = (name: string, every: number, from: number, v: (k: number) => number) =>
+  Array.from({ length: Math.floor((1800 - from) / every) - 1 }, (_, k) => ({
+    prop: `param:${name}`,
+    from: v(k),
+    to: v(k + 1),
+    at: (from + k * every) / 30,
+    dur: every / 30,
+    ease: { bezier: [0.33, 0, 0.67, 1] },
+  }));
+const DENSE = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '密集的关键帧', duration: 60 },
+  elements: [
+    {
+      ...DEMO.elements[0]!,
+      end: 60,
+      anim: [...dense('angle', 2, 0, (k) => 180 + 150 * Math.sin(k / 40)), ...dense('size', 2, 1, (k) => 420 + 200 * Math.cos(k / 70))],
+    },
+  ],
+};
+
+/** The same element under an adjustment element that grades it cool and grey (params.test.tsx: the note under its colour). */
+const GRADED = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '调色下的参数' },
+  elements: [
+    { id: 'card', type: 'shape', start: 0, end: 4, props: { x: 960, y: 540, w: 1200, h: 640, radius: 48, fill: '{md.sys.color.tertiary}' } },
+    ...DEMO.elements,
+    { id: 'grade', name: 'cool-grade', type: 'adjustment', props: { saturation: 0.3, temperature: -0.6 } },
+  ],
+};
+
+/** A rounded star over a hexagon, both shape kinds the stage draws from their values (params.test.tsx). */
+const SHAPES = {
+  ...DEMO,
+  meta: { ...DEMO.meta, title: '形状预设' },
+  elements: [
+    {
+      id: 'hexagon',
+      type: 'shape',
+      start: 0,
+      end: 4,
+      props: { kind: 'polygon', sides: 6, radius: 40, x: 960, y: 540, w: 900, h: 900, fill: '{md.sys.color.tertiary-container}' },
+    },
+    {
+      id: 'star',
+      type: 'shape',
+      start: 0,
+      end: 4,
+      props: { kind: 'star', sides: 5, inner: 0.45, radius: 24, x: 960, y: 560, w: 640, h: 640, fill: '{md.sys.color.primary}' },
+      anim: [{ prop: 'sides', from: 5, to: 8, at: 0, dur: 3, ease: 'linear' }],
+    },
+  ],
+};
+
+// a video element: its own sound as values, volume and mute (video-sound-shots.test.tsx; media/talk.mp4 in the project)
+const VIDEO = {
+  version: 2,
+  meta: { title: '原声', width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
+  elements: [{ id: 'talk', type: 'video', start: 0, end: 4, props: { src: '/media/talk.mp4', x: 960, y: 540, w: 1920, h: 1080, volume: 0.8 } }],
+};
+
+const VIDEO_TRACK = {
+  ...VIDEO,
+  meta: { ...VIDEO.meta, title: '视频位置曲线' },
+  elements: [
+    {
+      ...VIDEO.elements[0]!,
+      props: { ...VIDEO.elements[0]!.props, w: 1100, h: 800, muted: true },
+      anim: JITTER.elements[0]!.anim.map((seg) => ({ ...seg, prop: 'x', from: seg.from + 750, to: seg.to + 750 })),
+    },
+  ],
+};
+
 keymap.bind(
   {
+    'shift+f5': () =>
+      void op('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-video-track##talk' })),
+    'shift+f10': () =>
+      void op('put_composition', { name: 'params-video', composition: VIDEO })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-video##talk' })),
+    'shift+f6': () =>
+      void op('put_composition', { name: 'params-graded', composition: GRADED })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-graded##spinner' })),
+    // the adjustment element's own tab: its grade as values (params.test.tsx)
+    'shift+f3': () => void openTab({ kind: 'doc', name: 'layer:params-graded##grade' }),
+    'shift+f9': () =>
+      void op('put_composition', { name: 'params-shapes', composition: SHAPES })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-shapes##star' })),
     f10: () =>
       void op('put_composition', { name: 'params-baked', composition: BAKED })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
     f11: () => void op('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
+    f9: () =>
+      void op('put_composition', { name: 'params-dense', composition: DENSE })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-dense##spinner' })),
+    f3: () =>
+      void op('put_composition', { name: 'params-jitter', composition: JITTER })
+        .then(() => loadProject())
+        .then(() => openTab({ kind: 'doc', name: 'layer:params-jitter##spinner' })),
     f6: () =>
       void op('put_composition', { name: 'params-demo', composition: DEMO })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' }))
         .then(watchStage),
     // the project is shared with the other tests: the composition goes when the test is done
-    f7: () => void op('delete_composition', { name: 'params-demo' }).then(() => loadProject()),
+    f7: () =>
+      void Promise.all(
+        ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes', 'params-video', 'params-video-track'].map((name) =>
+          op('delete_composition', { name }).catch(() => undefined),
+        ),
+      ).then(() => loadProject()),
+    // the play bar zoomed in to its second quarter and a half, as a wheel over it would (time-zoom.test.tsx)
+    f12: () => {
+      const full = viewRange();
+      const d = full.to - full.from;
+      timeZoom.set(keep({ from: full.from + d * 0.25, to: full.from + d * 0.5 }, full, playhead()));
+    },
+    // its first half (curve-zoom.test.tsx)
+    'shift+f12': () => {
+      const full = viewRange();
+      timeZoom.set(keep({ from: full.from, to: full.from + (full.to - full.from) / 2 }, full, playhead()));
+    },
     f8: () => {
       watchStage();
       void Promise.all([
-        op<unknown[]>('history', { limit: 500 }).then((h) => Storage.setItem('test.history', String(h.length))),
+        rpc('history', { limit: 500 }).then((h) => Storage.setItem('test.history', String(h.length))),
         stageSize().then((v) => Storage.setItem('test.stage-size', JSON.stringify(v ?? null))),
       ]).then(() => Storage.setItem('test.probe', String(++probes)));
     },

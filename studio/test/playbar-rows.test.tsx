@@ -37,6 +37,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       // top to bottom: what was said, the keyframes, the track; all as wide as the track
       expect(said.y + said.height).toBeLessThanOrEqual(keys.y + 1);
       expect(keys.y + keys.height).toBeLessThanOrEqual(track.y + 2);
+      // with room between them: the playhead's head and the others' faces over the track stay clear of the rows
+      expect(keys.y - (said.y + said.height)).toBeGreaterThanOrEqual(7);
+      expect(track.y - (keys.y + keys.height)).toBeGreaterThanOrEqual(4);
       expect(Math.abs(said.width - keys.width)).toBeLessThanOrEqual(2);
       // the good and the bad note at 1.5 s: one chip
       expect(app.shows('id:playbar-ticks >> id:tick-cluster')).toBe(true);

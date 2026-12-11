@@ -7,7 +7,7 @@
 // only the Studio's words change.
 // Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
 import { open, test, type App } from 'nsh/test';
-import { closePanel, pickFilter, compareSetting, pickOnFrame, SEEDED } from './place';
+import { closePanel, pickFilter, compareSetting, pickOnFrame, openVersion, SEEDED } from './place';
 import manifest from '../nsh.json';
 import { said } from './said';
 
@@ -197,6 +197,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await openChat(app, lang);
         await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
         // the conversation from its start: the circled moment, the agent's steps, then its changes
+        // the agent's steps, opened under its reply
+        if (app.shows('id:reply-work-toggle')) await app.press('id:reply-work-toggle');
         await app.scroll('id:messages', -20000);
         await shot(app, 'workspace', lang, scheme, 2500);
 
@@ -233,7 +235,10 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         const app = await start(lang, scheme);
         await openChat(app, lang);
         await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
-        await app.press('id:compare-c:teaser/endcard/logo');
+        // the reply's changes listed; the logo's edit alone
+        await app.press('id:turn-changes-mdemo02');
+        await app.waitFor('id:compare-edits', { timeout: 10000 });
+        await app.press(`id:compare-edits >> text:${L.version}`);
         await app.waitFor('id:stage-before', { timeout: 15000 });
         await compareSetting(app, 'look-side');
         await shot(app, 'compare', lang, scheme, 2000);
@@ -243,10 +248,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await shot(app, 'review', lang, scheme, 800);
 
         // a whole step from the history: the flat teaser and the live-footage remake, side by side
-        await app.press('id:rail-history');
-        await app.waitFor('id:history', { timeout: 10000 });
-        await app.press(`text:${L.step}`);
-        await app.waitFor('id:stage-before', { timeout: 10000 });
+        await openVersion(app, L.step);
         await shot(app, 'compare-step', lang, scheme, 3000);
       },
       120000,
@@ -260,11 +262,17 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         // the call to action picked on the preview, its stretch set on the feedback card, then judged
         await pickOnFrame(app, SEEDED.cta);
         await shot(app, 'pick', lang, scheme, 1500);
+        await app.press('id:toolbar-range-add-end');
         await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
         await app.drag('id:toolbar-range-to', { x: -60 });
         await app.press('id:toolbar-bad');
         await app.type('id:toolbar-draft', L.feedback);
-        await shot(app, 'feedback', lang, scheme, 600);
+        await shot(app, 'feedback', lang, scheme, 3000);
+        // dragging the stretch's end took the playhead to before the button pops in (6.23 s): back to where it is drawn,
+        // or the button alone is a black frame
+        await app.clear('id:clock');
+        await app.type('id:clock', String(SEEDED.cta));
+        await app.submit('id:clock');
         await app.press('id:toolbar-focus');
         await shot(app, 'solo', lang, scheme, 1200);
         await app.press('id:toolbar-focus');
@@ -279,15 +287,6 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.drag('id:inspector', { x: 220, y: 120 });
         await shot(app, 'circle', lang, scheme, 600);
         await app.press('id:toolbar-close');
-
-        // one asset on its own tab, next to the composition
-        await app.keyboard.press('mod+k');
-        await app.type('id:palette-input', 'ctaButton');
-        await app.press('id:palette-row-asset:ctaButton');
-        await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
-        await app.drag('id:inspector', { x: 0 });
-        await shot(app, 'asset-tab', lang, scheme, 4000);
-        await app.press(`label:${L.composition}`);
 
         // the tab column lists the composition's own elements, top to bottom: a row picks its element as a click on
         // the frame does
@@ -313,20 +312,18 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await openChat(app, lang);
         await app.press('id:rail-library');
         await app.waitFor('id:browser', { timeout: 10000 });
-        await shot(app, 'library', lang, scheme, 800);
+        await shot(app, 'library', lang, scheme, 4000);
         await pickFilter(app, 'kind-asset');
         await pickFilter(app, 'media-video');
-        await shot(app, 'library-media', lang, scheme, 800);
+        await shot(app, 'library-media', lang, scheme, 3000);
 
-        await app.press('id:rail-history');
-        await app.waitFor('id:history');
-        await shot(app, 'comments', lang, scheme, 800);
-
-        await app.press('id:rail-history');
-        await app.waitFor('id:history', { timeout: 10000 });
-        await app.press(`text:${L.version}`);
-        await app.waitFor('id:history-looking', { timeout: 5000 });
-        await shot(app, 'history', lang, scheme, 800);
+        // History, from the preview's header: the project's versions, one of them compared with the one before
+        await openVersion(app, L.version);
+        await app.press('id:history-open');
+        await app.waitFor('id:history-popup', { timeout: 10000 });
+        if (app.shows('id:history-scope-project')) await app.press('id:history-scope-project');
+        await shot(app, 'history', lang, scheme, 1500);
+        await app.keyboard.press('Escape');
 
         await app.press('id:rail-home');
         await app.waitFor('id:launch-recent');
@@ -364,8 +361,6 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await shot(app, 'settings-agent', lang, scheme, 600);
         await app.press('id:settings-nav-keys');
         await shot(app, 'settings-keys', lang, scheme, 600);
-        await app.press('id:settings-nav-rating');
-        await shot(app, 'settings-rating', lang, scheme, 600);
         await app.press('id:settings-nav-panels');
         await shot(app, 'settings-panels', lang, scheme, 600);
         await app.press('id:settings-nav-diagnostics');

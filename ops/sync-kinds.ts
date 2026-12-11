@@ -26,6 +26,8 @@ export const SYNC_KINDS: SyncKind[] = [
   { pattern: /^(TASTE|README)\.md$/, read: 'text', when: 'live', what: 'the taste and the readme' },
   { pattern: /^(rules|lint|skills)\//, read: 'text', when: 'live', what: "the project's rules, code rules and skills" },
   // media and what is filed with it: the index per property, the bytes by hash
+  { pattern: /^library\/waiting\.json$/, read: 'json', when: 'local', what: 'the agents waiting for feedback on this computer now (wait_feedback)' },
+  { pattern: /^library\/media-later\.json$/, read: 'json', when: 'local', what: 'the media still to come to this copy (media-later.ts)' },
   { pattern: /^library\/.+\.json$|^descriptions\.json$/, read: 'json', when: 'live', what: 'the media index and the library filing' },
   { pattern: /^library\//, read: 'bytes', when: 'live', what: "the library's pictures" },
   { pattern: /^(media|textures|documents|sites|golden)\//, read: 'bytes', when: 'live', what: 'media, documents, sites and golden frames' },
@@ -80,3 +82,12 @@ export const LIVE_ROOTS = [
   'cover.webp',
   'chats',
 ];
+
+/** What a copy opened from a public link writes from its room: the owner's files, with this computer's mark that it is
+ * a view of the link (`view` in moga.json, cloud-share.ts shareOpen) kept, so it stays read-only through every change. */
+export function keepView<F extends Record<string, unknown>>(have: F, want: F): F {
+  const view = (have['moga.json'] as { view?: unknown } | undefined)?.view;
+  const room = want['moga.json'];
+  if (!view || !room || typeof room !== 'object') return want;
+  return { ...want, 'moga.json': { ...room, view } };
+}

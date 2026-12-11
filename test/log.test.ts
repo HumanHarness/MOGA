@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { clearLog, log, logError, recent, redact, select, withScope, type LoggedError } from '../core/log.ts';
@@ -136,4 +138,20 @@ test('a week of days is kept, older ones go', () => {
   prune();
   assert.ok(!fs.existsSync(path.join(logsDir(), 'moga-2020-01-01.jsonl')));
   stop();
+});
+
+test('a long text logged keeps only its excerpt: the whole text (an imported file in base64) can be freed', () => {
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc') as () => void;
+  const used = () => {
+    gc();
+    return v8.getHeapStatistics().used_heap_size;
+  };
+  const before = used();
+  // made and logged in a call of its own, so no variable here holds it
+  const logBig = () =>
+    void log('info', 'op.import_file', { data: { input: { name: 'big.wav', data: 'x'.repeat(10) + crypto.randomUUID().repeat(1_500_000) } } });
+  logBig();
+  // 54 MB of text: once nothing but the log's excerpt holds it, it goes
+  assert.ok(used() - before < 10_000_000, `${Math.round((used() - before) / 1e6)} MB still held`);
 });
