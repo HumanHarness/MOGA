@@ -12,7 +12,12 @@ export function previewFrameStore(
   const ram = new Map<string, ImageData>();
   const pending = new Set<string>();
   const parts = new Map<number, PreviewFrames>();
-  const budget = 64 * 2 ** 20;
+  // About 64 frames at 1080p, 256 at half size. Eviction stops at 90% so a scrub does not evict on every read.
+  // The frames around the playhead stay, as in FilmCraft's monitor cache, so stepping back never reads the disk.
+  const budget = 512 * 2 ** 20;
+  const near = 3;
+  const frameOf = new Map<string, number>();
+  let playhead = -1;
   let requested = -1;
   let used = 0,
     generation = 0;
@@ -46,13 +51,20 @@ export function previewFrameStore(
       if (bytes.byteLength !== size) throw new Error('Incomplete frame');
       if (mine !== generation) return;
       const pixels = new ImageData(new Uint8ClampedArray(bytes), part.width, part.height);
-      while ((used + size > budget || ram.size >= 120) && ram.size) {
-        const first = ram.keys().next().value!;
-        used -= ram.get(first)!.data.byteLength;
-        ram.delete(first);
-        if (onlyRam.delete(first)) residency([...onlyRam]);
+      if (used + size > budget) {
+        let dropped = false;
+        for (const [id, px] of ram) {
+          if (used + size <= budget * 0.9) break;
+          if (Math.abs((frameOf.get(id) ?? -Infinity) - playhead) <= near) continue;
+          used -= px.data.byteLength;
+          ram.delete(id);
+          frameOf.delete(id);
+          if (onlyRam.delete(id)) dropped = true;
+        }
+        if (dropped) residency([...onlyRam]);
       }
       ram.set(file, pixels);
+      frameOf.set(file, part.second * part.fps + i);
       used += size;
     })()
       .catch(() => {
@@ -71,6 +83,7 @@ export function previewFrameStore(
     clear() {
       reset();
       ram.clear();
+      frameOf.clear();
       used = 0;
     },
     update(list: PreviewFrames[], keys: string[], replace: boolean) {
@@ -94,6 +107,7 @@ export function previewFrameStore(
         i = n % fps;
       const part = parts.get(s);
       const id = part?.missing?.[i];
+      playhead = n;
       wanted = part?.files[i] ?? (id && ram.has(id) ? id : null);
       if (!part) return;
       if (!wanted) {

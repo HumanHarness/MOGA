@@ -142,6 +142,76 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
   };
 }
 
+// Frame keys kept across compiled snapshots, by a signature of one stretch of the root timeline between element
+// edges. A signature names everything the stretch's keys read, so equal signatures give equal keys. Only a flat
+// composition (one group, no nested composition, no transition compositor) takes part; any other evaluates as before.
+const REUSE_VERSION = 1;
+const REUSE_FRAMES = 200_000;
+const reused = new Map<string, Map<number, string>>();
+let reusedFrames = 0;
+
+function windowReuse(c: Compiled, o: Keying, theme: string) {
+  if (c.presentation || c.groups.length !== 1 || Object.keys(c.nested ?? {}).length) return null;
+  const g = c.groups[0]!;
+  // A camera reads elements outside the stretch (focus, shutter). Keep evaluating every frame.
+  if (g.camera) return null;
+  const { layers, ...rest } = g;
+  // groupKeys reads every element's kind, stacking and card links, wherever it shows. They belong to every stretch.
+  const shape = layers.map((l) => [l.id, l.type, !!l.fixed, l.card ?? null]);
+  const root = o.hash([REUSE_VERSION, o.head, theme, o.codeScale ?? null, c.frames, c.meta, c.tokens, c.doc.components ?? null, rest, shape]);
+  const cuts = [...new Set([0, c.frames, ...layers.flatMap((l) => [l.startFrame, l.endFrame])])].filter((n) => n >= 0 && n <= c.frames).sort((a, b) => a - b);
+  const sigs = new Map<number, string>();
+  const windowOf = (n: number) => {
+    let lo = 0,
+      hi = cuts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >>> 1;
+      if (cuts[mid]! <= n) lo = mid;
+      else hi = mid - 1;
+    }
+    let sig = sigs.get(lo);
+    if (sig === undefined) {
+      const a = cuts[lo]!,
+        b = cuts[lo + 1] ?? c.frames;
+      // The stretch is cut at every element edge, so the elements live at its first frame are live throughout.
+      // As in groupKeys, the elements their cards name are drawn with them.
+      const t = a / c.meta.fps;
+      const shown = layers.filter((l) => MG.layerLive(l, g, t));
+      const cards = new Set(shown.flatMap((l) => (l.card ? [l.card] : [])));
+      const live = cards.size ? layers.filter((l) => cards.has(l.id) || MG.layerLive(l, g, t)) : shown;
+      sig = o.hash([root, a, b, live, ...(o.extra?.({ ...g, layers: live }) ?? [])]);
+      sigs.set(lo, sig);
+    }
+    return sig;
+  };
+  return {
+    get: (n: number) => reused.get(windowOf(n))?.get(n),
+    set(n: number, v: string) {
+      const sig = windowOf(n);
+      let keys = reused.get(sig);
+      if (!keys) {
+        reused.set(sig, (keys = new Map()));
+      } else {
+        // Most recently used last.
+        reused.delete(sig);
+        reused.set(sig, keys);
+      }
+      if (!keys.has(n)) reusedFrames++;
+      keys.set(n, v);
+      for (const [old, frames] of reused) {
+        if (reusedFrames <= REUSE_FRAMES || old === sig) break;
+        reusedFrames -= frames.size;
+        reused.delete(old);
+      }
+    },
+  };
+}
+/** Forget the keys kept across snapshots (tests compare against a cold evaluation). */
+export function forgetReusedFrameKeys() {
+  reused.clear();
+  reusedFrames = 0;
+}
+
 export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
   const keyers = new Map<Compiled, (n: number) => string>();
   const open = new Set<Compiled>();
@@ -172,8 +242,9 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         // Older keys looked up the child's frame using the element's resting time controls.
         return [[l.id, 'nested-frame-v2', open.has(child) ? l.props.composition : keyer(child)(Math.round(ct * child.meta.fps))]];
       });
+    const across = k === c ? windowReuse(c, o, theme) : null;
     const key = (n: number) => {
-      let v = memo.get(n);
+      let v = memo.get(n) ?? across?.get(n);
       if (v === undefined) {
         open.add(k);
         const t = n / kfps;
@@ -193,7 +264,8 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         ]);
         open.delete(k);
         memo.set(n, v);
-      }
+        across?.set(n, v);
+      } else memo.set(n, v);
       return v;
     };
     keyers.set(k, key);
