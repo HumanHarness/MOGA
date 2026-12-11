@@ -59,8 +59,8 @@ export async function monkeyProject(clip: string | Buffer) {
     dir,
     ctx,
     read,
-    /** Every composition's files, as one string: equal files, equal project. */
-    files: () => COMPOSITIONS.map(read).join('\0'),
+    /** Every file the keys read (the compositions and the media table), as one string: equal files, equal project. */
+    files: () => [...COMPOSITIONS.map(read), fs.readFileSync(path.join(dir, 'library', 'media.json'), 'utf8')].join('\0'),
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
       const s: State = { docs: { film: JSON.parse(read('film')), child: JSON.parse(read('child')) }, undoable, redoable };

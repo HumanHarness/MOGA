@@ -152,6 +152,60 @@ model has an enabling condition.
 The cheap half runs in every CI run: keys for a seeded sample of a few thousand operations, and the catalogue coverage
 test. The expensive half runs nightly: cold renders for a few hundred revisions, then TLC.
 
+### What the monkey covers, and what it does not yet
+
+Audited on 2026-12-11 against main (`90704e92`): the registry holds 310 operations, 78 of them edits (`mutates`). The
+monkey runs `edit_elements`, `undo` and `redo` on a shape, a text, a nested composition and a video. Which oracle fits:
+
+- **keys + pixels:** an edit that changes what a frame shows. Warm keys equal a cold project's (fast list), and one
+  key never shows two pictures (`test/monkey-pixels.test.ts`, render list).
+- **files:** an edit that lands in the history. The same project files give the same keys, so undo, redo, restore and
+  revert return the keys of the revision they bring back. Files means every file a key reads: compositions, tokens,
+  components, media.
+- **silent:** an edit that must not change a frame (notes, folders, tags, chats). Its keys and composition files are
+  unchanged after it.
+- **other:** live sync, the bake status and the media library, checked by their own models (`formal/sync`,
+  `formal/frame-preview`, `formal/held`, `formal/bake-cache`, `formal/media`) and the verify skills
+  (`verify-live-sync`, `verify-media-quota`, `verify-opfs-mirror`).
+
+Ordered by how likely they are to hide a stale frame or a wrong picture: what a frame shows through time mapping,
+nesting, media, or the order of adjustments and the camera.
+
+| #   | What                                                                                                                                                                                           | Operations                                                                                                                                         | Covered                       | Oracle                            |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------- |
+| 1   | Switching which composition is nested; the nested composition's size, fps, duration and ground; renaming or deleting it                                                                        | `edit_elements` (`composition`), `set_format`, `patch_composition` on `/meta`, `rename`, `nest_composition`, `nest_elements`, `delete_composition` | no                            | keys + pixels, files              |
+| 2   | Media replaced in place, relinked, moved or switched (`src`); image elements                                                                                                                   | `import_file`, `relink_media`, `move_media`, `edit_elements` (`src`)                                                                               | no (video: partly)            | keys + pixels, files              |
+| 3   | Adjustment and camera: grades, curve and LUT, the camera's props and keyframes, lens and depth, the adjustment's place among the elements                                                      | `add_adjustment`, `edit_elements` (`@camera`, adjustment props, `order`), `move_element`                                                           | no                            | keys + pixels                     |
+| 4   | Tokens and theme: a colour or size the elements name                                                                                                                                           | `put_token`, `delete_token`, `import_tokens`                                                                                                       | no                            | keys + pixels, files              |
+| 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | no                            | keys + pixels                     |
+| 6   | Inline groups, sequences (`dur`, `attach`), transitions and presentation, cards, `space: shared`                                                                                               | `edit_elements`, `patch_composition`, `stagger_layers`                                                                                             | no                            | keys + pixels                     |
+| 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | no                            | keys + pixels                     |
+| 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | no                            | keys + pixels                     |
+| 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | no                            | keys + pixels, files              |
+| 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | partly (`edit_elements` only) | files: equal to `edit_elements`'s |
+| 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | no                            | files                             |
+| 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | no (models only)              | other                             |
+| 13  | Edits that must not change a frame: notes, feedback, examples, rules, folders, tags, chats, references, sites, documents, labels, media info, `clean`, `put_strings` without a language picked | 40 operations                                                                                                                                      | no                            | silent                            |
+
+Covered today: shape, text, nested composition and video elements; props with a domain; keyframe tracks; move, trim
+start and end; retime (`in`, `rate`, `loop`, `hold`); restack; undo and redo.
+
+What the first runs found:
+
+- **No stale key yet** in 6 seeds of 150 steps (cold pictures of every frame after each step).
+- **The pixel oracle was blind to the video** until it copied the project's media table: the project names a file by
+  its id (`media:clip`) as soon as it reads a document naming it by path, and a cold project without the table draws an
+  empty box.
+- **A read rewrites another composition's file outside its commit.** Editing `child` reads `film`, and
+  `Project.get` writes `film` back with its media ids, but the commit lists `child` only, so the history's tree no longer
+  matches the files on disk. The picture is the same; history and sync invariants (row 11, 12) should check it.
+- **Edges differ with the order of an element that is not live.** Restacking a nested composition after it ends changes
+  how Chromium anti-aliases the edges of the video beside it (up to 6 pixels, none beyond anti-aliasing). The oracle
+  counts these and fails only on pixels that differ beyond anti-aliasing.
+- **Mutants:** dropping pose keyframes from the reuse inputs is caught by both monkeys; keying a nested composition's
+  frame without `in` and `rate`, and a video's source frame without `rate`, only by the pixel oracle. The last was missed
+  until `retime` existed: `set` picks one prop of some thirty, so a video's `rate` came up once in a thousand steps.
+
 ## Steps
 
 Each step is one PR with its own tests:

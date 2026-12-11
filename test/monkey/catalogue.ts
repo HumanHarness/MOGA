@@ -23,6 +23,11 @@ export type Operation = {
 };
 
 export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
+/** A value other than the prop's current one, when the domain has one: setting a prop to what it is tests nothing. */
+const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
+  const rest = xs.filter((v) => JSON.stringify(v) !== JSON.stringify(now));
+  return pick(r, rest.length ? rest : xs);
+};
 
 // ------------------------------------------------------------------ property values
 /** A prop's values for the monkey, or why it has none yet. Every prop of every kind in KINDS must be listed here
@@ -128,7 +133,7 @@ export const OPERATIONS: readonly Operation[] = [
     make: (s, e, r) => {
       const kind = kindOf(e!);
       const prop = pick(r, settable(kind));
-      return edit(s, e!, { props: { [prop]: pick(r, valuesFor(kind, prop)!) } });
+      return edit(s, e!, { props: { [prop]: other(r, valuesFor(kind, prop)!, e!.props?.[prop]) } });
     },
   },
   {
@@ -190,6 +195,19 @@ export const OPERATIONS: readonly Operation[] = [
     make: (s, e, r) => {
       const end = endOf(s, e!);
       return edit(s, e!, { end: Math.min(length(s), Math.max(sec(e!.start) + 0.25, end + pick(r, [-0.5, -0.25, 0.25]))) });
+    },
+  },
+  {
+    category: 'timing',
+    name: 'retime',
+    on: ['composition', 'video'],
+    enabled: (_, e) => !!e,
+    // What maps the element's time to its source's (core.ts nestedTime): set picks one prop of some thirty, so these
+    // would come up once in a thousand steps.
+    make: (s, e, r) => {
+      const props = e!.type === 'composition' ? ['in', 'rate', 'loop', 'hold'] : ['in', 'rate'];
+      const prop = pick(r, props);
+      return edit(s, e!, { props: { [prop]: other(r, valuesFor(kindOf(e!), prop)!, e!.props?.[prop]) } });
     },
   },
   {
