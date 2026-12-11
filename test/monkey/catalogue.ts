@@ -3,11 +3,13 @@
 // sequences of enabled operations through the real registry, and checks the frame keys after each one; the same
 // sequences feed the cold-render oracle and the model (docs/decisions/render-graph.md, "Operations as states and
 // actions").
+import { cannotCollapse } from '../../core/collapse.ts';
+import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import * as fixture from './fixture.ts';
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'film' | 'history';
+export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'film' | 'structure' | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
  * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
@@ -145,13 +147,32 @@ const values = (prop: string): readonly unknown[] | undefined => (Array.isArray(
 const valuesFor = (kind: PropType, prop: string) => (kind === 'composition' && prop === 'hold' ? [false, true] : values(prop));
 
 /** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
-export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment'];
+export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group'];
 const kindOf = (e: Layer): PropType =>
-  e.type === 'composition' || e.type === 'text' || e.type === 'video' || e.type === 'image' || e.type === 'adjustment' ? e.type : 'shape';
+  e.type === 'composition' && Array.isArray(e.elements)
+    ? 'group'
+    : e.type === 'composition' || e.type === 'text' || e.type === 'video' || e.type === 'image' || e.type === 'adjustment'
+      ? e.type
+      : 'shape';
+/** Every element of a document, those inside its inline groups too (edit_elements finds one by id at any depth). */
+export const flat = (elements: readonly Layer[] = []): Layer[] => elements.flatMap((e) => [e, ...flat(e.elements)]);
+/** The inline groups of a document (a composition element with its own elements). */
+const groupsOf = (d: Doc) => flat(d.elements as Layer[]).filter((e) => kindOf(e) === 'group');
+/** An id no element of the document has, from a pool. */
+const freeId = (d: Doc, pool: readonly string[]) => {
+  const ids = new Set(flat(d.elements as Layer[]).map((e) => e.id));
+  return pool.find((x) => !ids.has(x)) ?? pool[0] + '-' + ids.size;
+};
 /** Props the monkey can set on an element of this kind. */
 export const settable = (kind: PropType) => propsOf(kind).filter((p) => valuesFor(kind, p));
 /** Props whose keyframes it can set: numbers only, so a stop's value interpolates. */
 const keyable = (kind: PropType) => settable(kind).filter((p) => valuesFor(kind, p)!.every((v) => typeof v === 'number'));
+/** Of those, the ones this element takes: one sharing the outer space has no flat transform of its picture (a nested
+ * composition keeps a resting x and y, where it stands in that space, but no track of them). */
+const own = (e: Layer, props: string[], keyed = false) =>
+  e.space === 'shared'
+    ? props.filter((p) => !(PLACEMENT_PROPS as readonly string[]).includes(p) || (!keyed && kindOf(e) === 'composition' && (p === 'x' || p === 'y')))
+    : props;
 
 // ------------------------------------------------------------------ operations
 const edit = (s: Scope, e: Layer, change: Record<string, unknown>): Step => ({
@@ -272,15 +293,32 @@ const meta = (s: Scope, r: Rand): Step => {
   return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
 };
 
+/** A patch_composition step. */
+const patch = (s: Scope, ops: unknown[]): Step => ({ op: 'patch_composition', input: { name: s.name, patch: ops } });
+/** The list an element is in (the document's, or its group's). */
+const parentOf = (d: Doc, e: Layer): { list: Layer[]; group?: Layer } => {
+  const top = (d.elements ?? []) as Layer[];
+  if (top.some((x) => x.id === e.id)) return { list: top };
+  const g = flat(top).find((x) => x.elements?.some((y) => y.id === e.id))!;
+  return { list: g.elements!, group: g };
+};
+/** The other elements of its list that are not groups (what it can be a card of, or sit over). */
+const siblings = (d: Doc, e: Layer) => parentOf(d, e).list.filter((x) => x.id !== e.id && kindOf(x) !== 'group' && !x.attach);
+const cards = (d: Doc, e: Layer) => {
+  const list = parentOf(d, e).list;
+  return list.some((x) => x.card === e.id) ? [] : siblings(d, e).filter((x) => !x.card);
+};
+const inSequence = (d: Doc, e: Layer) => !!parentOf(d, e).group?.sequence;
+
 export const OPERATIONS: readonly Operation[] = [
   {
     category: 'property',
     name: 'set',
     on: KINDS,
-    enabled: (_, e) => !!e,
+    enabled: (_, e) => !!e && own(e, settable(kindOf(e))).length > 0,
     make: (s, e, r) => {
       const kind = kindOf(e!);
-      const prop = pick(r, settable(kind));
+      const prop = pick(r, own(e!, settable(kind)));
       return edit(s, e!, { props: { [prop]: other(r, valuesFor(kind, prop)!, e!.props?.[prop]) } });
     },
   },
@@ -288,12 +326,12 @@ export const OPERATIONS: readonly Operation[] = [
     category: 'keyframe',
     name: 'set-track',
     on: KINDS,
-    enabled: (_, e) => !!e,
+    enabled: (_, e) => !!e && own(e, keyable(kindOf(e)), true).length > 0,
     // A prop's whole track as the Studio writes it: one to three stops, so adding, moving, re-easing and removing a
     // stop are each a change of the track.
     make: (s, e, r) => {
       const kind = kindOf(e!);
-      const prop = pick(r, keyable(kind));
+      const prop = pick(r, own(e!, keyable(kind), true));
       const times = [...new Set(Array.from({ length: 1 + Math.floor(r() * 3) }, () => pick(r, TIMES)))].sort((a, b) => a - b);
       return edit(s, e!, { keyframes: { [prop]: times.map((t) => ({ t, v: pick(r, valuesFor(kind, prop)!), ease: pick(r, EASES) })) } });
     },
@@ -328,7 +366,7 @@ export const OPERATIONS: readonly Operation[] = [
       const end = endOf(s, e!);
       const start = Math.min(end - 0.25, Math.max(0, sec(e!.start) + pick(r, [-0.25, 0.25, 0.5])));
       const change: Record<string, unknown> = { start };
-      if (e!.type === 'composition' || e!.type === 'video') {
+      if (kindOf(e!) === 'composition' || e!.type === 'video') {
         const rate = Number(e!.props?.rate ?? 1);
         change.props = { in: Math.max(0, Number(e!.props?.in ?? 0) + (start - sec(e!.start)) * rate) };
       }
@@ -426,10 +464,9 @@ export const OPERATIONS: readonly Operation[] = [
   {
     category: 'composition',
     name: 'nest',
-    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 8 && Object.keys(s.docs).length > 1,
+    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 12 && Object.keys(s.docs).length > 1,
     make: (s, _, r) => {
-      const ids = new Set((s.doc.elements ?? []).map((e) => e.id));
-      const id = ['n1', 'n2', 'n3', 'n4', 'n5'].find((x) => !ids.has(x)) ?? 'n' + ids.size;
+      const id = freeId(s.doc, ['n1', 'n2', 'n3', 'n4', 'n5']);
       const nested = pick(
         r,
         Object.keys(s.docs).filter((n) => n !== ROOT),
@@ -532,13 +569,12 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (s) => (s.doc.elements ?? []).filter((e) => e.type === 'adjustment').length < 2,
     // An adjustment grades what is drawn before it: put among the elements, so some are graded and some not.
     make: (s, _, r) => {
-      const ids = new Set((s.doc.elements ?? []).map((e) => e.id));
       const look = s.files.filter((f) => kindOfFile(f) === 'lut');
       return {
         op: 'add_adjustment',
         input: {
           composition: s.name,
-          id: ['g1', 'g2', 'g3'].find((x) => !ids.has(x)),
+          id: freeId(s.doc, ['g1', 'g2', 'g3']),
           at: Math.floor(r() * ((s.doc.elements ?? []).length + 1)),
           ...pick(r, [{ exposure: 1 }, { saturation: 0 }, { temperature: 0.7, contrast: 0.5 }, ...(look.length ? [{ lut: pick(r, look) }] : [])]),
         },
@@ -621,6 +657,115 @@ export const OPERATIONS: readonly Operation[] = [
       return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
     },
   },
+  {
+    category: 'structure',
+    name: 'into',
+    on: KINDS,
+    // (not one tied to an element beside it: on a card or a card, attached or attached to; a move would leave it behind)
+    enabled: (s, e) =>
+      !!e &&
+      kindOf(e) !== 'group' &&
+      groupsOf(s.doc).length > 0 &&
+      !e.card &&
+      !e.attach &&
+      !parentOf(s.doc, e).list.some((x) => x.card === e.id || x.attach?.to === e.id),
+    // An element moved into an inline group or out to the top: its times now count from its new parent's start.
+    make: (s, e, r) => {
+      const to = pick(r, ['', ...groupsOf(s.doc).map((g) => g.id)]);
+      // a part of a sequence takes a turn of dur
+      const seq = groupsOf(s.doc).find((g) => g.id === to)?.sequence;
+      return edit(s, e!, { into: to, ...(seq && !e!.dur ? { dur: 1 } : {}) });
+    },
+  },
+  {
+    category: 'structure',
+    name: 'transition',
+    // a group's, or a nested composition element's (two shots overlapping at a cut: the transition compositor)
+    on: ['group', 'composition'],
+    enabled: (_, e) => !!e,
+    // How a group replaces the one before it: a type and how long, or none (a cut).
+    make: (s, e, r) => {
+      const t = pick(r, [
+        null,
+        { type: 'fade', dur: 0.5 },
+        { type: 'push', dur: 0.75 },
+        { type: 'iris', dur: 0.5 },
+        { type: 'wipe', dur: 1 },
+        { type: 'cube', dur: 0.5 },
+      ]);
+      const path = `/elements/${e!.id}/transition`;
+      return patch(s, t ? [{ op: 'add', path, value: t }] : e!.transition ? [{ op: 'remove', path }] : [{ op: 'add', path, value: { type: 'cut' } }]);
+    },
+  },
+  {
+    category: 'structure',
+    name: 'group-ground',
+    on: ['group'],
+    enabled: (_, e) => !!e,
+    // A group's own ground, painted under its elements, or none.
+    make: (s, e, r) => {
+      const path = `/elements/${e!.id}/background`;
+      const v = pick(r, [null, '#e0f7fa', '{md.sys.color.surface-container}']);
+      return patch(s, v ? [{ op: 'add', path, value: v }] : e!.background ? [{ op: 'remove', path }] : [{ op: 'add', path, value: '#fff3e0' }]);
+    },
+  },
+  {
+    category: 'structure',
+    name: 'space',
+    on: ['group', 'composition'],
+    // (a composition element only when its clock can be the outer one: it names a composition, at rate 1, not looping)
+    enabled: (s, e) => !!e && (kindOf(e) === 'group' || e.space === 'shared' || !cannotCollapse(e, s.docs)),
+    // shared: its elements join the outer composition's space (one depth order, the outer camera); flat: a frame of
+    // its own.
+    make: (s, e) => edit(s, e!, { space: e!.space === 'shared' ? 'flat' : 'shared' }),
+  },
+  {
+    category: 'structure',
+    name: 'card',
+    on: KINDS,
+    enabled: (s, e) => !!e && kindOf(e) !== 'group' && (!!e.card || cards(s.doc, e).length > 0),
+    // Part of another element's card (it turns, travels and fades with it as one plane), or its own again. A card is
+    // one element and those on it: never on an element that is on a card itself, nor for one others are on.
+    make: (s, e, r) => edit(s, e!, { card: e!.card ? null : pick(r, cards(s.doc, e!)).id }),
+  },
+  {
+    category: 'structure',
+    name: 'sequence',
+    on: ['group'],
+    enabled: (_, e) => !!e,
+    // A group's parts play one after another by their dur, or each at its own start and end again.
+    // Made one, each part takes a turn of dur in the same patch (one with none would last no time).
+    make: (s, e) =>
+      patch(s, [
+        { op: 'add', path: `/elements/${e!.id}/sequence`, value: !e!.sequence },
+        ...(e!.sequence
+          ? []
+          : (e!.elements ?? []).filter((x) => x.dur === undefined && !x.attach).map((x) => ({ op: 'add', path: `/elements/${x.id}/dur`, value: 1 }))),
+      ]),
+  },
+  {
+    category: 'structure',
+    name: 'dur',
+    on: KINDS,
+    enabled: (s, e) => !!e && inSequence(s.doc, e),
+    // How long a part of a sequence lasts: the parts after it move.
+    make: (s, e, r) => edit(s, e!, { dur: other(r, [0.5, 1, 1.5], e!.dur) }),
+  },
+  {
+    category: 'structure',
+    name: 'attach',
+    on: KINDS,
+    // (not one another part sits over: that one would sit over nothing)
+    enabled: (s, e) => !!e && inSequence(s.doc, e) && siblings(s.doc, e).length > 0 && !parentOf(s.doc, e).list.some((x) => x.attach?.to === e.id),
+    // Sits over another part (a caption over a shot) instead of taking a turn, or takes its turn again.
+    make: (s, e, r) => {
+      const path = `/elements/${e!.id}/attach`;
+      return patch(
+        s,
+        e!.attach && r() < 0.5 ? [{ op: 'remove', path }] : [{ op: 'add', path, value: { to: pick(r, siblings(s.doc, e!)).id, at: pick(r, [0, 0.25, 0.5]) } }],
+      );
+    },
+  },
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];
@@ -632,7 +777,7 @@ export function nextStep(state: State, r: Rand): { operation: Operation; element
   for (;;) {
     const name = pick(r, Object.keys(state.docs));
     const s: Scope = { ...state, name, doc: state.docs[name]! };
-    const elements = (s.doc.elements ?? []) as Layer[];
+    const elements = flat(s.doc.elements as Layer[]);
     // A category first, then one of its operations: a category with many operations (media, composition) does not
     // crowd out one with few (token), so each gets its share of a short run.
     const category = pick(r, CATEGORIES);
@@ -640,10 +785,11 @@ export function nextStep(state: State, r: Rand): { operation: Operation; element
       r,
       OPERATIONS.filter((o) => o.category === category),
     );
+    // an element it can work on: one it is never enabled for (a part of a sequence, of a few) is not drawn and refused
     const element = operation.on
       ? pick(
           r,
-          elements.filter((e) => operation.on!.includes(kindOf(e))),
+          elements.filter((e) => operation.on!.includes(kindOf(e)) && operation.enabled(s, e)),
         )
       : undefined;
     if ((operation.on && !element) || !operation.enabled(s, element)) continue;
