@@ -206,9 +206,12 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then (TB3).** The timeline row header ([§7.12](#row-header)) with the type icon in the layer label colour, the name
   and the four layer row switches, written by `set_layers` and kept by renders (`core/layer-switches.ts`: compile marks a
   layer left out `off`, and `layerLive` leaves it out of the stage and the frame keys); the search field and the header
-  gap ([§7.8](#anatomy)). Still to come: the chevron and keyframe rows, the keyframe chip, picking a label colour, a
-  double press to rename, names cut in the middle, the time ruler and cache bar, and `locked` refused by operations other
-  than `trim_elements`.
+  gap ([§7.8](#anatomy)).
+- **Then (TB4).** The rest of a layer's header but the chevron: its type icon pressed opens the eight labels in place of
+  its name (and one back to its kind's), written by `set_layers { label }`; its name pressed twice is renamed in place
+  (`edit_elements { name }`); names are cut in the middle (`studio/ui/middle-text.tsx`). Still to come: the chevron and
+  keyframe rows, the keyframe chip, a drag down a switch column, the time ruler and cache bar, and `locked` refused by
+  operations other than `trim_elements`.
 
 ## 7. Interactions
 
@@ -514,9 +517,11 @@ Zoom is limited from the whole composition (plus its margins) to 32 px a frame.
 <a id="middle-ellipsis"></a>
 
 Names of rows, bars and files cut in the middle, keeping the start and the end (a file's extension and a numbered
-take both show). Widths come from [Pretext](https://github.com/chenglou/pretext) (`@chenglou/pretext`, MIT, ~5 KB): it
-measures a name once with the panel's font without touching the page's layout, so cutting is arithmetic on every resize
-and scroll; its ellipsis demo cuts a path in the middle the same way. The full name is the tooltip.
+take both show). The name is measured once, laid out unseen beside the row with the panel's font, and the row's room on
+every layout; cutting is arithmetic on the two at the name's mean character width (`studio/ui/middle-text.tsx`), so it
+needs no canvas and works on every target the Studio runs on. [Pretext](https://github.com/chenglou/pretext) measures
+per character and would cut closer, but it needs a canvas the desktop targets do not have. The full name is the
+tooltip.
 
 ### 7.18 Interpolation still to settle
 

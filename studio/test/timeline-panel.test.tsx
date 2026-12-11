@@ -1,6 +1,7 @@
 // The timeline panel on the web target: opened from the rail, it shows the open composition's rows (its layers here,
 // top first) with their clips; a clip's end dragged left trims it, written once when let go, and the clip stays as
-// short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows. Pictures land in out/studio-nsh/timeline-panel-*.png.
+// short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows; its type icon picks a
+// label colour; its name pressed twice is renamed, and cut in the middle where the headers are narrow. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open (each test undoes its trim): nsh test --target web test/timeline-panel.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -62,4 +63,33 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.layout('id:timeline-head-row-team')).toBeNull();
     expect(app.layout('id:timeline-head-row-intro')).not.toBeNull();
     await app.screenshot(out(`timeline-panel-search-${colorScheme}`));
+
+    // its type icon pressed: the eight labels to pick from; one picked colours its icon and its clip
+    await app.press('id:timeline-type-intro');
+    await app.waitFor('id:timeline-labels-intro', { timeout: 5000 });
+    await app.screenshot(out(`timeline-panel-labels-${colorScheme}`));
+    await app.press('id:timeline-label-red-intro');
+    await app.wait(1500);
+    expect(app.layout('id:timeline-labels-intro')).toBeNull();
+    await app.screenshot(out(`timeline-panel-red-${colorScheme}`));
+    await app.press('id:timeline-type-intro');
+    await app.waitFor('id:timeline-label-reset-intro', { timeout: 5000 });
+    await app.press('id:timeline-label-reset-intro');
+    await app.wait(1500);
+
+    // its name pressed twice: renamed in place, Enter keeps it; a name longer than its header is cut in the middle
+    const long = 'intro-title-card-with-a-rather-long-name-take-03.mp4';
+    await app.press('id:timeline-name-intro');
+    await app.press('id:timeline-name-intro');
+    await app.waitFor('id:timeline-rename-intro', { timeout: 5000 });
+    await app.type('id:timeline-rename-intro', long);
+    await app.keyboard.press('Enter');
+    await app.wait(2000);
+    expect(app.layout('id:timeline-rename-intro')).toBeNull();
+    const cut = app.texts().find((t) => t.startsWith('intro-') && t.includes('…') && t.length > 8);
+    expect(cut).toBeDefined();
+    expect(cut!.endsWith('.mp4')).toBe(true);
+    await app.screenshot(out(`timeline-panel-renamed-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.wait(1500);
   }, 120000);

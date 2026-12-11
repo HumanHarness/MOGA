@@ -1,12 +1,14 @@
 // The timeline panel: the open composition's tracks (or, in a composition without tracks, its layers), top first. Each
-// row has its timeline row header (its type icon in its layer label colour, its name, and a layer's four layer row
-// switches in fixed columns: visible, solo, lock, sound) and a lane with its clips on the composition's clock, the
+// row has its timeline row header (its type icon in its layer label colour, pressed to pick another; its name, cut in
+// the middle when too long and pressed twice to rename it; and a layer's four layer row switches in fixed columns:
+// visible, solo, lock, sound) and a lane with its clips on the composition's clock, the
 // playhead across them. A search field over the headers filters the rows by name; the gap between headers and lanes is
 // dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
 // to trim it (held-timing.ts): only the panel and the playhead move while it is held, and letting go writes one trim.
-// A switch is a press, written at once (set_layers). Rows come from timeline_rows (timeline-rows.ts).
-// Design: docs/decisions/timeline.md §7.8–7.12, docs/decisions/studio.md#timeline-panel.
-import { signal, Text, View, type GestureResponderEvent } from 'nsh';
+// A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
+// Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
+import { signal, View, type GestureResponderEvent } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
@@ -18,9 +20,11 @@ import { DIVIDER, TRIM } from '../ui/cursors';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import type { IconName } from '../ui/icons';
-import { LOOK, labelOf, type Label } from '../ui/labels';
+import { LABELS, LOOK, labelOf, type Label } from '../ui/labels';
+import { MiddleText } from '../ui/middle-text';
 import { Empty } from '../ui/surface';
 import { inContent } from '../ui/zoom';
+import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
 import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
@@ -34,11 +38,18 @@ const GRIP = 6;
 const GAP = 8;
 const HEAD_MIN = 200;
 const HEAD_MAX = 520;
+/** A label colour's dot, picked from in place of a row's name. */
+const DOT = 14;
 
 /** How wide the row headers are, on this device. */
 const headWidth = scoped(260);
 /** What the search field holds: rows whose name has it show. */
 const query = scoped('');
+/** The row whose label colours are open to pick from (its type icon pressed), if any. */
+const labelling = scoped<string | null>(null);
+/** The row being renamed in place (its name pressed twice), and the name typed so far. */
+const renaming = scoped<string | null>(null);
+const newName = scoped('');
 
 onScope(() => {
   registerPanel({
@@ -133,31 +144,103 @@ function HeaderGap() {
 
 type Switch = 'off' | 'solo' | 'locked' | 'muted';
 
-/** A row's timeline row header: its type icon in its layer label colour, its name, and a layer's row switches. */
+/** A row's timeline row header: its type icon in its layer label colour (pressed, the eight labels to pick from), its
+ * name cut in the middle (pressed twice, renamed in place), and a layer's row switches. */
 function RowHeader(props: { row: TimelineRow }) {
   const r = props.row;
   const w = here();
   const look = () => LOOK[labelOfRow(r)];
-  const set = (k: Switch, on: boolean) => {
+  const write = (op: string, input: Record<string, unknown>) => {
     const v = rows()?.version;
-    void rpc('set_layers', { composition: composition(), elements: [r.id], [k]: on, ...(v ? { base: v } : {}) }, w).then(
+    void rpc(op, { composition: composition(), ...input, ...(v ? { base: v } : {}) }, w).then(
       () => w.run(refresh),
       (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
     );
+  };
+  const set = (k: Switch, on: boolean) => write('set_layers', { elements: [r.id], [k]: on });
+  const pick = (l: Label | null) => {
+    labelling.set(null);
+    write('set_layers', { elements: [r.id], label: l });
+  };
+  const rename = () => {
+    const name = newName().trim();
+    renaming.set(null);
+    if (name && name !== nameOf(r)) write('edit_elements', { elements: [{ element: r.id, name }] });
   };
   const sw = (k: Switch, icon: IconName, label: string, selected: boolean) => (
     <IconButton icon={icon} label={label} size="sm" selected={selected} onPress={() => set(k, !r.layer?.[k])} testID={`timeline-${k}-${r.id}`} />
   );
   const blank = <View class="h-8 w-8" />;
+  const nameClass = 'text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground';
   return (
     <View
-      class={`flex-row items-center gap-(--space-1) pl-(--space-2) ${r.layer?.off || r.off ? 'opacity-60' : ''}`}
+      class={`flex-row items-center gap-(--space-1) pl-(--space-1) ${r.layer?.off || r.off ? 'opacity-60' : ''}`}
       style={{ height: LANE }}
       testID={`timeline-head-row-${r.id}`}
     >
-      <Icon name={iconOfRow(r)} size={16} tone={look().ink} />
-      <Text class="flex-1 truncate text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground">{nameOf(r)}</Text>
-      <If when={!!r.layer} else={<View class="h-8" />}>
+      <Press
+        class="h-7 w-7 items-center justify-center rounded-(--radius-sm) hover:bg-surface-container-high"
+        disabled={!r.layer}
+        onPress={() => labelling.set(labelling() === r.id ? null : r.id)}
+        accessibilityLabel={tr('timeline.pick_label')}
+        testID={`timeline-type-${r.id}`}
+      >
+        <Icon name={iconOfRow(r)} size={16} tone={look().ink} />
+      </Press>
+      <If
+        when={labelling() === r.id}
+        else={
+          <If
+            when={renaming() === r.id}
+            else={
+              <Press
+                class="flex-1 flex-row"
+                onPress={() => {
+                  if (r.layer && secondPress(`timeline-name:${r.id}`)) {
+                    newName.set(nameOf(r));
+                    renaming.set(r.id);
+                  }
+                }}
+                testID={`timeline-name-${r.id}`}
+              >
+                <MiddleText text={nameOf(r)} class={nameClass} />
+              </Press>
+            }
+          >
+            <View class="flex-1">
+              <TextField
+                value={newName()}
+                onChange={newName.set}
+                onSubmit={rename}
+                onEscape={() => renaming.set(null)}
+                onBlur={() => renaming() === r.id && rename()}
+                autoFocus
+                selectTextOnFocus
+                label={tr('timeline.rename')}
+                testID={`timeline-rename-${r.id}`}
+              />
+            </View>
+          </If>
+        }
+      >
+        <View class="flex-1 flex-row items-center gap-(--space-1)" testID={`timeline-labels-${r.id}`}>
+          {LABELS.map((l) => (
+            <Press
+              class={`items-center justify-center rounded-(--radius-full) ${LOOK[l].solid}`}
+              style={{ width: DOT, height: DOT }}
+              onPress={() => pick(l)}
+              accessibilityLabel={tr(`timeline.label_${l}`)}
+              testID={`timeline-label-${l}-${r.id}`}
+            >
+              <If when={labelOfRow(r) === l}>
+                <Icon name="check" size={10} tone="background" />
+              </If>
+            </Press>
+          ))}
+          <IconButton icon="rotate-ccw" label={tr('timeline.label_reset')} size="sm" onPress={() => pick(null)} testID={`timeline-label-reset-${r.id}`} />
+        </View>
+      </If>
+      <If when={!!r.layer && labelling() !== r.id} else={<View class="h-8" />}>
         <View class="flex-row">
           {r.layer?.off ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
           {sw('solo', 'circle-dot', tr('timeline.switch_solo'), !!r.layer?.solo)}
@@ -199,13 +282,13 @@ function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boo
   const look = () => LOOK[props.label];
   return (
     <View
-      class={`absolute top-0 bottom-0 justify-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().fill : look().fillSoft}`}
+      class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().fill : look().fillSoft}`}
       style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())) }}
       onStartShouldSetResponder={() => true}
       onResponderRelease={() => pickLayer('', c.element)}
       testID={`timeline-clip-${c.element}`}
     >
-      <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`}>{c.name ?? c.element}</Text>
+      <MiddleText text={c.name ?? c.element} class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`} />
       {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>
         <If when={!props.inline}>
