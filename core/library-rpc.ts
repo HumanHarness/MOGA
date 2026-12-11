@@ -1,4 +1,4 @@
-import { KINDS, SORT_INPUT, type Kind, type LibraryListing } from './library.ts';
+import { KINDS, SORT_INPUT, type DescribeResult, type Kind, type LibraryListing } from './library.ts';
 
 export const ITEMS = {
   type: 'array',
@@ -12,6 +12,27 @@ export const ITEMS = {
 const TAGS = { type: 'array', items: { type: 'string' } } as const;
 
 export const libraryInputs = {
+  describe: {
+    type: 'object',
+    required: ['ref', 'text'],
+    properties: {
+      ref: {
+        type: 'string',
+        description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
+      },
+      text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
+      spans: {
+        type: 'array',
+        description: 'For a video, sound or composition: what happens in each stretch, e.g. {from: 0, to: 3, text: "a hand pours coffee"}',
+        items: {
+          type: 'object',
+          required: ['from', 'to', 'text'],
+          properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
+        },
+      },
+      tags: { ...TAGS, description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use, shot type)' },
+    },
+  },
   browse: {
     type: 'object',
     properties: {
@@ -65,6 +86,7 @@ export const libraryInputs = {
 } as const;
 
 export type LibraryResults = {
+  describe: DescribeResult;
   browse: LibraryListing;
   make_folder: { folder: string };
   rename_folder: { folder: string };
