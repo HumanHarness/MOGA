@@ -168,7 +168,20 @@ export function bakeAsShown() {
               pruned?: boolean;
               keys?: Record<number, string>;
               frameParts?: PreviewFrames[];
-            }>('bake', { ...look, request, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) }, w, signal);
+            }>(
+              'bake',
+              {
+                ...look,
+                request,
+                keep: bakeCache(),
+                seconds: [s],
+                playhead: w.run(() => Math.max(0, playhead())),
+                ...(views ? { views } : {}),
+                ...(fresh ? { fresh } : {}),
+              },
+              w,
+              signal,
+            );
             if (!now()) return;
             signal.throwIfAborted();
             const remaining = r.pruned ? await read().catch(() => null) : null;
