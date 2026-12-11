@@ -1,7 +1,7 @@
 // Element windows use the containing composition's clock. The stage timeline is absolute.
 import { signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
 import { here } from '../scope';
 import { composition, refresh, tellError, timeline } from '../store';
 import { NumberField } from '../ui/scrub';
@@ -92,11 +92,11 @@ export function ElementTiming(props: WindowProps) {
             { op: 'add', path: `/elements/${id}/dur`, value: ticks(e - s) },
           );
         }
-        await op('patch_composition', { name, patch }, win);
+        await rpc('patch_composition', { name, patch }, win);
       } else {
         const timing =
           anchor !== undefined ? { dur: ticks(e - s) } : { ...(field !== 'end' ? { start: ticks(s) } : {}), ...(field !== 'start' ? { end: ticks(e) } : {}) };
-        await op('edit_elements', { composition: name, elements: [{ element: props.element, ...timing }] }, win);
+        await rpc('edit_elements', { composition: name, elements: [{ element: props.element, ...timing }] }, win);
       }
       await win.run(refresh);
     } catch (error) {

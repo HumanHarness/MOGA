@@ -5,10 +5,9 @@
 // Part of the operation registry (DP6): compositions.ts lists it after nest_composition.
 import { CLEAR } from '../../core/ground.ts';
 import type { Doc, Layer } from '../../core/types.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { MG } from '../project.ts';
 import { mutateComposition } from './editing.ts';
-import { S } from './inputs.ts';
 
 /** The fields by which one element names another of its composition. */
 const POINTERS = ['on', 'card'] as const;
@@ -30,30 +29,11 @@ function pointsAcross(l: Layer, moved: Set<string>, moves: boolean): string | un
 /** The ids of an element and of everything inside it. */
 const idsIn = (l: Layer): string[] => [l.id, ...(l.elements ?? []).flatMap(idsIn)];
 
-export const NEST_ELEMENTS: Operation = {
-  name: 'nest_elements',
+export const NEST_ELEMENTS: Operation = rpcOperation('nest_elements', {
   fr: 'FR1',
   description:
     "Move elements of a composition into a new composition and put a composition element showing it in their place, as After Effects' Pre-compose does: to make one animation once and show it in several compositions (nest_composition the new one wherever else it goes; a change made in it shows everywhere it is nested). The elements keep their keyframes, boxes and order; their times shift so the new composition starts at the first of them and lasts until the last ends. It has the size, frame rate and theme of the composition they came from and a transparent ground, so it draws exactly what they drew; the element in their place covers the frame, starts and ends where they did, and goes where the first of them was in the drawing order. Only elements of the composition itself (not inside a group), and not of a composition whose elements play one after another (sequence). An element pinned to another (on, card) moves with it or not at all. Returns the new composition, the element and the elements moved.",
   mutates: true,
-  input: {
-    type: 'object',
-    required: ['composition', 'elements', 'name'],
-    properties: {
-      composition: S.composition,
-      elements: {
-        type: 'array',
-        minItems: 1,
-        items: { type: 'string' },
-        description: 'The elements to move, by id or name',
-      },
-      name: { ...S.name, description: 'The new composition' },
-      id: {
-        type: 'string',
-        description: "The id of the element put in their place (default: the new composition's name)",
-      },
-    },
-  },
   positional: ['composition', 'name'],
   run: (ctx, i) => {
     const p = ctx.project;
@@ -152,4 +132,4 @@ export const NEST_ELEMENTS: Operation = {
       end: +r(to).toFixed(4),
     };
   },
-};
+});
