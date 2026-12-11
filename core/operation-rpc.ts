@@ -52,6 +52,7 @@ import { frameInputs, type FrameResults } from './frame-rpc.ts';
 import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
 import { chatTurnInputs, type ChatTurnResults } from './chat-turn-rpc.ts';
 import { modelInputs, type ModelResults } from './model-rpc.ts';
+import { settingsInputs, type SettingsResults } from './settings-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -119,6 +120,7 @@ export const rpcInputs = {
   ...chatStoreInputs,
   ...chatTurnInputs,
   ...modelInputs,
+  ...settingsInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -341,6 +343,7 @@ export type RpcResults = CurvePresetResults &
   ChatStoreResults &
   ChatTurnResults &
   ModelResults &
+  SettingsResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {

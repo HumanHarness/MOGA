@@ -1,10 +1,11 @@
 // list_providers, set_provider, list_models, remove_model and list_plugins over HTTP and the Studio's Hono client, the
 // calls Settings › Providers, the composer's setup card and the plugin panels make: model services are the computer's
-// (kept in the MOGA home) whichever project the URL names, a project's plugins are that project's, and each refusal
+// (kept in the MOGA home, a fresh one here) whichever project the URL names, a project's plugins are that project's, and each refusal
 // keeps its words. No service is asked over the network: the services used here have no key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
@@ -12,6 +13,8 @@ import { createContext } from '../ops/context.ts';
 import { PROVIDERS } from '../agent/providers.ts';
 import { PROVIDER_IDS } from '../core/model-rpc.ts';
 import { tmpProject } from './helpers.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 
 test('the Studio names every model service agent/providers.ts knows, in its order', () => {
   assert.deepEqual(
