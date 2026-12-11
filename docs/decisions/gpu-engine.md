@@ -115,23 +115,30 @@ Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 a
 storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
 same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
 
-## Components and code: what "replacing WebKit" means
+## Components and code: the engine's own element format
 
-A third of the elements the engine leaves out are components: a project's own `component.tsx` whose `renderAt` builds
-DOM every frame. Replacing WebKit means they draw something else. Three ways, not exclusive:
+The 317 component elements are not made to work. A component that builds its own DOM is not drawn by the engine, and
+the engine grows no DOM compatibility for it. Instead the engine gets an element format of its own that AI writes well,
+and existing components are rewritten into it, by AI, in bulk.
 
-1. **Components return a node tree instead of DOM.** The same TSX an LLM writes today, with a CSS subset that the
-   engine lays out (Taffy for flex and grid, Parley for text) and draws. `renderAt(t, props, ctx)` stays; JSX
-   makes engine nodes instead of elements. This keeps what LLMs are good at (JSX, flexbox, CSS properties) while the
-   engine owns every pixel. It needs a JS runtime on native (the Studio already has one; renders need one too).
-2. **Effects as shader nodes.** What CSS filters and WebGL code layers do today becomes WGSL passes the engine runs
-   between layers, and an operation lists and checks them like components.
-3. **WebKit as one source among others.** An `html` or `code` element (a frozen website, a three.js page) is drawn by
-   a WebView offscreen into a texture, so the few elements that need a browser keep one, and everything else does not
-   wait for it.
+- **What AI writes looks like TSX with a subset of CSS.** Nodes (box, text, path, image, group) with flex layout and
+  the CSS properties the engine draws. It compiles to JSON, the engine's own format; the JSON is what the engine reads,
+  stores and diffs, never what AI is asked to write.
+- **What is not supported fails loudly.** The compiler names the property, the node and what to write instead, and a
+  rendered frame comes back with every check, so an agent can see what it drew and fix it without a person. The
+  rewrite of the existing components is that loop run over each one.
+- **The Code layer.** A layer whose content is such a format file. It declares its parameters (type, default, range),
+  and the engine reads which ones vary and which can be keyframed, and shows those as tracks on the layer in the
+  timeline. Keyframes are the AI's to set and the user's to adjust. Parameter ids are stable: when the AI edits the
+  code, keyframes the user set on a parameter stay on it. Inside one layer the AI can write several nodes wired into
+  a small node graph and expose only the parameters it chooses on the layer.
+- **Effects as shader nodes.** What CSS filters and WebGL code layers do today becomes WGSL passes the engine runs
+  between layers, nodes in the same graph.
+- **WebKit later, as a plugin.** Once the engine is stable, an `html` element (a frozen website, a three.js page) can
+  be drawn by an offscreen WebView baked into a texture and fed into the render graph. Nothing else waits for it.
 
-The document itself does not change: agents already author compositions through operations (MCP, CLI) as JSON, not
-HTML, so the LLM-authoring advantage at the composition level does not depend on the renderer.
+The composition document does not change: agents already author compositions through operations (MCP, CLI) as JSON,
+not HTML.
 
 ## Open questions before any further step
 
