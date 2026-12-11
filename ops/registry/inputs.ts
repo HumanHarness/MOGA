@@ -3,6 +3,7 @@
 // composition or asset it names, a stretch of time or history). Part of the operation registry (DP6).
 import { timeFields } from '../../core/timeline-rpc.ts';
 import { renderFields } from '../../core/render-rpc.ts';
+import { formatFields } from '../../core/composition-rpc.ts';
 import { type In } from '../operation.ts';
 import { MG, type Target } from '../project.ts';
 import type { Context } from '../context.ts';
@@ -17,20 +18,11 @@ export const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type
 export const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 export const S = {
   ...timeFields,
-  side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
-  format: {
-    type: 'string',
-    enum: Object.keys(MG.FORMATS),
-    description:
-      'A named size: ' +
-      Object.entries(MG.FORMATS)
-        .map(([k, f]) => `${k} = ${f.label}`)
-        .join('; ') +
-      '. width / height given too win.',
-  },
-  orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
-  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
-  name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
+  side: formatFields.side,
+  format: formatFields.format,
+  orientation: formatFields.orientation,
+  fps: formatFields.fps,
+  name: formatFields.name,
   theme: renderFields.theme,
   element: renderFields.element,
   lang: renderFields.lang,

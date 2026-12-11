@@ -40,6 +40,7 @@ import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
+import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -95,6 +96,7 @@ export const rpcInputs = {
   ...accountInputs,
   ...exportInputs,
   ...diagnosticsInputs,
+  ...compositionInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -305,6 +307,7 @@ export type RpcResults = CurvePresetResults &
   AccountResults &
   ExportResults &
   DiagnosticsResults &
+  CompositionResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {

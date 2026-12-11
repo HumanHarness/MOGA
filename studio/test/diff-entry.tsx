@@ -2,7 +2,7 @@
 // element changed (diff-card moves), one was added (diff-new) and one removed (diff-old), and opens that version in the
 // compare tab as History's row would. diff-rows.test.tsx looks at the element list's change colours on it. F7 deletes it.
 import { keymap } from 'nsh';
-import { op, type Commit } from '../api';
+import { op, rpc, type Commit } from '../api';
 import { loadProject, loadVersions, openTab, versions } from '../store';
 import { openCompare } from '../features/review';
 import '../App';
@@ -35,7 +35,7 @@ keymap.bind(
   {
     f6: () => void seed(),
     // the project is shared with the other tests: the composition goes when the test is done
-    f7: () => void op('delete_composition', { name: NAME }).then(() => loadProject()),
+    f7: () => void rpc('delete_composition', { name: NAME }).then(() => loadProject()),
   },
   { when: 'always' },
 );

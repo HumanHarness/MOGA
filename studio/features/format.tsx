@@ -11,7 +11,7 @@ import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
-import { op } from '../api';
+import { op, rpc } from '../api';
 import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -114,7 +114,7 @@ export function openFormat(mode: 'new' | 'edit') {
   formatDialog.set(mode);
   if (mode === 'edit' && composition()) {
     const w = here();
-    void op<{ meta?: { background?: string } }>('get_composition', { name: composition() }).then(
+    void rpc('get_composition', { name: composition() }, w).then(
       (d) => w.run(() => [ground, hadGround].forEach((x) => x.set(d.meta?.background || OLD_GROUND))),
       () => {},
     );
@@ -149,20 +149,24 @@ export function FormatDialog() {
     const [width, height] = sides();
     const f = rate();
     const w = here();
+    // what the dialog says now, in this window: the focus may move to another window while the requests run
+    const made = name();
+    const comp = composition();
+    const bg = ground().trim();
     try {
       if (formatDialog() === 'new') {
-        await op('new_composition', { name: name(), width, height, fps: f, background: ground().trim() || CLEAR });
+        await rpc('new_composition', { name: made, width, height, fps: f, background: bg || CLEAR }, w);
         await w.run(loadProject);
         w.run(() => {
-          openTab({ kind: 'composition', name: name() });
-          tell(tr('format.created', { name: name(), size: `${width}×${height}`, fps: String(f) }));
+          openTab({ kind: 'composition', name: made });
+          tell(tr('format.created', { name: made, size: `${width}×${height}`, fps: String(f) }));
         });
       } else {
-        await op('set_format', { composition: composition(), width, height, fps: f });
-        if (ground().trim() && ground().trim() !== hadGround())
-          await op('patch_composition', { name: composition(), patch: [{ op: 'add', path: '/meta/background', value: ground().trim() }] });
+        const had = hadGround();
+        await rpc('set_format', { composition: comp, width, height, fps: f }, w);
+        if (bg && bg !== had) await op('patch_composition', { name: comp, patch: [{ op: 'add', path: '/meta/background', value: bg }] }, w);
         await w.run(refresh);
-        w.run(() => tell(tr('format.changed', { name: composition(), size: `${width}×${height}`, fps: String(f) })));
+        w.run(() => tell(tr('format.changed', { name: comp, size: `${width}×${height}`, fps: String(f) })));
       }
       w.run(() => formatDialog.set(null));
     } catch (e) {
