@@ -60,4 +60,6 @@ The personal curve preset batch migrates the three product calls to `curve_prese
 
 The missing files batch migrates the three product calls to `missing_media`, `relink_media` and `refetch_media`. At base `22697c9b`, 204 product calls and 30 fixture calls remain. The file picker, upload parts, replacement, refresh and notices belong to the window that opened the dialog. Relinking keeps the media id or rewrites a legacy path. Downloading again restores the file from its Hub package.
 
+The media state batch migrates all six product calls to `media_state`. At base `251ca346`, 198 product calls and 30 fixture calls remain. A path takes precedence over an asset, then a composition. With none, the operation lists the files still to come. Progress events, downloads and subsequent status reads belong to the requesting project window.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

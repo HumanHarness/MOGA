@@ -4,6 +4,7 @@
 // answer per pair, so a file is never half synced without saying why: bytes only on another device show as
 // "only on A" with the reason, and "missing" is left for a file nothing knows the bytes of. A move a table has no row
 // for is a bug: it is refused (`move` throws), as live sync's link is (ops/live-link.ts).
+import type { MediaPhase, Elsewhere } from '../core/library.ts';
 import { machine, type Table } from '../core/machine.ts';
 
 /** The cloud copy. local: kept off the cloud on purpose; over-quota: refused for want of space (it tries again when
@@ -52,9 +53,7 @@ export function moveDevice(what: string, from: DeviceState, to: DeviceState): De
   return to;
 }
 
-export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';
-/** Why a file's bytes are only on another device, as its entry says. */
-export type Elsewhere = 'over-quota' | 'kept' | 'paused';
+export type { MediaPhase, Elsewhere } from '../core/library.ts';
 
 /** What a person sees of one pair (cloud null: nothing knows of its bytes). preview: whether the preview draws it now
  * (plays), will once it arrives (waits) or cannot (none); exports: whether a render or export may read it here. */

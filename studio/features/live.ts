@@ -170,7 +170,7 @@ export function followProject() {
           let buf = '';
           for (;;) {
             const { done, value } = await reader.read();
-            if (done) break;
+            if (done || stop.signal.aborted) break;
             buf += text.decode(value, { stream: true });
             let k;
             while ((k = buf.indexOf('\n\n')) >= 0) {

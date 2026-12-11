@@ -15,7 +15,7 @@ import type { Commit, ListedCommit } from './history.ts';
 import { changeInputs, historyInputs, type ChangeRange, type RestoreTarget, type ReviewDecision } from './change-rpc.ts';
 import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
-import type { CodebaseSummary, ExampleSummary, JudgedExample, Media, Reference, Site, TemplateSummary } from './library.ts';
+import type { CodebaseSummary, ExampleSummary, JudgedExample, Media, MediaState, Reference, Site, TemplateSummary } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -169,6 +169,14 @@ export const rpcInputs = {
   },
   list_codebases: empty,
   list_sites: empty,
+  media_state: {
+    type: 'object',
+    properties: {
+      composition: { type: 'string', description: 'The media this composition uses' },
+      asset: { type: 'string', description: 'The media this asset uses' },
+      path: { type: 'string', description: 'One file (media/…)' },
+    },
+  },
   list_media: empty,
   list_references: empty,
   list_projects: empty,
@@ -214,6 +222,7 @@ export type RpcResults = CurvePresetResults &
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
     element_params: ElementParams;
     set_param: Doc & { fitted?: number; missed_by?: number };
+    media_state: MediaState[];
     info: ProjectInfo;
     list_notes: ListedNote[];
     add_note: Note;
