@@ -62,7 +62,6 @@ export function writeFaces(dir: string, text?: string): string {
       });
     }
   }
-  if (!faces.length) throw new Error('no faces in the stage stylesheets');
   const list = path.join(dir, 'faces.json');
   fs.writeFileSync(list, JSON.stringify(faces, null, 1));
   return list;

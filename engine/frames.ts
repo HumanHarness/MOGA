@@ -34,10 +34,24 @@ const ns = values.frames
     );
 const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });
+const t0 = performance.now();
 const lines = ns.map((n) => displayList(c, n, values.theme, lang));
-fs.writeFileSync(path.join(out, 'frames.jsonl'), lines.map((f) => JSON.stringify(f)).join('\n') + '\n');
+// what sampling costs in JS per frame, the part of a frame the stage also spends before it draws
+const sampleMs = (performance.now() - t0) / Math.max(1, lines.length);
+// line by line: a long run of a big composition is more than one string can hold
+const fd = fs.openSync(path.join(out, 'frames.jsonl'), 'w');
+for (const f of lines) fs.writeSync(fd, JSON.stringify(f) + '\n');
+fs.closeSync(fd);
 // the characters the frames draw (groups nest their items), so only the subsets they use are written
-const text = JSON.stringify(lines.map((f) => f.items));
+const chars = new Set<string>();
+const collect = (items: unknown[]) => {
+  for (const it of items as { kind: string; text?: string; items?: unknown[] }[]) {
+    if (it.text) for (const ch of it.text) chars.add(ch);
+    if (it.items) collect(it.items);
+  }
+};
+for (const f of lines) collect(f.items);
+const text = [...chars].join('');
 const faces = writeFaces(path.join(out, 'fonts'), text);
 const missing = new Map<string, string>();
 for (const f of lines) for (const u of f.unsupported) missing.set(`${u.id}: ${u.why}`, u.why);
@@ -45,6 +59,7 @@ console.log(
   JSON.stringify(
     {
       frames: lines.length,
+      sampleMs: +sampleMs.toFixed(3),
       size: [c.meta.width, c.meta.height],
       list: path.join(out, 'frames.jsonl'),
       faces,
