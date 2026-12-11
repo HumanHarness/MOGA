@@ -398,6 +398,7 @@
         "core/usage-rpc.ts",
         "core/org-rpc.ts",
         "core/billing-rpc.ts",
+        "core/market-rpc.ts",
         "core/export-rpc.ts",
         "core/diagnostics-rpc.ts",
         "core/composition-rpc.ts",

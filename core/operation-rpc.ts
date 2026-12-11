@@ -45,6 +45,7 @@ import { cloudRenderInputs, type CloudRenderResults } from './cloud-renders-rpc.
 import { usageInputs, type UsageResults } from './usage-rpc.ts';
 import { orgInputs, type OrgResults } from './org-rpc.ts';
 import { billingInputs, type BillingResults } from './billing-rpc.ts';
+import { marketInputs, type MarketResults } from './market-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
@@ -114,6 +115,7 @@ export const rpcInputs = {
   ...usageInputs,
   ...orgInputs,
   ...billingInputs,
+  ...marketInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
@@ -338,6 +340,7 @@ export type RpcResults = CurvePresetResults &
   UsageResults &
   OrgResults &
   BillingResults &
+  MarketResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
