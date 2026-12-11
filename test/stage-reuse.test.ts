@@ -10,7 +10,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import { chromium } from 'playwright';
 import { createContext } from '../ops/context.ts';
-import { bakeSegmentKeyer } from '../core/bake-key.ts';
+import { bakeSegmentKeyer, bakeVariant } from '../core/bake-key.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { frame as previewFrame } from '../studio/features/preview-view.ts';
 import { tmpProject } from './helpers.ts';
@@ -159,6 +159,8 @@ test('a resized preview reads the new bake size and keeps the frame on screen', 
       const old = await page.locator('[data-own] span').elementHandle();
       const index = page.waitForResponse('**/baked/index.json');
       const requested = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/footage'));
+      // the Studio hands the keys bake_status worked out (runtime/baked.ts); here, the half-size second's
+      await page.evaluate((keys) => window.MOGA.refreshBake(keys), { variant: bakeVariant(theme, 'full', 0.5, 1, ''), seconds: { 0: half } });
       await page.evaluate(() => postMessage(JSON.stringify({ type: 'view', x: 0, y: 0, width: innerWidth, height: innerHeight, bakeScale: 0.5 }), '*'));
       await (await index).finished();
       await page.evaluate(() => window.MOGA.scrub(0));
