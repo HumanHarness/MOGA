@@ -83,3 +83,24 @@ test('a folder that is not in the cloud, or has no cover, sends nothing', async 
   const { project } = await run(bare, 'cloud_save');
   assert.equal(await coverOf(bare, project), undefined);
 });
+
+test('setting or remaking a cover reports cloud only when the Hub took a new light picture', async () => {
+  const dir = tmpProject();
+  const { project } = await run(dir, 'cloud_save');
+  const media = 'media/cover.png';
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, media), png(40));
+  const picked = await run(dir, 'set_cover', { media });
+  assert.equal(picked.cloud, true);
+  const first = await coverOf(dir, project);
+  assert.ok(first);
+  assert.deepEqual(Buffer.from(await (await fetch(first)).arrayBuffer()), fs.readFileSync(path.join(dir, picked.cover.light)));
+  assert.equal('cloud' in (await run(dir, 'project_cover')), false);
+
+  fs.writeFileSync(path.join(dir, media), png(80));
+  // Media is decoded into the light file even when only the dark cover is requested.
+  assert.deepEqual(await run(dir, 'project_cover', { theme: 'dark' }), { media, cover: { dark: COVER_FILE('dark') }, cloud: true });
+  const next = await coverOf(dir, project);
+  assert.ok(next && next !== first);
+  assert.deepEqual(Buffer.from(await (await fetch(next)).arrayBuffer()), fs.readFileSync(path.join(dir, COVER_FILE('dark'))));
+});

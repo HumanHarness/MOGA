@@ -14,7 +14,7 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { askName } from '../ui/ask';
-import { rpc, op, SERVED, WEB } from '../api';
+import { rpc, SERVED, WEB } from '../api';
 import { info, launching, leftProject } from '../store';
 import { openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
@@ -55,7 +55,7 @@ function coverLeft() {
   covered.set(id, now);
   // its card takes the new picture in place: the list is not read again, which would make every card anew (and close
   // a menu open on one)
-  void op<{ cover: { light?: string; dark?: string } }>('project_cover', {}, here()).then(
+  void rpc('project_cover', {}, here()).then(
     (r) => freshCover(id, r.cover),
     () => {},
   );

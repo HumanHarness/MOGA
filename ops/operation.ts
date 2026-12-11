@@ -81,6 +81,11 @@ export const runOperation: Runner = (name, input, ctx) => {
   return runner(name, input, ctx);
 };
 
+/** Nested calls to an rpcOperation keep its checked input and result across registry dispatch. */
+export function runRpcOperation<N extends RpcName>(name: N, input: RpcInput<NoInfer<N>>, ctx: Context): Promise<RpcResults[N]> {
+  return runOperation(name, input, ctx) as Promise<RpcResults[N]>;
+}
+
 export function setRunner(run: Runner, ops: Record<string, Operation> = {}) {
   runner = run;
   byName = ops;

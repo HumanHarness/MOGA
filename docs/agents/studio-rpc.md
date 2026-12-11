@@ -66,4 +66,6 @@ The deferred media batch migrates three direct product calls to `fetch_media` an
 
 The file import batch migrates all three product calls to `upload_part` and `import_file`. At base `039097d2`, 192 product calls and 30 fixture calls remain. Picked, dropped and pasted files are imported in order in the receiving project window. Small files travel as data, larger files in parts, and native paths keep their path-based format dispatch. Replacing the project stops subsequent writes and discards stale refreshes and notices.
 
+The project cover batch migrates both product calls to `project_cover` and `set_cover`. At base `4cb8d569`, 190 product calls and 30 fixture calls remain. A saved cover refreshes its project's Home card even after the window switches projects. Refreshes and notices in the editor belong to the window and project that requested the cover.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

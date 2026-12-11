@@ -10,6 +10,7 @@ import {
   type FrameTimes,
   type TimeStretch,
 } from './timeline-rpc.ts';
+import { projectCoverInputs, type ProjectCover, type SetCover } from './project-cover-rpc.ts';
 import { fileImportInputs, type FileSource, type ImportedFile } from './file-import-rpc.ts';
 import { downloadInputs } from './download-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
@@ -59,6 +60,7 @@ const { composition } = timeFields;
 const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
+  ...projectCoverInputs,
   ...fileImportInputs,
   ...downloadInputs,
   ...curvePresetInputs,
@@ -223,6 +225,8 @@ export type RpcResults = CurvePresetResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {
+    project_cover: ProjectCover;
+    set_cover: ProjectCover;
     import_file: ImportedFile;
     upload_part: { upload: string; bytes: number };
     history: ListedCommit[];
@@ -325,6 +329,7 @@ export type RpcInput<N extends RpcName> = Inputs[N] &
   (N extends 'history' ? { pending?: never; all?: never; commit?: never; from?: never; to?: never } : unknown) &
   (N extends 'link_codebase' ? { path: string } | { url: string } : unknown) &
   (N extends 'import_file' | 'relink_media' ? FileSource : unknown) &
+  (N extends 'set_cover' ? SetCover : unknown) &
   (N extends 'restore' ? RestoreTarget : unknown) &
   (N extends 'changes' ? ChangeRange : N extends 'review_change' ? ChangeRange & ReviewDecision & { message?: string } : unknown) &
   (N extends 'mark_example'
