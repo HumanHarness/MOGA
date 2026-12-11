@@ -1,17 +1,28 @@
 //! The M3 Expressive shapes, as `<m3e-shape>` draws them (packages/m3e/m3e-shape/shapes.ts): every shape is 120 points
 //! around its centre in [-1, 1], so two shapes morph point by point. The points come from the component's own code
-//! (engine/shapes-table.ts writes m3e-shapes.json); this file only morphs and places them, as `pointsPath` does.
-
-use std::collections::HashMap;
-use std::sync::OnceLock;
+//! (engine/shapes-table.ts writes m3e_shapes.rs); this file only morphs and places them, as `pointsPath` does.
 
 use kurbo::BezPath;
 
-fn table() -> &'static HashMap<String, Vec<f64>> {
-    static TABLE: OnceLock<HashMap<String, Vec<f64>>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        serde_json::from_str(include_str!("m3e-shapes.json")).expect("m3e-shapes.json")
-    })
+#[rustfmt::skip]
+#[path = "m3e_shapes.rs"]
+mod table;
+
+fn points(name: &str) -> Option<&'static [f64; 240]> {
+    table::SHAPES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, p)| *p)
+}
+
+/// Whether `name` is a shape.
+pub fn known(name: &str) -> bool {
+    points(name).is_some()
+}
+
+/// Every shape's name.
+pub fn names() -> Vec<String> {
+    table::SHAPES.iter().map(|(n, _)| n.to_string()).collect()
 }
 
 /// The outline of `from` morphed `morph` of the way to `to` (past 1 overshoots), filling a w × h box, turned `rotate`
@@ -25,7 +36,7 @@ pub fn outline(
     rotate: f64,
     ends: bool,
 ) -> Option<BezPath> {
-    let (a, b) = (table().get(from)?, table().get(to)?);
+    let (a, b) = (points(from)?, points(to)?);
     let (sin, cos) = rotate.to_radians().sin_cos();
     let r = w.min(h) / 2.0;
     let ends = ends && w != h;
@@ -63,8 +74,8 @@ pub fn outline(
 mod tests {
     #[test]
     fn every_shape_has_120_points_in_the_unit_square() {
-        for (name, pts) in super::table() {
-            assert_eq!(pts.len(), 240, "{name}");
+        assert_eq!(super::table::SHAPES.len(), 26);
+        for (name, pts) in super::table::SHAPES {
             assert!(pts.iter().all(|v| v.abs() <= 1.0 + 1e-6), "{name}");
         }
     }

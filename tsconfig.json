@@ -13,5 +13,6 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["core", "runtime", "ops", "cli", "mcp", "server", "agent", "scripts", "test", "hub", "engine"]
+  "include": ["core", "runtime", "ops", "cli", "mcp", "server", "agent", "scripts", "test", "hub", "engine"],
+  "exclude": ["engine/fixture/source/*.tsx"]
 }

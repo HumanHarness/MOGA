@@ -24,6 +24,10 @@ color = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wuff = "0.2"
+oxc_allocator = "0.162"
+oxc_parser = "0.162"
+oxc_ast = "0.162"
+oxc_span = "0.162"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # the device's own fonts (Core Text, DirectWrite, fontconfig)

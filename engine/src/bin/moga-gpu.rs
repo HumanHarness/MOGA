@@ -2,6 +2,10 @@
 //! no window: each to a PNG, and how long each step took.
 //!
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts] [--linear]
+//!   moga-gpu --source film.tsx [--from 0 --to 119] [--check] …
+//!
+//! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
+//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors.
 //!
 //! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
 //! `--no-device-fonts`. `--linear` blends in linear light instead of as the browser does (engine/src/gpu.rs Blend).
@@ -12,7 +16,7 @@ use std::time::Instant;
 
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::Frame;
-use moga_gpu::{FaceInfo, Painter};
+use moga_gpu::{FaceInfo, Painter, format};
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -45,9 +49,14 @@ fn run() -> Result<(), String> {
     let mut linear = false;
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
+    let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
+            "--source" => source = args.next(),
+            "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+            "--to" => to = args.next().and_then(|v| v.parse().ok()),
+            "--check" => check = true,
             "--faces" => faces = args.next(),
             "--out" => out = args.next(),
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
@@ -57,14 +66,47 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("unknown argument {a}")),
         }
     }
-    let frames = frames.ok_or("--frames <file> is required")?;
-    let text = std::fs::read_to_string(&frames).map_err(|e| format!("{frames}: {e}"))?;
-    let list: Vec<Line> = text
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(serde_json::from_str)
-        .collect::<Result<_, _>>()
-        .map_err(|e| format!("{frames}: {e}"))?;
+    // a source file is compiled here, in process, and sampled here: nothing in between
+    let mut compile_ms = None;
+    let mut sample_ms = None;
+    let list: Vec<Line> = if let Some(src) = &source {
+        let text = std::fs::read_to_string(src).map_err(|e| format!("{src}: {e}"))?;
+        let t = Instant::now();
+        let compiled = format::compile(&text);
+        compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
+        if check || compiled.errors() > 0 {
+            // what an agent reads: every finding with its line, column, element and parameter
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&compiled).map_err(|e| e.to_string())?
+            );
+            if compiled.errors() > 0 {
+                std::process::exit(2);
+            }
+            if check {
+                return Ok(());
+            }
+        }
+        let comp = compiled.comp.ok_or("nothing compiled")?;
+        let last = to.unwrap_or(((comp.duration * comp.fps).ceil() as u64).saturating_sub(1));
+        let t = Instant::now();
+        let list: Vec<Line> = (from..=last)
+            .map(|n| Line {
+                n,
+                frame: comp.frame(n as f64 / comp.fps),
+            })
+            .collect();
+        sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
+        list
+    } else {
+        let frames = frames.ok_or("--frames <file> or --source <file.tsx> is required")?;
+        let text = std::fs::read_to_string(&frames).map_err(|e| format!("{frames}: {e}"))?;
+        text.lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("{frames}: {e}"))?
+    };
     if list.is_empty() {
         return Err("no frames".into());
     }
@@ -155,7 +197,7 @@ fn run() -> Result<(), String> {
         let frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs, "segments": t.segments })).collect();
         let report = serde_json::json!({
             "adapter": { "name": info.name, "backend": format!("{:?}", info.backend), "type": format!("{:?}", info.device_type), "driver": info.driver },
-            "size": [w, h], "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr, "frames": frames,
+            "size": [w, h], "compileMs": compile_ms, "sampleMs": sample_ms, "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr, "frames": frames,
         });
         println!("{report}");
     } else {

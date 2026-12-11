@@ -2,3 +2,4 @@ target/
 pkg/
 out/
 fixture/out/
+fixture/source/poster.tsx

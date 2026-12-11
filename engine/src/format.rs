@@ -1,0 +1,1422 @@
+//! MOGA's source format, compiled in process: a TSX subset parsed by oxc into the engine's own types (no JSON between
+//! the source and the GPU), with errors and lint as a person or an agent can act on them, and a source map so an edit
+//! in the timeline is written back into the source as a splice.
+//!
+//! ```tsx
+//! export default (
+//!   <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
+//!     <Box id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+//!       opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
+//!     <Shape id="star" shape="cookie-6" to="soft-burst" x={700} y={540} w={180} h={180} fill="#6b4f8a"
+//!       morph={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]} />
+//!     <Text id="title" text="Frames on the GPU" x={1080} y={500} size={64} color="#2a3a6a" />
+//!   </Composition>
+//! );
+//! ```
+//!
+//! Only literals: a number, a string, `true`/`false`, or a keyframe list `[{ at, value, ease?, spring? }]`. Anything
+//! else (a variable, a call, a spread) is an error that says so; computed values belong in a Code layer, keyframed
+//! through its declared parameters. Every element carries an `id`, which is how edits find it.
+
+use std::collections::HashMap;
+
+use oxc_allocator::Allocator;
+use oxc_ast::ast::*;
+use oxc_span::{GetSpan, SourceType, Span};
+use serde::Serialize;
+
+use crate::scene::{Frame, Item, Place};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// what compiles
+
+/// A composition, compiled: the engine's own representation, evaluated at any time by [`Comp::frame`].
+#[derive(Debug, Clone)]
+pub struct Comp {
+    pub id: String,
+    pub width: f64,
+    pub height: f64,
+    pub fps: f64,
+    pub duration: f64,
+    pub background: Option<String>,
+    pub nodes: Vec<Node>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Box,
+    Shape,
+    Text,
+    Group,
+}
+
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub id: String,
+    pub kind: Kind,
+    pub props: HashMap<&'static str, Param>,
+    pub children: Vec<Node>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Num(f64),
+    Str(String),
+    Bool(bool),
+}
+
+#[derive(Debug, Clone)]
+pub enum Param {
+    Fixed(Value),
+    Keys(Vec<Key>),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Key {
+    pub at: f64,
+    pub value: f64,
+    pub ease: Ease,
+}
+
+/// How a segment arrives at its key. A spring is solved in closed form, so any time can be drawn on its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ease {
+    Linear,
+    In,
+    Out,
+    InOut,
+    Spring { bounce: f64, duration: f64 },
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// what each element takes
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Type {
+    Number,
+    String,
+    Color,
+    Bool,
+    Shape,
+    Align,
+}
+
+struct Spec {
+    name: &'static str,
+    ty: Type,
+    /// can be keyframed
+    keys: bool,
+    range: Option<(f64, f64)>,
+}
+
+const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) -> Spec {
+    Spec {
+        name,
+        ty,
+        keys,
+        range,
+    }
+}
+
+const PLACE: &[Spec] = &[
+    p("x", Type::Number, true, None),
+    p("y", Type::Number, true, None),
+    p("rotate", Type::Number, true, None),
+    p("scale", Type::Number, true, Some((0.0, 100.0))),
+    p("opacity", Type::Number, true, Some((0.0, 1.0))),
+];
+const BOX: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+];
+const SHAPE: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("shape", Type::Shape, false, None),
+    p("to", Type::Shape, false, None),
+    p("morph", Type::Number, true, Some((-1.0, 2.0))),
+    p("turn", Type::Number, true, None),
+    p("ends", Type::Bool, false, None),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+];
+const TEXT: &[Spec] = &[
+    p("text", Type::String, false, None),
+    p("font", Type::String, false, None),
+    p("size", Type::Number, true, Some((1.0, 2000.0))),
+    p("weight", Type::Number, false, Some((1.0, 1000.0))),
+    p("color", Type::Color, false, None),
+    p("align", Type::Align, false, None),
+    p("w", Type::Number, false, Some((0.0, 1e5))),
+    p("wrap", Type::Bool, false, None),
+    p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+];
+const COMP: &[Spec] = &[
+    p("width", Type::Number, false, Some((1.0, 16384.0))),
+    p("height", Type::Number, false, Some((1.0, 16384.0))),
+    p("fps", Type::Number, false, Some((1.0, 240.0))),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
+    p("background", Type::Color, false, None),
+];
+const EASES: &[&str] = &["linear", "in", "out", "inOut"];
+const ALIGNS: &[&str] = &["left", "center", "right"];
+
+fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
+    let own: &[Spec] = match kind {
+        None => COMP,
+        Some(Kind::Box) => BOX,
+        Some(Kind::Shape) => SHAPE,
+        Some(Kind::Text) => TEXT,
+        Some(Kind::Group) => &[],
+    };
+    let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
+    place.iter().chain(own.iter()).collect()
+}
+
+fn tag_kind(tag: &str) -> Option<Kind> {
+    match tag {
+        "Box" => Some(Kind::Box),
+        "Shape" => Some(Kind::Shape),
+        "Text" => Some(Kind::Text),
+        "Group" => Some(Kind::Group),
+        _ => None,
+    }
+}
+const TAGS: &[&str] = &["Composition", "Box", "Shape", "Text", "Group"];
+
+// ---------------------------------------------------------------------------------------------------------------------
+// diagnostics
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// One finding, where it is and what to do about it; written to MCP as it is (`serde_json`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostic {
+    pub severity: Severity,
+    /// stable, for an agent to act on: `unknown-prop`, `not-literal`, `missing-id`, `out-of-range`…
+    pub code: &'static str,
+    pub message: String,
+    pub line: u32,
+    pub column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub element: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// "did you mean", or the supported way to write it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+    /// a fix lint applied to the source (`fixed` holds the source after every fix)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Splice>,
+}
+
+/// Bytes `start..end` of the source replaced by `text`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Splice {
+    pub start: u32,
+    pub end: u32,
+    pub text: String,
+}
+
+/// What a value in the source is, for an editor: where its literal is, so a timeline edit becomes a splice.
+#[derive(Debug, Clone, Serialize)]
+pub struct Editable {
+    /// `card/opacity`, `card/opacity/keys/1/value`, `card/opacity/keys/1/at`
+    pub path: String,
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Output {
+    #[serde(skip)]
+    pub comp: Option<Comp>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub editable: Vec<Editable>,
+    /// the source with lint's fixes applied, when there were any
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<String>,
+}
+
+impl Output {
+    pub fn errors(&self) -> usize {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .count()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// compiling
+
+/// Parses, checks and compiles `source`. The composition is there when there are no errors.
+pub fn compile(source: &str) -> Output {
+    let alloc = Allocator::default();
+    let parsed = oxc_parser::Parser::new(&alloc, source, SourceType::tsx()).parse();
+    let mut c = Compiler {
+        src: source,
+        lines: line_starts(source),
+        out: Output::default(),
+        fixes: vec![],
+    };
+    for d in parsed.diagnostics.errors() {
+        let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
+        let mut diag = c.diag(
+            Severity::Error,
+            "syntax",
+            d.message.to_string(),
+            Span::new(at, at),
+        );
+        diag.suggestion = d.help.as_ref().map(|h| h.to_string());
+        c.out.diagnostics.push(diag);
+    }
+    if c.out.errors() == 0 {
+        let root = parsed.program.body.iter().find_map(|s| match s {
+            Statement::ExportDefaultDeclaration(d) => d.declaration.as_expression().map(unparen),
+            _ => None,
+        });
+        match root {
+            Some(Expression::JSXElement(e)) => c.out.comp = c.comp(e),
+            Some(other) => c.error(
+                "not-composition",
+                "the default export must be a <Composition> element",
+                other.span(),
+                None,
+                None,
+                None,
+            ),
+            None => c.error(
+                "no-export",
+                "nothing is exported: write `export default (<Composition …>…</Composition>);`",
+                Span::new(0, 0),
+                None,
+                None,
+                None,
+            ),
+        }
+    }
+    if !c.fixes.is_empty() {
+        c.out.fixed = Some(apply(source, &c.fixes));
+    }
+    if c.out.errors() > 0 {
+        c.out.comp = None;
+    }
+    c.out
+}
+
+fn unparen<'b, 'a>(e: &'b Expression<'a>) -> &'b Expression<'a> {
+    match e {
+        Expression::ParenthesizedExpression(p) => unparen(&p.expression),
+        e => e,
+    }
+}
+
+struct Compiler<'s> {
+    src: &'s str,
+    lines: Vec<u32>,
+    out: Output,
+    fixes: Vec<Splice>,
+}
+
+impl Compiler<'_> {
+    fn line_col(&self, offset: u32) -> (u32, u32) {
+        let line = self.lines.partition_point(|&s| s <= offset).max(1) - 1;
+        let start = self.lines[line] as usize;
+        let col = self.src[start..offset as usize].chars().count();
+        (line as u32 + 1, col as u32 + 1)
+    }
+
+    fn diag(
+        &self,
+        severity: Severity,
+        code: &'static str,
+        message: String,
+        span: Span,
+    ) -> Diagnostic {
+        let (line, column) = self.line_col(span.start);
+        let (end_line, end_column) = self.line_col(span.end);
+        Diagnostic {
+            severity,
+            code,
+            message,
+            line,
+            column,
+            end_line,
+            end_column,
+            element: None,
+            param: None,
+            expected: None,
+            suggestion: None,
+            fix: None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn error(
+        &mut self,
+        code: &'static str,
+        message: &str,
+        span: Span,
+        element: Option<&str>,
+        param: Option<&str>,
+        suggestion: Option<String>,
+    ) {
+        let mut d = self.diag(Severity::Error, code, message.to_string(), span);
+        d.element = element.map(str::to_owned);
+        d.param = param.map(str::to_owned);
+        d.suggestion = suggestion;
+        self.out.diagnostics.push(d);
+    }
+
+    fn comp(&mut self, e: &JSXElement) -> Option<Comp> {
+        let tag = tag_name(e);
+        if tag != "Composition" {
+            self.error(
+                "not-composition",
+                &format!("the default export must be a <Composition>, not <{tag}>"),
+                e.opening_element.span,
+                None,
+                None,
+                None,
+            );
+            return None;
+        }
+        let (id, props) = self.attrs(e, None);
+        let num = |k: &str, d: f64| match props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => *v,
+            _ => d,
+        };
+        let background = match props.get("background") {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
+            _ => None,
+        };
+        let nodes = self.children(e, id.as_deref().unwrap_or("composition"));
+        Some(Comp {
+            id: id.unwrap_or_default(),
+            width: num("width", 1920.0),
+            height: num("height", 1080.0),
+            fps: num("fps", 30.0),
+            duration: num("duration", 5.0),
+            background,
+            nodes,
+        })
+    }
+
+    fn children(&mut self, e: &JSXElement, parent: &str) -> Vec<Node> {
+        let mut nodes = vec![];
+        for ch in &e.children {
+            match ch {
+                JSXChild::Text(t) if t.value.trim().is_empty() => {}
+                // a comment: {/* … */}
+                JSXChild::ExpressionContainer(c)
+                    if matches!(c.expression, JSXExpression::EmptyExpression(_)) => {}
+                JSXChild::Element(el) => {
+                    let tag = tag_name(el);
+                    let Some(kind) = tag_kind(&tag) else {
+                        let suggestion =
+                            closest(&tag, TAGS).map(|t| format!("did you mean <{t}>?"));
+                        self.error(
+                            "unknown-element",
+                            &format!(
+                                "<{tag}> is not an element the engine draws (inside `{parent}`)"
+                            ),
+                            el.opening_element.name.span(),
+                            None,
+                            None,
+                            suggestion,
+                        );
+                        continue;
+                    };
+                    let (id, props) = self.attrs(el, Some(kind));
+                    let id = id.unwrap_or_default();
+                    let children =
+                        if kind == Kind::Group {
+                            self.children(el, &id)
+                        } else {
+                            if el.children.iter().any(
+                                |c| !matches!(c, JSXChild::Text(t) if t.value.trim().is_empty()),
+                            ) {
+                                self.error(
+                                    "unexpected-children",
+                                    &format!("<{tag}> takes no children; only <Group> does"),
+                                    el.span,
+                                    Some(&id),
+                                    None,
+                                    Some(if kind == Kind::Text {
+                                        "write the words as text=\"…\"".into()
+                                    } else {
+                                        "wrap them in a <Group>".into()
+                                    }),
+                                );
+                            }
+                            vec![]
+                        };
+                    nodes.push(Node {
+                        id,
+                        kind,
+                        props,
+                        children,
+                    });
+                }
+                other => {
+                    self.error("not-literal", "only elements can be children here; a computed child belongs in a Code layer", other.span(), Some(parent), None, None);
+                }
+            }
+        }
+        nodes
+    }
+
+    /// The attributes of an element, checked against what it takes.
+    fn attrs(
+        &mut self,
+        e: &JSXElement,
+        kind: Option<Kind>,
+    ) -> (Option<String>, HashMap<&'static str, Param>) {
+        let specs = specs(kind);
+        let mut id = None;
+        let mut props = HashMap::new();
+        // the element's id first, so every other finding can name it
+        for a in &e.opening_element.attributes {
+            if let JSXAttributeItem::Attribute(a) = a
+                && attr_name(a) == "id"
+            {
+                match &a.value {
+                    Some(JSXAttributeValue::StringLiteral(s))
+                        if !s.value.as_str().unwrap_or("").is_empty() =>
+                    {
+                        id = s.value.as_str().map(str::to_owned)
+                    }
+                    _ => self.error(
+                        "bad-id",
+                        "an id is a non-empty string: id=\"card\"",
+                        a.span,
+                        None,
+                        Some("id"),
+                        None,
+                    ),
+                }
+            }
+        }
+        let tag = tag_name(e);
+        if id.is_none() {
+            let mut d = self.diag(
+                Severity::Error,
+                "missing-id",
+                format!(
+                    "<{tag}> has no id; every element needs one, so edits and keyframes can find it"
+                ),
+                e.opening_element.span,
+            );
+            d.suggestion = Some(format!("add id=\"{}\"", tag.to_lowercase()));
+            self.out.diagnostics.push(d);
+        }
+        let el = id.clone().unwrap_or_else(|| tag.clone());
+        for a in &e.opening_element.attributes {
+            let a = match a {
+                JSXAttributeItem::Attribute(a) => a,
+                JSXAttributeItem::SpreadAttribute(s) => {
+                    self.error(
+                        "not-literal",
+                        "a spread is not allowed: write each attribute",
+                        s.span,
+                        Some(&el),
+                        None,
+                        None,
+                    );
+                    continue;
+                }
+            };
+            let name = attr_name(a);
+            if name == "id" {
+                continue;
+            }
+            let Some(spec) = specs.iter().find(|s| s.name == name) else {
+                let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
+                let suggestion = closest(&name, &names)
+                    .map(|n| format!("did you mean `{n}`?"))
+                    .or_else(|| Some(format!("<{tag}> takes {}", names.join(", "))));
+                self.error(
+                    "unknown-prop",
+                    &format!("<{tag}> has no `{name}`"),
+                    a.name.span(),
+                    Some(&el),
+                    Some(&name),
+                    suggestion,
+                );
+                continue;
+            };
+            let path = format!("{el}/{name}");
+            let param = match &a.value {
+                None if spec.ty == Type::Bool => Some(Param::Fixed(Value::Bool(true))),
+                None => {
+                    self.error(
+                        "missing-value",
+                        &format!("`{name}` needs a value"),
+                        a.span,
+                        Some(&el),
+                        Some(&name),
+                        None,
+                    );
+                    None
+                }
+                Some(JSXAttributeValue::StringLiteral(s)) => {
+                    self.string(s.value.as_str().unwrap_or(""), s.span, spec, &el, &path)
+                }
+                Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                    match c.expression.as_expression() {
+                        Some(x) => self.expr(unparen(x), spec, &el, &path),
+                        None => {
+                            self.error(
+                                "missing-value",
+                                &format!("`{name}` is empty"),
+                                c.span,
+                                Some(&el),
+                                Some(&name),
+                                None,
+                            );
+                            None
+                        }
+                    }
+                }
+                Some(other) => {
+                    self.error(
+                        "not-literal",
+                        &format!("`{name}` takes a literal, not an element"),
+                        other.span(),
+                        Some(&el),
+                        Some(&name),
+                        None,
+                    );
+                    None
+                }
+            };
+            if let Some(param) = param {
+                props.insert(spec.name, param);
+            }
+        }
+        (id, props)
+    }
+
+    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
+    /// `"12px"` and `"12"` to `{12}`).
+    fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        match spec.ty {
+            Type::Number => {
+                let n = v.trim().trim_end_matches("px").trim().parse::<f64>();
+                match n {
+                    Ok(n) => {
+                        let text = format!("{{{}}}", fmt_num(n));
+                        let mut d = self.diag(
+                            Severity::Warning,
+                            "number-as-string",
+                            format!("`{}` is a number: wrote {text} for \"{v}\"", spec.name),
+                            span,
+                        );
+                        d.element = Some(el.into());
+                        d.param = Some(spec.name.into());
+                        d.fix = Some(Splice {
+                            start: span.start,
+                            end: span.end,
+                            text: text.clone(),
+                        });
+                        self.fixes.push(d.fix.clone().unwrap());
+                        self.out.diagnostics.push(d);
+                        self.check_range(n, span, spec, el);
+                        self.out.editable.push(Editable {
+                            path: path.into(),
+                            start: span.start,
+                            end: span.end,
+                        });
+                        Some(Param::Fixed(Value::Num(n)))
+                    }
+                    Err(_) => {
+                        self.type_error(span, spec, el, &format!("\"{v}\""));
+                        None
+                    }
+                }
+            }
+            Type::Bool => {
+                self.type_error(span, spec, el, &format!("\"{v}\""));
+                None
+            }
+            Type::Color if crate::color(v).is_none() && v != "none" && v != "transparent" => {
+                self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
+                None
+            }
+            Type::Shape if !crate::shapes::known(v) => {
+                let names = crate::shapes::names();
+                let suggestion = closest(v, &names).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "unknown-shape",
+                    &format!("there is no shape \"{v}\""),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+                None
+            }
+            Type::Align if !ALIGNS.contains(&v) => {
+                let suggestion = closest(v, ALIGNS).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "bad-value",
+                    &format!("align is left, center or right, not \"{v}\""),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+                None
+            }
+            _ => Some(Param::Fixed(Value::Str(v.to_owned()))),
+        }
+    }
+
+    fn type_error(&mut self, span: Span, spec: &Spec, el: &str, got: &str) {
+        let mut d = self.diag(
+            Severity::Error,
+            "wrong-type",
+            format!("`{}` is a {}, not {got}", spec.name, type_name(spec.ty)),
+            span,
+        );
+        d.element = Some(el.into());
+        d.param = Some(spec.name.into());
+        d.expected = Some(type_name(spec.ty).into());
+        self.out.diagnostics.push(d);
+    }
+
+    fn check_range(&mut self, n: f64, span: Span, spec: &Spec, el: &str) {
+        if let Some((lo, hi)) = spec.range
+            && !(lo..=hi).contains(&n)
+        {
+            let mut d = self.diag(
+                Severity::Error,
+                "out-of-range",
+                format!(
+                    "`{}` is {} here; it goes from {} to {}",
+                    spec.name,
+                    fmt_num(n),
+                    fmt_num(lo),
+                    fmt_num(hi)
+                ),
+                span,
+            );
+            d.element = Some(el.into());
+            d.param = Some(spec.name.into());
+            d.expected = Some(format!("{}..{}", fmt_num(lo), fmt_num(hi)));
+            self.out.diagnostics.push(d);
+        }
+    }
+
+    fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if let Some(n) = number(x) {
+            if spec.ty != Type::Number {
+                self.type_error(x.span(), spec, el, &format!("the number {}", fmt_num(n)));
+                return None;
+            }
+            self.check_range(n, x.span(), spec, el);
+            self.out.editable.push(Editable {
+                path: path.into(),
+                start: x.span().start,
+                end: x.span().end,
+            });
+            return Some(Param::Fixed(Value::Num(n)));
+        }
+        match x {
+            Expression::StringLiteral(s) => {
+                self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+            }
+            Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
+                Some(Param::Fixed(Value::Bool(b.value)))
+            }
+            Expression::ArrayExpression(arr) => {
+                if !spec.keys {
+                    self.error(
+                        "not-keyframeable",
+                        &format!("`{}` cannot be keyframed", spec.name),
+                        arr.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("give it one value".into()),
+                    );
+                    return None;
+                }
+                self.keys(arr, spec, el, path)
+            }
+            _ => {
+                let what = match x {
+                    Expression::Identifier(_) => "a variable",
+                    Expression::CallExpression(_) => "a call",
+                    Expression::TemplateLiteral(_) => "a template string",
+                    Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
+                        "a function"
+                    }
+                    _ => "a computed value",
+                };
+                self.error(
+                    "not-literal",
+                    &format!("`{}` must be written as a literal, not {what}", spec.name),
+                    x.span(),
+                    Some(el),
+                    Some(spec.name),
+                    Some("write the value itself, or move the computation into a Code layer and keyframe its declared parameter".into()),
+                );
+                None
+            }
+        }
+    }
+
+    /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
+    fn keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        let mut keys = vec![];
+        let mut ok = true;
+        for (i, item) in arr.elements.iter().enumerate() {
+            let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) else {
+                self.error(
+                    "bad-keyframe",
+                    "a keyframe is an object: { at: 0.5, value: 1 }",
+                    item.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                ok = false;
+                continue;
+            };
+            let (mut at, mut value, mut ease) = (None, None, Ease::Linear);
+            for prop in &o.properties {
+                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                    self.error(
+                        "not-literal",
+                        "a spread is not allowed in a keyframe",
+                        prop.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    ok = false;
+                    continue;
+                };
+                let key = key_name(&prop.key);
+                let v = unparen(&prop.value);
+                let kp = format!("{path}/keys/{i}/{key}");
+                match key.as_str() {
+                    "at" | "value" => match number(v) {
+                        Some(n) => {
+                            self.out.editable.push(Editable {
+                                path: kp,
+                                start: v.span().start,
+                                end: v.span().end,
+                            });
+                            if key == "at" {
+                                at = Some(n);
+                            } else {
+                                self.check_range(n, v.span(), spec, el);
+                                value = Some(n);
+                            }
+                        }
+                        None => {
+                            self.error(
+                                "not-literal",
+                                &format!("a keyframe's `{key}` is a number literal"),
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                        }
+                    },
+                    "ease" => match v {
+                        Expression::StringLiteral(s) => {
+                            let name = s.value.as_str().unwrap_or("");
+                            ease = match name {
+                                "linear" => Ease::Linear,
+                                "in" => Ease::In,
+                                "out" => Ease::Out,
+                                "inOut" => Ease::InOut,
+                                _ => {
+                                    // never silently linear
+                                    let suggestion = closest(name, EASES).map(|n| format!("did you mean \"{n}\"?")).or_else(|| Some("linear, in, out, inOut, or spring: { bounce, duration }".into()));
+                                    self.error(
+                                        "unknown-ease",
+                                        &format!("there is no ease \"{name}\""),
+                                        s.span,
+                                        Some(el),
+                                        Some(spec.name),
+                                        suggestion,
+                                    );
+                                    ok = false;
+                                    Ease::Linear
+                                }
+                            };
+                        }
+                        _ => {
+                            self.error(
+                                "not-literal",
+                                "an ease is a name: \"out\"",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                        }
+                    },
+                    "spring" => match self.spring(v, el, spec) {
+                        Some(s) => ease = s,
+                        None => ok = false,
+                    },
+                    other => {
+                        let suggestion = closest(other, &["at", "value", "ease", "spring"])
+                            .map(|n| format!("did you mean `{n}`?"));
+                        self.error(
+                            "unknown-prop",
+                            &format!("a keyframe has no `{other}`"),
+                            prop.key.span(),
+                            Some(el),
+                            Some(spec.name),
+                            suggestion,
+                        );
+                        ok = false;
+                    }
+                }
+            }
+            match (at, value) {
+                (Some(at), Some(value)) => keys.push(Key { at, value, ease }),
+                _ => {
+                    // no start read from "wherever it was": every key says where and what
+                    let missing = if at.is_none() { "at" } else { "value" };
+                    self.error(
+                        "bad-keyframe",
+                        &format!("this keyframe has no `{missing}`"),
+                        o.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("{ at: 0.5, value: 1 }".into()),
+                    );
+                    ok = false;
+                }
+            }
+        }
+        if keys.is_empty() && ok {
+            self.error(
+                "bad-keyframe",
+                "an empty keyframe list",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                Some("give it one value instead".into()),
+            );
+            return None;
+        }
+        if keys.windows(2).any(|w| w[1].at < w[0].at) {
+            self.error(
+                "bad-keyframe",
+                "keyframes go in order of `at`",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        ok.then_some(Param::Keys(keys))
+    }
+
+    fn spring(&mut self, v: &Expression, el: &str, spec: &Spec) -> Option<Ease> {
+        let Expression::ObjectExpression(o) = v else {
+            self.error(
+                "not-literal",
+                "a spring is { bounce: 0.3, duration: 0.8 }",
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        let (mut bounce, mut duration) = (0.0, 0.5);
+        for prop in &o.properties {
+            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                continue;
+            };
+            let key = key_name(&prop.key);
+            let Some(n) = number(unparen(&prop.value)) else {
+                self.error(
+                    "not-literal",
+                    &format!("a spring's `{key}` is a number literal"),
+                    prop.value.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            };
+            match key.as_str() {
+                "bounce" if (0.0..1.0).contains(&n) => bounce = n,
+                "duration" if n > 0.0 && n <= 60.0 => duration = n,
+                "bounce" | "duration" => {
+                    let range = if key == "bounce" {
+                        "0 to below 1"
+                    } else {
+                        "above 0 to 60 s"
+                    };
+                    self.error(
+                        "out-of-range",
+                        &format!("a spring's {key} is {}; it goes from {range}", fmt_num(n)),
+                        prop.value.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                other => {
+                    let suggestion = closest(other, &["bounce", "duration"])
+                        .map(|n| format!("did you mean `{n}`?"))
+                        .or_else(|| Some("a spring takes only bounce and duration".into()));
+                    self.error(
+                        "unknown-prop",
+                        &format!("a spring has no `{other}`"),
+                        prop.key.span(),
+                        Some(el),
+                        Some(spec.name),
+                        suggestion,
+                    );
+                    return None;
+                }
+            }
+        }
+        Some(Ease::Spring { bounce, duration })
+    }
+}
+
+fn tag_name(e: &JSXElement) -> String {
+    match &e.opening_element.name {
+        JSXElementName::Identifier(i) => i.name.to_string(),
+        JSXElementName::IdentifierReference(i) => i.name.to_string(),
+        other => format!("{other:?}").chars().take(24).collect(),
+    }
+}
+
+fn attr_name(a: &JSXAttribute) -> String {
+    match &a.name {
+        JSXAttributeName::Identifier(i) => i.name.to_string(),
+        JSXAttributeName::NamespacedName(n) => format!("{}:{}", n.namespace.name, n.name.name),
+    }
+}
+
+fn key_name(k: &PropertyKey) -> String {
+    match k {
+        PropertyKey::StaticIdentifier(i) => i.name.to_string(),
+        PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn number(x: &Expression) -> Option<f64> {
+    match x {
+        Expression::NumericLiteral(n) => Some(n.value),
+        Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
+            number(unparen(&u.argument)).map(|n| -n)
+        }
+        Expression::ParenthesizedExpression(p) => number(&p.expression),
+        _ => None,
+    }
+}
+
+fn type_name(t: Type) -> &'static str {
+    match t {
+        Type::Number => "number",
+        Type::String => "string",
+        Type::Color => "colour",
+        Type::Bool => "true or false",
+        Type::Shape => "shape name",
+        Type::Align => "alignment",
+    }
+}
+
+fn fmt_num(n: f64) -> String {
+    let s = format!("{n}");
+    s.strip_suffix(".0").map(str::to_owned).unwrap_or(s)
+}
+
+fn line_starts(s: &str) -> Vec<u32> {
+    std::iter::once(0)
+        .chain(s.match_indices('\n').map(|(i, _)| i as u32 + 1))
+        .collect()
+}
+
+/// The closest of `names` to `s`, if it is close enough to be a slip.
+fn closest<S: AsRef<str>>(s: &str, names: &[S]) -> Option<String> {
+    let lower = s.to_lowercase();
+    names
+        .iter()
+        .map(|n| (levenshtein(&lower, &n.as_ref().to_lowercase()), n.as_ref()))
+        .filter(|(d, n)| {
+            *d <= (n.len() / 3).max(1) || n.to_lowercase().starts_with(&lower) && lower.len() >= 2
+        })
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n.to_owned())
+}
+
+/// Edit distance, a swap of two neighbours counting as one edit (`otu` is one from `out`).
+fn levenshtein(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        d[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+/// The source with `splices` applied (they must not overlap).
+pub fn apply(source: &str, splices: &[Splice]) -> String {
+    let mut s: Vec<&Splice> = splices.iter().collect();
+    s.sort_by_key(|x| x.start);
+    let mut out = String::with_capacity(source.len());
+    let mut at = 0usize;
+    for x in s {
+        out.push_str(&source[at..x.start as usize]);
+        out.push_str(&x.text);
+        at = x.end as usize;
+    }
+    out.push_str(&source[at..]);
+    out
+}
+
+/// A timeline edit written back into the source: the literal at `path` replaced by `value`, nothing else touched.
+/// Answers the new source, or why not (the value is not a literal the editor may change).
+pub fn write_back(source: &str, path: &str, value: f64) -> Result<String, String> {
+    let out = compile(source);
+    let e = out
+        .editable
+        .iter()
+        .find(|e| e.path == path)
+        .ok_or_else(|| format!("`{path}` is not a value written in the source"))?;
+    Ok(apply(
+        source,
+        &[Splice {
+            start: e.start,
+            end: e.end,
+            text: fmt_num(value),
+        }],
+    ))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// evaluating
+
+impl Comp {
+    /// The frame at time `t` (seconds): every value sampled, a pure function of `t`.
+    pub fn frame(&self, t: f64) -> Frame {
+        let mut items = vec![];
+        for n in &self.nodes {
+            n.paint(t, &mut items);
+        }
+        Frame {
+            width: self.width,
+            height: self.height,
+            ground: self.background.clone(),
+            lang: None,
+            items,
+        }
+    }
+}
+
+impl Node {
+    fn num(&self, k: &str, t: f64, d: f64) -> f64 {
+        match self.props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => *v,
+            Some(Param::Keys(keys)) => sample(keys, t),
+            _ => d,
+        }
+    }
+
+    fn str(&self, k: &str) -> Option<String> {
+        match self.props.get(k) {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
+            _ => None,
+        }
+    }
+
+    fn bool(&self, k: &str) -> bool {
+        matches!(self.props.get(k), Some(Param::Fixed(Value::Bool(true))))
+    }
+
+    fn place(&self, t: f64) -> Place {
+        Place {
+            x: self.num("x", t, 0.0),
+            y: self.num("y", t, 0.0),
+            rotate: self.num("rotate", t, 0.0),
+            scale: self.num("scale", t, 1.0),
+            anchor_x: None,
+            anchor_y: None,
+            opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+        }
+    }
+
+    fn paint(&self, t: f64, items: &mut Vec<Item>) {
+        let place = self.place(t);
+        match self.kind {
+            Kind::Box => items.push(Item::Box {
+                place,
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                radius: self.num("radius", t, 0.0),
+                fill: self.str("fill"),
+                stroke: self.str("stroke"),
+                stroke_width: self.num("strokeWidth", t, 2.0),
+            }),
+            Kind::Shape => {
+                let from = self.str("shape").unwrap_or_else(|| "circle".into());
+                items.push(Item::Shape {
+                    place,
+                    w: self.num("w", t, 100.0),
+                    h: self.num("h", t, 100.0),
+                    to: self.str("to").unwrap_or_else(|| from.clone()),
+                    from,
+                    morph: self.num("morph", t, 0.0),
+                    rotation: self.num("turn", t, 0.0),
+                    ends: self.bool("ends"),
+                    fill: self.str("fill"),
+                    stroke: self.str("stroke"),
+                    stroke_width: self.num("strokeWidth", t, 0.0),
+                })
+            }
+            Kind::Text => items.push(Item::Text {
+                place,
+                text: self.str("text").unwrap_or_default(),
+                family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
+                size: self.num("size", t, 48.0),
+                weight: self.num("weight", t, 700.0),
+                color: self.str("color").unwrap_or_else(|| "#000".into()),
+                align: self.str("align"),
+                w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
+                wrap: self.bool("wrap"),
+                letter_spacing: self
+                    .props
+                    .get("letterSpacing")
+                    .map(|_| self.num("letterSpacing", t, 0.0)),
+            }),
+            Kind::Group => {
+                // a group places its children: T(x, y) · R · S, its opacity over all of them as one
+                let (s, c) = place.rotate.to_radians().sin_cos();
+                let k = place.scale;
+                items.push(Item::Push {
+                    matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                });
+                for ch in &self.children {
+                    ch.paint(t, items);
+                }
+                items.push(Item::Pop);
+            }
+        }
+    }
+}
+
+/// The stage's font families, as display-list.ts names them.
+fn family(font: &str) -> String {
+    match font {
+        "sans" => "Roboto, 'Noto Sans SC', sans-serif".into(),
+        "serif" => "'Noto Serif', 'Noto Sans SC', serif".into(),
+        "mono" => "'JetBrains Mono', 'Noto Sans SC', monospace".into(),
+        "flex" => "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif".into(),
+        other => format!("\"{other}\", 'Noto Sans SC', sans-serif"),
+    }
+}
+
+/// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
+pub fn sample(keys: &[Key], t: f64) -> f64 {
+    let Some(first) = keys.first() else {
+        return 0.0;
+    };
+    if t <= first.at {
+        return first.value;
+    }
+    // the segment that is running: the last key whose start has passed
+    let i = keys.iter().rposition(|k| k.at <= t).unwrap_or(0);
+    let (a, b) = match keys.get(i + 1) {
+        Some(b) => (&keys[i], b),
+        // past the last key: a spring may still be settling into it
+        None if i > 0 && matches!(keys[i].ease, Ease::Spring { .. }) => (&keys[i - 1], &keys[i]),
+        None => return keys[i].value,
+    };
+    let span = (b.at - a.at).max(1e-9);
+    let k = match b.ease {
+        Ease::Linear => ((t - a.at) / span).clamp(0.0, 1.0),
+        Ease::In => ((t - a.at) / span).clamp(0.0, 1.0).powi(3),
+        Ease::Out => 1.0 - (1.0 - ((t - a.at) / span).clamp(0.0, 1.0)).powi(3),
+        Ease::InOut => {
+            let u = ((t - a.at) / span).clamp(0.0, 1.0);
+            if u < 0.5 {
+                4.0 * u * u * u
+            } else {
+                1.0 - (-2.0 * u + 2.0).powi(3) / 2.0
+            }
+        }
+        Ease::Spring { bounce, duration } => spring(t - a.at, bounce, duration),
+    };
+    a.value + (b.value - a.value) * k
+}
+
+/// A spring from 0 to 1 at rest, `t` seconds in: closed form, so no frame depends on the one before. `duration` is
+/// the period of its swing, `bounce` how much of it is left undamped (0 none, towards 1 more).
+pub fn spring(t: f64, bounce: f64, duration: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    let w = std::f64::consts::TAU / duration;
+    let z = (1.0 - bounce).clamp(0.0, 1.0);
+    if z >= 1.0 {
+        return 1.0 - (-w * t).exp() * (1.0 + w * t);
+    }
+    let wd = w * (1.0 - z * z).sqrt();
+    1.0 - (-z * w * t).exp() * ((wd * t).cos() + (z * w / wd) * (wd * t).sin())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILM: &str = r##"// a card fades in, a star morphs
+export default (
+  <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
+    <Box id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+      opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
+    {/* the star */}
+    <Shape id="star" shape="cookie-6" to="soft-burst" x={700} y={540} w={180} h={180} fill="#6b4f8a"
+      morph={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]} />
+    <Group id="titles" x={1080} y={500}>
+      <Text id="title" text="Frames on the GPU" size={64} color="#2a3a6a" />
+    </Group>
+  </Composition>
+);
+"##;
+
+    #[test]
+    fn compiles_and_draws_a_frame() {
+        let out = compile(FILM);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        assert_eq!(comp.nodes.len(), 3);
+        let f = comp.frame(0.3);
+        assert_eq!(f.items.len(), 5);
+        let Item::Box { place, .. } = &f.items[0] else {
+            panic!()
+        };
+        assert!(
+            place.opacity > 0.5 && place.opacity < 1.0,
+            "{}",
+            place.opacity
+        );
+    }
+
+    #[test]
+    fn errors_say_where_and_what_to_write() {
+        let src = FILM
+            .replace("radius={28}", "radus={28}")
+            .replace("ease: \"out\"", "ease: \"otu\"")
+            .replace("shape=\"cookie-6\"", "shape=\"cooky-6\"")
+            .replace("x={700}", "x={pos}");
+        let out = compile(&src);
+        let codes: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(out.comp.is_none());
+        assert!(
+            codes.contains(&("unknown-prop", Some("did you mean `radius`?".into()))),
+            "{codes:?}"
+        );
+        assert!(
+            codes.contains(&("unknown-ease", Some("did you mean \"out\"?".into()))),
+            "{codes:?}"
+        );
+        assert!(
+            codes.contains(&("unknown-shape", Some("did you mean \"cookie-6\"?".into()))),
+            "{codes:?}"
+        );
+        assert!(codes.iter().any(|c| c.0 == "not-literal"), "{codes:?}");
+        let d = out
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "unknown-prop")
+            .unwrap();
+        assert_eq!(
+            (d.line, d.element.as_deref(), d.param.as_deref()),
+            (4, Some("card"), Some("radus"))
+        );
+        // and they are what an agent reads
+        assert!(
+            serde_json::to_string(&out)
+                .unwrap()
+                .contains("\"code\":\"unknown-prop\"")
+        );
+    }
+
+    #[test]
+    fn lint_fixes_a_number_written_as_a_string() {
+        let out = compile(&FILM.replace("w={640}", "w=\"640px\""));
+        assert_eq!(out.errors(), 0);
+        assert!(out.fixed.unwrap().contains("w={640}"));
+    }
+
+    #[test]
+    fn every_element_needs_an_id() {
+        let out = compile(&FILM.replace("<Box id=\"card\"", "<Box"));
+        assert!(out.diagnostics.iter().any(|d| d.code == "missing-id"));
+    }
+
+    #[test]
+    fn a_timeline_edit_changes_only_that_literal() {
+        let edited = write_back(FILM, "card/opacity/keys/1/at", 0.75).unwrap();
+        assert!(edited.contains("{ at: 0.75, value: 1, ease: \"out\" }"));
+        assert!(edited.contains("// a card fades in") && edited.contains("{/* the star */}"));
+        assert_eq!(edited.len(), FILM.len() + 1);
+        assert!(write_back(FILM, "card/fill", 1.0).is_err());
+    }
+
+    #[test]
+    fn springs_settle_and_overshoot() {
+        assert_eq!(spring(0.0, 0.3, 0.8), 0.0);
+        assert!((spring(10.0, 0.3, 0.8) - 1.0).abs() < 1e-6);
+        assert!((0..60).any(|i| spring(i as f64 * 0.05, 0.3, 0.8) > 1.0));
+        assert!((0..100).all(|i| spring(i as f64 * 0.05, 0.0, 0.8) <= 1.0 + 1e-12));
+    }
+}
