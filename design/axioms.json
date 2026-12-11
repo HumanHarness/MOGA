@@ -389,6 +389,7 @@
         "core/project-cover-rpc.ts",
         "core/render-rpc.ts",
         "core/account-rpc.ts",
+        "core/export-rpc.ts",
         "core/note-rpc.ts",
         "core/example-rpc.ts",
         "core/change-rpc.ts",

@@ -55,6 +55,7 @@ test/engine-build.test.ts
 test/engines.test.ts
 test/events.test.ts
 test/exchange.test.ts
+test/export-rpc.test.ts
 test/feedback-events.test.ts
 test/feedback-export.test.ts
 test/feedback-share.test.ts
