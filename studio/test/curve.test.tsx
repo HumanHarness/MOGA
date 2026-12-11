@@ -3,7 +3,7 @@
 // taken by its line far from its dot it moves as much as the pointer; a box drawn on empty space picks two keyframes; a
 // preset applies to both; their curve saved to the project, and to my own presets, comes back as a preset of its own.
 // Pictures land in out/studio-nsh/curve-*.png.
-// Against a running `moga serve` (moga.server below names its address): nsh test --target web test/curve.test.tsx
+// Against a signed-out test home and a throwaway project served by `moga serve` (moga.server below names its address): nsh test --target web test/curve.test.tsx
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -114,19 +114,24 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.screenshot(out(`curve-saved-${colorScheme}`));
 
       // the same curve kept as one of my own: 我的预设 lists it first, on this computer only while signed out
-      await app.type('id:curve-save-name', `Mine ${colorScheme}`);
+      const personal = `Mine ${colorScheme} ${Date.now()}`;
+      await app.type('id:curve-save-name', personal);
       await app.press('id:curve-save');
       await app.wait(300);
       await app.press('id:curve-save-mine');
-      await app.waitFor('id:curve-preset-mine-0', { timeout: 5000 });
+      await app.waitFor(`label:${personal}`, { timeout: 5000 });
       expect(app.shows('id:curve-group-mine-note')).toBe(true);
       await app.screenshot(out(`curve-mine-${colorScheme}`));
       // a preset of my own applies as any other: the back-in-out curve, then mine again
       await app.press('id:curve-preset-back-2');
       await app.wait(1200);
-      await app.press('id:curve-preset-mine-0');
+      await app.press(`label:${personal}`);
       await app.wait(1200);
       expect(app.shows('id:curve-handle-1-1')).toBe(true);
+      await app.rightClick(`label:${personal}`);
+      await app.press('id:curve-delete-mine');
+      await app.waitUntil(() => !app.shows(`label:${personal}`));
+      expect(app.shows('id:curve-preset-project-0')).toBe(true);
       await app.keyboard.press('escape');
     } finally {
       await app.keyboard.press('f7');
