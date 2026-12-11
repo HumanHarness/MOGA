@@ -91,6 +91,7 @@
         "ops/webp.ts",
         "ops/library-compositions.ts",
         "ops/library-sort.ts",
+        "core/history.ts",
         "ops/history.ts",
         "ops/element-history.ts",
         "ops/revert.ts",

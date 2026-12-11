@@ -3,6 +3,7 @@
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import type { FromSchema } from 'json-schema-to-ts';
+import { historyInputs } from '../core/change-rpc.ts';
 import { elementSearchInput } from '../core/element-search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
@@ -3011,21 +3012,8 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions; composition (with element: only those that changed that element, and for a component layer its component's code) only those that changed it. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.",
-    input: {
-      type: 'object',
-      properties: {
-        commit: { type: 'string', description: 'A commit id: what it changed, or with path that file as it was then' },
-        from: { type: 'string', description: 'With to: what changed over that stretch of commits' },
-        to: { type: 'string', description: 'Default: now' },
-        path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
-        ...elementHistory.LIST_INPUT,
-        snapshots: { type: 'boolean', default: false },
-        pending: { type: 'boolean', description: 'What agents changed that no one has looked at yet' },
-        all: { type: 'boolean', description: 'With pending: batches already decided too' },
-        limit: { type: 'integer', minimum: 1, default: 50 },
-      },
-    },
-    run: (ctx, i) => {
+    input: historyInputs.history,
+    run: (ctx, i: FromSchema<typeof historyInputs.history, { keepDefaultedPropertiesOptional: true }>) => {
       if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
       if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
       if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
@@ -3312,21 +3300,16 @@ export const OPERATIONS: Operation[] = [
       return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
     },
   },
-  {
-    name: 'snapshot',
+  rpcOperation('snapshot', {
     writes: true,
     fr: 'FR1',
     description:
       'Name the current version (e.g. "给客户的第一版") with a commit in the history, so it is easy to find and go back to: history lists it, restore returns to it. The files do not change. Returns the commit.',
     keepsHistory: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: { name: { type: 'string', minLength: 1, maxLength: 80, description: 'What to call this version' } },
-    },
     positional: ['name'],
-    run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name }),
-  },
+    // A validated name is nonempty, so record writes a commit even when the files are unchanged.
+    run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name })!,
+  }),
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */

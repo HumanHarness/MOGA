@@ -273,21 +273,7 @@ export type Turn = { from: string; to: string; title: string };
  * history popover's diff), not a change. */
 export type CompareView = { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean; turn?: Turn; against?: boolean };
 /** One change in the version history (op history). */
-export type Commit = {
-  id: string;
-  parent: string | null;
-  at: string;
-  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string }; client?: string; session?: string };
-  op: string;
-  message: string;
-  changes: { path: string; before: string | null; after: string | null }[];
-  snapshot?: string;
-  /** The feedback (note or mark ids) the agent said this change answers. */
-  feedback?: string[];
-  /** The device it was made on, and whether live sync brought it from another device. */
-  device?: { id: string; name: string };
-  synced?: boolean;
-};
+export type { ListedCommit as Commit } from '../core/history.ts';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 export type { Batch, Changes, FeedbackLink, Place, Unit, Basis } from '../core/change-review.ts';
 /** One change an agent made for a piece of feedback, and what the person made of it. */

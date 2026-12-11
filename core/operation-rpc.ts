@@ -10,7 +10,8 @@ import {
   type TimeStretch,
 } from './timeline-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
-import { changeInputs, type ChangeRange, type ReviewDecision } from './change-rpc.ts';
+import type { Commit, ListedCommit } from './history.ts';
+import { changeInputs, historyInputs, type ChangeRange, type ReviewDecision } from './change-rpc.ts';
 import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
 import type { ExampleSummary, JudgedExample, Media, Reference, TemplateSummary } from './library.ts';
@@ -42,6 +43,7 @@ const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
   ...changeInputs,
+  ...historyInputs,
   ...libraryInputs,
   ...exampleInputs,
   ...noteInputs,
@@ -114,6 +116,8 @@ export const rpcInputs = {
 
 export type RpcResults = LibraryResults &
   Record<NoteThreadOperation, Note> & {
+    history: ListedCommit[];
+    snapshot: Commit;
     changes: Changes;
     pending_changes: Batch[];
     review_change: Accepted | RolledBack;
@@ -161,6 +165,8 @@ type TimelineTarget =
       to?: never;
     });
 export type RpcInput<N extends RpcName> = Inputs[N] &
+  // Studio reads version lists. The public operation also dispatches to pending_changes, show and changes.
+  (N extends 'history' ? { pending?: never; all?: never; commit?: never; from?: never; to?: never } : unknown) &
   (N extends 'changes' ? ChangeRange : N extends 'review_change' ? ChangeRange & ReviewDecision & { message?: string } : unknown) &
   (N extends 'mark_example'
     ? MarkTarget & { note: string }

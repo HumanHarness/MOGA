@@ -1,11 +1,11 @@
 // Deleted items leave the preview: their tabs close and their pins go (tabs-gone.ts says which). Renamed ones stay,
 // under their new name.
 import { untracked } from 'nsh';
-import { rpc, op } from '../api';
+import { rpc } from '../api';
 import { here } from '../scope';
 import { active, closeTabsWhere, info, switchTab, tabs, type Tab } from '../store';
 import { pinKey, pins, renamePins, unpin } from './pins';
-import { missing, renamedTab, renamedTo, showsAny, type Commit, type Gone } from './tabs-gone';
+import { missing, renamedTab, renamedTo, showsAny, type Gone } from './tabs-gone';
 
 /** Closes the tabs that show what `gone` names, and takes off its pins. */
 export function dropGone(gone: Gone[]) {
@@ -36,7 +36,7 @@ export async function dropMissing() {
   const i = await rpc('info', {}, s).catch(() => null);
   if (!i) return;
   const gone = s.run(() => missing([...tabs(), ...pins()], i));
-  const commits = gone.length ? await op<Commit[]>('history', { limit: 20 }, s).catch(() => []) : [];
+  const commits = gone.length ? await rpc('history', { limit: 20 }, s).catch(() => []) : [];
   s.run(() => {
     // the same answer again changes nothing: what follows the project's info (missing media, the library) is not
     // asked for again
