@@ -234,3 +234,30 @@ async function choices(base: string) {
   void requestOperation(base, 'list_fonts', { type: 'system' });
 }
 void choices;
+
+async function tokenWrites(base: string) {
+  const put = await (await requestOperation(base, 'put_token', { ref: 'brand.red', name: 'Red' })).json();
+  if (put.ok) {
+    put.result.token.toUpperCase();
+    put.result.uses.toFixed();
+    // @ts-expect-error only deletion reports replacements
+    void put.result.replaced;
+  }
+  // @ts-expect-error every token write needs a ref
+  void requestOperation(base, 'put_token', { value: 14 });
+  // @ts-expect-error token types come from the project's supported types
+  void requestOperation(base, 'put_token', { ref: 'title', type: 'size', value: 14 });
+  // @ts-expect-error the replacement must name another token
+  void requestOperation(base, 'delete_token', { ref: 'brand.red', replace: 1 });
+  // @ts-expect-error a token ref is text
+  void requestOperation(base, 'delete_token', { ref: 9 });
+  const removed = await (await requestOperation(base, 'delete_token', { ref: '{brand.red}', replace: '{brand.blue}' })).json();
+  if (removed.ok) {
+    removed.result.deleted.toUpperCase();
+    removed.result.replaced.toFixed();
+    removed.result.with?.toUpperCase();
+    // @ts-expect-error only put_token returns uses
+    void removed.result.uses;
+  }
+}
+void tokenWrites;

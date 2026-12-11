@@ -9,7 +9,7 @@ import { Canvas, computed, Scroll, signal, Text, token, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { here } from '../scope';
-import { op } from '../api';
+import { op, rpc } from '../api';
 import { tell } from '../store';
 import { Button, Hint } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -79,7 +79,7 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
     const label = name().trim() || tr('curve.save_default_name');
     const w = here();
     const taken = new Set((tokenList('') ?? []).map((t) => t.ref));
-    void op('put_token', { ref: easeRef(label, taken), ...value, name: label })
+    void rpc('put_token', { ref: easeRef(label, taken), ...value, name: label })
       .then(() =>
         w.run(() => {
           reloadTokens();

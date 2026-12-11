@@ -601,52 +601,24 @@ export const OPERATIONS: Operation[] = [
         });
     },
   }),
-  {
-    name: 'put_token',
+  rpcOperation('put_token', {
     fr: 'FR1',
     description:
       "Make a design token of the project's own, or change one: brand.red, size.title, space.gutter, font.display. Compositions use it as {brand.red}, and changing its value changes every place that uses it. Setting a kit token (md.sys.color.primary) makes the project's value win over the kit's. A colour can have its dark-theme value too. name gives it a name people read (the id stays what layers use). A known token can be renamed without its value. A new token needs its type; a known one keeps it. Each change is a step of the history, so undo takes it back.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['ref'],
-      properties: {
-        ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
-        type: {
-          enum: tokens.TOKEN_TYPES,
-          description: 'For a new token: color, dimension (px), number, fontFamily, duration (ms), spring, cubicBezier, curve or transition (eases)',
-        },
-        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2], { curve: "outQuart", dur: 1.4 }, a ref' },
-        dark: { description: "A colour's value in the dark theme" },
-        description: { type: 'string', description: 'A line on what it is for' },
-        name: {
-          type: 'string',
-          description: 'Its name as people call it, shown in place of the id (品牌红, Brand red), as a Figma variable has; "" takes it away',
-        },
-      },
-    },
     positional: ['ref', 'value'],
     run: (ctx, i) => {
       const known = MG.flattenTokens(ctx.project.tokens())[tokens.pathOf(i.ref).join('.')];
-      const ref = tokens.putToken(ctx.project, i as Parameters<typeof tokens.putToken>[1], known as { type: string } | undefined);
+      const ref = tokens.putToken(ctx.project, i, known);
       return { token: ref, uses: tokens.usesOf(ctx.project, ref).reduce((s, u) => s + u.count, 0) };
     },
-  },
-  {
-    name: 'delete_token',
+  }),
+  rpcOperation('delete_token', {
     destructive: true,
     fr: 'FR1',
     description:
       "Delete one of the project's own tokens. One still in use needs replace, the token to put in every place instead (the compositions, assets and templates are rewritten). A kit token cannot be deleted; deleting the project's value of one goes back to the kit's, and the places using it keep it.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['ref'],
-      properties: {
-        ref: { type: 'string', description: 'The token, {brand.red}' },
-        replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
-      },
-    },
     positional: ['ref', 'replace'],
     run: (ctx, i) => {
       const before = MG.flattenTokens(ctx.project.tokens());
@@ -655,7 +627,7 @@ export const OPERATIONS: Operation[] = [
       if (!inKit) forget(ctx.project, { kind: 'token', name: tokens.pathOf(i.ref).join('.') });
       return out;
     },
-  },
+  }),
   {
     name: 'import_tokens',
     fr: 'FR1',

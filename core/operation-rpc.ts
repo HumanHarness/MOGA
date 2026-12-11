@@ -23,7 +23,7 @@ import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
 export type { ElementParams } from './params.ts';
 import { noteInputs, type AddNoteTarget, type ListedNote, type NoteTarget, type NoteThreadOperation } from './note-rpc.ts';
-import type { Doc, Note } from './types.ts';
+import { TOKEN_TYPES, type Doc, type Note } from './types.ts';
 
 /** set_param's fit argument. */
 const FIT_INPUT = {
@@ -102,6 +102,32 @@ export const rpcInputs = {
       },
     },
   },
+  put_token: {
+    type: 'object',
+    required: ['ref'],
+    properties: {
+      ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
+      type: {
+        enum: TOKEN_TYPES,
+        description: 'For a new token: color, dimension (px), number, fontFamily, duration (ms), spring, cubicBezier, curve or transition (eases)',
+      },
+      value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2], { curve: "outQuart", dur: 1.4 }, a ref' },
+      dark: { description: "A colour's value in the dark theme" },
+      description: { type: 'string', description: 'A line on what it is for' },
+      name: {
+        type: 'string',
+        description: 'Its name as people call it, shown in place of the id (品牌红, Brand red), as a Figma variable has; "" takes it away',
+      },
+    },
+  },
+  delete_token: {
+    type: 'object',
+    required: ['ref'],
+    properties: {
+      ref: { type: 'string', description: 'The token, {brand.red}' },
+      replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
+    },
+  },
   list_templates: empty,
   list_media: empty,
   list_references: empty,
@@ -153,6 +179,8 @@ export type RpcResults = LibraryResults &
     mark_example: Omit<JudgedExample, 'snapshot' | 'address'>;
     remove_example: { removed: string };
     list_examples: ExampleSummary[];
+    put_token: { token: string; uses: number };
+    delete_token: { deleted: string; replaced: number; with?: string };
     list_fonts: { bundled: string[]; system: string[] };
     list_tokens: {
       ref: string;
@@ -184,7 +212,15 @@ type Inputs = {
   [K in RpcName]: keyof (typeof rpcInputs)[K]['properties'] extends never
     ? Record<string, never>
     : FromSchema<(typeof rpcInputs)[K] & { additionalProperties: false }, { keepDefaultedPropertiesOptional: true }> &
-        (K extends 'set_param' | 'restore' | 'add_note' | keyof typeof exampleInputs | NoteThreadOperation | Exclude<keyof LibraryResults, 'browse'>
+        (K extends
+          | 'put_token'
+          | 'delete_token'
+          | 'set_param'
+          | 'restore'
+          | 'add_note'
+          | keyof typeof exampleInputs
+          | NoteThreadOperation
+          | Exclude<keyof LibraryResults, 'browse'>
           ? { message?: string; feedback?: string[]; basis?: string[] }
           : unknown);
 };
