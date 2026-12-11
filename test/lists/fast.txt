@@ -136,6 +136,7 @@ test/live-sync.test.ts
 test/live-view.test.ts
 test/locales.test.ts
 test/log.test.ts
+test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/mcp.test.ts
