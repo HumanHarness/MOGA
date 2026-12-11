@@ -30,6 +30,8 @@ cd studio && nsh test --target web test/key-smooth.test.tsx   # serve a copied p
 cd studio && nsh test --target web test/key-edit.test.tsx   # against a moga serve on 8790
 ```
 
+Run `studio/test/curve.test.tsx` on the Web target against a throwaway project with a signed-out test home. Apply a curve, save it both to the project and to personal presets, then delete the personal copy and check the project token. `studio/test/curve-presets-window.test.tsx` covers late replies and switching project windows. `test/curve-presets.test.ts` uses separate homes and a local Hub for account sync.
+
 ## Gotchas
 
 - A volume curve is sampled at 60 points a second where it bends and joined by straight lines in every mixer; a spring that rings faster than that is smoothed.

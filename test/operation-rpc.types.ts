@@ -406,3 +406,31 @@ async function compositionUses(base: string) {
     }
 }
 void compositionUses;
+
+async function curvePresets(base: string) {
+  // @ts-expect-error these presets follow the person across projects
+  void requestOperation(base, 'curve_presets', { composition: 'main' });
+  // @ts-expect-error a name alone cannot create or rename a preset
+  void requestOperation(base, 'save_curve_preset', { name: 'Soft' });
+  // @ts-expect-error deleting requires the id
+  void requestOperation(base, 'delete_curve_preset', { name: 'Soft' });
+  const saved = await (await requestOperation(base, 'save_curve_preset', { id: 'existing', name: 'Soft', ease: { bounce: 0.25, dur: 1, extra: true } })).json();
+  if (!saved.ok) return;
+  saved.result.preset.updated.toFixed();
+  saved.result.error?.toLowerCase();
+  // @ts-expect-error the store's account id is private
+  void saved.result.presets[0].account;
+  const dropped = await (await requestOperation(base, 'delete_curve_preset', { id: saved.result.preset.id })).json();
+  if (dropped.ok) {
+    dropped.result.deleted.toLowerCase();
+    // @ts-expect-error only saving reports a preset
+    void dropped.result.preset;
+  }
+  rpcOperation('save_curve_preset', {
+    fr: 'FR1',
+    description: 'Save a personal curve',
+    // @ts-expect-error the write also returns the preset it saved
+    run: () => ({ presets: [], synced: false }),
+  });
+}
+void curvePresets;

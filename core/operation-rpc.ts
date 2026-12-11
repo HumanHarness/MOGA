@@ -19,6 +19,7 @@ import type { CodebaseSummary, ExampleSummary, JudgedExample, Media, Reference, 
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
+import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -43,6 +44,7 @@ const { composition } = timeFields;
 const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
+  ...curvePresetInputs,
   ...changeInputs,
   ...historyInputs,
   ...libraryInputs,
@@ -191,7 +193,8 @@ export const rpcInputs = {
   },
 } as const;
 
-export type RpcResults = LibraryResults &
+export type RpcResults = CurvePresetResults &
+  LibraryResults &
   Record<NoteThreadOperation, Note> & {
     history: ListedCommit[];
     snapshot: Commit;
