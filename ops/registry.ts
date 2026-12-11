@@ -636,12 +636,10 @@ export const OPERATIONS: Operation[] = [
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   }),
-  {
-    name: 'list_components',
+  rpcOperation('list_components', {
     fr: 'FR1',
     description:
       'List the components a "component" element can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
-    input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
     positional: ['tag'],
     run: (ctx, i) => {
       const all = ctx.project.components();
@@ -655,7 +653,7 @@ export const OPERATIONS: Operation[] = [
         return {
           tag: i.tag,
           ...all[i.tag],
-          source: 'project',
+          source: 'project' as const,
           ...(pkg ? { package: { name: pkg.name, version: pkg.version, modified: pkg.modified } } : {}),
           files: componentPaths(ctx.project.dir, i.tag),
           code: fs.readFileSync(f.source!, 'utf8'),
@@ -665,7 +663,7 @@ export const OPERATIONS: Operation[] = [
       return [
         ...Object.entries(all).map(([tag, s]) => ({
           tag,
-          source: 'project',
+          source: 'project' as const,
           ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
           title: s.title,
           description: s.description,
@@ -673,10 +671,10 @@ export const OPERATIONS: Operation[] = [
             .filter(([, p]) => p['x-m3e-animatable'])
             .map(([k]) => k),
         })),
-        ...problems.map((p) => ({ tag: p.tag, source: 'project', error: p.error })),
+        ...problems.map((p) => ({ tag: p.tag, source: 'project' as const, error: p.error })),
       ];
     },
-  },
+  }),
   {
     name: 'new_component',
     fr: 'FR1',
@@ -2753,14 +2751,12 @@ export const OPERATIONS: Operation[] = [
       'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where search kind project finds it on any computer that indexes that folder. Returns where it went.',
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
   }),
-  {
-    name: 'pack_project',
+  rpcOperation('pack_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Write this project as one .moga file (its folder zipped, all but out/) to <to>/<name>.moga (to defaults to out/), to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
-    input: { type: 'object', properties: { to: { type: 'string', minLength: 1, description: 'Destination folder (default: out/)' } } },
     run: (ctx, i) => {
       const file = path.resolve(ctx.project.dir, i.to || ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
       const bytes = projects.packProject(ctx.project.dir, file);
@@ -2768,7 +2764,7 @@ export const OPERATIONS: Operation[] = [
       fs.writeFileSync(file, bytes);
       return { file, bytes: bytes.length };
     },
-  },
+  }),
   ...FEEDBACK_EXPORT_OPERATIONS,
   rpcOperation('reveal', {
     writes: true,
@@ -2862,27 +2858,12 @@ export const OPERATIONS: Operation[] = [
       return { ...r, version: v };
     },
   },
-  {
-    name: 'export_item',
+  rpcOperation('export_item', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       "Write a composition or an asset to <to>/<name>.moga (to defaults to out/exports), a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its elements use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
-    input: {
-      type: 'object',
-      required: ['kind'],
-      properties: {
-        kind: { enum: ['composition', 'asset', 'taste'] },
-        name: { type: 'string', description: "The composition or asset (for taste: the bundle's name, default taste)" },
-        to: { type: 'string', description: 'The folder to write the bundle in (default out/exports, where an earlier bundle of the same name is replaced)' },
-        zip: {
-          type: 'boolean',
-          default: false,
-          description: 'Write it as one file, <name>.moga.zip, instead of a folder (for a browser download or an email)',
-        },
-      },
-    },
     positional: ['kind', 'name', 'to'],
     run: (ctx, i) => {
       // `export-item taste <to>`: a taste needs no name, so the second word is where it goes
@@ -2917,7 +2898,7 @@ export const OPERATIONS: Operation[] = [
         fs.rmSync(tmp, { recursive: true, force: true });
       }
     },
-  },
+  }),
   {
     name: 'history',
     fr: 'FR1',

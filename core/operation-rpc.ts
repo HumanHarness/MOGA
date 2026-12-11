@@ -38,6 +38,7 @@ import { missingMediaInputs, type MissingMediaResults } from './missing-media-rp
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
+import { exportInputs, type ExportResults } from './export-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -91,6 +92,7 @@ export const rpcInputs = {
   ...curvePresetInputs,
   ...renderInputs,
   ...accountInputs,
+  ...exportInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -299,6 +301,7 @@ export const rpcInputs = {
 export type RpcResults = CurvePresetResults &
   RenderResults &
   AccountResults &
+  ExportResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {

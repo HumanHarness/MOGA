@@ -28,6 +28,7 @@
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { TOKEN_TYPES } from '../core/types.ts';
+import { LICENSES } from '../core/library.ts';
 import { parseCube } from '../core/grade.ts';
 import { checkMediaInfo, checkMediaLicence, mediaTypeOf, type MediaInfo } from './media-meta.ts';
 import { normaliseTags } from './tags.ts';
@@ -132,27 +133,8 @@ const RESERVED = /^(moga-|annotation-xml$|color-profile$|font-face|missing-glyph
 /** The element's source, in the order one is looked for (a folder has one). */
 export const SOURCE_NAMES = ['component.tsx', 'component.ts', 'component.jsx', 'component.js'] as const;
 
-/**
- * The licences a package may carry (SPDX ids): open ones only, so anything on the Hub is free to install, copy and
- * change, inside MOGA or outside it (docs/decisions/hub.md#licences). Non-commercial, no-derivatives and "all rights
- * reserved" are refused; a copyleft one is allowed and said on its registry item.
- */
-export const LICENSES = [
-  'MIT',
-  'Apache-2.0',
-  'BSD-2-Clause',
-  'BSD-3-Clause',
-  'ISC',
-  '0BSD',
-  'Unlicense',
-  'CC0-1.0',
-  'CC-BY-4.0',
-  'CC-BY-SA-4.0',
-  'MPL-2.0',
-  'OFL-1.1',
-  'LGPL-3.0-or-later',
-  'GPL-3.0-or-later',
-] as const;
+/** The licences a package may carry (core/library.ts). */
+export { LICENSES };
 /** Of those, the ones whose terms follow the code into a project that copies it. */
 export const COPYLEFT = new Set(['CC-BY-SA-4.0', 'MPL-2.0', 'LGPL-3.0-or-later', 'GPL-3.0-or-later']);
 
