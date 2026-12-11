@@ -5,7 +5,7 @@
 // asked for once per element and theme and kept; until they are in, or when the element is not drawn then, the card
 // shows its kind's icon (or the whole frame when only its box is missing).
 import { signal, View, type JSX, type Signal } from 'nsh';
-import { base, op, rpc, type Region } from '../api';
+import { base, rpc, type Region } from '../api';
 import { outPath } from '../file-url';
 import { mode } from '../store';
 import { here, perScope } from '../scope';
@@ -63,7 +63,7 @@ export function shotOf(e: FoundElement): Shot | null | undefined {
         rpc('timeline', { composition: e.composition }, w),
         rpc('elements_at', { composition: e.composition, t }, w).catch(() => ({ elements: [] })),
         // perf: background (ask: the queue, one at a time while the Studio is quiet)
-        op<{ file: string }[]>('still', { composition: e.composition, theme, t: [t] }, w),
+        rpc('still', { composition: e.composition, theme, t: [t] }, w),
       ]);
       const on = at.elements.filter((x) => x.element === e.id);
       const box = (on.find((x) => !e.in || x.in === e.in) ?? on[0])?.box;

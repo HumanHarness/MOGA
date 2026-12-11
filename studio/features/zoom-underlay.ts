@@ -5,7 +5,7 @@
 // frame, film and theme, as a still (ops: still) when the Studio is quiet (background.ts later), before baking.
 import { untracked } from 'nsh';
 import { later } from '../background';
-import { op, outUrl } from '../api';
+import { outUrl, rpc } from '../api';
 import { composition, mode, playhead, playing, timeline } from '../store';
 import { here, scoped } from '../scope';
 import { sharedThread } from './preview-quality';
@@ -43,7 +43,7 @@ export function drewAt(t: number) {
     run: async (signal) => {
       if (!now()) return;
       // perf: background (later: the queue, while the frame shown is still this one)
-      const r = await op<{ file: string }[]>('still', { composition: name, theme, t: [t] }, w, signal).catch((e) => {
+      const r = await rpc('still', { composition: name, theme, t: [t] }, w, signal).catch((e) => {
         // stopped by the UI: asked again later while it is still the frame shown
         if (signal.aborted && now()) throw e;
         return [];
