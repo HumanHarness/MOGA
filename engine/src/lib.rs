@@ -83,7 +83,12 @@ pub struct PathPrim {
     pub fill_color: Rgba,
     pub stroke_color: Rgba,
     pub opacity: f32,
+    /// segment space to frame pixels (a b c d e f): identity for segments flattened in pixels, a placement for a
+    /// shared path drawn many times from one set of segments (instancing)
+    pub matrix: [f32; 6],
 }
+
+const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// What a frame costs on the CPU before the GPU sees it.
 #[derive(Debug, Default, Clone, Copy)]
@@ -171,6 +176,9 @@ impl Painter {
             ..Default::default()
         };
         let mut tally = Tally::default();
+        // a standard library path drawn more than once this frame is flattened once: (path, stroke width, scale
+        // bucket) → its fill and stroke ranges, in the path's own units
+        let mut shared: HashMap<(usize, u64, i32), ((u32, u32), (u32, u32))> = HashMap::new();
         // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
         let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
         let locale = frame.lang.as_deref();
@@ -294,15 +302,61 @@ impl Painter {
                     if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
                         continue;
                     }
-                    path_prim(
-                        &mut out,
-                        parent * placed(place, 0.0, 0.0),
-                        path,
-                        fill,
-                        stroke,
-                        *stroke_width,
-                        place.opacity.min(1.0) as f32,
+                    let m = parent * placed(place, 0.0, 0.0);
+                    let k = m.as_coeffs();
+                    let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
+                    // instances within a quarter octave of scale share segments, flattened for the larger one
+                    let bucket = (scale.log2() * 4.0).ceil() as i32;
+                    let tol = TOLERANCE / 2f64.powf(bucket as f64 / 4.0);
+                    let key = (
+                        Arc::as_ptr(path) as usize,
+                        if stroke.is_some() {
+                            stroke_width.to_bits()
+                        } else {
+                            u64::MAX
+                        },
+                        bucket,
                     );
+                    let (f, s) = *shared.entry(key).or_insert_with(|| {
+                        let f = flatten_tol(path, tol, false, &mut out.segments);
+                        let s = if key.1 == u64::MAX {
+                            (0, 0)
+                        } else {
+                            let style = Stroke::new(*stroke_width)
+                                .with_caps(kurbo::Cap::Round)
+                                .with_join(kurbo::Join::Round);
+                            let outline =
+                                kurbo::stroke(path.iter(), &style, &Default::default(), tol);
+                            flatten_tol(&outline, tol, false, &mut out.segments)
+                        };
+                        (f, s)
+                    });
+                    let local = bounds_of(&out.segments, &[f, s]);
+                    let r = Rect::new(
+                        local[0] as f64,
+                        local[1] as f64,
+                        local[2] as f64,
+                        local[3] as f64,
+                    );
+                    let mut px = Rect::new(f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                    for c in [(r.x0, r.y0), (r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1)] {
+                        px = px.union_pt(m * Point::from(c));
+                    }
+                    let px = px.inflate(1.0, 1.0);
+                    out.ops.push(Op::Path(PathPrim {
+                        bounds: [
+                            px.x0.floor() as f32,
+                            px.y0.floor() as f32,
+                            px.x1.ceil() as f32,
+                            px.y1.ceil() as f32,
+                        ],
+                        fill: if fill.is_some() { f } else { (0, 0) },
+                        stroke: if stroke.is_some() { s } else { (0, 0) },
+                        fill_color: fill.unwrap_or([0.0; 4]),
+                        stroke_color: stroke.unwrap_or([0.0; 4]),
+                        opacity: place.opacity.min(1.0) as f32,
+                        matrix: k.map(|v| v as f32),
+                    }));
                 }
                 Item::Path {
                     place,
@@ -479,6 +533,7 @@ impl Painter {
                         fill_color: brush,
                         stroke_color: [0.0; 4],
                         opacity: place.opacity.min(1.0) as f32,
+                        matrix: IDENTITY,
                     }));
                 }
             }
@@ -521,6 +576,7 @@ fn path_prim(
         fill_color: fill.unwrap_or([0.0; 4]),
         stroke_color: stroke.unwrap_or([0.0; 4]),
         opacity,
+        matrix: IDENTITY,
     }));
 }
 
@@ -592,14 +648,25 @@ fn outline(data: &[u8], index: u32, glyph: u32, size: f32, coords: &[i16]) -> Be
 /// Flattens a path in frame pixels into line segments appended to `segs`; answers their range. Every subpath is
 /// closed, as a fill closes it; horizontal segments cover nothing and are left out.
 fn flatten(path: &BezPath, segs: &mut Vec<[f32; 4]>) -> (u32, u32) {
+    flatten_tol(path, TOLERANCE, true, segs)
+}
+
+/// `drop_flat`: leave out horizontal segments, which cover nothing, only when the segments are already in pixels (a
+/// shared path may be rotated).
+fn flatten_tol(
+    path: &BezPath,
+    tolerance: f64,
+    drop_flat: bool,
+    segs: &mut Vec<[f32; 4]>,
+) -> (u32, u32) {
     let start = segs.len() as u32;
     let (mut first, mut last) = (Point::ZERO, Point::ZERO);
     let edge = |segs: &mut Vec<[f32; 4]>, a: Point, b: Point| {
-        if a.y != b.y {
+        if a != b && (!drop_flat || a.y != b.y) {
             segs.push([a.x as f32, a.y as f32, b.x as f32, b.y as f32]);
         }
     };
-    kurbo::flatten(path.iter(), TOLERANCE, |el| match el {
+    kurbo::flatten(path.iter(), tolerance, |el| match el {
         PathEl::MoveTo(p) => {
             edge(segs, last, first);
             first = p;

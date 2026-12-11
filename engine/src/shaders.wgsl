@@ -28,6 +28,8 @@ struct PathPrim {
   fill: vec4<f32>,
   stroke: vec4<f32>,
   extra: vec4<f32>,   // opacity
+  m: vec4<f32>,       // segment space to pixels: a b c d
+  mt: vec4<f32>,      // e f
 };
 
 struct LayerPrim {
@@ -119,12 +121,12 @@ fn antiderivative(x: f32, c: f32) -> f32 {
 }
 
 // how much of the pixel whose top left corner is px lies inside the segments' outline, nonzero
-fn area(px: vec2<f32>, start: u32, count: u32) -> f32 {
+fn area(px: vec2<f32>, start: u32, count: u32, m: vec4<f32>, mt: vec2<f32>) -> f32 {
   var acc = 0.0;
   for (var i = start; i < start + count; i++) {
     let s = segs[i];
-    var a = s.xy;
-    var b = s.zw;
+    var a = vec2(m.x * s.x + m.z * s.y, m.y * s.x + m.w * s.y) + mt;
+    var b = vec2(m.x * s.z + m.z * s.w, m.y * s.z + m.w * s.w) + mt;
     var dir = 1.0;
     if (a.y > b.y) {
       let t = a;
@@ -161,10 +163,10 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
   let px = floor(in.pos.xy);
   var color = vec4(0.0);
   if (p.ranges.y > 0u) {
-    color = p.fill * area(px, p.ranges.x, p.ranges.y);
+    color = p.fill * area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
   }
   if (p.ranges.w > 0u) {
-    let s = p.stroke * area(px, p.ranges.z, p.ranges.w);
+    let s = p.stroke * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
     color = s + color * (1.0 - s.a);
   }
   return color * p.extra.x;

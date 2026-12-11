@@ -63,6 +63,8 @@ struct PathData {
     fill: Rgba,
     stroke: Rgba,
     extra: [f32; 4],
+    m: [f32; 4],
+    mt: [f32; 4],
 }
 
 #[repr(C)]
@@ -320,6 +322,8 @@ impl Renderer {
                         fill: space(p.fill_color, blend),
                         stroke: space(p.stroke_color, blend),
                         extra: [p.opacity, 0.0, 0.0, 0.0],
+                        m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
+                        mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
                     });
                 }
                 Op::Push { opacity, clip } => {

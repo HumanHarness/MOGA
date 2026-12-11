@@ -182,6 +182,7 @@ pub enum Kind {
     Ellipse,
     Polygon,
     Star,
+    Repeat,
     Text,
     Group,
 }
@@ -214,6 +215,8 @@ pub enum Param {
 pub enum Expr {
     Num(f64),
     T,
+    /// the index of the copy being drawn, inside `<Repeat>`; 0 elsewhere
+    I,
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
@@ -240,6 +243,8 @@ pub enum Func {
     Sqrt,
     Clamp,
     Mix,
+    /// a number in [0, 1) that depends only on its argument: `rand(i)` scatters copies the same way every frame
+    Rand,
 }
 
 /// name, function, how many arguments
@@ -254,6 +259,7 @@ const FUNCS: &[(&str, Func, usize)] = &[
     ("sqrt", Func::Sqrt, 1),
     ("clamp", Func::Clamp, 3),
     ("mix", Func::Mix, 3),
+    ("rand", Func::Rand, 1),
 ];
 
 /// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
@@ -263,12 +269,15 @@ pub struct Program {
     code: Vec<Inst>,
     /// false when the value is the same at every time, so a cache keyed on parameters can keep it
     pub uses_t: bool,
+    /// reads `i`, so each copy in a `<Repeat>` gets its own value
+    pub uses_i: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Inst {
     Num(f64),
     T,
+    I,
     Neg,
     Bin(Op),
     Call(Func),
@@ -280,6 +289,7 @@ impl Program {
             match e {
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
+                Expr::I => code.push(Inst::I),
                 Expr::Neg(a) => {
                     emit(a, code);
                     code.push(Inst::Neg);
@@ -300,16 +310,18 @@ impl Program {
         emit(&e, &mut code);
         Program {
             uses_t: code.contains(&Inst::T),
+            uses_i: code.contains(&Inst::I),
             code,
         }
     }
 
-    pub fn run(&self, t: f64) -> f64 {
+    pub fn run(&self, t: f64, i: f64) -> f64 {
         let mut st: Vec<f64> = Vec::with_capacity(8);
-        for i in &self.code {
-            match *i {
+        for inst in &self.code {
+            match *inst {
                 Inst::Num(n) => st.push(n),
                 Inst::T => st.push(t),
+                Inst::I => st.push(i),
                 Inst::Neg => {
                     let a = st.pop().unwrap_or(0.0);
                     st.push(-a);
@@ -357,6 +369,14 @@ fn call(f: Func, a: &[f64]) -> f64 {
         Func::Sqrt => a[0].sqrt(),
         Func::Clamp => a[0].clamp(a[1].min(a[2]), a[2].max(a[1])),
         Func::Mix => a[0] + (a[1] - a[0]) * a[2],
+        Func::Rand => {
+            // splitmix64 of the argument at a thousandth's resolution
+            let mut z = ((a[0] * 1000.0).round() as i64 as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            (z >> 11) as f64 / (1u64 << 53) as f64
+        }
     }
 }
 
@@ -382,6 +402,7 @@ impl Expr {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
+            Expr::I => 0.0,
             Expr::Neg(a) => -a.eval(t),
             Expr::Bin(op, a, b) => bin(*op, a.eval(t), b.eval(t)),
             Expr::Call(f, args) => {
@@ -513,6 +534,12 @@ const STAR: &[Spec] = &[
     DRAW[3],
     DRAW[4],
 ];
+const REPEAT: &[Spec] = &[
+    p("count", Type::Number, true, Some((0.0, 100000.0))),
+    p("columns", Type::Number, true, Some((1.0, 100000.0))),
+    p("gap", Type::Number, true, None),
+    p("gapY", Type::Number, true, None),
+];
 const TEXT: &[Spec] = &[
     p("text", Type::String, false, None),
     p("font", Type::String, false, None),
@@ -543,6 +570,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Ellipse) => ELLIPSE,
         Some(Kind::Polygon) => POLYGON,
         Some(Kind::Star) => STAR,
+        Some(Kind::Repeat) => REPEAT,
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => &[],
     };
@@ -558,6 +586,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Ellipse" => Some(Kind::Ellipse),
         "Polygon" => Some(Kind::Polygon),
         "Star" => Some(Kind::Star),
+        "Repeat" => Some(Kind::Repeat),
         "Text" => Some(Kind::Text),
         "Group" => Some(Kind::Group),
         _ => None,
@@ -571,6 +600,7 @@ const TAGS: &[&str] = &[
     "Ellipse",
     "Polygon",
     "Star",
+    "Repeat",
     "Text",
     "Group",
 ];
@@ -835,28 +865,29 @@ impl Compiler<'_> {
                     };
                     let (id, props) = self.attrs(el, Some(kind));
                     let id = id.unwrap_or_default();
-                    let children =
-                        if kind == Kind::Group {
-                            self.children(el, &id)
-                        } else {
-                            if el.children.iter().any(
-                                |c| !matches!(c, JSXChild::Text(t) if t.value.trim().is_empty()),
-                            ) {
-                                self.error(
-                                    "unexpected-children",
-                                    &format!("<{tag}> takes no children; only <Group> does"),
-                                    el.span,
-                                    Some(&id),
-                                    None,
-                                    Some(if kind == Kind::Text {
-                                        "write the words as text=\"…\"".into()
-                                    } else {
-                                        "wrap them in a <Group>".into()
-                                    }),
-                                );
-                            }
-                            vec![]
-                        };
+                    let children = if matches!(kind, Kind::Group | Kind::Repeat) {
+                        self.children(el, &id)
+                    } else {
+                        if el
+                            .children
+                            .iter()
+                            .any(|c| !matches!(c, JSXChild::Text(t) if t.value.trim().is_empty()))
+                        {
+                            self.error(
+                                "unexpected-children",
+                                &format!("<{tag}> takes no children; only <Group> and <Repeat> do"),
+                                el.span,
+                                Some(&id),
+                                None,
+                                Some(if kind == Kind::Text {
+                                    "write the words as text=\"…\"".into()
+                                } else {
+                                    "wrap them in a <Group>".into()
+                                }),
+                            );
+                        }
+                        vec![]
+                    };
                     nodes.push(Node {
                         id,
                         kind,
@@ -1186,13 +1217,17 @@ impl Compiler<'_> {
         path: &str,
     ) -> Option<Param> {
         let params = &f.params.items;
-        let named_t = params.len() == 1
-            && matches!(&params[0].pattern, BindingPattern::BindingIdentifier(b) if b.name == "t");
-        if !named_t || f.params.rest.is_some() {
+        let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+        let ok = match params.len() {
+            1 => named(0, "t"),
+            2 => named(0, "t") && named(1, "i"),
+            _ => false,
+        };
+        if !ok || f.params.rest.is_some() {
             self.error(
                 "bad-expression",
                 &format!(
-                    "`{}` takes `t => …`, with one parameter named `t` (seconds)",
+                    "`{}` takes `t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index)",
                     spec.name
                 ),
                 f.params.span,
@@ -1217,7 +1252,7 @@ impl Compiler<'_> {
             }
         };
         let program = Program::new(&self.lower(body, spec, el)?);
-        if !program.uses_t {
+        if !program.uses_t && !program.uses_i {
             let mut d = self.diag(
                 Severity::Warning,
                 "constant-expression",
@@ -1229,14 +1264,14 @@ impl Compiler<'_> {
             );
             d.element = Some(el.into());
             d.param = Some(spec.name.into());
-            d.suggestion = Some(fmt_num(program.run(0.0)));
+            d.suggestion = Some(fmt_num(program.run(0.0, 0.0)));
             self.out.diagnostics.push(d);
         }
         self.out.editable.push(Editable {
             path: path.into(),
             start: f.span.start,
             end: f.span.end,
-            computed: program.uses_t,
+            computed: program.uses_t || program.uses_i,
         });
         Some(Param::Expr(program))
     }
@@ -1250,6 +1285,7 @@ impl Compiler<'_> {
             Expression::NumericLiteral(n) => Some(Expr::Num(n.value)),
             Expression::ParenthesizedExpression(p) => self.lower(&p.expression, spec, el),
             Expression::Identifier(i) if i.name == "t" => Some(Expr::T),
+            Expression::Identifier(i) if i.name == "i" => Some(Expr::I),
             Expression::Identifier(i) if i.name == "PI" => Some(Expr::Num(std::f64::consts::PI)),
             Expression::StaticMemberExpression(m)
                 if matches!(&m.object, Expression::Identifier(o) if o.name == "Math")
@@ -1258,12 +1294,12 @@ impl Compiler<'_> {
                 Some(Expr::Num(std::f64::consts::PI))
             }
             Expression::Identifier(i) => {
-                let names = ["t", "PI"];
+                let names = ["t", "i", "PI"];
                 let sug = closest(&i.name, &names).map(|s| format!("did you mean `{s}`?"));
                 bad(
                     self,
                     &format!(
-                        "`{}` is not known here; an expression sees only `t` (seconds) and `PI`",
+                        "`{}` is not known here; an expression sees only `t` (seconds), `i` (the copy's index) and `PI`",
                         i.name
                     ),
                     i.span,
@@ -1349,7 +1385,7 @@ impl Compiler<'_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses and the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix",
+                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses and the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand",
                 other.span(),
                 None,
             ),
@@ -1733,7 +1769,7 @@ impl Comp {
     pub fn frame(&self, t: f64) -> Frame {
         let mut items = vec![];
         for n in &self.nodes {
-            n.paint(t, &self.paths, &mut items);
+            n.paint(t.into(), &self.paths, &mut items);
         }
         Frame {
             width: self.width,
@@ -1745,12 +1781,28 @@ impl Comp {
     }
 }
 
+/// Where a value is read: at time `t`, for copy `i` of a `<Repeat>`, which sits `dx`, `dy` from its centre.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct At {
+    pub t: f64,
+    pub i: f64,
+    pub dx: f64,
+    pub dy: f64,
+}
+
+impl From<f64> for At {
+    fn from(t: f64) -> At {
+        At { t, ..At::default() }
+    }
+}
+
 impl Node {
-    fn num(&self, k: &str, t: f64, d: f64) -> f64 {
+    fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
+        let at = at.into();
         match self.props.get(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
-            Some(Param::Keys(keys)) => sample(keys, t),
-            Some(Param::Expr(p)) => p.run(t),
+            Some(Param::Keys(keys)) => sample(keys, at.t),
+            Some(Param::Expr(p)) => p.run(at.t, at.i),
             _ => d,
         }
     }
@@ -1766,10 +1818,10 @@ impl Node {
         matches!(self.props.get(k), Some(Param::Fixed(Value::Bool(true))))
     }
 
-    fn place(&self, t: f64) -> Place {
+    fn place(&self, t: At) -> Place {
         Place {
-            x: self.num("x", t, 0.0),
-            y: self.num("y", t, 0.0),
+            x: self.num("x", t, 0.0) + t.dx,
+            y: self.num("y", t, 0.0) + t.dy,
             rotate: self.num("rotate", t, 0.0),
             scale: self.num("scale", t, 1.0),
             anchor_x: None,
@@ -1778,7 +1830,7 @@ impl Node {
         }
     }
 
-    fn paint(&self, t: f64, paths: &PathCache, items: &mut Vec<Item>) {
+    fn paint(&self, t: At, paths: &PathCache, items: &mut Vec<Item>) {
         let place = self.place(t);
         match self.kind {
             Kind::Box => items.push(Item::Box {
@@ -1868,8 +1920,42 @@ impl Node {
                     opacity: place.opacity,
                     clip: None,
                 });
+                let inner = At {
+                    dx: 0.0,
+                    dy: 0.0,
+                    ..t
+                };
                 for ch in &self.children {
-                    ch.paint(t, paths, items);
+                    ch.paint(inner, paths, items);
+                }
+                items.push(Item::Pop);
+            }
+            Kind::Repeat => {
+                // copies of its children on a grid around its place; each copy reads its index as `i`
+                let (s, c) = place.rotate.to_radians().sin_cos();
+                let k = place.scale;
+                items.push(Item::Push {
+                    matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                });
+                let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
+                let cols =
+                    (self.num("columns", t, count as f64).round() as usize).clamp(1, count.max(1));
+                let rows = count.div_ceil(cols);
+                let (gx, gy) = (self.num("gap", t, 100.0), self.num("gapY", t, f64::NAN));
+                let gy = if gy.is_nan() { gx } else { gy };
+                for n in 0..count {
+                    let (col, row) = ((n % cols) as f64, (n / cols) as f64);
+                    let at = At {
+                        t: t.t,
+                        i: n as f64,
+                        dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
+                        dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
+                    };
+                    for ch in &self.children {
+                        ch.paint(at, paths, items);
+                    }
                 }
                 items.push(Item::Pop);
             }
@@ -2127,5 +2213,35 @@ export default (
         let part = trim(&ring, 0.25, 0.75);
         assert!((len(&part) / len(&ring) - 0.5).abs() < 1e-3);
         assert!(trim(&ring, 0.5, 0.5).is_empty());
+    }
+
+    #[test]
+    fn repeat_draws_copies_that_share_one_path() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={400}>
+    <Repeat id="field" x={200} y={200} count={12} columns={4} gap={80}>
+      <Star id="s" points={5} radius={20} inner={0.4} rotate={(t, i) => i * 30 + t * 90}
+        y={(t, i) => 10 * sin(t + i)} opacity={(t, i) => 0.4 + 0.6 * rand(i)} fill="#000" />
+    </Repeat>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let f = comp.frame(0.5);
+        let stars: Vec<_> = f
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                Item::Geometry { place, path, .. } => Some((place, path)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stars.len(), 12);
+        assert_eq!(comp.paths.len(), 1);
+        assert_eq!(stars[0].0.x, -120.0);
+        assert_eq!(stars[5].0.rotate, 5.0 * 30.0 + 45.0);
+        assert!(Arc::ptr_eq(stars[0].1, stars[11].1));
+        assert_ne!(stars[1].0.opacity, stars[2].0.opacity);
     }
 }

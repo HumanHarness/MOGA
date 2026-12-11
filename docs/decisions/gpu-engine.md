@@ -186,7 +186,10 @@ nodes laid over it.
    its SDF as a fast path for a rounded rectangle, and the `Draw` step comes when paths become values.)
    - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
      Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
-     one instanced draw on the GPU.
+     one instanced draw on the GPU. The prototype's first form is `<Repeat count columns gap>`: copies of its children on a
+     grid, each reading its index as `i` in `(t, i) => …` (with `rand(i)` for a scatter that is the same every frame).
+     Copies of one path share one set of segments, flattened once in the path's own units; the path shader places
+     each copy by its matrix (`engine/fixture/source/field.tsx`: 3,520 stars, about 1 ms of CPU per frame).
    - **Containers** are built in: a group or a nested composition, with a time range (start, trim, speed), a blend
      mode, a mask (by alpha or luma, from any path or layer) and a transform.
 2. **Performance.** When one shape is drawn many times, the engine instances it on the GPU on its own. A path built
