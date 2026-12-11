@@ -444,6 +444,7 @@ async function framePreview(ctx: Context, i: In, backend: string, write: boolean
           keys: selected === undefined ? ids : [ids[index]!],
           from: from + index,
           size,
+          previewWidth: width,
           stored,
           counts,
           fresh: !!i.fresh,

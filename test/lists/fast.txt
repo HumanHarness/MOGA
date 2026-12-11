@@ -4,6 +4,7 @@ test/activity.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
 test/backgrounds.test.ts
+test/bake-compression.test.ts
 test/bake-encode.test.ts
 test/bake-key.test.ts
 test/bake-prune.test.ts

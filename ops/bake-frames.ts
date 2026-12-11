@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { checksum, readFrame } from './preview-rgba.ts';
+import { encodeFrame, readFrame } from './preview-rgba.ts';
 
 const MiB = 2 ** 20;
 const FRAME_BUDGET = 256 * MiB;
@@ -59,13 +59,6 @@ export function frameWriterBudget(dir: string, budget: number, primary = false) 
   };
 }
 
-// Use Node's native zlib only when a desktop capture actually runs. The registry also loads in the tab.
-const zlib = () => process.getBuiltinModule('node:zlib');
-function compress(px: Buffer): Promise<Buffer> {
-  return new Promise((ok, fail) =>
-    zlib().zstdCompress(px, { params: { [zlib().constants.ZSTD_c_compressionLevel]: 1 } }, (err, bytes) => (err ? fail(err) : ok(bytes))),
-  );
-}
 export function bakeFrameFile(backend: string, key: string) {
   return (
     crypto
@@ -86,6 +79,7 @@ export async function feedBakeFrames(o: {
   keys: string[];
   from: number;
   size: number;
+  previewWidth?: number;
   fresh: boolean;
   stored: (bytes: number) => void;
   signal?: AbortSignal;
@@ -123,13 +117,13 @@ export async function feedBakeFrames(o: {
         if (cacheable) {
           const file = files[i]!;
           const tmp = file + '.' + process.pid + '.' + ++seq + '.part';
-          const packed = await compress(px);
+          const packed = await encodeFrame(file, px, o.previewWidth);
           o.signal?.throwIfAborted();
           try {
-            await fs.promises.writeFile(tmp, Buffer.concat([checksum(file, packed), packed]));
+            await fs.promises.writeFile(tmp, packed);
             o.signal?.throwIfAborted();
             fs.renameSync(tmp, file);
-            o.stored(32 + packed.length);
+            o.stored(packed.length);
           } finally {
             fs.rmSync(tmp, { force: true });
           }
