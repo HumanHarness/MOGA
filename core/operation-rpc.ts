@@ -259,7 +259,7 @@ type Inputs = {
           | 'add_note'
           | keyof typeof exampleInputs
           | NoteThreadOperation
-          | Exclude<keyof LibraryResults, 'browse'>
+          | Exclude<keyof LibraryResults, 'browse' | 'describe'>
           ? { message?: string; feedback?: string[]; basis?: string[] }
           : unknown);
 };

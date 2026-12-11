@@ -183,6 +183,19 @@ export type TemplateSummary = {
   duration: number;
 };
 
+/** A stretch of a video, a sound or a composition and what happens in it. Seconds on its own clock. */
+export type Span = { from: number; to: number; text: string };
+export type Description = {
+  text: string;
+  spans?: Span[];
+  tags?: string[];
+  /** Fingerprint of what was described: a different one now means it changed since. */
+  of: string;
+  at: string;
+};
+
+export type DescribeResult = { ref: string; description: Description } | { ref: string; removed: true };
+
 export type LibraryRow = {
   label?: Label;
   icon?: string;

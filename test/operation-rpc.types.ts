@@ -356,3 +356,35 @@ async function linkSources(base: string) {
   }
 }
 void linkSources;
+
+async function describeItem(base: string, ref: string) {
+  // @ts-expect-error the item must be named
+  void requestOperation(base, 'describe', { text: 'A card' });
+  // @ts-expect-error clearing the description requires an explicit empty string
+  void requestOperation(base, 'describe', { ref });
+  // @ts-expect-error each span needs an end
+  void requestOperation(base, 'describe', { ref, text: 'A card', spans: [{ from: 0, text: 'Card opens' }] });
+  // @ts-expect-error each tag is a string
+  void requestOperation(base, 'describe', { ref, text: 'A card', tags: [1] });
+  const reply = await (
+    await requestOperation(base, 'describe', { ref, text: 'A card', spans: [{ from: 0, to: 1, text: 'Card opens' }], tags: ['intro'] })
+  ).json();
+  if (!reply.ok) return;
+  if ('removed' in reply.result) {
+    // @ts-expect-error removing the description returns only the ref and removed flag
+    void reply.result.description;
+  } else {
+    const d = reply.result.description;
+    d.spans?.map((span) => [span.from.toFixed(), span.to.toFixed(), span.text]);
+    d.tags?.map((tag) => tag.toLowerCase());
+    // @ts-expect-error stale is reported on a later read
+    void d.stale;
+  }
+  rpcOperation('describe', {
+    fr: 'FR1',
+    description: 'Describe an item',
+    // @ts-expect-error the saved description also carries its fingerprint and timestamp
+    run: () => ({ ref, description: { text: 'A card' } }),
+  });
+}
+void describeItem;

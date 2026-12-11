@@ -181,37 +181,15 @@ export const PACKAGE_TAGS_OPERATION: Operation = {
 };
 
 /** Say in words what a thing shows (descriptions.ts); a package carries it, and the Marketplace reads it. */
-export const DESCRIBE_OPERATION: Operation = {
-  name: 'describe',
+export const DESCRIBE_OPERATION = rpcOperation('describe', {
   writes: true,
   idempotent: true,
   fr: 'FR1',
   description:
     'Say in words what a picture, video, sound, component, motion preset, asset or composition shows, so search finds it by those words and later turns read them instead of looking again. Write one right after you look at something with none (look says so): what is in it (subject, setting, colours, mood, any words on screen), and for a video or sound spans of what happens when. A file or component that changes after is flagged stale. Empty text removes it; lookup and search return it.',
-  input: {
-    type: 'object',
-    required: ['ref', 'text'],
-    properties: {
-      ref: {
-        type: 'string',
-        description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
-      },
-      text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
-      spans: {
-        type: 'array',
-        description: 'For a video, sound or composition: what happens in each stretch, e.g. {from: 0, to: 3, text: "a hand pours coffee"}',
-        items: {
-          type: 'object',
-          required: ['from', 'to', 'text'],
-          properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
-        },
-      },
-      tags: { ...TAGS_INPUT, description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use, shot type)' },
-    },
-  },
   positional: ['ref', 'text'],
-  run: (ctx, i) => writeDescription(ctx.project, i.ref, { text: i.text, spans: i.spans, tags: i.tags }),
-};
+  run: (ctx, i) => writeDescription(ctx.project, i.ref, i),
+});
 
 /** What import_file may say about a media file it brings in, as the agent may say it of what it makes. */
 export const ABOUT_INPUT = {

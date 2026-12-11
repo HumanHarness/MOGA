@@ -52,4 +52,6 @@ The mention menu batch migrates the two reads of linked codebases and saved site
 
 The source linking batch migrates both library writes, `add_site` and `link_codebase`. At base `19b4bd20`, 213 product calls and 30 fixture calls remain. Site capture and Git cloning run outside the project lock. The window that started the request shows its result and refreshes its library.
 
+The description batch migrates the library editor’s one `describe` call. At base `82c0d569`, 212 product calls and 30 fixture calls remain. Saving returns the item’s ref and fingerprinted, dated description, including any spans and tags. Clearing returns the ref and `removed: true`. Both refresh the library in the window that submitted the description.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.
