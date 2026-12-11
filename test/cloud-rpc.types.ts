@@ -27,3 +27,25 @@ async function cloudSync(base: string) {
   if (synced.ok) void (synced.result.state satisfies 'current' | 'saved' | 'pulled' | 'conflict' | 'error' | 'signed-out' | 'busy');
 }
 void cloudSync;
+
+const sameCloudCard: Same<import('../core/cloud-rpc.ts').CloudCard, import('../ops/cloud.ts').CloudCard> = true;
+const sameOwnCard: Same<import('../core/cloud-rpc.ts').OwnCard, import('../ops/cloud.ts').OwnCard> = true;
+const sameLink: Same<import('../core/cloud-rpc.ts').LinkState, import('../ops/project-link.ts').LinkState> = true;
+void [sameCloudCard, sameOwnCard, sameLink];
+
+async function cloudProjects(base: string) {
+  // @ts-expect-error a move names the space it goes to
+  void requestOperation(base, 'cloud_move', { id: 'p1' });
+  // @ts-expect-error a delete names the cloud project
+  void requestOperation(base, 'cloud_delete', {});
+  // @ts-expect-error a space is an id
+  void requestOperation(base, 'cloud_projects', { space: 1 });
+  const listed = await (await requestOperation(base, 'cloud_projects', {})).json();
+  if (listed.ok) listed.result.projects.map((p) => p.latestSize.toFixed());
+  const deleted = await (await requestOperation(base, 'cloud_delete', { id: 'p1' })).json();
+  if (deleted.ok) void (deleted.result.snapshots satisfies number);
+  const seen = await (await requestOperation(base, 'live_sync_seen', {})).json();
+  // @ts-expect-error a link is one of its states
+  if (seen.ok) void (seen.result.link satisfies 'on');
+}
+void cloudProjects;
