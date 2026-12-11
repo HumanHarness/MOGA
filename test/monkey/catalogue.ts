@@ -7,7 +7,7 @@ import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import * as fixture from './fixture.ts';
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'history';
+export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
  * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
@@ -15,6 +15,8 @@ export type State = {
   docs: Record<string, Doc>;
   table: Record<string, { path: string }>;
   files: string[];
+  /** The project's own tokens (tokens.json), by ref ({brand.a}). */
+  tokens: string[];
   /** The files elements name that are gone (missing_media), as "media:<id>". */
   missing: string[];
   variants: Record<FileKind, string[]>;
@@ -48,7 +50,8 @@ const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
  * yet. Every prop of every kind in KINDS must be listed here (test/monkey.test.ts): a new prop without an entry fails
  * the catalogue test. */
 type Domain = readonly unknown[] | { by: string } | { later: string };
-const colors = ['#ffc600', '#8000ff', '#223344', '{md.sys.color.primary}'];
+// A colour or size may name a token: a kit one, one the project sets (TOKENS), or one it has not made yet.
+const colors = ['#ffc600', '#8000ff', '#223344', '{md.sys.color.primary}', '{brand.a}', '{brand.b}'];
 export const DOMAIN: Record<string, Domain> = {
   x: [10, 32, 48, 70],
   y: [12, 32, 50],
@@ -84,10 +87,10 @@ export const DOMAIN: Record<string, Domain> = {
   points: { later: 'depth lines need a lens camera fixture' },
   // text
   text: ['A', 'Hi', 'MOGA'],
-  font: ['sans', 'serif', 'mono'],
-  fontSize: [10, 16, 24],
+  font: ['sans', 'serif', 'mono', '{font.display}'],
+  fontSize: [10, 16, 24, '{size.title}'],
   fontWeight: [400, 700],
-  color: ['#000000', '#ffffff', '{md.sys.color.on-surface}'],
+  color: ['#000000', '#ffffff', '{md.sys.color.on-surface}', '{brand.a}'],
   align: ['left', 'center', 'right'],
   wrap: { later: 'wrapping needs a box narrower than the text' },
   letterSpacing: [0, 2],
@@ -162,6 +165,26 @@ const sec = (v: unknown) => (typeof v === 'number' ? v : 0);
 // The film's length, and where an element ends in it, in seconds.
 const length = (s: Scope) => sec(s.doc.meta!.duration);
 const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(e.end));
+
+// ------------------------------------------------------------------ tokens
+/** Tokens the monkey sets: the project's own, and kit ones the project's value wins over. Each with its type and
+ * values; a colour's dark value too. */
+const TOKENS: Record<string, { type: string; values: readonly unknown[]; dark?: readonly unknown[] }> = {
+  '{brand.a}': { type: 'color', values: ['#e53935', '#1e88e5'], dark: ['#ffcdd2', '#bbdefb'] },
+  '{brand.b}': { type: 'color', values: ['#43a047', '{brand.a}'] },
+  '{size.title}': { type: 'dimension', values: [14, 20] },
+  '{font.display}': { type: 'fontFamily', values: ['Georgia', 'Courier New'] },
+  '{md.sys.color.primary}': { type: 'color', values: ['#123456', '#c2185b'], dark: ['#89b4ff'] },
+  '{md.sys.color.on-surface}': { type: 'color', values: ['#202020', '#5d4037'] },
+};
+/** Tokens of the same type that exist (the project's own, or the kit's) to put where a deleted one was used. */
+const replacements = (s: Scope, ref: string) =>
+  Object.keys(TOKENS).filter((x) => x !== ref && TOKENS[x]!.type === TOKENS[ref]?.type && (s.tokens.includes(x) || x.startsWith('{md.')));
+/** The project's own tokens delete_token takes: one in use only with another to put in its place (else it is refused,
+ * as it should be). */
+const deletable = (s: Scope) => s.tokens.filter((ref) => replacements(s, ref).length || !JSON.stringify(s.docs).includes(ref));
+const SEEDS = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'];
+const VARIANTS = ['tonal-spot', 'vibrant', 'expressive', 'fidelity'];
 
 // ------------------------------------------------------------------ camera
 /** A composition's camera props and their values (core/types.ts Camera): with a lens the composition is a depth space. */
@@ -541,9 +564,47 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (s) => !!s.doc.camera?.anim?.length,
     make: (s, _, r) => edit(s, CAMERA_ELEMENT, { keyframes: { [pick(r, s.doc.camera!.anim!).prop]: null } }),
   },
+  {
+    category: 'token',
+    name: 'put-token',
+    enabled: () => true,
+    // A token made or changed: every element naming it, in any composition, draws its new value (a kit token's
+    // project value wins over the kit's). A token naming another follows it.
+    make: (_, __, r) => {
+      const ref = pick(r, Object.keys(TOKENS));
+      const t = TOKENS[ref]!;
+      const dark = t.dark && r() < 0.5 ? { dark: pick(r, t.dark) } : {};
+      return { op: 'put_token', input: { ref, type: t.type, value: pick(r, t.values), ...dark } };
+    },
+  },
+  {
+    category: 'token',
+    name: 'delete-token',
+    enabled: (s) => deletable(s).length > 0,
+    // One of the project's own goes: its uses are rewritten to another token of its type, and a kit token falls back
+    // to the kit's value.
+    make: (s, _, r) => {
+      const ref = pick(r, deletable(s));
+      const instead = replacements(s, ref);
+      return { op: 'delete_token', input: { ref, ...(instead.length ? { replace: pick(r, instead) } : {}) } };
+    },
+  },
+  {
+    category: 'token',
+    name: 'scheme',
+    enabled: () => true,
+    // A composition's theme, colour seed or variant: which value each kit colour token has.
+    make: (s, _, r) => {
+      const prop = pick(r, ['theme', 'seed', 'variant'] as const);
+      const value = other(r, prop === 'theme' ? ['light', 'dark'] : prop === 'seed' ? SEEDS : VARIANTS, s.doc.meta![prop]);
+      return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
+    },
+  },
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];
+
+const CATEGORIES = [...new Set(OPERATIONS.map((o) => o.category))];
 
 /** One random enabled operation on a random element of a random composition. */
 export function nextStep(state: State, r: Rand): { operation: Operation; element?: Layer; step: Step } {
@@ -551,7 +612,13 @@ export function nextStep(state: State, r: Rand): { operation: Operation; element
     const name = pick(r, Object.keys(state.docs));
     const s: Scope = { ...state, name, doc: state.docs[name]! };
     const elements = (s.doc.elements ?? []) as Layer[];
-    const operation = pick(r, OPERATIONS);
+    // A category first, then one of its operations: a category with many operations (media, composition) does not
+    // crowd out one with few (token), so each gets its share of a short run.
+    const category = pick(r, CATEGORIES);
+    const operation = pick(
+      r,
+      OPERATIONS.filter((o) => o.category === category),
+    );
     const element = operation.on
       ? pick(
           r,

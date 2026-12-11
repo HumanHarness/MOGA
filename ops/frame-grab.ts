@@ -108,6 +108,8 @@ export async function openGrabber(url: string, width: number, height: number, al
         // a frame that changed nothing on screen comes back without a picture: it is the picture before it. With
         // settle frames, the last picture among them is the frame (a frame given no picture would take its damage)
         let pic: Buffer | null = null;
+        // what each begin-frame answered, for the error when none brings a picture
+        const answers: string[] = [];
         // a PNG is compressed for speed (lossless either way: the same pixels in about twice the bytes, and transparent
         // renders 8-16 % faster, pnpm bench:export)
         for (let k = 0; k < 5 + settle; k++) {
@@ -117,12 +119,16 @@ export async function openGrabber(url: string, width: number, height: number, al
               screenshot: alpha ? { format: 'png', optimizeForSpeed: true } : { format: 'jpeg', quality },
             }),
           );
+          answers.push(`${r.hasDamage ? 'damage' : 'no damage'}${r.screenshotData ? ' + picture' : ''}`);
           if (r.screenshotData) pic = Buffer.from(r.screenshotData, 'base64');
           if (k < settle) continue;
           if (pic) return (last = pic);
           if (last) return last;
         }
-        throw new Error(`no picture for frame ${n}`);
+        // the first frame asked for changed nothing the page had drawn while it loaded: there is no picture before it
+        throw new Error(
+          `no picture for frame ${n} (begin-frames: ${answers.join(', ')}${errors.length ? `; page errors: ${errors.slice(-3).join(' | ')}` : ''})`,
+        );
       },
       async close() {
         sock.close();
