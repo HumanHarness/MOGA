@@ -192,6 +192,8 @@ export function Slider(
     /** Stretches ready to play ahead of the handle (a film's baked seconds), drawn on the unplayed track a tone nearer
      * the foreground, as a video player draws what it has buffered; under the played part they do not show. */
     buffered?: { from: number; to: number }[];
+    /** Independently published preview frames stay visible on both sides of the playhead. */
+    frameCoverage?: { from: number; to: number }[];
     /** Stretches being made ready while the handle waits (what a bake, then play has baked so far, growing frame by
      * frame), drawn ahead of the handle in a lighter primary colour over the buffered tone; not while playing. */
     making?: { from: number; to: number }[];
@@ -378,6 +380,15 @@ export function Slider(
           />
         ))}
       </If>
+      {(props.frameCoverage ?? [])
+        .filter((r) => r.to > props.min && r.from < props.max)
+        .map((r) => (
+          <View
+            class="absolute top-0 h-2 rounded-(--radius-xs) bg-muted-foreground"
+            style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)), pointerEvents: 'none' }}
+            testID={props.testID ? `${props.testID}-buffered` : undefined}
+          />
+        ))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{

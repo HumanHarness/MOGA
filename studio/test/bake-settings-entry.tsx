@@ -1,7 +1,7 @@
 import { keymap, mount, signal, Text, View } from 'nsh';
 import { composition, lang, timeline } from '../store';
 import { bakeAsShown } from '../features/bake-preview';
-import { previewResolution } from '../features/preview-quality';
+import { framePreview, setFramePreview, previewResolution } from '../features/preview-quality';
 import { bakeProgress, bakeView, heardBake, bakedRanges, previewCacheMessage } from '../features/bake-status';
 
 composition.set('film');
@@ -14,6 +14,8 @@ const pending: (() => void)[] = [];
 const calls = signal<string[]>([]);
 let lookups = 0;
 let frames = false;
+let changeMode = false;
+const modes = signal<string[]>([]);
 let files: (string | null)[] = Array(30).fill(null);
 const parts = () => [{ second: 0, segment: 'segment', width: 960, height: 540, fps: 30, files: [...files] }];
 const requests = signal<number[]>([]);
@@ -22,6 +24,10 @@ const reply = (result: unknown) => ({ json: async () => ({ ok: true, result }) }
 globalThis.fetch = async (url, init) => {
   const look = JSON.parse(String(init?.body));
   if (String(url).endsWith('/bake_status')) {
+    if (changeMode) {
+      modes.update((m) => [...m, look.framePreview ? 'frames' : 'segments']);
+      return reply({ seconds: 1, baked: [0], ...(look.framePreview ? { frameParts: parts() } : {}) });
+    }
     if (frames) return reply({ seconds: 1, baked: [], frameParts: parts() });
     if (!lookups++) return reply({ seconds: 2, baked: [0, 1] });
     return new Promise((resolve) => pending.push(() => resolve(reply({ seconds: 2, baked: look.previewScale === 0.5 ? [0] : [1] }))));
@@ -70,6 +76,11 @@ keymap.bind(
       files[0] = 'start';
       bakeAsShown();
     },
+    f11: () => {
+      changeMode = true;
+      bakeAsShown();
+    },
+    f12: () => setFramePreview(!framePreview()),
     f10: () => {
       for (const n of [5, 8, 12]) previewCacheMessage({ type: 'frame-need', n, segment: 'segment' });
     },
@@ -80,6 +91,7 @@ keymap.bind(
 mount(() => (
   <View>
     <Text>{`${previewResolution()} ${bakeView().checking ? 'checking' : 'ready'} [${[...bakeView().baked].join(',')}]`}</Text>
+    <Text>{`modes [${modes().join(',')}] showing ${bakeView().frameParts ? 'frames' : 'segments'}`}</Text>
     <Text>{`bakes [${calls().join(',')}]`}</Text>
     <Text class="tabular-nums">{`needs [${requests().join(',')}] ranges [${bakedRanges(bakeView(), 'film')
       .map((r) => [r.from, r.to].map((t) => Math.round(t * 30)).join('-'))

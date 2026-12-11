@@ -24,3 +24,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f7');
     expect(app.texts().join(' ')).toContain('2.5 / 11.5');
   });
+
+test('each published frame grows the actual gray bar before its second finishes', async () => {
+  const app = await open('./bake-coverage-entry.tsx', { width: 1440, height: 180 });
+  await app.waitFor('id:playbar');
+  await app.keyboard.press('f8');
+  const pixelsPerFrame = app.layout('id:playbar')!.width / (16 * 30);
+  for (const n of [1, 2, 3, 4]) {
+    if (n > 1) await app.keyboard.press('f9');
+    await app.waitUntil(() => Math.abs((app.layout('id:playbar-buffered')?.width ?? 0) - n * pixelsPerFrame) < 1);
+  }
+});

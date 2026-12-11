@@ -51,6 +51,21 @@ export const bakeDetails = scopedComputed(() => {
   };
 });
 
+// One preference for all project windows on this device. An explicit click wins over a late startup read.
+export const supportsFramePreview = platform.os === 'macos';
+export const framePreview = signal(false);
+const FRAME_PREVIEW = 'moga.frame-preview';
+let choseFramePreview = false;
+export function setFramePreview(on: boolean) {
+  choseFramePreview = true;
+  framePreview.set(on);
+  void Storage.setItem(FRAME_PREVIEW, String(on));
+}
+if (supportsFramePreview)
+  void Storage.getItem(FRAME_PREVIEW).then((value) => {
+    if (!choseFramePreview) framePreview.set(value === 'true');
+  });
+
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 
 export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 20];

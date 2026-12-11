@@ -68,6 +68,11 @@ export function previewFrameStore(
   }
   return {
     reset,
+    clear() {
+      reset();
+      ram.clear();
+      used = 0;
+    },
     update(list: PreviewFrames[], keys: string[], replace: boolean) {
       if (replace) parts.clear();
       for (const part of list)

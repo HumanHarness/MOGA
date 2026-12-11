@@ -170,7 +170,8 @@ export function bakedPlayer(
       if (!frameMode && list === null) return;
       const previous = frameMode ? images.file(drawn, fps) : null;
       frameMode = list !== null;
-      images.update(list ?? [], keys, replace);
+      if (list) images.update(list, keys, replace);
+      else images.clear();
       if (previous && images.file(drawn, fps) === previous) return;
       stop();
       repaint();

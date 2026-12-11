@@ -31,3 +31,13 @@ test('a partial gray bar follows the visible frames and demand keeps the latest 
   await app.keyboard.press('f7');
   await app.waitFor('text:needs [5,12] ranges [0-1,5-6,12-13]');
 });
+
+test('switching the device preference updates the active bake without reopening the project', async () => {
+  const app = await open('./bake-settings-entry.tsx');
+  await app.keyboard.press('f11');
+  await app.waitFor('text:modes [segments] showing segments');
+  await app.keyboard.press('f12');
+  await app.waitFor('text:modes [segments,frames] showing frames');
+  await app.keyboard.press('f12');
+  await app.waitFor('text:modes [segments,frames,segments] showing segments');
+});

@@ -11,7 +11,8 @@ import { frameCoverage } from '../../core/preview-frames.ts';
 const repo = path.resolve(import.meta.dirname, '../..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-preview-frames-'));
 process.env.MOGA_HOME = path.join(tmp, 'home');
-process.env.MOGA_FRAME_PREVIEW = '1';
+delete process.env.MOGA_FRAME_PREVIEW;
+const { bakeEvents } = await import('../../ops/registry/bake.ts');
 const { createContext } = await import('../../ops/context.ts');
 const { registry } = await import('../../ops/registry.ts');
 const { capture, stopCapture } = await import('../../ops/capture-mac.ts');
@@ -95,9 +96,9 @@ try {
   const report = [];
   const write = () => registry.run('put_composition', { name: 'film', composition: doc }, ctx);
   for (const scale of [1, 0.5]) {
-    const look = { composition: 'film', scale, previewScale: scale, views: 1 };
+    const look = { composition: 'film', scale, previewScale: scale, views: 1, framePreview: true };
     const bake = () => registry.run('bake', look, ctx);
-    const status = () => registry.run('bake_status', { composition: 'film', scale, previewScale: scale }, ctx);
+    const status = () => registry.run('bake_status', { composition: 'film', scale, previewScale: scale, framePreview: look.framePreview }, ctx);
     async function load(at) {
       const { doc, tokens } = await (await fetch(base + '/api/stage?composition=film')).json();
       await page.evaluate(
@@ -133,7 +134,27 @@ try {
     mark.anim[0].to = 100;
     await write();
     captures.clear();
-    const cold = await bake();
+    const beforeReply = [];
+    const published = ({ framePart }) => {
+      if (!framePart) return;
+      const ready = framePart.files.filter(Boolean).length;
+      beforeReply.push(framePart.second * framePart.fps + ready);
+      const file = framePart.files[ready - 1];
+      assert.ok(fs.existsSync(path.join(dir, 'out/baked/frames', file + '.rgba.z')));
+    };
+    const cold = await (async () => {
+      bakeEvents.on('bake', published);
+      try {
+        return await bake();
+      } finally {
+        bakeEvents.off('bake', published);
+      }
+    })();
+    assert.deepEqual(
+      beforeReply,
+      Array.from({ length: 93 }, (_, i) => i + 1),
+    );
+
     assert.equal(cold.encodes, 0);
     assert.equal(cold.drawn, 93);
     await load(2);
@@ -280,13 +301,16 @@ try {
     const movieDir = path.join(dir, 'out', 'baked');
     assert.equal(fs.readdirSync(movieDir).filter((f) => f.endsWith('.mp4')).length, 0);
     // Same revision, backend, resolution, frames and playhead trace through the segment player.
-    delete process.env.MOGA_FRAME_PREVIEW;
+    process.env.MOGA_FRAME_PREVIEW = '1';
+    look.framePreview = false;
     const segments = await registry.run('bake', { ...look, keys: true }, ctx);
     assert.equal(segments.encodes, 4);
     const movieFiles = Object.values(segments.keys).map((key) => path.join(movieDir, key + '.mp4'));
     const movieBytes = movieFiles.reduce((n, file) => n + fs.statSync(file).size, 0);
-    await page.reload();
-    await load(0);
+    await page.evaluate(async () => {
+      window.MOGA.frameParts(null);
+      await window.MOGA.refreshBake();
+    });
     const segmentMs = [];
     for (const n of [36, 48, 59, 72, 84]) {
       const x = 10 + (190 * (n - 30)) / 60;
@@ -295,7 +319,7 @@ try {
       await at(n, x, true);
     }
     for (const file of movieFiles) fs.unlinkSync(file);
-    process.env.MOGA_FRAME_PREVIEW = '1';
+    delete process.env.MOGA_FRAME_PREVIEW;
     report.push({
       scale,
       size: [part.width, part.height],
@@ -304,6 +328,7 @@ try {
       afterEdit: single.drawn + edited.drawn,
       reused: 31,
       immediateFill: single.drawn,
+      publishedBeforeReply: beforeReply.length,
       coverage: frameCoverage(partial.frameParts),
       encodes: edited.encodes,
       displayHash: canvasHash,

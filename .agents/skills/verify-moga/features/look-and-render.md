@@ -74,4 +74,4 @@ Repeat with **Project → Pack project** and an item in the **Exports** panel. O
 Experimental lossless desktop preview on macOS: run `MOGA_CAPTURE_VIEWS=1 node bench/preview-frames/verify.mjs`.
 It moves the end of a two-second animation in a 33-layer 1080p composition, scrubs while the new frames are missing,
 and checks single-frame publication, delayed old reads, RAM after disk eviction, both resolution choices, and pixel hashes.
-The NSH controller journey in `studio/test/bake-settings.test.tsx` checks seek coalescing and noncontiguous gray ranges.
+Toggle Settings → General → Frame-by-frame preview on macOS. The preference persists across launches. Run `studio/test/frame-preview-switch.test.tsx` in NSH headless macOS mode and `studio/test/bake-coverage.test.tsx` to check individual bar widths behind the playhead. The NSH controller journey in `studio/test/bake-settings.test.tsx` checks seek coalescing and noncontiguous gray ranges.

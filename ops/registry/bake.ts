@@ -263,13 +263,13 @@ type BakeSecond = (
  * the share of its frames done, a few times a second. */
 export type BakeProgress = { project: string; composition: string; second: number; share: number; request?: string; framePart?: PreviewFrames };
 export const bakeEvents = new EventEmitter();
-/** Tells the Studio how far second `second` got, at most every PROGRESS_MS and always at its end. */
+/** A committed lossless picture is immediately playable. Video encode progress is sampled until the segment is published. */
 const PROGRESS_MS = 100;
 function progressOf(ctx: Context, composition: string, second: number, frames: number, request?: string, framePart?: PreviewFrames) {
   let last = 0;
   return (done: number) => {
     const now = Date.now();
-    if (done < frames && now - last < PROGRESS_MS) return;
+    if (!framePart && done < frames && now - last < PROGRESS_MS) return;
     last = now;
     const e: BakeProgress = {
       project: path.resolve(ctx.project.dir),
@@ -339,6 +339,7 @@ function bakeSpan(c: Compiled, group?: string) {
 }
 
 const previewSettings = {
+  framePreview: { type: 'boolean', description: 'Request independent lossless frames on a supported macOS engine. False selects video segments.' },
   composition: S.composition,
   keys: { type: 'boolean', description: 'Include the segment keys of completed seconds, for matching decoder reports.' },
   theme: S.theme,
@@ -363,8 +364,10 @@ const previewSettings = {
 
 // Experimental desktop store. The media-stamped capture key names the bytes, and the
 // segment fingerprint lets the stage reject manifests for a different document or preview setting.
-function framePreviewBackend(ctx: Context) {
-  return typeof process !== 'undefined' && process.env.MOGA_FRAME_PREVIEW === '1' && !('bakeSecond' in ctx.renderer) ? previewCaptureIdentity() : null;
+function framePreviewBackend(ctx: Context, enabled?: boolean) {
+  return typeof process !== 'undefined' && (enabled ?? process.env.MOGA_FRAME_PREVIEW === '1') && !('bakeSecond' in ctx.renderer)
+    ? previewCaptureIdentity()
+    : null;
 }
 async function framePreview(ctx: Context, i: In, backend: string, write: boolean) {
   const target = { composition: i.composition, lang: i.lang };
@@ -499,7 +502,7 @@ export const BAKE_OPERATIONS: Operation[] = [
     },
     positional: ['composition'],
     run: (ctx, i) => {
-      const backend = framePreviewBackend(ctx);
+      const backend = framePreviewBackend(ctx, i.framePreview);
       if (backend) return framePreview(ctx, i, backend, false);
       const c = ctx.project.compiled({ composition: i.composition, lang: i.lang });
       const span = bakeSpan(c, i.group);
@@ -563,7 +566,7 @@ export const BAKE_OPERATIONS: Operation[] = [
     },
     positional: ['composition'],
     run: async (ctx, i) => {
-      const backend = framePreviewBackend(ctx);
+      const backend = framePreviewBackend(ctx, i.framePreview);
       if (backend) return framePreview(ctx, i, backend, true);
       if (i.frame !== undefined || i.expectedSegment !== undefined) throw new Error('This server does not support individual preview frames');
       const t0 = Date.now();

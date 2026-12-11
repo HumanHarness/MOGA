@@ -16,7 +16,7 @@ import { untracked } from 'nsh';
 import { BAKES, base, op } from '../api';
 import { composition, lang, mode, playhead, playing, previewRevision, timeline } from '../store';
 import { later, rushWhile } from '../background';
-import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, previewScale, sharedThread } from './preview-quality';
+import { bakeCache, bakeScale, bakeWhilePlaying, framePreview, previewMotion, previewScale, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
 import { baked, baking, checked, endAttempt, bakeView, publishFrames, repairFrames, startView } from './bake-status';
 import { openGroup, layerSpan } from './layer-focus';
@@ -97,6 +97,7 @@ export function bakeAsShown() {
     const motion = previewMotion();
     const scale = bakeScale();
     const detail = previewScale();
+    const frames = framePreview();
     const language = lang();
     const group = openGroup() || '';
     const span = layerSpan();
@@ -113,6 +114,7 @@ export function bakeAsShown() {
     const phase = untracked(benchPhase);
     const freshRun = phase === 'bake' || phase === 'scrub';
     startView(view, document);
+    post({ type: 'frame-parts', parts: frames ? [] : null });
     // a second baking for the settings or the edit before stops as these change: baked at full blur and resolution after
     // the preview was set lower, it kept an iPad as busy as before, and the change seemed not to take
     const gone = new AbortController();
@@ -120,6 +122,7 @@ export function bakeAsShown() {
     const look = {
       composition: name,
       keys: true,
+      framePreview: frames,
       ...(group ? { group } : {}),
       theme,
       motion,
@@ -214,7 +217,10 @@ export function bakeAsShown() {
         if (disk?.frameParts) {
           publishFrames(view, disk.frameParts, true);
           post({ type: 'frame-parts', parts: disk.frameParts, replace: true });
-        } else post({ type: 'baked' });
+        } else {
+          post({ type: 'frame-parts', parts: null });
+          post({ type: 'baked' });
+        }
         resume();
       });
       for (let s = Math.floor(span?.from ?? 0); s < Math.min(disk?.seconds ?? Infinity, Math.ceil(span?.to ?? tl.duration)); s++) {
