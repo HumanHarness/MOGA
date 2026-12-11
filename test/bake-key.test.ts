@@ -251,3 +251,28 @@ test('project segment hits follow the compiled revision and view while older req
   assert.equal(old.segment(1), oldKey);
   assert.equal(current.segment(1), bakeSegmentKeyer(next, 'light')(1));
 });
+
+test('a video frame is named by the source frame it shows: trims keep it, `in`, `start` and `rate` move it', () => {
+  const clip = (el: Partial<Layer>, props: Layer['props'] = {}): Doc =>
+    ({
+      version: 2,
+      meta: { width: 320, height: 180, fps: 30, duration: 2 },
+      elements: [{ id: 'v', type: 'video', start: 0, end: 2, ...el, props: { src: '/media/v.mp4', x: 160, y: 90, w: 320, h: 180, in: 1, ...props } }],
+    }) as unknown as Doc;
+  const changed = (a: Doc, b: Doc) => {
+    const [x, y] = [keys(a), keys(b)];
+    return x.flatMap((k, n) => (k === y[n] ? [] : [n]));
+  };
+  const range = (a: number, b: number) => Array.from({ length: b - a }, (_, i) => a + i);
+  const base = clip({});
+  // The left edge 10 frames later, as the Studio trims (in + 10 frames): only the uncovered frames change.
+  assert.deepEqual(changed(base, clip({ start: '10f' }, { in: 1 + 10 / 30 })), range(0, 10));
+  assert.deepEqual(changed(base, clip({ end: '50f' })), range(50, 60));
+  assert.deepEqual(changed(base, clip({}, { in: 1.5 })), range(0, 60));
+  assert.deepEqual(changed(base, clip({}, { rate: 2 })), range(1, 60));
+  assert.deepEqual(changed(base, clip({}, { start: 0.5 })), range(1, 60));
+  // `in` keyed from its resting value at 1 s: the frames before the key, and the key's own, are kept. (A first key
+  // holds its `from` before it, so one from another value changes them all.)
+  assert.deepEqual(changed(base, clip({ anim: [{ prop: 'in', at: 1, from: 1, to: 3, ease: 'linear', dur: 0.5 }] })), range(31, 60));
+  assert.deepEqual(changed(base, clip({ anim: [{ prop: 'in', at: 1, from: 2, to: 3, ease: 'linear', dur: 0.5 }] })), range(0, 60));
+});

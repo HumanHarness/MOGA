@@ -10,11 +10,24 @@ import type { Compiled, CompiledGroup, CompiledLayer } from './types.ts';
 // the evaluated values separate so a long track (or a Code page) is never serialized per frame.
 const poseProps = new Set(['x', 'y', 'scale', 'anchorX', 'anchorY']);
 const poseOf = (p: CompiledLayer['props']) => [p.x, p.y, p.scale, p.anchorX, p.anchorY];
+// The properties that map an element's time to its source's (core.ts nestedTime, runtime/preview-clips.ts). A
+// composition's frame key names the nested frame it shows (frameKeyer layerKeys); a video's names its source frame
+// (placementOf). Neither needs them in its document, so trimming an edge or moving `in` keeps every frame that still
+// shows the same source frame.
+const TIMING: Partial<Record<string, readonly string[]>> = {
+  video: ['in', 'start', 'rate'],
+  composition: ['in', 'start', 'rate', 'loop', 'hold'],
+};
+const pick = (o: CompiledLayer['props'], keys: readonly string[]): CompiledLayer['props'] =>
+  Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]!]));
 
-/** A plain element's evaluated placement at film time t, with the earlier sample motion blur measures, and whether it
- * changes with time at all. layerKey hashes it per frame; groupKeys compares it across snapshots. */
+/** A plain element's evaluated placement at film time t, with the earlier sample motion blur measures (and a video's
+ * source frame), and whether it changes with time at all. layerKey hashes it per frame; groupKeys and windowReuse
+ * compare it across snapshots, by `inputs`: everything it reads besides time, tokens, theme and frame rate. */
 function placementOf(l: CompiledLayer, k: Compiled, theme: string) {
   const { x, y, scale, anchorX, anchorY } = l.props;
+  const timed = l.type === 'video' ? TIMING.video! : undefined;
+  const timing = timed && { ...l, props: pick(l.props, timed), anim: l.anim.filter((s) => timed.includes(s.prop)) };
   const angle = l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
   // layerProps builds an evaluation plan for its input. Restrict that plan to the five
   // properties being sampled; other tracks already have their full source in the window key.
@@ -26,9 +39,16 @@ function placementOf(l: CompiledLayer, k: Compiled, theme: string) {
       const previous = MG.layerProps(placement, lt - angle / 360 / k.meta.fps, k, theme);
       pose.push(previous.x, previous.y);
     }
+    if (timing) {
+      // runtime/preview-clips.ts paint: the decoded frame of the clip conformed to this composition's rate.
+      const p = MG.layerProps(timing, lt, k, theme);
+      const src = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
+      pose.push(Math.floor(src * k.meta.fps + 1e-6));
+    }
     return pose;
   };
-  return { at, moving: !!(l.path?.length || placement.anim.length) };
+  const inputs = [l.start, x, y, scale, anchorX, anchorY, placement.anim, l.path ?? null, ...(timing ? [timing.props, timing.anim] : [])];
+  return { at, moving: !!(l.path?.length || placement.anim.length || timing), inputs };
 }
 
 function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string, sample: boolean) {
@@ -36,15 +56,18 @@ function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string
   const from = startFrame - g.startFrame;
   if (!sample) return { doc: { ...doc, from, to: endFrame - g.startFrame } };
 
-  const { x: _x, y: _y, scale: _s, anchorX: _ax, anchorY: _ay, ...props } = l.props;
-  const anim = l.anim.filter((s) => !poseProps.has(s.prop));
+  const timed = TIMING[l.type] ?? [];
+  const { x: _x, y: _y, scale: _s, anchorX: _ax, anchorY: _ay, ...placed } = l.props;
+  const props = Object.fromEntries(Object.entries(placed).filter(([p]) => !timed.includes(p)));
+  const anim = l.anim.filter((s) => !poseProps.has(s.prop) && !timed.includes(s.prop));
   const { path: _path, anim: _anim, props: _props, ...rest } = doc;
   // Plain shapes and pictures only read their local time through their pose. A move or trim
   // is already identified by membership in the visible window and the pose at this time.
-  // Other tracks and clocks (Code seeks, nestedTime, text carets, idle bob) still need their origin.
+  // Other tracks and clocks (Code seeks, text carets, idle bob) still need their origin. Source time is keyed per
+  // frame instead (TIMING).
   // runtime.motionBlur measures the layer's displacement since the shutter opened, including
   // fractions of a frame. Include this sample even for reduced-motion previews (safe extra misses).
-  const clock = anim.length || l.idle || l.type === 'code' || l.type === 'composition' || (l.type === 'text' && (l.typing || props.caret || props.split));
+  const clock = anim.length || l.idle || l.type === 'code' || (l.type === 'text' && (l.typing || props.caret || props.split));
   const { at, moving } = placementOf(l, k, theme);
   return {
     doc: { ...rest, props, anim, ...(clock ? { from } : {}) },
@@ -65,7 +88,8 @@ export type Keying = {
   theme?: string;
 };
 
-const sampled = (l: CompiledLayer, cardIds: Set<string>) => ['shape', 'text', 'image', 'composition', 'code'].includes(l.type) && !l.card && !cardIds.has(l.id);
+const sampled = (l: CompiledLayer, cardIds: Set<string>) =>
+  ['shape', 'text', 'image', 'video', 'composition', 'code'].includes(l.type) && !l.card && !cardIds.has(l.id);
 
 /** A group's visible elements change at their start and end frames. Hash their documents and file stamps once per
  * such window, even when the playhead visits its frames out of order. */
@@ -159,8 +183,7 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string, reus
       // What the value reads beyond base: each sampled element's placement source.
       const places = selected.map((l, i) => {
         if (plans[i]!.pose === undefined) return null;
-        const { x, y, scale, anchorX, anchorY } = l.props;
-        return o.hash([l.start, x, y, scale, anchorX, anchorY, l.anim.filter((s) => poseProps.has(s.prop)), l.path ?? null]);
+        return o.hash(placementOf(l, clock, theme).inputs);
       });
       const sig = o.hash([env, base, places]);
       const anchor = o.hash([env, base]);
@@ -309,10 +332,11 @@ function windowReuse(c: Compiled, o: Keying, theme: string) {
       const poses = new Map<string, { sig: string; at: Pose }>();
       const unplaced = live.map((l) => {
         if (!sampled(l, cardIds)) return l;
-        const { x, y, scale, anchorX, anchorY, ...props } = l.props;
-        const { path, anim, start, ...doc } = l;
-        const own = anim.filter((s) => poseProps.has(s.prop));
-        poses.set(l.id, { sig: o.hash([start, x, y, scale, anchorX, anchorY, own, path ?? null]), at: placementOf(l, clock, theme).at });
+        const { x: _x, y: _y, scale: _s, anchorX: _ax, anchorY: _ay, ...props } = l.props;
+        const { path: _path, anim, start: _start, ...doc } = l;
+        const placed = placementOf(l, clock, theme);
+        // A video's timing stays in its document here as well as in its placement inputs: a trim compares as a change.
+        poses.set(l.id, { sig: o.hash(placed.inputs), at: placed.at });
         return { ...doc, props, anim: anim.filter((s) => !poseProps.has(s.prop)) };
       });
       const base = o.hash([root, a, b, unplaced, ...extra]);
@@ -398,7 +422,7 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
       g.transform ? placementKey(MG.layerProps(g.transform, lt, k, theme), k.meta.width, k.meta.height) : [];
     const nestedLayers = new Map(k.groups.map((g) => [g, g.layers.filter((l) => l.type === 'composition' || (o.codeScale && l.type === 'code'))]));
     const layerKeys = (g: CompiledGroup, t: number) =>
-      nestedLayers.get(g)!.flatMap((l) => {
+      nestedLayers.get(g)!.flatMap((l): unknown[][] => {
         if (o.codeScale && l.type === 'code' && MG.layerLive(l, g, t)) return [[l.id, 'codeScale', o.codeScale]];
         const child = l.type === 'composition' ? k.nested?.[String(l.props.composition)] : undefined;
         if (!child || !MG.layerLive(l, g, t)) return [];
@@ -408,7 +432,7 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         const ct = MG.nestedTime(p, own, child);
         if (ct === null) return [];
         // Older keys looked up the child's frame using the element's resting time controls.
-        return [[l.id, 'nested-frame-v2', open.has(child) ? l.props.composition : keyer(child)(Math.round(ct * child.meta.fps))]];
+        return [[l.id, 'nested-frame-v2', open.has(child) ? [l.props.composition, ct] : keyer(child)(Math.round(ct * child.meta.fps))]];
       });
     const key = (n: number) => {
       let v = memo.get(n) ?? across?.get(n);

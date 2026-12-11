@@ -2,6 +2,8 @@
 // an independent project with an empty cache, so a false hit cannot supply its own expected pixels.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { bakeFrameKeyer, bakeSeconds, bakeSegmentKeyer } from '../core/bake-key.ts';
@@ -23,12 +25,18 @@ const pulse = (prop: string, rest: number, peak: number, n = 45): Layer['anim'] 
   { prop, at: n - 1 + 'f', from: rest, to: peak, ease: 'linear', dur: 1 / 30 },
   { prop, at: n + 'f', from: peak, to: rest, ease: 'linear', dur: 1 / 30 },
 ];
-type Revision = { film: Doc; child?: Doc };
+type Revision = { film: Doc; child?: Doc; media?: Record<string, string> };
 const at = <T>(xs: T[], ys: T[], same = (a: T, b: T) => a === b) => xs.flatMap((x, n) => (same(x, ys[n]!) ? [] : [n]));
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => i + from);
 
 async function render(ctx: ReturnType<typeof createContext>, rev: Revision) {
   if (rev.child) await registry.run('put_composition', { name: 'source', composition: rev.child }, ctx);
+  for (const [name, file] of Object.entries(rev.media ?? {})) {
+    fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+    // Copied once per project: copying again would be a file replaced in place, which renders again (frame-keys.ts).
+    const to = path.join(ctx.project.dir, 'media', name);
+    if (!fs.existsSync(to)) fs.copyFileSync(file, to);
+  }
   const target = { composition: 'film' };
   await registry.run('put_composition', { name: 'film', composition: rev.film }, ctx);
   const c = ctx.project.compiled(target);
@@ -139,3 +147,41 @@ const blurred = (peak: number, camera = false): Revision => ({
 });
 compare('a half-frame layer shutter also invalidates the next frame', blurred(32), blurred(52), [45, 46]);
 compare('a camera shutter retains the source track across all its samples', blurred(32, true), blurred(52, true), [45, 46], range(0, 90));
+
+// Trimming an element's left edge, as the Studio does (core.ts nestedTime: `in` moves by as much, at its rate), keeps
+// every frame that still shows the same source frame: only the frames it uncovers change.
+const counting = { ...marker, id: 'count' };
+const trimmedNested = (from: number): Revision => ({
+  film: film([{ id: 'nested', type: 'composition', start: from + 'f', end: '60f', props: { composition: 'source', x: 48, y: 32, in: 1 + from / 30 } }]),
+  child: film([counting]),
+});
+compare("trimming a nested composition's left edge repaints only the frames it uncovers", trimmedNested(0), trimmedNested(10), range(0, 10));
+let clip = '';
+const trimmedVideo = (from: number): Revision => {
+  if (!clip) {
+    clip = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'trim-clip-')), 'count.mp4');
+    // Every source frame differs: a frame counter over a test pattern.
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=size=96x64:rate=30:duration=3',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:v',
+      'libx264',
+      '-g',
+      '1',
+      clip,
+    ]);
+  }
+  return {
+    film: film([
+      { id: 'clip', type: 'video', start: from + 'f', end: '60f', props: { src: '/media/count.mp4', x: 48, y: 32, w: 96, h: 64, in: 0.5 + from / 30 } },
+    ]),
+    media: { 'count.mp4': clip },
+  };
+};
+compare("trimming a video's left edge repaints only the frames it uncovers", trimmedVideo(0), trimmedVideo(10), range(0, 10));
