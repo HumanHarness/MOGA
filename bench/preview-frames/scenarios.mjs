@@ -23,7 +23,10 @@ import { webkit } from 'playwright';
 
 const args = process.argv.slice(2);
 const footage = path.resolve(args.find((a) => a.endsWith('.mp4')) ?? '');
-assert.ok(fs.existsSync(footage), 'usage: node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB] [--scale S]');
+assert.ok(
+  fs.existsSync(footage),
+  'usage: node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB] [--scale S]',
+);
 const editsAt = args.indexOf('--edits');
 const EDITS = editsAt >= 0 ? Number(args[editsAt + 1]) : 16;
 const keepAt = args.indexOf('--keep');

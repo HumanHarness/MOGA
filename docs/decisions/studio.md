@@ -255,6 +255,12 @@ handoff. If a platform still has intermediate layouts queued during a fast rever
 
 **Cache.** Files in the project's cache directory, beside the render cache; least recently used out, down to 90 % of a
 budget (10 % of the disk, 4–64 GiB); the open composition's current segments go last.
+Frame preview's lossless frames (_changed 2026-12-11_): past the budget (16 GiB on a computer) the frames folder drops
+to 80 % at once, frames no current revision names first, then this revision's farthest from the playhead the Studio
+sends with each bake. It never drops a frame nearer than the second being baked: when only those are left, the bake
+stops and that second plays live. Such a second is baked again once the playhead arrives in it or within two seconds
+before it (`retryNear` in `studio/features/bake-preview.ts`), once per arrival, since the frames the budget drops are
+then the ones farther from the new playhead; a second that failed or that the bake skips is not.
 
 **The module.** One owner per platform runs the queue (current > ahead > background): `want(range, priority)`,
 `show(n)`, `pause()`. On the desktop it is a helper process the app starts (the capture processes, the encoder, the
