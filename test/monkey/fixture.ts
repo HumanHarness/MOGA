@@ -2,7 +2,7 @@
 // composition, a video, a picture, two inline groups (the second brought in by a transition) and a sequence, and two compositions it can nest, `child` (in it at first) and `other`, which differ in
 // size, frame rate, length and background, so switching between them or changing either shows in the film. Some
 // colours and sizes name tokens: {brand.a} and {size.title} the project has not made yet, and kit ones.
-import type { Doc } from '../../core/types.ts';
+import type { Asset, Doc } from '../../core/types.ts';
 
 const meta = { width: 96, height: 64, fps: 4, duration: 3, background: '#ffffff' };
 export const child: Doc = {
@@ -11,6 +11,7 @@ export const child: Doc = {
   elements: [
     { id: 'dot', type: 'shape', props: { x: 20, y: 20, w: 8, h: 8, fill: '#ff0000' }, anim: [{ prop: 'x', at: 0, from: 10, to: 80, ease: 'linear', dur: 4 }] },
     { id: 'word', type: 'text', start: 1, end: 3, props: { x: 40, y: 40, text: 'A', fontSize: '{size.title}', color: '{md.sys.color.on-surface}' } },
+    { id: 'mark', type: 'shape', use: 'badge2', props: { x: 60, y: 20 } },
   ],
 };
 export const other: Doc = {
@@ -118,5 +119,32 @@ export const film: Doc = {
     },
     { id: 'chip', type: 'component', props: { x: 46, y: 6, w: 10, h: 10, tag: 'mk-chip', attrs: { fill: '#e91e63', size: 0.6 } } },
     { id: 'piece', type: 'html', props: { x: 80, y: 8, w: 24, src: '/sites/demo/html/piece.html' } },
+    // reusable assets placed in the film (row 9): a shape and a text, each with a prop of its own over the asset's
+    { id: 'stamp', type: 'shape', use: 'badge', motion: [{ use: 'pop', at: 0.5 }], props: { x: 72, y: 50 } },
+    { id: 'say', type: 'text', use: 'caption', start: 0.5, props: { x: 20, y: 24 } },
+    { id: 'brand', type: 'image', use: 'logo', props: { x: 84, y: 30 } },
+  ],
+};
+
+/** The project's assets (row 9), each with the versions put_asset and a hand edit switch between; the first is the
+ * one the project starts with. Assets of one kind stand in for each other on an element. */
+export const ASSETS: Record<string, readonly Asset[]> = {
+  badge: [
+    { type: 'shape', props: { w: 10, h: 10, fill: '#00897b', radius: 2 } },
+    { type: 'shape', props: { w: 14, h: 8, fill: '#c62828' }, anim: [{ prop: 'rotate', at: 0, from: 0, to: 90, dur: 2, ease: 'linear' }] },
+    { type: 'shape', props: { w: 12, h: 12, fill: '{brand.a}', kind: 'star', sides: 5, inner: 0.5 }, motion: [{ use: 'pop', at: 0.5 }] },
+  ],
+  badge2: [
+    { type: 'shape', props: { w: 6, h: 12, fill: '#3949ab' } },
+    { type: 'shape', props: { w: 6, h: 12, fill: '#f9a825', opacity: 0.6 } },
+  ],
+  // a picture the project's media holds: moved, replaced or lost by the media steps like any other
+  logo: [
+    { type: 'image', props: { src: '/media/pic.png', w: 16, h: 12 } },
+    { type: 'image', props: { src: '/media/pic2.png', w: 12, h: 12, fit: 'cover' } },
+  ],
+  caption: [
+    { type: 'text', props: { text: 'Ok', fontSize: 10, color: '#4e342e' } },
+    { type: 'text', props: { text: 'No', fontSize: 12, color: '#1b5e20' }, anim: [{ prop: 'opacity', at: 0, from: 0.2, to: 1, dur: 1, ease: 'linear' }] },
   ],
 };
