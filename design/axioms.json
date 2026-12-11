@@ -397,6 +397,7 @@
         "core/edit-rpc.ts",
         "core/frame-rpc.ts",
         "core/chat-rpc.ts",
+        "core/chat-turn-rpc.ts",
         "core/note-rpc.ts",
         "core/example-rpc.ts",
         "core/change-rpc.ts",

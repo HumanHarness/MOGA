@@ -3,7 +3,7 @@
 import { t as tr } from 'nsh/i18n';
 import { quote, refresh, tell, timeline } from '../store';
 import { settleNote } from '../notes';
-import { op } from '../api';
+import { rpc } from '../api';
 import { here } from '../scope';
 import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
@@ -13,7 +13,7 @@ import type { Item } from './said';
 /** The person has read a note (opening it), or keeps it for later (unread). */
 async function readNote(id: string, unread = false) {
   const w = here();
-  await op('mark_read', { ids: [id], ...(unread ? { unread: true } : {}) });
+  await rpc('mark_read', { ids: [id], ...(unread ? { unread: true } : {}) }, w);
   await w.run(refresh);
 }
 
