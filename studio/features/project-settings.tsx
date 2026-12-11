@@ -125,7 +125,7 @@ export function ProjectSettingsDialog() {
       </Scroll>
       {error() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{error()}</Text> : null}
       <View class="flex-row justify-end gap-(--space-2)">
-        <Button label={tr('common.cancel')} variant="text" onPress={() => dialog.set(null)} />
+        <Button label={tr('common.cancel')} variant="text" onPress={() => dialog.set(null)} testID="project-settings-cancel" />
         <Button
           label={tr('projects.settings_save')}
           icon="check"

@@ -7,7 +7,7 @@ test('a later read leaves the reopened settings and its edited name in place', a
   const app = await open('./project-settings-entry.tsx');
   await app.keyboard.press('f5');
   await app.waitFor(field);
-  await app.keyboard.press('Escape');
+  await app.press('id:project-settings-cancel');
   await app.waitFor(field, { state: 'gone' });
   await app.keyboard.press('f5');
   await app.clear(field);
@@ -48,7 +48,7 @@ test('one window saving leaves another free to save, and the old save cannot clo
   await app.waitUntil(() => app.value(field) === 'read 3');
   expect(app.enabled(save)).toBe(true);
   await app.keyboard.press('f6');
-  await app.keyboard.press('Escape');
+  await app.press('id:project-settings-cancel');
   await app.waitFor(field, { state: 'gone' });
   await app.keyboard.press('f5');
   await app.keyboard.press('f9');
