@@ -298,6 +298,22 @@ test('look against an earlier version: before, after and diff in a row per time,
   await assert.rejects(run('look', { composition: 'teaser', t: [1, 2, 3, 4, 5, 6, 7], against: commit }), /up to 6/);
 });
 
+test('profile says what each element costs a frame and how much of the stretch the frame cache paints once', async () => {
+  const r = await run('profile', { composition: 'teaser', from: 5, to: 6, frames: 30 });
+  // a stretch as short as the frames asked for is painted whole
+  assert.equal(r.painted, 30);
+  const cta = r.elements.find((e: any) => e.element === 'cta');
+  assert.equal(cta.type, 'component');
+  assert.ok(cta.frames > 0 && cta.ms >= 0 && cta.still >= 0 && cta.still <= 1, JSON.stringify(cta));
+  assert.ok(r.frame.screenMs.median > 0 && r.frame.captureMs.median > 0, JSON.stringify(r.frame));
+  assert.equal(r.cache.frames, 30);
+  // once rendered, the stretch is in the cache
+  await run('render', { composition: 'teaser', from: 5, to: 6 });
+  const again = await run('profile', { composition: 'teaser', from: 5, to: 6, frames: 2 });
+  assert.equal(again.painted, 2);
+  assert.equal(again.cache.cached, 30, JSON.stringify(again.cache));
+});
+
 test('elements_at says what is on screen at a time and where; a region narrows it; judged examples ride along', async () => {
   await run('mark_example', { verdict: 'bad', scope: 'frame', composition: 'teaser', t: 6.2, elements: ['cta'], note: '按钮抖', still: false });
   const all = await run('elements_at', { composition: 'teaser', t: 6.2 });

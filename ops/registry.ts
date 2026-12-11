@@ -116,6 +116,7 @@ import { describedLine, describedWords, descriptionOf, readDescriptions } from '
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
+import { PROFILE } from './registry/profile.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -2449,6 +2450,7 @@ export const OPERATIONS: Operation[] = [
     },
   },
   LOOK,
+  PROFILE,
   {
     name: 'sheet',
     fr: 'FR4',
