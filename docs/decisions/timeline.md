@@ -488,6 +488,25 @@ take both show). Widths come from [Pretext](https://github.com/chenglou/pretext)
 measures a name once with the panel's font without touching the page's layout, so cutting is arithmetic on every resize
 and scroll; its ellipsis demo cuts a path in the middle the same way. The full name is the tooltip.
 
+### 7.18 Interpolation still to settle
+
+<a id="interpolation"></a>
+
+Checked against an analysis of another editor's keyframes (hold, linear, smooth, bezier; auto, clamped and free
+handles; spatial position paths; presets that overshoot). What MOGA has today and what the keyframe tracer bullet
+settles first:
+
+| There                    | MOGA now                                                                               | To settle                                                                                                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Linear                   | `{ linear }`                                                                           |                                                                                                                                                                                |
+| Bezier, free handles     | `{ bezier }` per stretch ([speed curve](../../GLOSSARY.md)), handles in the curve area |                                                                                                                                                                                |
+| Presets that overshoot   | springs and named curves (`outBack(1.4)`), checked by lint `motion/overshoot`          |                                                                                                                                                                                |
+| Hold                     | none (`steps(1)` jumps at the stretch's middle, not at its end)                        | an ease `hold`: the value stays until the next keyframe, its diamond drawn square                                                                                              |
+| Smooth, auto and clamped | none: each stretch eases on its own, so speed can jump at a keyframe                   | an ease `auto` whose handles come from the neighbouring keyframes as After Effects works them out (continuous speed), and `clamped`, which never passes the values either side |
+| Spatial position paths   | `x` and `y` keyframed apart, so a move between two points is straight                  | a curved path for position with its own handles on the frame, kept apart from the speed along it                                                                               |
+
+The keyframe value popover ([§7.13](#keyframe-rows)) and the floating toolbar offer the eases this table ends with.
+
 ## 8. Checking it
 
 <a id="checks"></a>
