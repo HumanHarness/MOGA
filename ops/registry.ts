@@ -38,7 +38,7 @@ import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
-import { COVER, coverStill, stillsDir } from './registry/cover-still.ts';
+import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
@@ -2107,26 +2107,10 @@ export const OPERATIONS: Operation[] = [
       return { [i.dry_run ? 'would_remove' : 'removed']: targets.map((f) => rel(ctx, f)), bytes, broken_links: broken };
     },
   },
-  {
-    name: 'reference_frame',
+  rpcOperation('reference_frame', {
     fr: 'FR1',
     description:
       'One frame of a reference video as an image, at t seconds, or at a mark (example id: its time and region). region boxes a part of the frame (its own pixels); crop=true returns only that part. To measure a stretch against a composition, use compare.',
-    input: {
-      type: 'object',
-      properties: {
-        reference: S.reference,
-        example: { type: 'string', description: 'A mark on a reference: use its time and region' },
-        t: S.t,
-        region: {
-          type: 'object',
-          description: 'A box on the frame, in its own pixels',
-          required: ['x', 'y', 'w', 'h'],
-          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
-        },
-        crop: { type: 'boolean', default: false, description: 'Return only the region' },
-      },
-    },
     positional: ['reference', 't'],
     image: true,
     run: async (ctx, i) => {
@@ -2145,7 +2129,7 @@ export const OPERATIONS: Operation[] = [
       await referenceStill(ctx, ref, t, out, { region, crop: i.crop });
       return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
     },
-  },
+  }),
   {
     name: 'get_example',
     fr: 'FR1',
@@ -2375,19 +2359,17 @@ export const OPERATIONS: Operation[] = [
     },
   },
   // ------------------------------------------------------------------ check & render
-  {
-    name: 'lint',
+  rpcOperation('lint', {
     fr: 'FR3',
     description:
       'Lint a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, lang: S.lang, render: { type: 'boolean', default: true } } },
     positional: ['composition'],
     run: async (ctx, i) => {
       needTarget(i);
       const r = await lint(ctx, i);
       return { ...r, issues: r.issues.map(byElement) };
     },
-  },
+  }),
   {
     name: 'motion',
     fr: 'FR3',
@@ -2430,15 +2412,9 @@ export const OPERATIONS: Operation[] = [
     positional: ['composition', 't'],
     run: elementsAt,
   }),
-  {
-    name: 'still',
+  rpcOperation('still', {
     fr: 'FR4',
     description: 'Render PNG frames of a composition or asset at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
-    input: {
-      type: 'object',
-      required: ['t'],
-      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.time, minItems: 1 }, theme: S.theme, lang: S.lang, cover: COVER },
-    },
     positional: ['composition', 't'],
     image: true,
     run: async (ctx, i) => {
@@ -2448,7 +2424,7 @@ export const OPERATIONS: Operation[] = [
       const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
-  },
+  }),
   LOOK,
   PROFILE,
   {
@@ -2834,29 +2810,17 @@ export const OPERATIONS: Operation[] = [
       return { ...c, basis: basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
     },
   }),
-  {
-    name: 'lookup',
+  rpcOperation('lookup', {
     fr: 'FR1',
     description:
       "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
-    input: {
-      type: 'object',
-      required: ['ref'],
-      properties: {
-        ref: {
-          anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
-          description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
-        },
-      },
-    },
     positional: ['ref'],
     run: (ctx, i) => {
       // a list sent as its JSON text is the list
       const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
       return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
     },
-  },
+  }),
   rpcOperation('pending_changes', {
     fr: 'FR1',
     description:
@@ -3101,7 +3065,7 @@ export const ANY_PROJECT = new Set([
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
-function byElement<I extends { layer?: string }>({ layer, ...x }: I): Omit<I, 'layer'> & { element?: string } {
+function byElement({ layer, ...x }: MG.Issue) {
   return layer === undefined ? x : { element: layer, ...x };
 }
 

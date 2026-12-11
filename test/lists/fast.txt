@@ -10,6 +10,7 @@ test/bake-compression.test.ts
 test/bake-encode.test.ts
 test/bake-key.test.ts
 test/bake-prune.test.ts
+test/beta-rpc.test.ts
 test/beta.test.ts
 test/bundles.test.ts
 test/call-touches.test.ts
@@ -18,9 +19,11 @@ test/camera-view.test.ts
 test/carry-over.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
+test/chat-store-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
 test/cloud-renders.test.ts
+test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
@@ -75,6 +78,7 @@ test/frame-budget.test.ts
 test/frame-diff.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
+test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
 test/held-value.test.ts

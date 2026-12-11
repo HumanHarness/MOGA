@@ -7,7 +7,7 @@ import { computed, signal, Text, View } from 'nsh';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
-import { op, type Basis, type RefDetail, type Unit } from '../api';
+import { rpc, type Basis, type RefDetail, type Unit } from '../api';
 import { timeline } from '../store';
 import { noteFocused, seek } from './feedback';
 import { t as tr } from 'nsh/i18n';
@@ -74,8 +74,8 @@ export function BasisRow(props: {
     if (open() === b.ref) return open.set(null);
     open.set(b.ref);
     if (!details()[b.ref] && !b.gone)
-      void op<RefDetail>('lookup', { ref: b.ref })
-        .then((d) => details.set({ ...details(), [b.ref]: d }))
+      void rpc('lookup', { ref: b.ref })
+        .then((d) => details.set({ ...details(), [b.ref]: { ...d, detail: d.detail as RefDetail['detail'] } }))
         .catch(() => {});
   };
   const shown = computed(() => props.basis.find((b) => b.ref === open()));
