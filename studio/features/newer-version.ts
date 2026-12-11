@@ -3,12 +3,10 @@
 // made in it, is never overwritten (hub_outdated project, ops/hub.ts).
 import { effect } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
 import { info, switchProject, tell } from '../store';
 import { here, type Win } from '../scope';
 import { openProjectFromHub } from './imports';
-
-type Outdated = { name: string; version: string; latest: string | null; project?: true; takenDown?: string };
 
 // asked once per project while the app runs: a notice dismissed stays dismissed until the next launch
 const asked = new Set<string>();
@@ -25,7 +23,7 @@ export function offerNewerVersion() {
     if (!p || asked.has(p.id)) return;
     asked.add(p.id);
     const w = here();
-    void op<Outdated[]>('hub_outdated', { project: true }, w).then(
+    void rpc('hub_outdated', { project: true }, w).then(
       (rows) => {
         const r = rows.find((x) => x.project && x.latest && !x.takenDown);
         if (!r?.latest || w.run(() => info()?.id) !== p.id) return;

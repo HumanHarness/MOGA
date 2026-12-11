@@ -19,18 +19,12 @@ import { describedOf, tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
 export { ACCOUNT_ANYWHERE } from './cloud.ts';
 import { HUB_REVIEW_OPERATIONS } from './hub-review.ts';
-import { AS, HUB_LISTING_OPERATIONS, HUB_YANK } from './hub-manage.ts';
+import { HUB_LISTING_OPERATIONS, HUB_YANK } from './hub-manage.ts';
 import type { HubUpdated } from '../../core/account-rpc.ts';
+import { BUNDLE_ITEMS } from '../../core/publish-rpc.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 import { MEDIA_PACKAGE_OPERATIONS, packMediaFile, publishMediaPreviews } from './media-packages.ts';
 
-const ITEMS = {
-  type: 'array',
-  minItems: 1,
-  items: { type: 'object', required: ['kind', 'name'], properties: { kind: { type: 'string' }, name: { type: 'string' } } },
-  description:
-    'Instead of folder: the library items to bundle, as browse names them ({ kind, name }; a media file by its path, media/<file>). What a bundle cannot carry is left out (skipped, with why)',
-} as const;
 /** A bundle's source as the operations take it: a folder, or the items picked. */
 const sourceOf = (i: { folder?: string; items?: { kind: string; name: string }[] }): bundles.BundleSource =>
   i.items ? { items: i.items as bundles.BundleSource['items'] } : { folder: i.folder };
@@ -53,7 +47,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           type: 'string',
           description: 'A library folder, e.g. 片头/卡片',
         },
-        items: ITEMS,
+        items: BUNDLE_ITEMS,
         version: { type: 'string', description: 'e.g. 1.0.0' },
         name: {
           type: 'string',
@@ -102,18 +96,13 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       };
     },
   },
-  {
-    name: 'folder_bundle',
+  rpcOperation('folder_bundle', {
     fr: 'FR1',
     description:
       "What pack_folder would put in a bundle of a library folder (items: this project's own compositions, components, skills, rules, colour looks, tokens and media, from that folder and every folder below), or of the library items picked (items), and what it leaves out (skipped, with why). A composition brings what it needs as items beside it (the components it draws, the media and colour looks it points at, the compositions nested in it), named in brought when they were not picked. Reads only.",
-    input: {
-      type: 'object',
-      properties: { folder: { type: 'string' }, items: ITEMS },
-    },
     positional: ['folder'],
     run: (ctx, i) => contentsOf(ctx, i),
-  },
+  }),
   rpcOperation('pack_component', {
     writes: true,
     fr: 'FR1',
@@ -244,32 +233,16 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (ctx, i) => hub.infoFor(ctx.project, i.name),
   }),
-  {
-    name: 'hub_import',
+  rpcOperation('hub_import', {
     openWorld: true,
     fr: 'FR1',
     description:
       "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on. A project package (kind project) is never merged in: it opens as a new project of its own (as: its name), every file checked first, and the answer is that project (opened: true, its id to open it by), this one unchanged.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string', description: '<name> or <name>@<version>' },
-        as: { type: 'string' },
-        replace: { type: 'boolean', default: false },
-        items: {
-          type: 'array',
-          items: { type: 'string' },
-          description:
-            "A bundle only: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max) or a name only one item has. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
-        },
-      },
-    },
     positional: ['name'],
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
     run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items }),
-  },
+  }),
   rpcOperation('open_pack', {
     writes: true,
     fr: 'FR1',
@@ -286,65 +259,19 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
     run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
   }),
-  {
-    name: 'hub_outdated',
+  rpcOperation('hub_outdated', {
     openWorld: true,
     fr: 'FR1',
     description:
       'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go). A project opened from a project package (moga.json from) is listed too when the Hub has another version of it, or the same version with other content (project: true, tag empty): hub_import <name> opens the newer one as a new project beside this one, which is never overwritten.',
-    input: {
-      type: 'object',
-      properties: { project: { type: 'boolean', default: false, description: 'Only the project itself (no call to the Hub when it came from no package)' } },
-    },
     run: (ctx, i) => hub.outdated(ctx.project, { project: i.project === true }),
-  },
-  {
-    name: 'hub_publish',
+  }),
+  rpcOperation('hub_publish', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       "Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it goes into your private space under your name (in no list, opened by its link; the answer's visibility and review say where it is) until MOGA approves a request to list it (request_public, or hub_request_public later; only a Marketplace creator asks: hub_creator); a trusted publisher's is public at once. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in); as: moga publishes as MOGA (a person who runs the Hub), as a name under @moga/ does.",
-    input: {
-      type: 'object',
-      required: ['version'],
-      properties: {
-        tag: { type: 'string' },
-        folder: {
-          type: 'string',
-          description: 'A library folder to publish as a bundle, instead of tag',
-        },
-        items: ITEMS,
-        whole_project: { type: 'boolean', description: 'Publish the whole project (pack_project_package), instead of tag or folder' },
-        media: { type: 'boolean', description: "Publish media alone as a media package (pack_media): folder's media, or files" },
-        files: { type: 'array', items: { type: 'string' }, description: 'media: true: the media files (media/… paths), instead of folder' },
-        composition: { type: 'string', description: 'whole_project: the composition its cover shows (default the first)' },
-        cover: {
-          type: 'string',
-          description: 'A picture file for its card, in place of the packed covers (as hub_cover)',
-        },
-        cover_data: { type: 'string', description: 'The cover itself, base64' },
-        version: { type: 'string' },
-        name: {
-          type: 'string',
-          description: 'e.g. @acme/price-ticker (default the tag)',
-        },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
-        tags: PACKAGE_TAGS,
-        request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public; a Marketplace creator only)' },
-        private: { type: 'boolean', description: 'Keep it private even if you are a trusted publisher' },
-        space: { type: 'string', description: 'A new package: an organization of yours (org_…, hub_orgs) to own it, counted in its space' },
-        preview: { type: 'boolean', default: true },
-        item_covers: {
-          type: 'boolean',
-          default: true,
-          description: "A bundle: give each component and colour look in it a cover of its own, so the market's card for it shows it",
-        },
-        as: AS,
-      },
-    },
     positional: ['tag', 'version'],
     run: (ctx, i) =>
       hub.asMoga(i.as, i.name, async () => {
@@ -383,7 +310,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           ...(packed.skipped ? { skipped: packed.skipped } : {}),
         };
       }),
-  },
+  }),
   HUB_YANK,
   rpcOperation('hub_sign_in', {
     fr: 'FR1',

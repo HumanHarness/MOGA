@@ -15,7 +15,7 @@ import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
 import type { ImportedFile } from '../../core/file-import-rpc.ts';
 import type { Download, FetchedMedia, PendingMedia } from '../../core/library.ts';
-import { base, op, rpc, stillInProject, type ProjectEntry, type Ref } from '../api';
+import { base, rpc, stillInProject, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, scopedComputed, type Win } from '../scope';
 import { tellError } from '../error-notice';
@@ -422,7 +422,7 @@ const ASK_EVERY = 300;
 /** Downloads a package from MOGA Hub into the project (hub_import). */
 export function importFromHub(c: { name: string; title: string }) {
   const w = here();
-  return downloading(`hub:${c.name}`, c.title, 0, () => op('hub_import', { name: c.name }), 'component').then(
+  return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name }, w), 'component').then(
     () => true,
     (e: Error & { cancelled?: boolean }) => {
       // stopped says nothing; a failure says why (its card's bar is gone)
@@ -435,7 +435,7 @@ export function importFromHub(c: { name: string; title: string }) {
  * job with its bar; true once it is in. */
 export function importItemFromHub(pkg: string, item: string, title: string) {
   const w = here();
-  return downloading(`hub:${pkg}:${item}`, title, 0, () => op('hub_import', { name: pkg, items: [item] }), undefined).then(
+  return downloading(`hub:${pkg}:${item}`, title, 0, () => rpc('hub_import', { name: pkg, items: [item] }, w), undefined).then(
     () => true,
     (e: Error & { cancelled?: boolean }) => {
       if (!e.cancelled) w.run(() => tellError(e.message, e));
@@ -448,7 +448,9 @@ export function importItemFromHub(pkg: string, item: string, title: string) {
  * why; offline, `offline` says it instead of the error). */
 export function openProjectFromHub(c: { name: string; title: string }, o: { as?: string; offline?: string } = {}) {
   const w = here();
-  return downloading(`hub:${c.name}`, c.title, 0, () => op<ProjectEntry>('hub_import', { name: c.name, ...(o.as ? { as: o.as } : {}) }), undefined).catch(
+  return downloading(`hub:${c.name}`, c.title, 0, () => rpc('hub_import', { name: c.name, ...(o.as ? { as: o.as } : {}) }, w), undefined).then(
+    // a project package opens as a project of its own; any other package went into this one, and opens nothing
+    (r) => ('opened' in r ? r : null),
     (e: Error & { cancelled?: boolean }) => {
       if (e.cancelled) return null;
       if (o.offline && /unreachable|offline|fetch failed|network/i.test(e.message)) w.run(() => tell(o.offline!));

@@ -11,7 +11,7 @@ import { KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, typ
 import { AGENT_TAGS, normaliseTags, packageTags, TAG_MAX, TAGS_PER_ITEM } from '../tags.ts';
 import { bundleTags, contentsOf, folderContents } from '../bundles.ts';
 
-import { ITEMS, PACKAGE_TAGS } from '../../core/library-rpc.ts';
+import { PACKAGE_TAGS } from '../../core/library-rpc.ts';
 export { TAGS_INPUT } from '../../core/library-rpc.ts';
 
 export const FILING_OPERATIONS: Operation[] = [
@@ -147,15 +147,10 @@ export { PACKAGE_TAGS };
 
 /** What a package of a component, a folder or the whole project would be found by, before anyone changes it: the
  * publish dialog starts from it. */
-export const PACKAGE_TAGS_OPERATION: Operation = {
-  name: 'package_tags',
+export const PACKAGE_TAGS_OPERATION: Operation = rpcOperation('package_tags', {
   fr: 'FR1',
   description:
     "The tags a package would carry by default (what hub_publish and pack_* put in it without tags), and for a component what describe said of it (description): a component's own, the tags a folder's (or the picked items') share most, or for the whole project the tags of its library, most used first. Reads only.",
-  input: {
-    type: 'object',
-    properties: { tag: { type: 'string' }, folder: { type: 'string' }, items: ITEMS, whole_project: { type: 'boolean' } },
-  },
   run: (ctx, i) => {
     if (i.tag) {
       const it = { kind: 'component', name: i.tag };
@@ -167,7 +162,7 @@ export const PACKAGE_TAGS_OPERATION: Operation = {
     if (i.whole_project) return { tags: packageTags([], Object.values(tagged(ctx.project))) };
     throw new Error('give tag (a component), folder, items or whole_project: true');
   },
-};
+});
 
 /** Say in words what a thing shows (descriptions.ts); a package carries it, and the Marketplace reads it. */
 export const DESCRIBE_OPERATION = rpcOperation('describe', {
