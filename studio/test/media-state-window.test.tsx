@@ -103,3 +103,24 @@ test('a ready file keeps playing and the preview failure chip stays gone after a
   expect(app.shows('text:editor/file/ready')).toBe(true);
   expect(app.shows('id:media-retry')).toBe(false);
 });
+
+for (const cleanup of ['dismiss', 'linger']) {
+  test(`a failed download stays available in its project after ${cleanup} in another project`, async () => {
+    const app = await open('./media-state-entry.tsx', {
+      platform: 'macos',
+      network: {
+        ['POST ' + base('editor') + 'fetch_media']: { body: { ok: false, error: 'unavailable', ref: 'E-1234' } },
+        ['POST ' + base('editor') + 'media_state']: ok([{ ...file, phase: 'failed', preview: 'none', error: 'unavailable' }]),
+      },
+    });
+    await app.keyboard.press('f1');
+    await app.waitFor('text:editor/file/unavailable');
+    await app.waitFor('text:editor/job/0');
+    await app.keyboard.press('f7');
+    await app.waitFor('text:editor/job/-');
+    if (cleanup === 'dismiss') await app.keyboard.press('f3');
+    else await app.wait(1800);
+    await app.keyboard.press('f2');
+    expect(app.shows('text:editor/job/0')).toBe(true);
+  });
+}

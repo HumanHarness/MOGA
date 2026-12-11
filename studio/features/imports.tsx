@@ -124,10 +124,13 @@ const lingering = new Map<string, ReturnType<typeof setTimeout>>();
 /** Once nothing is coming in, what came in is let go a moment later (failures stay, in the library). */
 function settle(w: Win) {
   clearTimeout(lingering.get(w.key));
-  if (w.run(jobs).some((j) => !settled(j))) return;
+  const batch = w.run(jobs);
+  if (batch.some((j) => !settled(j))) return;
+  const finished = new Set(batch.filter((j) => !kept(j)).map((j) => j.id));
+  if (!finished.size) return;
   lingering.set(
     w.key,
-    setTimeout(() => w.run(() => !jobs().some((j) => !settled(j)) && allJobs.set(jobs().filter(kept))), LINGER),
+    setTimeout(() => w.run(() => allJobs.update((all) => all.filter((j) => !finished.has(j.id)))), LINGER),
   );
 }
 /** Lists things before any starts, so a person sees at once everything they brought in. */
@@ -153,7 +156,7 @@ export const stopJob = (id: string) => stops.get(id)?.();
 export function dismiss(id?: string) {
   const gone = jobs().filter((j) => (id ? j.id === id : settled(j)));
   gone.forEach((j) => (retries.delete(j.id), stops.delete(j.id)));
-  allJobs.set(jobs().filter((j) => !gone.includes(j)));
+  allJobs.update((all) => all.filter((j) => !gone.includes(j)));
 }
 
 /** Runs one job: its work is told how far it has got through `p`; a failure stays, with a retry. */

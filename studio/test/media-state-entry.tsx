@@ -2,7 +2,7 @@ import { keymap, mount, Text, View } from 'nsh';
 import { projectId } from '../api';
 import { bring, mediaDownloadHeard, mediaHeard, mediaState, waiting } from '../features/media-state';
 import { MediaChip } from '../features/preview-media';
-import { jobs } from '../features/imports';
+import { dismiss, jobs } from '../features/imports';
 import { focusScope, newScope, ScopeContext } from '../scope';
 import { composition, reviseProject } from '../store';
 
@@ -15,6 +15,9 @@ focusScope(editor);
 
 keymap.bind(
   {
+    f1: () => editor.run(() => void bring([file])),
+    f2: () => editor.run(() => projectId.set('editor')),
+    f3: () => editor.run(() => dismiss()),
     f5: () => {
       editor.run(() => void bring([file]));
       other.run(() => void bring([file]));
