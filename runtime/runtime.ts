@@ -21,7 +21,7 @@ import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
-import { applyGroupLook, frameLook, stageFilter } from './transitions.ts';
+import { applyGroupLook, cssBlur, frameLook, stageFilter } from './transitions.ts';
 import { motionCtx, seeded, settled, typedProps } from './component-ctx.ts';
 import { own, componentError, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, hiddenByProps, NO_CAM, type Cam } from '../core/depth.ts';
@@ -263,7 +263,7 @@ type Theme = 'light' | 'dark';
       const z = Number(p.z) || 0;
       e.style.zIndex = z ? String(Math.round(z * 100)) : '';
       const blur = (Number(p.blur) || 0) + (l.fixed ? 0 : cam.aperture * Math.abs(z - cam.focus));
-      e.style.filter = blur > 0.05 ? `blur(${(blur / (l.fixed ? 1 : cam.zoom)).toFixed(2)}px)` : '';
+      e.style.filter = cssBlur(blur, l.fixed ? 1 : cam.zoom);
       diag.box(e, p, `${bob}${p.clipW && p.clipH ? e.style.clipPath : ''}${blur}/${cam.zoom}`);
       if (l.type === 'text') {
         const full = String(p.text ?? '');

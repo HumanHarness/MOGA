@@ -203,6 +203,15 @@ async function bakeCaptured(ctx: Context, c: Compiled, target: BakeTarget, how: 
   }
 }
 
+/** Whether frames from..to draw an adjustment element. WebKit cannot grade them exactly (runtime/adjust.ts: no HTML in a
+ * canvas, so the LUT is only fitted), so such a second bakes with the export's own Chromium and plays as it renders. An
+ * adjustment element anywhere in a nested composition counts for every second. */
+function grades(c: Compiled, from: number, to: number): boolean {
+  const any = (k: Compiled, inside: (l: Compiled['groups'][number]['layers'][number]) => boolean) =>
+    k.groups.some((g) => g.layers.some((l) => l.type === 'adjustment' && inside(l)));
+  return any(c, (l) => l.startFrame < to && l.endFrame > from) || Object.values(c.nested ?? {}).some((k) => any(k, () => true));
+}
+
 async function bakeRendered(ctx: Context, c: Compiled, target: BakeTarget, how: DesktopSecond) {
   const { from, to, out, theme, counts, told, scale } = how;
   const fps = Math.round(c.meta.fps);
@@ -706,7 +715,7 @@ export const BAKE_OPERATIONS: Operation[] = [
               // Every stage in this bake reads the same revision, even if the project changes while an encoder waits.
               pinned ??= holdPin(ctx.project, target, c);
               const how = { ...look, scale, theme, views: i.views, from, to, out: tmp, counts, told };
-              if (!(await bakeCaptured(ctx, c, pinned, how, cache))) await bakeRendered(ctx, c, pinned, how);
+              if (grades(c, from, to) || !(await bakeCaptured(ctx, c, pinned, how, cache))) await bakeRendered(ctx, c, pinned, how);
             }
             ctx.signal?.throwIfAborted();
             fs.renameSync(tmp, file);

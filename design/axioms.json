@@ -56,6 +56,7 @@
         "core/sampler.ts",
         "core/fit-keys.ts",
         "core/grade.ts",
+        "core/lut-fit.ts",
         "core/i18n.ts",
         "ops/project.ts",
         "ops/components.ts",

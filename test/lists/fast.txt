@@ -12,6 +12,7 @@ test/bake-key.test.ts
 test/bake-prune.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
+test/blur-steps.test.ts
 test/bundles.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
@@ -139,6 +140,7 @@ test/live-sync.test.ts
 test/live-view.test.ts
 test/locales.test.ts
 test/log.test.ts
+test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/mcp.test.ts

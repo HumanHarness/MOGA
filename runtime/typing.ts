@@ -2,6 +2,7 @@
 // by unit.
 import { clamp, typeTimes, TYPE_FADE_FRAMES, MOTION_DEFAULTS } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
+import { cssBlur } from './transitions.ts';
 
 // the characters of a text typed so far (typed: 0–1), by grapheme so CJK and emoji never split
 const graphemes = (t: string) => Array.from(t);
@@ -90,7 +91,7 @@ export function paintUnits(
     span.style.opacity = String(clamp(v('char:opacity')));
     span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
     const b = v('char:blur');
-    span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
+    span.style.filter = cssBlur(b);
     // a weight wave: each unit's weight on the same curve, one after another (with font: flex it moves smoothly)
     span.style.fontWeight = q['char:fontWeight'] === undefined ? '' : String(Number(q['char:fontWeight']));
     i++;
