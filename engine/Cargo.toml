@@ -29,6 +29,18 @@ oxc_parser = "0.162"
 oxc_ast = "0.162"
 oxc_span = "0.162"
 
+# pictures (PNG, JPEG, WebP) decoded in Rust on every platform; video goes through each platform's own decoder
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+# video decoding through AVFoundation (macOS and iOS); the same objc2 0.6 family wgpu-hal 29 draws Metal with
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSError", "NSString", "NSURL", "NSValue", "NSObject"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFDictionary", "CFString", "CFNumber", "CFCGTypes"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-video", "CMBase", "CMTime", "CMTimeRange", "CMSampleBuffer", "CMFormatDescription", "CMSync"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "objc2", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn", "CVPixelFormatDescription"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-media", "objc2-core-foundation", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVMediaFormat", "AVTime", "AVAsynchronousKeyValueLoading"] }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # the device's own fonts (Core Text, DirectWrite, fontconfig)
 parley = { version = "0.14", default-features = false, features = ["std", "system"] }

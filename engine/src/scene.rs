@@ -129,6 +129,48 @@ pub enum Item {
         #[serde(default)]
         letter_spacing: Option<f64>,
     },
+    /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
+    /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
+    /// drawn inside the edge over it. `src` is a path, relative to the project's folder.
+    #[serde(rename_all = "camelCase")]
+    Image {
+        place: Place,
+        w: f64,
+        h: f64,
+        src: String,
+        #[serde(default)]
+        fit: Option<String>,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// A video clip, drawn as an image is: the frame it shows at still `still` of a composition at `fps`, chosen as
+    /// `moga still` chooses it (`media::still_frames`). The still is worked out from the layer's `in`, `start` and
+    /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
+    #[serde(rename_all = "camelCase")]
+    Video {
+        place: Place,
+        w: f64,
+        h: f64,
+        src: String,
+        still: i64,
+        fps: f64,
+        #[serde(default)]
+        fit: Option<String>,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
     /// Everything up to the matching `pop` is drawn through `matrix` (a, b, c, d, e, f as in CSS `matrix()`), at
     /// `opacity`, and inside the `clip` box (w, h in the pushed space) when there is one: a camera, a group, a nested
     /// composition.

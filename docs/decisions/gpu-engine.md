@@ -121,6 +121,24 @@ Everything but the first row is a feature of the engine to write (clips, masks a
 and split text are glyph ranges; video is an imported texture, IOSurface natively and WebCodecs `VideoFrame` on the
 web). The first row is the real question.
 
+## Pictures and video
+
+Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
+on macOS and iOS, MediaCodec on Android (not written yet), WebCodecs in the page on the web (the page hands frames in),
+and an ffmpeg process as the fallback on Linux and Windows. What is shared is the part that makes frames exact: which
+frame of a clip a still shows is chosen in Rust from the clip's frame times (`still_frames`), by the rule ffmpeg's fps
+filter uses and `ops/references.ts` gives the stage, so every backend shows the frame a render shows. A backend only
+decodes frame _i_. `moga-media` checks one against ffmpeg's stills, frame by frame, forward and shuffled (seeking).
+
+Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. A frame reaches the GPU as bytes uploaded to a
+texture for now; on Apple the decoder already asks for IOSurface-backed BGRA buffers, so the next step hands them to
+Metal without a copy (`apple_surface.rs`, shared with the hardware encoder). wgpu 29 has no import for MediaCodec's
+`AHardwareBuffer`; Android will need a Vulkan import through wgpu-hal or a copy a frame.
+
+A picture is drawn as a box is (fill, rounded corners, border) with the picture fitted inside its border as CSS
+`object-fit` fits it, turned as the file says (a phone video stored on its side). Its data shares the boxes' storage
+buffer: a fifth storage buffer is past what downlevel devices promise.
+
 ## The web
 
 The engine runs in the browser as Wasm on WebGPU, which Chrome and Edge (113+), Safari 26 and Firefox (141+ on
