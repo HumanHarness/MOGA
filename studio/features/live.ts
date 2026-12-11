@@ -3,7 +3,7 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
 // project is going (a package imported from the online library), which the card being imported shows.
 import { effect } from 'nsh';
-import { base, op, working, type Chat } from '../api';
+import { base, rpc, working } from '../api';
 import { here, perScope } from '../scope';
 import { paramWrites } from '../timeline-read';
 import { asset, chat, composition, follow, info, openTab, refresh, reviseProject, tabs, tell, timeline } from '../store';
@@ -120,7 +120,7 @@ async function chatChanged(id: string) {
   const w = here();
   const open = chat();
   if (open?.id !== id || working(open)) return;
-  const c = await op<Chat>('get_chat', { id }, w);
+  const c = await rpc('get_chat', { id }, w);
   if (chat.of(w)()?.id !== id) return;
   w.run(() => {
     chat.set(keepMessages(chat(), c));

@@ -16,30 +16,20 @@ import {
   serviceModels,
   writeProviders,
 } from '../../agent/providers.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { limitOf } from '../../agent/limits.ts';
 
 export const ENGINE_OPERATIONS: Operation[] = [
-  {
-    name: 'list_engines',
+  rpcOperation('list_engines', {
     fr: 'FR8',
     description:
       'Agents a conversation can run on, and whether each is ready here: api (the model service set up with set_provider), claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
-    input: { type: 'object', properties: {} },
     run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
-  },
-  {
-    name: 'list_agent_models',
+  }),
+  rpcOperation('list_agent_models', {
     fr: 'FR8',
     description:
       "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
-    input: {
-      type: 'object',
-      properties: {
-        q: { type: 'string', description: 'Only models whose id or name contains these words' },
-        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
-      },
-    },
     positional: ['q'],
     run: async (_ctx, i) => {
       const words = String(i.q ?? '')
@@ -98,9 +88,9 @@ export const ENGINE_OPERATIONS: Operation[] = [
           }),
         };
       });
-      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
+      return { groups: (await Promise.all([...agents, ...services])).filter((g) => g !== null) };
     },
-  },
+  }),
   {
     name: 'list_providers',
     fr: 'FR8',

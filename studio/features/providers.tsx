@@ -10,10 +10,9 @@ import { KeyField } from '../ui/key-field';
 import { Button } from '../ui/button';
 import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
 import { ADD, bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
-import { inApp, op, WEB } from '../api';
+import { inApp, op, rpc, WEB } from '../api';
 import { Icon } from '../ui/icon';
 import { engines, loadAgentModels, uiLocale } from '../store';
-import type { Engine } from '../api';
 import { t as tr } from 'nsh/i18n';
 import { providerSetup, type Answer, type Setup } from './provider-setup';
 
@@ -106,7 +105,7 @@ function providerForm() {
     }
     try {
       await loadProviders();
-      engines.set(await op<Engine[]>('list_engines'));
+      engines.set(await rpc('list_engines', {}));
       // the composer's model menu lists the service's models from now on
       void loadAgentModels(true);
     } catch (e) {
@@ -505,7 +504,7 @@ export function KeySetup() {
   const recheck = async () => {
     rechecking.set(true);
     try {
-      engines.set(await op<Engine[]>('list_engines'));
+      engines.set(await rpc('list_engines', {}));
       void loadAgentModels(true);
       if (!engines().some((e) => e.ok)) status.set({ ok: false, text: tr('chat.setup.still_none') });
     } catch (e) {

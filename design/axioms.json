@@ -394,6 +394,7 @@
         "core/composition-rpc.ts",
         "core/edit-rpc.ts",
         "core/frame-rpc.ts",
+        "core/chat-rpc.ts",
         "core/note-rpc.ts",
         "core/example-rpc.ts",
         "core/change-rpc.ts",
