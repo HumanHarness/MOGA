@@ -42,12 +42,13 @@ use super::{Backend, Codec, Planes, Rate, Settings, Summary};
 use crate::apple_surface;
 
 /// VideoToolbox's `Quality` (0 to 1) for an x264 CRF, so `render`'s final (CRF 18) and draft (26) ask the hardware
-/// encoder for about the same fidelity. Measured on the Mac mini (M-series) against libx264 on the same NV12 input:
-/// see docs/decisions/gpu-engine.md, Export. Clamped to what the encoder takes.
+/// encoder for about the same fidelity. Measured on an M2 Pro on engine/fixture/source/film.tsx against today's export
+/// step (libx264 veryfast): CRF 18 is 48.1 dB, Quality 0.7 48.0 dB; CRF 26 is 39.6 dB, Quality 0.5 40.3 dB (see
+/// docs/decisions/gpu-engine.md, Export). Clamped to what the encoder takes.
 pub fn quality_for_crf(crf: f32) -> f32 {
     // linear between the two measured points, final and draft
-    const FINAL: (f32, f32) = (18.0, 0.65);
-    const DRAFT: (f32, f32) = (26.0, 0.45);
+    const FINAL: (f32, f32) = (18.0, 0.7);
+    const DRAFT: (f32, f32) = (26.0, 0.5);
     let q = FINAL.1 + (crf - FINAL.0) * (DRAFT.1 - FINAL.1) / (DRAFT.0 - FINAL.0);
     q.clamp(0.0, 1.0)
 }
@@ -59,6 +60,10 @@ const RING: usize = 8;
 #[derive(Default)]
 struct Encoded {
     samples: VecDeque<CFRetained<CMSampleBuffer>>,
+    /// ring buffers VideoToolbox may still be reading: set when a frame is submitted, cleared when its callback comes
+    /// (encoded, failed or dropped). VideoToolbox's hold on a buffer shows in no retain count we can see, and the
+    /// textures keep each IOSurface in use, so this is the only sign a buffer is free to draw into again.
+    busy: [bool; RING],
     error: Option<String>,
 }
 
@@ -78,7 +83,7 @@ pub struct VideoToolbox {
 
 unsafe extern "C-unwind" fn on_encoded(
     refcon: *mut c_void,
-    _frame: *mut c_void,
+    frame: *mut c_void,
     status: i32,
     _flags: VTEncodeInfoFlags,
     sample: *mut CMSampleBuffer,
@@ -86,6 +91,10 @@ unsafe extern "C-unwind" fn on_encoded(
     // SAFETY: refcon is the boxed Mutex<Encoded>, which outlives the session (finish and drop invalidate it first)
     let encoded = unsafe { &*(refcon as *const Mutex<Encoded>) };
     let Ok(mut e) = encoded.lock() else { return };
+    // the frame's refcon is its ring index
+    if let Some(b) = e.busy.get_mut(frame as usize) {
+        *b = false;
+    }
     if status != 0 {
         e.error.get_or_insert(format!(
             "VideoToolbox could not encode a frame (OSStatus {status})"
@@ -346,10 +355,14 @@ impl Backend for VideoToolbox {
     }
 
     fn planes(&mut self) -> Result<Planes, String> {
-        // a buffer the encoder has let go of: only the ring holds it
+        // a buffer the encoder has finished with
         let since = Instant::now();
         let i = loop {
-            if let Some(i) = self.ring.iter().position(|(pb, _)| pb.retain_count() == 1) {
+            let free = {
+                let e = self.encoded.lock().map_err(|_| "encoder state poisoned")?;
+                e.busy.iter().position(|b| !b)
+            };
+            if let Some(i) = free {
                 break i;
             }
             self.drain()?;
@@ -369,6 +382,10 @@ impl Backend for VideoToolbox {
     fn submit(&mut self, n: u64) -> Result<(), String> {
         let i = self.lent.take().ok_or("submit without planes")?;
         let pb = &self.ring[i].0;
+        self.encoded
+            .lock()
+            .map_err(|_| "encoder state poisoned")?
+            .busy[i] = true;
         // SAFETY: the GPU finished writing the buffer (Encoder::frame waited); VideoToolbox retains it while encoding
         let status = unsafe {
             self.session.encode_frame(
@@ -376,11 +393,15 @@ impl Backend for VideoToolbox {
                 CMTime::new(n as i64 * 1000, self.timescale),
                 CMTime::new(1000, self.timescale),
                 None,
-                std::ptr::null_mut(),
+                i as *mut c_void,
                 std::ptr::null_mut(),
             )
         };
         if status != 0 {
+            self.encoded
+                .lock()
+                .map_err(|_| "encoder state poisoned")?
+                .busy[i] = false;
             return Err(format!(
                 "VideoToolbox refused frame {n} (OSStatus {status})"
             ));

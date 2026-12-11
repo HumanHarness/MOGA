@@ -272,13 +272,13 @@ impl Encoder {
             pass.draw(0..3, 0..1);
         }
         let index = queue.submit([enc.finish()]);
-        // the encoder reads the planes once this returns
+        // the encoder reads the planes once this returns; a GPU that never finishes fails the export instead of hanging it
         device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(index),
-                timeout: None,
+                timeout: Some(std::time::Duration::from_secs(5)),
             })
-            .map_err(|e| format!("poll: {e}"))?;
+            .map_err(|e| format!("frame {n}: the GPU did not finish the NV12 conversion: {e}"))?;
         self.backend.submit(n)?;
         self.frames += 1;
         Ok(())

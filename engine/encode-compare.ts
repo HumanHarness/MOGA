@@ -104,10 +104,18 @@ for (const run of (values.runs?.split(',') ?? DEFAULT_RUNS).map((r) => r.trim())
   rows.push({ run, encoder, seconds, fps: frames.length / seconds, kbps: (fs.statSync(file).size * 8) / (frames.length / fps) / 1000, ...measure(file) });
 }
 
-/** PSNR (mean and worst frame) and SSIM of a video against the reference PNGs, over RGB. */
+/** PSNR (mean and worst frame) and SSIM of a video against the reference PNGs, over RGB. The video is turned back into
+ * RGB with the matrix and range it is tagged with (BT.601 and limited range when untagged, as ffmpeg encodes then), so
+ * neither ffmpeg version's own guess decides the score. */
 function measure(file: string) {
+  const tags = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_space,color_range', '-of', 'json', file], {
+    encoding: 'utf8',
+  });
+  const { color_space: space, color_range: range } = JSON.parse(tags).streams[0] as { color_space?: string; color_range?: string };
+  const matrix = space === 'bt709' ? 'bt709' : 'bt601';
   const graph =
-    `[0:v]format=rgb24,split[a1][a2];[1:v]format=rgb24,split[b1][b2];` +
+    `[0:v]scale=in_color_matrix=${matrix}:in_range=${range === 'pc' ? 'full' : 'limited'},format=rgb24,split[a1][a2];` +
+    `[1:v]format=rgb24,split[b1][b2];` +
     `[a1][b1]psnr=stats_file=${path.join(out, 'psnr.log')}[p];[a2][b2]ssim[s];[p][s]vstack`;
   const r = spawnSync(
     ffmpeg,
