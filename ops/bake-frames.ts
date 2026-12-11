@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { checksum, readFrame } from './preview-rgba.ts';
 
 const MiB = 2 ** 20;
 const FRAME_BUDGET = 256 * MiB;
@@ -12,7 +13,7 @@ const SUFFIX = '.rgba.z';
 let seq = 0;
 
 /** Drop the oldest intermediates first. A partial capture and a published MP4 can never be mistaken for a frame. */
-export function pruneBakeFrames(dir: string, budget: number) {
+export function pruneBakeFrames(dir: string, budget: number, primary = false) {
   if (!fs.existsSync(dir)) return { bytes: 0, removed: false };
   const names = fs.readdirSync(dir);
   // A killed process may leave an unpublished intermediate. Never unlink a live writer's partial.
@@ -36,7 +37,7 @@ export function pruneBakeFrames(dir: string, budget: number) {
   let bytes = files.reduce((sum, f) => sum + f.size, 0);
   let removed = false;
   for (const [i, f] of files.entries()) {
-    if (bytes <= Math.min(budget, FRAME_BUDGET) && files.length - i <= FRAME_LIMIT) break;
+    if (bytes <= (primary ? budget : Math.min(budget, FRAME_BUDGET)) && (primary || files.length - i <= FRAME_LIMIT)) break;
     fs.rmSync(f.file, { force: true });
     bytes -= f.size;
     removed = true;
@@ -45,14 +46,15 @@ export function pruneBakeFrames(dir: string, budget: number) {
 }
 
 /** Limit growth during a long bake without scanning the directory after every frame or second. */
-export function frameWriterBudget(dir: string, budget: number) {
+export function frameWriterBudget(dir: string, budget: number, primary = false) {
   let bytes = 0,
     files = 0;
   return (added: number) => {
     bytes += added;
     if (++files >= 128 || bytes >= BATCH_BYTES) {
-      pruneBakeFrames(dir, budget);
+      const pruned = pruneBakeFrames(dir, budget, primary).removed;
       bytes = files = 0;
+      return pruned;
     }
   };
 }
@@ -64,26 +66,13 @@ function compress(px: Buffer): Promise<Buffer> {
     zlib().zstdCompress(px, { params: { [zlib().constants.ZSTD_c_compressionLevel]: 1 } }, (err, bytes) => (err ? fail(err) : ok(bytes))),
   );
 }
-// Bind the packed bytes to their frame identity and verify the decompressed RGBA length.
-const checksum = (file: string, bytes: Buffer) => crypto.createHash('sha256').update(path.basename(file)).update(bytes).digest();
-async function readFrame(file: string, size: number): Promise<Buffer | undefined> {
-  try {
-    const handle = await fs.promises.open(file, 'r');
-    let bytes: Buffer;
-    try {
-      // Even incompressible Zstandard output has less than 1% framing overhead. Bound allocation on a malformed file.
-      if ((await handle.stat()).size > size * 1.01 + 1024) return;
-      bytes = await handle.readFile();
-    } finally {
-      await handle.close();
-    }
-    const packed = bytes.subarray(32);
-    if (!checksum(file, packed).equals(bytes.subarray(0, 32))) return;
-    const px = await new Promise<Buffer>((ok, fail) => zlib().zstdDecompress(packed, { maxOutputLength: size }, (err, bytes) => (err ? fail(err) : ok(bytes))));
-    if (px.length === size) return px;
-  } catch {
-    // Absent, evicted, truncated or corrupt: ask this same capture backend for it.
-  }
+export function bakeFrameFile(backend: string, key: string) {
+  return (
+    crypto
+      .createHash('sha256')
+      .update(backend + ':' + key)
+      .digest('hex') + SUFFIX
+  );
 }
 
 export type BakeCounts = { drawn: number; reused: number; encodes: number };
@@ -110,15 +99,7 @@ export async function feedBakeFrames(o: {
   if (cacheable) fs.mkdirSync(o.dir, { recursive: true });
   for (let start = 0; start < o.keys.length; start += batch) {
     o.signal?.throwIfAborted();
-    const files = o.keys.slice(start, start + batch).map((key) =>
-      path.join(
-        o.dir,
-        crypto
-          .createHash('sha256')
-          .update(o.backend + ':' + key)
-          .digest('hex') + SUFFIX,
-      ),
-    );
+    const files = o.keys.slice(start, start + batch).map((key) => path.join(o.dir, bakeFrameFile(o.backend, key)));
     const hits = await Promise.all(files.map((file) => (cacheable && !o.fresh ? readFrame(file, o.size) : undefined)));
     const missing = hits.flatMap((px, i) => (px ? [] : [o.from + start + i]));
     let i = 0;

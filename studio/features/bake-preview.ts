@@ -11,13 +11,14 @@
 //      Frames painted live are not kept: reading them back from the preview costs what baking them does.
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
+import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
 import { BAKES, base, op } from '../api';
 import { composition, lang, mode, playhead, playing, previewRevision, timeline } from '../store';
 import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, bakeWhilePlaying, previewMotion, previewScale, sharedThread } from './preview-quality';
 import { here, scopeEffect } from '../scope';
-import { baked, baking, checked, endAttempt, startView } from './bake-status';
+import { baked, baking, checked, endAttempt, bakeView, publishFrames, repairFrames, startView } from './bake-status';
 import { openGroup, layerSpan } from './layer-focus';
 import { looking } from './feedback';
 import { post } from './preview-stage';
@@ -126,7 +127,8 @@ export function bakeAsShown() {
       previewScale: detail,
       ...(language ? { lang: language } : {}),
     };
-    const read = () => op<{ seconds: number; baked: number[]; keys?: Record<number, string> }>('bake_status', look, w, gone.signal);
+    const read = () =>
+      op<{ seconds: number; baked: number[]; keys?: Record<number, string>; frameParts?: PreviewFrames[] }>('bake_status', look, w, gone.signal);
     const queue = (s: number) => {
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
       let views: number | undefined;
@@ -156,12 +158,14 @@ export function bakeAsShown() {
           const began = performance.now();
           const fresh = benchFresh(s);
           try {
-            const r = await op<{ baked?: number; kept?: number; skipped?: number; pruned?: boolean; keys?: Record<number, string> }>(
-              'bake',
-              { ...look, request, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) },
-              w,
-              signal,
-            );
+            const r = await op<{
+              baked?: number;
+              kept?: number;
+              skipped?: number;
+              pruned?: boolean;
+              keys?: Record<number, string>;
+              frameParts?: PreviewFrames[];
+            }>('bake', { ...look, request, keep: bakeCache(), seconds: [s], ...(views ? { views } : {}), ...(fresh ? { fresh } : {}) }, w, signal);
             if (!now()) return;
             signal.throwIfAborted();
             const remaining = r.pruned ? await read().catch(() => null) : null;
@@ -172,7 +176,11 @@ export function bakeAsShown() {
             w.run(() => {
               if (r.pruned) checked(view, remaining?.baked ?? [], true, remaining?.keys);
               baked(view, s, !published, remaining ? remaining.keys?.[s] : r.keys?.[s]);
-              post({ type: 'baked' });
+              const parts = remaining?.frameParts ?? r.frameParts;
+              if (parts) {
+                publishFrames(view, parts, !!remaining);
+                post({ type: 'frame-parts', parts, replace: !!remaining });
+              } else post({ type: 'baked' });
               resume();
             });
             // where the stage shares the UI's thread, baking takes at most about half of it: as long again as the
@@ -203,14 +211,66 @@ export function bakeAsShown() {
       const have = new Set(disk?.baked);
       w.run(() => {
         checked(view, disk?.baked ?? [], false, disk?.keys);
-        post({ type: 'baked' });
+        if (disk?.frameParts) {
+          publishFrames(view, disk.frameParts, true);
+          post({ type: 'frame-parts', parts: disk.frameParts, replace: true });
+        } else post({ type: 'baked' });
         resume();
       });
       for (let s = Math.floor(span?.from ?? 0); s < Math.min(disk?.seconds ?? Infinity, Math.ceil(span?.to ?? tl.duration)); s++) {
         if (!have.has(s)) queue(s);
       }
     };
+    const repair = repairFrames();
+    let pending: { frame: number; expectedSegment: string } | null = null;
+    let busy = false;
+    repair.need = (frame, expectedSegment) => {
+      const p = bakeView().frameParts?.find((p) => p.second === Math.floor(frame / p.fps));
+      if (!now() || !p || p.segment !== expectedSegment || p.files[frame % p.fps] || p.width * p.height * 4 > 32 * 2 ** 20) return;
+      pending = { frame, expectedSegment };
+      void fillLatest();
+    };
+    async function fillLatest() {
+      if (busy || !pending || !now()) return;
+      const target = pending;
+      pending = null;
+      busy = true;
+      try {
+        const r = await op<{ frameParts?: PreviewFrames[]; pruned?: boolean }>(
+          'bake',
+          { ...look, ...target, views: 1, keep: w.run(bakeCache) },
+          w,
+          gone.signal,
+        );
+        if (!now() || !r.frameParts) return;
+        const remaining = r.pruned ? await read() : null;
+        if (!now()) return;
+        w.run(() => {
+          if (remaining) checked(view, remaining.baked, true, remaining.keys);
+          const parts = remaining?.frameParts ?? r.frameParts!;
+          publishFrames(view, parts, !!remaining);
+          post({ type: 'frame-parts', parts, replace: !!remaining });
+          resume();
+        });
+      } catch {
+        // The requested time is already drawn live. The background queue can retry.
+      } finally {
+        busy = false;
+        if (pending) void fillLatest();
+      }
+    }
+    const repaired = new Set<number>();
+    repair.queue = (s) => {
+      if (now() && !repaired.has(s)) {
+        repaired.add(s);
+        queue(s);
+      }
+    };
     void untracked(collect);
-    return () => gone.abort();
+    return () => {
+      repair.need = null;
+      repair.queue = null;
+      gone.abort();
+    };
   });
 }

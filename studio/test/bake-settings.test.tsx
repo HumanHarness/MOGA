@@ -19,3 +19,15 @@ test('switching back confirms the current files and retries only the interrupted
   expect(app.shows('text:progress [0,0,0.5]')).toBe(true);
   expect(app.shows('text:bakes [0.5/0.5/en/1,0.5/0.5/en/1]')).toBe(true);
 });
+
+test('a partial gray bar follows the visible frames and demand keeps the latest scrub', async () => {
+  const app = await open('./bake-settings-entry.tsx');
+  await app.keyboard.press('f9');
+  await app.waitFor('text:needs [] ranges [0-1]');
+  await app.keyboard.press('f10');
+  await app.waitFor('text:needs [5] ranges [0-1]');
+  await app.keyboard.press('f7');
+  await app.waitFor('text:needs [5,12] ranges [0-1,5-6]');
+  await app.keyboard.press('f7');
+  await app.waitFor('text:needs [5,12] ranges [0-1,5-6,12-13]');
+});

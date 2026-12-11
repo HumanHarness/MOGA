@@ -881,7 +881,6 @@ type Theme = 'light' | 'dark';
     previewFrame(lastT);
   }
   window.renderFrame = renderFrame;
-  // frame-exact entry point for renders: frame n is always t = n / fps
   window.renderFrameIndex = (n: number) => renderFrame(n / C.meta.fps);
   // ?diag=1: the spans kept while it ran (runtime/diag.ts)
   if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
@@ -890,6 +889,7 @@ type Theme = 'light' | 'dark';
     setBakeScale: baked.setScale,
     setTheme,
     refreshBake: baked.refresh,
+    frameParts: baked.frameParts,
     inspectFrame(at = lastT) {
       if (view && liveTime !== at) paintLive(at);
     },

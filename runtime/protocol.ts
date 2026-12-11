@@ -41,6 +41,7 @@ export type Stage = {
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
   refreshBake(): void;
+  frameParts(parts: import('../core/preview-frames.ts').PreviewFrames[] | null, replace?: boolean): void;
   /** Updates layer geometry for a pick on a frame the preview showed from a baked segment. */
   inspectFrame(t?: number): void;
   setTheme(theme: 'light' | 'dark'): void;

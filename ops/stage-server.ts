@@ -16,6 +16,7 @@ import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
 import { REPO, type Project } from './project.ts';
+import { readFrame } from './preview-rgba.ts';
 import { stageDocAt } from './review.ts';
 
 type Res = ServerResponse;
@@ -170,6 +171,24 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       (c) => (u.searchParams.has('meta') ? json(res, 200, { frames: c.frames, rate: c.rate, channels: c.channels }) : sendFile(res, c.file, req.headers.range)),
       (e: Error) => json(res, 500, { ok: false, error: e.message }),
     );
+    return true;
+  }
+  // Only immutable, checksummed preview frames. Decompression stays bounded by the capture budget.
+  const raw = /^\/baked\/rgba\/([0-9a-f]{64})$/.exec(u.pathname);
+  if (raw) {
+    const size = Number(u.searchParams.get('bytes'));
+    if (!Number.isSafeInteger(size) || size < 4 || size > 32 * 2 ** 20) return (res.writeHead(400).end(), true);
+    void readFrame(path.join(project.dir, 'out', 'baked', 'frames', raw[1] + '.rgba.z'), size, true).then((bytes) => {
+      if (!bytes) return res.writeHead(404).end();
+      res
+        .writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-length': bytes.length,
+          'cache-control': 'no-store',
+          'access-control-allow-origin': '*',
+        })
+        .end(bytes);
+    });
     return true;
   }
   const folder = ['media', 'sites', 'baked'].find((d) => u.pathname.startsWith(`/${d}/`));
