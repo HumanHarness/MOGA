@@ -140,8 +140,9 @@ and existing components are rewritten into it, by AI, in bulk.
 - **What is not supported fails loudly.** The compiler names the property, the node and what to write instead, and a
   rendered frame comes back with every check, so an agent can see what it drew and fix it without a person. The
   rewrite of the existing components is that loop run over each one.
-- **The Code layer.** A layer whose content is such a format file. It declares its parameters (type, default, range),
-  and the engine reads which ones vary and which can be keyframed, and shows those as tracks on the layer in the
+- **The Code layer.** A layer whose content is such a format file. It declares its parameters as a Blender geometry
+  node group declares its interface: type, default, range, group (for the panel), and a stable id kept apart from the
+  display name. The engine reads which ones vary and which can be keyframed, and shows those as tracks on the layer in the
   timeline. Keyframes are the AI's to set and the user's to adjust. Parameter ids are stable: when the AI edits the
   code, keyframes the user set on a parameter stay on it. Inside one layer the AI can write several nodes wired into
   a small node graph and expose only the parameters it chooses on the layer.
@@ -199,15 +200,28 @@ nodes laid over it.
    (`r: t => 40 + 10 * sin(t)`, shown but not dragged, like an After Effects expression). The
    prototype compiles all three; an expression may use `t`, `PI`, + - * / %, parentheses and `sin`, `cos`, `abs`,
    `min`, `max`, `floor`, `pow`, `sqrt`, `clamp`, `mix` (with or without `Math.`), and lint names anything else with a
-   did-you-mean.
+   did-you-mean. This follows Blender's driver "simple expressions": a restricted syntax that never runs a script,
+   compiled once to a small stack program (constants folded), and marked by whether it reads `t`. One that does not
+   is the same at every time; lint says to write the number, and a cache can keep it.
    - **Keyframes follow Caddis's model**: four interpolations per key (hold, linear, smooth, bezier), three handle modes
      (auto, linked, broken), spatial curves for positions (the path between two keys is itself a curve that can be
      edited), and named easing presets. The prototype's `ease` names and `spring` become presets on top of that model.
 6. **A frame depends only on `t`.** Nothing is kept from one frame to the next, so any time can be drawn on its own
-   and preview and export agree. An effect that needs state across frames (particles, feedback) is a Solver node.
+   and preview and export agree. An effect that needs state across frames (particles, feedback) is a Solver node. A
+   Solver has a fixed seed and a fixed step, and declares a warm-up time (how long it runs before its first visible
+   frame). Moving back in time recomputes it from the start or from the nearest checkpoint, so a frame comes out the
+   same whichever way the playhead arrived.
 
-This is the starting point. Caddis has been read (point 1, the cache in point 2, the keyframe model in point 5);
-references from Blender and game engines will add to it.
+This is the starting point. Caddis has been read (point 1, the cache in point 2, the keyframe model in point 5), and
+so have Blender, Unity, Unreal and Godot (the expression syntax in point 5, the Solver in point 6, the parameter
+interface in the Code layer).
+
+**AI edits the file; MCP shows what came of it.** The popular Blender MCP servers, the official one included, make
+every change by running arbitrary Python, and their troubles come from that: security holes, timeouts on the main
+thread, and mistakes from a hidden "current frame". Unity's and Unreal's tools keep splitting (Unreal's official
+server has 830, found only through search). MOGA parses the source and never runs it, so none of that applies; MCP
+reads back diagnostics, values and frames. Its value query is batched: several elements at several times in one
+call (a Unity community server measured 30+ calls falling to 2 or 3 this way).
 
 ## The project is code
 

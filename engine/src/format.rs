@@ -71,7 +71,7 @@ pub enum Param {
     Fixed(Value),
     Keys(Vec<Key>),
     /// `t => 540 + 40 * sin(t * 2)`: drawn every frame, shown in the timeline, not draggable
-    Expr(Expr),
+    Expr(Program),
 }
 
 /// A value computed from `t` (seconds). Plain arithmetic and a few pure functions, so a frame still depends on `t` alone.
@@ -121,36 +121,137 @@ const FUNCS: &[(&str, Func, usize)] = &[
     ("mix", Func::Mix, 3),
 ];
 
+/// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
+/// a few instructions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Program {
+    code: Vec<Inst>,
+    /// false when the value is the same at every time, so a cache keyed on parameters can keep it
+    pub uses_t: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Inst {
+    Num(f64),
+    T,
+    Neg,
+    Bin(Op),
+    Call(Func),
+}
+
+impl Program {
+    pub fn new(e: &Expr) -> Program {
+        fn emit(e: &Expr, code: &mut Vec<Inst>) {
+            match e {
+                Expr::Num(n) => code.push(Inst::Num(*n)),
+                Expr::T => code.push(Inst::T),
+                Expr::Neg(a) => {
+                    emit(a, code);
+                    code.push(Inst::Neg);
+                }
+                Expr::Bin(op, a, b) => {
+                    emit(a, code);
+                    emit(b, code);
+                    code.push(Inst::Bin(*op));
+                }
+                Expr::Call(f, args) => {
+                    args.iter().for_each(|a| emit(a, code));
+                    code.push(Inst::Call(*f));
+                }
+            }
+        }
+        let e = e.fold();
+        let mut code = vec![];
+        emit(&e, &mut code);
+        Program {
+            uses_t: code.contains(&Inst::T),
+            code,
+        }
+    }
+
+    pub fn run(&self, t: f64) -> f64 {
+        let mut st: Vec<f64> = Vec::with_capacity(8);
+        for i in &self.code {
+            match *i {
+                Inst::Num(n) => st.push(n),
+                Inst::T => st.push(t),
+                Inst::Neg => {
+                    let a = st.pop().unwrap_or(0.0);
+                    st.push(-a);
+                }
+                Inst::Bin(op) => {
+                    let b = st.pop().unwrap_or(0.0);
+                    let a = st.pop().unwrap_or(0.0);
+                    st.push(bin(op, a, b));
+                }
+                Inst::Call(f) => {
+                    let n = FUNCS
+                        .iter()
+                        .find(|(_, g, _)| *g == f)
+                        .map_or(1, |(.., n)| *n);
+                    let at = st.len().saturating_sub(n);
+                    let v = call(f, &st[at..]);
+                    st.truncate(at);
+                    st.push(v);
+                }
+            }
+        }
+        st.pop().unwrap_or(0.0)
+    }
+}
+
+fn bin(op: Op, a: f64, b: f64) -> f64 {
+    match op {
+        Op::Add => a + b,
+        Op::Sub => a - b,
+        Op::Mul => a * b,
+        Op::Div => a / b,
+        Op::Rem => a % b,
+    }
+}
+
+fn call(f: Func, a: &[f64]) -> f64 {
+    match f {
+        Func::Sin => a[0].sin(),
+        Func::Cos => a[0].cos(),
+        Func::Abs => a[0].abs(),
+        Func::Min => a[0].min(a[1]),
+        Func::Max => a[0].max(a[1]),
+        Func::Floor => a[0].floor(),
+        Func::Pow => a[0].powf(a[1]),
+        Func::Sqrt => a[0].sqrt(),
+        Func::Clamp => a[0].clamp(a[1].min(a[2]), a[2].max(a[1])),
+        Func::Mix => a[0] + (a[1] - a[0]) * a[2],
+    }
+}
+
 impl Expr {
+    /// constant parts worked out once, at compile time
+    fn fold(&self) -> Expr {
+        let e = match self {
+            Expr::Neg(a) => Expr::Neg(Box::new(a.fold())),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.fold()), Box::new(b.fold())),
+            Expr::Call(f, args) => Expr::Call(*f, args.iter().map(Expr::fold).collect()),
+            e => e.clone(),
+        };
+        let constant = match &e {
+            Expr::Neg(a) => matches!(**a, Expr::Num(_)),
+            Expr::Bin(_, a, b) => matches!(**a, Expr::Num(_)) && matches!(**b, Expr::Num(_)),
+            Expr::Call(_, args) => args.iter().all(|a| matches!(a, Expr::Num(_))),
+            _ => false,
+        };
+        if constant { Expr::Num(e.eval(0.0)) } else { e }
+    }
+
     pub fn eval(&self, t: f64) -> f64 {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
             Expr::Neg(a) => -a.eval(t),
-            Expr::Bin(op, a, b) => {
-                let (a, b) = (a.eval(t), b.eval(t));
-                match op {
-                    Op::Add => a + b,
-                    Op::Sub => a - b,
-                    Op::Mul => a * b,
-                    Op::Div => a / b,
-                    Op::Rem => a % b,
-                }
-            }
+            Expr::Bin(op, a, b) => bin(*op, a.eval(t), b.eval(t)),
             Expr::Call(f, args) => {
-                let a = |i: usize| args[i].eval(t);
-                match f {
-                    Func::Sin => a(0).sin(),
-                    Func::Cos => a(0).cos(),
-                    Func::Abs => a(0).abs(),
-                    Func::Min => a(0).min(a(1)),
-                    Func::Max => a(0).max(a(1)),
-                    Func::Floor => a(0).floor(),
-                    Func::Pow => a(0).powf(a(1)),
-                    Func::Sqrt => a(0).sqrt(),
-                    Func::Clamp => a(0).clamp(a(1).min(a(2)), a(2).max(a(1))),
-                    Func::Mix => a(0) + (a(1) - a(0)) * a(2),
-                }
+                let v: Vec<f64> = args.iter().map(|a| a.eval(t)).collect();
+                call(*f, &v)
             }
         }
     }
@@ -915,14 +1016,29 @@ impl Compiler<'_> {
                 return None;
             }
         };
-        let e = self.lower(body, spec, el)?;
+        let program = Program::new(&self.lower(body, spec, el)?);
+        if !program.uses_t {
+            let mut d = self.diag(
+                Severity::Warning,
+                "constant-expression",
+                format!(
+                    "`{}` does not use `t`, so it is the same at every time; write the number",
+                    spec.name
+                ),
+                f.span,
+            );
+            d.element = Some(el.into());
+            d.param = Some(spec.name.into());
+            d.suggestion = Some(fmt_num(program.run(0.0)));
+            self.out.diagnostics.push(d);
+        }
         self.out.editable.push(Editable {
             path: path.into(),
             start: f.span.start,
             end: f.span.end,
-            computed: true,
+            computed: program.uses_t,
         });
-        Some(Param::Expr(e))
+        Some(Param::Expr(program))
     }
 
     fn lower(&mut self, x: &Expression, spec: &Spec, el: &str) -> Option<Expr> {
@@ -1434,7 +1550,7 @@ impl Node {
         match self.props.get(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
             Some(Param::Keys(keys)) => sample(keys, t),
-            Some(Param::Expr(e)) => e.eval(t),
+            Some(Param::Expr(p)) => p.run(t),
             _ => d,
         }
     }
@@ -1708,6 +1824,12 @@ export default (
         let star = &out.comp.unwrap().nodes[1];
         assert!((star.num("x", 0.5, 0.0) - 740.0).abs() < 1e-9);
         assert_eq!(star.num("rotate", 1.0, 0.0), 45.0);
+        let p = Program::new(&Expr::Bin(
+            Op::Mul,
+            Box::new(Expr::Num(2.0)),
+            Box::new(Expr::Num(std::f64::consts::PI)),
+        ));
+        assert!(!p.uses_t && p.code.len() == 1);
     }
 
     #[test]
