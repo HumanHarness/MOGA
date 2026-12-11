@@ -10,6 +10,7 @@ test/bake-compression.test.ts
 test/bake-encode.test.ts
 test/bake-key.test.ts
 test/bake-prune.test.ts
+test/bake-store.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
 test/blur-steps.test.ts
