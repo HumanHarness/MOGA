@@ -11,7 +11,8 @@ import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Compiled, Doc, Layer } from '../../core/types.ts';
 import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
 import { CLEAR } from '../../core/ground.ts';
-import type { Operation } from '../operation.ts';
+import type { CompositionUse } from '../../core/timeline-rpc.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
@@ -278,36 +279,27 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     },
   },
   NEST_ELEMENTS,
-  {
-    name: 'used_in',
+  rpcOperation('used_in', {
     fr: 'FR1',
     idempotent: true,
     description:
       'The compositions that nest this one: one row per element that shows it (composition, element, the nested composition it sits in, its start and end in seconds). With t (seconds into this composition), each row also gives at: the time in that composition where t of this one plays (in, start and rate of the element taken back, held inside its start and end). Empty for a composition nothing nests.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        t: { type: 'number', minimum: 0, description: 'A time in this composition (s): each row gives where it plays there' },
-      },
-    },
     positional: ['composition', 't'],
     run: (ctx, i) => {
-      const uses: { composition: string; element: string; name?: string; in: string; start: number; end: number; at?: number }[] = [];
+      const uses: CompositionUse[] = [];
       for (const n of ctx.project.list('compositions')) {
         if (n === i.composition || !MG.nestedNames(ctx.project.get('compositions', n)).includes(i.composition)) continue;
         const c = ctx.project.compiled({ composition: n });
         for (const l of MG.layersOf(c)) {
           if (l.type !== 'composition' || l.props.composition !== i.composition) continue;
-          const use: (typeof uses)[number] = { composition: n, element: l.id, ...(l.name ? { name: l.name } : {}), in: l.group, start: l.start, end: l.end };
+          const use: CompositionUse = { composition: n, element: l.id, ...(l.name ? { name: l.name } : {}), in: l.group, start: l.start, end: l.end };
           if (typeof i.t === 'number') use.at = outerTime(l.props, l.start, l.end, i.t, c.meta.fps, c.nested?.[i.composition]);
           uses.push(use);
         }
       }
       return uses;
     },
-  },
+  }),
   {
     name: 'add_code',
     fr: 'FR1',
