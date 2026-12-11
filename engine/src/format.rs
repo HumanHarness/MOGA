@@ -1140,6 +1140,21 @@ pub fn write_back(source: &str, path: &str, value: f64) -> Result<String, String
 // evaluating
 
 impl Comp {
+    /// Every character the composition's texts use: what its faces must cover.
+    pub fn chars(&self) -> String {
+        fn walk(nodes: &[Node], out: &mut String) {
+            for n in nodes {
+                if let Some(Param::Fixed(Value::Str(t))) = n.props.get("text") {
+                    out.push_str(t);
+                }
+                walk(&n.children, out);
+            }
+        }
+        let mut s = String::new();
+        walk(&self.nodes, &mut s);
+        s
+    }
+
     /// The frame at time `t` (seconds): every value sampled, a pure function of `t`.
     pub fn frame(&self, t: f64) -> Frame {
         let mut items = vec![];

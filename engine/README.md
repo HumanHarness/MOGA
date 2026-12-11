@@ -4,23 +4,37 @@ MOGA's frames drawn with wgpu by MOGA's own shaders (Parley lays out text), nati
 from display lists that `display-list.ts` samples with MOGA's own core. Why, and what it shows: [the
 decision](../docs/decisions/gpu-engine.md).
 
-| File                  | What it is                                                                         |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                        |
-| `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives        |
-| `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present     |
-| `src/shaders.wgsl`    | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers    |
-| `src/bin/moga-gpu.rs` | Native, no window: display lists to PNG, with timings                              |
-| `src/web.rs`          | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`          |
-| `display-list.ts`     | A composition at a frame as a display list (and what it leaves out, and why)       |
-| `frames.ts`           | Writes a composition's display lists and the stage's faces                         |
-| `fonts.ts`            | The faces the stage loads, with family, weight and unicode-range, as faces.json    |
-| `compare.ts`          | The same frames from the stage (`moga still`) and the engine: PSNR and diff images |
-| `coverage.ts`         | How much of a set of projects the engine draws                                     |
-| `web/`                | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)        |
-| `fixture/`            | Shapes and text with springs (`film`), Chinese and a device font (`zh`)            |
+| File                  | What it is                                                                             |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| `src/format.rs`       | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs |
+| `src/fonts.rs`        | The stage's `@font-face` faces, found and loaded by the engine itself                  |
+| `src/shapes.rs`       | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)      |
+| `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                            |
+| `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives            |
+| `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present         |
+| `src/shaders.wgsl`    | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers        |
+| `src/bin/moga-gpu.rs` | Native, no window: display lists to PNG, with timings                                  |
+| `src/web.rs`          | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`              |
+| `display-list.ts`     | A composition at a frame as a display list (and what it leaves out, and why)           |
+| `frames.ts`           | Writes a composition's display lists and the stage's faces                             |
+| `fonts.ts`            | The faces the stage loads, with family, weight and unicode-range, as faces.json        |
+| `compare.ts`          | The same frames from the stage (`moga still`) and the engine: PSNR and diff images     |
+| `coverage.ts`         | How much of a set of projects the engine draws                                         |
+| `web/`                | The page, its server, and `check.ts` (Wasm against native, pixel for pixel)            |
+| `fixture/`            | Shapes and text with springs (`film`), Chinese and a device font (`zh`)                |
 
 ## Run it
+
+From source, with nothing between it and the GPU:
+
+```sh
+cargo build --release --manifest-path engine/Cargo.toml
+engine/target/release/moga-gpu --source engine/fixture/source/film.tsx --out engine/out/film
+engine/target/release/moga-gpu --source engine/fixture/source/film.tsx --check   # diagnostics as JSON
+node engine/fixture/source/poster.ts && engine/target/release/moga-gpu --source engine/fixture/source/poster.tsx --json --repeat 3
+```
+
+Against the DOM stage, through display lists sampled by MOGA's TypeScript core:
 
 ```sh
 cargo build --release --manifest-path engine/Cargo.toml

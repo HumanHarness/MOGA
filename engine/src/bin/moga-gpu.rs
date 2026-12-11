@@ -68,6 +68,7 @@ fn run() -> Result<(), String> {
     }
     // a source file is compiled here, in process, and sampled here: nothing in between
     let mut compile_ms = None;
+    let mut chars = None::<String>;
     let mut sample_ms = None;
     let list: Vec<Line> = if let Some(src) = &source {
         let text = std::fs::read_to_string(src).map_err(|e| format!("{src}: {e}"))?;
@@ -88,6 +89,7 @@ fn run() -> Result<(), String> {
             }
         }
         let comp = compiled.comp.ok_or("nothing compiled")?;
+        chars = Some(comp.chars());
         let last = to.unwrap_or(((comp.duration * comp.fps).ceil() as u64).saturating_sub(1));
         let t = Instant::now();
         let list: Vec<Line> = (from..=last)
@@ -112,6 +114,31 @@ fn run() -> Result<(), String> {
     }
 
     let mut painter = Painter::new(!no_device_fonts);
+    // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
+    if faces.is_none()
+        && let Some(chars) = &chars
+    {
+        let start = source
+            .as_deref()
+            .map(std::path::Path::new)
+            .and_then(|p| p.canonicalize().ok());
+        let runtime = start
+            .iter()
+            .flat_map(|p| p.ancestors())
+            .chain(
+                std::env::current_dir()
+                    .ok()
+                    .iter()
+                    .flat_map(|p| p.ancestors())
+                    .collect::<Vec<_>>(),
+            )
+            .map(|d| d.join("runtime"))
+            .find(|r| r.join("stage.html").exists());
+        if let Some(runtime) = runtime {
+            let all = moga_gpu::fonts::stage_faces(&runtime)?;
+            moga_gpu::fonts::add_used(&mut painter, &all, chars)?;
+        }
+    }
     if let Some(list) = &faces {
         let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
         let faces: Vec<Face> = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;

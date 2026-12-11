@@ -33,6 +33,7 @@ oxc_span = "0.162"
 # the device's own fonts (Core Text, DirectWrite, fontconfig)
 parley = { version = "0.14", default-features = false, features = ["std", "system"] }
 pollster = "1"
+base64 = "0.22"
 png = "0.18"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
