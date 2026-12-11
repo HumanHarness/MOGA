@@ -261,6 +261,11 @@ sends with each bake. It never drops a frame nearer than the second being baked:
 stops and that second plays live. Such a second is baked again once the playhead arrives in it or within two seconds
 before it (`retryNear` in `studio/features/bake-preview.ts`), once per arrival, since the frames the budget drops are
 then the ones farther from the new playhead; a second that failed or that the bake skips is not.
+Frame preview is on by default on macOS (_decided 2026-12-11_): at the window's bake size, 4K at 0.5 and the 1080p,
+code and 60 s scenarios played as much from the cache as segments did, scrubbed 2–12× faster and showed an edited
+frame baked 4–15× sooner, for up to 30 % longer cold bakes and 10–40× the disk
+([numbers](../../bench/preview-frames/README.md#at-the-windows-bake-size-default-on)). 4K baked whole still plays
+mostly live (the read-ahead cannot keep up with 33 MiB frames); the switch in Settings › General turns it off.
 
 **The module.** One owner per platform runs the queue (current > ahead > background): `want(range, priority)`,
 `show(n)`, `pause()`. On the desktop it is a helper process the app starts (the capture processes, the encoder, the
