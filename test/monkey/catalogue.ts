@@ -139,6 +139,26 @@ const sec = (v: unknown) => (typeof v === 'number' ? v : 0);
 const length = (s: Scope) => sec(s.doc.meta!.duration);
 const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(e.end));
 
+/** The trims trim_elements takes on this element: an edge and a whole number of frames that keep it at least a frame
+ * long, inside the composition's clock, and showing what its source has (timeline.md §3, I1). */
+const trims = (s: Scope, e: Layer): ['head' | 'tail', string][] => {
+  const fps = Number(s.doc.meta!.fps);
+  const start = sec(e.start),
+    end = endOf(s, e);
+  const rate = Number(e.props?.rate ?? 1),
+    at = Number(e.props?.in ?? 0);
+  const plays = e.type === 'composition' || e.type === 'video';
+  const nested = e.type === 'composition' ? s.docs[e.props?.composition as string] : undefined;
+  const has = nested && !e.props?.loop && !e.props?.hold ? sec(nested.meta!.duration) : Infinity;
+  const out: ['head' | 'tail', string][] = [];
+  for (const k of [-1, 1, 2]) {
+    const d = k / fps;
+    if (start + d >= 0 && start + d <= end - 1 / fps && (!plays || at + d * rate >= 0)) out.push(['head', `${k}f`]);
+    if (end + d >= start + 1 / fps && (k < 0 || at + (end + d - start) * rate <= has + 1e-9)) out.push(['tail', `${k}f`]);
+  }
+  return out;
+};
+
 // ------------------------------------------------------------------ compositions
 /** The composition the oracles render; every other one is nested in it, or not shown at all. */
 export const ROOT = 'film';
@@ -259,6 +279,18 @@ export const OPERATIONS: readonly Operation[] = [
     make: (s, e, r) => {
       const end = endOf(s, e!);
       return edit(s, e!, { end: Math.min(length(s), Math.max(sec(e!.start) + 0.25, end + pick(r, [-0.5, -0.25, 0.25]))) });
+    },
+  },
+  {
+    category: 'timing',
+    name: 'trim',
+    on: KINDS,
+    enabled: (s, e) => !!e && trims(s, e).length > 0,
+    // As the timeline trims (trim_elements, docs/decisions/timeline.md §5): a whole number of frames, so it is exact at
+    // any of the fixture's frame rates.
+    make: (s, e, r) => {
+      const [edge, by] = pick(r, trims(s, e!));
+      return { op: 'trim_elements', input: { composition: s.name, elements: [e!.id], edge, by } };
     },
   },
   {

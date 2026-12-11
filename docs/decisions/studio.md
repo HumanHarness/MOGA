@@ -572,16 +572,16 @@ composition, and two edits to different elements never rewrite each other ([docu
 **Editing is operations.** Every gesture is an operation the CLI, MCP and the Studio share, so an agent does what a
 person does with the same call:
 
-| Gesture | Operation | |
-|---|---|---|
-| Drag an edge | `edit_elements` (`start`/`end`; the head also moves `in`) | exists |
-| Drag an edge with ripple | `edit_elements { ripple }` | new argument |
-| Move, or to another track of the same kind | `edit_elements` (`start`, `end`, `track`); what it lands on is cut away (overwrite) | `track`, `overwrite` new |
-| Slip (Alt-drag a video or a composition) | `edit_elements` (`in`) | exists |
-| Split at the playhead (B) | `split_element { element, at }`: the second half's `in` moves on, keyframes divide at the cut | new |
-| Delete / ripple delete | `delete_elements { ripple }` | `ripple` new |
-| Move keyframes | `move_keyframes` | new |
-| Insert a shot and push the rest | `insert_element { at, ripple }` | new |
+| Gesture                                    | Operation                                                                                     |                          |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------ |
+| Drag an edge                               | `edit_elements` (`start`/`end`; the head also moves `in`)                                     | exists                   |
+| Drag an edge with ripple                   | `edit_elements { ripple }`                                                                    | new argument             |
+| Move, or to another track of the same kind | `edit_elements` (`start`, `end`, `track`); what it lands on is cut away (overwrite)           | `track`, `overwrite` new |
+| Slip (Alt-drag a video or a composition)   | `edit_elements` (`in`)                                                                        | exists                   |
+| Split at the playhead (B)                  | `split_element { element, at }`: the second half's `in` moves on, keyframes divide at the cut | new                      |
+| Delete / ripple delete                     | `delete_elements { ripple }`                                                                  | `ripple` new             |
+| Move keyframes                             | `move_keyframes`                                                                              | new                      |
+| Insert a shot and push the rest            | `insert_element { at, ripple }`                                                               | new                      |
 
 `ripple` moves the tracks whose `sync` is on; sync, like a track's name, mute or output and lock, is the track's own,
 in the document, so a person and an agent ripple the same tracks, and a track a person locked is one no agent edits. A code element or a component split in two needs a clock offset like `in` so its second half draws

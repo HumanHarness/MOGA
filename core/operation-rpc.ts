@@ -37,6 +37,7 @@ import type { ProjectEntry, ProjectInfo } from './project-info.ts';
 import { missingMediaInputs, type MissingMediaResults } from './missing-media-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
+import { timelineEditInputs, type TimelineEditResults } from './timeline-edit-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -95,6 +96,7 @@ export const rpcInputs = {
   ...libraryInputs,
   ...exampleInputs,
   ...noteInputs,
+  ...timelineEditInputs,
   search: elementSearchInput,
   elements_at: elementsAtInput,
   timeline: timelineInput,
@@ -295,6 +297,7 @@ export const rpcInputs = {
 } as const;
 
 export type RpcResults = CurvePresetResults &
+  TimelineEditResults &
   RenderResults &
   MissingMediaResults &
   LibraryResults &

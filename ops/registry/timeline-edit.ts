@@ -1,0 +1,204 @@
+// The timeline's operations (docs/decisions/timeline.md §5): each writes the times a gesture on the timeline means,
+// in one commit, and keeps the invariants of §3. Part of the operation registry (DP6); inputs in core/timeline-edit-rpc.ts.
+import { mutateComposition } from './editing.ts';
+import { MG, type Project } from '../project.ts';
+import * as history from '../history.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
+import { isTrackComposition, trackIssues, trackLabels } from '../../core/tracks.ts';
+import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
+import type { Doc, Layer, Time } from '../../core/types.ts';
+
+/** What a refusal says when another device or an agent changed what the operation reads since `base`. */
+export class Conflict extends Error {
+  readonly code = 'conflict';
+}
+
+/** An element found in a document, with its window on the composition's clock in frames. */
+type Placed = {
+  el: Layer;
+  list: Layer[];
+  offset: number;
+  from: number;
+  to: number;
+  inSequence: boolean;
+};
+
+/** Every element of a document (groups too), each with where it starts and ends on the composition's clock (frames). */
+function placeAll(doc: Doc, fps: number, bpm: number | undefined, length: number): Map<string, Placed> {
+  const out = new Map<string, Placed>();
+  const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
+  const walk = (list: Layer[], offset: number, end: number, inSequence: boolean) => {
+    for (const el of list) {
+      const from = offset + fr(el.start ?? 0);
+      const to = el.end !== undefined ? offset + fr(el.end) : end;
+      out.set(el.id, { el, list, offset, from, to, inSequence });
+      if (el.elements) walk(el.elements, from, to, !!el.sequence);
+    }
+  };
+  walk(doc.elements ?? [], 0, length, !!doc.sequence);
+  return out;
+}
+
+/** A time in frames as the document writes it: seconds when that is exact to the millisecond, else "<n>f". */
+const timeOf = (frames: number, fps: number): Time => {
+  const s = frames / fps;
+  return Math.abs(s * 1000 - Math.round(s * 1000)) < 1e-6 ? Math.round(s * 1000) / 1000 : `${frames}f`;
+};
+
+const SOURCE_KINDS = new Set(['video', 'audio', 'composition']);
+
+/** The element named by id or name. */
+function find(placed: Map<string, Placed>, ref: string): Placed {
+  const p = placed.get(ref) ?? [...placed.values()].find((x) => x.el.name === ref);
+  if (!p) throw new Error(`no element "${ref}" in the composition (elements: ${[...placed.keys()].slice(0, 30).join(', ')})`);
+  return p;
+}
+
+/** Refuses when a value this change reads differs between the composition at `base` and now. */
+function checkBase(p: Project, composition: string, base: string | undefined, read: (d: Doc) => unknown) {
+  if (base === undefined || base === history.head(p)?.id) return;
+  let then: Doc;
+  try {
+    then = history.show(p, base, `compositions/${composition}.json`) as Doc;
+  } catch (e) {
+    throw new Conflict(`cannot read ${composition} at ${base}: ${(e as Error).message}`);
+  }
+  const now = p.get('compositions', composition) as Doc;
+  if (JSON.stringify(read(then)) !== JSON.stringify(read(now)))
+    throw new Conflict(`what this changes in ${composition} was changed since ${base} (by another device or an agent): read it again and redo the change`);
+}
+
+export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
+  rpcOperation('trim_elements', {
+    fr: 'FR1',
+    description:
+      'Trim elements as on a timeline: move where they start (edge head) or end (edge tail), by an amount (by, signed: seconds, "12f") or to a composition time (to). A head trim keeps everything at its time: what a video, sound or nested composition shows from (in) moves by as much, and keyframes stay where they were on the clock (those outside the element are kept, not played). In a track composition an element may not run into the next one on its track, unless ripple: then (one element) everything after it on the tracks that sync moves by as much, closing or opening the gap, and a head trim keeps where it starts. Refused past the end of what a nested composition can show (unless it loops or holds), onto a locked track, or past the other edge. base: the version it was worked out on, as every timeline operation takes. Answers each element\'s new window (and with ripple the ones it moved).',
+    mutates: true,
+    run(ctx, i) {
+      if ((i.by === undefined) === (i.to === undefined)) throw new Error('give by (how far) or to (where the edge goes), one of them');
+      const c = ctx.project.compiled({ composition: i.composition });
+      const { fps, bpm } = c.meta;
+      const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
+      const edgeOf = (x: { from: number; to: number }) => (i.edge === 'head' ? x.from : x.to);
+      let answer: { elements: TimedElement[]; moved?: TimedElement[] } = {
+        elements: [],
+      };
+      mutateComposition(ctx, i.composition, (d) => {
+        const length = d.meta?.duration !== undefined ? fr(d.meta.duration) : c.frames;
+        const placed = placeAll(d, fps, bpm, length);
+        const targets = [...new Map(i.elements.map((ref) => [find(placed, ref).el.id, find(placed, ref)])).values()];
+        const tracks = isTrackComposition(d);
+        const trackOf = new Map((d.tracks ?? []).map((t) => [t.id, t]));
+        const labels = trackLabels(d.tracks ?? []);
+        if (i.ripple && !tracks) throw new Error('ripple is for track compositions: in a layer composition each element keeps its own time');
+        if (i.ripple && targets.length > 1) throw new Error('a ripple trim moves one element at a time');
+        const locked = (el: Layer) => (el.track !== undefined ? trackOf.get(el.track)?.locked : false);
+        // what it reads: each element's window and source start; with ripple, every element after it on the tracks that move
+        const rippled = (doc: Doc, at: number, own: Layer): Placed[] => {
+          const ps = placeAll(doc, fps, bpm, length);
+          return [...ps.values()].filter(
+            (x) =>
+              x.el.id !== own.id &&
+              x.list === (doc.elements ?? []) &&
+              x.from >= at &&
+              (x.el.track === own.track || (x.el.track !== undefined && trackOf.get(x.el.track)?.sync !== false)),
+          );
+        };
+        // the edit point: what starts at or after it moves (a head ripple keeps the start, so what is after it moves too)
+        const point = (t: { from: number; to: number }) => (i.edge === 'head' ? t.from : t.to);
+        checkBase(ctx.project, i.composition, i.base, (doc) => {
+          const ps = placeAll(doc, fps, bpm, length);
+          return targets.map((t) => {
+            const p = ps.get(t.el.id);
+            if (!p) return null;
+            const read = {
+              from: p.from,
+              to: p.to,
+              in: p.el.props?.in ?? null,
+              track: p.el.track ?? null,
+            };
+            return i.ripple
+              ? {
+                  ...read,
+                  after: rippled(doc, point(p), p.el).map((x) => [x.el.id, x.from, x.to, x.el.track]),
+                }
+              : read;
+          });
+        });
+        const moved: TimedElement[] = [];
+        for (const t of targets) {
+          const { el } = t;
+          if (tracks && t.list !== (d.elements ?? [])) throw new Error(`"${el.id}" is inside a group: trim the group on its track`);
+          if (t.inSequence) throw new Error(`"${el.id}" is a part of a sequence: change its dur (edit_elements)`);
+          if (locked(el)) throw new Error(`"${el.id}" is on ${labels.get(el.track!)}, which is locked`);
+          const old = edgeOf(t);
+          const next = i.to !== undefined ? fr(i.to) : old + fr(i.by!);
+          const delta = next - old;
+          if (delta === 0) continue;
+          const after = i.ripple ? rippled(d, point(t), el) : [];
+          let from = t.from,
+            to = t.to;
+          if (i.edge === 'tail') to += delta;
+          else if (i.ripple) to -= delta;
+          else from += delta;
+          if (from < 0) throw new Error(`"${el.id}" would start before the composition (${timeOf(from, fps)})`);
+          if (to - from < 1) throw new Error(`"${el.id}" would last ${to - from} frames: a trim keeps at least one`);
+          // a head trim shows the source from later (or earlier) by as much, and keeps the keyframes at their time
+          if (i.edge === 'head') {
+            if (MG.isGroup(el))
+              throw new Error(`"${el.id}" is a composition nested inline: trim its tail, or nest it as a composition of its own to trim its head`);
+            if (SOURCE_KINDS.has(el.type ?? '')) {
+              const rate = Number(el.props?.rate ?? 1);
+              const was = Number(el.props?.in ?? 0);
+              const now = Math.round((was + (delta / fps) * rate) * 1000) / 1000;
+              if (now < 0) throw new Error(`"${el.id}" would show its source from before its start (in ${now})`);
+              el.props = { ...el.props, in: now };
+            }
+            const shiftAt = (at: Time | undefined) => timeOf(fr(at ?? 0) - delta, fps);
+            for (const s of el.anim ?? []) s.at = shiftAt(s.at);
+            for (const m of el.motion ?? []) m.at = shiftAt(m.at);
+            if (el.typing) el.typing.at = shiftAt(el.typing.at);
+            for (const s of el.path ?? []) s.at = shiftAt(s.at);
+          }
+          // a nested composition shows no more than it has, unless it loops or holds its last frame
+          if (el.type === 'composition' && !MG.isGroup(el) && !el.props?.loop && !el.props?.hold) {
+            const n = c.nested?.[String(el.props?.composition)];
+            if (n && edgeOf({ from: t.from, to: t.to }) !== edgeOf({ from, to })) {
+              const shows = Number(el.props?.in ?? 0) + ((to - from) / fps) * Number(el.props?.rate ?? 1);
+              const has = n.frames / n.meta.fps;
+              const grew = (i.edge === 'tail' && delta > 0) || (i.edge === 'head' && delta < 0);
+              if (grew && shows > has + 1e-6)
+                throw new Error(`"${el.id}" would show ${shows.toFixed(3)} s of "${el.props?.composition}", which lasts ${has} s`);
+            }
+          }
+          if (from !== t.from) el.start = timeOf(from - t.offset, fps);
+          if (to !== t.to) el.end = timeOf(to - t.offset, fps);
+          for (const x of after) {
+            if (locked(x.el)) throw new Error(`the ripple would move "${x.el.id}" on ${labels.get(x.el.track!)}, which is locked`);
+            const shift = i.edge === 'tail' ? delta : -delta;
+            if (x.from + shift < 0) throw new Error(`the ripple would move "${x.el.id}" before the composition`);
+            x.el.start = timeOf(x.from + shift, fps);
+            if (x.el.end !== undefined) x.el.end = timeOf(x.to + shift, fps);
+            moved.push({
+              element: x.el.id,
+              start: (x.from + shift) / fps,
+              end: (x.to + shift) / fps,
+            });
+          }
+          answer.elements.push({
+            element: el.id,
+            start: from / fps,
+            end: to / fps,
+            ...(el.props?.in !== undefined && SOURCE_KINDS.has(el.type ?? '') ? { in: Number(el.props.in) } : {}),
+          });
+        }
+        if (tracks) {
+          const overlap = trackIssues(d, fr).find((x) => x.rule === 'track/overlap');
+          if (overlap) throw new Error(`${overlap.message}${i.ripple ? '' : ': trim with ripple to move what comes after, or trim it less'}`);
+        }
+        if (moved.length) answer = { ...answer, moved };
+      });
+      return answer;
+    },
+  }),
+];

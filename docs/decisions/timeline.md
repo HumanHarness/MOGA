@@ -11,17 +11,36 @@ Feedback from the timeline (phase 2), effects (phase 3) and a diff view of chang
 
 <a id="kinds"></a>
 
-| | Track composition (`timeline: "tracks"`) | Layer composition (default) |
-|---|---|---|
-| Like | Premiere, DaVinci Resolve | After Effects |
-| Rows | Tracks: video tracks above, audio tracks below | One row per element, in draw order (top row drawn on top) |
-| Several elements on a row | Yes, one at a time | No |
-| Draw order | Track order, then time | Element order |
-| Ripple, overwrite, insert | Yes | No |
-| Magnetic V1 | A Studio switch (N) | No |
+|                           | Track composition (`timeline: "tracks"`)       | Layer composition (default)                               |
+| ------------------------- | ---------------------------------------------- | --------------------------------------------------------- |
+| Like                      | Premiere, DaVinci Resolve                      | After Effects                                             |
+| Rows                      | Tracks: video tracks above, audio tracks below | One row per element, in draw order (top row drawn on top) |
+| Several elements on a row | Yes, one at a time                             | No                                                        |
+| Draw order                | Track order, then time                         | Element order                                             |
+| Ripple, overwrite, insert | Yes                                            | No                                                        |
+| Magnetic V1               | A Studio switch (N)                            | No                                                        |
 
 Both nest either way: a composition element is one clip on a track or one row. A double press opens it
 ([studio §20](studio.md#only-compositions-open)).
+
+### A video's own sound stays in its clip
+
+<a id="own-sound"></a>
+_Decided 2026-12-12, after comparing three ways in a [prototype](https://claude.ai/artifact/1XVjVbFPgeunLbNYwPVkP5)._
+
+A video (or a nested composition with sound) is one clip on a video track and plays its own sound, as in CapCut and
+剪映, not split into a linked clip on an audio track as Premiere and Resolve do. Its waveform runs along the clip's foot.
+A video track's `muted` turns off the sound of every clip on it (关闭原声); one clip's `volume` or `muted` turns off its
+own. **Separate audio** (`separate_audio`) puts the sound on an audio track as an element of its own, at the same times
+and `in`, and mutes the video: from then on the two are separate elements and move apart. A video track takes anything
+with a picture, a nested composition holding videos and sounds included; an audio track holds what is only sound
+(music, effects, voice-over, separated sound).
+
+Why: one element is one clip, so an agent never keeps two elements in step through a link, and no edit can push picture
+and sound out of sync; it is how MOGA plays a video's sound already (lint `sound/twice`); and audio tracks are not
+filled with one track per video. What it costs: a J/L cut (sound in before the picture, or out after it) needs a
+separate first. Later, an FCP-style **expanded** clip makes that cut on the clip itself: its sound part drags out on its
+own, kept as offsets on the element (`audioIn`, `audioOut`), still one element.
 
 ## 2. State
 
@@ -32,7 +51,8 @@ Both nest either way: a composition element is one clip on a track or one row. A
 - `timeline: "tracks"` on a track composition.
 - `tracks: [{ id, kind: "video" | "audio", name?, off?, muted?, locked?, sync? }]`, bottom video track first, then up; audio
   tracks after, top down. Labels V1, V2, … A1, A2, … are worked out from the order and never stored. `off` (a video
-  track's output) and `muted` (an audio track's) leave its elements out of renders and exports; `locked` refuses every
+  track's output) leaves its elements out of renders and exports, `muted` their sound (on a video track, its videos'
+  own sound, [own sound](#own-sound)); `locked` refuses every
   edit to its elements; `sync` (default true) says whether a ripple moves it.
 - On an element: `track` (a track's id, track compositions only), `start`, `end`, `in`, keyframes counted from `start`.
 
@@ -69,31 +89,33 @@ Every action a person can take on the timeline, as the monkey's catalogue and TL
 (its precondition), the operation it sends when the hand lets go, and the values the monkey picks. `T` = track
 compositions only, `L` = layer compositions only.
 
-| Action | Where | Needs | Operation | Monkey's values |
-|---|---|---|---|---|
-| Drop library items (one or several) | both | items of a droppable kind ([§7.3](#drop)) | `add_elements` | 1–3 media of the fixture, a drop time, a track or row, Alt |
-| Drop files from the computer | both | an import that finished | file import, then `add_elements` | as above |
-| New text, shape, adjustment, empty composition | both | | `add_elements` | kind, playhead |
-| Move (and to another track or row) | both | element not on a locked track | `move_elements` | Δt in frames, target track or row, overwrite or insert (T) |
-| Trim head / tail | both | as above | `trim_elements` | edge, Δt, ripple (T) |
-| Trim to playhead (Alt+[ / ]) | both | playhead inside | `trim_elements` | edge |
-| Slip (Alt-drag) | both | plays a source | `slip_elements` | Δin |
-| Split at playhead (B) | both | playhead strictly inside | `split_element` | element |
-| Delete | both | | `delete_elements` | elements |
-| Ripple delete | T | | `delete_elements { ripple }` | elements |
-| Duplicate (⌘D, Alt-drag) | both | | `paste_elements` | elements, Δt |
-| Copy, paste (also to another composition) | both | | `paste_elements` | elements, target composition, playhead |
-| Rename | both | | `edit_elements { name }` | name |
-| Add / move / delete a track | T | delete: confirmed | `add_track`, `move_track`, `delete_track` | kind, position |
-| Rename, mute or turn off, lock, sync a track | T | | `set_track` | field, value |
-| Add a keyframe at the playhead (◇) | both | value can be keyframed | `set_param { t }` | prop |
-| Move keyframes (several, across values and elements) | both | | `move_keyframes` | Δt |
-| Delete keyframes | both | | `delete_keyframes` | keys |
-| Change a keyframe's value | both | | `set_param { t, value }` | value |
-| Change eases (several) | both | | `ease_keyframes` | ease of the catalogue |
-| Copy, paste keyframes at the playhead | both | | `paste_keyframes` | keys, playhead |
-| Move, scale, rotate on the frame (one or several) | both | element drawn at the playhead | `transform_elements` (keyframe at the playhead where the value has keyframes, else where it rests) | Δx, Δy, scale, angle |
-| Undo, redo | both | | `undo`, `redo` | |
+| Action                                                                        | Where | Needs                                     | Operation                                                                                          | Monkey's values                                            |
+| ----------------------------------------------------------------------------- | ----- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Drop library items (one or several)                                           | both  | items of a droppable kind ([§7.3](#drop)) | `add_elements`                                                                                     | 1–3 media of the fixture, a drop time, a track or row, Alt |
+| Drop files from the computer                                                  | both  | an import that finished                   | file import, then `add_elements`                                                                   | as above                                                   |
+| New text, shape, adjustment, empty composition                                | both  |                                           | `add_elements`                                                                                     | kind, playhead                                             |
+| Move (and to another track or row)                                            | both  | element not on a locked track             | `move_elements`                                                                                    | Δt in frames, target track or row, overwrite or insert (T) |
+| Trim head / tail                                                              | both  | as above                                  | `trim_elements`                                                                                    | edge, Δt, ripple (T)                                       |
+| Trim to playhead (Alt+[ / ])                                                  | both  | playhead inside                           | `trim_elements`                                                                                    | edge                                                       |
+| Slip (Alt-drag)                                                               | both  | plays a source                            | `slip_elements`                                                                                    | Δin                                                        |
+| Split at playhead (B)                                                         | both  | playhead strictly inside                  | `split_element`                                                                                    | element                                                    |
+| Delete                                                                        | both  |                                           | `delete_elements`                                                                                  | elements                                                   |
+| Ripple delete                                                                 | T     |                                           | `delete_elements { ripple }`                                                                       | elements                                                   |
+| Duplicate (⌘D, Alt-drag)                                                      | both  |                                           | `paste_elements`                                                                                   | elements, Δt                                               |
+| Copy, paste (also to another composition)                                     | both  |                                           | `paste_elements`                                                                                   | elements, target composition, playhead                     |
+| Rename                                                                        | both  |                                           | `edit_elements { name }`                                                                           | name                                                       |
+| Add / move / delete a track                                                   | T     | delete: confirmed                         | `add_track`, `move_track`, `delete_track`                                                          | kind, position                                             |
+| Rename, mute or turn off, lock, sync a track (a video track's mute: 关闭原声) | T     |                                           | `set_track`                                                                                        | field, value                                               |
+| Separate audio                                                                | both  | a video or composition with sound         | `separate_audio`                                                                                   | elements                                                   |
+| Mute a clip's own sound                                                       | both  | a video or composition with sound         | `set_param { volume \| muted }`                                                                    | value                                                      |
+| Add a keyframe at the playhead (◇)                                            | both  | value can be keyframed                    | `set_param { t }`                                                                                  | prop                                                       |
+| Move keyframes (several, across values and elements)                          | both  |                                           | `move_keyframes`                                                                                   | Δt                                                         |
+| Delete keyframes                                                              | both  |                                           | `delete_keyframes`                                                                                 | keys                                                       |
+| Change a keyframe's value                                                     | both  |                                           | `set_param { t, value }`                                                                           | value                                                      |
+| Change eases (several)                                                        | both  |                                           | `ease_keyframes`                                                                                   | ease of the catalogue                                      |
+| Copy, paste keyframes at the playhead                                         | both  |                                           | `paste_keyframes`                                                                                  | keys, playhead                                             |
+| Move, scale, rotate on the frame (one or several)                             | both  | element drawn at the playhead             | `transform_elements` (keyframe at the playhead where the value has keyframes, else where it rests) | Δx, Δy, scale, angle                                       |
+| Undo, redo                                                                    | both  |                                           | `undo`, `redo`                                                                                     |                                                            |
 
 Nothing else on the timeline changes the document. Selection, snapping, zoom, scrolling, the time unit, the work area,
 magnetic V1, opening rows and opening a composition change only the Studio's state.
@@ -110,22 +132,23 @@ Hono client (`requestOperation`). Every one takes `composition` and `base` (the 
 `Reads` is what the conflict check compares against `base`; `Writes` is what it changes. A refusal names the element
 and why, in words the Studio shows as they are.
 
-| Operation | Input (besides `composition`, `base`) | Reads | Writes | Refused when |
-|---|---|---|---|---|
-| `add_elements` | `items: [{ media \| composition \| component \| kind, track? \| row?, start, end? }]`, `layout: "after" \| "stack"`, `overwrite \| insert` (T) | the target tracks' elements in the span | new elements; with overwrite, what lies under them; with insert, the times of later elements on sync tracks | a kind its track cannot hold; a locked track |
-| `delete_elements` | `elements`, `ripple?` (T) | each element; with ripple, later elements on sync tracks | removes them; with ripple, those times | locked track |
-| `move_elements` | `elements`, `by` (frames), `track?` / `row?`, `overwrite \| insert` (T) | the elements; the target span | their `start`, `end`, `track` or order; what they land on | locked track; a kind the track cannot hold |
-| `trim_elements` | `elements`, `edge: "head" \| "tail"`, `by` or `to`, `ripple?` (T) | each element's `start`, `end`, `in`; with ripple, later elements | `start` or `end`, `in` for the head, keyframe times for the head; with ripple, later times | past the source's length (I1); onto a neighbour without ripple (T, I5) |
-| `slip_elements` | `elements`, `by` | `in` | `in` | past the source |
-| `split_element` | `element`, `at` | `start`, `end`, `in`, keyframes | the element's `end`; a new element (id `<id>-2`), on the same track (T) or a new row right above (L), its `in` moved on, keyframes divided with a keyframe at the cut on each side for every keyed value | `at` not strictly inside |
-| `paste_elements` | `elements` (from any composition), `at`, `track?` / `row?`, `overwrite \| insert` (T) | the target span | new elements (new ids), nested compositions and media referenced, never copied | as `add_elements` |
-| `add_track`, `move_track`, `delete_track` | `kind`, `at`; `track`, `to`; `track` | the track list; delete: its elements | `tracks`; delete removes its elements | moving across kinds; deleting the last video track |
-| `set_track` | `track`, `name?`, `off?` / `muted?`, `locked?`, `sync?` | the track | the track | |
-| `move_keyframes` | `keys: [{ element, value, t }]`, `by` | those keyframes | their `t` | two keyframes of one value at one time |
-| `delete_keyframes` | `keys` | those keyframes | removes them | |
-| `ease_keyframes` | `keys`, `ease` | those keyframes | their eases | |
-| `paste_keyframes` | `keys` (with values and eases), `at`, `elements` | target values' keyframes in the span | keyframes, kept apart as copied, the first at `at` | a value the target element has not |
-| `transform_elements` | `elements`, `at`, `move?`, `scale?`, `rotate?`, `pivot?` | each element's x, y, scale, rotate (and their keyframes at `at`) | a keyframe at `at` where the value has keyframes, else the resting value | element not drawn at `at` |
+| Operation                                 | Input (besides `composition`, `base`)                                                                                                          | Reads                                                            | Writes                                                                                                                                                                                                   | Refused when                                                           |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `add_elements`                            | `items: [{ media \| composition \| component \| kind, track? \| row?, start, end? }]`, `layout: "after" \| "stack"`, `overwrite \| insert` (T) | the target tracks' elements in the span                          | new elements; with overwrite, what lies under them; with insert, the times of later elements on sync tracks                                                                                              | a kind its track cannot hold; a locked track                           |
+| `delete_elements`                         | `elements`, `ripple?` (T)                                                                                                                      | each element; with ripple, later elements on sync tracks         | removes them; with ripple, those times                                                                                                                                                                   | locked track                                                           |
+| `move_elements`                           | `elements`, `by` (frames), `track?` / `row?`, `overwrite \| insert` (T)                                                                        | the elements; the target span                                    | their `start`, `end`, `track` or order; what they land on                                                                                                                                                | locked track; a kind the track cannot hold                             |
+| `trim_elements`                           | `elements`, `edge: "head" \| "tail"`, `by` or `to`, `ripple?` (T)                                                                              | each element's `start`, `end`, `in`; with ripple, later elements | `start` or `end`, `in` for the head, keyframe times for the head; with ripple, later times                                                                                                               | past the source's length (I1); onto a neighbour without ripple (T, I5) |
+| `slip_elements`                           | `elements`, `by`                                                                                                                               | `in`                                                             | `in`                                                                                                                                                                                                     | past the source                                                        |
+| `split_element`                           | `element`, `at`                                                                                                                                | `start`, `end`, `in`, keyframes                                  | the element's `end`; a new element (id `<id>-2`), on the same track (T) or a new row right above (L), its `in` moved on, keyframes divided with a keyframe at the cut on each side for every keyed value | `at` not strictly inside                                               |
+| `paste_elements`                          | `elements` (from any composition), `at`, `track?` / `row?`, `overwrite \| insert` (T)                                                          | the target span                                                  | new elements (new ids), nested compositions and media referenced, never copied                                                                                                                           | as `add_elements`                                                      |
+| `add_track`, `move_track`, `delete_track` | `kind`, `at`; `track`, `to`; `track`                                                                                                           | the track list; delete: its elements                             | `tracks`; delete removes its elements                                                                                                                                                                    | moving across kinds; deleting the last video track                     |
+| `set_track`                               | `track`, `name?`, `off?` / `muted?`, `locked?`, `sync?`                                                                                        | the track                                                        | the track                                                                                                                                                                                                |                                                                        |
+| `separate_audio`                          | `elements`, `track?`                                                                                                                           | each element's `start`, `end`, `in`, `rate`, sound               | a new audio element per element (id `<id>-audio`) on the given or first free audio track (T) or a row right below (L), same times, `in` and `rate`; the element's `muted`                                | no sound; already muted; no free audio track and none given (T)        |
+| `move_keyframes`                          | `keys: [{ element, value, t }]`, `by`                                                                                                          | those keyframes                                                  | their `t`                                                                                                                                                                                                | two keyframes of one value at one time                                 |
+| `delete_keyframes`                        | `keys`                                                                                                                                         | those keyframes                                                  | removes them                                                                                                                                                                                             |                                                                        |
+| `ease_keyframes`                          | `keys`, `ease`                                                                                                                                 | those keyframes                                                  | their eases                                                                                                                                                                                              |                                                                        |
+| `paste_keyframes`                         | `keys` (with values and eases), `at`, `elements`                                                                                               | target values' keyframes in the span                             | keyframes, kept apart as copied, the first at `at`                                                                                                                                                       | a value the target element has not                                     |
+| `transform_elements`                      | `elements`, `at`, `move?`, `scale?`, `rotate?`, `pivot?`                                                                                       | each element's x, y, scale, rotate (and their keyframes at `at`) | a keyframe at `at` where the value has keyframes, else the resting value                                                                                                                                 | element not drawn at `at`                                              |
 
 Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
 `nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks
@@ -199,7 +222,8 @@ seconds; a vertical line shows where.
 
 ### 7.4 How clips are drawn
 
-- **Video:** a strip of stills (from the frame cache or the proxy); **sound:** its waveform, worked out once on import;
+- **Video:** a strip of stills (from the frame cache or the proxy), and along its foot the waveform of its own sound
+  ([own sound](#own-sound)), faded when muted; **sound:** its waveform, worked out once on import;
   **composition:** its name and a still of its first frame; **text:** its words. Too narrow: its colour and name only.
   Stills and waveforms come in the background, flat colour until then.
 - **Layer compositions (After Effects).** A composition or video element shows its whole source: the part it plays in
@@ -226,23 +250,23 @@ seconds; a vertical line shows where.
 
 ### 7.6 Keys
 
-| Key | Does |
-|---|---|
-| Space | Play, pause |
-| ← → / Shift | One frame / ten |
-| ↑ ↓ | Previous, next edit point |
-| J K L | Back, stop, forward |
-| B | Split at the playhead |
-| Delete / Shift+Delete | Delete / ripple delete (tracks) |
-| ⌘/Ctrl+D, C, V | Duplicate, copy, paste |
-| ⌘/Ctrl+Z, Shift+Z | Undo, redo |
-| S | Snapping |
-| N | Magnetic V1 (tracks) |
-| I, O | Work area in, out |
-| = - \ | Zoom in, out, fit |
-| Alt+[ / ] | Trim the picked elements' head / tail to the playhead |
-| [ / ] | Move the picked elements' start / end to the playhead |
-| Esc | Cancel the gesture, then let the pick go |
+| Key                   | Does                                                  |
+| --------------------- | ----------------------------------------------------- |
+| Space                 | Play, pause                                           |
+| ← → / Shift           | One frame / ten                                       |
+| ↑ ↓                   | Previous, next edit point                             |
+| J K L                 | Back, stop, forward                                   |
+| B                     | Split at the playhead                                 |
+| Delete / Shift+Delete | Delete / ripple delete (tracks)                       |
+| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                |
+| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                            |
+| S                     | Snapping                                              |
+| N                     | Magnetic V1 (tracks)                                  |
+| I, O                  | Work area in, out                                     |
+| = - \                 | Zoom in, out, fit                                     |
+| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead |
+| [ / ]                 | Move the picked elements' start / end to the playhead |
+| Esc                   | Cancel the gesture, then let the pick go              |
 
 Whoever has the focus keeps its own keys (`studio/shortcuts.ts`).
 
