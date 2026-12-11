@@ -9,7 +9,7 @@ import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
 import { TextField } from '../ui/field';
 import { info } from '../store';
-import { here, scoped, scopeEffect } from '../scope';
+import { here, scoped } from '../scope';
 import { Labeled } from './account';
 
 type Draft = { current: () => boolean; edited: Set<'name' | 'about'> };
@@ -20,10 +20,11 @@ const dir = scoped('');
 const phase = scoped<'reading' | 'ready' | 'saving'>('ready');
 const error = scoped('');
 
-scopeEffect(() => {
+/** Shown while its window still holds the project it was opened on: switching projects there dismisses it. */
+const shown = () => {
   const d = dialog();
-  if (d && !d.current()) dialog.set(null);
-});
+  return !!d && d.current();
+};
 
 /** Opens the dialog on what the project's moga.json says now. */
 export async function openProjectSettings() {
@@ -82,7 +83,7 @@ async function save() {
 export function ProjectSettingsDialog() {
   return (
     <Dialog
-      open={!!dialog()}
+      open={shown()}
       onOpenChange={({ open: o }) => !o && dialog.set(null)}
       accessibilityLabel={tr('projects.settings_title')}
       style={dialogBox(480)}

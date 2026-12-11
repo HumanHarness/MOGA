@@ -67,7 +67,7 @@ mount(() => (
       </ScopeContext.Provider>
     </If>
     <AskFirst />
-    <Text>{'calls/' + calls().length}</Text>
+    <Text class="tabular-nums">{'calls/' + calls().length}</Text>
     <Text>{calls().at(-1)}</Text>
     <Text>{'editor/' + info.of(editor)()?.name}</Text>
     <Text>{'other/' + info.of(other)()?.name}</Text>
