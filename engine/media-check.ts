@@ -22,7 +22,11 @@ const src = (s: number, size: string, rate: number) => ['-f', 'lavfi', '-i', `te
 const clips: { name: string; args: string[]; rates: number[]; turn?: number }[] = [
   { name: 'h264-30.mp4', args: [...src(4, '1280x720', 30), '-c:v', 'libx264', '-g', '30', '-bf', '2', '-pix_fmt', 'yuv420p'], rates: [30, 60, 24] },
   { name: 'h264-24.mp4', args: [...src(3, '960x540', 24), '-c:v', 'libx264', '-g', '48', '-pix_fmt', 'yuv420p'], rates: [60, 30] },
-  { name: 'hevc-60.mp4', args: [...src(2, '1920x1080', 60), '-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p'], rates: [60, 30] },
+  {
+    name: 'hevc-60.mp4',
+    args: [...src(2, '1920x1080', 60), '-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p'],
+    rates: [60, 30],
+  },
   { name: 'prores-25.mov', args: [...src(2, '1280x720', 25), '-c:v', 'prores_ks', '-profile:v', '2'], rates: [30] },
   // stored landscape, shown upright: a quarter turn in the track's display matrix
   { name: 'turned-30.mp4', args: [...src(2, '640x360', 30), '-c:v', 'libx264', '-pix_fmt', 'yuv420p'], rates: [30], turn: 90 },
