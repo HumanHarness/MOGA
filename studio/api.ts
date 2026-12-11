@@ -5,6 +5,7 @@ import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, 
 import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import type { NotedJob } from '../core/render-rpc.ts';
+import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
@@ -104,6 +105,19 @@ export function rpc(name: 'render', input: RpcInput<'render'> & { background: tr
 export function rpc(name: 'jobs', input: RpcInput<'jobs'> & { job: string }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
 export function rpc(name: 'pin', input: RpcInput<'pin'> & { release: true }, s?: Win, signal?: AbortSignal): Promise<{ released: boolean }>;
 export function rpc(name: 'pin', input: RpcInput<'pin'> & { release?: false }, s?: Win, signal?: AbortSignal): Promise<{ pin: string }>;
+export function rpc(name: 'hub_sign_in', input: RpcInput<'hub_sign_in'> & { redirect_uri: string }, s?: Win, signal?: AbortSignal): Promise<BrowserSignIn>;
+export function rpc(
+  name: 'hub_sign_in',
+  input: RpcInput<'hub_sign_in'> & { redirect_uri?: never; wait: true },
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<{ user: HubUser }>;
+export function rpc(
+  name: 'hub_sign_in',
+  input: RpcInput<'hub_sign_in'> & { redirect_uri?: never; wait?: false },
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<SignIn>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
