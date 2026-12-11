@@ -214,6 +214,7 @@ test/separate-compositions.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
+test/share-rpc.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts

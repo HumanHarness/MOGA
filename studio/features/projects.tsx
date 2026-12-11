@@ -260,7 +260,7 @@ export async function openShared(token: string): Promise<boolean> {
   const w = here();
   w.run(() => opening.set({ name: tr('public.opening'), phase: 'opening', done: 0, total: 0 }));
   try {
-    const p = await openShare(token);
+    const p = await openShare(token, w);
     await w.run(() => goTo(p.id));
     // the same project, its files new: read again
     await w.run(loadProject);
