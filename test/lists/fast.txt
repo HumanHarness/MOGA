@@ -169,6 +169,7 @@ test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
 test/project-delete.test.ts
 test/project-link.test.ts
+test/project-manage-rpc.test.ts
 test/project-now.test.ts
 test/project-packages.test.ts
 test/project-settings-rpc.test.ts

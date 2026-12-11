@@ -58,6 +58,13 @@ const FIT_INPUT = {
 
 const { composition } = timeFields;
 const empty = { type: 'object', properties: {} } as const;
+/** Closing a project wherever it is open before it is deleted, moved or taken off the list. */
+export const CLOSE_PROJECT = {
+  type: 'boolean',
+  default: false,
+  description:
+    'Close it first wherever it is open: stop the AI answering in it (as the stop button does) and let go of what serves it (its live updates, folder watches and renderer), so a Studio window on it goes back to the start screen or closes. Never the project an agent itself works in.',
+} as const;
 
 export const rpcInputs = {
   ...projectCoverInputs,
@@ -206,6 +213,30 @@ export const rpcInputs = {
     required: ['id', 'name'],
     properties: { id: { type: 'string', pattern: '^p[0-9a-f]{10}$' }, name: { type: 'string', minLength: 1, maxLength: 80 } },
   },
+  duplicate_project: {
+    type: 'object',
+    required: ['id', 'name'],
+    properties: { id: { type: 'string', pattern: '^p[0-9a-f]{10}$' }, name: { type: 'string', minLength: 1, maxLength: 80 } },
+  },
+  move_project: {
+    type: 'object',
+    required: ['id', 'folder'],
+    properties: {
+      id: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+      folder: { type: 'string', description: 'Absolute path of the folder to move it into' },
+      close: CLOSE_PROJECT,
+    },
+  },
+  forget_project: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^p[0-9a-f]{10}$' }, close: CLOSE_PROJECT } },
+  delete_project: {
+    type: 'object',
+    required: ['id'],
+    properties: {
+      id: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+      trash: { type: 'boolean', default: true, description: "Move it to the computer's Trash (default); false deletes it for good" },
+      close: CLOSE_PROJECT,
+    },
+  },
   list_projects: empty,
   working_projects: empty,
   open_project: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
@@ -236,6 +267,10 @@ export type RpcResults = CurvePresetResults &
   Record<NoteThreadOperation, Note> & {
     project_settings: { name: string; about: string; lang: string; dir: string };
     rename_project: ProjectEntry;
+    duplicate_project: ProjectEntry;
+    move_project: ProjectEntry & { was: string };
+    forget_project: { id: string };
+    delete_project: ProjectEntry & { trashed: boolean };
     project_cover: ProjectCover;
     set_cover: ProjectCover;
     import_file: ImportedFile;

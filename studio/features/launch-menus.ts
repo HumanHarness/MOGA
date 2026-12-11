@@ -66,7 +66,7 @@ export async function deleteProject(p: ProjectEntry, reload: () => unknown, w = 
   if (!yes) return;
   w.run(() => closeWindowsOn(p.id));
   const gone = (forever: boolean) =>
-    op<ProjectEntry & { trashed: boolean }>('delete_project', { id: p.id, trash: !forever, close: true }, w).then((r) =>
+    rpc('delete_project', { id: p.id, trash: !forever, close: true }, w).then((r) =>
       tr(r.trashed ? 'launcher.menu.deleted_bin' : 'launcher.menu.deleted', { name: p.name, bin: bin() }),
     );
   await act(
@@ -117,8 +117,7 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
       action: tr('launcher.menu.duplicate_go'),
     });
     if (!name) return;
-    const w = here();
-    await act(async () => tr('launcher.menu.duplicated', { name: (await op<ProjectEntry>('duplicate_project', { id, name }, w)).name }), o.reload);
+    await act(async () => tr('launcher.menu.duplicated', { name: (await rpc('duplicate_project', { id, name }, at)).name }), o.reload, at);
   };
   // taking a project open in a window off the list closes it: asked first
   const forget = async () => {
@@ -131,7 +130,7 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
       if (!yes) return;
     }
     at.run(() => closeWindowsOn(id));
-    await act(async () => (await op('forget_project', { id, close: true }, at), tr('launcher.menu.forgotten', { name: p.name })), o.reload, at);
+    await act(async () => (await rpc('forget_project', { id, close: true }, at), tr('launcher.menu.forgotten', { name: p.name })), o.reload, at);
   };
   // 移动到: another folder projects are kept in, or any folder picked; open in a window, it closes first (asked)
   const move = async (to: string | null) => {
@@ -151,7 +150,7 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
     }
     at.run(() => closeWindowsOn(id));
     await act(
-      async () => (await op('move_project', { id, folder, close: true }, at), tr('launcher.menu.moved', { name: p.name, to: folderName(folder) })),
+      async () => (await rpc('move_project', { id, folder, close: true }, at), tr('launcher.menu.moved', { name: p.name, to: folderName(folder) })),
       o.reload,
       at,
     );

@@ -18,13 +18,6 @@ import { writeFileAtomic } from '../write-atomic.ts';
 import { sendCover } from '../cloud.ts';
 import { stopTurnsIn, workingIn } from '../../agent/working.ts';
 
-const CLOSE = {
-  type: 'boolean',
-  default: false,
-  description:
-    'Close it first wherever it is open: stop the AI answering in it (as the stop button does) and let go of what serves it (its live updates, folder watches and renderer), so a Studio window on it goes back to the start screen or closes. Never the project an agent itself works in.',
-} as const;
-
 /** Before a project is deleted, moved or taken off the list: refused for the project an agent's own turn works in, which
  * stays its floor; with close, every turn in it is stopped and what serves it lets it go; without it, refused for the
  * project this call runs in and, when deleting, for one the AI is answering in. */
@@ -204,74 +197,46 @@ export const PROJECT_OPERATIONS: Operation[] = [
     positional: ['id', 'name'],
     run: (_ctx, i) => projects.renameProject(i.id, i.name.trim()),
   }),
-  {
-    name: 'duplicate_project',
+  rpcOperation('duplicate_project', {
     writes: true,
     fr: 'FR1',
     description:
       'Copy a project (id from list_projects) beside its folder as a project of its own named name (its folder, all but out/: renders are made again), and list it as opened now. The copy is its own: changing it never changes the original. Returns the copy.',
-    input: {
-      type: 'object',
-      required: ['id', 'name'],
-      properties: { id: { type: 'string', pattern: '^p[0-9a-f]{10}$' }, name: { type: 'string', minLength: 1, maxLength: 80 } },
-    },
     positional: ['id', 'name'],
     run: (_ctx, i) => projects.duplicateProject(i.id, i.name.trim()),
-  },
-  {
-    name: 'move_project',
+  }),
+  rpcOperation('move_project', {
     writes: true,
     fr: 'FR1',
     description:
       "Move a project (id from list_projects) into another folder on this computer: one of the indexed folders the Home lists, or any folder. Its folder moves whole and keeps its name there (-2, -3… if taken); it stays at its place in the list, and stays bound to its cloud project and its live-sync room. Its id follows its folder, so it changes: the answer is the project at its new place, with was (its old id). Refused for the project this call runs in and for one the AI is answering in, unless close: true, which stops the AI's answer in it and closes it wherever it is open first. To keep a project in the cloud or an organization instead, cloud_save and cloud_move.",
-    input: {
-      type: 'object',
-      required: ['id', 'folder'],
-      properties: {
-        id: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
-        folder: { type: 'string', description: 'Absolute path of the folder to move it into' },
-        close: CLOSE,
-      },
-    },
     positional: ['id', 'folder'],
     run: async (ctx, i) => {
       await closing(ctx, i.id, i.close, true);
       return projects.moveProject(i.id, i.folder);
     },
-  },
-  {
-    name: 'forget_project',
+  }),
+  rpcOperation('forget_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Take a project (id from list_projects) off the list of projects; its folder stays as it is, and open_project lists it again. close: true closes it first wherever it is open (stops the AI answering in it, lets go of what serves it).',
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^p[0-9a-f]{10}$' }, close: CLOSE } },
     positional: ['id'],
     run: async (ctx, i) => (await closing(ctx, i.id, i.close, false), projects.forgetProject(i.id), { id: i.id }),
-  },
-  {
-    name: 'delete_project',
+  }),
+  rpcOperation('delete_project', {
     writes: true,
     destructive: true,
     fr: 'FR1',
     description:
       "Delete a project (id from list_projects): its whole folder (compositions, media, version history, conversations, renders) goes to the computer's Trash (trash: false deletes it for good, where there is no Trash), and it leaves the list. Refused for the project this call runs in and for one the AI is answering in, unless close: true, which stops the AI's answer in it and closes it wherever it is open first; an agent never deletes the project its own turn works in. A project whose folder is gone already only leaves the list. Returns the project and whether it went to the Trash.",
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
-        trash: { type: 'boolean', default: true, description: "Move it to the computer's Trash (default); false deletes it for good" },
-        close: CLOSE,
-      },
-    },
     positional: ['id'],
     run: async (ctx, i) => {
       await closing(ctx, i.id, i.close, true);
       return projects.deleteProject(i.id, i.trash ?? true, toTrash);
     },
-  },
+  }),
   project_cover,
   set_cover,
   project_settings,
