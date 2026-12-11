@@ -46,7 +46,7 @@ _Avoid_: default composition, root composition, entry composition, 默认合成
 
 **Element**:
 One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment.
-_Avoid_: layer, track, item, node
+_Avoid_: layer (except as a layer composition's row), track, item, node
 
 **Video element**:
 An element that plays footage from the project's media, with its own sound.
@@ -303,6 +303,46 @@ _Avoid_: link, track lock (that stops edits)
 **Magnetic main track** (磁性主轨):
 A way of editing a track composition in the Studio where track 1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
 _Avoid_: magnetic timeline, primary storyline
+
+**Layer composition** (图层合成) and **track composition** (轨道合成):
+The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
+_Avoid_: AE mode, NLE mode
+
+**Layer** (图层):
+An element as the row of a layer composition's timeline it has to itself. Said only of that row and what is on it; the element is still an element everywhere else.
+_Avoid_: track (a track composition's row), clip
+
+**Group layer** (组图层):
+A row of a layer composition that holds adjacent layers so they are dragged together and folded away, each still a layer of the same composition keyed and trimmed on its own; it draws nothing, and ungrouping leaves every layer where it was (`groups`, `group`; [decision](docs/decisions/timeline.md#group-layer)).
+_Avoid_: precomp and nesting (those move the layers into a new composition), card (that moves them as one plane), folder
+
+**Timeline row header** (时间线行头):
+The part of a timeline row left of its lane: its chevron, its type icon, its name, its keyframe chip and its switches (a layer's or a track's); a keyframe row's has its value's name and number, and the keyframe toggle between its arrows. The header gap beside it sizes every row header.
+_Avoid_: sticky head, layer panel, track head
+
+**Layer row switch** (图层行开关):
+One of a layer's four switches in fixed columns of its timeline row header: visible (`off`), solo (`solo`), lock (`locked`) and sound (`muted`, only on a layer with sound). Written in the composition and kept by renders and exports, so what the preview shows is what is exported; lock refuses edits and changes no frame.
+_Avoid_: row switch (a keyframe row has none), toggle, visibility flag
+
+**Layer label colour** (图层标签颜色):
+The label of a layer of a layer composition, which inks its type icon and its bar: its `label` when set, else its kind's.
+_Avoid_: layer colour, type colour
+
+**Time ruler** (时间标尺):
+The strip of times along the top of the timeline's lanes: a press puts the playhead at the frame under the pointer, and held it scrubs. Carries the playhead's head and the work area.
+_Avoid_: timebar, scrubber, time header
+
+**Timecode field** (时间码):
+The playhead's time in the timeline's panel header, in seconds or frames (`h:m:s:f`, or a frame count); pressed, it takes a time to go to.
+_Avoid_: time display, counter
+
+**Keyframe row** (关键帧行):
+A row under an open layer for one value it can animate, its keyframes as diamonds on the lane; its header has `‹` and `›` to the previous and next keyframe and the keyframe toggle between them, which adds a keyframe at the playhead or takes away the one there.
+_Avoid_: property row, sub-row, channel
+
+**Keyframe chip** (关键帧计数):
+The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
+_Avoid_: badge, keyframe count
 
 ### Motion and look
 

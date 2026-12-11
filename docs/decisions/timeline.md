@@ -67,11 +67,14 @@ offsets on the element (`audioIn`, `audioOut`), still one element.
   out from the order and never stored. `off` leaves the track's pictures out of renders and exports, `muted` its sound
   (a video's own sound too, [own sound](#own-sound)); `locked` refuses every edit to its elements; `sync` (default
   true) says whether a ripple moves it.
-- On an element: `track` (a track's id, track compositions only), `start`, `end`, `in`, keyframes counted from `start`.
+- On an element: `track` (a track's id, track compositions only), `start`, `end`, `in`, keyframes counted from `start`;
+  in a layer composition its layer row switches `off`, `solo`, `locked`, `muted` ([§7.12](#row-header)), its `label`,
+  and `group` ([§7.15](#group-layer)).
+- `groups: [{ id, name, label? }]` on a layer composition.
 
 **In the Studio, per tab on this device** (never sent to an agent): the pick and pick mode ([studio §5](studio.md#selection-model)),
 picked keyframes, snapping (on), the magnetic main track (off), zoom and scroll, the time unit (`h:m:s:f`), the work area (in and
-out), which rows are open to their keyframes, and the held gesture ([§6](#held)).
+out), which rows and group layers are open (and to which keyframe rows), the row header width, track heights, and the held gesture ([§6](#held)).
 
 ## 3. Invariants
 
@@ -79,7 +82,7 @@ out), which rows are open to their keyframes, and the held gesture ([§6](#held)
 
 Every composition, after every operation:
 
-- `I1` `0 ≤ start < end`; an element of a kind that plays a source (`video`, `audio`, `composition`) has `0 ≤ in` and,
+- `I1` `start < end` (a layer may start before 0, [§7.11](#beyond)); an element of a kind that plays a source (`video`, `audio`, `composition`) has `0 ≤ in` and,
   unless it loops or holds, `in + (end − start) × rate ≤` its source's length.
 - `I2` Element ids are unique in the composition.
 - `I3` Keyframes are kept outside `[0, end − start]` (a trim never deletes them) but only those inside play.
@@ -91,7 +94,8 @@ Track compositions:
 - `I6` A ripple keeps the order in time of the elements on every track it moves, and moves no track whose `sync` is false.
 - `I7` No operation changes an element on a `locked` track.
 
-Layer compositions: `I8` no element has `track`, and the composition has no `tracks`.
+Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a group layer
+are adjacent in element order. `I10` no operation but `set_layers` changes a `locked` element.
 
 ## 4. Actions
 
@@ -101,33 +105,38 @@ Every action a person can take on the timeline, as the monkey's catalogue and TL
 (its precondition), the operation it sends when the hand lets go, and the values the monkey picks. `T` = track
 compositions only, `L` = layer compositions only.
 
-| Action                                                  | Where | Needs                                     | Operation                                                                                          | Monkey's values                                            |
-| ------------------------------------------------------- | ----- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Drop library items (one or several)                     | both  | items of a droppable kind ([§7.3](#drop)) | `add_elements`                                                                                     | 1–3 media of the fixture, a drop time, a track or row, Alt |
-| Drop files from the computer                            | both  | an import that finished                   | file import, then `add_elements`                                                                   | as above                                                   |
-| New text, shape, adjustment, empty composition          | both  |                                           | `add_elements`                                                                                     | kind, playhead                                             |
-| Move (and to another track or row)                      | both  | element not on a locked track             | `move_elements`                                                                                    | Δt in frames, target track or row, overwrite or insert (T) |
-| Trim head / tail                                        | both  | as above                                  | `trim_elements`                                                                                    | edge, Δt, ripple (T)                                       |
-| Trim to playhead (Alt+[ / ])                            | both  | playhead inside                           | `trim_elements`                                                                                    | edge                                                       |
-| Slip (Alt-drag)                                         | both  | plays a source                            | `slip_elements`                                                                                    | Δin                                                        |
-| Split at playhead (B)                                   | both  | playhead strictly inside                  | `split_element`                                                                                    | element                                                    |
-| Delete                                                  | both  |                                           | `delete_elements`                                                                                  | elements                                                   |
-| Ripple delete                                           | T     |                                           | `delete_elements { ripple }`                                                                       | elements                                                   |
-| Duplicate (⌘D, Alt-drag)                                | both  |                                           | `paste_elements`                                                                                   | elements, Δt                                               |
-| Copy, paste (also to another composition)               | both  |                                           | `paste_elements`                                                                                   | elements, target composition, playhead                     |
-| Rename                                                  | both  |                                           | `edit_elements { name }`                                                                           | name                                                       |
-| Add / move / delete a track                             | T     | delete: confirmed                         | `add_track`, `move_track`, `delete_track`                                                          | position                                                   |
-| Rename, mute (关闭原声) or turn off, lock, sync a track | T     |                                           | `set_track`                                                                                        | field, value                                               |
-| Separate audio                                          | both  | a video or composition with sound         | `separate_audio`                                                                                   | elements                                                   |
-| Mute a clip's own sound                                 | both  | a video or composition with sound         | `set_param { volume \| muted }`                                                                    | value                                                      |
-| Add a keyframe at the playhead (◇)                      | both  | value can be keyframed                    | `set_param { t }`                                                                                  | prop                                                       |
-| Move keyframes (several, across values and elements)    | both  |                                           | `move_keyframes`                                                                                   | Δt                                                         |
-| Delete keyframes                                        | both  |                                           | `delete_keyframes`                                                                                 | keys                                                       |
-| Change a keyframe's value                               | both  |                                           | `set_param { t, value }`                                                                           | value                                                      |
-| Change eases (several)                                  | both  |                                           | `ease_keyframes`                                                                                   | ease of the catalogue                                      |
-| Copy, paste keyframes at the playhead                   | both  |                                           | `paste_keyframes`                                                                                  | keys, playhead                                             |
-| Move, scale, rotate on the frame (one or several)       | both  | element drawn at the playhead             | `transform_elements` (keyframe at the playhead where the value has keyframes, else where it rests) | Δx, Δy, scale, angle                                       |
-| Undo, redo                                              | both  |                                           | `undo`, `redo`                                                                                     |                                                            |
+| Action                                                  | Where                                                    | Needs                                     | Operation                                                                                          | Monkey's values                                            |
+| ------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Drop library items (one or several)                     | both                                                     | items of a droppable kind ([§7.3](#drop)) | `add_elements`                                                                                     | 1–3 media of the fixture, a drop time, a track or row, Alt |
+| Drop files from the computer                            | both                                                     | an import that finished                   | file import, then `add_elements`                                                                   | as above                                                   |
+| New text, shape, adjustment, empty composition          | both                                                     |                                           | `add_elements`                                                                                     | kind, playhead                                             |
+| Move (and to another track or row)                      | both                                                     | element not on a locked track             | `move_elements`                                                                                    | Δt in frames, target track or row, overwrite or insert (T) |
+| Trim head / tail                                        | both                                                     | as above                                  | `trim_elements`                                                                                    | edge, Δt, ripple (T)                                       |
+| Trim to playhead (Alt+[ / ])                            | both                                                     | playhead inside                           | `trim_elements`                                                                                    | edge                                                       |
+| Slip (Alt-drag)                                         | both                                                     | plays a source                            | `slip_elements`                                                                                    | Δin                                                        |
+| Split at playhead (B)                                   | both                                                     | playhead strictly inside                  | `split_element`                                                                                    | element                                                    |
+| Delete                                                  | both                                                     |                                           | `delete_elements`                                                                                  | elements                                                   |
+| Ripple delete                                           | T                                                        |                                           | `delete_elements { ripple }`                                                                       | elements                                                   |
+| Duplicate (⌘D, Alt-drag)                                | both                                                     |                                           | `paste_elements`                                                                                   | elements, Δt                                               |
+| Copy, paste (also to another composition)               | both                                                     |                                           | `paste_elements`                                                                                   | elements, target composition, playhead                     |
+| Rename                                                  | both                                                     |                                           | `edit_elements { name }`                                                                           | name                                                       |
+| Add / move / delete a track                             | T                                                        | delete: confirmed                         | `add_track`, `move_track`, `delete_track`                                                          | position                                                   |
+| Rename, mute (关闭原声) or turn off, lock, sync a track | T                                                        |                                           | `set_track`                                                                                        | field, value                                               |
+| Turn a layer off, solo, lock, mute (layer row switches) | L                                                        |                                           | `set_layers { off \| solo \| locked \| muted }`                                                    | switch, value, rows                                        |
+| Set a layer label colour                                | L                                                        |                                           | `set_layers { label }`                                                                             | label                                                      |
+| Group, ungroup, rename a group layer                    | L                                                        | group: layers picked                      | `group_elements`, `ungroup_elements`, `set_group`                                                  | elements, group                                            |
+| Separate audio                                          | both                                                     | a video or composition with sound         | `set_layers`                                                                                       | `elements`, `off?`, `solo?`, `locked?`, `muted?`, `label?` | the elements' switches | those fields |     |
+| `group_elements`, `ungroup_elements`, `set_group`       | `elements`, `name?`; `group`; `group`, `name?`, `label?` | element order; the group                  | `groups`, members' `group`; group moves its members together above the topmost                     | a locked member                                            |
+| `separate_audio`                                        | elements                                                 |
+| Mute a clip's own sound                                 | both                                                     | a video or composition with sound         | `set_param { volume \| muted }`                                                                    | value                                                      |
+| Add a keyframe at the playhead (◇)                      | both                                                     | value can be keyframed                    | `set_param { t }`                                                                                  | prop                                                       |
+| Move keyframes (several, across values and elements)    | both                                                     |                                           | `move_keyframes`                                                                                   | Δt                                                         |
+| Delete keyframes                                        | both                                                     |                                           | `delete_keyframes`                                                                                 | keys                                                       |
+| Change a keyframe's value                               | both                                                     |                                           | `set_param { t, value }`                                                                           | value                                                      |
+| Change eases (several)                                  | both                                                     |                                           | `ease_keyframes`                                                                                   | ease of the catalogue                                      |
+| Copy, paste keyframes at the playhead                   | both                                                     |                                           | `paste_keyframes`                                                                                  | keys, playhead                                             |
+| Move, scale, rotate on the frame (one or several)       | both                                                     | element drawn at the playhead             | `transform_elements` (keyframe at the playhead where the value has keyframes, else where it rests) | Δx, Δy, scale, angle                                       |
+| Undo, redo                                              | both                                                     |                                           | `undo`, `redo`                                                                                     |                                                            |
 
 Nothing else on the timeline changes the document. Selection, snapping, zoom, scrolling, the time unit, the work area,
 the magnetic main track, opening rows and opening a composition change only the Studio's state.
@@ -205,6 +214,8 @@ One pick, shared with the frame, and the same pick mode switch (default one at a
 
 - A click picks that element alone; Ctrl/⌘-click adds or takes out; Shift-click picks every element in the rectangle of
   time and tracks (or rows) from the last click to this one.
+- A click on an empty lane lets the pick go and leaves the playhead where it is; time moves on the time ruler and the
+  playhead ([§7.10](#playhead)).
 - A drag on empty space boxes and replaces the pick; with Shift or Ctrl/⌘ it adds.
 - A click on a track's head picks the track (to rename, mute, and for phase 2 feedback).
 - Keyframes are picked the same way, apart from elements: picking keyframes leaves the element pick as it was.
@@ -248,7 +259,7 @@ seconds; a vertical line shows where.
   there, or 定格 with `hold`, or a mark at each repeat with `loop`.
 - **Track compositions (Premiere).** Only the part played; while an edge is dragged, the rest of the source shows
   translucent to say how far it can go.
-- **Keyframes.** A row (layer) or a track's picked clip (tracks) opens with ▸ to one row per keyed value. Keyframes
+- **Keyframes.** A row (layer) or a track's picked clip (tracks) opens with its chevron to one row per value ([§7.13](#keyframe-rows)). Keyframes
   belong to the clip and travel with it. Closed, a clip shows small diamonds along its foot. Keyframes left outside a
   trimmed clip are drawn faded outside it.
 - **Agent changes.** When an agent's turn ends, the elements and stretches it changed light up for a few seconds
@@ -257,14 +268,17 @@ seconds; a vertical line shows where.
 
 ### 7.5 Moving around
 
-- Time shows as `h:m:s:f`; the ruler's menu switches to seconds or frames (this device).
-- Two-finger swipe scrolls; pinch or ⌘/Ctrl-wheel zooms about the pointer; Shift-wheel scrolls sideways; `=` `-` zoom,
-  `\` fits the film. While playing the view pages with the playhead until the person scrolls.
+<a id="moving-around"></a>
+
+- Time shows as `h:m:s:f`; the switch beside the timecode field shows seconds or frames (this device).
+- Trackpad and mouse: [§7.16](#gestures). While playing the view pages with the playhead until the person scrolls.
 - iPad: one finger on empty space scrolls, pinch zooms, a long press on a clip then a drag moves it.
 - I and O set the work area (also dragged on the ruler): playing loops it, and export can take only it. It is the
   device's, not the document's.
 
 ### 7.6 Keys
+
+<a id="keys"></a>
 
 | Key                   | Does                                                  |
 | --------------------- | ----------------------------------------------------- |
@@ -276,6 +290,7 @@ seconds; a vertical line shows where.
 | Delete / Shift+Delete | Delete / ripple delete (tracks)                       |
 | ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                |
 | ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                            |
+| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                 |
 | S                     | Snapping                                              |
 | N                     | Magnetic main track (tracks)                          |
 | I, O                  | Work area in, out                                     |
@@ -290,6 +305,188 @@ Whoever has the focus keeps its own keys (`studio/shortcuts.ts`).
 
 Copy and paste work across compositions. Dragging clips onto another tab's name opens it after a moment and drops them
 there (a copy; Alt moves). Last in phase 1.
+
+### 7.8 The panel's parts
+
+<a id="anatomy"></a>
+_Decided 2026-12-12, from the requester's notes on prototypes A–D; the look is D (A's layout, M3E, C's colours)._
+
+```text
+┌ panel header ─────────────────────────────────────────────────────────────┐
+│ [icon] 时间线   [timecode field] [s|f]                      [snap] [＋]     │
+├ search field ────────────┬╎┬ time ruler ───────────────────────────────────┤
+│ timeline row header      │╎│ lane                     ▼ playhead head      │
+│ ▸ [type icon] name  [◆2] 👁 ◎ 🔒 🔊 │╎│ ▓▓▓▓ layer bar ▓▓▓▓      │ playhead line │
+│   ‹ ◇ ›  Position                     │╎│      ◆      ◆            │               │
+└──────────────────────────┴╎┴───────────────────────────────────────────────┘
+                            └ header gap
+```
+
+- **Panel header.** First the panel's icon and its name, as on every panel; then the **timecode field**: the playhead's
+  time, which a press turns into a field (`1:05`, `35f` or `35` in the shown unit; Enter goes there, Esc puts it back), and
+  beside it the switch between seconds and frames (this device). Then snapping and ＋. No words that explain.
+- **Search field.** Above the row headers, left of the time ruler: filters rows by name as it is typed (a group layer
+  stays while one of its layers matches); on a track composition it dims the clips that do not match instead.
+- **Time ruler** (时间标尺). The strip of times along the top of the lanes ([§7.9](#playhead)).
+- **Header gap.** The 8 px between the row headers and the lanes. Dragged sideways it sizes the row headers (200–520 px,
+  this device).
+- **Look.** Corners 2 px or none; no borders: parts are told apart by their surface tone; a bar is its layer label
+  colour's container tone with the ink for its name.
+- **Self-explaining.** No line on the panel says what a gesture does (松手写入 and the like). A control says what it is
+  by its icon and its tooltip, and what it does by doing it; anything more opens on hover or press (progressive disclosure).
+
+### 7.9 Pointer shapes
+
+<a id="cursors"></a>
+
+Every shape comes from `studio/ui/cursors.ts`, by its rule there; the timeline adds the trim edges.
+
+| Under the pointer                                    | Shape                                                                               | Press and drag                                                 |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Header gap                                           | column resize (`DIVIDER`)                                                           | sizes the row headers                                          |
+| A layer bar's or clip's head or tail (6 px grip)     | trim edge: `[` or `]` with arrows (new `trimCursor(edge)`, `ew-resize` until drawn) | trims that edge ([§6](#held))                                  |
+| A layer bar's or clip's body                         | open hand, closed while held (`dragCursor`)                                         | a click picks it; a drag moves it                              |
+| The same with Alt, on an element that plays a source | slip                                                                                | slips it                                                       |
+| A keyframe                                           | open hand (`dragCursor`)                                                            | a click picks it; a drag moves the picked keyframes            |
+| The playhead's head or line                          | column resize (`DIVIDER`)                                                           | moves the playhead                                             |
+| Time ruler                                           | open hand, closed while held (`scrubCursor`)                                        | a press puts the playhead there; held, it scrubs               |
+| A track's foot (track compositions)                  | row resize (`ROW_DIVIDER`)                                                          | sizes that track's height                                      |
+| Empty lane                                           | arrow                                                                               | a click lets the pick go; a drag boxes ([§7.1](#interactions)) |
+| A locked layer or track                              | arrow; the grips do not show                                                        | nothing                                                        |
+
+Grips win over the body, the playhead's line wins over a bar, and a keyframe wins over the bar it lies on.
+
+### 7.10 Playhead and time ruler
+
+<a id="playhead"></a>
+
+- **Drawn** as WeftCut draws it (MIT): a head (a short cap and a pentagon) on the time ruler and a line one device pixel
+  wide down the lanes, both snapped to device pixels at the start of the shown frame. Zoomed in to 4 px or more a
+  frame, a band shows the frame's whole width, from its start to the next one's.
+- **Moved** by dragging its head or its line, by a press on the time ruler (it goes there, frame-exact, the frame under the
+  pointer) and on along while held, by the timecode field, and by the keys of [§7.6](#keys). It snaps to keyframes and
+  edges while snapping is on. A press on an empty lane does not move it ([§7.1](#interactions)).
+- While playing, the view pages with it until the person scrolls ([§7.5](#moving-around)).
+
+### 7.11 Beyond the composition's time
+
+<a id="beyond"></a>
+
+- **A layer may start before 0 and end after the composition's end.** A 10 s layer at `start: -2s` shows its own 2 s at
+  the composition's 0. `I1` becomes `start < end` (with `0 ≤ in`); what lies outside `[0, duration)` is never drawn or
+  heard. The lanes scroll a little past both ends so such a bar is seen, and its part outside is drawn on the lane's
+  outside tone.
+- **Source range.** Unchanged from [§7.4](#interactions): a composition, video or sound layer shows its whole source,
+  the part it plays solid and the rest translucent (a nested composition B of 0–10 s used for its 2–3 s at A's 4–5 s
+  shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).
+- **Keyframes outside the layer.** Allowed, before its start and after its end, and at negative times of the
+  composition: they shape the curve into what plays (as in After Effects) and `I3` keeps them. They are drawn faded
+  and are moved and picked like any other.
+- **Sticky name.** When a bar's head is scrolled off the left of the lane, its name (and type icon) stays at the lane's
+  left edge, inside the bar, until the bar's tail pushes it out (as Notion's timeline does).
+
+### 7.12 Timeline row header
+
+<a id="row-header"></a>
+
+One per row, left of the lanes, from left to right:
+
+- **Chevron** (`chevron-right`, `chevron-down` when open; every collapsible in the Studio uses the chevron). Opens the
+  layer to a keyframe row for each value it can animate ([§7.13](#keyframe-rows)).
+- **Type icon** in its **layer label colour**: the icon of the element's kind (as on the preview's tabs), its ink the
+  element's `label`, else its kind's (`KIND_LABEL` in `core/labels.ts`). A press opens the eight labels to pick
+  from (`set_layers { label }`). No coloured square and no type in words.
+- **Name.** One line, always; too long, it is cut in the middle (`intro-title…final.mp4`) so its start and end both show
+  ([§7.17](#middle-ellipsis)). A double press renames it in place (Enter keeps, Esc puts it back), as `edit_elements { name }`.
+- **Keyframe chip.** Shown only when the layer has keyframes: the keyframe icon and how many of its values have keyframes;
+  its tooltip says both counts (2 个属性 · 8 个关键帧). A press opens the layer to those values' keyframe rows only (After
+  Effects' U); a second press closes them. The chevron still opens every value.
+- **Layer row switches**, four fixed columns so they line up down the panel: visible (eye), solo, lock, sound. A layer
+  without sound leaves the last one empty. They are written in the document and act on renders and exports as on the
+  preview (what is seen is what is exported):
+  - `off`: not drawn, not heard. `solo`: while any layer of the composition is solo, only solo layers are drawn and heard.
+  - `locked`: refuses every edit to the layer (`I7` for layers), and does not change the picture.
+  - `muted`: its sound is not heard ([own sound](#own-sound)).
+  - A drag down one column sets the same switch on every row it passes, as in After Effects.
+
+A track's header (track compositions) has the same chevron, name and switch columns with the track's own fields
+(`off`, `muted`, `locked`, `sync`) and no type icon.
+
+### 7.13 Keyframe rows
+
+<a id="keyframe-rows"></a>
+
+- **What they are.** Under an open layer, one row per value it can animate (position, scale, rotation, opacity, its
+  params…), in the order of its tab; values with keyframes first when opened by the keyframe chip. The lane draws the
+  value's keyframes as diamonds, and a faint line between two keyframes.
+- **Their header.** Indented under the layer, the value's name and its current value as a number field, then, instead
+  of layer row switches: `‹` (previous keyframe of this value), the **keyframe toggle** (filled when a keyframe sits at
+  the playhead, hollow otherwise) and `›` (next). An arrow with nothing that way is dimmed.
+- **Add.** The keyframe toggle at the playhead (`set_param { t }` with the value there); changing the number field, or
+  the value on the frame, while the value has keyframes (a keyframe at the playhead, as `transform_elements`); a first
+  keyframe needs the toggle, so a value without keyframes is changed as a whole.
+- **Delete.** The filled toggle; Delete with keyframes picked; the popover's delete (`delete_keyframes`).
+- **Move.** Drag the picked keyframes (`move_keyframes`), snapping to the playhead, edges and other keyframes; Alt+drag
+  copies them.
+- **Pick.** On the timeline a click picks a keyframe and does not move the playhead; Shift/Ctrl/⌘ add to it; a box on
+  the lanes picks the keyframes inside, across values and layers. On the preview's play bar a press on a keyframe goes
+  to its time.
+- **Value popover.** Resting on a keyframe opens, after a moment, a small popover over it: the value as a number field
+  (typed or scrubbed, [§7.14](#number-field)), its ease, and delete. It writes on the keyframe's time, whatever the
+  playhead. Moving the pointer away closes it unless it has the focus.
+- **Floating toolbar.** With two or more keyframes picked, a small toolbar floats over the box: eases of the catalogue
+  (`ease_keyframes`), the curve area (opens the [curve area](studio.md#curve-area) for the picked values under the
+  lanes), copy, delete.
+
+### 7.14 Number fields
+
+<a id="number-field"></a>
+
+One number field everywhere (keyframe rows, the value popover, the panels): `NumberField` in `studio/ui/scrub.tsx`.
+A drag across it steps the value (the sideways arrows), a press types into it, Shift steps ten times, Alt a tenth; held
+as [§6](#held) and written once.
+
+### 7.15 Group layer
+
+<a id="group-layer"></a>
+
+- **What it is.** A row that holds adjacent layers of a layer composition, so they are dragged together and folded
+  away to save height. Each layer inside stays a layer of the same composition, picked, keyed and trimmed on its own; the
+  group draws nothing and changes no frame.
+- **Not nesting.** [Nesting elements](../../GLOSSARY.md) moves the layers into a new composition and puts one element
+  where the topmost was; a group layer moves nothing, and taking it away (ungroup) leaves every layer where it was.
+  Not a card either: a card makes them travel as one plane.
+- **In the document.** `groups: [{ id, name, label? }]` on the composition and `group: <id>` on each member. `I9`: the
+  members of a group are adjacent in element order. Open or folded is this device's.
+- **On the timeline.** Its header has the chevron, a folder icon in its label colour, its name and the same switches,
+  which show mixed when its layers differ and set them all when pressed. Its bar spans its members, from the earliest
+  start to the latest end; dragging it moves them all (`move_elements`), and its edges do not trim. Dragging a layer in or
+  out of it changes its `group`; dragging the group moves its members in element order together.
+- **Operations.** `group_elements { elements, name? }` (they become adjacent, above the topmost), `ungroup_elements { group }`,
+  `set_group { group, name?, label? }`. Picking several layers and ⌘/Ctrl+G groups them; ⌘/Ctrl+Shift+G ungroups.
+
+### 7.16 Trackpad and mouse
+
+<a id="gestures"></a>
+
+| Gesture                             | Does                                                    |
+| ----------------------------------- | ------------------------------------------------------- |
+| Trackpad pinch, Ctrl/⌘ + wheel      | zooms time about the pointer (the frame under it stays) |
+| Two fingers sideways, Shift + wheel | scrolls time                                            |
+| Two fingers up and down, wheel      | scrolls the rows                                        |
+| Alt + wheel                         | sizes the rows (track compositions: the track under it) |
+| `=` `-` `\`                         | zoom in, out, fit                                       |
+
+Zoom is limited from the whole composition (plus its margins) to 32 px a frame.
+
+### 7.17 Names cut in the middle
+
+<a id="middle-ellipsis"></a>
+
+Names of rows, bars and files cut in the middle, keeping the start and the end (a file's extension and a numbered
+take both show). Widths come from [Pretext](https://github.com/chenglou/pretext) (`@chenglou/pretext`, MIT, ~5 KB): it
+measures a name once with the panel's font without touching the page's layout, so cutting is arithmetic on every resize
+and scroll; its ellipsis demo cuts a path in the middle the same way. The full name is the tooltip.
 
 ## 8. Checking it
 
