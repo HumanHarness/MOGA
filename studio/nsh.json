@@ -37,6 +37,15 @@
       "write": ["${dataDir}"]
     }
   },
+  "ios": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "MOGA connects to an AI model you run on your local network (Ollama, LM Studio or another OpenAI-compatible server) when you set one up in Settings.",
+      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true }
+    }
+  },
+  "android": {
+    "usesCleartextTraffic": true
+  },
   "macos": {
     "infoPlist": {
       "NSCameraUsageDescription": "MOGA shows your camera's picture in the camera panel, so a screen recording can show you explaining the app. It records nothing."

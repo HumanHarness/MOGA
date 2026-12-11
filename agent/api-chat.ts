@@ -8,7 +8,7 @@ import { citeMade, compactResult } from './results.ts';
 import { HANDOUTS } from './orchestrate.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { clearLimit, LimitError, noteLimit, readLimit } from './limits.ts';
-import { webBlocked } from './providers.ts';
+import { send, webBlocked } from './providers.ts';
 
 export type { Image, Tool, Tools } from './turn.ts';
 /** `provider` names the service in the usage ledger (a ProviderId). */
@@ -150,7 +150,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       if (step) steered();
       const { res, body: answered } = await post(
         (signal) =>
-          fetch(`${api.url}/chat/completions`, {
+          send(`${api.url}/chat/completions`, {
             method: 'POST',
             headers: {
               'content-type': 'application/json',

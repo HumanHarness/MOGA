@@ -135,8 +135,9 @@ function providerForm() {
       status.set({ ok: false, text: (e as Error).message });
     }
   };
-  /** Nothing to save with: no key typed or kept, and the service needs one. */
-  const empty = () => !key().trim() && !row()?.hasKey && !row()?.local;
+  /** Nothing to save with: no key typed or kept, and the service needs one (a custom one at a plain-http address, a
+   * server on the person's own network, needs none: agent/providers.ts keyless). */
+  const empty = () => !key().trim() && !row()?.hasKey && !row()?.local && !(id() === 'custom' && /^http:\/\//i.test(url().trim()));
   const keyHint = () =>
     row()?.local
       ? tr('providers.local')

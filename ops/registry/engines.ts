@@ -9,6 +9,7 @@ import {
   addModel,
   addedModels,
   hasKey,
+  keyless,
   keyOf,
   listModelInfo,
   providerOf,
@@ -105,7 +106,8 @@ export const ENGINE_OPERATIONS: Operation[] = [
           id: p.id,
           label: p.label,
           keyUrl: p.keyUrl ?? null,
-          hasKey: hasKey(p, s),
+          // a key is set (or none is ever asked for), not merely none needed: a custom server on the local network still shows its key field
+          hasKey: !!(p.local || keyOf(p, s)),
           keyFrom: s.keys[p.id] ? 'saved' : keyOf(p, s) ? 'env' : null,
           ...(p.local ? { local: true } : {}),
           ...(p.env ? { env: p.env } : {}),
@@ -140,7 +142,7 @@ export const ENGINE_OPERATIONS: Operation[] = [
       const p = providerOf(i.provider)!;
       if (i.url !== undefined && p.id === 'custom') s.url = i.url;
       const key = i.key?.trim() || keyOf(p, s);
-      const listed = key || p.local ? (await serviceModels(p, key, s)).models.map((m) => m.id) : p.models;
+      const listed = key || keyless(p, s) ? (await serviceModels(p, key, s)).models.map((m) => m.id) : p.models;
       if (i.key?.trim()) s.keys[p.id] = i.key.trim();
       // a model the service does not list is one typed by hand: kept, to switch back to
       if (i.model?.trim()) addModel(s, p, i.model.trim(), listed);
