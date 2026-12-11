@@ -7,7 +7,7 @@
 import { zipSync } from 'fflate';
 import proc, { run } from 'process';
 import { t as tr } from 'nsh/i18n';
-import { rpc, op, server, WEB, type ProjectEntry } from '../api';
+import { rpc, server, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { powershell } from './engine';
 
@@ -176,7 +176,7 @@ async function pickInBrowser(): Promise<FolderPick> {
   const zip: Record<string, Uint8Array> = {};
   for (const f of files) zip[f.rel] = new Uint8Array(await f.file.arrayBuffer());
   // pictures, video and sound are compressed already: stored, not squeezed again
-  return op<ProjectEntry>('open_pack', { data: base64(zipSync(zip, { level: 0 })) });
+  return rpc('open_pack', { data: base64(zipSync(zip, { level: 0 })) });
 }
 
 async function viaHandle(pick: NonNullable<PageWindow['showDirectoryPicker']>): Promise<Entry[] | null> {

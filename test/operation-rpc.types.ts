@@ -645,3 +645,27 @@ async function projectManagement(base: string) {
   if (forgotten.ok) void forgotten.result.dir;
 }
 void projectManagement;
+
+async function projectOpening(base: string) {
+  void requestOperation(base, 'new_project', { name: 'Film', lang: 'zh', dir: '/films/film' });
+  void requestOperation(base, 'open_pack', { url: 'https://trymoga.app/p/film.moga' });
+  void requestOperation(base, 'export_project', {});
+  void requestOperation(base, 'reveal', { path: 'out/film.mp4' });
+  // @ts-expect-error a new project needs its name
+  void requestOperation(base, 'new_project', { lang: 'en' });
+  // @ts-expect-error reveal needs the file to show
+  void requestOperation(base, 'reveal', {});
+  // @ts-expect-error export goes to a folder path
+  void requestOperation(base, 'export_project', { to: 3 });
+  const made = await (await requestOperation(base, 'new_project', { name: 'Film' })).json();
+  if (made.ok) made.result.composition.trim();
+  const opened = await (await requestOperation(base, 'open_pack', { data: '' })).json();
+  if (opened.ok) {
+    const later: number | undefined = opened.result.later;
+    void later;
+  }
+  const shown = await (await requestOperation(base, 'reveal', { path: 'a' })).json();
+  // @ts-expect-error reveal answers only the path
+  if (shown.ok) void shown.result.id;
+}
+void projectOpening;

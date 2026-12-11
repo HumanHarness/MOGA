@@ -2751,16 +2751,14 @@ export const OPERATIONS: Operation[] = [
     positional: ['dir'],
     run: (_ctx, i) => projects.indexFolder(i.dir, i.remove),
   }),
-  {
-    name: 'export_project',
+  rpcOperation('export_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where search kind project finds it on any computer that indexes that folder. Returns where it went.',
-    input: { type: 'object', properties: { to: { type: 'string', description: 'The folder to put it in (default: the first indexed folder)' } } },
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
-  },
+  }),
   {
     name: 'pack_project',
     writes: true,
@@ -2778,13 +2776,11 @@ export const OPERATIONS: Operation[] = [
     },
   },
   ...FEEDBACK_EXPORT_OPERATIONS,
-  {
-    name: 'reveal',
+  rpcOperation('reveal', {
     writes: true,
     fr: 'FR4',
     description:
       "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. path is absolute or relative to the project. Returns the path.",
-    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', minLength: 1 } } },
     run: (ctx, i) => {
       const f = path.resolve(ctx.project.dir, i.path);
       if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
@@ -2799,7 +2795,7 @@ export const OPERATIONS: Operation[] = [
         .unref();
       return { path: f };
     },
-  },
+  }),
   ...PROJECT_OPERATIONS,
   ...PRESENCE_OPERATIONS,
   {

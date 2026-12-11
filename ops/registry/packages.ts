@@ -339,16 +339,15 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
     run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items }),
   },
-  {
-    name: 'open_pack',
+  rpcOperation('open_pack', {
     writes: true,
     fr: 'FR1',
     description:
       "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, path where it is, or url its web address. name names the copy (default: the name it was packed with; a taken name gets -2). From a url the project opens as soon as its documents are in: its large media files (video, sound, big pictures) come after it, listed by fetch_media and downloaded by it (later in the answer counts them). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
     openWorld: true,
-    input: hub.OPEN_PACK_INPUT,
-    run: (ctx, i) => hub.openFile({ ...i, signal: ctx.signal }),
-  },
+    // its schema leaves a package's builds untyped, as before; each value is a module's source
+    run: (ctx, i) => hub.openFile({ ...i, builds: i.builds as Record<string, string> | undefined, signal: ctx.signal }),
+  }),
   rpcOperation('downloads', {
     writes: true,
     fr: 'FR1',

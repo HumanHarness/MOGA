@@ -4,7 +4,7 @@
 // (copies brought in, tokens made, the tuned headline kept) goes first, so it can run again on the same project. The
 // folder 品牌 shows last: the test waits for it.
 import { keymap } from 'nsh';
-import { rpc, op, server, type ProjectEntry } from '../api';
+import { rpc, server } from '../api';
 import { requestOperation } from '../operation-client.ts';
 import { here } from '../scope';
 import { loadProject } from '../store';
@@ -25,8 +25,7 @@ async function setUp() {
   // tunes again shows as that change left it (History offers its edit only then)
   const kept = (await rpc('history', { limit: 200 }, s)).filter((c) => c.op === 'edit_change' && c.message === KEPT);
   if (kept.length) await rpc('restore', { commit: kept.at(-1)!.id, before: true, paths: ['compositions/teaser.json'] }, s);
-  const other =
-    (await rpc('list_projects', {}, s)).find((p) => p.name === OTHER && !p.missing) ?? (await op<ProjectEntry>('new_project', { name: OTHER, lang: 'zh' }, s));
+  const other = (await rpc('list_projects', {}, s)).find((p) => p.name === OTHER && !p.missing) ?? (await rpc('new_project', { name: OTHER, lang: 'zh' }, s));
   const otherBase = `${server()}/p/${other.id}`;
   for (const [ref, value] of [
     ['{brand.primary}', '{md.sys.color.tertiary}'],

@@ -3,7 +3,7 @@
 // one .moga file (saved in a chosen folder on the desktop, downloaded on the web), come in from one as a new project,
 // or be copied into a project folder. The control bar's 工程 menu and the start screen offer them.
 import { Picker as Files, Storage, UrlScheme } from 'nsh';
-import { rpc, op, projectId, WEB, type ProjectEntry } from '../api';
+import { rpc, projectId, WEB } from '../api';
 import { parsePlace } from '../../core/place-link.ts';
 import { base64 } from '../file-url';
 import { exportFile } from './export';
@@ -35,7 +35,7 @@ export async function exportProject() {
   try {
     const dest = await exportDestination();
     if (!dest) return;
-    const e = await op<ProjectEntry>('export_project', dest, w);
+    const e = await rpc('export_project', dest, w);
     await w.run(() => deliverExport(e.dir));
   } catch (e) {
     w.run(() =>
@@ -59,7 +59,7 @@ export async function openPackFile(): Promise<boolean> {
   if (!f.file) return w.run(() => (tell(tr('projects.pack_too_large', { name: f.name })), false));
   try {
     const data = base64(new Uint8Array(await f.file.arrayBuffer()));
-    const p = await op<ProjectEntry>('open_pack', { data }, w);
+    const p = await rpc('open_pack', { data }, w);
     const s = await openProject(p.id);
     s.run(() => tell(tr('projects.pack_opened', { name: p.name })));
     return true;
@@ -207,7 +207,7 @@ export async function openLinked(): Promise<boolean> {
     if (!id && !isHubBlob(url)) {
       // a project file: opened as soon as its documents are in; its video and sound come after it, in the library
       show({ name, phase: 'downloading', done: 0, total: 0 });
-      id = (await op<ProjectEntry>('open_pack', { url }, w)).id;
+      id = (await rpc('open_pack', { url }, w)).id;
       await Storage.setItem(key, id).catch(() => {});
     }
     if (!id) {
@@ -216,7 +216,7 @@ export async function openLinked(): Promise<boolean> {
       if (!r.ok) throw new Error(tr('projects.link_failed', { status: r.status }));
       const bytes = await readAll(r, (done, total) => show({ name, phase: 'downloading', done, total }));
       show({ name, phase: 'opening', done: 0, total: 0 });
-      const p = await op<ProjectEntry>('open_pack', { data: base64(bytes), url, builds }, w);
+      const p = await rpc('open_pack', { data: base64(bytes), url, builds }, w);
       id = p.id;
       await Storage.setItem(key, id).catch(() => {});
     }

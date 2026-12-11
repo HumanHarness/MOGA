@@ -9,7 +9,7 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { dialogBox } from '../ui/dialog';
-import { op, WEB, type ProjectEntry } from '../api';
+import { op, rpc, WEB } from '../api';
 import { uiLocale } from '../store';
 import { here, scoped, type Win } from '../scope';
 import { account } from './account';
@@ -49,7 +49,7 @@ async function make() {
   making.set(true);
   try {
     const dir = at.startsWith('folder:') ? inside(at.slice(7), n) : undefined;
-    const p = await op<ProjectEntry>('new_project', { name: n, lang: uiLocale(), ...(dir ? { dir } : {}) });
+    const p = await rpc('new_project', { name: n, lang: uiLocale(), ...(dir ? { dir } : {}) }, w);
     // in the cloud: saved to its space as soon as a window is on it, while the first-run look and layout are asked, not
     // after; the rail follows the save from its start (connecting) to the room joined, not at its next ask (a refusal,
     // Free's limit, is told by api.ts opFailed)
