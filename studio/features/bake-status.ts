@@ -1,6 +1,7 @@
 // What the preview knows of its baked seconds (studio/features/bake-preview.ts), per window: which seconds of the
 // composition shown are baked as it is now, which one is baking, and what bake, then play waits for (bake-buffer.ts). The play bar draws the
 // baked seconds on its track ahead of the playhead, as a video player draws what it has buffered (preview-time.tsx).
+import { mergeFramePart, frameCoverage, type PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
 import { perScope, scoped } from '../scope';
 
@@ -9,6 +10,8 @@ export type BakeView = {
   key: string;
   /** The range, count and playback wait for the disk check to confirm this variant. */
   checking: boolean;
+  frameParts?: PreviewFrames[];
+  ram?: ReadonlySet<string>;
   /** Seconds baked as the film is now. */
   baked: ReadonlySet<number>;
   /** Seconds unavailable to this bake (unsupported or evicted), which play live. */
@@ -28,16 +31,23 @@ export const bakeFirst = scoped<BakeFirst | null>(null);
 export const bakePlayed = scoped(false);
 
 /** How far the second baking now is, as the bake op tells it frame by frame (the project's events, live.ts). */
-export type BakeProgress = { composition: string; second: number; share: number; request?: string };
+export type BakeProgress = { composition: string; second: number; share: number; request?: string; framePart?: PreviewFrames };
 export const bakeProgress = scoped<BakeProgress | null>(null);
 export function heardBake(e: BakeProgress) {
   const v = bakeView();
-  if (e.request && e.request === v.request && e.second === v.baking) bakeProgress.set(e);
+  if (e.request && e.request === v.request && e.second === v.baking) {
+    bakeProgress.set(e);
+    if (e.framePart) {
+      publishFrames(v.key, [e.framePart]);
+      return e.framePart;
+    }
+  }
 }
 
 /** The baked stretches of a composition (seconds, joined where they meet), for the play bar. */
 export function bakedRanges(v: BakeView, name: string): { from: number; to: number }[] {
   if (v.checking || !name || !v.key.startsWith(`${name}|`)) return [];
+  if (v.frameParts) return frameCoverage(v.frameParts, v.ram);
   const out: { from: number; to: number }[] = [];
   for (const s of [...v.baked].sort((a, b) => a - b)) {
     const prev = out[out.length - 1];
@@ -47,6 +57,31 @@ export function bakedRanges(v: BakeView, name: string): { from: number; to: numb
   return out;
 }
 
+export function publishFrames(key: string, parts: PreviewFrames[], replace = false) {
+  const v = bakeView();
+  if (key !== v.key) return;
+  const merged = new Map((replace ? [] : (v.frameParts ?? [])).map((p) => [p.second, p]));
+  for (const p of parts) {
+    const old = merged.get(p.second);
+    merged.set(p.second, mergeFramePart(p, old));
+  }
+  bakeView.set({ ...v, frameParts: [...merged.values()] });
+}
+export const repairFrames = perScope(() => ({ queue: null as ((s: number) => void) | null, need: null as ((n: number, segment: string) => void) | null }));
+export function missingFrame(second: number, segment: string, i: number, file: string) {
+  const v = bakeView();
+  const p = v.frameParts?.find((p) => p.second === second && p.segment === segment);
+  if (!p || p.files[i] !== file) return;
+  const files = [...p.files];
+  files[i] = null;
+  publishFrames(
+    v.key,
+    v.frameParts!.map((part) => (part === p ? { ...p, files } : part)),
+    true,
+  );
+  baked(v.key, second, true);
+  repairFrames().queue?.(second);
+}
 /** A new film, look or edit (bake-preview.ts's effect, which must not come to depend on what it sets). */
 export function startView(key: string, document: string) {
   const cache = files();
@@ -108,3 +143,22 @@ export function decodedSecond(s: number, file: string, ok: boolean) {
 }
 /** Whether second s needs nothing more before it plays: baked, or it cannot be. */
 export const ready = (v: BakeView, s: number) => v.baked.has(s) || v.live.has(s);
+
+export function previewCacheMessage(m: {
+  type: string;
+  ids?: string[];
+  n?: number;
+  second?: number;
+  segment?: string;
+  i?: number;
+  file?: string;
+  key?: string;
+  ok?: boolean;
+}) {
+  if (m.type === 'ram-only' && Array.isArray(m.ids)) bakeView.set({ ...bakeView(), ram: new Set(m.ids) });
+  else if (m.type === 'frame-need' && m.n !== undefined && m.segment) repairFrames().need?.(m.n, m.segment);
+  else if (m.type === 'frame-missing' && m.second !== undefined && m.i !== undefined && m.file && m.segment) missingFrame(m.second, m.segment, m.i, m.file);
+  else if (m.type === 'baked-second' && m.second !== undefined && m.key) decodedSecond(m.second, m.key, !!m.ok);
+  else return false;
+  return true;
+}

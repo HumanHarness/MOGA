@@ -3,11 +3,19 @@
 // them before all others), the button's ring fills as they are, and the film plays from there once every one is, at its
 // own rate. Pressing play, the button again, or moving the playhead ends it. Play alone plays at once: baked seconds
 // play as video, the rest live, dropping frames where this computer cannot keep up (as an editor's preview does).
+import { frameCoverage } from '../../core/preview-frames.ts';
 import { BAKES } from '../api';
 import { duration, playhead, playing, timeline } from '../store';
 import { playbackFps } from './preview-stage';
-import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready } from './bake-status';
+import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready, type BakeView } from './bake-status';
 import { layerSpan } from './layer-focus';
+
+function buffered(v: BakeView, seconds: number[], from: number, to: number) {
+  if (v.checking) return false;
+  if (!v.frameParts) return seconds.every((s) => ready(v, s));
+  const ranges = frameCoverage(v.frameParts, v.ram);
+  return seconds.every((s) => v.live.has(s) || ranges.some((r) => r.from <= Math.max(s, from) && r.to >= Math.min(s + 1, to)));
+}
 
 /** Bakes from the playhead (the start, at the stretch's end) to the end of the play bar's stretch, then plays. */
 export function bakeThenPlay(name: string) {
@@ -23,7 +31,7 @@ export function bakeThenPlay(name: string) {
   for (let s = Math.floor(at); s < Math.ceil(to); s++) seconds.push(s);
   playing.set(false);
   playhead.set(at);
-  if (!v.checking && seconds.every((s) => ready(v, s))) {
+  if (buffered(v, seconds, at, to)) {
     bakePlayed.set(true);
     return playing.set(true);
   }
@@ -55,7 +63,7 @@ export function bakedShare(): number | null {
   if (!b) return null;
   const count = coverage(b);
   const p = partial(b);
-  const active = p ? overlap(b, p.second, p.second + p.share * (Math.min(duration(), p.second + 1) - p.second)) : 0;
+  const active = p && !bakeView().frameParts ? overlap(b, p.second, p.second + p.share * (Math.min(duration(), p.second + 1) - p.second)) : 0;
   return Math.max(FIRST_ARC, (count.done + active) / (count.total || 1));
 }
 
@@ -64,6 +72,7 @@ function overlap(b: { at: number; to: number }, from: number, to: number) {
 }
 function coverage(b: { at: number; to: number; seconds: number[] }) {
   const v = bakeView();
+  if (!v.checking && v.frameParts) return { done: frameCoverage(v.frameParts, v.ram).reduce((n, r) => n + overlap(b, r.from, r.to), 0), total: b.to - b.at };
   const done = v.checking ? 0 : b.seconds.reduce((sum, s) => sum + (v.baked.has(s) ? overlap(b, s, s + 1) : 0), 0);
   return { done, total: b.to - b.at };
 }
@@ -85,13 +94,21 @@ export function stalling(): boolean {
   if (!BAKES || !playing() || waiting()) return false;
   const fps = playbackFps();
   const rate = timeline()?.fps ?? 30;
-  return fps !== null && fps < rate * STALL_SHARE && !bakeView().baked.has(Math.floor(playhead()));
+  if (fps === null || fps >= rate * STALL_SHARE) return false;
+  const v = bakeView();
+  const t = playhead();
+  if (v.frameParts) {
+    const n = Math.round(t * rate),
+      p = v.frameParts.find((p) => p.second === Math.floor(n / rate));
+    return !p?.files[n % rate] && !v.ram?.has(p?.missing?.[n % rate] ?? '');
+  }
+  return !v.baked.has(Math.floor(t));
 }
 
 /** Only the current capture gets the accent colour. Published files have the buffered tone. */
 export function bakingRanges(): { from: number; to: number }[] {
   const b = waiting();
-  if (!b || bakeView().checking) return [];
+  if (!b || bakeView().checking || bakeView().frameParts) return [];
   const p = partial(b);
   if (!p) return [];
   const end = p.second + p.share * (Math.min(duration(), p.second + 1) - p.second);
@@ -104,7 +121,7 @@ export function bakingRanges(): { from: number; to: number }[] {
 export function resume() {
   const b = waiting();
   const v = bakeView();
-  if (!b || v.checking || !b.seconds.every((s) => ready(v, s))) return;
+  if (!b || !buffered(v, b.seconds, b.at, b.to)) return;
   bakeFirst.set(null);
   bakePlayed.set(true);
   playing.set(true);

@@ -33,6 +33,7 @@
         "core/sound-track.ts",
         "core/pointer-path.ts",
         "core/bake-key.ts",
+        "core/preview-frames.ts",
         "core/bake-scale.ts",
         "core/frame-keyer.ts",
         "core/formats.ts",
@@ -220,6 +221,7 @@
         "runtime/clip-video.ts",
         "runtime/preview-clips.ts",
         "runtime/baked.ts",
+        "runtime/preview-frames.ts",
         "runtime/app-fetch.ts",
         "runtime/frame-budget.ts",
         "runtime/footage.ts",
@@ -245,6 +247,7 @@
         "core/place-link.ts",
         "core/element-colors.ts",
         "ops/stage-server.ts",
+        "ops/preview-rgba.ts",
         "ops/stage-query.ts"
       ],
       "dependsOn": ["DP1"]

@@ -8,7 +8,8 @@ import { here, perScope } from '../scope';
 import { paramWrites } from '../timeline-read';
 import { asset, chat, composition, follow, info, openTab, refresh, reviseProject, tabs, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
-import { usesStageComponent } from './preview-stage';
+import { resume as resumeBake } from './bake-buffer';
+import { post, usesStageComponent } from './preview-stage';
 import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -189,7 +190,13 @@ export function followProject() {
                 continue;
               }
               if (e.bake) {
-                w.run(() => heardBake(e.bake!));
+                w.run(() => {
+                  const part = heardBake(e.bake!);
+                  if (part) {
+                    post({ type: 'frame-parts', parts: [part], replace: false });
+                    resumeBake();
+                  }
+                });
                 continue;
               }
               w.run(() =>

@@ -70,3 +70,8 @@ Transparent ground: `new_composition clear`, add an element, then `still clear 1
 In the local Windows or macOS Studio, export one composition and choose a folder outside the project. The queue details and green completion notice show the resulting file's absolute path. **Show in folder** selects that file. The notice stays until closed or another export completes. Queuing several videos asks for one folder. Cancel the picker and verify no new job or file appears.
 
 Repeat with **Project → Pack project** and an item in the **Exports** panel. On the web, the same actions download files through the browser. The CLI still returns project-relative render paths by default.
+
+Experimental lossless desktop preview on macOS: run `MOGA_CAPTURE_VIEWS=1 node bench/preview-frames/verify.mjs`.
+It moves the end of a two-second animation in a 33-layer 1080p composition, scrubs while the new frames are missing,
+and checks single-frame publication, delayed old reads, RAM after disk eviction, both resolution choices, and pixel hashes.
+Toggle Settings → General → Frame-by-frame preview on macOS. The preference persists across launches. Run `studio/test/frame-preview-switch.test.tsx` in NSH headless macOS mode and `studio/test/bake-coverage.test.tsx` to check individual bar widths behind the playhead. The NSH controller journey in `studio/test/bake-settings.test.tsx` checks seek coalescing and noncontiguous gray ranges.

@@ -42,6 +42,20 @@ function program(): string | null {
   return (found = bin);
 }
 
+let identity: string | undefined;
+function backendIdentity(bin: string) {
+  return (identity ??= [
+    'webkit-rgba-v1',
+    os.release(),
+    crypto.createHash('sha256').update(fs.readFileSync(bin)).digest('hex'),
+    process.env.MOGA_CAPTURE_ZOOM,
+  ].join(':'));
+}
+export function previewCaptureIdentity() {
+  const bin = program();
+  return bin ? backendIdentity(bin) : null;
+}
+
 function isFile(f: string) {
   try {
     return fs.statSync(f).isFile();
@@ -81,12 +95,7 @@ class Capture {
   readonly identity: string;
 
   constructor(bin: string) {
-    this.identity = [
-      'webkit-rgba-v1',
-      os.release(),
-      crypto.createHash('sha256').update(fs.readFileSync(bin)).digest('hex'),
-      process.env.MOGA_CAPTURE_ZOOM,
-    ].join(':');
+    this.identity = backendIdentity(bin);
     const views = process.env.MOGA_CAPTURE_VIEWS ?? String(viewCount());
     this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, MOGA_CAPTURE_VIEWS: views } });
     this.proc.stderr.on('data', () => {});

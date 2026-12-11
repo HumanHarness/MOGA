@@ -1,5 +1,7 @@
 // The published seconds of the current preview variant. The latest requested frame owns the canvas.
 // A missing file, pending decoder or late frame leaves the stage free to paint that time live.
+import type { PreviewFrames } from '../core/preview-frames.ts';
+import { previewFrameStore } from './preview-frames.ts';
 import { bakeSegmentKeyer, bakeSeconds, opaqueBake } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
 import { Footage, fetchFile, served } from './footage.ts';
@@ -32,6 +34,28 @@ export function bakedPlayer(
   const unreadable = new Set<number>();
   const open = new Map<number, { key: string; f?: Footage; retryAt?: number }>();
 
+  let frameMode = false;
+  const images = previewFrameStore(
+    local,
+    repaint,
+    (ids) => stage.dispatchEvent(new CustomEvent('moga:ram-only', { detail: { ids } })),
+    (part, n) => stage.dispatchEvent(new CustomEvent('moga:frame-need', { detail: { n, segment: part.segment } })),
+    (part, i, file) => stage.dispatchEvent(new CustomEvent('moga:frame-missing', { detail: { second: part.second, segment: part.segment, i, file } })),
+  );
+  function surface(w: number, h: number) {
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.className = 'baked';
+      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:2147483646;pointer-events:none';
+    }
+    if (canvas.parentNode !== stage) stage.appendChild(canvas);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    canvas.style.display = '';
+    return canvas.getContext('2d')!;
+  }
   function close(s: number) {
     open.get(s)?.f?.close();
     open.delete(s);
@@ -45,6 +69,7 @@ export function bakedPlayer(
     if (canvas) canvas.style.display = 'none';
   }
   function stop() {
+    images.stop();
     wanted = -1;
     hide();
   }
@@ -88,7 +113,7 @@ export function bakedPlayer(
       });
   }
   async function refresh(remind = false) {
-    if (!compiled || (!served() && !canAsk())) return;
+    if (frameMode || !compiled || (!served() && !canAsk())) return;
     looked = Date.now();
     const mine = ++lookup;
     checking = true;
@@ -121,6 +146,7 @@ export function bakedPlayer(
     }
   }
   function select() {
+    images.reset();
     ++lookup;
     checking = false;
     stop();
@@ -140,6 +166,16 @@ export function bakedPlayer(
       compiled = live ? { c, theme, group } : null;
       select();
     },
+    frameParts(list: PreviewFrames[] | null, replace = true) {
+      if (!frameMode && list === null) return;
+      const previous = frameMode ? images.file(drawn, fps) : null;
+      frameMode = list !== null;
+      if (list) images.update(list, keys, replace);
+      else images.clear();
+      if (previous && images.file(drawn, fps) === previous) return;
+      stop();
+      repaint();
+    },
     setScale(scale: unknown) {
       const next = bakeScaleOf(scale);
       if (next === bakeScale) return;
@@ -158,6 +194,17 @@ export function bakedPlayer(
     visible: () => drawn !== -1,
     frame(t: number, playing: boolean): boolean {
       if (!compiled || !keys.length) return false;
+      if (frameMode) {
+        const n = Math.round(t * compiled.c.meta.fps);
+        const px = images.frame(n, fps, playing);
+        if (!px) {
+          hide();
+          return false;
+        }
+        if (drawn !== n) surface(px.width, px.height).putImageData(px, 0, 0);
+        drawn = n;
+        return true;
+      }
       if (!checking && Date.now() - looked > LOOK_MS) void refresh();
       const n = Math.round(t * compiled.c.meta.fps);
       wanted = n;
@@ -171,16 +218,7 @@ export function bakedPlayer(
         hide();
         return false;
       }
-      if (!canvas) {
-        canvas = document.createElement('canvas');
-        canvas.className = 'baked';
-        canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:2147483646;pointer-events:none';
-      }
-      if (canvas.parentNode !== stage) stage.appendChild(canvas);
-      const { displayWidth: w, displayHeight: h } = got.frame;
-      if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
-      canvas.getContext('2d')!.drawImage(got.frame, 0, 0);
-      canvas.style.display = '';
+      surface(got.frame.displayWidth, got.frame.displayHeight).drawImage(got.frame, 0, 0);
       if (drawn === -1) bakedPlaying();
       drawn = n;
       if (unreadable.delete(s)) report(s, keys[s]!, true);

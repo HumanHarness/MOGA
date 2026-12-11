@@ -11,11 +11,13 @@ import { EventEmitter } from 'node:events';
 import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
-import { capture, stopCapture } from '../capture-mac.ts';
-import { feedBakeFrames, frameWriterBudget, pruneBakeFrames, type BakeCounts } from '../bake-frames.ts';
+import { capture, previewCaptureIdentity, stopCapture } from '../capture-mac.ts';
+import { bakeFrameFile, feedBakeFrames, frameWriterBudget, pruneBakeFrames, type BakeCounts } from '../bake-frames.ts';
 import { frameKeys } from '../frame-keys.ts';
 import { bakeSeconds, projectBakeKeys, opaqueBake } from '../../core/bake-key.ts';
 import { BAKE_SCALES, PREVIEW_SCALES, bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
+import type { PreviewFrames } from '../../core/preview-frames.ts';
+import type { In } from '../operation.ts';
 import { S } from './inputs.ts';
 import { pagesFor } from '../memory.ts';
 import { stageQuery, type StagePreview } from '../stage-query.ts';
@@ -259,17 +261,24 @@ type BakeSecond = (
 
 /** How far the second baking now got, for the Studio (`/api/events` `bake`): its project, composition and second, and
  * the share of its frames done, a few times a second. */
-export type BakeProgress = { project: string; composition: string; second: number; share: number; request?: string };
+export type BakeProgress = { project: string; composition: string; second: number; share: number; request?: string; framePart?: PreviewFrames };
 export const bakeEvents = new EventEmitter();
-/** Tells the Studio how far second `second` got, at most every PROGRESS_MS and always at its end. */
+/** A committed lossless picture is immediately playable. Video encode progress is sampled until the segment is published. */
 const PROGRESS_MS = 100;
-function progressOf(ctx: Context, composition: string, second: number, frames: number, request?: string) {
+function progressOf(ctx: Context, composition: string, second: number, frames: number, request?: string, framePart?: PreviewFrames) {
   let last = 0;
   return (done: number) => {
     const now = Date.now();
-    if (done < frames && now - last < PROGRESS_MS) return;
+    if (!framePart && done < frames && now - last < PROGRESS_MS) return;
     last = now;
-    const e: BakeProgress = { project: path.resolve(ctx.project.dir), composition, second, share: Math.min(1, done / Math.max(1, frames)), request };
+    const e: BakeProgress = {
+      project: path.resolve(ctx.project.dir),
+      composition,
+      second,
+      share: Math.min(1, done / Math.max(1, frames)),
+      request,
+      ...(framePart ? { framePart } : {}),
+    };
     bakeEvents.emit('bake', e);
   };
 }
@@ -283,7 +292,7 @@ const BUDGET = 2 * 2 ** 30;
 const TAB_BUDGET = 2 ** 30;
 
 /** Removes the segments least recently baked or asked for until out/baked/ is within its budget, never one of `keep`. */
-export function prune(dir: string, keep: Set<string>, budget = BUDGET, withFrames = false) {
+export function prune(dir: string, keep: Set<string>, budget = BUDGET, withFrames = false, primary = false) {
   const all = fs
     .readdirSync(dir)
     .filter((f) => f.endsWith('.mp4'))
@@ -302,7 +311,7 @@ export function prune(dir: string, keep: Set<string>, budget = BUDGET, withFrame
     total -= x.size;
   }
   // Retain playable seconds ahead of optional lossless inputs when they compete for space.
-  if (withFrames && pruneBakeFrames(path.join(dir, 'frames'), Math.max(0, budget - total)).removed) removed = true;
+  if (withFrames && pruneBakeFrames(path.join(dir, 'frames'), Math.max(0, budget - total), primary).removed) removed = true;
   return removed;
 }
 
@@ -330,6 +339,7 @@ function bakeSpan(c: Compiled, group?: string) {
 }
 
 const previewSettings = {
+  framePreview: { type: 'boolean', description: 'Request independent lossless frames on a supported macOS engine. False selects video segments.' },
   composition: S.composition,
   keys: { type: 'boolean', description: 'Include the segment keys of completed seconds, for matching decoder reports.' },
   theme: S.theme,
@@ -352,6 +362,133 @@ const previewSettings = {
   },
 };
 
+// Experimental desktop store. The media-stamped capture key names the bytes, and the
+// segment fingerprint lets the stage reject manifests for a different document or preview setting.
+function framePreviewBackend(ctx: Context, enabled?: boolean) {
+  return typeof process !== 'undefined' && (enabled ?? process.env.MOGA_FRAME_PREVIEW === '1') && !('bakeSecond' in ctx.renderer)
+    ? previewCaptureIdentity()
+    : null;
+}
+async function framePreview(ctx: Context, i: In, backend: string, write: boolean) {
+  const target = { composition: i.composition, lang: i.lang };
+  const c = ctx.project.compiled(target);
+  const theme = i.theme ?? c.meta.theme ?? 'light';
+  const scale = bakeScaleOf(i.scale);
+  const how = { scale, motion: i.motion ?? 'full', previewScale: previewScaleOf(i.previewScale), group: i.group };
+  const { width, height } = bakeSize(c.meta.width, c.meta.height, scale);
+  const size = width * height * 4;
+  const fps = Math.round(c.meta.fps);
+  const span = bakeSpan(c, i.group);
+  const start = Math.floor(span.from),
+    end = Math.ceil(span.to);
+  const selected = write ? i.frame : undefined;
+  if (selected !== undefined && (selected < Math.floor(span.from * fps) || selected >= Math.min(c.frames, Math.ceil(span.to * fps))))
+    throw new Error('Preview frame outside composition');
+  const seconds: number[] =
+    selected !== undefined
+      ? [Math.floor(selected / fps)]
+      : write && i.seconds
+        ? [...new Set<number>(i.seconds)].filter((s) => s >= start && s < end)
+        : Array.from({ length: end - start }, (_, j) => start + j);
+  const parts: PreviewFrames[] = [];
+  const keys: Record<number, string> = {};
+  const counts = { drawn: 0, reused: 0, encodes: 0 };
+  const done: number[] = [];
+  let kept = 0,
+    skipped = 0,
+    pruned = false;
+  const dir = path.join(ctx.outDir, 'baked'),
+    framesDir = path.join(dir, 'frames');
+  const budget = (i.keep ?? 2) * 2 ** 30;
+  const variant = projectBakeKeys(c, theme, how.motion, scale, how.previewScale, how.group);
+  const ns = seconds.flatMap((s) => Array.from({ length: Math.min(fps, c.frames - s * fps) }, (_, j) => s * fps + j));
+  const pixelKeys = frameKeys(c, ns, { theme, scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how });
+  const files = write ? undefined : new Set(fs.existsSync(framesDir) ? fs.readdirSync(framesDir) : []);
+  const trim = frameWriterBudget(framesDir, budget, true);
+  const stored = (added: number) => {
+    if (trim(added)) pruned = true;
+  };
+  let pin: ReturnType<typeof holdPin> | undefined;
+  let offset = 0;
+  try {
+    for (const second of seconds) {
+      ctx.signal?.throwIfAborted();
+      const from = second * fps,
+        length = Math.min(fps, c.frames - from);
+      const ids = pixelKeys.slice(offset, offset + length).map((p, j) => p + variant.frame(from + j));
+      offset += length;
+      const names = ids.map((id) => bakeFrameFile(backend, id));
+      const part: PreviewFrames = {
+        second,
+        segment: variant.segment(second),
+        fps,
+        width,
+        height,
+        files: names.map((name) => ((files ? files.has(name) : fs.existsSync(path.join(framesDir, name))) ? name.slice(0, 64) : null)),
+      };
+      part.missing = Object.fromEntries(names.flatMap((name, j) => (part.files[j] ? [] : [[j, name.slice(0, 64)]])));
+      parts.push(part);
+      if ((i.expectedSegment && i.expectedSegment !== part.segment) || size > 32 * 2 ** 20 || !opaqueBake(c, i.group)) {
+        part.files.fill(null);
+        skipped++;
+        continue;
+      }
+      if (write) {
+        pin ??= holdPin(ctx.project, target, c);
+        const before = counts.drawn;
+        const progress = progressOf(ctx, i.composition, second, length, i.request, part);
+        const index = selected === undefined ? 0 : selected - from;
+        await feedBakeFrames({
+          dir: framesDir,
+          backend,
+          keys: selected === undefined ? ids : [ids[index]!],
+          from: from + index,
+          size,
+          previewWidth: width,
+          stored,
+          counts,
+          fresh: !!i.fresh,
+          signal: ctx.signal,
+          write: async () => {},
+          told: (n) => {
+            part.files[index + n - 1] = names[index + n - 1]!.slice(0, 64);
+            delete part.missing![index + n - 1];
+            if (selected === undefined) progress(n);
+          },
+          capture: async (missing, got) => {
+            const cap = capture();
+            if (!cap || cap.identity !== backend) throw new Error('Preview capture unavailable');
+            const page = await stagePage(ctx, c, pin!, theme, how);
+            await cap.frames(
+              page.url,
+              width,
+              height,
+              scale !== 1,
+              missing,
+              i.views,
+              (n, w, h, px) => {
+                if (w !== width || h !== height) throw new Error('Unexpected preview dimensions');
+                return got(n, px);
+              },
+              ctx.signal,
+            );
+          },
+        });
+        if (part.files.every(Boolean) && before === counts.drawn) kept++;
+      }
+      if (part.files.every(Boolean)) {
+        done.push(second);
+        keys[second] = part.segment;
+      }
+    }
+  } finally {
+    pin?.release();
+    if (write && fs.existsSync(dir)) pruned = prune(dir, new Set(), budget, true, true) || pruned;
+  }
+  if (!write) return { seconds: end, baked: done, keys, frameParts: parts, ...(i.group ? { span } : {}) };
+  return { composition: i.composition, seconds: seconds.length, baked: done.length - kept, kept, skipped, keys, frameParts: parts, pruned, ...counts };
+}
+
 export const BAKE_OPERATIONS: Operation[] = [
   {
     name: 'bake_status',
@@ -366,6 +503,8 @@ export const BAKE_OPERATIONS: Operation[] = [
     },
     positional: ['composition'],
     run: (ctx, i) => {
+      const backend = framePreviewBackend(ctx, i.framePreview);
+      if (backend) return framePreview(ctx, i, backend, false);
       const c = ctx.project.compiled({ composition: i.composition, lang: i.lang });
       const span = bakeSpan(c, i.group);
       const seconds = Math.ceil(span.to);
@@ -400,6 +539,8 @@ export const BAKE_OPERATIONS: Operation[] = [
       required: ['composition'],
       properties: {
         ...previewSettings,
+        frame: { type: 'integer', minimum: 0, description: 'Capture only this frame of an experimental lossless desktop preview.' },
+        expectedSegment: { type: 'string', description: 'Only capture while this part of the preview still matches this key.' },
         seconds: {
           type: 'array',
           items: { type: 'integer', minimum: 0 },
@@ -426,6 +567,9 @@ export const BAKE_OPERATIONS: Operation[] = [
     },
     positional: ['composition'],
     run: async (ctx, i) => {
+      const backend = framePreviewBackend(ctx, i.framePreview);
+      if (backend) return framePreview(ctx, i, backend, true);
+      if (i.frame !== undefined || i.expectedSegment !== undefined) throw new Error('This server does not support individual preview frames');
       const t0 = Date.now();
       const target: BakeTarget = { composition: i.composition, lang: i.lang };
       const c = ctx.project.compiled(target);

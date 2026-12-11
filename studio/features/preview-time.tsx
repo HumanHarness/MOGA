@@ -133,7 +133,8 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
           size="lg"
           ranges={changedRanges()}
           // the baked seconds, so how far ahead the preview is ready shows as it plays
-          buffered={bakedRanges(bakeView(), composition())}
+          buffered={bakeView().frameParts ? undefined : bakedRanges(bakeView(), composition())}
+          frameCoverage={bakeView().frameParts ? bakedRanges(bakeView(), composition()) : undefined}
           // what a bake, then play has baked so far, growing in the accent colour until it plays (bake-buffer.ts)
           making={bakingRanges()}
           testID="playbar"

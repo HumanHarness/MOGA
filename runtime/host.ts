@@ -92,6 +92,8 @@ type Msg = {
   motion?: string;
   /** The size its baked seconds are made at: one of BAKE_SCALES (core/bake-scale.ts, runtime/baked.ts). */
   bakeScale?: number;
+  parts?: import('../core/preview-frames.ts').PreviewFrames[] | null;
+  replace?: boolean;
   /** The backing buffer scale of a live preview or its baked seconds. */
   previewScale?: number;
   baking?: boolean;
@@ -138,6 +140,9 @@ const reply = (m: unknown) => {
   else if (parent !== window) parent.postMessage(s, '*');
 };
 
+document.getElementById('stage')?.addEventListener('moga:ram-only', (e) => reply({ type: 'ram-only', ...(e as CustomEvent).detail }));
+document.getElementById('stage')?.addEventListener('moga:frame-need', (e) => reply({ type: 'frame-need', ...(e as CustomEvent).detail }));
+document.getElementById('stage')?.addEventListener('moga:frame-missing', (e) => reply({ type: 'frame-missing', ...(e as CustomEvent).detail }));
 document.getElementById('stage')?.addEventListener('moga:baked', (e) => reply({ type: 'baked-second', ...(e as CustomEvent).detail }));
 
 /** Every element's main colours, from its props with tokens in the theme shown: the Studio's dots after its names. */
@@ -485,6 +490,7 @@ function playVideo(from: number) {
 }
 async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
+  if (m.type === 'frame-parts' && m.parts !== undefined) return window.MOGA.frameParts(m.parts, m.replace);
   if (m.type === 'baked') return window.MOGA.refreshBake();
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });

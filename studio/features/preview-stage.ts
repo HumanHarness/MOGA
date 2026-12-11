@@ -39,7 +39,7 @@ import { heardVolume } from './volume';
 import { soundPlays } from './sound-frame';
 import { holdWhile } from '../background';
 import { showHover } from './element-hover';
-import { bakeFirst, bakePlayed, decodedSecond } from './bake-status';
+import { bakeFirst, bakePlayed, bakeView, previewCacheMessage } from './bake-status';
 import { geometryQueries, type GeometryReply, type Hit, type Picked } from './geometry-queries';
 import { frameGate } from './value-tune';
 
@@ -471,6 +471,7 @@ export function onMessage(data: string) {
     return;
   }
   st().heardAt = now();
+  if (previewCacheMessage(m)) return;
   if (m.type === 'hello') {
     st().helloAt = now();
     // a new page has none of the files the one before was handed
@@ -501,14 +502,13 @@ export function onMessage(data: string) {
     if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     drawnRevision.set(st().loadSeq);
+    const parts = bakeView().frameParts;
+    post({ type: 'frame-parts', parts: parts ?? null, replace: true });
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'shown') {
     const { request, t } = m as { request?: number; t?: number };
     shown(request, t);
-  } else if (m.type === 'baked-second') {
-    const { second, key, ok } = m as unknown as { second: number; key: string; ok: boolean };
-    decodedSecond(second, key, ok);
   } else if (m.type === 'progress') {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
