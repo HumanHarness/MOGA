@@ -7,6 +7,8 @@ import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc
 import type { NotedJob } from '../core/render-rpc.ts';
 import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
 import type { ComponentDetail, ExportedBundle } from '../core/export-rpc.ts';
+import type { ImportedItem } from '../core/composition-rpc.ts';
+import type { Doc } from '../core/types.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
@@ -126,6 +128,13 @@ export function rpc(
   signal?: AbortSignal,
 ): Promise<ExportedBundle>;
 export function rpc(name: 'list_components', input: { tag: string }, s?: Win, signal?: AbortSignal): Promise<ComponentDetail>;
+export function rpc(name: 'get_composition', input: { name: string; element?: undefined }, s?: Win, signal?: AbortSignal): Promise<Doc>;
+export function rpc(
+  name: 'import_item',
+  input: RpcInput<'import_item'> & { kind: 'composition' | 'asset' },
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<ImportedItem>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
