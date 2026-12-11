@@ -1,6 +1,7 @@
 // The documents the monkey's project starts with (test/monkey/project.ts): a film with a shape, a text, a nested
 // composition, a video and a picture, and two compositions it can nest, `child` (in it at first) and `other`, which differ in
-// size, frame rate, length and background, so switching between them or changing either shows in the film.
+// size, frame rate, length and background, so switching between them or changing either shows in the film. Some
+// colours and sizes name tokens: {brand.a} and {size.title} the project has not made yet, and kit ones.
 import type { Doc } from '../../core/types.ts';
 
 const meta = { width: 96, height: 64, fps: 4, duration: 3, background: '#ffffff' };
@@ -9,7 +10,7 @@ export const child: Doc = {
   meta: { ...meta, duration: 4, background: 'transparent' },
   elements: [
     { id: 'dot', type: 'shape', props: { x: 20, y: 20, w: 8, h: 8, fill: '#ff0000' }, anim: [{ prop: 'x', at: 0, from: 10, to: 80, ease: 'linear', dur: 4 }] },
-    { id: 'word', type: 'text', start: 1, end: 3, props: { x: 40, y: 40, text: 'A', fontSize: 10, color: '#000000' } },
+    { id: 'word', type: 'text', start: 1, end: 3, props: { x: 40, y: 40, text: 'A', fontSize: '{size.title}', color: '{md.sys.color.on-surface}' } },
   ],
 };
 export const other: Doc = {
@@ -29,7 +30,7 @@ export const film: Doc = {
   version: 2,
   meta,
   elements: [
-    { id: 'box', type: 'shape', props: { x: 32, y: 32, w: 20, h: 12, fill: '#ffc600' } },
+    { id: 'box', type: 'shape', props: { x: 32, y: 32, w: 20, h: 12, fill: '{brand.a}' } },
     { id: 'label', type: 'text', start: 0.5, end: 2.5, props: { x: 48, y: 50, text: 'Hi', fontSize: 12, color: '#000000' } },
     { id: 'inner', type: 'composition', start: 0, end: 2, props: { composition: 'child', x: 60, y: 30, w: 48, h: 32, in: 1 } },
     { id: 'clip', type: 'video', start: 1, end: 3, props: { src: '/media/clip.mp4', x: 20, y: 44, w: 32, h: 18, in: 0.5 } },

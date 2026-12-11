@@ -62,6 +62,22 @@ export async function monkeyProject(media: Media) {
       .map((f) => 'media/' + f.split(path.sep).join('/'))
       .filter((f) => fs.statSync(path.join(dir, f)).isFile())
       .sort();
+  /** The project's own tokens file (moga.json "tokens"), as text, and the refs it sets. */
+  const tokenFile = () => {
+    const f = (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { tokens?: string }).tokens;
+    return f && fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
+  };
+  const ownTokens = () => {
+    const refs: string[] = [];
+    const walk = (x: unknown, at: string[]) => {
+      if (!x || typeof x !== 'object') return;
+      if ('$value' in x) refs.push(`{${at.join('.')}}`);
+      else for (const [k, v] of Object.entries(x)) if (!k.startsWith('$')) walk(v, [...at, k]);
+    };
+    const text = tokenFile();
+    if (text) walk(JSON.parse(text), []);
+    return refs.sort();
+  };
   const table = () => {
     const f = path.join(dir, 'library', 'media.json');
     return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as State['table']) : {};
@@ -72,11 +88,14 @@ export async function monkeyProject(media: Media) {
     read,
     names,
     mediaFiles,
-    /** Every file the keys read, as one string: equal files, equal project. The compositions by name, the media table,
-     * and each media file by its path, size and age, as a key reads it (ops/frame-keys.ts stamp). */
+    /** Every file the keys read, as one string: equal files, equal project. The compositions by name, moga.json and the
+     * project's tokens, the media table, and each media file by its path, size and age, as a key reads it
+     * (ops/frame-keys.ts stamp). */
     files: () =>
       [
         ...names().map((n) => n + '\n' + read(n)),
+        fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'),
+        tokenFile(),
         JSON.stringify(table()),
         ...mediaFiles().map((f) => {
           const st = fs.statSync(path.join(dir, f));
@@ -90,6 +109,7 @@ export async function monkeyProject(media: Media) {
         docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])),
         table: table(),
         files: mediaFiles(),
+        tokens: ownTokens(),
         // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
         missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
         variants,
