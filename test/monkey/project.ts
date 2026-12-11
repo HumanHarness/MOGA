@@ -8,7 +8,7 @@ import type { Doc } from '../../core/types.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
 import { child, film, other } from './fixture.ts';
-import { kindOfFile, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
+import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
 import type { Layer } from '../../core/types.ts';
 
 export function random(seed: number): Rand {
@@ -18,7 +18,8 @@ export function random(seed: number): Rand {
   };
 }
 
-/** The media files the project starts with, by name under media/: two videos and two pictures, each pair different. */
+/** The media files the caller gives, by name under media/: two videos and two pictures, each pair different (the
+ * project adds two colour looks, LUTS). */
 export type Media = Record<(typeof MEDIA)[number], string | Buffer>;
 
 /** A new project holding the fixture; `media` gives each file's bytes or the file to copy. */
@@ -30,10 +31,19 @@ export async function monkeyProject(media: Media) {
   const bytes = Object.fromEntries(MEDIA.map((n) => [n, typeof media[n] === 'string' ? fs.readFileSync(media[n]) : media[n]])) as Record<string, Buffer>;
   for (const n of MEDIA) fs.writeFileSync(path.join(dir, 'media', n), bytes[n]!);
   // What import and relink bring in: any file's bytes, by kind.
-  const variants = {
-    video: MEDIA.filter((n) => kindOfFile(n) === 'video').map((n) => bytes[n]!.toString('base64')),
-    image: MEDIA.filter((n) => kindOfFile(n) === 'image').map((n) => bytes[n]!.toString('base64')),
-  };
+  for (const [n, text] of Object.entries(LUTS)) {
+    fs.mkdirSync(path.dirname(path.join(dir, 'media', n)), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'media', n), text);
+    bytes[n] = Buffer.from(text);
+  }
+  const variants = Object.fromEntries(
+    (['video', 'image', 'lut'] as const).map((k) => [
+      k,
+      Object.keys(bytes)
+        .filter((n) => kindOfFile(n) === k)
+        .map((n) => bytes[n]!.toString('base64')),
+    ]),
+  ) as State['variants'];
   const ctx = createContext(dir);
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);
@@ -52,6 +62,22 @@ export async function monkeyProject(media: Media) {
       .map((f) => 'media/' + f.split(path.sep).join('/'))
       .filter((f) => fs.statSync(path.join(dir, f)).isFile())
       .sort();
+  /** The project's own tokens file (moga.json "tokens"), as text, and the refs it sets. */
+  const tokenFile = () => {
+    const f = (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { tokens?: string }).tokens;
+    return f && fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
+  };
+  const ownTokens = () => {
+    const refs: string[] = [];
+    const walk = (x: unknown, at: string[]) => {
+      if (!x || typeof x !== 'object') return;
+      if ('$value' in x) refs.push(`{${at.join('.')}}`);
+      else for (const [k, v] of Object.entries(x)) if (!k.startsWith('$')) walk(v, [...at, k]);
+    };
+    const text = tokenFile();
+    if (text) walk(JSON.parse(text), []);
+    return refs.sort();
+  };
   const table = () => {
     const f = path.join(dir, 'library', 'media.json');
     return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as State['table']) : {};
@@ -62,11 +88,14 @@ export async function monkeyProject(media: Media) {
     read,
     names,
     mediaFiles,
-    /** Every file the keys read, as one string: equal files, equal project. The compositions by name, the media table,
-     * and each media file by its path, size and age, as a key reads it (ops/frame-keys.ts stamp). */
+    /** Every file the keys read, as one string: equal files, equal project. The compositions by name, moga.json and the
+     * project's tokens, the media table, and each media file by its path, size and age, as a key reads it
+     * (ops/frame-keys.ts stamp). */
     files: () =>
       [
         ...names().map((n) => n + '\n' + read(n)),
+        fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'),
+        tokenFile(),
         JSON.stringify(table()),
         ...mediaFiles().map((f) => {
           const st = fs.statSync(path.join(dir, f));
@@ -80,6 +109,7 @@ export async function monkeyProject(media: Media) {
         docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])),
         table: table(),
         files: mediaFiles(),
+        tokens: ownTokens(),
         // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
         missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
         variants,

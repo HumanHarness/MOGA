@@ -59,11 +59,18 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
       const label = i === 0 ? 'the project as made' : (await p.step(r, i)).label;
       const c = p.ctx.project.compiled({ composition: ROOT });
       const ns = Array.from({ length: c.frames }, (_, n) => n);
-      const keys = { render: frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir }), bake: ns.map(bakeFrameKeyer(c, 'light')) };
+      // Each in the theme the cold render draws: the film's own (bake and render take it when no theme is given).
+      const keys = { render: frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir }), bake: ns.map(bakeFrameKeyer(c, c.meta.theme ?? 'light')) };
       // The media files as they are now, and the media table: the project names a file by its id once it has read a
       // document naming it by path (ops/media-ids.ts), and without the table the cold project would draw no picture.
       fs.rmSync(path.join(coldDir, 'media'), { recursive: true, force: true });
       fs.cpSync(path.join(p.dir, 'media'), path.join(coldDir, 'media'), { recursive: true });
+      // The project's own tokens, and moga.json that names their file.
+      const tokens = (JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8')) as { tokens?: string }).tokens;
+      if (tokens) {
+        fs.copyFileSync(path.join(p.dir, tokens), path.join(coldDir, tokens));
+        fs.writeFileSync(path.join(coldDir, 'moga.json'), JSON.stringify({ name: 'monkey cold', tokens }));
+      }
       fs.mkdirSync(path.join(coldDir, 'library'), { recursive: true });
       fs.copyFileSync(path.join(p.dir, 'library', 'media.json'), path.join(coldDir, 'library', 'media.json'));
       // A preview frame's key names no file stamp (core/bake-key.ts: a file changed in place is baked again by hand),

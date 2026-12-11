@@ -32,6 +32,8 @@ test('every prop of every kind the monkey acts on has values or says why not yet
     else if (!Array.isArray(d)) assert.ok((d as { later: string }).later.length > 8, prop);
 });
 
+// How often each operation ran, over every seed.
+const tally: Record<string, number> = {};
 for (const seed of [1, 2, 3]) {
   test(`monkey ${seed}: after each of 400 random operations, frame keys equal a cold project's, and the same files give the same keys`, async () => {
     // Keys read a file's stamp, not its pixels: any bytes will do, two of a kind of the same size (a file replaced by
@@ -49,7 +51,6 @@ for (const seed of [1, 2, 3]) {
         return { bake: ns.map(bakeFrameKeyer(c, 'light')), render: frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir }) };
       };
       const seen = new Map<string, string>();
-      const tally: Record<string, number> = {};
       for (let i = 0; i < 400; i++) {
         const { operation, label } = await p.step(r, i);
         tally[`${operation.category}.${operation.name}`] = (tally[`${operation.category}.${operation.name}`] ?? 0) + 1;
@@ -66,11 +67,12 @@ for (const seed of [1, 2, 3]) {
         if (before !== undefined) assert.equal(cold, before, `${label}: the same files gave other keys`);
         seen.set(files, cold);
       }
-      // Every category ran.
-      for (const o of OPERATIONS)
-        if (o.category !== 'history' || o.name === 'undo') assert.ok(tally[`${o.category}.${o.name}`], `${o.category}.${o.name} never ran`);
     } finally {
       p.remove();
     }
   });
 }
+
+test('every operation of the catalogue ran in some seed', () => {
+  for (const o of OPERATIONS) assert.ok(tally[`${o.category}.${o.name}`], `${o.category}.${o.name} never ran`);
+});
