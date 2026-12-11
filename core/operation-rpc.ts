@@ -89,6 +89,19 @@ export const rpcInputs = {
       open: { type: 'boolean', description: 'Only open lessons' },
     },
   },
+  list_fonts: empty,
+  list_tokens: {
+    type: 'object',
+    properties: {
+      type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' },
+      seed: { type: 'string', description: 'Colour seed, e.g. classic-blue, mist-purple, forest-green, warm-amber (default classic-blue)' },
+      variant: { type: 'string', description: 'Scheme variant: tonal-spot, vibrant, expressive, fidelity (default tonal-spot)' },
+      composition: {
+        type: 'string',
+        description: "The scheme of this composition (its meta.seed, meta.variant and the taste's): value is then the colour in its theme (meta.theme)",
+      },
+    },
+  },
   list_templates: empty,
   list_media: empty,
   list_references: empty,
@@ -140,6 +153,21 @@ export type RpcResults = LibraryResults &
     mark_example: Omit<JudgedExample, 'snapshot' | 'address'>;
     remove_example: { removed: string };
     list_examples: ExampleSummary[];
+    list_fonts: { bundled: string[]; system: string[] };
+    list_tokens: {
+      ref: string;
+      type?: string;
+      value: unknown;
+      dark?: unknown;
+      light?: unknown;
+      own: boolean;
+      kit?: true;
+      uses: number;
+      description?: string;
+      name?: string;
+      settle?: number;
+      feel?: { bounce: number; dur: number };
+    }[];
     list_templates: TemplateSummary[];
     list_media: Media[];
     list_references: (Reference & { good: string[]; bad: string[] })[];

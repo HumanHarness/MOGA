@@ -87,9 +87,9 @@ export const kindOf = (type: string) => (Object.keys(KIND_TYPES) as TokenKind[])
  * project's). Each is a 素材 of the library too, filed in folders there. */
 export function TokensPane() {
   const all = useTokens();
-  const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && t.own && !t.kit);
+  const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type ?? '') && t.own && !t.kit);
   // a design system token set here stays among them (marked), so a row being set does not jump away
-  const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && (!t.own || t.kit) && offered(t));
+  const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type ?? '') && (!t.own || t.kit) && offered(t));
   return (
     <View class="flex-1 gap-(--space-2) pl-(--space-3)" testID="tokens">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
@@ -213,7 +213,8 @@ function NameField(props: { t: Token }) {
   const name = signal(props.t.name ?? '');
   const send = () => {
     if (name().trim() === (props.t.name ?? '')) return;
-    void op('put_token', { ref: props.t.ref, name: name().trim() }).then(() => reloadTokens());
+    const w = here();
+    void op('put_token', { ref: props.t.ref, name: name().trim() }).then(() => w.run(reloadTokens));
   };
   return (
     <Labelled text={tr('tokens.label')}>
@@ -362,10 +363,12 @@ function Removal(props: { t: Token; all: Token[] }) {
     const w = here();
     error.set('');
     void op('delete_token', { ref: props.t.ref, ...(instead() ? { replace: instead() } : {}) })
-      .then(() => {
-        w.run(() => opened.set(null));
-        return reloadTokens();
-      })
+      .then(() =>
+        w.run(() => {
+          opened.set(null);
+          reloadTokens();
+        }),
+      )
       .catch((e: Error) => w.run(() => error.set(e.message)));
   };
   return (
@@ -453,7 +456,7 @@ function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDo
       ...(dark() !== undefined ? { dark: dark() } : {}),
       ...(label().trim() ? { name: label().trim() } : {}),
     })
-      .then(() => reloadTokens())
+      .then(() => w.run(reloadTokens))
       .then(() => w.run(() => props.onDone(ref)))
       .catch((e: Error) => w.run(() => error.set(e.message)));
   };

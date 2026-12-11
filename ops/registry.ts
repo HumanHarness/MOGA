@@ -557,31 +557,16 @@ export const OPERATIONS: Operation[] = [
       return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
   },
-  {
-    name: 'list_fonts',
+  rpcOperation('list_fonts', {
     fr: 'FR1',
     description:
       "List the font families installed on this machine, for a text layer's font (props.font takes a family name as well as sans, serif, mono or flex). A system font draws here, in the Studio and in renders made on this machine; another machine without it falls back to sans.",
-    input: { type: 'object', properties: {} },
     run: async () => ({ bundled: ['sans', 'serif', 'mono', 'flex'], system: await systemFonts() }),
-  },
-  {
-    name: 'list_tokens',
+  }),
+  rpcOperation('list_tokens', {
     fr: 'FR1',
     description:
       "List design tokens (DTCG: the M3 Expressive set plus MOGA video additions and the project's own) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). own: the project sets it (put_token); uses: how many places in the compositions, assets and templates name it. Springs include their settle time in seconds.",
-    input: {
-      type: 'object',
-      properties: {
-        type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' },
-        seed: { type: 'string', description: 'Colour seed, e.g. classic-blue, mist-purple, forest-green, warm-amber (default classic-blue)' },
-        variant: { type: 'string', description: 'Scheme variant: tonal-spot, vibrant, expressive, fidelity (default tonal-spot)' },
-        composition: {
-          type: 'string',
-          description: "The scheme of this composition (its meta.seed, meta.variant and the taste's): value is then the colour in its theme (meta.theme)",
-        },
-      },
-    },
     positional: ['type'],
     run: (ctx, i) => {
       const meta = i.composition ? ctx.project.stageDoc(i.composition).meta : undefined;
@@ -615,7 +600,7 @@ export const OPERATIONS: Operation[] = [
           };
         });
     },
-  },
+  }),
   {
     name: 'put_token',
     fr: 'FR1',

@@ -1,25 +1,15 @@
 // The project's design tokens and the fonts a text can take, for the tokens tab and the library: each by a name a person
 // reads in their language, never as written in the file ({md.sys.color.tertiary-fixed} reads 第三色 固定).
-import { signal } from 'nsh';
+import { signal, untracked, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import type { RpcResults } from '../../core/operation-rpc.ts';
+import { base, rpc, server } from '../api';
+import { here, scopedComputed } from '../scope';
 import type { ComboItem } from '../ui/combo';
 
 /** A design token as list_tokens gives it: its value in the scheme and theme asked for, light and dark, whether the
  * project sets it and how many places use it. */
-export type Token = {
-  ref: string;
-  type: string;
-  value: unknown;
-  dark?: unknown;
-  light?: unknown;
-  own?: boolean;
-  kit?: boolean;
-  uses?: number;
-  description?: string;
-  /** Its name as people call it (品牌红), beside the id layers use. */
-  name?: string;
-};
+export type Token = RpcResults['list_tokens'][number];
 
 /** A word of the Studio's for a key, or the fallback when it has none. */
 export const word = (key: string, fallback: string) => {
@@ -27,28 +17,46 @@ export const word = (key: string, fallback: string) => {
   return !said || said.endsWith(key) ? fallback : said;
 };
 
-const lists = new Map<string, ReturnType<typeof signal<Token[] | null>>>();
-/** The project's design tokens in a composition's colour scheme and theme (its seed, variant, light or dark: a token's
- * value is the colour it draws there), asked for once per composition. */
-export function tokenList(composition = '') {
-  let s = lists.get(composition);
-  if (!s) {
-    s = signal<Token[] | null>(null);
-    lists.set(composition, s);
-    const got = s;
-    op<Token[]>('list_tokens', composition ? { composition } : {})
-      .then((all) => got.set(all))
-      .catch(() => lists.delete(composition));
-  }
-  return s();
+// A window can open another project with the same composition names. Keep each project's pending reads
+// and their signals together, so a late reply can only update the list that requested it.
+const lists = scopedComputed(() => {
+  base();
+  return new Map<string, ReturnType<typeof compositionTokens>>();
+});
+
+function compositionTokens(composition: string, forget: () => void) {
+  const w = here();
+  const tokens = signal<Token[] | null>(null);
+  let latest = 0;
+  const reload = () => {
+    const request = ++latest;
+    void rpc('list_tokens', composition ? { composition } : {}, w).then(
+      (all) => {
+        if (latest === request) tokens.set(all);
+      },
+      () => {
+        if (latest === request && !untracked(tokens)) forget();
+      },
+    );
+  };
+  return { tokens, reload };
 }
 
-/** The tokens changed (made, set or deleted, here or by an agent): every list is asked for again. */
+/** The project's design tokens in a composition's colour scheme and theme, asked for once per composition. */
+export function tokenList(composition = '') {
+  const cache = lists();
+  let entry = cache.get(composition);
+  if (!entry) {
+    entry = compositionTokens(composition, () => cache.delete(composition));
+    cache.set(composition, entry);
+    entry.reload();
+  }
+  return entry.tokens();
+}
+
+/** The tokens changed in this window's project: read each cached composition again. */
 export function reloadTokens() {
-  for (const [composition, s] of lists)
-    void op<Token[]>('list_tokens', composition ? { composition } : {})
-      .then((all) => s.set(all))
-      .catch(() => undefined);
+  for (const entry of lists().values()) entry.reload();
 }
 
 /** A colour role in words: its own when the Studio has one, else made of its parts (tertiary-fixed-dim → 第三色 固定 暗). */
@@ -64,8 +72,9 @@ export function colorTitle(role: string) {
 export function tokenTitle(ref: string) {
   const path = ref.replace(/^\{|\}$/g, '').split('.');
   // one of the project's own goes by its name as written (brand.red)
-  const t = lists
-    .get('')?.()
+  const t = lists()
+    .get('')
+    ?.tokens()
     ?.find((x) => x.ref === ref);
   if (t?.name) return t.name;
   if (t?.own && !t.kit) return path.join('.');
@@ -92,15 +101,19 @@ export function colorOf(v: string, composition?: string) {
 // --- fonts: the bundled four, then the ones installed on this machine ---------------------------------------------
 
 const BUNDLED = ['sans', 'serif', 'mono', 'flex'];
-let fontsAsked = false;
-const fonts = signal<string[]>([]);
+const fontsByServer = new Map<string, Signal<string[]>>();
 /** The fonts a text can take: the four the Studio brings (by name), then this machine's (with where they come from). */
 export function fontItems(current: string): ComboItem[] {
-  if (!fontsAsked) {
-    fontsAsked = true;
-    op<{ system: string[] }>('list_fonts')
-      .then((r) => fonts.set(r.system))
-      .catch(() => (fontsAsked = false));
+  const host = server();
+  let fonts = fontsByServer.get(host);
+  if (!fonts) {
+    fonts = signal<string[]>([]);
+    fontsByServer.set(host, fonts);
+    const got = fonts;
+    void rpc('list_fonts', {}).then(
+      (r) => got.set(r.system),
+      () => fontsByServer.delete(host),
+    );
   }
   const bundled = word('review.font_bundled', 'MOGA');
   const system = word('review.font_system', 'System');

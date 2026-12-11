@@ -8,6 +8,7 @@
 import { Canvas, computed, Scroll, signal, Text, token, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
+import { here } from '../scope';
 import { op } from '../api';
 import { tell } from '../store';
 import { Button, Hint } from '../ui/button';
@@ -65,7 +66,7 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
   /** The project's own ease tokens. */
   const own = computed(() =>
     (tokenList(valueFocus()?.composition ?? '') ?? [])
-      .filter((t) => t.own && !t.kit && EASE_TYPES.has(t.type))
+      .filter((t) => t.own && !t.kit && EASE_TYPES.has(t.type ?? ''))
       .map((t): CurvePreset => ({
         name: t.name || t.ref.replace(/^\{|\}$/g, ''),
         ease: t.ref,
@@ -76,14 +77,17 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
     const value = asToken(first, props.tokens());
     if (!value) return tell(tr('curve.save_token_already'));
     const label = name().trim() || tr('curve.save_default_name');
+    const w = here();
     const taken = new Set((tokenList('') ?? []).map((t) => t.ref));
     void op('put_token', { ref: easeRef(label, taken), ...value, name: label })
-      .then(() => {
-        reloadTokens();
-        name.set('');
-        tell(tr('curve.saved_project', { name: label }));
-      })
-      .catch((e: Error) => tell(e.message));
+      .then(() =>
+        w.run(() => {
+          reloadTokens();
+          name.set('');
+          tell(tr('curve.saved_project', { name: label }));
+        }),
+      )
+      .catch((e: Error) => w.run(() => tell(e.message)));
   };
   const saveMine = () => {
     const ease = asOwn(eases()[0], props.tokens());

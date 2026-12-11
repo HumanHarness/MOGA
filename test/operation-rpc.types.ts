@@ -214,3 +214,23 @@ async function undoAndRedo(base: string) {
   }
 }
 void undoAndRedo;
+
+async function choices(base: string) {
+  const list = await (await requestOperation(base, 'list_tokens', { type: 'spring', seed: 'forest-green', variant: 'vibrant', composition: 'main' })).json();
+  if (list.ok) {
+    list.result.map((t) => [t.ref, t.type, t.value, t.light, t.dark, t.own, t.kit, t.uses, t.description, t.name, t.settle, t.feel?.bounce, t.feel?.dur]);
+    // @ts-expect-error a token has a ref
+    void list.result[0]?.id;
+  }
+  // @ts-expect-error the seed is a name
+  void requestOperation(base, 'list_tokens', { seed: 3 });
+  const fonts = await (await requestOperation(base, 'list_fonts', {})).json();
+  if (fonts.ok) {
+    fonts.result.bundled.concat(fonts.result.system);
+    // @ts-expect-error the operation returns two font lists
+    void fonts.result.families;
+  }
+  // @ts-expect-error fonts take no filter
+  void requestOperation(base, 'list_fonts', { type: 'system' });
+}
+void choices;
