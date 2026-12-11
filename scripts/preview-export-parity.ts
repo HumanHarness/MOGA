@@ -2,8 +2,10 @@
 // and 1x, as a render does, in WebKit and Chromium (which renders), each frame with full and with fast motion blur, and
 // compares how much of the frame's detail each blur leaves (full ÷ fast). Fonts differ between the two browsers, so
 // pictures are not compared pixel by pixel; the ratio cancels that. Lists the frames where the two differ by more
-// than --gap, and keeps both full frames of those in the output folder.
-//   node scripts/preview-export-parity.ts [--example sample] [--composition moga-promo] [--step 0.25] [--gap 0.08] [--out out/parity.json]
+// than --gap, and keeps both full frames of those in the output folder. --what lens compares the CSS blurs instead
+// (a layer's blur, depth of field, typing's blur, a blur transition): each frame (fast motion blur) against the same
+// frame with every CSS blur() taken off.
+//   node scripts/preview-export-parity.ts [--what motion|lens] [--example sample] [--composition moga-promo] [--step 0.25] [--gap 0.08] [--out out/parity.json]
 // CHROMIUM: a Chromium of another Playwright version than this repo's.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,6 +24,7 @@ const example = arg('--example', 'sample');
 const composition = arg('--composition', 'moga-promo');
 const STEP = Number(arg('--step', '0.25'));
 const GAP = Number(arg('--gap', '0.08'));
+const what = arg('--what', 'motion');
 const out = path.resolve(REPO, arg('--out', 'out/parity.json'));
 const shots = out.replace(/\.json$/, '');
 fs.mkdirSync(shots, { recursive: true });
@@ -51,7 +54,7 @@ const times = Array.from({ length: Math.floor(doc.meta.duration / STEP) }, (_, i
 // browser → motion → time → detail, and the full frames
 const detailOf: Record<string, Record<string, number[]>> = {};
 const frames: Record<string, Buffer[]> = {};
-async function pass(name: string, b: Browser, motion: string, at: number[], wait: number) {
+async function pass(b: Browser, motion: string, at: number[], wait: number, sharp = false) {
   const page = await (await b.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 })).newPage();
   await page.addInitScript(() => {
     const w = window as any;
@@ -67,6 +70,13 @@ async function pass(name: string, b: Browser, motion: string, at: number[], wait
   for (const t of at) {
     await page.evaluate((t) => postMessage(JSON.stringify({ type: 'frame', t }), '*'), t);
     await page.waitForTimeout(wait);
+    if (sharp) {
+      await page.evaluate(() => {
+        for (const e of document.querySelectorAll<HTMLElement | SVGElement>('[style*="blur("]'))
+          e.style.filter = e.style.filter.replace(/blur\([^)]*\)/g, '').trim();
+      });
+      await page.waitForTimeout(wait);
+    }
     const png = await page.screenshot();
     d.push(detail(png));
     f.push(png);
@@ -84,10 +94,19 @@ async function measure(at: number[], wait: number) {
   for (const [name, launch] of browsers) {
     const b = await launch();
     detailOf[name] = {};
-    for (const motion of ['full', 'fast']) {
-      const { d, f } = await pass(name, b, motion, at, wait);
-      detailOf[name]![motion] = d;
-      if (motion === 'full') frames[name] = f;
+    // the frame measured, then the one it is measured against
+    for (const [key, motion, sharp] of what === 'lens'
+      ? ([
+          ['full', 'fast', false],
+          ['fast', 'fast', true],
+        ] as const)
+      : ([
+          ['full', 'full', false],
+          ['fast', 'fast', false],
+        ] as const)) {
+      const { d, f } = await pass(b, motion, at, wait, sharp);
+      detailOf[name]![key] = d;
+      if (key === 'full') frames[name] = f;
     }
     await b.close();
   }
@@ -107,4 +126,6 @@ srv.close();
 const result = { composition, frames: times.length, blurred, differ: differ.map((r) => ({ t: r.t, webkit: r.webkit, chromium: r.chromium, gap: r.gap })) };
 fs.writeFileSync(out, JSON.stringify(result, null, 2));
 console.table(result.differ);
-console.log(`${times.length} frames, ${blurred} with motion blur, ${differ.length} where WebKit and Chromium differ by more than ${GAP}`);
+console.log(
+  `${times.length} frames, ${blurred} with ${what === 'lens' ? 'a CSS blur' : 'motion blur'}, ${differ.length} where WebKit and Chromium differ by more than ${GAP}`,
+);

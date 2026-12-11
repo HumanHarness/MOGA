@@ -3,7 +3,7 @@ import { project, lensBlur, nearFade, depthIndex, linePoints, linePieces, type C
 import { clamp } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
 import { anchorOffset } from './props.ts';
-import { drawn } from './transitions.ts';
+import { cssBlur, drawn } from './transitions.ts';
 
 /**
  * Places an element already painted flat (paintLayer: its own move, rotation, scale, opacity, blur) into the camera's
@@ -39,7 +39,7 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
   const blur = (Number(p.blur) || 0) + lensBlur(q.d, cam);
   e.dataset.blur = blur.toFixed(1);
   const k = Math.max(1e-3, (p.scale ?? 1) * q.s);
-  e.style.filter = blur > 0.05 ? `blur(${(blur / k).toFixed(2)}px)` : '';
+  e.style.filter = cssBlur(blur, k);
   return q.s;
 }
 
@@ -97,7 +97,7 @@ function paintLine(e: HTMLElement, p: Record<string, any>, line: number[][], cam
     svg.style.zIndex = depthIndex(d);
     svg.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
     const blur = (Number(p.blur) || 0) + lensBlur(d, cam);
-    svg.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+    svg.style.filter = cssBlur(blur);
     const sw = (Number(p.strokeWidth ?? 8) || 0) * k * s;
     // the piece's box: its points, with half its stroke (a miter at most twice that) on every side, whole pixels
     const pad = Math.ceil(sw) + 1;
