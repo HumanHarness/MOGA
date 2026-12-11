@@ -1,0 +1,42 @@
+import type { MediaKind } from './library.ts';
+
+import { TAGS_INPUT } from './library-rpc.ts';
+
+export type FileSource = { path: string } | { name: string; data: string } | { name: string; upload: string };
+
+export type ImportedFile = { name: string; path: string } & (
+  | { kind: MediaKind; id: string; src: string; describe?: string }
+  | { kind: 'document'; pages?: number; chars: number; scanned?: true }
+  | { kind: 'asset' | 'composition' | 'codebase' | 'skill' | 'component' }
+);
+
+export const fileImportInputs = {
+  upload_part: {
+    type: 'object',
+    required: ['upload', 'data', 'offset'],
+    properties: {
+      upload: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'An id for this file, the same on every part' },
+      data: { type: 'string', description: 'The next bytes, base64' },
+      offset: { type: 'integer', minimum: 0, description: 'Where these bytes start in the file: the bytes sent before them' },
+    },
+  },
+  import_file: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
+      data: { type: 'string', description: 'The bytes, base64' },
+      upload: { type: 'string', description: 'Or the id of a file sent in parts with upload_part (give its name too)' },
+      path: {
+        type: 'string',
+        description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
+      },
+      copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
+      replace: { type: 'boolean', default: false },
+      description: {
+        type: 'string',
+        description: 'Optional: what it is in a short sentence (a picture: what it shows; music: style, mood, tempo; a sound effect: what it sounds like)',
+      },
+      tags: TAGS_INPUT,
+    },
+  },
+} as const;

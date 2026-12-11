@@ -7,6 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { head } from '../ops/history.ts';
+import { requestOperation } from '../studio/operation-client.ts';
+import { createHandler, listen, withProjects } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -221,4 +224,46 @@ test('a large file comes in parts, then import_file takes it whole', async () =>
   assert.ok(fs.readFileSync(path.join(ctx.project.dir, 'media/big.png')).equals(bytes));
   // taken once: the parts are gone
   await assert.rejects(run('import_file', { name: 'big.png', upload: 'clip1' }), /no upload clip1/);
+});
+
+test('project-scoped HTTP parts assemble in order and only the completed import changes project history', async (t) => {
+  const target = createContext(tmpProject());
+  t.after(() => target.renderer.close());
+  const dest = createHandler(target.project, { registry, ctx: target });
+  const server = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), () => dest));
+  t.after(() => {
+    server.close();
+  });
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/p/p0000000002';
+  await registry.run('snapshot', { name: 'Before upload' }, target);
+  const before = head(target.project)!.id;
+  const upload = 'rpc27';
+  const part = async (offset: number, data: string) => (await requestOperation(base, 'upload_part', { upload, offset, data: b64(data) })).json();
+  assert.deepEqual(await part(0, 'first'), { ok: true, result: { upload, bytes: 5 } });
+  const wrong = await part(3, 'overlap');
+  assert.ok(!wrong.ok && wrong.ref && wrong.error.includes('has 5 bytes'));
+  assert.deepEqual(await part(5, ' last'), { ok: true, result: { upload, bytes: 10 } });
+  assert.equal(head(target.project)?.id, before);
+  const input = { name: 'sound.wav', upload, message: 'Import the sound' };
+  const reply = await (await requestOperation(base, 'import_file', input)).json();
+  assert.deepEqual(reply, { ok: true, result: { kind: 'audio', name: input.name, path: 'media/sound.wav', id: 'sound', src: 'media:sound' } });
+  assert.equal(fs.readFileSync(path.join(target.project.dir, 'media/sound.wav'), 'utf8'), 'first last');
+  assert.equal(fs.existsSync(path.join(ctx.project.dir, 'media/sound.wav')), false);
+  const commit = head(target.project)!;
+  // Media bytes and their derived ids stay outside the versioned project files.
+  assert.equal(commit.id, before);
+  const retry = await (await requestOperation(base, 'import_file', input)).json();
+  assert.ok(!retry.ok && retry.ref && retry.error.includes('no upload'));
+  assert.equal(head(target.project)?.id, commit.id);
+  const asset = {
+    name: 'imported.json',
+    data: b64(JSON.stringify({ description: 'Badge', type: 'shape', props: { w: 20, h: 20 } })),
+    message: 'Import the badge',
+  };
+  assert.deepEqual(await (await requestOperation(base, 'import_file', asset)).json(), {
+    ok: true,
+    result: { kind: 'asset', name: 'imported', path: 'assets/imported.json' },
+  });
+  assert.equal(head(target.project)?.parent, before);
+  assert.equal(head(target.project)?.message, asset.message);
 });

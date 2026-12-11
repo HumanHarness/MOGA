@@ -6,8 +6,6 @@ export type MissingMediaResults = {
   refetch_media: Pick<MissingFile, 'src' | 'path'>;
 };
 
-export type RelinkSource = { path: string } | { name: string; data: string } | { name: string; upload: string };
-
 const media = { type: 'string', description: 'The missing file: its src ("media:<id>"), path or name' } as const;
 export const missingMediaInputs = {
   missing_media: { type: 'object', properties: {} },

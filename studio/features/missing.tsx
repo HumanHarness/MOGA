@@ -126,7 +126,7 @@ export function relink(m: MissingFile) {
     const file = got?.file;
     if (!file || !current()) return null;
     const name = got.name || file.name;
-    const sent = await sendBytes(file, undefined, w);
+    const sent = await sendBytes(file, w);
     if (!current()) return null;
     const r = await rpc('relink_media', { media: m.src, name, ...sent }, w);
     return r.also.length ? tr('missing.relinked_also', { name: m.name, n: r.also.length }) : tr('missing.relinked', { name: m.name });

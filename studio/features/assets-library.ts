@@ -5,7 +5,7 @@ import { Storage, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import { type IconName, type Tone } from '../ui/icon';
 import { DEFAULT_ICON, LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
-import { rpc, type Ref } from '../api';
+import { base, rpc, stillInProject, type Ref } from '../api';
 import { examples, templates } from '../store';
 import { beforeProject } from '../before-project';
 import { tokenList } from './choices';
@@ -184,7 +184,14 @@ export const demoShown = () => {
 /** Everything listed: the guide's demo rows first, then the project's. */
 /** What was brought in lately in this window, newest first: the library lists it ahead of the rest, marked new, so a
  * file dropped into the conversation is found at the top rather than somewhere in the alphabet. */
-export const fresh = scoped<Imported[]>([]);
+const recentImports = scoped<{ project: string; files: Imported[] } | null>(null);
+const fresh = () => {
+  const recent = recentImports();
+  return recent?.project === base() ? recent.files : [];
+};
+export function rememberImported(got: Imported[]) {
+  recentImports.set({ project: base(), files: [...got, ...fresh().filter((x) => !got.some((g) => g.path === x.path))].slice(0, 20) });
+}
 export const isFresh = (r: Row) => !r.project && fresh().some((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
 export const items = () => {
   const all = [...demoShown(), ...(listing()?.items ?? [])];
@@ -312,6 +319,7 @@ export function sortedDetail(r: Row, detail: string) {
 export async function browse() {
   const localScope = scope();
   if (localScope === 'online' || localScope === 'cloud') return;
+  const current = stillInProject();
   const set = listing.set;
   const got = await rpc('browse', {
     folder: folder(),
@@ -324,7 +332,7 @@ export async function browse() {
     ...(tagFilter() ? { tag: tagFilter() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
   });
-  set(got);
+  if (current()) set(got);
 }
 scopeEffect(() => {
   folder();

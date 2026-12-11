@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, fileUrl, rpc, op, outUrl, working } from '../api';
+import { base, stillInProject, fileUrl, rpc, op, outUrl, working } from '../api';
 import {
   chat,
   error,
@@ -46,7 +46,7 @@ import { noteSent, sendWait } from './send-throttle';
 import { sayLimit } from './model-limit';
 import { ContextRing } from './context-ring';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
+import { importPaste, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { sendKeyNow } from '../ui/keyboard';
 import { keyboardLift } from '../ui/keyboard-lift';
@@ -76,7 +76,9 @@ const modelReady = () => engines().some((e) => e.ok);
  * became, a skill as /name. */
 async function bring(got: Promise<Imported[]>) {
   const w = here();
+  const current = stillInProject(w);
   const all = await got;
+  if (!current()) return;
   w.run(() => {
     if (all.length) asking.set(null);
     for (const x of all) {
@@ -594,14 +596,7 @@ function Composer() {
               ime.change(e.composing);
               composing.set(e.composing);
             }}
-            onPasteFiles={(e) =>
-              void bring(
-                (async () => [
-                  ...(await Promise.all(e.paste.files.map((f) => importBytes(f.name, f.data)))).flat(),
-                  ...(e.paste.uris.length ? await importPaths(e.paste.uris) : []),
-                ])(),
-              )
-            }
+            onPasteFiles={(e) => void bring(importPaste(e.paste.files, e.paste.uris))}
             class="max-h-60 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
             classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
             testID="composer"

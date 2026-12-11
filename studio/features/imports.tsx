@@ -13,8 +13,9 @@ import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
+import type { ImportedFile } from '../../core/file-import-rpc.ts';
 import type { Download, FetchedMedia, PendingMedia } from '../../core/library.ts';
-import { base, op, rpc, type ProjectEntry, type Ref } from '../api';
+import { base, op, rpc, stillInProject, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, scopedComputed, type Win } from '../scope';
 import { tellError } from '../error-notice';
@@ -23,11 +24,7 @@ import { follows } from './download-key';
 import { moveJob, over, type JobState } from './import-job';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = {
-  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill' | 'document' | 'codebase';
-  name: string;
-  path: string;
-};
+export type Imported = Pick<ImportedFile, 'kind' | 'name' | 'path'>;
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
 export function refOfImport(x: Imported): Ref | null {
   switch (x.kind) {
@@ -145,7 +142,7 @@ function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: s
     done: 0,
     state: 'waiting' as const,
     ...(x.path ? { path: x.path } : {}),
-    ...(x.via === 'later' || x.via === 'hub' ? { project: base.of(w)() } : {}),
+    ...(x.via !== 'project' && x.via !== 'live' ? { project: base.of(w)() } : {}),
   }));
   // while anything is still coming in, these join its batch (the ring counts them all, what already came in too); once
   // everything came in, that batch is done with: the batch is this one, and the failures still waiting on a retry
@@ -166,6 +163,7 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
     at: (done, bytes) => patch(w, id, bytes === undefined ? { done } : { done, bytes }),
     state: (state, attempt) => patch(w, id, { state, attempt }),
   };
+  const current = stillInProject(w);
   // the maps first: the buttons read them when the job's state changes
   retries.delete(id);
   if (stop) stops.set(id, stop);
@@ -181,11 +179,13 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
     const was = w.run(jobs).find((j) => j.id === id);
     stops.delete(id);
     retries.set(id, () =>
-      run(w, id, work, kindOf, stop).then(async (got) =>
-        tellImported(
-          w,
-          [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
-        ),
+      run(w, id, work, kindOf, stop).then(
+        async (got) =>
+          current() &&
+          tellImported(
+            w,
+            [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
+          ),
       ),
     );
     patch(w, id, was?.state === 'cancelled' ? {} : { state: 'failed', error: (e as Error).message });
@@ -196,8 +196,9 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
   }
 }
 async function tellImported(w: Win, got: Imported[]) {
-  if (!got.length) return;
-  for (const f of listeners) await w.run(() => f(got));
+  if (!got.length || w.closed) return;
+  const current = stillInProject(w);
+  for (const f of listeners) if (current()) await w.run(() => f(got));
 }
 
 /** A file to send: a browser File reads a part at a time; anything else is read once. */
@@ -205,8 +206,8 @@ export type Source = { size?: number; slice?: (a: number, b: number) => Blob; ar
 /** Sends a file's bytes for an operation that takes them (import_file, relink_media): a small one as data, a large one a
  * part at a time first (upload_part), so what has gone through moves the bar and nothing holds the whole file as
  * text. What to add to the operation's input. */
-export async function sendBytes(file: Source, p?: Progress, w?: Win): Promise<{ data: string } | { upload: string }> {
-  const project = w && base.of(w)();
+export async function sendBytes(file: Source, w: Win, p?: Progress): Promise<{ data: string } | { upload: string }> {
+  const current = stillInProject(w);
   p?.state('sending');
   // only a browser File can be read a part at a time; anything else is read whole, once
   const whole = typeof file.slice === 'function' && typeof file.size === 'number' ? null : new Uint8Array(await file.arrayBuffer());
@@ -222,84 +223,85 @@ export async function sendBytes(file: Source, p?: Progress, w?: Win): Promise<{ 
   for (let at = 0; at < size; at += PART) {
     const end = Math.min(size, at + PART);
     const data = base64(await part(at, end));
-    if (w && (w.closed || base.of(w)() !== project)) throw new Error('The project changed during the upload');
-    await op('upload_part', { upload, offset: at, data }, w);
+    if (!current()) throw new Error('The project changed during the upload');
+    await rpc('upload_part', { upload, offset: at, data }, w);
     p?.at(end);
   }
   return { upload };
 }
-/** Sends a file part by part, then has import_file take it. */
-async function sendFile(name: string, file: Source, p: Progress): Promise<Imported> {
-  const sent = await sendBytes(file, p);
-  p.state('saving');
-  return op<Imported>('import_file', { name, ...sent });
-}
+type FileToImport = { name: string; file: Source | null } | { name: string; path: string };
 
-/** Brings files into the project, each by what it is (the server decides): media, an asset, a package, a skill. All
- * of them are listed at once, then come in one after another, each showing how far it has got. */
-export async function importFiles(files: { name: string; file: Source | null }[]): Promise<Imported[]> {
+/** Picked, dropped and pasted files form one ordered batch in the project that received them. */
+export async function importFiles(files: FileToImport[]): Promise<ImportedFile[]> {
   const w = here();
+  const current = stillInProject(w);
   const ids = queue(
     w,
-    files.map((f) => ({ name: f.name, via: 'file' as const, bytes: f.file?.size ?? 0 })),
+    files.map((f) => ('path' in f ? { name: f.name, via: 'path' } : { name: f.name, via: 'file', bytes: f.file?.size })),
   );
-  const got: Imported[] = [];
+  const got: ImportedFile[] = [];
   for (const [n, f] of files.entries()) {
-    if (!f.file) {
+    if (!current()) break;
+    if ('file' in f && !f.file) {
       patch(w, ids[n], { state: 'failed', error: tr('imports.too_big') });
       continue;
     }
-    const file = f.file;
     await run(
       w,
       ids[n],
-      (p) => sendFile(f.name, file, p),
+      async (p) => {
+        if (!current()) throw new Error('The project changed during the import');
+        const source = 'path' in f ? { path: f.path } : { name: f.name, ...(await sendBytes(f.file!, w, p)) };
+        if (!current()) throw new Error('The project changed during the import');
+        p.state('saving');
+        return rpc('import_file', source, w);
+      },
       (x) => x.kind,
     )
       .then((x) => got.push(x))
       .catch(() => {});
   }
+  if (!current()) {
+    const abandoned = new Set(ids);
+    for (const id of ids) retries.delete(id);
+    allJobs.of(w).update((all) => all.filter((j) => !abandoned.has(j.id)));
+    return [];
+  }
   settle(w);
   await tellImported(w, got);
-  return got;
+  return current() ? got : [];
 }
-/** A file by its bytes: one pasted, or one the guide lets go over the library. */
-export const importBytes = (name: string, bytes: Uint8Array) =>
-  importFiles([{ name, file: { size: bytes.length, slice: undefined, arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer } }]);
-/** Files dropped from this computer: the server copies (or, a video, links) each from where it is. */
-export async function importPaths(uris: string[]): Promise<Imported[]> {
+
+/** Native file URIs name sources on the computer running MOGA. */
+function pathFiles(uris: string[]): FileToImport[] {
+  return uris.map((uri) => {
+    const path = decodeURIComponent(uri.replace(/^file:\/\//, ''));
+    return { name: path.split(/[\\/]/).pop() ?? path, path };
+  });
+}
+export const importPaths = (uris: string[]) => importFiles(pathFiles(uris));
+
+/** The composer can receive both clipboard bytes and file URIs in one paste. */
+export const importPaste = (files: { name: string; data: Uint8Array }[], uris: string[]) =>
+  importFiles([
+    ...files.map(({ name, data }) => ({ name, file: { size: data.length, arrayBuffer: async () => data.slice().buffer as ArrayBuffer } })),
+    ...pathFiles(uris),
+  ]);
+export const importBytes = (name: string, bytes: Uint8Array) => importPaste([{ name, data: bytes }], []);
+
+async function pick(choose: () => Promise<FileToImport[]>): Promise<Imported[]> {
   const w = here();
-  const paths = uris.map((u) => decodeURIComponent(u.replace(/^file:\/\//, '')));
-  const ids = queue(
-    w,
-    paths.map((p) => ({ name: p.split(/[\\/]/).pop() ?? p, via: 'path' as const })),
-  );
-  const got: Imported[] = [];
-  for (const [n, path] of paths.entries())
-    await run(
-      w,
-      ids[n],
-      (p) => (p.state('saving'), op<Imported>('import_file', { path })),
-      (x) => x.kind,
-    )
-      .then((x) => got.push(x))
-      .catch(() => {});
-  settle(w);
-  await tellImported(w, got);
-  return got;
+  const current = stillInProject(w);
+  try {
+    const files = await choose();
+    return files.length && current() ? await w.run(() => importFiles(files)) : [];
+  } catch (e) {
+    if (current()) w.run(() => tellError(tr('library.import_error', { why: (e as Error).message }), e));
+    return [];
+  }
 }
-/** Files picked from the computer come into the project; what each became. */
-export async function importPicked(): Promise<Imported[]> {
-  const w = here();
-  const files = await chooseFiles();
-  return files.length ? w.run(() => importFiles(files)) : [];
-}
-/** Photos picked from the device's photo library (iOS and Android, no permission required) come into the project. */
-export async function importPickedPhotos(): Promise<Imported[]> {
-  const w = here();
-  const photos = await choosePhotos();
-  return photos.length ? w.run(() => importFiles(photos)) : [];
-}
+export const importPicked = () => pick(chooseFiles);
+export const importPickedPhotos = () => pick(choosePhotos);
 /** Picks photos from the system photo library; HEIC and other non-web formats are converted to JPEG natively. */
 export async function choosePhotos() {
   const got = await Files.pickImages({ multiple: true, format: 'compatible' });
