@@ -152,23 +152,12 @@ export const NOTE_OPERATIONS: Operation[] = [
       return feedbackState(ctx.project, i);
     },
   }),
-  {
-    name: 'mark_read',
+  rpcOperation('mark_read', {
     fr: 'FR7',
     writes: true,
     idempotent: true,
     description:
       'Mark review notes read (or unread again, unread: true) for you: by ids, or every note of a composition, or every note. inbox marks what it shows read by itself; this is for notes read elsewhere, or to keep one for later.',
-    input: {
-      type: 'object',
-      properties: {
-        ids: { type: 'array', items: { type: 'string' }, description: 'The notes' },
-        composition: { ...S.composition, description: 'Every note on this composition' },
-        on: { ...ON, description: 'Every note on this library item (kind:name)' },
-        all: { type: 'boolean', description: 'Every note in the project' },
-        unread: { type: 'boolean', description: 'Mark them unread instead' },
-      },
-    },
     run: (ctx, i) =>
       history.exclusive(ctx.project, async () => {
         const ids: string[] = i.ids?.length
@@ -179,7 +168,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         if (!ids.length) throw new Error('give ids, a composition, on, or all: true');
         return { marked: markRead(ctx.project, whoOf(ctx), ids, { unread: !!i.unread }), unread: !!i.unread };
       }),
-  },
+  }),
   rpcOperation('add_note', {
     fr: 'FR7',
     description:
