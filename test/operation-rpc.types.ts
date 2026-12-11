@@ -282,3 +282,40 @@ async function tokenImport(base: string, project: string) {
   }
 }
 void tokenImport;
+
+async function mentionSources(base: string) {
+  // @ts-expect-error the list takes no search query
+  void requestOperation(base, 'list_codebases', { q: 'button' });
+  // @ts-expect-error list_sites takes no address
+  void requestOperation(base, 'list_sites', { url: 'http://localhost' });
+  const code = await (await requestOperation(base, 'list_codebases', {})).json();
+  if (code.ok) {
+    const [c] = code.result;
+    c.branch?.toUpperCase();
+    c.url?.toLowerCase();
+    c.tokens.map((path) => path.toLowerCase());
+    // @ts-expect-error the folder is returned as path
+    void c.folder;
+    // @ts-expect-error files is a count
+    c.files.map(String);
+    // @ts-expect-error a local folder may have no remote
+    c.url.toLowerCase();
+  }
+  rpcOperation('list_sites', {
+    fr: 'FR1',
+    description: 'List saved sites',
+    // @ts-expect-error returning only the fields the composer displays would drop the saved capture
+    run: () => [{ name: 'site', title: 'Local specimen', url: 'http://fixture.invalid/' }],
+  });
+  const sites = await (await requestOperation(base, 'list_sites', {})).json();
+  if (sites.ok) {
+    const [s] = sites.result;
+    s.parts?.[0]?.elements.map((e) => e.html);
+    s.style.darkVars?.['--accent'].toLowerCase();
+    // @ts-expect-error a capture may have no sections
+    s.sections.map((part) => part.shot);
+    // @ts-expect-error shots are in a map
+    void s.screenshot;
+  }
+}
+void mentionSources;

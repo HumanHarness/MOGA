@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
 
-/** url: the Git remote it was cloned from (into the MOGA home), when it came from one. */
-export type Codebase = { name: string; path: string; url?: string };
+import type { Codebase, CodebaseSummary } from '../core/library.ts';
+export type { Codebase, CodebaseSummary } from '../core/library.ts';
 /** What a file is for, as far as a video is concerned: the product's look (tokens, styles), its parts (components), or other code. */
 export type CodeRole = 'tokens' | 'component' | 'style' | 'code' | 'doc';
 /** A file, or (folder: true) a folder of files, in a codebase. */
@@ -187,8 +187,6 @@ export function splitCodeId(all: Codebase[], id: string): { codebase: Codebase; 
   return { codebase: cb, path: k < 0 ? '' : id.slice(k + 1) };
 }
 
-/** What a codebase holds, for a person and for the agent: how many files, and the ones that carry the look. */
-export type CodebaseSummary = Codebase & { missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
 export function summarize(cb: Codebase): CodebaseSummary {
   if (!fs.existsSync(cb.path)) return { ...cb, missing: true, files: 0, tokens: [], components: 0, styles: 0 };
   const files = sourceFiles(cb.path);

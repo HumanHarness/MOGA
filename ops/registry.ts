@@ -1857,14 +1857,12 @@ export const OPERATIONS: Operation[] = [
       return summarize(cb);
     },
   },
-  {
-    name: 'list_codebases',
+  rpcOperation('list_codebases', {
     fr: 'FR1',
     description:
       'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => codebases(ctx.project.config).map(summarize),
-  },
+  }),
   {
     name: 'unlink_codebase',
     destructive: true,

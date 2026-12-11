@@ -18,6 +18,8 @@ The conversation panel in the Studio; type a message, the agent edits the compos
 
 In the Backgrounds project, open the backgrounds folder and press `@` on Dot field. Open Chat, check the chip, type `@mesh-gradient` and choose Mesh gradient. Each component mention in the model request includes its project tag, description, how to place it, prop names and the lookup for its full schema. The grid and list journeys are in `studio/test/library-component-mention.test.tsx`. The model request is covered by `test/chat.test.ts`.
 
+For linked codebases and saved sites, seed a throwaway project with `node test/mention-sources.ts <project> <empty code folder>` (absolute paths). Serve it on port 8849 and run `cd studio && nsh test --target web test/mention-sources.test.tsx`. Pick the codebase by name, its file by filename and the site by title. Each pick adds a chip. The same test file exercises a delayed reply, a failed read from each source and a change of window focus while the menu is open.
+
 ## Driving it with verify-moga
 
 Needs a model. Use the latest DeepSeek model on OpenCode Go with `OPENCODE_GO_API_KEY`, set inside the run's home:

@@ -9,6 +9,7 @@ import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { head } from '../ops/history.ts';
 import { createContext } from '../ops/context.ts';
+import { seedMentionSources } from './mention-sources.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -472,6 +473,27 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     fs.mkdirSync(ctx.outDir, { recursive: true });
     fs.writeFileSync(path.join(ctx.outDir, '样例 工程.moga'), 'zip');
     assert.equal(await fetch(`${base}/files/${encodeURIComponent('样例 工程.moga')}`).then((r) => r.text()), 'zip');
+    await t.test('mention lists keep their public schema and read the addressed project', async () => {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mention-code-'));
+      const site = await seedMentionSources(other.project.dir, folder);
+      const code = { name: 'fixture-code', path: folder, files: 1, components: 1, styles: 0, tokens: [] };
+      for (const at of [base, scoped]) {
+        const discovery = await fetch(at + '/api/ops').then((r) => r.json());
+        for (const name of ['list_codebases', 'list_sites'] as const) {
+          const op = discovery.find((o: { name: string }) => o.name === name);
+          assert.deepEqual(op.input, { type: 'object', properties: {} });
+          assert.equal(op.mutates, false);
+          const result = at === base ? [] : [name === 'list_codebases' ? code : site];
+          const typed = await (await requestOperation(at, name, {})).json();
+          assert.deepEqual(typed, { ok: true, result });
+          for (const body of [undefined, '{"unused":true}']) {
+            const plain = await fetch(at + '/api/ops/' + name, { method: 'POST', body });
+            assert.equal(plain.status, 200);
+            assert.deepEqual(await plain.json(), typed);
+          }
+        }
+      }
+    });
   } finally {
     srv.close();
   }
