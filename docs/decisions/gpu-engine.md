@@ -156,6 +156,59 @@ and existing components are rewritten into it, by AI, in bulk.
 The composition document does not change: agents already author compositions through operations (MCP, CLI) as JSON,
 not HTML.
 
+## The project is code
+
+The project's only source is code, kept like a codebase: compositions, tracks, keyframes, nesting, the timeline,
+media references and what is drawn are all written in one strict format. JSON is what the engine compiles it to, and
+is never edited by hand or by an agent.
+
+- **A TSX subset, parsed for real.** The Rust side parses it with an existing TSX parser (oxc), lints it and compiles
+  it. The engine runs no JavaScript: it knows the subset, and anything outside it is an error with the line, the
+  column and the supported way to write it.
+- **Two-way editing.** Everything declarative (compositions, tracks, keyframes, nesting, timing) is written as
+  literals that can be written back. When the user drags a keyframe in the timeline, only that value's characters in
+  the source change; formatting and comments stay. A value computed by a loop or a function cannot be dragged. That
+  kind of procedural work goes in a Code layer, and is keyframed only through the parameters it declares.
+- **Every call has a fixed id.** Elements, tracks, keyframes and parameters carry an `id` literal. Lint adds one where
+  it is missing. Edits in either direction are found by id, not by position, so a timeline edit and a code edit can
+  meet in the same file.
+
+### How write-back finds the source: spans, not a reprint
+
+The compiler keeps a source map next to the JSON it outputs. For every value that can be edited it records the id of
+its call, the path to the value (`card/opacity/keyframes/2/value`, say), and the byte span of the literal in the file
+(oxc gives every node a span). A value that is not a literal is recorded as computed, with the span of the
+expression, so the editor shows it and does not let it be dragged.
+
+A timeline edit becomes a list of splices: the new literal printed in the source's own style, written over the old
+span. Adding a keyframe inserts a literal after the last one in the same array. Deleting one removes its span and the
+comma beside it. The file is never reprinted, so formatting, comments and the order of things stay as the author left
+them. After each edit the file is parsed again (oxc parses a large file in well under a millisecond), which refreshes
+every span, so offsets never go stale. If the source changed since the map was made, the edit is applied by id to
+the new parse; if the id is gone, the edit fails and says so.
+
+### What is borrowed from anime.js (5.0.1)
+
+- Each way of writing an animation is expanded when it is compiled into one chain of tweens, so the picture is a pure
+  function of time: any frame can be drawn on its own, in any order.
+- Springs are solved in closed form and expose only `bounce` and `duration`.
+- Randomness takes a seed. `stagger` is a built-in node with a seed.
+- Timeline positions keep anime.js's forms: `'<'`, `'<<+=250'` and labels.
+- A Code layer's parameters go straight into the GPU's uniforms. A vector becomes x, y and z tracks.
+- Not borrowed: guessing types and units at run time, a misspelt ease silently becoming linear, and starting from the
+  current value when no start is written (which makes a frame depend on what came before it). Each of these is a lint
+  error, or takes the default the parameter declares.
+
+### How this relates to the timeline work on the current JSON
+
+Today a project is JSON documents and operations edit them (`ops/`, the MCP and CLI surface). The timeline work on
+`feat/timeline` builds operations and Studio views on that JSON. That work carries over: an operation already says
+what changes by id ("move keyframe 2 of card.opacity to 1.2 s"), and that is the same thing a source edit needs. In
+the code model an operation is applied through the source map as splices instead of as a JSON patch, and the Studio's
+timeline reads the compiled JSON plus the map. The operations, their ids and the timeline UI stay; what sits under
+them changes. Moving existing projects over needs a converter from today's JSON to the TSX format, which the parser
+then checks by compiling back and comparing.
+
 ## Open questions before any further step
 
 - **Speed on real GPUs.** The numbers above come from CPU rasterisers. The next measurement is `moga-gpu` on Metal and
