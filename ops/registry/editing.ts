@@ -239,6 +239,19 @@ export const listOf = (doc: Doc, into?: string): Layer[] => {
   return g.elements!;
 };
 
+/** After elements moved into another composition (into): a card is an element beside it, so one moved away from its
+ * card, or a card moved away from those on it, is refused. Moved together in one change, they stay beside each other. */
+export function cardsStayBeside(doc: Doc, moved: Set<string>): void {
+  const walk = (list: Layer[]) => {
+    for (const l of list) {
+      if (l.card && (moved.has(l.id) || moved.has(l.card)) && !list.some((m) => m.id === l.card))
+        throw new Error(`"${l.id}" is on the card "${l.card}", which would not be beside it: move them together, or take it off the card first (card: null)`);
+      if (MG.isGroup(l)) walk(l.elements ?? []);
+    }
+  };
+  if (moved.size) walk(doc.elements ?? []);
+}
+
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 export const LINT_AFTER = new Set([
   'put_asset',

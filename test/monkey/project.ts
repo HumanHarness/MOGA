@@ -48,6 +48,8 @@ export async function monkeyProject(media: Media) {
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);
   await registry.run('put_composition', { name: ROOT, composition: film }, ctx);
+  // Undo never takes the fixture back: undoing its first change would delete the film, which no step may.
+  const setup = new Set(((await registry.run('history', { limit: 20 }, ctx)) as { id: string }[]).map((c) => c.id));
   const read = (name: string) => fs.readFileSync(path.join(dir, 'compositions', name + '.json'), 'utf8');
   /** The project's compositions now, by name. */
   const names = () =>
@@ -104,7 +106,7 @@ export async function monkeyProject(media: Media) {
       ].join('\0'),
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
-      const history = (await registry.run('undo_state', {}, ctx)) as { undo: unknown; redo: unknown };
+      const history = (await registry.run('undo_state', {}, ctx)) as { undo: { id: string } | null; redo: unknown };
       const s: State = {
         docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])),
         table: table(),
@@ -113,7 +115,7 @@ export async function monkeyProject(media: Media) {
         // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
         missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
         variants,
-        undoable: history.undo ? 1 : 0,
+        undoable: history.undo && !setup.has(history.undo.id) ? 1 : 0,
         redoable: history.redo ? 1 : 0,
       };
       const next = nextStep(s, r);

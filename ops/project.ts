@@ -317,7 +317,10 @@ export class Project {
     });
   }
   put<T>(kind: Kind, name: string, value: T): T {
-    const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
+    // written with media ids, as a read would rewrite it: a path left for the next read to name is a change made after
+    // the operation's commit, recorded as one made outside MOGA, and undo would take back only that rewrite
+    const named = mediaIds(this.dir, value, this.config.references ?? []);
+    const v = kind === 'compositions' && named && typeof named === 'object' && 'notes' in named ? (this.absorbNotes(name, named as Doc) as T) : named;
     if (kind === 'compositions' && this.config.compositionFiles) {
       const doc = MG.migrate(v as Doc);
       if (doc.elements?.some(MG.isGroup)) return putCompositionFiles(this, name, doc) as T;

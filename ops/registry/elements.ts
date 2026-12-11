@@ -1,7 +1,7 @@
 // Changing the elements of a composition (FR1): edit many in one call, keyframes, motion presets, a stagger, and a
 // variant picked. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the
 // order every surface shows stays the same.
-import { CAMERA, cameraEdit, elementOf, listOf, mutateComposition, paramTarget } from './editing.ts';
+import { CAMERA, cameraEdit, cardsStayBeside, elementOf, listOf, mutateComposition, paramTarget } from './editing.ts';
 import { MOTION_LIST, S, UNIT, type Unit, oneOrMany, target, toFrame } from './inputs.ts';
 import { MG, type Project } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
@@ -344,7 +344,9 @@ export const ELEMENT_OPERATIONS: Operation[] = [
               }
               return undefined;
             };
-            if (!inSequence(d.elements, d.sequence))
+            // where it goes in this same edit (into is applied last), else where it is
+            const goes = x.into === undefined ? undefined : x.into === '' ? !!d.sequence : !!(MG.findElement(d, x.into)?.el as Layer | undefined)?.sequence;
+            if (!(goes === undefined ? inSequence(d.elements, d.sequence) : goes || !!l.attach))
               throw new Error(`"${x.element}" is not in a sequence, so dur would change nothing: set its start and end (and move the shots after it)`);
             l.dur = x.dur;
           }
@@ -382,6 +384,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
           const [el] = ls.splice(k, 1);
           ls.splice(to, 0, el!);
         }
+        cardsStayBeside(d, new Set(each.flatMap((x) => (x.into !== undefined ? [MG.findElement(d, x.element)!.el.id] : []))));
       });
       return {
         elements: each.map((x) => {

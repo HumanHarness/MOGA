@@ -8,7 +8,7 @@ description = "The Studio's own native code: the app icon in the Dock and the ta
 [workspace]
 
 [dependencies]
-nsh-core = "0.8.1"
+nsh-core = "0.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

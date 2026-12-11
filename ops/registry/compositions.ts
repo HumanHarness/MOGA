@@ -5,7 +5,7 @@ import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GRADE_OPERATIONS } from './grade.ts';
-import { CAMERA, cameraEdit, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
+import { CAMERA, cameraEdit, cardsStayBeside, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Compiled, Doc, Layer } from '../../core/types.ts';
@@ -496,6 +496,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
           const [l] = ls.splice(k, 1);
           ls.splice(to, 0, l);
         }
+        if (i.into !== undefined) cardsStayBeside(d, new Set(ids.map((id) => MG.findElement(d, id)!.el.id)));
       });
       return { elements: ids, ...(i.to ? { to: i.to } : {}), ...(i.into !== undefined ? { into: i.into } : {}) };
     },
