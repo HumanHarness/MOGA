@@ -14,6 +14,7 @@ import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { op, rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
+import type { RenderedVideo } from '../../core/render-rpc.ts';
 import { composition, info, mode, playhead, selection, tabs, tellError, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -76,7 +77,6 @@ export type Entry = CloudFields & {
   out?: string;
   error?: string;
 };
-type Result = { out: string; width?: number; height?: number; frames?: number; seconds?: number };
 
 export const queue = scoped<Entry[]>([]);
 let seq = 0; // entry keys: unique across windows
@@ -407,7 +407,7 @@ async function runEntry(e: Entry): Promise<Entry> {
       if (j.status === 'failed') failed(e, j.error);
     } else {
       // a finished render job holds what render answers: its video, or one a language
-      const result = j.result as Result[] | Result | undefined;
+      const result = j.result as RenderedVideo[] | RenderedVideo | undefined;
       const r = Array.isArray(result) ? result[0] : result;
       const out = r?.out;
       if (!out) throw new Error(tr('notify.export_failed'));
