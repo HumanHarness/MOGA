@@ -12,7 +12,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { askFirst } from '../ui/ask';
 import type { MediaState, PendingMedia } from '../../core/library.ts';
-import { base, op, rpc } from '../api';
+import { base, rpc } from '../api';
 import { info, launching, openTab, showLauncher, tellError } from '../store';
 import { bind, here, scoped, scopedComputed } from '../scope';
 import { requireSignIn } from './account';
@@ -83,14 +83,7 @@ function loadMore(w = here()) {
   );
   const id = w.run(() => syncStatus()?.project);
   if (!w.run(() => syncStatus()?.signedIn)) return;
-  type Mine = {
-    projects: { id: string; latestSize: number; space?: string }[];
-    used: number;
-    quota: number | null;
-    max_projects?: number | null;
-    counted?: number;
-  };
-  void op<Mine>('cloud_projects', { space: 'all' }, w).then(
+  void rpc('cloud_projects', { space: 'all' }, w).then(
     (r) =>
       w.run(() => {
         const p = id ? r.projects.find((x) => x.id === id) : undefined;
@@ -370,7 +363,7 @@ async function deleteCloud() {
   const w = here();
   try {
     busy.set(true);
-    await op('cloud_delete', { id: s.project }, w);
+    await rpc('cloud_delete', { id: s.project }, w);
     w.run(() => space.set(null));
   } catch (e) {
     w.run(() => tellError((e as Error).message, e));
@@ -450,7 +443,7 @@ function CloudPanel() {
                 // the person asked for this cloud project here: a new one even when another has its name
                 onPress={() =>
                   void syncAction(
-                    (w) => op('live_sync', { on: true, fresh: true }, w),
+                    (w) => rpc('live_sync', { on: true, fresh: true }, w),
                     () => tr('cloud.turned_on'),
                   )
                 }
@@ -474,6 +467,8 @@ const atLimit = () => {
 };
 
 function LivePanel() {
+  // the window this panel is drawn in, whichever has the focus when 重新连接 is pressed
+  const w = here();
   const l = () => syncStatus()?.liveSync as Exclude<LiveStatus, { state: 'off' }>;
   const head = (): { icon: IconName; title: string; body: string; tone?: 'bad' | 'good' } => {
     const x = l();
@@ -506,7 +501,7 @@ function LivePanel() {
             label={tr('sync.reconnect')}
             variant="filled"
             size="sm"
-            onPress={() => void op('live_sync_reconnect').catch(() => {})}
+            onPress={() => void rpc('live_sync_reconnect', {}, w).catch(() => {})}
             testID="cloud-reconnect"
           />
         </View>

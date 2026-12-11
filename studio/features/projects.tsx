@@ -277,7 +277,7 @@ async function openCloudNow(id: string): Promise<boolean> {
   const w = here();
   w.run(() => opening.set({ name: tr('cloud.link_opening'), phase: 'opening', done: 0, total: 0 }));
   try {
-    const p = await openCloud(id);
+    const p = await openCloud(id, w);
     await w.run(() => goTo(p.id));
     return true;
   } catch (e) {

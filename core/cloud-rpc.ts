@@ -1,6 +1,7 @@
 // A project's cloud save and auto sync, as the Studio's rail, Settings › 账号's switch and 新建工程 in the cloud use them:
 // saving, taking in another computer's save, syncing now, the switch, and what the last sync did with how the live
-// copy stands. The inputs the operation registry and the Studio's Hono client share, and what each answers.
+// copy stands; live sync turned on, reconnected and its overwritten values put back; one's cloud projects listed,
+// opened, moved to another space and deleted. The inputs the operation registry and the Studio's Hono client share, and what each answers.
 import type { ProjectEntry } from './project-info.ts';
 
 export const cloudInputs = {
@@ -15,6 +16,42 @@ export const cloudInputs = {
   cloud_sync_status: { type: 'object', properties: {} },
   set_cloud_sync: { type: 'object', properties: { auto: { type: 'boolean' } } },
   cloud_sync: { type: 'object', properties: {} },
+  live_sync: {
+    type: 'object',
+    required: ['on'],
+    properties: {
+      on: { type: 'boolean' },
+      room: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', description: "Another copy's room to join; its project replaces this one's files" },
+      fresh: {
+        type: 'boolean',
+        description: 'Make a new cloud project even when one of the same name exists (refused otherwise: join that one with room, or open it)',
+      },
+    },
+  },
+  live_sync_restore: { type: 'object', properties: {} },
+  live_sync_seen: { type: 'object', properties: {} },
+  live_sync_reconnect: { type: 'object', properties: {} },
+  cloud_projects: { type: 'object', properties: { space: { type: 'string', description: 'An organization (org_…), or all' } } },
+  cloud_open: {
+    type: 'object',
+    required: ['id'],
+    properties: {
+      id: { type: 'string', description: 'The cloud project (pj…)' },
+      snapshot: { type: 'string' },
+      name: { type: 'string', maxLength: 80 },
+      later: {
+        type: 'boolean',
+        description:
+          'Open it before its large media files are in, and bring them with fetch_media (one of your own too: until one is in, saving and live sync take it as the cloud has it, never as deleted)',
+      },
+    },
+  },
+  cloud_delete: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+  cloud_move: {
+    type: 'object',
+    required: ['space'],
+    properties: { space: { type: 'string' }, id: { type: 'string', description: "A cloud project's id (cloud_projects), instead of this project's" } },
+  },
 } as const;
 
 /** ops/cloud.ts's SyncReport: what one sync did (test/cloud-rpc.types.ts keeps the copies here the same as ops/). */
@@ -83,10 +120,44 @@ export type Pulled =
   | { conflict: true; opened?: OpenResult; theirs: string }
   | { current: true; snapshot: string };
 
+/** ops/cloud.ts's License: the licences a project goes public under. */
+export type License = 'CC-BY-4.0' | 'CC-BY-NC-4.0' | 'CC0-1.0' | 'view-only';
+/** ops/cloud.ts's CloudCard: a project on the Hub. */
+export type CloudCard = {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  tags: string[];
+  license: License | null;
+  snapshot: string | null;
+  size: number;
+  files: number;
+  opens: number;
+  publisher?: { name: string; avatar?: string; official?: boolean };
+  official?: boolean;
+  published: string | null;
+  cover?: string;
+};
+/** ops/cloud.ts's OwnCard: one of one's own cloud projects. */
+export type OwnCard = CloudCard & { public: boolean; latest: string | null; latestSize: number; updated: string; created: string; space?: string };
+/** What cloud_projects answers: one's cloud projects (dir: where one is on this computer) and the space they use. */
+export type CloudProjects = { projects: (OwnCard & { dir?: string })[]; used: number; quota: number | null; max_projects?: number | null; counted?: number };
+/** ops/project-link.ts's LinkState: how a folder stands with its cloud project. */
+export type LinkState = 'local' | 'joining' | 'live' | 'viewing' | 'leaving' | 'left';
+
 export type CloudResults = {
   cloud_save: SaveResult;
   cloud_pull: Pulled;
   cloud_sync_status: CloudSyncStatus;
   set_cloud_sync: { auto: boolean };
   cloud_sync: SyncReport | { state: 'signed-out' | 'busy' };
+  live_sync: LiveSyncStatus | { state: 'off' } | { room: string; state: 'on' };
+  live_sync_restore: { files: string[] };
+  live_sync_seen: { link: LinkState };
+  live_sync_reconnect: LiveState;
+  cloud_projects: CloudProjects;
+  cloud_open: OpenResult;
+  cloud_delete: { id: string; deleted: boolean; snapshots: number };
+  cloud_move: OwnCard;
 };

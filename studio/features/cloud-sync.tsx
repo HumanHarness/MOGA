@@ -7,7 +7,7 @@ import { signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
-import { base, op, rpc } from '../api';
+import { base, rpc } from '../api';
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { CloudSyncStatus, LiveState } from '../../core/cloud-rpc.ts';
 import { info, launching, tell, tellError } from '../store';
@@ -129,7 +129,7 @@ onScope((s) => {
           gone = l.deleted;
           tell(tr('cloud.live_deleted'));
           // seen: a local project from now on, told once even across restarts (ops/project-link.ts left)
-          void op('live_sync_seen', {}, s).catch(() => {});
+          void rpc('live_sync_seen', {}, s).catch(() => {});
         }
         // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
@@ -141,7 +141,7 @@ onScope((s) => {
           const by = o.by.join('、') || tr('cloud.live_over_someone');
           tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
             label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),
-            run: () => void op('live_sync_restore', {}),
+            run: () => void rpc('live_sync_restore', {}, s),
           });
         }
         over = o?.n ?? 0;
