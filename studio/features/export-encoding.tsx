@@ -4,6 +4,7 @@
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { WEB } from '../api';
+import type { RpcInput } from '../../core/operation-rpc.ts';
 import { scoped } from '../scope';
 import { TextField } from '../ui/field';
 import { Picker } from '../ui/select';
@@ -13,6 +14,8 @@ import { Segmented } from '../ui/tabs';
 export const quality = scoped<'final' | 'draft'>('final');
 
 type Codec = 'h264' | 'h265' | 'vp9' | 'prores';
+type Preset = NonNullable<NonNullable<RpcInput<'render'>['encode']>['preset']>;
+const PRESETS: Preset[] = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
 /** The file a video is written as: MP4 (H.264 or H.265), WebM (VP9) or ProRes .mov; the last two keep transparency. */
 export type Format = 'mp4' | 'webm' | 'mov';
 export const format = scoped<Format>('mp4');
@@ -28,12 +31,11 @@ export const pickTransparent = (on: boolean) => {
   transparent.set(on);
   if (on && format() === 'mp4') pickFormat('webm');
 };
-type Enc = { codec: Codec; rate: 'crf' | 'bitrate'; crf: number; mbps: number; preset: string; keyframe: number; audio: number };
+type Enc = { codec: Codec; rate: 'crf' | 'bitrate'; crf: number; mbps: number; preset: Preset; keyframe: number; audio: number };
 const DEFAULTS: Record<'final' | 'draft', Enc> = {
   final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'veryfast', keyframe: 2, audio: 192 },
   draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, audio: 128 },
 };
-const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
 export const enc = scoped<Enc>({ ...DEFAULTS.final });
 export const advanced = scoped(false);
 /** Text fields of the advanced settings, as typed (a number is read from them when it is one). */
@@ -171,7 +173,7 @@ export function Advanced(props: { label: string; note: string }) {
             label={tr('export.preset')}
             value={enc().preset}
             items={PRESETS.map((p) => ({ value: p, title: p === DEFAULTS.final.preset ? `${p} · ${tr('export.preset_default')}` : p }))}
-            onChange={(p) => setEnc({ preset: p })}
+            onChange={(p) => setEnc({ preset: PRESETS.find((x) => x === p) ?? DEFAULTS.final.preset })}
             outlined
             testID="export-preset"
           />
