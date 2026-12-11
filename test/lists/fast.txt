@@ -75,6 +75,7 @@ test/frame-budget.test.ts
 test/frame-diff.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
+test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
 test/held-value.test.ts
