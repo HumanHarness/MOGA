@@ -448,6 +448,7 @@ async function framePreview(ctx: Context, i: In, backend: string, write: boolean
           stored,
           counts,
           fresh: !!i.fresh,
+          pixels: false,
           signal: ctx.signal,
           write: async () => {},
           told: (n) => {
