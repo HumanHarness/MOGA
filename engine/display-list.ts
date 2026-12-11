@@ -9,7 +9,6 @@ import { groupsAt, layerLive, layerProps, resolve } from '../core/core.ts';
 import { camOf, cameraProps, hiddenByProps, NO_CAM, project, nearFade, type Cam } from '../core/depth.ts';
 import { groundOf } from '../core/ground.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
-import { shapePath } from '../packages/m3e/m3e-shape/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 
 export type Place = {
@@ -40,6 +39,21 @@ export type Item =
       w: number;
       h: number;
       d: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth: number;
+    }
+  | {
+      kind: 'shape';
+      id: string;
+      place: Place;
+      w: number;
+      h: number;
+      from: string;
+      to: string;
+      morph: number;
+      rotation: number;
+      ends: boolean;
       fill?: string;
       stroke?: string;
       strokeWidth: number;
@@ -222,7 +236,7 @@ export function displayList(c: Compiled, n: number, theme: string = c.meta.theme
     if (l.type === 'component' && p.tag === 'm3e-shape') {
       const shape = m3eShape(p, w, h, (v) => resolve(v, c.tokens, theme));
       if (typeof shape === 'string') out.unsupported.push({ id: l.id, why: shape });
-      else out.items.push({ kind: 'path', id: l.id, place, ...shape });
+      else out.items.push({ kind: 'shape', id: l.id, place, ...shape });
       return;
     }
     out.unsupported.push({ id: l.id, why: `${l.type} element` });
@@ -233,8 +247,8 @@ export function displayList(c: Compiled, n: number, theme: string = c.meta.theme
 }
 
 /**
- * An <m3e-shape> (packages/m3e/m3e-shape) as the path its SVG draws: the outline inset by half its stroke, filled at
- * fillOpacity, stroked with round joins. Answers why not where the component draws more than a path (an icon, an
+ * An <m3e-shape> (packages/m3e/m3e-shape) as the engine's own shape item: which shapes, how far morphed, turned,
+ * filled at fillOpacity, stroked. Answers why not where the component draws more than a path (an icon, an
  * outline partly drawn).
  */
 function m3eShape(
@@ -242,7 +256,7 @@ function m3eShape(
   w: number,
   h: number,
   token: (v: unknown) => unknown,
-): Omit<Extract<Item, { kind: 'path' }>, 'kind' | 'id' | 'place'> | string {
+): Omit<Extract<Item, { kind: 'shape' }>, 'kind' | 'id' | 'place'> | string {
   const a: Record<string, any> = { ...(p.attrs as object) };
   for (const [k, v] of Object.entries(p)) if (k.startsWith('attr:')) a[k.slice(5)] = v;
   const sw = Math.max(0, Number(a.strokeWidth) || 0);
@@ -250,23 +264,24 @@ function m3eShape(
   if (sw && Math.max(0, Math.min(1, a.draw ?? 1)) < 1) return 'draw (a path grown along its length)';
   const width = Number(a.width ?? w) || 0,
     height = Number(a.height ?? h) || 0;
-  const inset = Math.min(sw / 2, Math.min(width, height) / 2);
-  let d = shapePath(
-    String(a.from || 'circle'),
-    String(a.to || a.from || 'circle'),
-    Number(a.morph) || 0,
-    width - inset * 2,
-    height - inset * 2,
-    Number(a.rotation) || 0,
-    a.stretch === 'ends' ? 'ends' : 'scale',
-  );
-  if (inset) d = d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${(Number(x) + inset).toFixed(2)} ${(Number(y) + inset).toFixed(2)}`);
   const colour = String(token(a.color) ?? a.color ?? '');
   const fillOpacity = Math.max(0, Math.min(1, a.fillOpacity ?? 1));
   const fill = fillOpacity > 0 ? withAlpha(colour, fillOpacity) : undefined;
   if (fill === null) return `m3e-shape colour ${colour}`;
   const stroke = sw ? String(token(a.strokeColor || a.color) ?? '') : undefined;
-  return { w: width, h: height, d, fill: paint(fill), stroke: paint(stroke), strokeWidth: sw };
+  // the engine morphs and places the outline itself (engine/src/shapes.rs), so no path is built here
+  return {
+    w: width,
+    h: height,
+    from: String(a.from || 'circle'),
+    to: String(a.to || a.from || 'circle'),
+    morph: Number(a.morph) || 0,
+    rotation: Number(a.rotation) || 0,
+    ends: a.stretch === 'ends',
+    fill: paint(fill),
+    stroke: paint(stroke),
+    strokeWidth: sw,
+  };
 }
 
 /** A CSS colour at `alpha` of its own opacity; null for one this cannot read (a variable, a mix). */

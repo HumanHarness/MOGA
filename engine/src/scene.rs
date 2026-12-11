@@ -76,6 +76,28 @@ pub enum Item {
         #[serde(default = "two")]
         stroke_width: f64,
     },
+    /// An M3 Expressive shape as `<m3e-shape>` draws it (engine/src/shapes.rs): `from` morphed `morph` of the way to
+    /// `to`, turned `rotation`, inset by half its stroke, the stroke centred on the outline.
+    #[serde(rename_all = "camelCase")]
+    Shape {
+        place: Place,
+        w: f64,
+        h: f64,
+        from: String,
+        to: String,
+        #[serde(default)]
+        morph: f64,
+        #[serde(default)]
+        rotation: f64,
+        #[serde(default)]
+        ends: bool,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default)]
+        stroke_width: f64,
+    },
     /// A line of text (or a paragraph wrapped to `w`), laid out by Parley as the stage's `.layer.text` lays it out:
     /// `line-height: 1.15`, `white-space: nowrap` unless `wrap`, `letterSpacing` in em.
     #[serde(rename_all = "camelCase")]

@@ -128,8 +128,8 @@ the engine grows no DOM compatibility for it. Instead the engine gets an element
 and existing components are rewritten into it, by AI, in bulk.
 
 - **What AI writes looks like TSX with a subset of CSS.** Nodes (box, text, path, image, group) with flex layout and
-  the CSS properties the engine draws. It compiles to JSON, the engine's own format; the JSON is what the engine reads,
-  stores and diffs, never what AI is asked to write.
+  the CSS properties the engine draws. It compiles to the engine's own representation in memory (Rust types), which is
+  what the engine evaluates and draws; AI never writes it.
 - **What is not supported fails loudly.** The compiler names the property, the node and what to write instead, and a
   rendered frame comes back with every check, so an agent can see what it drew and fix it without a person. The
   rewrite of the existing components is that loop run over each one.
@@ -159,14 +159,12 @@ and existing components are rewritten into it, by AI, in bulk.
 - **WebKit later, as a plugin.** Once the engine is stable, an `html` element (a frozen website, a three.js page) can
   be drawn by an offscreen WebView baked into a texture and fed into the render graph. Nothing else waits for it.
 
-The composition document does not change: agents already author compositions through operations (MCP, CLI) as JSON,
-not HTML.
-
 ## The project is code
 
 The project's only source is code, kept like a codebase: compositions, tracks, keyframes, nesting, the timeline,
-media references and what is drawn are all written in one strict format. JSON is what the engine compiles it to, and
-is never edited by hand or by an agent.
+media references and what is drawn are all written in one strict format. The engine compiles it in Rust, in the same process
+that draws, to its own representation in memory: no JSON and no strings between the source and the GPU. That
+representation can be written out as JSON for MCP and for debugging, and cached in a binary form, but nobody edits it.
 
 - **A TSX subset, parsed for real.** The Rust side parses it with an existing TSX parser (oxc), lints it and compiles
   it. The engine runs no JavaScript: it knows the subset, and anything outside it is an error with the line, the
@@ -181,7 +179,7 @@ is never edited by hand or by an agent.
 
 ### How write-back finds the source: spans, not a reprint
 
-The compiler keeps a source map next to the JSON it outputs. For every value that can be edited it records the id of
+The compiler keeps a source map next to what it compiles. For every value that can be edited it records the id of
 its call, the path to the value (`card/opacity/keyframes/2/value`, say), and the byte span of the literal in the file
 (oxc gives every node a span). A value that is not a literal is recorded as computed, with the span of the
 expression, so the editor shows it and does not let it be dragged.
@@ -211,9 +209,10 @@ Today a project is JSON documents and operations edit them (`ops/`, the MCP and 
 `feat/timeline` builds operations and Studio views on that JSON. That work carries over: an operation already says
 what changes by id ("move keyframe 2 of card.opacity to 1.2 s"), and that is the same thing a source edit needs. In
 the code model an operation is applied through the source map as splices instead of as a JSON patch, and the Studio's
-timeline reads the compiled JSON plus the map. The operations, their ids and the timeline UI stay; what sits under
-them changes. Moving existing projects over needs a converter from today's JSON to the TSX format, which the parser
-then checks by compiling back and comparing.
+timeline reads the compiled representation plus the map. The operations, their ids and the timeline UI stay; what sits under
+them changes. The new format is a breaking change, planned as MOGA 1.0.0: old projects are not read by the new
+engine. A converter turns a project of today's JSON into the TSX format once, and checks its output by compiling it
+and drawing the same frames.
 
 ## Open questions before any further step
 

@@ -9,6 +9,7 @@
 
 pub mod gpu;
 pub mod scene;
+pub mod shapes;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
@@ -225,6 +226,56 @@ impl Painter {
                         opacity: place.opacity.min(1.0) as f32,
                     }));
                 }
+                Item::Shape {
+                    place,
+                    w,
+                    h,
+                    from,
+                    to,
+                    morph,
+                    rotation,
+                    ends,
+                    fill,
+                    stroke,
+                    stroke_width,
+                } => {
+                    tally.items += 1;
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                        continue;
+                    }
+                    // as the component's SVG: the outline inset by half its stroke, inside the w × h box
+                    let sw = if stroke.is_some() {
+                        stroke_width.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let inset = (sw / 2.0).min(w.min(*h) / 2.0);
+                    let Some(path) = shapes::outline(
+                        from,
+                        to,
+                        *morph,
+                        w - inset * 2.0,
+                        h - inset * 2.0,
+                        *rotation,
+                        *ends,
+                    ) else {
+                        continue;
+                    };
+                    let m = parent * placed(place, *w, *h) * Affine::translate((inset, inset));
+                    path_prim(
+                        &mut out,
+                        m,
+                        &path,
+                        fill,
+                        stroke,
+                        sw,
+                        place.opacity.min(1.0) as f32,
+                    );
+                }
                 Item::Path {
                     place,
                     w,
@@ -245,34 +296,15 @@ impl Painter {
                     if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
                         continue;
                     }
-                    let m = parent * placed(place, *w, *h);
-                    let f = fill
-                        .map(|_| flatten(&(m * path.clone()), &mut out.segments))
-                        .unwrap_or((0, 0));
-                    // a stroke is drawn as SVG draws it, centred on the outline, with round caps and joins
-                    let s = stroke
-                        .map(|_| {
-                            let style = Stroke::new(*stroke_width)
-                                .with_caps(kurbo::Cap::Round)
-                                .with_join(kurbo::Join::Round);
-                            let k = m.as_coeffs();
-                            let outline = kurbo::stroke(
-                                path.iter(),
-                                &style,
-                                &Default::default(),
-                                TOLERANCE / k[0].hypot(k[1]).max(1e-6),
-                            );
-                            flatten(&(m * outline), &mut out.segments)
-                        })
-                        .unwrap_or((0, 0));
-                    out.ops.push(Op::Path(PathPrim {
-                        bounds: bounds_of(&out.segments, &[f, s]),
-                        fill: f,
-                        stroke: s,
-                        fill_color: fill.unwrap_or([0.0; 4]),
-                        stroke_color: stroke.unwrap_or([0.0; 4]),
-                        opacity: place.opacity.min(1.0) as f32,
-                    }));
+                    path_prim(
+                        &mut out,
+                        parent * placed(place, *w, *h),
+                        &path,
+                        fill,
+                        stroke,
+                        *stroke_width,
+                        place.opacity.min(1.0) as f32,
+                    );
                 }
                 Item::Text {
                     place,
@@ -424,6 +456,44 @@ impl Painter {
             }
         }
     }
+}
+
+/// A path filled and stroked (as SVG strokes it: centred on the outline, round caps and joins), placed by `m`.
+fn path_prim(
+    out: &mut Prims,
+    m: Affine,
+    path: &BezPath,
+    fill: Option<Rgba>,
+    stroke: Option<Rgba>,
+    stroke_width: f64,
+    opacity: f32,
+) {
+    let f = fill
+        .map(|_| flatten(&(m * path.clone()), &mut out.segments))
+        .unwrap_or((0, 0));
+    let s = stroke
+        .map(|_| {
+            let style = Stroke::new(stroke_width)
+                .with_caps(kurbo::Cap::Round)
+                .with_join(kurbo::Join::Round);
+            let k = m.as_coeffs();
+            let outline = kurbo::stroke(
+                path.iter(),
+                &style,
+                &Default::default(),
+                TOLERANCE / k[0].hypot(k[1]).max(1e-6),
+            );
+            flatten(&(m * outline), &mut out.segments)
+        })
+        .unwrap_or((0, 0));
+    out.ops.push(Op::Path(PathPrim {
+        bounds: bounds_of(&out.segments, &[f, s]),
+        fill: f,
+        stroke: s,
+        fill_color: fill.unwrap_or([0.0; 4]),
+        stroke_color: stroke.unwrap_or([0.0; 4]),
+        opacity,
+    }));
 }
 
 /// How a stylesheet's @font-face names a face: its family, unicode-range, weight (absent for a variable face that
