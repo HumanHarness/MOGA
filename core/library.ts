@@ -84,6 +84,28 @@ export type SiteCapture = {
 export type Site = SiteCapture & { name: string; captured: string };
 
 export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
+
+/** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
+export type MissingUse = { composition: string; elements: string[] } | { asset: string };
+export type MissingFile = {
+  /** How elements name it: "media:<id>", or the path an old document still names it by. */
+  src: string;
+  id?: string;
+  /** Where it was: media/… in the project, or the absolute path of a linked video. */
+  path: string;
+  name: string;
+  kind: MediaKind;
+  /** Its size when it was brought in (0 when not known). */
+  bytes: number;
+  /** A video linked where it was on disk, never copied. */
+  linked?: true;
+  /** Where it can be downloaded again from: the MOGA Hub package it came in (or the project was opened from). */
+  from?: { package: string; version: string };
+  uses: MissingUse[];
+};
+
+export type Relinked = { src: string; id: string; path: string; name: string; also: { src: string; id: string; path: string }[] };
+
 export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number };
 
 export type Reference = {

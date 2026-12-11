@@ -13,7 +13,7 @@ import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
-import { op, type ProjectEntry, type Ref } from '../api';
+import { base, op, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
 import { tellError } from '../error-notice';
@@ -196,7 +196,8 @@ export type Source = { size?: number; slice?: (a: number, b: number) => Blob; ar
 /** Sends a file's bytes for an operation that takes them (import_file, relink_media): a small one as data, a large one a
  * part at a time first (upload_part), so what has gone through moves the bar and nothing holds the whole file as
  * text. What to add to the operation's input. */
-export async function sendBytes(file: Source, p?: Progress): Promise<{ data: string } | { upload: string }> {
+export async function sendBytes(file: Source, p?: Progress, w?: Win): Promise<{ data: string } | { upload: string }> {
+  const project = w && base.of(w)();
   p?.state('sending');
   // only a browser File can be read a part at a time; anything else is read whole, once
   const whole = typeof file.slice === 'function' && typeof file.size === 'number' ? null : new Uint8Array(await file.arrayBuffer());
@@ -211,7 +212,9 @@ export async function sendBytes(file: Source, p?: Progress): Promise<{ data: str
   const upload = newId();
   for (let at = 0; at < size; at += PART) {
     const end = Math.min(size, at + PART);
-    await op('upload_part', { upload, offset: at, data: base64(await part(at, end)) });
+    const data = base64(await part(at, end));
+    if (w && (w.closed || base.of(w)() !== project)) throw new Error('The project changed during the upload');
+    await op('upload_part', { upload, offset: at, data }, w);
     p?.at(end);
   }
   return { upload };

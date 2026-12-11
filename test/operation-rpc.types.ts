@@ -434,3 +434,36 @@ async function curvePresets(base: string) {
   });
 }
 void curvePresets;
+
+async function missingFiles(base: string, media: string) {
+  // @ts-expect-error missing_media lists the whole project
+  void requestOperation(base, 'missing_media', { media });
+  // @ts-expect-error relinking needs a replacement
+  void requestOperation(base, 'relink_media', { media });
+  // @ts-expect-error bytes need their file name
+  void requestOperation(base, 'relink_media', { media, data: 'eA==' });
+  // @ts-expect-error an upload needs its file name
+  void requestOperation(base, 'relink_media', { media, upload: 'part' });
+  // @ts-expect-error refetching needs the missing file
+  void requestOperation(base, 'refetch_media', {});
+  const list = await (await requestOperation(base, 'missing_media', {})).json();
+  if (list.ok)
+    for (const m of list.result) {
+      m.from?.version.toUpperCase();
+      // @ts-expect-error a legacy path has no id
+      m.id.toUpperCase();
+      for (const u of m.uses) {
+        // @ts-expect-error an asset use has no elements
+        void u.elements;
+      }
+    }
+  const linked = await (await requestOperation(base, 'relink_media', { media, path: '/found/a.png', message: 'Found original' })).json();
+  if (linked.ok) linked.result.also.map((m) => [m.src, m.id, m.path]);
+  rpcOperation('refetch_media', {
+    fr: 'FR1',
+    description: 'Download a missing file again',
+    // @ts-expect-error refetch returns the original src as well as the path
+    run: () => ({ path: media }),
+  });
+}
+void missingFiles;

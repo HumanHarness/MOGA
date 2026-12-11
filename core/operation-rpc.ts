@@ -19,6 +19,7 @@ import type { CodebaseSummary, ExampleSummary, JudgedExample, Media, Reference, 
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
+import { missingMediaInputs, type MissingMediaResults, type RelinkSource } from './missing-media-rpc.ts';
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
@@ -45,6 +46,7 @@ const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
   ...curvePresetInputs,
+  ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
   ...libraryInputs,
@@ -194,6 +196,7 @@ export const rpcInputs = {
 } as const;
 
 export type RpcResults = CurvePresetResults &
+  MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {
     history: ListedCommit[];
@@ -265,6 +268,7 @@ type Inputs = {
           | 'put_token'
           | 'delete_token'
           | 'import_tokens'
+          | 'relink_media'
           | 'link_codebase'
           | 'add_site'
           | 'set_param'
@@ -290,6 +294,7 @@ export type RpcInput<N extends RpcName> = Inputs[N] &
   // Studio reads version lists. The public operation also dispatches to pending_changes, show and changes.
   (N extends 'history' ? { pending?: never; all?: never; commit?: never; from?: never; to?: never } : unknown) &
   (N extends 'link_codebase' ? { path: string } | { url: string } : unknown) &
+  (N extends 'relink_media' ? RelinkSource : unknown) &
   (N extends 'restore' ? RestoreTarget : unknown) &
   (N extends 'changes' ? ChangeRange : N extends 'review_change' ? ChangeRange & ReviewDecision & { message?: string } : unknown) &
   (N extends 'mark_example'

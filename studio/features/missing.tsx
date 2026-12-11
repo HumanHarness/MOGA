@@ -6,27 +6,16 @@
 import { Picker as Files, Scroll, Text, untracked, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import type { MissingFile } from '../../core/library.ts';
+import { base, rpc } from '../api';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
 import { Icon, type IconName } from '../ui/icon';
 import { info, notice, refresh, revision, reviseProject, tell } from '../store';
 import { tellError } from '../error-notice';
-import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { here, scoped, scopedComputed, scopeEffect, type Win } from '../scope';
 import { sendBytes } from './imports';
-
-export type MissingUse = { composition: string; elements: string[] } | { asset: string };
-export type MissingFile = {
-  src: string;
-  id?: string;
-  path: string;
-  name: string;
-  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
-  bytes: number;
-  linked?: true;
-  from?: { package: string; version: string };
-  uses: MissingUse[];
-};
+export type { MissingFile, MissingUse } from '../../core/library.ts';
 
 /** What missing_media last said for this window's project. */
 export const missingFiles = scoped<MissingFile[]>([]);
@@ -63,30 +52,36 @@ scopeEffect(() => {
   revision();
   if (!i) return missingFiles.set([]);
   const w = here();
-  void op<MissingFile[]>('missing_media', {})
+  let current = true;
+  void rpc('missing_media', {}, w)
     .then((all) =>
       w.run(() => {
-        if (untracked(info)?.id !== i.id) return;
+        if (!current || untracked(info)?.id !== i.id) return;
         missingFiles.set(all);
         const key = `${w.key}:${i.id}`;
         if (all.length && !told.has(key)) {
           told.add(key);
-          void sayWhenFree(w, all.length);
+          void sayWhenFree(w, i.id);
         }
       }),
     )
     .catch(() => {});
+  return () => {
+    current = false;
+  };
 });
 
 /** Says how many are missing once the snack bar is free; another note on opening (a newer version on the Hub, which
  * may come a moment later) is not written over, and one that writes over this one is waited out, then this says it
  * again. */
-async function sayWhenFree(w: ReturnType<typeof here>, n: number) {
-  const text = tr('missing.on_open', { n });
+async function sayWhenFree(w: Win, project: string) {
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   for (let tries = 0; tries < 3; tries++) {
     for (let k = 0; k < 40 && w.run(notice); k++) await wait(500);
-    w.run(() => tell(text, { label: tr('missing.handle'), run: () => openMissing() }));
+    const n = w.run(() => info()?.id === project && missingFiles().length);
+    if (!n || w.closed) return;
+    const text = tr('missing.on_open', { n });
+    w.run(() => tell(text, { label: tr('missing.handle'), run: () => w.run(() => openMissing()) }));
     await wait(3000);
     const now = w.run(notice);
     if (!now || now.text === text) return;
@@ -103,21 +98,22 @@ const EXTENSIONS: Record<MissingFile['kind'], string[]> = {
 const ICON: Record<MissingFile['kind'], IconName> = { video: 'film', image: 'image', audio: 'music', subtitle: 'captions', lut: 'palette' };
 
 /** Done with one: the project is read again (the library, the stage and this list follow). */
-async function settled(w: ReturnType<typeof here>, m: MissingFile, said: string) {
-  await w.run(refresh);
-  w.run(() => {
-    reviseProject();
-    tell(said);
-  });
-}
-async function working(m: MissingFile, work: () => Promise<string | null>) {
+async function working(m: MissingFile, work: (w: Win, current: () => boolean) => Promise<string | null>) {
   const w = here();
+  const project = base.of(w)();
+  const current = () => !w.closed && base.of(w)() === project;
   busy.set([...busy(), m.src]);
   try {
-    const said = await work();
-    if (said) await settled(w, m, said);
+    const said = await work(w, current);
+    if (!said || !current()) return;
+    await w.run(refresh);
+    if (current())
+      w.run(() => {
+        reviseProject();
+        tell(said);
+      });
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    if (current()) w.run(() => tellError((e as Error).message, e));
   } finally {
     w.run(() => busy.set(busy().filter((x) => x !== m.src)));
   }
@@ -125,18 +121,21 @@ async function working(m: MissingFile, work: () => Promise<string | null>) {
 
 /** Picks a file of the same kind and points the missing one at it. */
 export function relink(m: MissingFile) {
-  return working(m, async () => {
+  return working(m, async (w, current) => {
     const [got] = await Files.pickFiles({ multiple: false, filters: [{ name: tr('missing.relink_one', { name: m.name }), extensions: EXTENSIONS[m.kind] }] });
-    if (!got?.file) return null;
-    const name = got.name || got.file.name;
-    const r = await op<{ name: string; also: unknown[] }>('relink_media', { media: m.src, name, ...(await sendBytes(got.file)) });
+    const file = got?.file;
+    if (!file || !current()) return null;
+    const name = got.name || file.name;
+    const sent = await sendBytes(file, undefined, w);
+    if (!current()) return null;
+    const r = await rpc('relink_media', { media: m.src, name, ...sent }, w);
     return r.also.length ? tr('missing.relinked_also', { name: m.name, n: r.also.length }) : tr('missing.relinked', { name: m.name });
   });
 }
 /** Downloads it again from the MOGA Hub package it came in. */
 export function refetch(m: MissingFile) {
-  return working(m, async () => {
-    await op('refetch_media', { media: m.src });
+  return working(m, async (w) => {
+    await rpc('refetch_media', { media: m.src }, w);
     return tr('missing.refetched', { name: m.name });
   });
 }

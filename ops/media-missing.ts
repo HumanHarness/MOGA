@@ -8,6 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { docLayers } from '../core/core.ts';
+import type { MissingFile, MissingUse, Relinked } from '../core/library.ts';
+export type { MissingFile, MissingUse, Relinked } from '../core/library.ts';
 import type { Doc } from '../core/types.ts';
 import { download, type Download } from './download.ts';
 import { hubUrl, info, parseRef } from './hub.ts';
@@ -18,25 +20,6 @@ import { readAny } from './package-format.ts';
 import type { Project } from './project.ts';
 import { mediaKind, type MediaKind } from './references.ts';
 import { relPath } from './rel.ts';
-
-/** Where a missing file is used: a composition (with the ids of its elements that show it) or an asset. */
-export type MissingUse = { composition: string; elements: string[] } | { asset: string };
-export type MissingFile = {
-  /** How elements name it: "media:<id>", or the path an old document still names it by. */
-  src: string;
-  id?: string;
-  /** Where it was: media/… in the project, or the absolute path of a linked video. */
-  path: string;
-  name: string;
-  kind: MediaKind;
-  /** Its size when it was brought in (0 when not known). */
-  bytes: number;
-  /** A video linked where it was on disk, never copied. */
-  linked?: true;
-  /** Where it can be downloaded again from: the MOGA Hub package it came in (or the project was opened from). */
-  from?: { package: string; version: string };
-  uses: MissingUse[];
-};
 
 const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, ...p.split('/')));
 const isFile = (f: string) => !!fs.statSync(f, { throwIfNoEntry: false })?.isFile();
@@ -151,7 +134,6 @@ function missingOne(p: Project, media: string): MissingFile {
 }
 
 export type Replacement = { path: string } | { bytes: Uint8Array; name: string };
-export type Relinked = { src: string; id: string; path: string; name: string; also: { src: string; id: string; path: string }[] };
 
 /** Where a file brought in to stand for a missing one goes: beside where the missing one was (media/…), under its own
  * name, or with -2, -3… when another file has that name. */
