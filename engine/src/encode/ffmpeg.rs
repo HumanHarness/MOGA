@@ -60,13 +60,10 @@ impl Ffmpeg {
         ]
         .map(String::from)
         .to_vec();
-        args.extend([
-            format!("{w}x{h}"),
-            "-r".into(),
-            fps.clone(),
-            "-i".into(),
-            "-".into(),
-        ]);
+        // the planes are BT.709 limited range already: say so on the input, or ffmpeg takes them for BT.601 and converts
+        // them again to meet the output's tags (8 dB lost on engine/fixture/source/film.tsx with ffmpeg 9.1)
+        args.extend([format!("{w}x{h}"), "-r".into(), fps.clone()]);
+        args.extend(["-colorspace", "bt709", "-color_range", "tv", "-i", "-"].map(String::from));
         let (lib, preset) = match s.codec {
             Codec::H264 => ("libx264", "veryfast"),
             Codec::Hevc => ("libx265", "veryfast"),
