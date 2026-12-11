@@ -291,6 +291,7 @@
         "ops/frame-grab.ts",
         "ops/capture-mac.ts",
         "ops/bake-frames.ts",
+        "ops/bake-store.ts",
         "ops/chromium.ts",
         "ops/presentation-deck.ts",
         "ops/presentation-deck-media.ts",

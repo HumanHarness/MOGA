@@ -21,11 +21,10 @@ import type { In } from '../operation.ts';
 import { S } from './inputs.ts';
 import { pagesFor } from '../memory.ts';
 import { stageQuery, type StagePreview } from '../stage-query.ts';
-import { writeFileAtomic } from '../write-atomic.ts';
+import { bakeBudget, bakeStore } from '../bake-store.ts';
 
 type BakeTarget = { composition: string; lang?: string };
 type BakeLook = StagePreview & { scale: number };
-let nextPartial = 0;
 
 let hevc: boolean | null = null;
 /** The encoder's arguments for frames of `pixels`: HEVC from VideoToolbox on a Mac (every Mac that runs the app decodes
@@ -283,54 +282,6 @@ function progressOf(ctx: Context, composition: string, second: number, frames: n
   };
 }
 
-/** How much out/baked/ may hold unless told (the Studio's Settings): about an hour of 1080p60 film at the encoder's
- * rate. Past it the segments least recently baked or asked for go first (an edit leaves the seconds it changed behind). */
-const BUDGET = 2 * 2 ** 30;
-/** The web version keeps its baked seconds in browser storage, read a range at a time as the preview plays them (web/src/
- * store.ts keepCold), not in the tab's memory; its storage is the device's own, shared with every project's media
- * (web/src/budget.ts), so the cache stays within 1 GiB, whatever the Settings ask. */
-const TAB_BUDGET = 2 ** 30;
-
-/** Removes the segments least recently baked or asked for until out/baked/ is within its budget, never one of `keep`. */
-export function prune(dir: string, keep: Set<string>, budget = BUDGET, withFrames = false, primary = false, order?: FrameOrder) {
-  const all = fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.mp4'))
-    .flatMap((f) => {
-      const stat = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
-      return stat ? [{ f, size: stat.size, mtimeMs: stat.mtimeMs }] : [];
-    })
-    .sort((a, b) => a.mtimeMs - b.mtimeMs);
-  let total = all.reduce((n, x) => n + x.size, 0);
-  let removed = false;
-  for (const x of all) {
-    if (total <= budget) break;
-    if (keep.has(x.f)) continue;
-    fs.rmSync(path.join(dir, x.f), { force: true });
-    removed = true;
-    total -= x.size;
-  }
-  // Retain playable seconds ahead of optional lossless inputs when they compete for space.
-  if (withFrames && pruneBakeFrames(path.join(dir, 'frames'), Math.max(0, budget - total), primary, order).removed) removed = true;
-  return removed;
-}
-
-/** The published files on disk. A capture still writing has a .part suffix. */
-function segmentsIn(dir: string) {
-  return fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.mp4'))
-    .map((f) => f.slice(0, -4))
-    .sort();
-}
-
-/** The stage reads this index. A server stopped between publishing a video and updating the index leaves it behind. */
-function writeIndex(dir: string, segments = segmentsIn(dir)) {
-  const file = path.join(dir, 'index.json');
-  const index = JSON.stringify({ version: 3, segments }) + '\n';
-  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== index) writeFileAtomic(file, index);
-}
-
 function bakeSpan(c: Compiled, group?: string) {
   if (!group) return { from: 0, to: bakeSeconds(c) };
   const g = c.groups.find((g) => g.id === group);
@@ -403,7 +354,7 @@ async function framePreview(ctx: Context, i: In, backend: string, write: boolean
     pruned = false;
   const dir = path.join(ctx.outDir, 'baked'),
     framesDir = path.join(dir, 'frames');
-  const budget = (i.keep ?? 2) * 2 ** 30;
+  const budget = bakeBudget(i.keep);
   const variant = projectBakeKeys(c, theme, how.motion, scale, how.previewScale, how.group);
   const ns = seconds.flatMap((s) => Array.from({ length: Math.min(fps, c.frames - s * fps) }, (_, j) => s * fps + j));
   const pixelKeys = frameKeys(c, ns, { theme, scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how });
@@ -521,7 +472,7 @@ async function framePreview(ctx: Context, i: In, backend: string, write: boolean
     }
   } finally {
     pin?.release();
-    if (write && fs.existsSync(dir)) pruned = prune(dir, new Set(), budget, true, true, order) || pruned;
+    if (write) pruned = (await bakeStore(dir).settle(new Set(), budget, true, true, order)) || pruned;
   }
   if (!write) return { seconds: end, baked: done, keys, frameParts: parts, ...(i.group ? { span } : {}) };
   return {
@@ -551,16 +502,13 @@ export const BAKE_OPERATIONS: Operation[] = [
       properties: previewSettings,
     },
     positional: ['composition'],
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const backend = framePreviewBackend(ctx, i.framePreview);
       if (backend) return framePreview(ctx, i, backend, false);
       const c = ctx.project.compiled({ composition: i.composition, lang: i.lang });
       const span = bakeSpan(c, i.group);
       const seconds = Math.ceil(span.to);
-      const dir = path.join(ctx.outDir, 'baked');
-      const segments = fs.existsSync(dir) ? segmentsIn(dir) : [];
-      if (segments.length || fs.existsSync(path.join(dir, 'index.json'))) writeIndex(dir, segments);
-      const files = new Set(segments);
+      const files = await bakeStore(path.join(ctx.outDir, 'baked')).published();
       const baked: number[] = [];
       const keys: Record<number, string> = {};
       // with keys, every second's: the stage plays a second baked only by the key worked out here (runtime/baked.ts)
@@ -643,13 +591,13 @@ export const BAKE_OPERATIONS: Operation[] = [
         end = Math.ceil(span.to);
       const seconds: number[] = (i.seconds ?? Array.from({ length: end - start }, (_, n) => start + n)).filter((s: number) => s >= start && s < end);
       const dir = path.join(ctx.outDir, 'baked');
-      fs.mkdirSync(dir, { recursive: true });
+      const store = bakeStore(dir);
       const touched = new Set<string>();
       const keys: Record<number, string> = {};
       const opaque = opaqueBake(c, i.group);
       const inTab = (ctx.renderer as { bakeSecond?: BakeSecond }).bakeSecond?.bind(ctx.renderer);
       const counts = { drawn: 0, reused: 0, encodes: 0 };
-      const budget = i.keep ? i.keep * 2 ** 30 : BUDGET;
+      const budget = bakeBudget(i.keep, !!inTab);
       const framesDir = path.join(dir, 'frames');
       const cache: NativeCache = {
         fresh: !!i.fresh,
@@ -669,61 +617,57 @@ export const BAKE_OPERATIONS: Operation[] = [
             continue;
           }
           const key = segment(s);
-          const file = path.join(dir, `${key}.mp4`);
-          if (!i.fresh && fs.existsSync(file)) {
-            // asked for again: the newest, so the last to go when out/baked/ is full
-            const now = new Date();
-            fs.utimesSync(file, now, now);
-            touched.add(path.basename(file));
+          // asked for again: the newest, so the last to go when out/baked/ is full
+          if (!i.fresh && (await store.keep(key))) {
+            touched.add(`${key}.mp4`);
             if (i.keys) keys[s] = key;
             kept++;
             continue;
           }
           const from = s * fps,
             to = Math.min(c.frames, from + fps);
-          const tmp = `${file}.${process.pid}.${++nextPartial}.part`;
           const told = progressOf(ctx, i.composition, s, to - from, i.request);
-          try {
-            if (inTab) {
-              if (
-                !(await inTab(target, {
-                  theme,
-                  ...look,
-                  scale,
-                  expectedKey: key,
-                  fresh: i.fresh,
-                  fromFrame: from,
-                  toFrame: to,
-                  out: tmp,
-                  signal: ctx.signal,
-                  onFrame: told,
-                }))
-              ) {
-                skipped++;
-                continue;
-              }
-            } else {
-              // Every stage in this bake reads the same revision, even if the project changes while an encoder waits.
-              pinned ??= holdPin(ctx.project, target, c);
-              const how = { ...look, scale, theme, views: i.views, from, to, out: tmp, counts, told };
-              if (!(await bakeCaptured(ctx, c, pinned, how, cache))) await bakeRendered(ctx, c, pinned, how);
-            }
+          // the store removes the temporary file when the bake fails or stops, and publishes it only once it is whole
+          const draw = async (tmp: string) => {
+            if (inTab)
+              return !!(await inTab(target, {
+                theme,
+                ...look,
+                scale,
+                expectedKey: key,
+                fresh: i.fresh,
+                fromFrame: from,
+                toFrame: to,
+                out: tmp,
+                signal: ctx.signal,
+                onFrame: told,
+              }));
+            // Every stage in this bake reads the same revision, even if the project changes while an encoder waits.
+            pinned ??= holdPin(ctx.project, target, c);
+            const how = { ...look, scale, theme, views: i.views, from, to, out: tmp, counts, told };
+            if (!(await bakeCaptured(ctx, c, pinned, how, cache))) await bakeRendered(ctx, c, pinned, how);
             ctx.signal?.throwIfAborted();
-            fs.renameSync(tmp, file);
+            return true;
+          };
+          let published: boolean;
+          try {
+            published = await store.write(key, draw);
           } catch (e) {
-            fs.rmSync(tmp, { force: true });
             if (ctx.signal?.aborted) throw e;
             throw new Error(`bake: could not bake second ${s}: ${(e as Error).message}`);
           }
-          touched.add(path.basename(file));
+          if (!published) {
+            skipped++;
+            continue;
+          }
+          touched.add(`${key}.mp4`);
           if (i.keys) keys[s] = key;
           baked++;
         }
       } finally {
         // what was baked before a stop counts too
         pinned?.release();
-        pruned = prune(dir, touched, inTab ? Math.min(budget, TAB_BUDGET) : budget, !inTab);
-        writeIndex(dir);
+        pruned = await store.settle(touched, budget, !inTab);
       }
       return {
         composition: i.composition,
