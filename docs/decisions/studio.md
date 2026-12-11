@@ -553,10 +553,11 @@ toolbar. Once times are on screen, keyframes are too, and they can be picked lik
 moved and docked wherever a person drags it, under the preview or beside it (`studio/panels.tsx`). The play bar stays
 either way. Its panel id comes off `RETIRED`, so a layout saved before #382 that names it shows it again. How it lays a composition out is the composition's choice, saved in the document:
 
-- **Tracks** (`timeline: "tracks"`, for a film), as in Premiere and DaVinci Resolve. Tracks are the composition's own
-  (`tracks`: named, reordered by dragging, muted or turned off, locked, with sync): picture tracks V1, V2, … (a higher
-  number draws on top) and sound tracks A1, A2, …, labels worked out from their order. Any picture element goes on any V track: a video, a picture,
-  a text, a component, a composition. Titles are pictures on a V track; there is no title or caption track, because
+- **Tracks** (`timeline: "tracks"`, for a film), edited as in Premiere and DaVinci Resolve. Tracks are the
+  composition's own (`tracks`: named, reordered by dragging, muted or turned off, locked, with sync), numbered from the
+  bottom (a higher one draws on top), and hold anything, as CapCut's: a video, a picture, a text, a sound, a component,
+  a composition ([timeline](timeline.md#any-track)). A video plays its own sound in its clip until it is separated
+  ([timeline](timeline.md#own-sound)). Titles are pictures on a track; there is no title or caption track, because
   languages are already `locales/` over the same elements (a caption that must leave as a subtitle file can later be
   marked with a role, not a track). One element at a time per track.
 - **One row per element** (the default, for a shot), as in After Effects: rows in draw order, the top row drawn on
@@ -572,23 +573,23 @@ composition, and two edits to different elements never rewrite each other ([docu
 **Editing is operations.** Every gesture is an operation the CLI, MCP and the Studio share, so an agent does what a
 person does with the same call:
 
-| Gesture                                    | Operation                                                                                     |                          |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------ |
-| Drag an edge                               | `edit_elements` (`start`/`end`; the head also moves `in`)                                     | exists                   |
-| Drag an edge with ripple                   | `edit_elements { ripple }`                                                                    | new argument             |
-| Move, or to another track of the same kind | `edit_elements` (`start`, `end`, `track`); what it lands on is cut away (overwrite)           | `track`, `overwrite` new |
-| Slip (Alt-drag a video or a composition)   | `edit_elements` (`in`)                                                                        | exists                   |
-| Split at the playhead (B)                  | `split_element { element, at }`: the second half's `in` moves on, keyframes divide at the cut | new                      |
-| Delete / ripple delete                     | `delete_elements { ripple }`                                                                  | `ripple` new             |
-| Move keyframes                             | `move_keyframes`                                                                              | new                      |
-| Insert a shot and push the rest            | `insert_element { at, ripple }`                                                               | new                      |
+| Gesture                                  | Operation                                                                                     |                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------ |
+| Drag an edge                             | `edit_elements` (`start`/`end`; the head also moves `in`)                                     | exists                   |
+| Drag an edge with ripple                 | `edit_elements { ripple }`                                                                    | new argument             |
+| Move, or to another track                | `edit_elements` (`start`, `end`, `track`); what it lands on is cut away (overwrite)           | `track`, `overwrite` new |
+| Slip (Alt-drag a video or a composition) | `edit_elements` (`in`)                                                                        | exists                   |
+| Split at the playhead (B)                | `split_element { element, at }`: the second half's `in` moves on, keyframes divide at the cut | new                      |
+| Delete / ripple delete                   | `delete_elements { ripple }`                                                                  | `ripple` new             |
+| Move keyframes                           | `move_keyframes`                                                                              | new                      |
+| Insert a shot and push the rest          | `insert_element { at, ripple }`                                                               | new                      |
 
 `ripple` moves the tracks whose `sync` is on; sync, like a track's name, mute or output and lock, is the track's own,
 in the document, so a person and an agent ripple the same tracks, and a track a person locked is one no agent edits. A code element or a component split in two needs a clock offset like `in` so its second half draws
 what it drew before.
 
-**Magnetic V1 is a way of editing, not a kind of document.** A switch in the timeline's toolbar (and a key) makes V1
-magnetic, as Final Cut's primary storyline: V1 takes only shots (composition, video, picture) end to end, and a trim,
+**The magnetic main track is a way of editing, not a kind of document.** A switch in the timeline's toolbar (and a
+key) makes track 1 magnetic, as Final Cut's primary storyline: it takes only shots (composition, video, picture) end to end, and a trim,
 delete or move on it is sent with `ripple`. What is written is still absolute times. Like hidden and shown alone
 ([4](#view-only-visibility)), the switch is kept per tab on this device and never reaches the document or an agent.
 
@@ -603,14 +604,15 @@ repaints only what changed. The timeline shows the same per-frame coverage as th
 
 **Phases.**
 
-1. The timeline: both layouts, the editing operations above, magnetic V1 and sync locks, handles on the frame.
+1. The timeline: both layouts, the editing operations above, the magnetic main track and sync locks, handles on the frame.
 2. Feedback from the timeline: a picked element, track, stretch, keyframe or cut becomes the note's subject (`layer`,
    `layers`, `track`, `t`/`to`, and new `keys` and `cut`), on the same selection toolbar; an agent asked about picked
    keyframes changes only those, and the timeline shows each changed keyframe before and after to keep or reject.
 3. Effects: an effects panel beside the preview for the picked element or the whole composition, as nodes (as Caddis
    puts a graph per layer beside its timeline); the render pipeline comes with it.
 
-**Why.** Premiere and Resolve's tracks are the editing model most people know, and are few to learn (picture, sound).
+**Why.** Premiere and Resolve's tracks are the editing model most people know, and one kind of track that holds
+anything (as a composition does) is less to learn than picture and sound tracks.
 Final Cut's magnetism is kept where it helps, reordering shots, without a second kind of time an agent must
 understand. After Effects' rows stay for animation inside a shot, where draw order and keyframes matter more than
 cuts. We compared one row per element everywhere (rows explode in a film), tracks everywhere (a shot's draw order and
@@ -626,6 +628,6 @@ closed.
 **Names and old fields.** `track` already names, on a note and in `timeline_tracks`, every element showing the same
 asset (or the same inline element id). That grouping is renamed first (a note's `track` becomes `asset`, read from the
 old name by `migrate`; `timeline_tracks` becomes `asset_uses`), so `track` means only the timeline's row. `sequence: true`
-and `attach` (`core/sequence.ts`) are migrated to absolute times: a track composition with V1 for the parts in order
-and the attached elements on V2 and up (A tracks for sound) at the times compile already works out, and new documents
+and `attach` (`core/sequence.ts`) are migrated to absolute times: a track composition with track 1 for the parts in order
+and the attached elements on the tracks above at the times compile already works out, and new documents
 never write them; an agent that wants a shot pushed in uses `insert_element { ripple }` instead.

@@ -1,6 +1,6 @@
 // The timeline's operations (docs/decisions/timeline.md §5) and the invariants they keep (§3): trim_elements in a layer
 // composition and a track composition, ripple, locked and syncing tracks, the base check, and what a track composition
-// means when it draws (a higher video track on top) and lints (track/*).
+// means when it draws (a higher track on top) and lints (track/*).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,14 +29,13 @@ const shape = (id: string, start: number, end: number, track?: string): Layer =>
   ...(track ? { track } : {}),
   props: { x: 48, y: 32, w: 10, h: 10, fill: '#ff0000' },
 });
-const reel = (
-  elements: Layer[],
-  tracks: Doc['tracks'] = [
-    { id: 'v1', kind: 'video' },
-    { id: 'v2', kind: 'video' },
-    { id: 'a1', kind: 'audio' },
-  ],
-): Doc => ({ version: 2, meta, timeline: 'tracks', tracks, elements });
+const reel = (elements: Layer[], tracks: Doc['tracks'] = [{ id: 'v1' }, { id: 'v2' }, { id: 'a1' }]): Doc => ({
+  version: 2,
+  meta,
+  timeline: 'tracks',
+  tracks,
+  elements,
+});
 
 test('a tail trim moves where it ends; a head trim moves where it starts and keeps its keyframes on the clock', async () => {
   await put('child', {
@@ -141,7 +140,7 @@ test('in a track composition a trim may not run into the next element on its tra
       edge: 'tail',
       by: 1,
     }),
-    /overlaps "s1" on V1|"s2" overlaps/,
+    /"s2" overlaps "s1" on track 1/,
   );
   const r = await run('trim_elements', {
     composition: 'reel',
@@ -168,11 +167,7 @@ test('in a track composition a trim may not run into the next element on its tra
 });
 
 test('a ripple leaves a track that does not sync, and refuses to move a locked one', async () => {
-  const tracks: Doc['tracks'] = [
-    { id: 'v1', kind: 'video' },
-    { id: 'v2', kind: 'video', sync: false },
-    { id: 'v3', kind: 'video' },
-  ];
+  const tracks: Doc['tracks'] = [{ id: 'v1' }, { id: 'v2', sync: false }, { id: 'v3' }];
   await put('sync', reel([shape('s1', 0, 3, 'v1'), shape('s2', 3, 6, 'v1'), shape('t1', 4, 5, 'v2')], tracks));
   await run('trim_elements', {
     composition: 'sync',
@@ -182,16 +177,7 @@ test('a ripple leaves a track that does not sync, and refuses to move a locked o
     ripple: true,
   });
   assert.deepEqual([el('sync', 's2').start, el('sync', 't1').start], [4, 4]);
-  await put(
-    'locked',
-    reel(
-      [shape('s1', 0, 3, 'v1'), shape('t1', 4, 5, 'v2')],
-      [
-        { id: 'v1', kind: 'video' },
-        { id: 'v2', kind: 'video', locked: true },
-      ],
-    ),
-  );
+  await put('locked', reel([shape('s1', 0, 3, 'v1'), shape('t1', 4, 5, 'v2')], [{ id: 'v1' }, { id: 'v2', locked: true }]));
   await assert.rejects(
     run('trim_elements', {
       composition: 'locked',
@@ -199,7 +185,7 @@ test('a ripple leaves a track that does not sync, and refuses to move a locked o
       edge: 'tail',
       by: 1,
     }),
-    /V2, which is locked/,
+    /track 2, which is locked/,
   );
   await assert.rejects(
     run('trim_elements', {
@@ -209,7 +195,7 @@ test('a ripple leaves a track that does not sync, and refuses to move a locked o
       by: 1,
       ripple: true,
     }),
-    /would move "t1" on V2, which is locked/,
+    /would move "t1" on track 2, which is locked/,
   );
 });
 
@@ -245,7 +231,7 @@ test('base: a trim worked out on an older version is refused when what it reads 
   assert.equal(el('based', 's1').end, 2);
 });
 
-test('a track composition draws a higher video track on top, whatever the element order', async () => {
+test('a track composition draws a higher track on top, whatever the element order', async () => {
   await put('stack', reel([shape('top', 0, 2, 'v2'), shape('bottom', 0, 2, 'v1')]));
   const c = ctx.project.compiled({ composition: 'stack' });
   assert.deepEqual(
@@ -259,25 +245,25 @@ test('a track composition draws a higher video track on top, whatever the elemen
   );
 });
 
-test('lint: an element on no track, a sound on a video track, two at once on a track, tracks in a layer composition', () => {
+test('lint: an element on no track, two at once on a track (a sound and a picture alike), tracks in a layer composition', () => {
   const issues = (d: Doc) => trackIssues(d, ten).map((x) => `${x.rule} ${x.element ?? ''}`.trim());
   assert.deepEqual(
     issues(
       reel([
         shape('a', 0, 2),
         shape('b', 0, 2, 'v9'),
-        { id: 's', type: 'audio', start: 0, end: 1, track: 'v1', props: {} },
+        { id: 's', type: 'audio', start: 0, end: 1.5, track: 'v1', props: {} },
         shape('c', 1, 3, 'v1'),
         shape('d', 2, 4, 'v1'),
       ]),
     ),
-    ['track/unknown a', 'track/unknown b', 'track/kind s', 'track/overlap d'],
+    ['track/unknown a', 'track/unknown b', 'track/overlap c', 'track/overlap d'],
   );
   assert.deepEqual(
     issues({
       version: 2,
       meta,
-      tracks: [{ id: 'v1', kind: 'video' }],
+      tracks: [{ id: 'v1' }],
       elements: [shape('a', 0, 1, 'v1')],
     }),
     ['track/layer', 'track/layer a'],

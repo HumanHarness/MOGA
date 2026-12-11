@@ -220,12 +220,11 @@ export type Layer = {
 
 /**
  * A track of a track composition (docs/decisions/document-model.md, "Tracks"): a numbered row its elements sit on, one
- * at a time. Video tracks are listed bottom up (a higher one draws on top), then audio tracks; their labels (V1, A1)
- * come from that order and are never stored. off (video) leaves its elements out of renders, muted their sound (on a
- * video track, its videos' own sound); locked refuses every edit to them; sync (default true) says whether a ripple
- * moves them.
+ * at a time, whatever they are (a video, a picture, a sound, a composition). Tracks are listed bottom up and numbered
+ * from 1 that way, never stored; a higher one draws on top. off leaves its pictures out of renders, muted its sound;
+ * locked refuses every edit to its elements; sync (default true) says whether a ripple moves them.
  */
-export type Track = { id: string; kind: 'video' | 'audio'; name?: string; off?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
+export type Track = { id: string; name?: string; off?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
 
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each

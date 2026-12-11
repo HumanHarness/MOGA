@@ -50,7 +50,6 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     doc: "A composition's label or icon (meta.label, meta.icon, or an inline one's label and icon) is not one of core/labels.ts: the Studio cannot colour it.",
   },
   'track/unknown': { sev: 'error', doc: 'An element of a track composition is on no track, or names a track the composition does not have.' },
-  'track/kind': { sev: 'error', doc: 'A picture on an audio track, or a sound on a video track.' },
   'track/overlap': { sev: 'error', doc: 'Two elements of one track overlap in time: a track holds one element at a time.' },
   'track/layer': { sev: 'error', doc: 'A layer composition (no timeline: "tracks") has tracks, or an element of it names one.' },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
