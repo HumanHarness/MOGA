@@ -8,7 +8,7 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { op, type Chat, type ChatSummary, type Message } from '../api';
+import { rpc, type Chat, type ChatSummary, type Message } from '../api';
 import { here } from '../scope';
 import { orchestratorOn } from './orchestration';
 import { chat, chats, engines, newChat, openChat, reloadChats, sessionsOpen } from '../store';
@@ -182,7 +182,7 @@ export const sender = (m: Message) => tr(m.from === 'orchestrator' ? 'chat.orche
 /** Resolves an orchestrator's assignment (it leaves the open list and gives up what it owns), or reopens it. */
 export async function resolveAssignment(c: Chat, reopen = false) {
   const w = here();
-  await op('resolve_assignment', { orchestrator: c.parent, chat: c.id, ...(reopen ? { reopen } : {}) });
-  const [saved] = await Promise.all([op<Chat>('get_chat', { id: c.id }, w), reloadChats(w)]);
+  await rpc('resolve_assignment', { orchestrator: c.parent, chat: c.id, ...(reopen ? { reopen } : {}) }, w);
+  const [saved] = await Promise.all([rpc('get_chat', { id: c.id }, w), reloadChats(w)]);
   w.run(() => chat()?.id === c.id && chat.set(saved));
 }

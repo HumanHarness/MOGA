@@ -2,7 +2,7 @@
 // at work in or has finished in since they were last opened, and the cloud project a card is bringing here.
 import { effect, Notifications, signal, untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { rpc, op, WEB, type ChatSummary, type ProjectEntry } from '../api';
+import { rpc, WEB, type ProjectEntry } from '../api';
 import { chat, chats, info, launching, leftProject, openChat } from '../store';
 import { goTo } from './projects';
 import { askLayout } from './setup';
@@ -106,7 +106,7 @@ scopeEffect(() => {
   const id = info()?.id;
   if (launching() || !id || !workingIds().includes(id) || untracked(() => chat()?.messages.at(-1)?.status === 'running')) return;
   const w = here();
-  void op<ChatSummary[]>('list_chats', {}, w).then(
+  void rpc('list_chats', {}, w).then(
     (list) =>
       w.run(() => {
         chats.set(list);

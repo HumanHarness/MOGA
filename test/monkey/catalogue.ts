@@ -9,10 +9,27 @@ import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { DOMAIN, valuesFor } from './domain.ts';
 import * as fixture from './fixture.ts';
+import { ASSET } from './asset-ops.ts';
+import { CODE } from './code-ops.ts';
+import { MORE } from './more-ops.ts';
 
 export { DOMAIN };
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'film' | 'structure' | 'code' | 'history';
+export type Category =
+  | 'property'
+  | 'keyframe'
+  | 'timing'
+  | 'order'
+  | 'composition'
+  | 'media'
+  | 'camera'
+  | 'token'
+  | 'film'
+  | 'structure'
+  | 'code'
+  | 'more'
+  | 'asset'
+  | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
  * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
@@ -22,7 +39,13 @@ export type State = {
   files: string[];
   /** The project's own tokens (tokens.json), by ref ({brand.a}). */
   tokens: string[];
-  /** The files elements name that are gone (missing_media), as "media:<id>". */
+  /** The project's assets by name, with each one's kind (assets/<name>.json type). */
+  assets: Record<string, string>;
+  /** Bundles export_item wrote when the project was made, for import_item: a composition's and an asset's. */
+  bundles: { composition: string; asset: string };
+  /** The text of the other files a token can be used in (assets, templates): delete_token refuses one used there. */
+  held: string;
+  /** The files elements name that are gone (missing_media), as "media:<id>", or by a path where no file is. */
   missing: string[];
   variants: Record<FileKind, string[]>;
   undoable: number;
@@ -46,7 +69,7 @@ export type Operation = {
 
 export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
 /** A value other than the prop's current one, when the domain has one: setting a prop to what it is tests nothing. */
-const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
+export const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
   const rest = xs.filter((v) => JSON.stringify(v) !== JSON.stringify(now));
   return pick(r, rest.length ? rest : xs);
 };
@@ -54,14 +77,14 @@ const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
 /** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
 export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group', 'code', 'html', 'component'];
 const OWN_KINDS: readonly string[] = ['composition', 'text', 'video', 'image', 'adjustment', 'code', 'html', 'component'];
-const kindOf = (e: Layer): PropType =>
+export const kindOf = (e: Layer): PropType =>
   e.type === 'composition' && Array.isArray(e.elements) ? 'group' : OWN_KINDS.includes(e.type ?? '') ? (e.type as PropType) : 'shape';
 /** Every element of a document, those inside its inline groups too (edit_elements finds one by id at any depth). */
 export const flat = (elements: readonly Layer[] = []): Layer[] => elements.flatMap((e) => [e, ...flat(e.elements)]);
 /** The inline groups of a document (a composition element with its own elements). */
 const groupsOf = (d: Doc) => flat(d.elements as Layer[]).filter((e) => kindOf(e) === 'group');
 /** An id no element of the document has, from a pool. */
-const freeId = (d: Doc, pool: readonly string[]) => {
+export const freeId = (d: Doc, pool: readonly string[]) => {
   const ids = new Set(flat(d.elements as Layer[]).map((e) => e.id));
   return pool.find((x) => !ids.has(x)) ?? pool[0] + '-' + ids.size;
 };
@@ -71,23 +94,28 @@ export const settable = (kind: PropType) => propsOf(kind).filter((p) => valuesFo
 const keyable = (kind: PropType) => settable(kind).filter((p) => valuesFor(kind, p)!.every((v) => typeof v === 'number'));
 /** Of those, the ones this element takes: one sharing the outer space has no flat transform of its picture (a nested
  * composition keeps a resting x and y, where it stands in that space, but no track of them). */
-const own = (e: Layer, props: string[], keyed = false) =>
-  e.space === 'shared'
-    ? props.filter((p) => !(PLACEMENT_PROPS as readonly string[]).includes(p) || (!keyed && kindOf(e) === 'composition' && (p === 'x' || p === 'y')))
-    : props;
+const own = (e: Layer, props: string[], keyed = false) => {
+  // a line through depth (points) has its origin at x, y, z and no local box to anchor in
+  const mine = e.props?.points ? props.filter((p) => p !== 'anchorX' && p !== 'anchorY') : props;
+  return e.space === 'shared'
+    ? mine.filter((p) => !(PLACEMENT_PROPS as readonly string[]).includes(p) || (!keyed && kindOf(e) === 'composition' && (p === 'x' || p === 'y')))
+    : mine;
+};
 
 // ------------------------------------------------------------------ operations
-const edit = (s: Scope, e: Layer, change: Record<string, unknown>): Step => ({
+export const edit = (s: Scope, e: Layer, change: Record<string, unknown>): Step => ({
   op: 'edit_elements',
   input: { composition: s.name, elements: [{ element: e.id, ...change }] },
 });
-const EASES = ['linear', [0.4, 0, 0.2, 1], '{md.sys.motion.spring.standard.spatial.default}'];
+export const EASES = ['linear', [0.4, 0, 0.2, 1], '{md.sys.motion.spring.standard.spatial.default}'];
 const TIMES = [0, 0.25, 0.5, 1, 1.5];
-const sec = (v: unknown) => (typeof v === 'number' ? v : 0);
+/** A time in seconds: a number, or whole frames ("28f": use_template writes its times so). */
+const sec = (s: Scope, v: unknown) =>
+  typeof v === 'number' ? v : typeof v === 'string' && /^\d+(\.\d+)?f$/.test(v) ? parseFloat(v) / Number(s.doc.meta!.fps) : 0;
 
 // The film's length, and where an element ends in it, in seconds.
-const length = (s: Scope) => sec(s.doc.meta!.duration);
-const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(e.end));
+const length = (s: Scope) => sec(s, s.doc.meta!.duration);
+const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(s, e.end));
 
 // ------------------------------------------------------------------ tokens
 /** Tokens the monkey sets: the project's own, and kit ones the project's value wins over. Each with its type and
@@ -105,7 +133,7 @@ const replacements = (s: Scope, ref: string) =>
   Object.keys(TOKENS).filter((x) => x !== ref && TOKENS[x]!.type === TOKENS[ref]?.type && (s.tokens.includes(x) || x.startsWith('{md.')));
 /** The project's own tokens delete_token takes: one in use only with another to put in its place (else it is refused,
  * as it should be). */
-const deletable = (s: Scope) => s.tokens.filter((ref) => replacements(s, ref).length || !JSON.stringify(s.docs).includes(ref));
+const deletable = (s: Scope) => s.tokens.filter((ref) => replacements(s, ref).length || !(JSON.stringify(s.docs) + s.held).includes(ref));
 const SEEDS = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'];
 const VARIANTS = ['tonal-spot', 'vibrant', 'expressive', 'fidelity'];
 
@@ -138,7 +166,7 @@ const SIZES = [
 const FPS = [4, 8, 2];
 const DURATIONS = [2, 3, 4, 6];
 const BACKGROUNDS = ['transparent', '#cce0ff', '{md.sys.color.surface}'];
-const free = (s: Scope) => NAMES.filter((n) => !(n in s.docs));
+export const free = (s: Scope) => NAMES.filter((n) => !(n in s.docs));
 /** The compositions `name` nests, directly or through others (a name no document has nests nothing). */
 const nestedIn = (docs: Record<string, Doc>, name: string, seen = new Set<string>()): Set<string> => {
   for (const e of (docs[name]?.elements ?? []) as Layer[]) {
@@ -199,7 +227,7 @@ const meta = (s: Scope, r: Rand): Step => {
 };
 
 /** A patch_composition step. */
-const patch = (s: Scope, ops: unknown[]): Step => ({ op: 'patch_composition', input: { name: s.name, patch: ops } });
+export const patch = (s: Scope, ops: unknown[]): Step => ({ op: 'patch_composition', input: { name: s.name, patch: ops } });
 /** The list an element is in (the document's, or its group's). */
 const parentOf = (d: Doc, e: Layer): { list: Layer[]; group?: Layer } => {
   const top = (d.elements ?? []) as Layer[];
@@ -255,8 +283,8 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (_, e) => !!e,
     make: (s, e, r) => {
       const shift = pick(r, [-0.5, -0.25, 0.25, 0.5]);
-      const start = Math.max(0, sec(e!.start) + shift);
-      const end = Math.min(length(s), endOf(s, e!) + (start - sec(e!.start)));
+      const start = Math.max(0, sec(s, e!.start) + shift);
+      const end = Math.min(length(s), endOf(s, e!) + (start - sec(s, e!.start)));
       return edit(s, e!, { start, end: Math.max(start + 0.25, end) });
     },
   },
@@ -269,11 +297,11 @@ export const OPERATIONS: readonly Operation[] = [
     // as much.
     make: (s, e, r) => {
       const end = endOf(s, e!);
-      const start = Math.min(end - 0.25, Math.max(0, sec(e!.start) + pick(r, [-0.25, 0.25, 0.5])));
+      const start = Math.min(end - 0.25, Math.max(0, sec(s, e!.start) + pick(r, [-0.25, 0.25, 0.5])));
       const change: Record<string, unknown> = { start };
       if (kindOf(e!) === 'composition' || e!.type === 'video') {
         const rate = Number(e!.props?.rate ?? 1);
-        change.props = { in: Math.max(0, Number(e!.props?.in ?? 0) + (start - sec(e!.start)) * rate) };
+        change.props = { in: Math.max(0, Number(e!.props?.in ?? 0) + (start - sec(s, e!.start)) * rate) };
       }
       return edit(s, e!, change);
     },
@@ -285,7 +313,7 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (_, e) => !!e,
     make: (s, e, r) => {
       const end = endOf(s, e!);
-      return edit(s, e!, { end: Math.min(length(s), Math.max(sec(e!.start) + 0.25, end + pick(r, [-0.5, -0.25, 0.25]))) });
+      return edit(s, e!, { end: Math.min(length(s), Math.max(sec(s, e!.start) + 0.25, end + pick(r, [-0.5, -0.25, 0.25]))) });
     },
   },
   {
@@ -369,7 +397,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     category: 'composition',
     name: 'nest',
-    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 16 && Object.keys(s.docs).length > 1,
+    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 20 && Object.keys(s.docs).length > 1,
     make: (s, _, r) => {
       const id = freeId(s.doc, ['n1', 'n2', 'n3', 'n4', 'n5']);
       const nested = pick(
@@ -456,7 +484,8 @@ export const OPERATIONS: readonly Operation[] = [
     // A missing file pointed at other bytes of its kind: it keeps its id, so every element showing it shows them.
     make: (s, _, r) => {
       const src = pick(r, s.missing);
-      const f = s.table[src.slice('media:'.length)]!.path;
+      // named by its id, or by a path no file is at (an asset saved by hand naming a file since moved)
+      const f = src.startsWith('media:') ? s.table[src.slice('media:'.length)]!.path : src;
       return { op: 'relink_media', input: { media: src, name: base(f), data: pick(r, s.variants[kindOfFile(f)]) } };
     },
   },
@@ -671,101 +700,9 @@ export const OPERATIONS: readonly Operation[] = [
       );
     },
   },
-  // ---- row 7: a page of its own, a project component, a kept site's piece
-  {
-    category: 'code',
-    name: 'page',
-    on: ['code'],
-    enabled: (_, e) => !!e,
-    // The page itself, given again (add_code with the element's id replaces its page and keeps its box).
-    make: (s, e) => ({ op: 'add_code', input: { composition: s.name, id: e!.id, html: fixture.PAGES.find((p) => p !== e!.props?.html) } }),
-  },
-  {
-    category: 'code',
-    name: 'param',
-    on: ['code'],
-    enabled: (_, e) => !!e,
-    // A value the page reads (MOGA_CODE.params, seek's second argument): at rest, keyframed, or its track cleared.
-    make: (s, e, r) => {
-      const k = r();
-      if (k < 0.4) return edit(s, e!, { props: { 'param:level': other(r, [0, 0.3, 0.5, 1], e!.props?.['param:level']) } });
-      if (k < 0.8)
-        return edit(s, e!, {
-          keyframes: {
-            'param:level': [
-              { t: 0, v: pick(r, [0, 0.2]) },
-              { t: pick(r, [1, 2]), v: pick(r, [0.6, 1]), ease: pick(r, EASES) },
-            ],
-          },
-        });
-      return edit(s, e!, { keyframes: { 'param:level': null } });
-    },
-  },
-  {
-    category: 'code',
-    name: 'paint',
-    enabled: () => true,
-    // The script the page loads from the project, saved again by hand with another colour.
-    make: (_, __, r) => ({ op: OUTSIDE, input: { write: 'media/lib/paint.js', data: Buffer.from(pick(r, fixture.PAINTS)).toString('base64') } }),
-  },
-  {
-    category: 'code',
-    name: 'component-code',
-    enabled: () => true,
-    // The project component's source, put again: another version, or the same one.
-    make: (_, __, r) => ({ op: 'put_component', input: { tag: 'mk-chip', code: pick(r, fixture.CHIPS) } }),
-  },
-  {
-    category: 'code',
-    name: 'component-schema',
-    enabled: () => true,
-    // Its props' defaults: what an element that sets no size draws.
-    make: (_, __, r) => ({ op: 'put_component', input: { tag: pick(r, ['mk-chip', 'mk-dot']), schema: pick(r, fixture.SCHEMAS) } }),
-  },
-  {
-    category: 'code',
-    name: 'tag',
-    on: ['component'],
-    enabled: (_, e) => !!e,
-    // Which component the element draws.
-    make: (s, e) => edit(s, e!, { props: { tag: e!.props?.tag === 'mk-chip' ? 'mk-dot' : 'mk-chip' } }),
-  },
-  {
-    category: 'code',
-    name: 'attr',
-    on: ['component'],
-    enabled: (_, e) => !!e,
-    // An attr at rest (or none: the schema's default), or keyframed as "attr:size".
-    make: (s, e, r) => {
-      const k = r();
-      const attrs = { ...(e!.props?.attrs as Record<string, unknown> | undefined) };
-      if (k < 0.3) return edit(s, e!, { props: { attrs: { ...attrs, fill: other(r, ['#e91e63', '#fdd835', '{md.sys.color.primary}'], attrs.fill) } } });
-      if (k < 0.5) {
-        const { size: _size, ...rest } = attrs;
-        return edit(s, e!, { props: { attrs: attrs.size === undefined ? { ...attrs, size: pick(r, [0.3, 1]) } : rest } });
-      }
-      if (k < 0.8)
-        return edit(s, e!, {
-          keyframes: {
-            'attr:size': [
-              { t: 0, v: 0.2 },
-              { t: pick(r, [1, 2]), v: pick(r, [0.7, 1]), ease: pick(r, EASES) },
-            ],
-          },
-        });
-      return edit(s, e!, { keyframes: { 'attr:size': null } });
-    },
-  },
-  {
-    category: 'code',
-    name: 'piece',
-    enabled: () => true,
-    // The kept site's piece, or its picture, saved again by hand.
-    make: (s, _, r) =>
-      r() < 0.5
-        ? { op: OUTSIDE, input: { write: 'sites/demo/html/piece.html', data: Buffer.from(pick(r, fixture.PIECES)).toString('base64') } }
-        : { op: OUTSIDE, input: { write: 'sites/demo/img/dot.png', data: pick(r, s.variants.image) } },
-  },
+  ...CODE,
+  ...MORE,
+  ...ASSET,
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];

@@ -35,8 +35,9 @@ export function fingerprint(v: unknown): string {
 export function bakeFrameKeyer(c: Compiled, theme: string, previewScale = 1): (n: number) => string {
   const own = c.doc.components || {};
   const drawn = (s: CompiledGroup) => [
-    // A grade now captures motion blur inside its canvas. Discard the old sharp frames of graded groups.
-    ...(s.layers.some((l) => l.type === 'adjustment') ? ['graded-blur-v2'] : []),
+    // A grade now captures motion blur inside its canvas (v2), and a graded second bakes with Chromium, the export's
+    // renderer, not moga-capture's WebKit, which left out the LUT (v3). Discard the older frames of graded groups.
+    ...(s.layers.some((l) => l.type === 'adjustment') ? ['graded-chromium-v3'] : []),
     [...new Set(s.layers.filter((l) => l.type === 'component').map((l) => String(l.props.tag)))].map((tag) => [tag, own[tag]?.v, own[tag]?.props]),
   ];
   const m = c.meta;

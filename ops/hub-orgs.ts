@@ -5,7 +5,19 @@ import { authed, call, token } from './hub.ts';
 export type OrgRole = 'owner' | 'admin' | 'member';
 /** One of your organizations, as the list shows it. */
 export type OrgState = 'pending' | 'active' | 'canceling' | 'past_due' | 'suspended' | 'deleted';
-export type OrgCard = { id: string; name: string; role: OrgRole; state: OrgState; seats: number; members: number; used: number; quota: number };
+/** What MOGA set an organization's plan to: none until its seats are paid for. */
+export type OrgPlan = 'team' | 'enterprise';
+export type OrgCard = {
+  id: string;
+  name: string;
+  role: OrgRole;
+  state: OrgState;
+  plan: OrgPlan | null;
+  seats: number;
+  members: number;
+  used: number;
+  quota: number;
+};
 /** What an organization's owner buys for it: a subscription (interval) or a period paid once (months), seats. */
 export type OrgBuy = {
   pay?: 'subscription' | 'prepaid';
@@ -23,6 +35,7 @@ export type Org = {
   owner: string;
   /** org-life.ts: pending (unpaid), active, canceling, past_due (a charge failed), suspended, deleted */
   state: OrgState;
+  plan: OrgPlan | null;
   /** how it pays: by subscription or a period paid once, its seats and when its period ends */
   billing: { pay: 'subscription' | 'prepaid'; interval: 'monthly' | 'yearly' | null; seats: number; status: string; period_end: string | null } | null;
   /** pending: when it is deleted unless paid for; past_due: when it is suspended unless the charge goes through */

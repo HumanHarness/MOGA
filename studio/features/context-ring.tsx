@@ -6,7 +6,7 @@
 import { Canvas, computed, effect, Scroll, signal, Text, token, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op, type ContextSource, type ContextUsage } from '../api';
+import { rpc, type ContextSource, type ContextUsage } from '../api';
 import { Hint } from '../ui/button';
 import { chat, sendingPick, sendingTo } from '../store';
 import { here, scoped } from '../scope';
@@ -99,7 +99,7 @@ export function ContextRing(props: { testID?: string }) {
     const engine = sendingTo();
     const pick = sendingPick();
     const n = ++asked;
-    void op<ContextUsage>('chat_context', c ? { chat: c.id } : { ...(engine ? { engine } : {}), ...pick })
+    void rpc('chat_context', c ? { chat: c.id } : { ...(engine ? { engine } : {}), ...pick }, w)
       .then((u) => n === asked && w.run(() => (usage.set(u), failed.set(false))))
       .catch(() => n === asked && w.run(() => failed.set(true)));
   };

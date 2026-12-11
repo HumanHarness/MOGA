@@ -34,7 +34,7 @@ export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
 export type StagePage = Page & { errors: string[] };
-export type Still = { frame: number; t: number; file: string };
+export type Still = { frame: number; t: number; file: string; /** words before its time in a sheet's band */ label?: string };
 export type DocStills = { theme?: Theme; outDir: string; scale?: number /* px a CSS px */; clip?: Crop };
 export type VideoResult = {
   out: string;
@@ -770,7 +770,7 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
   const inputs = files.flatMap((f) => ['-i', f.file]);
   const filter = (labels: boolean) => {
     const tiles = files.map((f, k) => {
-      const caption = `${f.t.toFixed(2)}s  f${f.frame}`;
+      const caption = `${f.label ? f.label + '  ' : ''}${f.t.toFixed(2)}s  f${f.frame}`;
       return `[${k}:v]scale=${cw}:${ch}${bh ? `,pad=${cw}:${ch + bh}:0:0:color=0x1c1b1f` : ''}${
         bh && labels ? `,drawtext=text='${caption}':x=(w-text_w)/2:y=${ch}+(${bh}-text_h)/2:fontsize=${font}:fontcolor=0xe6e1e5` : ''
       }[v${k}]`;
