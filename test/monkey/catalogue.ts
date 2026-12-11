@@ -7,7 +7,7 @@ import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import * as fixture from './fixture.ts';
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'history';
+export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'film' | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
  * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
@@ -195,7 +195,7 @@ const CAMERA: Record<string, readonly unknown[]> = {
   roll: [0, 12],
   z: [0, -60, 80],
   lens: [0, 200, 500],
-  focus: [0, 20, '@box'],
+  focus: [0, 20],
   aperture: [0, 3],
   motionBlur: [0, 180],
 };
@@ -258,6 +258,18 @@ const sources = (s: Scope, e: Layer) => {
       .filter((id) => kindOfFile(s.table[id]!.path) === kind)
       .map((id) => 'media:' + id),
   ].filter((v) => v !== e.props?.[kind === 'lut' ? 'lut' : 'src']);
+};
+
+/** set_format with another size and frame rate. */
+const format = (s: Scope, r: Rand): Step => {
+  const size = other(r, SIZES, [s.doc.meta!.width, s.doc.meta!.height]) as number[];
+  return { op: 'set_format', input: { composition: s.name, width: size[0], height: size[1], fps: other(r, FPS, s.doc.meta!.fps) } };
+};
+/** Another duration or background, through patch_composition. */
+const meta = (s: Scope, r: Rand): Step => {
+  const prop = pick(r, ['duration', 'background'] as const);
+  const value = other(r, prop === 'duration' ? DURATIONS : BACKGROUNDS, s.doc.meta![prop]);
+  return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
 };
 
 export const OPERATIONS: readonly Operation[] = [
@@ -367,21 +379,28 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (s) => s.name !== ROOT,
     // A nested composition's size and frame rate: its box keeps its size, so its picture is fitted again, and its
     // frames are counted at the new rate.
-    make: (s, _, r) => {
-      const size = other(r, SIZES, [s.doc.meta!.width, s.doc.meta!.height]) as number[];
-      return { op: 'set_format', input: { composition: s.name, width: size[0], height: size[1], fps: other(r, FPS, s.doc.meta!.fps) } };
-    },
+    make: (s, _, r) => format(s, r),
   },
   {
     category: 'composition',
     name: 'meta',
     enabled: (s) => s.name !== ROOT,
     // Its length (where a nested element ends, when it plays its own length, loops or holds) and its background.
-    make: (s, _, r) => {
-      const prop = pick(r, ['duration', 'background'] as const);
-      const value = other(r, prop === 'duration' ? DURATIONS : BACKGROUNDS, s.doc.meta![prop]);
-      return { op: 'patch_composition', input: { name: s.name, patch: [{ op: 'add', path: `/meta/${prop}`, value }] } };
-    },
+    make: (s, _, r) => meta(s, r),
+  },
+  {
+    category: 'film',
+    name: 'film-format',
+    enabled: (s) => s.name === ROOT,
+    // The film's own size and frame rate (row 5): every frame is another picture, and frame n another moment.
+    make: (s, _, r) => format(s, r),
+  },
+  {
+    category: 'film',
+    name: 'film-meta',
+    enabled: (s) => s.name === ROOT,
+    // The film's length (how many frames it has) and its ground.
+    make: (s, _, r) => meta(s, r),
   },
   {
     category: 'composition',
@@ -542,7 +561,9 @@ export const OPERATIONS: readonly Operation[] = [
     // where z is distance.
     make: (s, _, r) => {
       const prop = pick(r, Object.keys(CAMERA));
-      return edit(s, CAMERA_ELEMENT, { props: { [prop]: other(r, CAMERA[prop]!, s.doc.camera?.props?.[prop]) } });
+      // focus follows an element of this composition ("@<id>"), or rests on a z
+      const values = prop === 'focus' ? [...CAMERA.focus!, ...(s.doc.elements ?? []).slice(0, 2).map((e) => '@' + e.id)] : CAMERA[prop]!;
+      return edit(s, CAMERA_ELEMENT, { props: { [prop]: other(r, values, s.doc.camera?.props?.[prop]) } });
     },
   },
   {

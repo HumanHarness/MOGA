@@ -177,7 +177,7 @@ nesting, media, or the order of adjustments and the camera.
 | 2   | Media replaced in place, relinked, moved or switched (`src`); image elements                                                                                                                   | `import_file`, `relink_media`, `move_media`, `edit_elements` (`src`)                                                                               | yes                           | keys + pixels, files              |
 | 3   | Adjustment and camera: grades, curve and LUT, the camera's props and keyframes, lens and depth, the adjustment's place among the elements                                                      | `add_adjustment`, `edit_elements` (`@camera`, adjustment props, `order`), `move_element`                                                           | yes                           | keys + pixels                     |
 | 4   | Tokens and theme: a colour or size the elements name                                                                                                                                           | `put_token`, `delete_token`, `import_tokens`                                                                                                       | yes, but `import_tokens`      | keys + pixels, files              |
-| 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | no                            | keys + pixels                     |
+| 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | yes                           | keys + pixels                     |
 | 6   | Inline groups, sequences (`dur`, `attach`), transitions and presentation, cards, `space: shared`                                                                                               | `edit_elements`, `patch_composition`, `stagger_layers`                                                                                             | no                            | keys + pixels                     |
 | 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | no                            | keys + pixels                     |
 | 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | no                            | keys + pixels                     |
@@ -206,7 +206,8 @@ aperture, shutter), set and keyframed. Row 4: colours, sizes and fonts that name
 and ones not made yet), `put_token` (a project token, a dark value, a kit token the project's value wins over, a token
 naming another) and `delete_token` (with the token put in its place when it is used), and each composition's theme,
 seed and variant. The monkey picks a category first, then one of its operations, so a category with few operations
-gets its share of a 150-step pixel run.
+gets its share of a 150-step pixel run. Row 5: the film's own size, frame rate, duration and ground, a category of
+their own (`film`), so a 150-step run changes the film a dozen times.
 
 What the first runs found:
 
@@ -238,6 +239,11 @@ What the first runs found:
   given, and a given one wins, for keys and pixels alike (checked: nine combinations of `meta.theme` and `theme`).
 - **Mutant:** the tokens left out of the render key's head are caught by the pixel oracle at a `put_token` of a colour
   the box shows (seed 3, step 22), once operations are picked by category (before, a 150-step run made no such step).
+- **Mutant:** the film's size and ground left out of the render key are caught at a ground change (seed 3, step 54),
+  once the film's meta is a category of its own; while it shared one with the nested compositions' meta, two seeds of
+  150 steps missed it.
+- **The camera's focus on an element** must name one of its own composition's elements (`@box` in `other` is refused):
+  the monkey's values for it are the composition's own ids.
 - **Precision:** any change to a token makes every frame of the film render again, used or not: the head holds the
   whole token tree. A token key per element that names it would keep the rest.
 - **A render failed twice with "no picture for frame 0"** (`ops/frame-grab.ts`: five begin-frames without a
