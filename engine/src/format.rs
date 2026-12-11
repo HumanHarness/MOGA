@@ -50,7 +50,7 @@ pub struct Comp {
 }
 
 #[derive(Default)]
-pub struct PathCache(std::sync::Mutex<HashMap<(Kind, [u64; 4]), Arc<BezPath>>>);
+pub struct PathCache(std::sync::Mutex<HashMap<(Kind, [u64; 6]), Arc<BezPath>>>);
 
 impl Clone for PathCache {
     fn clone(&self) -> Self {
@@ -73,16 +73,67 @@ impl PathCache {
         self.len() == 0
     }
 
-    fn get(&self, kind: Kind, p: [f64; 4]) -> Arc<BezPath> {
+    fn get(&self, kind: Kind, p: [f64; 6]) -> Arc<BezPath> {
         let key = (kind, p.map(f64::to_bits));
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if m.len() > 4096 {
             m.clear();
         }
         m.entry(key)
-            .or_insert_with(|| Arc::new(build(kind, p)))
+            .or_insert_with(|| {
+                let path = build(kind, [p[0], p[1], p[2], p[3]]);
+                Arc::new(if p[4] > 0.0 || p[5] < 1.0 {
+                    trim(&path, p[4], p[5])
+                } else {
+                    path
+                })
+            })
             .clone()
     }
+}
+
+/// The part of a path from `start` to `end`, as fractions of its length (After Effects' trim paths).
+pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
+    use kurbo::{ParamCurve, ParamCurveArclen};
+    const ACC: f64 = 1e-3;
+    let segs: Vec<_> = path.segments().collect();
+    let lens: Vec<f64> = segs.iter().map(|s| s.arclen(ACC)).collect();
+    let total: f64 = lens.iter().sum();
+    let (a, b) = (start.clamp(0.0, 1.0) * total, end.clamp(0.0, 1.0) * total);
+    let mut out = BezPath::new();
+    if b <= a {
+        return out;
+    }
+    let mut at = 0.0;
+    let mut last = None;
+    for (seg, len) in segs.iter().zip(&lens) {
+        let (s0, s1) = (at, at + len);
+        at = s1;
+        if s1 <= a || s0 >= b || *len <= 0.0 {
+            continue;
+        }
+        let t0 = if a > s0 {
+            seg.inv_arclen(a - s0, ACC)
+        } else {
+            0.0
+        };
+        let t1 = if b < s1 {
+            seg.inv_arclen(b - s0, ACC)
+        } else {
+            1.0
+        };
+        let piece = seg.subsegment(t0..t1);
+        if last.is_none_or(|p: kurbo::Point| p.distance(piece.start()) > 1e-9) {
+            out.move_to(piece.start());
+        }
+        match piece {
+            kurbo::PathSeg::Line(l) => out.line_to(l.p1),
+            kurbo::PathSeg::Quad(q) => out.quad_to(q.p1, q.p2),
+            kurbo::PathSeg::Cubic(c) => out.curve_to(c.p1, c.p2, c.p3),
+        }
+        last = Some(piece.end());
+    }
+    out
 }
 
 /// The standard library's path makers, each centred on (0, 0).
@@ -417,10 +468,12 @@ const SHAPE: &[Spec] = &[
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
-const DRAW: [Spec; 3] = [
+const DRAW: [Spec; 5] = [
     p("fill", Type::Color, false, None),
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("trimStart", Type::Number, true, Some((0.0, 1.0))),
+    p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
 ];
 const RECT: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -429,6 +482,8 @@ const RECT: &[Spec] = &[
     DRAW[0],
     DRAW[1],
     DRAW[2],
+    DRAW[3],
+    DRAW[4],
 ];
 const ELLIPSE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -436,6 +491,8 @@ const ELLIPSE: &[Spec] = &[
     DRAW[0],
     DRAW[1],
     DRAW[2],
+    DRAW[3],
+    DRAW[4],
 ];
 const POLYGON: &[Spec] = &[
     p("sides", Type::Number, true, Some((3.0, 256.0))),
@@ -443,6 +500,8 @@ const POLYGON: &[Spec] = &[
     DRAW[0],
     DRAW[1],
     DRAW[2],
+    DRAW[3],
+    DRAW[4],
 ];
 const STAR: &[Spec] = &[
     p("points", Type::Number, true, Some((2.0, 256.0))),
@@ -451,6 +510,8 @@ const STAR: &[Spec] = &[
     DRAW[0],
     DRAW[1],
     DRAW[2],
+    DRAW[3],
+    DRAW[4],
 ];
 const TEXT: &[Spec] = &[
     p("text", Type::String, false, None),
@@ -1746,7 +1807,7 @@ impl Node {
                 })
             }
             Kind::Rect | Kind::Ellipse | Kind::Polygon | Kind::Star => {
-                let p = match self.kind {
+                let [a, b, c, d] = match self.kind {
                     Kind::Rect => [
                         self.num("w", t, 100.0),
                         self.num("h", t, 100.0),
@@ -1767,6 +1828,14 @@ impl Node {
                         0.0,
                     ],
                 };
+                let p = [
+                    a,
+                    b,
+                    c,
+                    d,
+                    self.num("trimStart", t, 0.0),
+                    self.num("trimEnd", t, 1.0),
+                ];
                 items.push(Item::Geometry {
                     place,
                     path: paths.get(self.kind, p),
@@ -2048,5 +2117,15 @@ export default (
             panic!()
         };
         assert_eq!(path.elements().len(), 11);
+    }
+
+    #[test]
+    fn trim_keeps_the_fraction_of_the_length() {
+        use kurbo::{ParamCurveArclen, Shape as _};
+        let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
+        let ring = kurbo::Circle::new((0.0, 0.0), 10.0).to_path(1e-3);
+        let part = trim(&ring, 0.25, 0.75);
+        assert!((len(&part) / len(&ring) - 0.5).abs() < 1e-3);
+        assert!(trim(&ring, 0.5, 0.5).is_empty());
     }
 }
