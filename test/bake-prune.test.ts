@@ -30,10 +30,40 @@ test('WebKit intermediates obey both the byte and entry limits and leave a pendi
   const pending = 'a'.repeat(64) + '.rgba.z.' + process.pid + '.1.part';
   fs.writeFileSync(path.join(dir, pending), 'unfinished');
   fs.writeFileSync(path.join(dir, 'b'.repeat(64) + '.rgba.z.2147483647.2.part'), 'orphan');
-  assert.deepEqual(pruneBakeFrames(dir, 2 ** 30), { bytes: 4096, removed: true });
-  assert.deepEqual(pruneBakeFrames(dir, 2), { bytes: 2, removed: true });
-  assert.equal(fs.readdirSync(dir).length, 3);
+  assert.deepEqual(pruneBakeFrames(dir, 2 ** 30), { bytes: 4096, removed: true, full: false });
+  // Past its byte budget the folder drops to four fifths of it at once.
+  assert.deepEqual(pruneBakeFrames(dir, 2), { bytes: 1, removed: true, full: false });
+  assert.equal(fs.readdirSync(dir).length, 2);
   assert.equal(fs.readFileSync(path.join(dir, pending), 'utf8'), 'unfinished');
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('past the budget, frame preview drops stale frames, then the farthest from the playhead, and says when only nearer ones are left', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-frame-order-'));
+  const name = (s: string) => s.repeat(64) + '.rgba.z';
+  // Ten frames of 10 bytes: a, b of no current revision (a used longest ago), c to j at distances 0 to 7.
+  const at = (f: string, t: number) => fs.utimesSync(path.join(dir, f), new Date(1e12 + t), new Date(1e12 + t));
+  'abcdefghij'.split('').forEach((s, i) => {
+    fs.writeFileSync(path.join(dir, name(s)), Buffer.alloc(10));
+    at(name(s), i * 1000);
+  });
+  at(name('a'), 0);
+  at(name('b'), 9e6);
+  const rank = (f: string) => ('cdefghij'.includes(f[0]!) ? 'cdefghij'.indexOf(f[0]!) : undefined);
+  const left = () =>
+    fs
+      .readdirSync(dir)
+      .map((f) => f[0])
+      .sort()
+      .join('');
+  // Within the budget nothing goes.
+  assert.deepEqual(pruneBakeFrames(dir, 100, true, { rank, limit: 2 }), { bytes: 100, removed: false, full: false });
+  // 100 bytes into 90: down to 72, so three frames go, stale ones first (both, even the one used just now), then j.
+  assert.deepEqual(pruneBakeFrames(dir, 90, true, { rank, limit: 2 }), { bytes: 70, removed: true, full: false });
+  assert.equal(left(), 'cdefghi');
+  // Into 30 with the second being baked at distance 2: e (2) and nearer stay; the farthest go first, and the bake stops.
+  assert.deepEqual(pruneBakeFrames(dir, 25, true, { rank, limit: 2 }), { bytes: 30, removed: true, full: true });
+  assert.equal(left(), 'cde');
   fs.rmSync(dir, { recursive: true });
 });
 

@@ -138,6 +138,7 @@ test/media-state.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
+test/monkey.test.ts
 test/motion-components.test.ts
 test/near.test.ts
 test/note-on.test.ts
@@ -184,6 +185,7 @@ test/reconnect-give-up.test.ts
 test/refs.test.ts
 test/region.test.ts
 test/registry.test.ts
+test/render-queue-rpc.test.ts
 test/reply-mentions.test.ts
 test/review.test.ts
 test/room-keep.test.ts

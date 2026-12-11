@@ -4,6 +4,7 @@ import type { DownloadResult } from '../core/download-rpc.ts';
 import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, TimelineOverview, TimelineReply } from '../core/timeline-rpc.ts';
 import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
+import type { NotedJob } from '../core/render-rpc.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
@@ -99,6 +100,10 @@ export function rpc(name: 'review_change', input: RpcInput<'review_change'> & { 
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTime, s?: Win, signal?: AbortSignal): Promise<VisibleFrame>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & FrameTimes, s?: Win, signal?: AbortSignal): Promise<VisibleFrame[]>;
 export function rpc(name: 'elements_at', input: RpcInput<'elements_at'> & TimeStretch, s?: Win, signal?: AbortSignal): Promise<VisibleStretch>;
+export function rpc(name: 'render', input: RpcInput<'render'> & { background: true }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
+export function rpc(name: 'jobs', input: RpcInput<'jobs'> & { job: string }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
+export function rpc(name: 'pin', input: RpcInput<'pin'> & { release: true }, s?: Win, signal?: AbortSignal): Promise<{ released: boolean }>;
+export function rpc(name: 'pin', input: RpcInput<'pin'> & { release?: false }, s?: Win, signal?: AbortSignal): Promise<{ pin: string }>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));

@@ -12,9 +12,20 @@ const BATCH_BYTES = 32 * MiB;
 const SUFFIX = '.rgba.z';
 let seq = 0;
 
-/** Drop the oldest intermediates first. A partial capture and a published MP4 can never be mistaken for a frame. */
-export function pruneBakeFrames(dir: string, budget: number, primary = false) {
-  if (!fs.existsSync(dir)) return { bytes: 0, removed: false };
+/** Which kept frames the frame preview still needs: a frame of the revision being baked has a rank, its distance from
+ * the playhead (ahead counts once, behind twice, as the preview plays forward); a frame of no current revision has none.
+ * No frame nearer than `limit` (the second being baked) is ever dropped for space. */
+export type FrameOrder = { rank: (name: string) => number | undefined; limit: number };
+// Past its budget the folder drops a fifth at once, as After Effects' disk cache does, so a long bake does not drop
+// a frame for every frame it writes.
+const LOW_WATER = 0.8;
+
+/** Drop the intermediates no current revision names first, least recently used first, then the current revision's
+ * farthest from the playhead (`order`). `full`: still past the budget, only frames nearer than the second being baked
+ * left; the frame preview then stops baking (the rest plays live) rather than dropping what it baked to bake more.
+ * A partial capture and a published MP4 can never be mistaken for a frame. */
+export function pruneBakeFrames(dir: string, budget: number, primary = false, order?: FrameOrder) {
+  if (!fs.existsSync(dir)) return { bytes: 0, removed: false, full: false };
   const names = fs.readdirSync(dir);
   // A killed process may leave an unpublished intermediate. Never unlink a live writer's partial.
   for (const name of names) {
@@ -31,18 +42,24 @@ export function pruneBakeFrames(dir: string, budget: number, primary = false) {
     .flatMap((name) => {
       const file = path.join(dir, name);
       const stat = fs.statSync(file, { throwIfNoEntry: false });
-      return stat ? [{ file, size: stat.size, time: stat.mtimeMs }] : [];
-    })
-    .sort((a, b) => a.time - b.time);
+      return stat ? [{ file, size: stat.size, time: stat.mtimeMs, rank: order?.rank(name) }] : [];
+    });
+  const cap = primary ? budget : Math.min(budget, FRAME_BUDGET);
   let bytes = files.reduce((sum, f) => sum + f.size, 0);
+  let count = files.length;
+  const within = (limit: number) => bytes <= limit && (primary || count <= FRAME_LIMIT);
+  if (within(cap)) return { bytes, removed: false, full: false };
+  const stale = files.filter((f) => f.rank === undefined).sort((a, b) => a.time - b.time);
+  const far = files.filter((f) => f.rank !== undefined && f.rank > order!.limit).sort((a, b) => b.rank! - a.rank!);
   let removed = false;
-  for (const [i, f] of files.entries()) {
-    if (bytes <= (primary ? budget : Math.min(budget, FRAME_BUDGET)) && (primary || files.length - i <= FRAME_LIMIT)) break;
+  for (const f of [...stale, ...far]) {
+    if (within(cap * LOW_WATER)) break;
     fs.rmSync(f.file, { force: true });
     bytes -= f.size;
+    count--;
     removed = true;
   }
-  return { bytes, removed };
+  return { bytes, removed, full: !within(cap) };
 }
 
 /** Limit growth during a long bake without scanning the directory after every frame or second. */

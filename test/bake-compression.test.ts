@@ -94,8 +94,8 @@ test('a corrupt preview is recaptured by key, with actual published bytes charge
   assert.deepEqual(counts, { drawn: 1, reused: 1, encodes: 0 });
   assert.equal(charged, fs.statSync(file).size);
   assert.deepEqual(fs.readdirSync(dir), [path.basename(file)]);
-  assert.deepEqual(pruneBakeFrames(dir, charged, true), { bytes: charged, removed: false });
-  assert.deepEqual(pruneBakeFrames(dir, charged - 1, true), { bytes: 0, removed: true });
+  assert.deepEqual(pruneBakeFrames(dir, charged, true), { bytes: charged, removed: false, full: false });
+  assert.deepEqual(pruneBakeFrames(dir, charged - 1, true), { bytes: 0, removed: true, full: false });
 });
 
 test('a frame preview bake keeps frames by presence; a corrupt one is removed when read and captured again', async (t) => {

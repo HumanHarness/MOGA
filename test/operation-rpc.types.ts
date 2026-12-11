@@ -669,3 +669,25 @@ async function projectOpening(base: string) {
   if (shown.ok) void shown.result.id;
 }
 void projectOpening;
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+// the Studio's copies of a render job and a rendered video stay the ones ops/ answers with
+const sameJob: Same<import('../core/render-rpc.ts').Job, import('../ops/render-jobs.ts').Job> = true;
+const sameVideo: Same<import('../core/render-rpc.ts').VideoResult, import('../ops/render.ts').VideoResult> = true;
+void [sameJob, sameVideo];
+
+async function renderQueue(base: string) {
+  // @ts-expect-error render needs a composition
+  void requestOperation(base, 'render', { background: true });
+  // @ts-expect-error a preset is one of ffmpeg's
+  void requestOperation(base, 'render', { composition: 'main', encode: { preset: 'quick' } });
+  // @ts-expect-error cancel takes a job id
+  void requestOperation(base, 'cancel', { job: 1 });
+  const pinned = await (await requestOperation(base, 'pin', { composition: 'main' })).json();
+  if (pinned.ok && 'pin' in pinned.result) pinned.result.pin.trim();
+  const listed = await (await requestOperation(base, 'jobs', {})).json();
+  if (listed.ok && Array.isArray(listed.result)) listed.result.map((j) => j.status satisfies 'running' | 'done' | 'failed' | 'cancelled');
+  const stopped = await (await requestOperation(base, 'cancel', { job: 'render-1' })).json();
+  if (stopped.ok) void stopped.result.done.toFixed();
+}
+void renderQueue;

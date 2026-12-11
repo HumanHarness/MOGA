@@ -1,0 +1,654 @@
+{
+  "footage": "1d17815c748e974a9fad25d67d1901d0a2160fd6c7052640ac66670f64d67171",
+  "edits": 16,
+  "report": [
+    {
+      "scenario": "4k-three-clips",
+      "framePreview": false,
+      "frames": 300,
+      "cold": {
+        "ms": 128123,
+        "drawn": 300,
+        "encodes": 10,
+        "mib": 309.9
+      },
+      "scrub": {
+        "jumpMs": 375.1,
+        "backMs": 259.7,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 7287.4,
+        "timeouts": 0,
+        "refillMs": 33779,
+        "refillFrames": 90,
+        "refillEncodes": 3
+      },
+      "disk": {
+        "mib": 703.1
+      },
+      "play": {
+        "cached": 147,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 73,
+            "nodeRss": 463.2,
+            "capture": 1139,
+            "stageWebKit": 622,
+            "captureWebKit": 4706.3
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 74.3,
+            "nodeRss": 508.1,
+            "capture": 1138.8,
+            "stageWebKit": 1238.5,
+            "captureWebKit": 4332.1
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 74.4,
+            "nodeRss": 524.9,
+            "capture": 1139.3,
+            "stageWebKit": 1148.3,
+            "captureWebKit": 2502
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 74.7,
+            "nodeRss": 571,
+            "capture": 1139,
+            "stageWebKit": 1186.3,
+            "captureWebKit": 3269.8
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 75,
+            "nodeRss": 560.1,
+            "capture": 1138.7,
+            "stageWebKit": 1178.8,
+            "captureWebKit": 2538.6
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.07,
+          "nodeRss": 4.4,
+          "capture": -0.07,
+          "stageWebKit": 3.81,
+          "captureWebKit": 4.57
+        }
+      }
+    },
+    {
+      "scenario": "4k-three-clips",
+      "framePreview": true,
+      "frames": 300,
+      "cold": {
+        "ms": 147641,
+        "drawn": 300,
+        "encodes": 0,
+        "mib": 2043.9
+      },
+      "scrub": {
+        "jumpMs": null,
+        "backMs": 5.8,
+        "timeouts": 2
+      },
+      "edit": {
+        "toCachedMs": 459.6,
+        "timeouts": 0,
+        "refillMs": 106704.1,
+        "refillFrames": 300,
+        "refillEncodes": 0
+      },
+      "disk": {
+        "mib": 2043.9
+      },
+      "play": {
+        "cached": 2,
+        "live": 156
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 75.7,
+            "nodeRss": 610.3,
+            "capture": 1138.9,
+            "stageWebKit": 642.6,
+            "captureWebKit": 3175.8
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 76,
+            "nodeRss": 592.2,
+            "capture": 1139.5,
+            "stageWebKit": 1266.1,
+            "captureWebKit": 3620.3
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 76.1,
+            "nodeRss": 638.6,
+            "capture": 1138.4,
+            "stageWebKit": 1188,
+            "captureWebKit": 4964.1
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 76.2,
+            "nodeRss": 643.8,
+            "capture": 1139.2,
+            "stageWebKit": 1305.8,
+            "captureWebKit": 4449.7
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 76.2,
+            "nodeRss": 623.1,
+            "capture": 1138.3,
+            "stageWebKit": 1367.7,
+            "captureWebKit": 3726.5
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.01,
+          "nodeRss": -1.94,
+          "capture": -0.01,
+          "stageWebKit": 22.46,
+          "captureWebKit": -154.7
+        }
+      }
+    },
+    {
+      "scenario": "1080-grid",
+      "framePreview": false,
+      "frames": 300,
+      "cold": {
+        "ms": 34610,
+        "drawn": 300,
+        "encodes": 10,
+        "mib": 265.8
+      },
+      "scrub": {
+        "jumpMs": 283.7,
+        "backMs": 163.3,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 2045.9,
+        "timeouts": 0,
+        "refillMs": 8862.7,
+        "refillFrames": 150,
+        "refillEncodes": 5
+      },
+      "disk": {
+        "mib": 406.2
+      },
+      "play": {
+        "cached": 149,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 76.9,
+            "nodeRss": 551.8,
+            "capture": 349.9,
+            "stageWebKit": 692.7,
+            "captureWebKit": 4786.5
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 77.2,
+            "nodeRss": 581.1,
+            "capture": 350.8,
+            "stageWebKit": 1339.1,
+            "captureWebKit": 12460.5
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 77.5,
+            "nodeRss": 582.2,
+            "capture": 351.4,
+            "stageWebKit": 1347,
+            "captureWebKit": 11370.4
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 77.8,
+            "nodeRss": 331.6,
+            "capture": 340.5,
+            "stageWebKit": 433.6,
+            "captureWebKit": 11669.8
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 78,
+            "nodeRss": 365.4,
+            "capture": 340.8,
+            "stageWebKit": 529.2,
+            "captureWebKit": 9960.6
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.06,
+          "nodeRss": -27.1,
+          "capture": -1.32,
+          "stageWebKit": -102.22,
+          "captureWebKit": -176.22
+        }
+      }
+    },
+    {
+      "scenario": "1080-grid",
+      "framePreview": true,
+      "frames": 300,
+      "cold": {
+        "ms": 34219,
+        "drawn": 300,
+        "encodes": 0,
+        "mib": 1089.6
+      },
+      "scrub": {
+        "jumpMs": 64.2,
+        "backMs": 36.2,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 297,
+        "timeouts": 0,
+        "refillMs": 10406.8,
+        "refillFrames": 178,
+        "refillEncodes": 0
+      },
+      "disk": {
+        "mib": 2047.7
+      },
+      "play": {
+        "cached": 152,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 78.7,
+            "nodeRss": 391.8,
+            "capture": 341.1,
+            "stageWebKit": 654.8,
+            "captureWebKit": 5237.4
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 78.9,
+            "nodeRss": 436.5,
+            "capture": 341.8,
+            "stageWebKit": 1336.1,
+            "captureWebKit": 3467.4
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 79,
+            "nodeRss": 425.2,
+            "capture": 342.3,
+            "stageWebKit": 1368.9,
+            "captureWebKit": 13731.1
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 79.1,
+            "nodeRss": 429.1,
+            "capture": 342.7,
+            "stageWebKit": 1369.8,
+            "captureWebKit": 12353.6
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 79.1,
+            "nodeRss": 381,
+            "capture": 342.5,
+            "stageWebKit": 638.3,
+            "captureWebKit": 10805.8
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.01,
+          "nodeRss": -5.52,
+          "capture": 0.02,
+          "stageWebKit": -91.33,
+          "captureWebKit": -365.66
+        }
+      }
+    },
+    {
+      "scenario": "code-nested-camera",
+      "framePreview": false,
+      "frames": 300,
+      "cold": {
+        "ms": 16648,
+        "drawn": 300,
+        "encodes": 10,
+        "mib": 268.8
+      },
+      "scrub": {
+        "jumpMs": 139.4,
+        "backMs": 2.1,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 1606.8,
+        "timeouts": 0,
+        "refillMs": 4242.6,
+        "refillFrames": 90,
+        "refillEncodes": 3
+      },
+      "disk": {
+        "mib": 362.1
+      },
+      "play": {
+        "cached": 147,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 79.7,
+            "nodeRss": 405,
+            "capture": 342.9,
+            "stageWebKit": 460.9,
+            "captureWebKit": 2349.4
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 79.8,
+            "nodeRss": 407.4,
+            "capture": 343.3,
+            "stageWebKit": 589.7,
+            "captureWebKit": 3369.9
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 79.9,
+            "nodeRss": 407.5,
+            "capture": 343.7,
+            "stageWebKit": 620.1,
+            "captureWebKit": 2035.4
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 80.1,
+            "nodeRss": 387.3,
+            "capture": 344,
+            "stageWebKit": 658.2,
+            "captureWebKit": 3374.1
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 80.1,
+            "nodeRss": 397.6,
+            "capture": 344.3,
+            "stageWebKit": 695,
+            "captureWebKit": 2145.4
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.02,
+          "nodeRss": -1.24,
+          "capture": 0.08,
+          "stageWebKit": 9.36,
+          "captureWebKit": 13.75
+        }
+      }
+    },
+    {
+      "scenario": "code-nested-camera",
+      "framePreview": true,
+      "frames": 300,
+      "cold": {
+        "ms": 15093,
+        "drawn": 300,
+        "encodes": 0,
+        "mib": 472.8
+      },
+      "scrub": {
+        "jumpMs": 52.4,
+        "backMs": 4.7,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 192.8,
+        "timeouts": 0,
+        "refillMs": 5124.4,
+        "refillFrames": 119,
+        "refillEncodes": 0
+      },
+      "disk": {
+        "mib": 2047.9
+      },
+      "play": {
+        "cached": 148,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 80.7,
+            "nodeRss": 410.4,
+            "capture": 344.3,
+            "stageWebKit": 470.9,
+            "captureWebKit": 3109.9
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 80.7,
+            "nodeRss": 416,
+            "capture": 344.6,
+            "stageWebKit": 821.1,
+            "captureWebKit": 5297.6
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 80.7,
+            "nodeRss": 420.7,
+            "capture": 340,
+            "stageWebKit": 868.9,
+            "captureWebKit": 2874.3
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 80.8,
+            "nodeRss": 420.9,
+            "capture": 340.7,
+            "stageWebKit": 906.1,
+            "captureWebKit": 4151.1
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 80.8,
+            "nodeRss": 429,
+            "capture": 341.6,
+            "stageWebKit": 948.8,
+            "captureWebKit": 2844.8
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.01,
+          "nodeRss": 1.04,
+          "capture": 0.2,
+          "stageWebKit": 9.99,
+          "captureWebKit": -3.69
+        }
+      }
+    },
+    {
+      "scenario": "long-groups",
+      "framePreview": false,
+      "frames": 1800,
+      "cold": {
+        "ms": 103148,
+        "drawn": 1800,
+        "encodes": 60,
+        "mib": 340.8
+      },
+      "scrub": {
+        "jumpMs": 128.2,
+        "backMs": 39.2,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 1519.4,
+        "timeouts": 0,
+        "refillMs": 13280.2,
+        "refillFrames": 300,
+        "refillEncodes": 10
+      },
+      "disk": {
+        "mib": 598.1
+      },
+      "play": {
+        "cached": 150,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 83.6,
+            "nodeRss": 455.2,
+            "capture": 365.9,
+            "stageWebKit": 485.9,
+            "captureWebKit": 2031.7
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 82.8,
+            "nodeRss": 468.2,
+            "capture": 358.9,
+            "stageWebKit": 779.5,
+            "captureWebKit": 5425.4
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 83.2,
+            "nodeRss": 470.9,
+            "capture": 359.4,
+            "stageWebKit": 830.3,
+            "captureWebKit": 5459.6
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 83.5,
+            "nodeRss": 471.5,
+            "capture": 362,
+            "stageWebKit": 882.2,
+            "captureWebKit": 5511.5
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 83.8,
+            "nodeRss": 472,
+            "capture": 360.4,
+            "stageWebKit": 853.3,
+            "captureWebKit": 5484.1
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.07,
+          "nodeRss": 0.14,
+          "capture": 0.13,
+          "stageWebKit": 2.88,
+          "captureWebKit": 3.06
+        }
+      }
+    },
+    {
+      "scenario": "long-groups",
+      "framePreview": true,
+      "frames": 1800,
+      "cold": {
+        "ms": 98217,
+        "drawn": 1800,
+        "encodes": 0,
+        "mib": 2046.9
+      },
+      "scrub": {
+        "jumpMs": null,
+        "backMs": 2.9,
+        "timeouts": 3
+      },
+      "edit": {
+        "toCachedMs": 261.2,
+        "timeouts": 0,
+        "refillMs": 79398.1,
+        "refillFrames": 1800,
+        "refillEncodes": 0
+      },
+      "disk": {
+        "mib": 2046.9
+      },
+      "play": {
+        "cached": 3,
+        "live": 150
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 85.3,
+            "nodeRss": 495.8,
+            "capture": 368.3,
+            "stageWebKit": 507.4,
+            "captureWebKit": 4738.5
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 85.8,
+            "nodeRss": 503,
+            "capture": 365.7,
+            "stageWebKit": 744.7,
+            "captureWebKit": 1913.1
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 85.9,
+            "nodeRss": 515.8,
+            "capture": 366.5,
+            "stageWebKit": 849.9,
+            "captureWebKit": 4021.5
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 85.9,
+            "nodeRss": 516.6,
+            "capture": 367,
+            "stageWebKit": 871,
+            "captureWebKit": 2203.7
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 86,
+            "nodeRss": 518.3,
+            "capture": 365,
+            "stageWebKit": 928.1,
+            "captureWebKit": 2235.2
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.01,
+          "nodeRss": 0.31,
+          "capture": -0.19,
+          "stageWebKit": 9.78,
+          "captureWebKit": -223.29
+        }
+      }
+    }
+  ]
+}
