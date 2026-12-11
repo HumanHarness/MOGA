@@ -95,6 +95,10 @@ export function projectBakeKeys(c: Compiled, theme: string, motion = 'full', sca
   };
   return { frame, segment };
 }
+/** The preview variant a set of segment keys is for: the Studio hands keys with it, and the stage takes them only while
+ * its own theme, motion blur, bake scale, preview scale and open group are the same (runtime/baked.ts). */
+export const bakeVariant = (theme: string, motion: string, scale: number, previewScale: number, group: string) =>
+  JSON.stringify([theme, motion, scale, previewScale, group]);
 /** How many seconds (segments) the film has. */
 export const bakeSeconds = (c: Compiled) => Math.ceil(c.frames / Math.round(c.meta.fps));
 

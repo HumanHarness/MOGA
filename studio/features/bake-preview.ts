@@ -16,6 +16,8 @@
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
 import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
+import { bakeVariant } from '../../core/bake-key.ts';
+import { bakeScaleOf, previewScaleOf } from '../../core/bake-scale.ts';
 import { BAKES, base, op } from '../api';
 import { composition, lang, mode, playhead, playing, previewRevision, timeline } from '../store';
 import { later, rushWhile } from '../background';
@@ -134,7 +136,19 @@ export function bakeAsShown() {
       ...(language ? { lang: language } : {}),
     };
     const read = () =>
-      op<{ seconds: number; baked: number[]; keys?: Record<number, string>; frameParts?: PreviewFrames[] }>('bake_status', look, w, gone.signal);
+      op<{ seconds: number; baked: number[]; keys?: Record<number, string>; segments?: Record<number, string>; frameParts?: PreviewFrames[] }>(
+        'bake_status',
+        look,
+        w,
+        gone.signal,
+      );
+    // the stage plays a second baked only by the key worked out on the server, for this revision (runtime/baked.ts)
+    const revision = untracked(previewRevision);
+    const variant = bakeVariant(theme, motion, bakeScaleOf(scale), previewScaleOf(detail), group);
+    const handKeys = (r: { segments?: Record<number, string>; frameParts?: PreviewFrames[] } | null) => {
+      const seconds = r?.segments ?? (r?.frameParts && Object.fromEntries(r.frameParts.map((p) => [p.second, p.segment])));
+      if (seconds) post({ type: 'baked', revision, bakeKeys: { variant, seconds } });
+    };
     /** Seconds waiting in the queue or baking, so a retry never asks for one twice. */
     const queued = new Set<number>();
     /** Live seconds a bake again would not change: it failed, or the bake skips them (too large, transparent). */
@@ -237,11 +251,13 @@ export function bakeAsShown() {
     };
     const collect = async () => {
       // An older server may not know bake_status. Its bake operation still checks each second on disk.
-      const disk = freshRun ? null : await read().catch(() => null);
+      const status = await read().catch(() => null);
+      const disk = freshRun ? null : status;
       if (!now()) return;
       const have = new Set(disk?.baked);
       w.run(() => {
         checked(view, disk?.baked ?? [], false, disk?.keys);
+        handKeys(status);
         if (disk?.frameParts) {
           publishFrames(view, disk.frameParts, true);
           post({ type: 'frame-parts', parts: disk.frameParts, replace: true });
