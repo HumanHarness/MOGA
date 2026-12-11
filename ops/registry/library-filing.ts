@@ -12,6 +12,7 @@ import { AGENT_TAGS, normaliseTags, packageTags, TAG_MAX, TAGS_PER_ITEM } from '
 import { bundleTags, contentsOf, folderContents } from '../bundles.ts';
 
 import { ITEMS } from '../../core/library-rpc.ts';
+export { TAGS_INPUT } from '../../core/library-rpc.ts';
 
 export const FILING_OPERATIONS: Operation[] = [
   {
@@ -136,13 +137,6 @@ export function tagCounts(
   return [...n].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
-/** The optional tags an operation that makes or changes an item takes from the agent. */
-export const TAGS_INPUT = {
-  type: 'array',
-  items: { type: 'string' },
-  description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use)',
-} as const;
-
 /** Puts an operation's tags on the item it made or changed (added to the ones it has). */
 export function tagMade(p: Project, kind: Kind, name: string, tags: unknown): void {
   const add = normaliseTags(tags, AGENT_TAGS);
@@ -190,15 +184,6 @@ export const DESCRIBE_OPERATION = rpcOperation('describe', {
   positional: ['ref', 'text'],
   run: (ctx, i) => writeDescription(ctx.project, i.ref, i),
 });
-
-/** What import_file may say about a media file it brings in, as the agent may say it of what it makes. */
-export const ABOUT_INPUT = {
-  description: {
-    type: 'string',
-    description: 'Optional: what it is in a short sentence (a picture: what it shows; music: style, mood, tempo; a sound effect: what it sounds like)',
-  },
-  tags: TAGS_INPUT,
-} as const;
 
 /** Describes and tags a media file just brought in, as import_file was asked to: the answer without its "not described
  * yet" hint once it is described, undefined when nothing was said of it. */

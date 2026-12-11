@@ -531,3 +531,38 @@ async function downloadReplies(base: string, id: string) {
   });
 }
 void downloadReplies;
+
+async function fileImports(base: string) {
+  // @ts-expect-error each part names its byte offset
+  void requestOperation(base, 'upload_part', { upload: 'part', data: 'AQ==' });
+  // @ts-expect-error offsets count bytes
+  void requestOperation(base, 'upload_part', { upload: 'part', data: 'AQ==', offset: '0' });
+  // @ts-expect-error imports need a source
+  void requestOperation(base, 'import_file', { name: 'a.png' });
+  // @ts-expect-error uploaded bytes need a filename for format dispatch
+  void requestOperation(base, 'import_file', { upload: 'part' });
+  // @ts-expect-error inline bytes need a filename too
+  void requestOperation(base, 'import_file', { data: 'AQ==' });
+  void requestOperation(base, 'import_file', { path: '/tmp/video.mp4', copy: true, tags: ['demo'], description: 'Opening', message: 'Bring in video' });
+  const part = await (await requestOperation(base, 'upload_part', { upload: 'part', data: 'AQ==', offset: 0 })).json();
+  if (part.ok) {
+    part.result.bytes.toFixed();
+    // @ts-expect-error a part has no project path
+    void part.result.path;
+  }
+  const file = await (await requestOperation(base, 'import_file', { upload: 'part', name: 'a.png' })).json();
+  if (file.ok && file.result.kind === 'document') {
+    file.result.pages?.toFixed();
+    file.result.chars.toFixed();
+    // @ts-expect-error a document has no media id
+    void file.result.id;
+  }
+  if (file.ok && file.result.kind === 'image') file.result.src.toLowerCase();
+  rpcOperation('import_file', {
+    fr: 'FR1',
+    description: 'Bring in a file',
+    // @ts-expect-error a media result must include its id and src
+    run: () => ({ kind: 'image', name: 'a.png', path: 'media/a.png' }),
+  });
+}
+void fileImports;

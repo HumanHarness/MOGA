@@ -1,10 +1,10 @@
 // The library's side of bringing files in (the import module, imports.tsx, moves the bytes): the lately-brought-in rows
 // shown first, and linking a codebase folder. Split from assets.tsx.
-import { rpc, WEB } from '../api';
+import { rpc, stillInProject, WEB } from '../api';
 import { loadProject, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
-import { browse, fresh } from './assets-library';
+import { browse, rememberImported } from './assets-library';
 import { onImported } from './imports';
 // the media a project opened from the web still lacks come in through media-state.ts
 import './media-state';
@@ -13,9 +13,10 @@ import './media-state';
  * composition's tab is named by its title, as its row is). Told by the import module once a batch is in. */
 onImported(async (got) => {
   const w = here();
-  fresh.set([...got, ...fresh().filter((x) => !got.some((g) => g.path === x.path))].slice(0, 20));
+  const current = stillInProject(w);
+  rememberImported(got);
   await loadProject();
-  await w.run(browse);
+  if (current()) await w.run(browse);
 });
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.

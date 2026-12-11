@@ -8,7 +8,7 @@ import { elementSearchInput } from '../core/element-search.ts';
 import type { timelineInput } from '../core/timeline-rpc.ts';
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
-import type { LibraryRow as Row, Kind, TemplateSummary } from '../core/library.ts';
+import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
 import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
@@ -32,7 +32,7 @@ import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
-import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
+import { aboutImported, DESCRIBE_OPERATION, TAGS_INPUT, FILING_OPERATIONS, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look, referenceStill } from './registry/look.ts';
@@ -1473,27 +1473,11 @@ export const OPERATIONS: Operation[] = [
   }),
   ...FILE_OPERATIONS,
   ...MISSING_OPERATIONS,
-  {
-    name: 'import_file',
+  rpcOperation('import_file', {
     fr: 'FR1',
     description:
       'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
     mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
-        data: { type: 'string', description: 'The bytes, base64' },
-        upload: { type: 'string', description: 'Or the id of a file sent in parts with upload_part (give its name too)' },
-        path: {
-          type: 'string',
-          description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
-        },
-        copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
-        replace: { type: 'boolean', default: false },
-        ...ABOUT_INPUT,
-      },
-    },
     run: async (ctx, i) => {
       if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
       const sent = i.upload ? takeUpload(i.upload, i.name) : undefined;
@@ -1503,7 +1487,7 @@ export const OPERATIONS: Operation[] = [
         const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
         return { kind: 'codebase', name: c.name, path: c.path };
       }
-      const base = path.basename(i.name ?? i.path);
+      const base = path.basename(i.name ?? i.path!);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
@@ -1511,9 +1495,9 @@ export const OPERATIONS: Operation[] = [
       // a file is named by its id from now on: a layer's src is "media:<id>", which holds wherever the file goes
       // a picture or clip just brought in also says when nothing describes it yet: whoever first looks at it says
       // what it shows (describe), for every later search and every moment picked on it
-      const named = (p: string) => {
+      const named = (kind: MediaKind, p: string) => {
         const id = idOf(ctx.project.dir, p)!;
-        const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
+        const r = { kind, name: base, path: p, id, src: `media:${id}` };
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
         return (
           aboutImported(ctx.project, r, i) ??
@@ -1525,7 +1509,7 @@ export const OPERATIONS: Operation[] = [
       // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
       if (media === 'video' && i.path && !i.data && !i.copy) {
         const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
-        return named(r.path);
+        return named(media, r.path);
       }
       // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
@@ -1533,7 +1517,7 @@ export const OPERATIONS: Operation[] = [
         const f = path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base);
         const rel = relPath(ctx.project.dir, f);
         if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return named(rel);
+          if (sameBytes(f, i.path)) return named(media, rel);
           throw new Error(`${rel} exists already (replace=true to replace it)`);
         }
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -1541,9 +1525,9 @@ export const OPERATIONS: Operation[] = [
         // beside the server, which keeps answering while a disk without clones copies gigabytes
         await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
         fs.renameSync(tmp, f);
-        return named(rel);
+        return named(media, rel);
       }
-      const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path));
+      const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
         if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
@@ -1552,7 +1536,7 @@ export const OPERATIONS: Operation[] = [
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
       };
-      if (media) return named(write(path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base)));
+      if (media) return named(media, write(path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base)));
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
         if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
@@ -1601,7 +1585,7 @@ export const OPERATIONS: Operation[] = [
         `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), document (.pdf, .docx, .txt), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
       );
     },
-  },
+  }),
   {
     name: 'remove',
     destructive: true,

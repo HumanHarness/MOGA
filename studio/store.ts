@@ -10,6 +10,7 @@ import themes from './themes.json';
 import {
   rpc,
   projectForOpen,
+  stillInProject,
   op,
   projectId,
   type Chat,
@@ -247,8 +248,10 @@ export function setMode(m: Appearance) {
 }
 export async function loadProject() {
   const s = here();
+  const current = stillInProject(s);
   try {
-    const { info: i, first } = await projectForOpen(s);
+    const { info: i, first } = await projectForOpen(s, current);
+    if (!current()) return;
     await s.run(() => {
       batch(() => {
         info.set(i);
@@ -258,7 +261,7 @@ export async function loadProject() {
       else return refresh();
     });
   } catch (e) {
-    s.run(() => error.set(withRef(e)));
+    if (current()) s.run(() => error.set(withRef(e)));
   }
 }
 /** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */

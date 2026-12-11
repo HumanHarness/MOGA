@@ -73,20 +73,10 @@ export const FILE_OPERATIONS: Operation[] = [
       return mediaStates(dir);
     },
   }),
-  {
-    name: 'upload_part',
+  rpcOperation('upload_part', {
     fr: 'FR1',
     description:
       'Send a large file in parts before import_file takes it, so the sender can show how far it has got: each part is the next bytes in base64 at offset (the bytes sent so far), under an id the sender picks; then import_file with upload=<id> and name brings the whole file in. Parts are kept in memory until then (an upload left for 10 minutes is dropped). Returns { upload, bytes } (bytes received so far).',
-    input: {
-      type: 'object',
-      required: ['upload', 'data', 'offset'],
-      properties: {
-        upload: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'An id for this file, the same on every part' },
-        data: { type: 'string', description: 'The next bytes, base64' },
-        offset: { type: 'integer', minimum: 0, description: 'Where these bytes start in the file: the bytes sent before them' },
-      },
-    },
     run: (_ctx, i) => {
       const now = Date.now();
       for (const [id, u] of uploads) if (now - u.at > UPLOAD_TTL) uploads.delete(id);
@@ -99,5 +89,5 @@ export const FILE_OPERATIONS: Operation[] = [
       uploads.set(i.upload, u);
       return { upload: i.upload, bytes: u.bytes };
     },
-  },
+  }),
 ];

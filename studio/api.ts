@@ -51,6 +51,11 @@ void Storage.getItem('moga.engine-page').then(() => enginePage() && server.set(I
 export const projectId = scoped('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
 export const base = scopedComputed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
+/** Tests whether work started here still belongs to the project shown in this window. */
+export function stillInProject(w: Win = here()) {
+  const at = base.of(w)();
+  return () => !w.closed && base.of(w)() === at;
+}
 /** A file of the project (media/…, library/…, a path an operation returned) at its URL. */
 export const fileUrl = (p: string) => `${base()}/${urlPath(p)}`;
 /** A rendered file (out/…) at its URL: the server hands out/ out at /files/. */
@@ -61,11 +66,11 @@ export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 export const opFailed: { hear?: (e: Error, s: Win) => void } = {};
 
 /** Open the original film even when the names of its newly independent definitions sort before it. */
-export async function projectForOpen(s: Win) {
+export async function projectForOpen(s: Win, current = stillInProject(s)) {
   let info = await rpc('info', {}, s);
-  if (info.needsCompositionFiles) {
+  if (info.needsCompositionFiles && current()) {
     await op('separate_compositions', {}, s);
-    info = await rpc('info', {}, s);
+    if (current()) info = await rpc('info', {}, s);
   }
   const nested = new Set(info.compositions.flatMap((c) => c.nests ?? []));
   const first = info.compositions.find((c) => c.name === info.openingComposition) ?? info.compositions.find((c) => !nested.has(c.name)) ?? info.compositions[0];
@@ -106,8 +111,9 @@ async function observeOp<T>(
   request: (at: string) => Promise<{ json(): Promise<Reply<T>> }>,
 ): Promise<T> {
   const t0 = Date.now();
+  const at = base.of(s)();
   try {
-    const body = await (await request(base.of(s)())).json();
+    const body = await (await request(at)).json();
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
     if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
@@ -118,7 +124,7 @@ async function observeOp<T>(
     // never reached MOGA (the server is down, the network failed) gets a reference here
     // one the caller dropped on purpose is no failure
     if (!signal?.aborted) noteError(`studio.op.${name}`, e, { ms: Date.now() - t0 });
-    if (e instanceof Error) opFailed.hear?.(e, s);
+    if (e instanceof Error && !s.closed && base.of(s)() === at) opFailed.hear?.(e, s);
     throw e;
   }
 }

@@ -1,5 +1,12 @@
 import { KINDS, SORT_INPUT, type DescribeResult, type Kind, type LibraryListing } from './library.ts';
 
+/** The optional tags an operation that makes or changes an item takes from the agent. */
+export const TAGS_INPUT = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use)',
+} as const;
+
 export const ITEMS = {
   type: 'array',
   minItems: 1,
