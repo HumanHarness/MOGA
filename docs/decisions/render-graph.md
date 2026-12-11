@@ -181,7 +181,7 @@ nesting, media, or the order of adjustments and the camera.
 | 6   | Inline groups, sequences (`dur`, `attach`), transitions and presentation, cards, `space: shared`                                                                                               | `edit_elements`, `patch_composition`, `stagger_layers`                                                                                             | yes, but `stagger_layers` (row 8)                        | keys + pixels                     |
 | 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | yes, but `new_component`, `import_package`, `hub_import` | keys + pixels                     |
 | 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | yes, but masks (none exist: `clipX`…`clipR` is the clip) | keys + pixels                     |
-| 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | no                                                       | keys + pixels, files              |
+| 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | yes, but `update_original`, `pick_variant` (row 13)      | keys + pixels, files              |
 | 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | partly (`edit_elements` only)                            | files: equal to `edit_elements`'s |
 | 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | no                                                       | files                             |
 | 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | no (models only)                                         | other                             |
@@ -223,7 +223,14 @@ key monkey's files and the cold project hold `components/` and `sites/`. Row 8: 
 split (by character or word, with a stagger, or keyed per character), a nested composition's crop, a clip box (all
 five props together, about the element), motion presets (`edit_elements` and `set_motion`) and `stagger_layers` over
 them, a path of stops, and an element's motion blur, `fixed`, `idle` and `typing`, one operation each; a fast puck in
-the film gives motion blur something to streak.
+the film gives motion blur something to streak. Row 9: four assets (two shapes, a text and a picture by
+its path under media/), used in the film and in `child` with props of their own over the asset's; a clip template
+(a second of `child`, from a good example) and two bundles (`export_item` of `other` and of an asset). The monkey
+puts an asset again (`put_asset`), saves its file by hand, switches which asset an element uses, places a new one,
+deletes one nothing shows, imports the composition under a free name or the asset (shared, or a copy beside it)
+with `import_item`, and puts the template in (`use_template`, which inserts a group and moves what starts later).
+The key monkey's files and the cold project hold `assets/`. `pick_variant` only marks examples (row 13);
+`update_original` writes another project.
 
 What the first runs found:
 
@@ -326,6 +333,16 @@ What the first runs found:
 - **The pixel oracle's preview key ignored the kept sites' bytes** (it hashed the media only), so a piece saved again
   read as a stale preview; an oracle bug. A render failed once more with "no picture for frame 0" (seed 3, step 55,
   under a mutant) and passed on the run after.
+- **A shared composition whose sequence had an element attached to a part was refused once the film had a
+  transition.** Sharing the outer space prefixes the composition's ids (`core/collapse.ts`), but not the part an
+  element is attached to; the transition compositor reads the collapsed document again, and the sequence then had no
+  such part. The attachment is renamed with the ids now (`test/depth.test.ts`; found by the key monkey, seed 2, step
+  314, after a template put a sequence with an attached text in a nested composition).
+- **Mutant:** the compiled composition kept while an asset file changes (`assets/` left out of `Project.inputs`) is
+  caught by the key monkey at the first `put_asset` (seed 1, step 11). An asset reaches the frame keys only through
+  the compiled props, keyframes and motion it gives its elements, so no key mutant is particular to it.
+- **An asset saved by hand can name a file by a path where none is** (one moved since): missing media lists it by
+  that path, not an id, and `relink_media` takes it so.
 
 ## Steps
 

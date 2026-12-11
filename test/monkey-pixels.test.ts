@@ -57,7 +57,7 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
         fs.writeFileSync(path.join(coldDir, 'moga.json'), JSON.stringify({ name: 'monkey cold', tokens }));
       }
       // The project's components and kept sites, as they are now.
-      for (const d of ['components', 'sites']) {
+      for (const d of ['components', 'sites', 'assets']) {
         fs.rmSync(path.join(coldDir, d), { recursive: true, force: true });
         fs.cpSync(path.join(p.dir, d), path.join(coldDir, d), { recursive: true, preserveTimestamps: true });
       }
