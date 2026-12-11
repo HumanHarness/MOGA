@@ -11,26 +11,16 @@ import type { Compiled, CompiledGroup, CompiledLayer } from './types.ts';
 const poseProps = new Set(['x', 'y', 'scale', 'anchorX', 'anchorY']);
 const poseOf = (p: CompiledLayer['props']) => [p.x, p.y, p.scale, p.anchorX, p.anchorY];
 
-function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string, sample: boolean) {
-  const { start, end: _end, startFrame, endFrame, ...doc } = l;
-  const from = startFrame - g.startFrame;
-  if (!sample) return { doc: { ...doc, from, to: endFrame - g.startFrame } };
-
-  const { x, y, scale, anchorX, anchorY, ...props } = l.props;
-  const anim = l.anim.filter((s) => !poseProps.has(s.prop));
-  const { path, anim: _anim, props: _props, ...rest } = doc;
-  // Plain shapes and pictures only read their local time through their pose. A move or trim
-  // is already identified by membership in the visible window and the pose at this time.
-  // Other tracks and clocks (Code seeks, nestedTime, text carets, idle bob) still need their origin.
-  const clock = anim.length || l.idle || l.type === 'code' || l.type === 'composition' || (l.type === 'text' && (l.typing || props.caret || props.split));
-  // runtime.motionBlur measures the layer's displacement since the shutter opened, including
-  // fractions of a frame. Include this sample even for reduced-motion previews (safe extra misses).
+/** A plain element's evaluated placement at film time t, with the earlier sample motion blur measures, and whether it
+ * changes with time at all. layerKey hashes it per frame; windowReuse compares it across snapshots. */
+function placementOf(l: CompiledLayer, k: Compiled, theme: string) {
+  const { x, y, scale, anchorX, anchorY } = l.props;
   const angle = l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
   // layerProps builds an evaluation plan for its input. Restrict that plan to the five
   // properties being sampled; other tracks already have their full source in the window key.
   const placement = { ...l, props: { x, y, scale, anchorX, anchorY }, anim: l.anim.filter((s) => poseProps.has(s.prop)) };
   const at = (t: number) => {
-    const lt = t - start;
+    const lt = t - l.start;
     const pose = poseOf(MG.layerProps(placement, lt, k, theme));
     if (angle) {
       const previous = MG.layerProps(placement, lt - angle / 360 / k.meta.fps, k, theme);
@@ -38,9 +28,27 @@ function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string
     }
     return pose;
   };
+  return { at, moving: !!(l.path?.length || placement.anim.length) };
+}
+
+function layerKey(l: CompiledLayer, g: CompiledGroup, k: Compiled, theme: string, sample: boolean) {
+  const { start, end: _end, startFrame, endFrame, ...doc } = l;
+  const from = startFrame - g.startFrame;
+  if (!sample) return { doc: { ...doc, from, to: endFrame - g.startFrame } };
+
+  const { x: _x, y: _y, scale: _s, anchorX: _ax, anchorY: _ay, ...props } = l.props;
+  const anim = l.anim.filter((s) => !poseProps.has(s.prop));
+  const { path: _path, anim: _anim, props: _props, ...rest } = doc;
+  // Plain shapes and pictures only read their local time through their pose. A move or trim
+  // is already identified by membership in the visible window and the pose at this time.
+  // Other tracks and clocks (Code seeks, nestedTime, text carets, idle bob) still need their origin.
+  // runtime.motionBlur measures the layer's displacement since the shutter opened, including
+  // fractions of a frame. Include this sample even for reduced-motion previews (safe extra misses).
+  const clock = anim.length || l.idle || l.type === 'code' || l.type === 'composition' || (l.type === 'text' && (l.typing || props.caret || props.split));
+  const { at, moving } = placementOf(l, k, theme);
   return {
     doc: { ...rest, props, anim, ...(clock ? { from } : {}) },
-    pose: path?.length || placement.anim.length ? at : at(start),
+    pose: moving ? at : at(start),
   };
 }
 
@@ -57,6 +65,8 @@ export type Keying = {
   theme?: string;
 };
 
+const sampled = (l: CompiledLayer, cardIds: Set<string>) => ['shape', 'text', 'image', 'composition', 'code'].includes(l.type) && !l.card && !cardIds.has(l.id);
+
 /** A group's visible elements change at their start and end frames. Hash their documents and file stamps once per
  * such window, even when the playhead visits its frames out of order. */
 function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
@@ -69,7 +79,7 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
     g.layers.map((l) => {
       // A camera shutter samples another camera and projects a second pose. Cards read the resting pose as well as
       // the current pose. Keep the entire source for these and any unaudited kinds of element.
-      const simple = ['shape', 'text', 'image', 'composition', 'code'].includes(l.type) && !shutter && !l.card && !cardIds.has(l.id);
+      const simple = sampled(l, cardIds) && !shutter;
       return [l, layerKey(l, g, k, theme, simple)];
     }),
   );
@@ -145,10 +155,25 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
 // Frame keys kept across compiled snapshots, by a signature of one stretch of the root timeline between element
 // edges. A signature names everything the stretch's keys read, so equal signatures give equal keys. Only a flat
 // composition (one group, no nested composition, no transition compositor) takes part; any other evaluates as before.
-const REUSE_VERSION = 1;
+//
+// A stretch also has a signature without the placement of its plainly sampled elements (layerKey hashes their pose per
+// frame, not their keyframes). When only placements changed since the last snapshot with that signature, a frame
+// whose evaluated poses are equal for every changed element keeps its earlier key: one keyframe moved on an element
+// that spans the film re-keys the frames it moves, not the film.
+const REUSE_VERSION = 2;
 const REUSE_FRAMES = 200_000;
+const PLACED_WINDOWS = 4096;
 const reused = new Map<string, Map<number, string>>();
 let reusedFrames = 0;
+type Placed = { sig: string; poses: Map<string, { sig: string; at: (t: number) => unknown[] }>; keys: Map<number, string> };
+const placedBy = new Map<string, Placed>();
+let placedHits = 0;
+
+function keysOf(sig: string) {
+  let keys = reused.get(sig);
+  if (!keys) reused.set(sig, (keys = new Map()));
+  return keys;
+}
 
 function windowReuse(c: Compiled, o: Keying, theme: string) {
   if (c.presentation || c.groups.length !== 1 || Object.keys(c.nested ?? {}).length) return null;
@@ -159,8 +184,12 @@ function windowReuse(c: Compiled, o: Keying, theme: string) {
   // groupKeys reads every element's kind, stacking and card links, wherever it shows. They belong to every stretch.
   const shape = layers.map((l) => [l.id, l.type, !!l.fixed, l.card ?? null]);
   const root = o.hash([REUSE_VERSION, o.head, theme, o.codeScale ?? null, c.frames, c.meta, c.tokens, c.doc.components ?? null, rest, shape]);
+  const cardIds = new Set(layers.flatMap((l) => (l.card ? [l.card] : [])));
+  // A kept placement evaluates with the snapshot's tokens and clock only, so it holds no compiled snapshot alive.
+  const clock = { meta: c.meta, tokens: c.tokens } as Compiled;
   const cuts = [...new Set([0, c.frames, ...layers.flatMap((l) => [l.startFrame, l.endFrame])])].filter((n) => n >= 0 && n <= c.frames).sort((a, b) => a - b);
-  const sigs = new Map<number, string>();
+  type Window = { sig: string; keys: Map<number, string>; prev?: Placed; changed: [(t: number) => unknown[], (t: number) => unknown[]][] };
+  const windows = new Map<number, Window>();
   const windowOf = (n: number) => {
     let lo = 0,
       hi = cuts.length - 1;
@@ -169,8 +198,8 @@ function windowReuse(c: Compiled, o: Keying, theme: string) {
       if (cuts[mid]! <= n) lo = mid;
       else hi = mid - 1;
     }
-    let sig = sigs.get(lo);
-    if (sig === undefined) {
+    let w = windows.get(lo);
+    if (w === undefined) {
       const a = cuts[lo]!,
         b = cuts[lo + 1] ?? c.frames;
       // The stretch is cut at every element edge, so the elements live at its first frame are live throughout.
@@ -179,36 +208,76 @@ function windowReuse(c: Compiled, o: Keying, theme: string) {
       const shown = layers.filter((l) => MG.layerLive(l, g, t));
       const cards = new Set(shown.flatMap((l) => (l.card ? [l.card] : [])));
       const live = cards.size ? layers.filter((l) => cards.has(l.id) || MG.layerLive(l, g, t)) : shown;
-      sig = o.hash([root, a, b, live, ...(o.extra?.({ ...g, layers: live }) ?? [])]);
-      sigs.set(lo, sig);
+      const extra = o.extra?.({ ...g, layers: live }) ?? [];
+      const sig = o.hash([root, a, b, live, ...extra]);
+      const poses = new Map<string, { sig: string; at: (t: number) => unknown[] }>();
+      const unplaced = live.map((l) => {
+        if (!sampled(l, cardIds)) return l;
+        const { x, y, scale, anchorX, anchorY, ...props } = l.props;
+        const { path, anim, start, ...doc } = l;
+        const own = anim.filter((s) => poseProps.has(s.prop));
+        poses.set(l.id, { sig: o.hash([start, x, y, scale, anchorX, anchorY, own, path ?? null]), at: placementOf(l, clock, theme).at });
+        return { ...doc, props, anim: anim.filter((s) => !poseProps.has(s.prop)) };
+      });
+      const base = o.hash([root, a, b, unplaced, ...extra]);
+      const prev = placedBy.get(base);
+      const changed: Window['changed'] = [];
+      if (prev && prev.sig !== sig) {
+        for (const [id, p] of poses) {
+          const q = prev.poses.get(id)!;
+          if (q.sig !== p.sig) changed.push([q.at, p.at]);
+        }
+      }
+      w = { sig, keys: keysOf(sig), prev: prev && prev.sig !== sig ? prev : undefined, changed };
+      placedBy.delete(base);
+      placedBy.set(base, { sig, poses, keys: w.keys });
+      for (const [old] of placedBy) {
+        if (placedBy.size <= PLACED_WINDOWS) break;
+        placedBy.delete(old);
+      }
+      windows.set(lo, w);
     }
-    return sig;
+    return w;
+  };
+  const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const set = (n: number, v: string) => {
+    const { sig } = windowOf(n);
+    const keys = keysOf(sig);
+    // Most recently used last.
+    reused.delete(sig);
+    reused.set(sig, keys);
+    if (!keys.has(n)) reusedFrames++;
+    keys.set(n, v);
+    for (const [old, frames] of reused) {
+      if (reusedFrames <= REUSE_FRAMES || old === sig) break;
+      reusedFrames -= frames.size;
+      reused.delete(old);
+      for (const [base, p] of placedBy) if (p.sig === old) placedBy.delete(base);
+    }
   };
   return {
-    get: (n: number) => reused.get(windowOf(n))?.get(n),
-    set(n: number, v: string) {
-      const sig = windowOf(n);
-      let keys = reused.get(sig);
-      if (!keys) {
-        reused.set(sig, (keys = new Map()));
-      } else {
-        // Most recently used last.
-        reused.delete(sig);
-        reused.set(sig, keys);
-      }
-      if (!keys.has(n)) reusedFrames++;
-      keys.set(n, v);
-      for (const [old, frames] of reused) {
-        if (reusedFrames <= REUSE_FRAMES || old === sig) break;
-        reusedFrames -= frames.size;
-        reused.delete(old);
-      }
+    get(n: number) {
+      const w = windowOf(n);
+      const hit = w.keys.get(n);
+      if (hit !== undefined || !w.prev) return hit;
+      const old = w.prev.keys.get(n);
+      if (old === undefined) return undefined;
+      const t = n / c.meta.fps;
+      if (!w.changed.every(([before, now]) => same(before(t), now(t)))) return undefined;
+      placedHits++;
+      set(n, old);
+      return old;
     },
+    set,
   };
 }
+/** How many frames kept their key through an equal placement (tests check the path is taken). */
+export const placementReuses = () => placedHits;
+
 /** Forget the keys kept across snapshots (tests compare against a cold evaluation). */
 export function forgetReusedFrameKeys() {
   reused.clear();
+  placedBy.clear();
   reusedFrames = 0;
 }
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../core/core.ts';
 import { bakeFrameKeyer } from '../core/bake-key.ts';
-import { forgetReusedFrameKeys } from '../core/frame-keyer.ts';
+import { forgetReusedFrameKeys, placementReuses } from '../core/frame-keyer.ts';
 import type { Doc, Layer } from '../core/types.ts';
 
 const FRAMES = 48;
@@ -17,7 +17,7 @@ function random(seed: number) {
   };
 }
 
-test('keys reused across snapshots equal cold keys after 300 random edits', () => {
+test('keys reused across snapshots equal cold keys after 600 random edits', () => {
   const r = random(7);
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
   const int = (a: number, b: number) => a + Math.floor(r() * (b - a + 1));
@@ -65,10 +65,49 @@ test('keys reused across snapshots equal cold keys after 300 random edits', () =
     ],
     (l) => l.map((e, i) => (i === int(0, l.length - 1) ? { ...e, card: pick(l).id === e.id ? undefined : pick(l).id } : e)),
     (l) => l.map((e, i) => (i === int(0, l.length - 1) ? { ...e, motionBlur: e.motionBlur ? undefined : 180 } : e)),
+    // Placement only: keep most of the element's track and add or move one keyframe, often to values it already
+    // holds, so some frames keep their pose and others do not.
+    (l) =>
+      l.map((e, i) =>
+        i === int(0, l.length - 1)
+          ? {
+              ...e,
+              anim: [
+                ...(e.anim ?? []).filter(() => r() < 0.7),
+                {
+                  prop: pick(['x', 'y', 'scale', 'anchorX'] as const),
+                  at: int(0, 5) + 'f',
+                  from: pick([10, 20, undefined]),
+                  to: pick([10, 20, 30]),
+                  ease: pick(['linear', 'hold', 'outCubic']),
+                  dur: int(0, 12) / 8,
+                },
+              ],
+            }
+          : e,
+      ),
+    (l) =>
+      l.map((e, i) =>
+        i === int(0, l.length - 1)
+          ? {
+              ...e,
+              path:
+                r() < 0.3
+                  ? undefined
+                  : [
+                      { at: 0, x: 10, y: 10 },
+                      { at: int(1, 4) / 8, x: pick([10, 30]), y: 20 },
+                      { at: 0.75, x: 30, y: pick([20, 40]) },
+                    ],
+            }
+          : e,
+      ),
+    (l) => l.map((e, i) => (i === int(0, l.length - 1) ? { ...e, props: { ...e.props, x: pick([10, 20, 30]), scale: pick([1, 1.5]) } } : e)),
   ];
   forgetReusedFrameKeys();
+  const before = placementReuses();
   let compared = 0;
-  for (let step = 0; step < 300; step++) {
+  for (let step = 0; step < 600; step++) {
     layers = pick(edits)(layers);
     const doc: Doc = { version: 2, meta: { ...meta, background: step % 37 ? meta.background : '#000000' }, elements: layers };
     const theme = step % 23 ? 'light' : 'dark';
@@ -86,5 +125,7 @@ test('keys reused across snapshots equal cold keys after 300 random edits', () =
     forgetReusedFrameKeys();
     for (let n = 0; n < c.frames; n++) bakeFrameKeyer(c, theme)(n);
   }
-  assert.ok(compared >= 300 * FRAMES * 0.9);
+  assert.ok(compared >= 600 * FRAMES * 0.9);
+  const placed = placementReuses() - before;
+  assert.ok(placed > 50, `placement reuse kept ${placed} frames`);
 });
