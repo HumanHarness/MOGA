@@ -67,6 +67,7 @@ test/footage.test.ts
 test/format.test.ts
 test/frame-budget.test.ts
 test/frame-diff.test.ts
+test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts

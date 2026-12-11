@@ -237,6 +237,15 @@ try {
       ramMs.push(await at(n, x, true));
       assert.equal(reads, before, 'RAM hit performed I/O');
     }
+    // Play through every frame, then step back through all of them: count the steps served from RAM.
+    const xAt = (n) => (n <= 30 ? 10 : n >= 90 ? 200 : 10 + (190 * (n - 30)) / 60);
+    for (let n = 0; n < 93; n++) await at(n, xAt(n), true);
+    let backFromRam = 0;
+    for (let n = 92; n >= 0; n--) {
+      const before = reads;
+      await at(n, xAt(n), true);
+      if (reads === before) backFromRam++;
+    }
     await at(60, 105, true);
     const part = edited.frameParts[2];
     const file = part.files[0];
@@ -334,6 +343,7 @@ try {
       displayHash: canvasHash,
       diskMs,
       ramMs,
+      backFromRam,
       independent,
       diskBytes,
       movieBytes,
