@@ -537,7 +537,7 @@ An element’s disclosure button opens its values and keyframes under its row: t
 - **Selection and disclosure.** Clicking a row selects it. Its chevron opens or closes its values independently. The toolbar's 调整 operates on the selected element. Start and end use the containing composition's clock. Each endpoint can be trimmed independently. Moving the time position shifts both endpoints by the same number of frames in one edit. Duration displays their difference in frames. The containing composition's document order gives the rows their stable order while trimming. Timing has no keyframes. A sequence places its parts consecutively, so the start of an unattached part follows the preceding part. In an inline composition, clearing the selection shows the composition's camera values and keyframes when it has a camera.
 - Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.
 
-## 22. A timeline under the preview: tracks for a film, one row per element for a shot
+## 22. A timeline panel: tracks for a film, one row per element for a shot
 
 <a id="timeline"></a>
 _Proposed 2026-12-11. Supersedes [1](#no-timeline) once accepted. Explored in a clickable
@@ -548,8 +548,9 @@ tab's values instead of an edge dragged against the film, the order and length o
 not drawn at the playhead cannot be picked, and a stretch of time for a note is set with chips on the selection
 toolbar. Once times are on screen, keyframes are too, and they can be picked like elements.
 
-**Decision.** A timeline panel sits under the preview, opened from the play bar and closed back to it (the play bar
-stays either way). How it lays a composition out is the composition's choice, saved in the document:
+**Decision.** The timeline is a panel like the others: closed by default, opened from the rail (or the play bar), and
+moved and docked wherever a person drags it, under the preview or beside it (`studio/panels.tsx`). The play bar stays
+either way. How it lays a composition out is the composition's choice, saved in the document:
 
 - **Tracks** (`timeline: "tracks"`, for a film), as in Premiere and DaVinci Resolve. Picture tracks V1, V2, … (a
   higher number draws on top) and sound tracks A1, A2, …. Any picture element goes on any V track: a video, a picture,
@@ -618,11 +619,12 @@ models).
 
 **Costs.** Studio UI the Studio did not have, against "the UI stays small": justified by trims and stretches a person
 must judge by eye. A track composition and a shot lay out differently, so a person learns two layouts. Overwrite on
-drop removes what it lands on (undoable). The timeline takes height from the preview on small screens, so it closes to
-the play bar.
+drop removes what it lands on (undoable). The timeline takes room from the preview on small screens, so it starts
+closed.
 
-**Open questions.** `track` already names, on a note and in `timeline_tracks`, every element showing the same asset; the
-new field needs that word, so the asset grouping is renamed first. Whether `sequence: true` and `attach`
-(`core/sequence.ts`) are migrated to absolute times or kept as an agent's shorthand that compile resolves. Whether the
-timeline is open by default on a desktop.
-
+**Names and old fields.** `track` already names, on a note and in `timeline_tracks`, every element showing the same
+asset (or the same inline element id). That grouping is renamed first (a note's `track` becomes `asset`, read from the
+old name by `migrate`; `timeline_tracks` becomes `asset_uses`), so `track` means only the timeline's row. `sequence: true`
+and `attach` (`core/sequence.ts`) are migrated to absolute times: a track composition with V1 for the parts in order
+and the attached elements on V2 and up (A tracks for sound) at the times compile already works out, and new documents
+never write them; an agent that wants a shot pushed in uses `insert_element { ripple }` instead.

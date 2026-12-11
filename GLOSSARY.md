@@ -286,7 +286,7 @@ _Avoid_: shared group, merged precomp
 
 **Timeline** (时间线):
 The panel under the preview that shows a composition's elements against its time, in tracks or one row per element as the composition says; its edits are operations.
-_Avoid_: sequence (a composition whose parts follow one another, `core/sequence.ts`), storyline
+_Avoid_: sequence (the old `sequence: true`, migrated to tracks), storyline
 
 **Track** (轨道):
 A numbered row of a track composition: V1, V2, … hold pictures, a higher number drawn on top; A1, A2, … hold sound. An element names its track; one element at a time on a track.
