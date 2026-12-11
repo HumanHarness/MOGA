@@ -34,6 +34,7 @@ oxc_span = "0.162"
 parley = { version = "0.14", default-features = false, features = ["std", "system"] }
 pollster = "1"
 base64 = "0.22"
+winit = "0.30"
 png = "0.18"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

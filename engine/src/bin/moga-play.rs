@@ -1,0 +1,275 @@
+//! Plays a MOGA source in a window, straight to the screen: compiled and sampled in process, drawn with wgpu and
+//! presented, nothing read back. What a frame really costs once there is no browser and no read back.
+//!
+//!   moga-play --source engine/fixture/source/poster.tsx [--seconds 10] [--vsync] [--no-device-fonts]
+//!
+//! Without `--vsync` it draws as fast as it can (presenting without waiting for the display), so the frame time is
+//! the engine's. After `--seconds` it prints a JSON summary (frames, frame time median and 95th percentile, CPU time
+//! per frame for sampling and encoding) and exits.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use moga_gpu::Painter;
+use moga_gpu::format::{self, Comp};
+use moga_gpu::gpu::{self, Renderer};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+
+struct Run {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    gpu: Renderer,
+    adapter: String,
+}
+
+struct App {
+    comp: Comp,
+    painter: Painter,
+    seconds: f64,
+    vsync: bool,
+    run: Option<Run>,
+    start: Option<Instant>,
+    last: Option<Instant>,
+    frame_ms: Vec<f64>,
+    cpu_ms: Vec<f64>,
+    error: Option<String>,
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.run.is_some() {
+            return;
+        }
+        match self.open(el) {
+            Ok(r) => self.run = Some(r),
+            Err(e) => {
+                self.error = Some(e);
+                el.exit();
+            }
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Resized(size) => {
+                if let Some(r) = &mut self.run {
+                    r.config.width = size.width.max(1);
+                    r.config.height = size.height.max(1);
+                    r.surface.configure(&r.gpu.device, &r.config);
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = self.draw() {
+                    self.error = Some(e);
+                    el.exit();
+                    return;
+                }
+                if self
+                    .start
+                    .is_some_and(|s| s.elapsed().as_secs_f64() >= self.seconds)
+                {
+                    el.exit();
+                    return;
+                }
+                if let Some(r) = &self.run {
+                    r.window.request_redraw();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl App {
+    fn open(&mut self, el: &ActiveEventLoop) -> Result<Run, String> {
+        // the composition at half size, so a 4K one fits a screen; the surface is drawn at the window's pixels
+        let attrs = Window::default_attributes()
+            .with_title(format!("moga-play: {}", self.comp.id))
+            .with_inner_size(LogicalSize::new(
+                self.comp.width / 2.0,
+                self.comp.height / 2.0,
+            ));
+        let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| e.to_string())?;
+        let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, Some(&surface)))?;
+        let caps = surface.get_capabilities(&adapter);
+        // a non-sRGB format: the engine writes sRGB-encoded values itself
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.is_srgb())
+            .unwrap_or(caps.formats[0]);
+        let size = window.inner_size();
+        let present_mode = if self.vsync {
+            wgpu::PresentMode::AutoVsync
+        } else if caps.present_modes.contains(&wgpu::PresentMode::Immediate) {
+            wgpu::PresentMode::Immediate
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: caps.alpha_modes[0],
+            view_formats: vec![],
+        };
+        surface.configure(&device, &config);
+        let info = adapter.get_info();
+        window.request_redraw();
+        Ok(Run {
+            window,
+            surface,
+            config,
+            gpu: Renderer::with_output(device, queue, format),
+            adapter: format!("{} ({:?}, {:?})", info.name, info.backend, present_mode),
+        })
+    }
+
+    fn draw(&mut self) -> Result<(), String> {
+        let Some(r) = &mut self.run else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        let start = *self.start.get_or_insert(now);
+        if let Some(last) = self.last {
+            self.frame_ms.push((now - last).as_secs_f64() * 1e3);
+        }
+        self.last = Some(now);
+        // real time, looping over the composition
+        let t = (now - start).as_secs_f64() % self.comp.duration.max(1e-3);
+        let mut frame = self.comp.frame(t);
+        // drawn at the window's size: the composition scaled to fit
+        let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
+        frame.items.insert(
+            0,
+            moga_gpu::scene::Item::Push {
+                matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+            },
+        );
+        frame.items.push(moga_gpu::scene::Item::Pop);
+        frame.width = r.config.width as f64;
+        frame.height = r.config.height as f64;
+        let (prims, _) = self.painter.paint(&frame);
+        self.cpu_ms.push(now.elapsed().as_secs_f64() * 1e3);
+        let texture = match r.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                r.surface.configure(&r.gpu.device, &r.config);
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        let view = texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        r.gpu.draw(&prims, &view);
+        r.window.pre_present_notify();
+        texture.present();
+        Ok(())
+    }
+}
+
+fn pct(v: &[f64], p: f64) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    let mut v = v.to_vec();
+    v.sort_by(f64::total_cmp);
+    v[((v.len() - 1) as f64 * p).round() as usize]
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("moga-play: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let (mut source, mut seconds, mut vsync, mut device_fonts) =
+        (None::<String>, 10.0, false, true);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--source" => source = args.next(),
+            "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0),
+            "--vsync" => vsync = true,
+            "--no-device-fonts" => device_fonts = false,
+            _ => return Err(format!("unknown argument {a}")),
+        }
+    }
+    let source = source.ok_or("--source <file.tsx> is required")?;
+    let text = std::fs::read_to_string(&source).map_err(|e| format!("{source}: {e}"))?;
+    let compiled = format::compile(&text);
+    if compiled.errors() > 0 {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&compiled).map_err(|e| e.to_string())?
+        );
+        std::process::exit(2);
+    }
+    let comp = compiled.comp.ok_or("nothing compiled")?;
+    let mut painter = Painter::new(device_fonts);
+    let runtime = std::path::Path::new(&source)
+        .canonicalize()
+        .ok()
+        .and_then(|p| {
+            p.ancestors()
+                .map(|d| d.join("runtime"))
+                .find(|r| r.join("stage.html").exists())
+        });
+    if let Some(runtime) = runtime {
+        let faces = moga_gpu::fonts::stage_faces(&runtime)?;
+        moga_gpu::fonts::add_used(&mut painter, &faces, &comp.chars())?;
+    }
+
+    let el = EventLoop::new().map_err(|e| e.to_string())?;
+    el.set_control_flow(ControlFlow::Poll);
+    let mut app = App {
+        comp,
+        painter,
+        seconds,
+        vsync,
+        run: None,
+        start: None,
+        last: None,
+        frame_ms: vec![],
+        cpu_ms: vec![],
+        error: None,
+    };
+    el.run_app(&mut app).map_err(|e| e.to_string())?;
+    if let Some(e) = app.error {
+        return Err(e);
+    }
+    let r = app.run.as_ref().ok_or("no window")?;
+    let summary = serde_json::json!({
+        "adapter": r.adapter,
+        "size": [r.config.width, r.config.height],
+        "frames": app.frame_ms.len(),
+        "framesPerSecond": app.frame_ms.len() as f64 / app.start.map(|s| s.elapsed().as_secs_f64()).unwrap_or(1.0),
+        "frameMsMedian": pct(&app.frame_ms, 0.5),
+        "frameMsP95": pct(&app.frame_ms, 0.95),
+        "cpuMsMedian": pct(&app.cpu_ms, 0.5),
+        "cpuMsP95": pct(&app.cpu_ms, 0.95),
+    });
+    println!("{summary}");
+    Ok(())
+}

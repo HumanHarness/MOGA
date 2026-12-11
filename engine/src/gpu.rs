@@ -110,6 +110,16 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        Self::with_output(device, queue, FORMAT)
+    }
+
+    /// A renderer whose frames go out in `output`, the format of a window's surface (Bgra8Unorm on most), rather than
+    /// [`FORMAT`]. [`Renderer::target`] still makes [`FORMAT`] textures, for reading back.
+    pub fn with_output(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output: wgpu::TextureFormat,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders.wgsl").into()),
@@ -201,7 +211,7 @@ impl Renderer {
         let boxes = pipeline(&flat, "box_vs", "box_fs", WORK, over);
         let paths = pipeline(&flat, "path_vs", "path_fs", WORK, over);
         let layers = pipeline(&with_layer, "layer_vs", "layer_fs", WORK, over);
-        let present = pipeline(&with_layer, "present_vs", "present_fs", FORMAT, None);
+        let present = pipeline(&with_layer, "present_vs", "present_fs", output, None);
         Self {
             device,
             queue,

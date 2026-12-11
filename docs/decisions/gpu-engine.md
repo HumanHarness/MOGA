@@ -159,6 +159,33 @@ and existing components are rewritten into it, by AI, in bulk.
 - **WebKit later, as a plugin.** Once the engine is stable, an `html` element (a frozen website, a three.js page) can
   be drawn by an offscreen WebView baked into a texture and fed into the render graph. Nothing else waits for it.
 
+## The minimal core
+
+The engine starts from the smallest set of things it draws, and everything else is written in the format itself.
+AI's freedom is the point: at bottom everything is a path, so anything can be drawn procedurally, and effects are
+nodes laid over it.
+
+1. **Four atoms.** The engine draws only paths, text, pictures and video, and shaders. A circle, a rectangle or an M3
+   shape is a standard library element written in the same language, made of paths, with the same standing as an
+   element an agent or a user writes. Bounded shapes are paths; glow, noise, blur and volumes are shaders. Text goes
+   through the layout engine, and can be turned into paths when each glyph needs to move on its own. Custom elements
+   break down, layer by layer, into these atoms, as React components end in `div` and `svg`. (The prototype's `Box`,
+   `Shape` and `Text` are built in for now; `Box` and `Shape` move to the standard library.)
+2. **Performance.** When one shape is drawn many times, the engine instances it on the GPU on its own. A path built
+   procedurally every frame costs CPU to flatten, which the engine must keep in view (caching by shape, flattening on
+   the GPU).
+3. **Imports are static**, at the top of a file, never a path built at run time. Lint draws the whole dependency graph
+   without running anything, and a cycle is an error.
+4. **What can be keyframed.** A value written on a standard library element can be keyframed as it is. A custom
+   element shows only the parameters it declares, so the timeline does not fill with tracks nobody wants.
+5. **A value takes one of three forms**, and the editor treats each its own way: a fixed value (`r: 40`, dragged), a
+   keyframe list (`r: [{ at: 0, value: 40 }, { at: 1, value: 80 }]`, keyed in the timeline), or an expression of `t`
+   (`r: t => 40 + 10 * sin(t)`, shown but not dragged, like an After Effects expression).
+6. **A frame depends only on `t`.** Nothing is kept from one frame to the next, so any time can be drawn on its own
+   and preview and export agree. An effect that needs state across frames (particles, feedback) is a Solver node.
+
+This is the starting point; references from Blender, game engines and Caddis will add to it.
+
 ## The project is code
 
 The project's only source is code, kept like a codebase: compositions, tracks, keyframes, nesting, the timeline,
