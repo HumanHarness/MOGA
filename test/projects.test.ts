@@ -405,6 +405,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
           await (await requestOperation(scoped, 'revert', { commit: latest })).json(),
           await (await requestOperation(scoped, 'put_token', { ref: 'brand.sky', type: 'color', value: '#0088aa' })).json(),
           await (await requestOperation(scoped, 'delete_token', { ref: 'brand.sky' })).json(),
+          await (await requestOperation(scoped, 'import_tokens', { project: e.id })).json(),
           await (await requestOperation(scoped, 'undo', {})).json(),
           await (await requestOperation(scoped, 'redo', {})).json(),
         ]) {
@@ -420,6 +421,48 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       assert.equal(head(other.project)?.id, latest);
       const remaining = await (await requestOperation(scoped, 'list_examples', {})).json();
       assert.ok(remaining.ok && !remaining.result.some((e) => e.id === mark.id));
+    });
+
+    await t.test('importing tokens previews conflicts and writes history only in the destination window', async () => {
+      const { id: project } = await run('open_project', { dir: ctx.project.dir });
+      const ref = '{size.label}';
+      for (const [url, value] of [
+        [base, 24],
+        [scoped, 16],
+      ] as const) {
+        assert.ok((await (await requestOperation(url, 'put_token', { ref, type: 'dimension', value })).json()).ok);
+      }
+      const sourceHead = head(ctx.project)!.id;
+      const before = head(other.project)!.id;
+      for (const input of [{}, { project: 'wrong' }, { project, refs: [false] }, { project, conflicts: 'merge' }]) {
+        const response = await fetch(`${scoped}/api/ops/import_tokens`, { method: 'POST', body: JSON.stringify(input) });
+        assert.equal(response.status, 400);
+        const error = await response.json();
+        assert.ok(!error.ok && error.ref && error.error.includes('invalid input for import_tokens'));
+      }
+      const same = await (await requestOperation(base, 'import_tokens', { project })).json();
+      assert.ok(!same.ok && same.ref && same.error.includes('that is this project'));
+      const input = { project, refs: [ref] };
+      const conflicts = [{ ref, mine: 16, theirs: 24 }];
+      const preview = await (await requestOperation(scoped, 'import_tokens', input)).json();
+      assert.deepEqual(preview, { ok: true, result: { imported: [], shared: [], conflicts } });
+      assert.equal(head(other.project)!.id, before);
+
+      const copy = { ...input, conflicts: 'copy' } as const;
+      const as = '{size.label-2}';
+      assert.deepEqual(await (await requestOperation(scoped, 'import_tokens', copy)).json(), {
+        ok: true,
+        result: { imported: [{ ref, as }], shared: [], conflicts },
+      });
+      const copied = head(other.project)!;
+      assert.equal(copied.parent, before);
+      assert.deepEqual(await (await requestOperation(scoped, 'import_tokens', copy)).json(), { ok: true, result: { imported: [], shared: [as], conflicts } });
+      assert.equal(head(other.project)!.id, copied.id);
+      const replace = await (await requestOperation(scoped, 'import_tokens', { ...input, conflicts: 'replace', message: 'Use the imported size' })).json();
+      assert.deepEqual(replace, { ok: true, result: { imported: [{ ref }], shared: [], conflicts } });
+      const replaced = head(other.project)!;
+      assert.deepEqual([replaced.parent, replaced.op, replaced.message], [copied.id, 'import_tokens', 'Use the imported size']);
+      assert.equal(head(ctx.project)!.id, sourceHead);
     });
 
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
