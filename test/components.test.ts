@@ -62,6 +62,20 @@ test('names, schemas and code are checked before they are written', async () => 
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/x-y')));
 });
 
+test('put_component check: true checks and builds but writes nothing; a source that does not parse names its line', async () => {
+  const checked = await run('put_component', { tag: 'x-check', code: RING, schema: RING_SCHEMA, check: true });
+  assert.equal(checked.checked, true);
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/x-check')));
+  const broken = 'export default class extends HTMLElement {\n  renderAt(t) {\n    return (1 + ;\n  }\n}';
+  await assert.rejects(run('put_component', { tag: 'x-check', code: broken, schema: RING_SCHEMA, check: true }), /does not parse: component\.js:3:\d+ /);
+  // an existing component is left exactly as it was
+  await run('new_component', { tag: 'x-kept' });
+  const file = path.join(ctx.project.dir, 'components/x-kept/component.js');
+  const was = fs.readFileSync(file, 'utf8');
+  await run('put_component', { tag: 'x-kept', code: RING, check: true });
+  assert.equal(fs.readFileSync(file, 'utf8'), was);
+});
+
 test('a project component layer is linted against its schema and keyframes its animatable props', async () => {
   const put = await run('put_component', { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
   assert.deepEqual(put.usedBy, []);

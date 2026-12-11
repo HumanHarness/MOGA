@@ -165,6 +165,13 @@ export class Project {
     this.pins.set(name, { doc, tokens: structuredClone(this.tokensFor(composition)) });
     return name;
   }
+  /** A stage doc made elsewhere (an older version, `review.stageDocAt`) pinned under the composition's name, painted
+   * with the project's tokens as they are now. */
+  pinDoc(composition: string, doc: Doc, lang?: string): string {
+    const name = `${Project.unpinned(composition)}@${++this.pinSeq}${lang ? '.' + lang : ''}`;
+    this.pins.set(name, { doc: structuredClone(doc), tokens: structuredClone(this.tokens()) });
+    return name;
+  }
   unpin(name: string): boolean {
     return this.pins.delete(name);
   }

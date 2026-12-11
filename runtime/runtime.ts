@@ -77,10 +77,7 @@ type Theme = 'light' | 'dark';
       root.dataset.m3eMode = theme;
       root.dataset.m3eSeed = C.meta.seed || 'classic-blue';
       // expose MOGA colour tokens as CSS variables too
-      for (const [path, tok] of Object.entries(C.tokens)) {
-        if (tok.type !== 'color') continue;
-        root.style.setProperty('--' + path.replace(/\./g, '-'), String(theme === 'dark' && tok.dark ? tok.dark : tok.value));
-      }
+      for (const [path, v] of Object.entries(colorTokens())) root.style.setProperty('--' + path.replace(/\./g, '-'), v);
     }
 
     // the colour tokens a code layer's page gets (MOGA_CODE.colors), in the theme shown
@@ -572,9 +569,11 @@ type Theme = 'light' | 'dark';
     function paintNode(l: CompiledLayer, p: Record<string, any>, own: number, cam: Cam | null, prev: Cam | null) {
       const e = nodeOf(l);
       unpark(e);
+      const t0 = diag.costStart();
       paintLayer(e, l, p, own, cam || NO_CAM);
       const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
       if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
+      diag.costEnd(l.id, t0);
     }
     build();
     return {
@@ -908,6 +907,7 @@ type Theme = 'light' | 'dark';
     get tally() {
       return { ...diag.tally };
     },
+    costs: diag.costsSince,
     ungrade(off) {
       ungrade(off);
       filtered = !!off && !viewedGroup(C);
