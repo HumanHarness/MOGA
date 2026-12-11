@@ -541,7 +541,8 @@ An element’s disclosure button opens its values and keyframes under its row: t
 
 <a id="timeline"></a>
 _Proposed 2026-12-11. Supersedes [1](#no-timeline) once accepted. Explored in a clickable
-[prototype](https://claude.ai/artifact/98g6NsWdBCHm88Y7UboKMj)._
+[prototype](https://claude.ai/artifact/98g6NsWdBCHm88Y7UboKMj); every action, operation and check is in
+[timeline](timeline.md)._
 
 **Need.** [1](#no-timeline) named its own costs, and they are what people now hit: a trim is a number typed in the
 tab's values instead of an edge dragged against the film, the order and length of elements cannot be seen, an element
@@ -552,8 +553,9 @@ toolbar. Once times are on screen, keyframes are too, and they can be picked lik
 moved and docked wherever a person drags it, under the preview or beside it (`studio/panels.tsx`). The play bar stays
 either way. Its panel id comes off `RETIRED`, so a layout saved before #382 that names it shows it again. How it lays a composition out is the composition's choice, saved in the document:
 
-- **Tracks** (`timeline: "tracks"`, for a film), as in Premiere and DaVinci Resolve. Picture tracks V1, V2, … (a
-  higher number draws on top) and sound tracks A1, A2, …. Any picture element goes on any V track: a video, a picture,
+- **Tracks** (`timeline: "tracks"`, for a film), as in Premiere and DaVinci Resolve. Tracks are the composition's own
+  (`tracks`: named, reordered by dragging, muted or turned off, locked, with sync): picture tracks V1, V2, … (a higher
+  number draws on top) and sound tracks A1, A2, …, labels worked out from their order. Any picture element goes on any V track: a video, a picture,
   a text, a component, a composition. Titles are pictures on a V track; there is no title or caption track, because
   languages are already `locales/` over the same elements (a caption that must leave as a subtitle file can later be
   marked with a role, not a track). One element at a time per track.
@@ -581,15 +583,14 @@ person does with the same call:
 | Move keyframes | `move_keyframes` | new |
 | Insert a shot and push the rest | `insert_element { at, ripple }` | new |
 
-`ripple` names the tracks that move with the edit; a person's sync locks decide it in the Studio, an agent names them
-(all by default). A code element or a component split in two needs a clock offset like `in` so its second half draws
+`ripple` moves the tracks whose `sync` is on; sync, like a track's name, mute or output and lock, is the track's own,
+in the document, so a person and an agent ripple the same tracks, and a track a person locked is one no agent edits. A code element or a component split in two needs a clock offset like `in` so its second half draws
 what it drew before.
 
 **Magnetic V1 is a way of editing, not a kind of document.** A switch in the timeline's toolbar (and a key) makes V1
 magnetic, as Final Cut's primary storyline: V1 takes only shots (composition, video, picture) end to end, and a trim,
-delete or move on it is sent with `ripple`, carrying the tracks whose sync lock is on. What is written is still
-absolute times. Like hidden and shown alone ([4](#view-only-visibility)), the switch and the sync locks are kept per
-tab on this device and never reach the document or an agent.
+delete or move on it is sent with `ripple`. What is written is still absolute times. Like hidden and shown alone
+([4](#view-only-visibility)), the switch is kept per tab on this device and never reaches the document or an agent.
 
 **On the frame.** The box around a picked element gains Figma's handles: drag to move, corners to scale, a knob to
 rotate (Shift snaps 15°). A value with keyframes gets a keyframe at the playhead (`set_param { at }`), one without

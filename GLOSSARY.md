@@ -289,7 +289,7 @@ The panel under the preview that shows a composition's elements against its time
 _Avoid_: sequence (the old `sequence: true`, migrated to tracks), storyline
 
 **Track** (轨道):
-A numbered row of a track composition: V1, V2, … hold pictures, a higher number drawn on top; A1, A2, … hold sound. An element names its track; one element at a time on a track.
+A row of a track composition, kept in the composition (`tracks`) with its name, mute or output, lock and sync: video tracks (V1, V2, …, a higher one drawn on top) hold pictures, audio tracks (A1, A2, …) hold sound. An element names its track by id; one element at a time on a track.
 _Avoid_: layer, lane, channel
 
 **Ripple** (波纹):
@@ -297,7 +297,7 @@ An edit that moves what comes after it on the tracks it names by as much as it l
 _Avoid_: shift, push, close gap
 
 **Sync lock** (同步锁):
-A track's switch in the Studio saying whether a ripple moves it too. Kept per tab on the device, never in the document.
+A track's switch (`sync`, in the document) saying whether a ripple moves it too, for a person and an agent alike.
 _Avoid_: link, track lock (that stops edits)
 
 **Magnetic V1** (磁性):
