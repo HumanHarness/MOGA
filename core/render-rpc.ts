@@ -1,0 +1,136 @@
+// Rendering a composition to a video and following its job, as the Studio's export queue does: the inputs the operation
+// registry and the Studio's Hono client share for pin, render, jobs and cancel, and what each answers.
+import { timeFields } from './timeline-rpc.ts';
+import { CODECS, PRESETS } from '../ops/encode.ts';
+
+/** Input properties every render-like operation shares (ops/registry/inputs.ts S spreads them). */
+export const renderFields = {
+  theme: { type: 'string', enum: ['light', 'dark'] },
+  element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
+  lang: {
+    type: 'string',
+    pattern: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
+    description: 'Language to show (e.g. en). Default: the source language the documents are written in; others come from locales/<lang>.json',
+  },
+  background: {
+    type: 'boolean',
+    default: false,
+    description: 'Return a job at once and render in the background (MCP and HTTP only); follow it with jobs, stop it with cancel',
+  },
+} as const;
+
+const JOB = { type: 'string', description: 'The job id render or jobs returned (render-1)' } as const;
+
+export const renderInputs = {
+  pin: {
+    type: 'object',
+    required: ['composition'],
+    properties: { composition: timeFields.composition, lang: renderFields.lang, release: { type: 'boolean', default: false } },
+  },
+  render: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition: timeFields.composition,
+      element: renderFields.element,
+      from: timeFields.time,
+      to: timeFields.time,
+      theme: renderFields.theme,
+      lang: {
+        ...renderFields.lang,
+        pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$',
+        description: renderFields.lang.description + '. "all" renders one video per language',
+      },
+      quality: { enum: ['final', 'draft'], default: 'final', description: 'final: x264 medium, CRF 18; draft: x264 ultrafast, CRF 26, for a quick check' },
+      encode: {
+        type: 'object',
+        description:
+          'Advanced encoding, over quality: codec (h264; h265 for smaller files; vp9 writes a WebM and prores a ProRes .mov, the two that keep transparency), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default; ProRes has none) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply; it has no ProRes.',
+        additionalProperties: false,
+        properties: {
+          codec: { enum: [...CODECS] },
+          crf: { type: 'number', minimum: 0, maximum: 51 },
+          bitrate: { type: 'number', minimum: 100, maximum: 200000 },
+          preset: { enum: [...PRESETS] },
+          keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
+          audio: { type: 'number', minimum: 32, maximum: 512 },
+        },
+      },
+      alone: {
+        type: 'boolean',
+        default: false,
+        description: 'With element: that element by itself, the frame cut to its box (the whole frame when it has no size)',
+      },
+      transparent: {
+        type: 'boolean',
+        default: false,
+        description:
+          'No ground: the video keeps its alpha channel (codec vp9, the default then, or prores). A composition whose background is "transparent" keeps it in vp9 or prores without this; in an MP4 it is black',
+      },
+      scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
+      workers: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 8,
+        description: 'Pages painting at once; by default 3, fewer where the memory MOGA may use is short (memory)',
+      },
+      out: { type: 'string' },
+      absolute_out: { type: 'boolean', description: 'Return the saved file’s absolute path in out (default: project-relative).' },
+      background: renderFields.background,
+    },
+  },
+  jobs: {
+    type: 'object',
+    properties: {
+      job: JOB,
+      id: { type: 'string', description: 'Same as job' },
+      wait: { type: 'boolean', default: false },
+      cancel: { type: 'boolean', description: 'With job: stop it' },
+    },
+  },
+  cancel: { type: 'object', properties: { job: JOB, id: { type: 'string', description: 'Same as job' } } },
+} as const;
+
+/** ops/render-jobs.ts's Job, as the Studio reads it (test/operation-rpc.types.ts keeps the two the same). */
+export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
+export type Job = {
+  id: string;
+  kind: string;
+  input: unknown;
+  status: JobStatus;
+  done: number;
+  total: number;
+  started: string;
+  finished?: string;
+  result?: unknown;
+  error?: string;
+};
+/** A job still running when its call stopped waiting, with how to follow it. */
+export type NotedJob = Job & { note?: string };
+
+/** ops/render.ts's VideoResult (test/operation-rpc.types.ts keeps the two the same). */
+export type VideoResult = {
+  out: string;
+  /** The video's size in pixels. */
+  width?: number;
+  height?: number;
+  fromFrame: number;
+  toFrame: number;
+  frames: number;
+  rendered: number;
+  cached: number;
+  seconds: number;
+};
+/** What the written file holds, as ffprobe reads it back. */
+export type FileCheck =
+  | { playable: false; error: string }
+  | { playable: boolean; codec?: string; fps: number; frames?: number; seconds: number; bytes: number; audio: string | null; see: string };
+/** One rendered video, as render answers it. */
+export type RenderedVideo = VideoResult & { lang?: string; from: number; to: number; check: FileCheck };
+
+export type RenderResults = {
+  pin: { pin: string } | { released: boolean };
+  render: NotedJob | RenderedVideo | RenderedVideo[];
+  jobs: Job[] | NotedJob;
+  cancel: Job;
+};

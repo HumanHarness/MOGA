@@ -13,6 +13,7 @@ import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { op, rpc, WEB, type Timeline } from '../api';
+import type { RpcInput } from '../../core/operation-rpc.ts';
 import { composition, info, mode, playhead, selection, tabs, tellError, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -67,7 +68,7 @@ export type Entry = CloudFields & {
   /** When it was asked for (HH:MM), and once done how long the render took and the frames it drew. */
   at: string;
   took?: number;
-  input: Record<string, unknown>;
+  input: RpcInput<'render'> & { background: true };
   status: Status;
   done: number;
   total: number;
@@ -76,7 +77,6 @@ export type Entry = CloudFields & {
   error?: string;
 };
 type Result = { out: string; width?: number; height?: number; frames?: number; seconds?: number };
-type Job = { id: string; status: Status; done: number; total: number; result?: Result[] | Result; error?: string };
 
 export const queue = scoped<Entry[]>([]);
 let seq = 0; // entry keys: unique across windows
@@ -99,7 +99,7 @@ export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 
     height: 1080,
     fps: 30,
     at: new Date().toTimeString().slice(0, 5),
-    input: {},
+    input: { composition: '', background: true as const },
   };
   queue.update((q) => [...rows.map((r, i) => ({ ...base, ...r, key: -1 - i })), ...q.filter((e) => e.key >= 0)]);
 }
@@ -308,7 +308,7 @@ async function enqueue(folder?: string) {
       for (const l of ls) {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
         // reach these videos
-        const pin = (await op<{ pin: string }>('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
+        const pin = (await rpc('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
         const file = `${stem}${split && l ? '-' + l : ''}.${ext}`;
         const out = folder ? exportPath(folder, file) : `out/${file}`;
         added.push({
@@ -353,7 +353,7 @@ async function enqueue(folder?: string) {
       void drain();
     });
   } catch (e) {
-    await Promise.all(added.map(({ pin }) => op('pin', { composition: pin, release: true }, w).catch(() => {})));
+    await Promise.all(added.map(({ pin }) => rpc('pin', { composition: pin, release: true }, w).catch(() => {})));
     throw e;
   }
 }
@@ -394,19 +394,21 @@ async function runEntry(e: Entry): Promise<Entry> {
   try {
     p({ status: 'running' });
     // perf: on click (a video the person queued to export)
-    const started = await op<Job>('render', e.input, w);
+    const started = await rpc('render', e.input, w);
     p({ job: started.id });
     let j = started;
     while (j.status === 'running') {
       await sleep(400);
-      j = await op<Job>('jobs', { job: started.id }, w);
+      j = await rpc('jobs', { job: started.id }, w);
       p({ done: j.done, total: j.total });
     }
     if (j.status !== 'done') {
       p({ status: j.status, error: j.error });
       if (j.status === 'failed') failed(e, j.error);
     } else {
-      const r = Array.isArray(j.result) ? j.result[0] : j.result;
+      // a finished render job holds what render answers: its video, or one a language
+      const result = j.result as Result[] | Result | undefined;
+      const r = Array.isArray(result) ? result[0] : result;
       const out = r?.out;
       if (!out) throw new Error(tr('notify.export_failed'));
       await w.run(() => deliverExport(out));
@@ -437,10 +439,10 @@ const failed = (e: Entry, error?: string) =>
 
 export async function stop(e: Entry) {
   if (e.status === 'waiting') {
-    void op('pin', { composition: e.pin, release: true }).catch(() => {});
+    void rpc('pin', { composition: e.pin, release: true }).catch(() => {});
     return patch(e.key, { status: 'cancelled' });
   }
-  if (e.status === 'running' && e.job) await op('cancel', { job: e.job }).catch(() => {});
+  if (e.status === 'running' && e.job) await rpc('cancel', { job: e.job }).catch(() => {});
 }
 export function retry(e: Entry) {
   // the pin went with the render that used it: a retry renders the composition as it is now

@@ -2567,24 +2567,18 @@ export const OPERATIONS: Operation[] = [
       return { file: rel(ctx, out) };
     },
   },
-  {
-    name: 'pin',
+  rpcOperation('pin', {
     writes: true,
     fr: 'FR4',
     description:
       'Freeze a composition as it is now, for a render later: returns a name (<composition>@<n>) that render takes as its composition and that keeps showing this version, whatever is edited after (its assets, translations and tokens too). A render of a pin releases it when it finishes; release=true drops one unused. Pins last while the server runs.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: { composition: S.composition, lang: S.lang, release: { type: 'boolean', default: false } },
-    },
     positional: ['composition'],
     run: (ctx, i) => {
       if (i.release) return { released: ctx.project.unpin(i.composition) };
       ctx.project.get('compositions', i.composition); // fails when there is no such composition
       return { pin: ctx.project.pin(i.composition, i.lang) };
     },
-  },
+  }),
   ...RENDER_OPERATIONS,
   {
     name: 'preview',
