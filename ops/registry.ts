@@ -2353,19 +2353,17 @@ export const OPERATIONS: Operation[] = [
     },
   },
   // ------------------------------------------------------------------ check & render
-  {
-    name: 'lint',
+  rpcOperation('lint', {
     fr: 'FR3',
     description:
       'Lint a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, lang: S.lang, render: { type: 'boolean', default: true } } },
     positional: ['composition'],
     run: async (ctx, i) => {
       needTarget(i);
       const r = await lint(ctx, i);
       return { ...r, issues: r.issues.map(byElement) };
     },
-  },
+  }),
   {
     name: 'motion',
     fr: 'FR3',
@@ -3111,7 +3109,7 @@ export const ANY_PROJECT = new Set([
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
-function byElement<I extends { layer?: string }>({ layer, ...x }: I): Omit<I, 'layer'> & { element?: string } {
+function byElement({ layer, ...x }: MG.Issue) {
   return layer === undefined ? x : { element: layer, ...x };
 }
 

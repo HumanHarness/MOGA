@@ -18,6 +18,7 @@ test/camera-view.test.ts
 test/carry-over.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
+test/chat-store-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
 test/cloud-renders.test.ts

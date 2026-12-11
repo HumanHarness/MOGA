@@ -8,7 +8,7 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { op, type Chat, type ChatSummary, type Message } from '../api';
+import { op, rpc, type Chat, type ChatSummary, type Message } from '../api';
 import { here } from '../scope';
 import { orchestratorOn } from './orchestration';
 import { chat, chats, engines, newChat, openChat, reloadChats, sessionsOpen } from '../store';
@@ -183,6 +183,6 @@ export const sender = (m: Message) => tr(m.from === 'orchestrator' ? 'chat.orche
 export async function resolveAssignment(c: Chat, reopen = false) {
   const w = here();
   await op('resolve_assignment', { orchestrator: c.parent, chat: c.id, ...(reopen ? { reopen } : {}) });
-  const [saved] = await Promise.all([op<Chat>('get_chat', { id: c.id }, w), reloadChats(w)]);
+  const [saved] = await Promise.all([rpc('get_chat', { id: c.id }, w), reloadChats(w)]);
   w.run(() => chat()?.id === c.id && chat.set(saved));
 }

@@ -6,6 +6,8 @@ import { renderFields } from '../../core/render-rpc.ts';
 import { formatFields } from '../../core/composition-rpc.ts';
 import { MOTION_LIST, UNIT, oneOrMany } from '../../core/edit-rpc.ts';
 export { MOTION_LIST, UNIT, oneOrMany };
+import { ENGINE, MODEL, PROVIDER } from '../../core/chat-rpc.ts';
+export { ENGINE, MODEL, PROVIDER };
 import { type In } from '../operation.ts';
 import { MG, type Target } from '../project.ts';
 import type { Context } from '../context.ts';
@@ -27,16 +29,6 @@ export const S = {
   element: renderFields.element,
   lang: renderFields.lang,
   background: renderFields.background,
-};
-export const ENGINE = {
-  enum: ['api', 'claude', 'codex', 'deepseek'],
-  description:
-    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
-};
-export const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
-export const PROVIDER = {
-  type: 'string',
-  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
 };
 // The command line waits for every render: its process ends with the command.
 export const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
