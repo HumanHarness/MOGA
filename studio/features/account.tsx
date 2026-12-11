@@ -16,9 +16,9 @@ import { scopeEffect } from '../scope';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { here, type Win } from '../scope';
-import type { HubUser, SignIn } from '../../core/account-rpc.ts';
+import type { HubUser, MyPackage, SignIn } from '../../core/account-rpc.ts';
 import { ask as cachedAsk } from '../query';
 import { mode, tell, tellError } from '../store';
 import { Identity } from './identity';
@@ -364,27 +364,7 @@ export function contentsLine(c: Record<string, number> | undefined): string {
 // ---- Settings → 账号: who is signed in, their name and picture, and the packages they published
 
 /** What 我的 lists, with whether this project has the component to publish a next version from (local). */
-export type MyPackage = {
-  name: string;
-  tag: string;
-  title: string;
-  version: string | null;
-  imports: number;
-  projects?: number;
-  listed?: boolean;
-  local?: boolean;
-  previews: Record<string, string>;
-  placeholders?: Record<string, string>;
-  kind?: string;
-  contents?: Record<string, number>;
-  folder?: string;
-  /** the publisher chose the cover */
-  cover?: boolean;
-  /** private until MOGA approves a request to list it (hub_request_public) */
-  visibility?: 'public' | 'private';
-  review?: 'pending' | 'approved' | 'rejected';
-  review_reason?: string;
-};
+export type { MyPackage };
 
 const profName = signal('');
 const profPicture = signal<string | null | undefined>(undefined);
@@ -405,19 +385,16 @@ const openCover = (c: MyPackage) => {
   covering.set(c);
 };
 async function saveCover(reset: boolean) {
+  const w = here();
   const c = covering();
   if (!c) return;
   coverBusy.set(true);
   coverError.set('');
   try {
-    await op('hub_cover', reset ? { name: c.name, reset: true } : { name: c.name, image_data: newCover()!.data });
+    await rpc('hub_cover', reset ? { name: c.name, reset: true } : { name: c.name, image_data: newCover()!.data }, w);
     covering.set(null);
-    tell(
-      tr(reset ? 'account.cover_reset_done' : 'account.cover_saved', {
-        name: c.name,
-      }),
-    );
-    await loadMine();
+    w.run(() => tell(tr(reset ? 'account.cover_reset_done' : 'account.cover_saved', { name: c.name })));
+    await loadMine(w);
   } catch (e) {
     coverError.set((e as Error).message);
   } finally {
@@ -425,8 +402,8 @@ async function saveCover(reset: boolean) {
   }
 }
 
-export const loadMine = () =>
-  cachedAsk(['hub_mine', 'account'], () => op<{ packages: MyPackage[] }>('hub_mine')).then(
+export const loadMine = (w = here()) =>
+  cachedAsk(['hub_mine', 'account'], () => rpc('hub_mine', {}, w)).then(
     (r) => (myError.set(''), myPackages.set(r.packages)),
     (e) => (myPackages.set([]), myError.set((e as Error).message)),
   );
@@ -475,7 +452,7 @@ async function act<R>(c: MyPackage, run: (w: Win) => Promise<R>, said: (r: R) =>
   try {
     const r = await run(w);
     w.run(() => tell(said(r)));
-    await loadMine();
+    await loadMine(w);
   } catch (e) {
     w.run(() => tellError((e as Error).message, e));
   } finally {
@@ -558,7 +535,7 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
               onPress={() =>
                 void act(
                   c,
-                  (w) => op<{ visibility?: string }>('hub_request_public', { name: c.name }, w),
+                  (w) => rpc('hub_request_public', { name: c.name }, w),
                   (r) => tr(r.visibility === 'public' ? 'account.public_now' : 'account.requested_now', { name: c.name }),
                 )
               }
@@ -573,7 +550,7 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
             onPress={() =>
               void act(
                 c,
-                (w) => op(off ? 'hub_relist' : 'hub_unlist', { name: c.name }, w),
+                (w) => rpc(off ? 'hub_relist' : 'hub_unlist', { name: c.name }, w),
                 () =>
                   tr(off ? 'account.relisted_now' : 'account.unlisted_now', {
                     name: c.name,
@@ -760,7 +737,7 @@ function DeleteDialog() {
             if (c)
               void act(
                 c,
-                (w) => op('hub_delete', { name: c.name }, w),
+                (w) => rpc('hub_delete', { name: c.name }, w),
                 () => tr('account.deleted_now', { name: c.name }),
               );
           }}

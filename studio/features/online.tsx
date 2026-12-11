@@ -14,7 +14,7 @@ import { Chip } from '../ui/chip';
 import { Empty, Picture } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { concentric } from '../ui/shape';
-import { op } from '../api';
+import { op, rpc } from '../api';
 import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
 import { bind, here } from '../scope';
@@ -115,6 +115,7 @@ const searchKind = (f: PackageFilter | undefined) => (f === 'all' || f === 'bund
 
 /** Asks the Hub for what matches the search words: the first page, or with `next` the page after the cards shown. */
 async function searchOnline(o: Online, q: string, next = false) {
+  const w = here();
   // an item chip or a media chip lists items one by one (market-items.tsx), not packages
   if (isMediaFilter(o.kind()) || isItemFilter(o.kind())) return;
   const ask = next ? o.asked.n : ++o.asked.n;
@@ -125,7 +126,7 @@ async function searchOnline(o: Online, q: string, next = false) {
   const [key, read] = o.favs()
     ? ([['hub_favorites'], () => op<{ favorites: { title: string; package?: HubCard }[] }>('hub_favorites')] as const)
     : o.mine()
-      ? ([['hub_mine', o.space()], () => op<{ packages: HubCard[] }>('hub_mine', o.space() ? { space: o.space() } : {})] as const)
+      ? ([['hub_mine', o.space()], () => rpc('hub_mine', o.space() ? { space: o.space() } : {}, w)] as const)
       : ([
           ['hub_search', q.trim(), o.limit, offset, o.sort(), searchKind(o.kind()) ?? '', o.tag()],
           () =>
