@@ -64,6 +64,52 @@ test('a picture replaced under the same name renders again where it shows, and n
   assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
 });
 
+test("a file a code element's page loads from the project, replaced under the same name, renders that element again", async () => {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  fs.mkdirSync(path.join(dir, 'media/lib'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media/lib/paint.js'), 'window.PAINT = "#f00"');
+  fs.writeFileSync(path.join(dir, 'media/lib/other.js'), 'unused');
+  const { registry } = await import('../ops/registry.ts');
+  await registry.run('put_composition', { name: 'c', composition: { meta: { width: 32, height: 24, fps: 4, duration: 1 }, elements: [] } }, ctx);
+  const page = '<script src="/media/lib/paint.js"></script><script>window.seek = () => (document.body.style.background = window.PAINT)</script>';
+  await registry.run('add_code', { composition: 'c', html: page, w: 16, h: 12 }, ctx);
+  const keys = keysOf(dir, 'c');
+  const before = keys();
+  fs.writeFileSync(path.join(dir, 'media/lib/other.js'), 'not loaded by the page');
+  assert.equal(changed(before, keys()), 0);
+  fs.writeFileSync(path.join(dir, 'media/lib/paint.js'), 'window.PAINT = "#00f" ');
+  assert.equal(changed(before, keys()), before.length);
+});
+
+test("a picture a kept site's piece shows, replaced under the same name, renders the piece again", async () => {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  fs.mkdirSync(path.join(dir, 'sites/demo/html'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'sites/demo/img'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'sites/demo/img/logo.png'), 'one');
+  fs.writeFileSync(path.join(dir, 'sites/demo/img/other.png'), 'one');
+  fs.writeFileSync(path.join(dir, 'sites/demo/html/hero.html'), '<div style="width:40px"><img src="/sites/demo/img/logo.png"></div>');
+  const { registry } = await import('../ops/registry.ts');
+  await registry.run(
+    'put_composition',
+    {
+      name: 's',
+      composition: {
+        meta: { width: 64, height: 48, fps: 4, duration: 1 },
+        elements: [{ id: 'hero', type: 'html', props: { x: 32, y: 24, w: 40, src: '/sites/demo/html/hero.html' } }],
+      },
+    },
+    ctx,
+  );
+  const keys = keysOf(dir, 's');
+  const before = keys();
+  fs.writeFileSync(path.join(dir, 'sites/demo/img/other.png'), 'not shown');
+  assert.equal(changed(before, keys()), 0);
+  fs.writeFileSync(path.join(dir, 'sites/demo/img/logo.png'), 'another picture');
+  assert.equal(changed(before, keys()), before.length);
+});
+
 test('keys kept with one compiled snapshot are checked against its file stamps', () => {
   const dir = tmpProject('sample');
   const ctx = createContext(dir);

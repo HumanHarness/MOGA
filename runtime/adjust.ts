@@ -204,7 +204,12 @@ function glPass(width: number, height: number): Pass | null {
     g2.globalCompositeOperation = 'copy';
     g2.drawImage(off, 0, 0);
     g2.globalCompositeOperation = 'source-over';
+    if (again) {
+      again = false;
+      canvas.requestPaint();
+    }
   };
+  let again = false;
   canvas.onpaint = draw;
   let cubeSet: Cube | null | undefined;
   return {
@@ -226,6 +231,7 @@ function glPass(width: number, height: number): Pass | null {
       }
       // the grade can change while nothing under it does (a keyed exposure over a still frame)
       canvas.requestPaint();
+      again = true;
     },
   };
 }
