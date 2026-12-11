@@ -13,6 +13,7 @@ test/bake-prune.test.ts
 test/bake-store.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
+test/blur-steps.test.ts
 test/bundles.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
@@ -21,9 +22,13 @@ test/carry-over.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
 test/chat-store-rpc.test.ts
+test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
+test/cloud-projects-rpc.test.ts
+test/cloud-renders-rpc.test.ts
 test/cloud-renders.test.ts
+test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
@@ -138,6 +143,7 @@ test/live-sync.test.ts
 test/live-view.test.ts
 test/locales.test.ts
 test/log.test.ts
+test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
 test/mcp.test.ts
@@ -148,6 +154,8 @@ test/media-state.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
+test/model-rpc.test.ts
+test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
 test/near.test.ts
@@ -210,6 +218,7 @@ test/separate-compositions.test.ts
 test/sequence.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
+test/share-rpc.test.ts
 test/space-audit.test.ts
 test/space-personal.test.ts
 test/space-projects.test.ts

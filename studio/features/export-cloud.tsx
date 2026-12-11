@@ -22,7 +22,7 @@ export async function toCloud(e: Video, patch: Patch) {
   if (e.status !== 'done' || !e.out) return p({ cloud: 'asked', cloudError: undefined });
   p({ cloud: 'uploading', cloudError: undefined });
   try {
-    const r = await sendRender(e.out, e.composition);
+    const r = await sendRender(e.out, e.composition, w);
     p({ cloud: 'done', cloudId: r.id });
     w.run(() => tell(tr('export.cloud_done', { file: r.name })));
   } catch (err) {

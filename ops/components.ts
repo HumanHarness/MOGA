@@ -81,10 +81,29 @@ export function checkSource(tag: string, name: SourceName, code: string): void {
   try {
     stripTypeScriptTypes(code);
   } catch (e) {
-    throw new Error(`${tag}: ${name} does not parse: ${(e as Error).message.split('\n')[0]}`);
+    throw new Error(`${tag}: ${name} does not parse: ${syntaxAt(name, code) ?? (e as Error).message.split('\n')[0]}`);
   } finally {
     process.emitWarning = emit;
   }
+}
+
+/** Where a source fails to parse, as `file:line:column message`: Node's parser names no place, esbuild does (the web
+ * version has no esbuild and says only what is wrong). */
+function syntaxAt(name: SourceName, code: string): string | undefined {
+  let es: Esbuild;
+  try {
+    es = loadEsbuild();
+  } catch {
+    return undefined;
+  }
+  try {
+    es.transformSync(code, { loader: name.endsWith('x') ? 'tsx' : name.endsWith('.ts') ? 'ts' : 'js', format: 'esm' });
+  } catch (e) {
+    const first = (e as { errors?: { text: string; location?: { line: number; column: number; lineText?: string } | null }[] }).errors?.[0];
+    const l = first?.location;
+    if (l) return `${name}:${l.line}:${l.column + 1} ${first.text}${l.lineText ? ` (${l.lineText.trim()})` : ''}`;
+  }
+  return undefined;
 }
 
 // esbuild, loaded only when a component needs bundling (not in the web version, which has no native programs)
@@ -290,7 +309,9 @@ export function buildError(projectDir: string, tag: string): string | null {
  * Writes a component's source and/or schema, checked first: the source must build. A source in another language
  * than the one there replaces it (a folder keeps one). Anything that fails leaves the folder as it was.
  */
-export function writeComponent(projectDir: string, tag: string, w: { name?: SourceName; code?: string; schema?: unknown }): void {
+/** Writes a component's source and/or schema, checked first; one that does not build leaves it as it was. `check` does
+ * every check, the build included, and then leaves it as it was anyway. */
+export function writeComponent(projectDir: string, tag: string, w: { name?: SourceName; code?: string; schema?: unknown; check?: boolean }): void {
   const f = componentFiles(projectDir, tag);
   if (w.code === undefined && w.schema === undefined) throw new Error('give code, schema or both');
   if (!fs.existsSync(f.dir) && (w.code === undefined || w.schema === undefined))
@@ -314,12 +335,16 @@ export function writeComponent(projectDir: string, tag: string, w: { name?: Sour
       moduleCode(projectDir, tag);
     }
   } catch (e) {
+    putBack();
+    throw e;
+  }
+  if (w.check) putBack();
+  function putBack() {
     for (const [file, text] of before) {
       if (text === null) fs.rmSync(file, { force: true });
       else fs.writeFileSync(file, text);
     }
     if (!fs.readdirSync(f.dir).length) fs.rmSync(f.dir, { recursive: true });
-    throw e;
   }
 }
 

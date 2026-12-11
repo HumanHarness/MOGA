@@ -7,44 +7,17 @@ import { signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
-import { base, op } from '../api';
+import { base, rpc } from '../api';
+import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
+import type { CloudSyncStatus, LiveState } from '../../core/cloud-rpc.ts';
 import { info, launching, tell, tellError } from '../store';
-import { here, onScope, scoped, scopedComputed } from '../scope';
+import { here, onScope, scoped, scopedComputed, type Win } from '../scope';
 import { account } from './account';
 import { when } from './history';
 import { cancelHeld } from './held-value';
 
-type Last = { state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error'; at: string; theirs?: string; error?: string };
-type Live =
-  /** deleted: when this project's cloud project was deleted (here or on another device); the folder stays */
-  | { state: 'off'; deleted?: string }
-  | {
-      state: 'connecting' | 'live' | 'offline' | 'error';
-      room: string;
-      rev: number;
-      joining?: true;
-      dropped?: number;
-      over?: { n: number; by: string[]; mine: boolean };
-      /** past the plan's limit or the organization unpaid: this copy is a reader and changes nothing (ops/live-options.ts) */
-      read?: string;
-      uploading?: { file: string; done: number; total: number };
-      incoming?: Record<string, { done: number; total: number; name?: string }>;
-      fetching?: Record<string, { done: number; total: number }>;
-      full?: string;
-      error?: string;
-      /** offline so long it stopped asking the room: 重新连接 (live_sync_reconnect) starts it again */
-      paused?: boolean;
-    };
-type Status = {
-  auto: boolean;
-  live: boolean;
-  liveSync: Live;
-  signedIn: boolean;
-  project: string | null;
-  snapshot: string | null;
-  last: Last | null;
-  syncing?: boolean;
-};
+type Status = CloudSyncStatus;
+type Live = LiveState;
 
 const status = scoped<Status | null>(null);
 /** This window's project's sync, as cloud_sync_status last said (null before it has). */
@@ -101,7 +74,7 @@ export const cloudStatusNow = () => {
 const load = (w = here()) => {
   // an answer about the project that was in front: kept only if it still is
   const id = w.run(() => info()?.id);
-  return op<Status>('cloud_sync_status', {}, w).then(
+  return rpc('cloud_sync_status', {}, w).then(
     (s) => w.run(() => info()?.id === id && status.set(s)),
     () => {},
   );
@@ -156,7 +129,7 @@ onScope((s) => {
           gone = l.deleted;
           tell(tr('cloud.live_deleted'));
           // seen: a local project from now on, told once even across restarts (ops/project-link.ts left)
-          void op('live_sync_seen', {}, s).catch(() => {});
+          void rpc('live_sync_seen', {}, s).catch(() => {});
         }
         // edits made away that another copy's deletion left nowhere to go: said once; they stay in the history
         const n = l && l.state !== 'off' ? (l.dropped ?? 0) : 0;
@@ -168,7 +141,7 @@ onScope((s) => {
           const by = o.by.join('、') || tr('cloud.live_over_someone');
           tell(tr(o.mine ? 'cloud.live_overwritten' : 'cloud.live_overwrote', { n: o.n, by }), {
             label: tr(o.mine ? 'cloud.live_over_mine_back' : 'cloud.live_over_theirs_back'),
-            run: () => void op('live_sync_restore', {}),
+            run: () => void rpc('live_sync_restore', {}, s),
           });
         }
         over = o?.n ?? 0;
@@ -183,17 +156,19 @@ onScope((s) => {
   ask();
 });
 
-export function act(name: string, input: Record<string, unknown>, done?: (r: any) => string) {
-  return syncAction(() => op(name, input), done);
+export function act<N extends RpcName>(name: N, input: RpcInput<N>, done?: (r: RpcResults[N]) => string) {
+  return syncAction((w) => rpc(name, input, w), done);
 }
 
-export async function syncAction<T>(work: () => Promise<T>, done?: (r: T) => string) {
+/** Runs work for this window's project, with its busy mark; what it says, a failure and the status asked again after
+ * stay in the window that started it. */
+export async function syncAction<T>(work: (w: Win) => Promise<T>, done?: (r: T) => string) {
   const w = here();
   const pending = projectBusy.of(w)();
   const current = () => !w.closed && projectBusy.of(w)() === pending;
   pending.set(true);
   try {
-    const r = await work();
+    const r = await work(w);
     if (done && current()) w.run(() => tell(done(r)));
   } catch (e) {
     if (current()) w.run(() => tellError((e as Error).message, e));
@@ -203,7 +178,8 @@ export async function syncAction<T>(work: () => Promise<T>, done?: (r: T) => str
   }
 }
 /** The cloud's newer save, opened as another project beside this one (both stay as they are). */
-export const openTheirs = () => act('cloud_pull', {}, (r) => (r.opened ? tr('cloud.sync_opened', { name: r.opened.name }) : tr('cloud.sync_current')));
+export const openTheirs = () =>
+  act('cloud_pull', {}, (r) => ('opened' in r && r.opened ? tr('cloud.sync_opened', { name: r.opened.name }) : tr('cloud.sync_current')));
 /** This computer's version, saved over the other one (which stays in the cloud's history). */
 export const keepMine = () => act('cloud_save', { force: true }, () => tr('cloud.sync_kept'));
 

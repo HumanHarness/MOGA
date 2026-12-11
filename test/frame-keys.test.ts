@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compile, type Doc, type Layer } from '../core/core.ts';
+import { compile, pathAt, type Doc, type Layer } from '../core/core.ts';
 import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
@@ -215,4 +215,42 @@ test('a one-frame curve with identical endpoints changes only the shutter sample
       ),
     );
   }
+});
+
+test('an element that moves only along its path of stops keys each frame by where it is', () => {
+  // Two paths from the same first stop: it rests there, then glides to the second (core/pointer-path.ts), so the
+  // frames before it leaves are the same and those after differ (render-graph row 8).
+  const film = (to: { x: number; y: number }): Doc => ({
+    version: 2,
+    meta: { width: 96, height: 64, fps: 4, duration: 3 },
+    elements: [
+      {
+        id: 'box',
+        type: 'shape',
+        path: [
+          { at: 0, x: 10, y: 10 },
+          { at: 2, ...to },
+        ],
+        props: { x: 32, y: 32, w: 20, h: 12 },
+      },
+    ],
+  });
+  const keys = (to: { x: number; y: number }) => {
+    const c = compile(film(to), {});
+    const ns = Array.from({ length: c.frames }, (_, n) => n);
+    return [ns.map(bakeFrameKeyer(c, 'light')), frameKeys(c, ns, { scale: 1, quality: 90 })];
+  };
+  const a = keys({ x: 50, y: 30 });
+  const b = keys({ x: 80, y: 50 });
+  const stops = (to: { x: number; y: number }) => [
+    { at: 0, x: 10, y: 10 },
+    { at: 2, ...to },
+  ];
+  const moved = a[0]!.map((_, n) => JSON.stringify(pathAt(stops({ x: 50, y: 30 }), n / 4)) !== JSON.stringify(pathAt(stops({ x: 80, y: 50 }), n / 4)));
+  assert.ok(moved.filter(Boolean).length >= 4 && !moved[0]);
+  for (const i of [0, 1])
+    assert.deepEqual(
+      a[i]!.map((k, n) => k !== b[i]![n]),
+      moved,
+    );
 });

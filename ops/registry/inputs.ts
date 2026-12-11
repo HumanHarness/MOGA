@@ -1,13 +1,11 @@
-// What operations share about their input: schema pieces (an element or a group, the common properties in S, the
-// agent's engine, model and provider, a list of motion presets) and the small helpers that read an input (the
-// composition or asset it names, a stretch of time or history). Part of the operation registry (DP6).
+// What operations share about their input: schema pieces (an element or a group, the common properties in S, a list of
+// motion presets) and the small helpers that read an input (the composition or asset it names, a stretch of time or
+// history). Part of the operation registry (DP6).
 import { timeFields } from '../../core/timeline-rpc.ts';
 import { renderFields } from '../../core/render-rpc.ts';
 import { formatFields } from '../../core/composition-rpc.ts';
 import { MOTION_LIST, UNIT, oneOrMany } from '../../core/edit-rpc.ts';
 export { MOTION_LIST, UNIT, oneOrMany };
-import { ENGINE, MODEL, PROVIDER } from '../../core/chat-rpc.ts';
-export { ENGINE, MODEL, PROVIDER };
 import { type In } from '../operation.ts';
 import { MG, type Target } from '../project.ts';
 import type { Context } from '../context.ts';

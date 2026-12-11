@@ -39,12 +39,18 @@ import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.t
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
+import { cloudInputs, type CloudResults } from './cloud-rpc.ts';
+import { shareInputs, type ShareResults } from './share-rpc.ts';
+import { cloudRenderInputs, type CloudRenderResults } from './cloud-renders-rpc.ts';
+import { usageInputs, type UsageResults } from './usage-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
 import { editInputs, type EditResults } from './edit-rpc.ts';
 import { frameInputs, type FrameResults } from './frame-rpc.ts';
 import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
+import { chatTurnInputs, type ChatTurnResults } from './chat-turn-rpc.ts';
+import { modelInputs, type ModelResults } from './model-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -99,12 +105,18 @@ export const rpcInputs = {
   ...renderInputs,
   ...accountInputs,
   ...betaInputs,
+  ...cloudInputs,
+  ...shareInputs,
+  ...cloudRenderInputs,
+  ...usageInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
   ...editInputs,
   ...frameInputs,
   ...chatStoreInputs,
+  ...chatTurnInputs,
+  ...modelInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -314,12 +326,18 @@ export type RpcResults = CurvePresetResults &
   RenderResults &
   AccountResults &
   BetaResults &
+  CloudResults &
+  ShareResults &
+  CloudRenderResults &
+  UsageResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
   EditResults &
   FrameResults &
   ChatStoreResults &
+  ChatTurnResults &
+  ModelResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {

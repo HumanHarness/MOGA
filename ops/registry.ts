@@ -12,7 +12,7 @@ import { revert as revertCommit } from './revert.ts';
 import type { LibraryRow as Row, Kind, MediaKind, TemplateSummary } from '../core/library.ts';
 import { compositionSource, inlineLibraryRows } from './library-compositions.ts';
 import { sortRows } from './library-sort.ts';
-import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
+import { idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +36,7 @@ import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { aboutImported, DESCRIBE_OPERATION, TAGS_INPUT, FILING_OPERATIONS, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
-import { GRID, look, referenceStill } from './registry/look.ts';
+import { LOOK, referenceStill } from './registry/look.ts';
 import { clipTimeline } from './registry/clip-timeline.ts';
 import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
@@ -112,10 +112,11 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
-import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
+import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
 import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
+import { PROFILE } from './registry/profile.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -698,7 +699,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }; with more than 6 params, give each its x-moga-group (the visible part of the picture it changes), else the answer's review lists the ones without. Both are checked first, and the source must build: a failure leaves the component as it was. Look at it with preview_component.",
+      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }; with more than 6 params, give each its x-moga-group (the visible part of the picture it changes), else the answer's review lists the ones without. Both are checked first, and the source must build: a failure leaves the component as it was, with the file, line and column at fault. check: true only checks (the build included) and changes nothing. Look at it with preview_component.",
     mutates: true,
     input: {
       type: 'object',
@@ -713,10 +714,15 @@ export const OPERATIONS: Operation[] = [
             '{ title, description, properties: { <prop>: { type, default, title, description, enum?, minimum?, maximum?, x-moga-group?, x-m3e-animatable?, x-m3e-text? } } }',
         },
         tags: TAGS_INPUT,
+        check: { type: 'boolean', default: false, description: 'Only check the schema and that the source builds; write nothing' },
       },
     },
     positional: ['tag'],
     run: (ctx, i) => {
+      if (i.check) {
+        writeComponent(ctx.project.dir, i.tag, { name: i.file, code: i.code, schema: i.schema, check: true });
+        return { tag: i.tag, checked: true, ...(i.schema ? schemaReview(i.tag, i.schema) : {}) };
+      }
       writeComponent(ctx.project.dir, i.tag, { name: i.file, code: i.code, schema: i.schema });
       tagMade(ctx.project, 'component', i.tag, i.tags);
       const used = ctx.project
@@ -2271,12 +2277,10 @@ export const OPERATIONS: Operation[] = [
     },
   },
   // ------------------------------------------------------------------ conversations with an agent
-  {
-    name: 'list_plugins',
+  rpcOperation('list_plugins', {
     fr: 'FR7',
     description:
       'Panels a project adds to the Studio: plugins/<id>/plugin.json { title, icon?, place: "side" | "sub", entry? (default index.html) }. The Studio shows each page in a panel; the page calls operations at /api/ops/<name> like any client, and gets what is open and the playhead over postMessage. A plugin with a built-in panel\'s id (chat, library, settings, timeline) replaces it. Returns each plugin\'s id, title, icon, place and entry; to add one, write plugins/<id>/ with your file tools.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const root = path.join(ctx.project.dir, 'plugins');
       if (!fs.existsSync(root)) return [];
@@ -2295,7 +2299,7 @@ export const OPERATIONS: Operation[] = [
           };
         });
     },
-  },
+  }),
   ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
   ...CHAT_OPERATIONS,
@@ -2419,58 +2423,8 @@ export const OPERATIONS: Operation[] = [
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
   }),
-  {
-    name: 'look',
-    idempotent: true,
-    fr: 'FR4',
-    description:
-      'See a composition, asset, reference video, picture or video under media/, component or judged example as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
-    input: {
-      type: 'object',
-      properties: {
-        composition: S.composition,
-        asset: S.asset,
-        reference: S.reference,
-        media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
-        component: { type: 'string', description: 'Component tag' },
-        example: { type: 'string', description: 'Judged example id' },
-        t: {
-          anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],
-          description: 'A time (2.5 or "80f"), or a JSON list of times ([0.5, 11], a list, not a string) for a contact sheet of those frames',
-        },
-        from: S.time,
-        to: S.time,
-        element: S.element,
-        grid: GRID,
-        max_edge: { type: 'integer', minimum: 256, maximum: 2048, default: 1280, description: 'Longer side of the image, px' },
-        theme: S.theme,
-        lang: S.lang,
-      },
-    },
-    positional: ['composition', 't'],
-    image: true,
-    run: async (ctx, i) => {
-      const seen = await look(ctx, i);
-      // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking
-      const media = i.media ?? i.reference;
-      let ref = media
-        ? `media:${filePath(ctx.project.dir, String(media))}`
-        : i.component
-          ? `component:${i.component}`
-          : i.asset
-            ? `asset:${i.asset}`
-            : i.composition
-              ? `composition:${i.composition}`
-              : undefined;
-      if (!ref) return seen;
-      // a file by its id, as describe keeps it
-      if (ref.startsWith('media:')) ref = describedRef(ref, ctx.project.dir).ref;
-      const d = descriptionOf(ctx.project, ref);
-      if (d) return { ...seen, described: { text: d.text, ...(d.spans ? { spans: d.spans } : {}), ...(d.stale ? { stale: true } : {}) } };
-      // a composition changes as it is edited: only the files and parts it is made from are worth describing on sight
-      return ref.startsWith('composition:') ? seen : { ...seen, describe: `nothing describes ${ref} yet: say what it shows with describe (spans for a video)` };
-    },
-  },
+  LOOK,
+  PROFILE,
   {
     name: 'sheet',
     fr: 'FR4',

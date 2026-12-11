@@ -3,6 +3,7 @@ import { project, lensBlur, nearFade, depthIndex, linePoints, linePieces, type C
 import { clamp } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
 import { anchorOffset } from './props.ts';
+import { cssBlur, drawn } from './transitions.ts';
 
 /**
  * Places an element already painted flat (paintLayer: its own move, rotation, scale, opacity, blur) into the camera's
@@ -38,7 +39,7 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
   const blur = (Number(p.blur) || 0) + lensBlur(q.d, cam);
   e.dataset.blur = blur.toFixed(1);
   const k = Math.max(1e-3, (p.scale ?? 1) * q.s);
-  e.style.filter = blur > 0.05 ? `blur(${(blur / k).toFixed(2)}px)` : '';
+  e.style.filter = cssBlur(blur, k);
   return q.s;
 }
 
@@ -96,7 +97,7 @@ function paintLine(e: HTMLElement, p: Record<string, any>, line: number[][], cam
     svg.style.zIndex = depthIndex(d);
     svg.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
     const blur = (Number(p.blur) || 0) + lensBlur(d, cam);
-    svg.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+    svg.style.filter = cssBlur(blur);
     const sw = (Number(p.strokeWidth ?? 8) || 0) * k * s;
     // the piece's box: its points, with half its stroke (a miter at most twice that) on every side, whole pixels
     const pad = Math.ceil(sw) + 1;
@@ -173,12 +174,20 @@ export function setMotionLevel(m: unknown) {
 }
 setMotionLevel(new URLSearchParams(globalThis.location?.search).get('motion'));
 
-/** Sets the streak on f; false where the preview draws none (fast, a big layer): the layer is left as it is. */
+/** Sets the streak on f; false where the preview draws none (fast, a big layer; or a big layer that barely moved): the
+ * layer is left as it is. */
 export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): boolean {
   if (motion === 'fast' && w * h > BIG) return false;
   // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
   // along x and y, which is close enough on something that fills much of the frame
   const taps = w * h > BIG ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
+  // (copies a few px apart, softened by about half a step: a smooth streak with no halo across the motion). A softening
+  // the export leaves out is left out here too: WebKit draws it, and draws a filtered layer at its own size times the
+  // device's pixel ratio whatever the transforms above it, so on a whole shot a sub-pixel blur across the motion (a
+  // camera drifting or shaking) softened the whole frame, more so in a preview shown larger than the film
+  const sx = drawn(taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3),
+    sy = drawn(taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3);
+  if (taps === 1 && !sx && !sy) return false;
   if (f.childElementCount !== taps * 2 + 1) {
     f.replaceChildren();
     f.setAttribute('color-interpolation-filters', 'sRGB'); // average the colours as they are drawn, or a streak shifts hue
@@ -203,9 +212,6 @@ export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: num
     kids[i * 2]!.setAttribute('dx', (dx * u).toFixed(2));
     kids[i * 2]!.setAttribute('dy', (dy * u).toFixed(2));
   }
-  // (copies a few px apart, softened by about half a step: a smooth streak with no halo across the motion)
-  const sx = taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3,
-    sy = taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3;
   kids[taps * 2]!.setAttribute('stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
   // the region: the box and the reach of the streak each way (a fraction of the box; generous when the box is unknown)
   const reach = (d: number, s_: number, box: number) => (box > 0 ? Math.min(40, (Math.abs(d) / 2 + 3 * s_ + 4) / box) : 4);

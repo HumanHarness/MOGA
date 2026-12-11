@@ -164,7 +164,7 @@ function CloudCard(props: { p: Extract<Row<ProjectEntry>, { remote: object }>; w
     try {
       // a job of the import module, as a Hub package's download: its bar follows the server's download of the whole
       // project (cloud:<id>), its bytes against the size the cloud lists
-      const e = await openFromHub({ id: c().id, title: c().name, size: c().latestSize }, () => openCloud(c().id));
+      const e = await openFromHub({ id: c().id, title: c().name, size: c().latestSize }, () => openCloud(c().id, w));
       await w.run(() => enter(e.id));
     } catch (e) {
       if (!(e as { cancelled?: boolean }).cancelled) w.run(() => launchNote.set({ text: (e as Error).message, error: true }));
