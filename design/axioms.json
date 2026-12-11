@@ -390,6 +390,7 @@
         "core/render-rpc.ts",
         "core/account-rpc.ts",
         "core/beta-rpc.ts",
+        "core/cloud-rpc.ts",
         "core/export-rpc.ts",
         "core/diagnostics-rpc.ts",
         "core/composition-rpc.ts",

@@ -20,7 +20,7 @@ import { bring } from './media-state';
 import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
-import { act, busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncAction, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
+import { busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncAction, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
@@ -448,7 +448,12 @@ function CloudPanel() {
                 variant="filled"
                 disabled={busy() || !!s()?.syncing}
                 // the person asked for this cloud project here: a new one even when another has its name
-                onPress={() => void act('live_sync', { on: true, fresh: true }, () => tr('cloud.turned_on'))}
+                onPress={() =>
+                  void syncAction(
+                    (w) => op('live_sync', { on: true, fresh: true }, w),
+                    () => tr('cloud.turned_on'),
+                  )
+                }
                 testID="cloud-turn-on"
               />
             </>

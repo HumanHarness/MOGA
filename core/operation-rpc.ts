@@ -39,6 +39,7 @@ import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.t
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
+import { cloudInputs, type CloudResults } from './cloud-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
@@ -99,6 +100,7 @@ export const rpcInputs = {
   ...renderInputs,
   ...accountInputs,
   ...betaInputs,
+  ...cloudInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
@@ -314,6 +316,7 @@ export type RpcResults = CurvePresetResults &
   RenderResults &
   AccountResults &
   BetaResults &
+  CloudResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
