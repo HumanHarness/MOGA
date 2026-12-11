@@ -10,12 +10,25 @@ import {
   type FrameTimes,
   type TimeStretch,
 } from './timeline-rpc.ts';
+import { downloadInputs } from './download-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
 import type { Commit, ListedCommit } from './history.ts';
 import { changeInputs, historyInputs, type ChangeRange, type RestoreTarget, type ReviewDecision } from './change-rpc.ts';
 import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
-import type { CodebaseSummary, ExampleSummary, JudgedExample, Media, MediaState, Reference, Site, TemplateSummary } from './library.ts';
+import type {
+  Download,
+  FetchedMedia,
+  PendingMedia,
+  CodebaseSummary,
+  ExampleSummary,
+  JudgedExample,
+  Media,
+  MediaState,
+  Reference,
+  Site,
+  TemplateSummary,
+} from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -45,6 +58,7 @@ const { composition } = timeFields;
 const empty = { type: 'object', properties: {} } as const;
 
 export const rpcInputs = {
+  ...downloadInputs,
   ...curvePresetInputs,
   ...missingMediaInputs,
   ...changeInputs,
@@ -222,6 +236,8 @@ export type RpcResults = CurvePresetResults &
     elements_at: VisibleFrame | VisibleFrame[] | VisibleStretch;
     element_params: ElementParams;
     set_param: Doc & { fitted?: number; missed_by?: number };
+    fetch_media: FetchedMedia[] | PendingMedia[];
+    downloads: Download[] | Download;
     media_state: MediaState[];
     info: ProjectInfo;
     list_notes: ListedNote[];

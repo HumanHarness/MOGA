@@ -381,6 +381,7 @@
         "core/library-rpc.ts",
         "core/curve-preset-rpc.ts",
         "core/missing-media-rpc.ts",
+        "core/download-rpc.ts",
         "core/note-rpc.ts",
         "core/example-rpc.ts",
         "core/change-rpc.ts",

@@ -5,12 +5,12 @@
 // draws the stage again when one of those arrives. Everything else asks here instead of reading fetch_media,
 // downloads or the library on its own.
 import { signal, untracked } from 'nsh';
-import type { MediaPhase, MediaState } from '../../core/library.ts';
+import type { Download, MediaPhase, MediaState, PendingMedia } from '../../core/library.ts';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { base, rpc } from '../api';
 import { asset, composition, info, reference, mediaFile, revision, reviseProject } from '../store';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
-import { importLater, jobs, type DownloadState } from './imports';
+import { importLater, jobs } from './imports';
 
 export type { MediaState } from '../../core/library.ts';
 
@@ -110,7 +110,7 @@ scopeEffect(() => {
 });
 
 /** A download heard on the event stream (live.ts): a file on its way moves its state; one that came in is in. */
-export function mediaDownloadHeard(d: DownloadState) {
+export function mediaDownloadHeard(d: Download) {
   const m = /^later:(.+)$/.exec(d.url ?? '');
   const s = m && projectMedia().known()[m[1]!];
   if (!s) return;
@@ -174,13 +174,14 @@ async function bringLater(id: string) {
   }
 }
 /** Brings files in (again, for those that did not come), each a job with its bar; each one in is marked in. */
-export async function bring(files: Pick<MediaState, 'path' | 'size' | 'kind'>[]) {
+export async function bring(files: PendingMedia[], retry = false) {
   const w = here();
   const project = projectMedia.of(w)();
-  const got = await importLater(files);
+  const { got, error } = await importLater(files, retry);
   if (w.closed || projectMedia.of(w)() !== project) return;
   w.run(() => got.forEach((g) => arrived(g.path)));
   // what did not come says so: asked again, with its error
   const left = files.filter((f) => !got.some((g) => g.path === f.path));
   await Promise.all(left.map((f) => read({ path: f.path }, w))).catch(() => {});
+  return error;
 }

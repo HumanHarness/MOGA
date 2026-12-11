@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
-import { runOperation, type Operation } from '../operation.ts';
+import { rpcOperation, runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
 import { LICENSES, readAny } from '../package-format.ts';
@@ -349,20 +349,13 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     input: hub.OPEN_PACK_INPUT,
     run: (ctx, i) => hub.openFile({ ...i, signal: ctx.signal }),
   },
-  {
-    name: 'downloads',
+  rpcOperation('downloads', {
     writes: true,
     fr: 'FR1',
     description:
       'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
-    input: {
-      type: 'object',
-      properties: {
-        cancel: { type: 'string', description: 'The id of a download to stop' },
-      },
-    },
     run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
-  },
+  }),
   {
     name: 'hub_outdated',
     openWorld: true,

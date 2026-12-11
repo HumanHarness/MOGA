@@ -18,7 +18,7 @@ export const JOB: Table<JobState> = {
   saving: ['done', 'failed', 'cancelled'],
   done: [],
   // retried: the same job starts again
-  failed: ['sending', 'downloading', 'retrying', 'saving', 'done', 'cancelled'],
+  failed: ['waiting', 'sending', 'downloading', 'retrying', 'saving', 'done', 'cancelled'],
   cancelled: [],
 };
 const jobMachine = machine('import job', JOB);

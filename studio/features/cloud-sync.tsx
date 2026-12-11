@@ -7,9 +7,9 @@ import { signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
-import { op } from '../api';
+import { base, op } from '../api';
 import { info, launching, tell, tellError } from '../store';
-import { here, onScope, scoped } from '../scope';
+import { here, onScope, scoped, scopedComputed } from '../scope';
 import { account } from './account';
 import { when } from './history';
 import { cancelHeld } from './held-value';
@@ -57,7 +57,11 @@ export const readerNow = () => {
 export type { Status as SyncStatus, Live as LiveStatus };
 /** The cloud project this window's project is saved to (pj…), once the sync status says (null before, or none). */
 export const cloudProject = () => status()?.project ?? null;
-export const busy = signal(false);
+const projectBusy = scopedComputed(() => {
+  base();
+  return signal(false);
+});
+export const busy = Object.assign(() => projectBusy()(), { set: (value: boolean) => projectBusy().set(value) });
 /** How often a window asks again: often enough that the control bar shows a sync the loop in serve began, sooner
  * while one runs. */
 const EVERY = 15_000;
@@ -179,17 +183,23 @@ onScope((s) => {
   ask();
 });
 
-export async function act(name: string, input: Record<string, unknown>, done?: (r: any) => string) {
+export function act(name: string, input: Record<string, unknown>, done?: (r: any) => string) {
+  return syncAction(() => op(name, input), done);
+}
+
+export async function syncAction<T>(work: () => Promise<T>, done?: (r: T) => string) {
   const w = here();
-  busy.set(true);
+  const pending = projectBusy.of(w)();
+  const current = () => !w.closed && projectBusy.of(w)() === pending;
+  pending.set(true);
   try {
-    const r = await op<any>(name, input);
-    w.run(() => done && tell(done(r)));
+    const r = await work();
+    if (done && current()) w.run(() => tell(done(r)));
   } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
+    if (current()) w.run(() => tellError((e as Error).message, e));
   } finally {
-    w.run(() => busy.set(false));
-    await load(w);
+    pending.set(false);
+    if (current()) await load(w);
   }
 }
 /** The cloud's newer save, opened as another project beside this one (both stay as they are). */

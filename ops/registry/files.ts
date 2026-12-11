@@ -43,20 +43,12 @@ export const FILE_OPERATIONS: Operation[] = [
     positional: ['query'],
     run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
   },
-  {
-    name: 'fetch_media',
+  rpcOperation('fetch_media', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       'The media files still to come into this project (one opened from the web: open_pack url, cloud_open later; or, in the web version, a live-synced file left in the cloud, brought with path): with list, each with path and size, downloading nothing; else downloads them (only path, when given) one after another, each resumed, retried and checked, listed in downloads as later:<path> while it comes. Answers what came in (kind, name, path). Until a file is in, the elements that show it are blank.',
-    input: {
-      type: 'object',
-      properties: {
-        list: { type: 'boolean', description: 'Only list what is still to come' },
-        path: { type: 'string', description: 'Only this file (media/…)' },
-      },
-    },
     positional: ['path'],
     run: async (ctx, i) => {
       // a file live sync left in the cloud (the web version keeps another device's media there until it needs them)
@@ -67,7 +59,7 @@ export const FILE_OPERATIONS: Operation[] = [
         ? mediaLater(ctx.project.dir).map((x) => ({ path: x.path, size: x.size, kind: kindOf(x.path) }))
         : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got));
     },
-  },
+  }),
   rpcOperation('media_state', {
     fr: 'FR1',
     description:

@@ -124,3 +124,65 @@ for (const cleanup of ['dismiss', 'linger']) {
     expect(app.shows('text:editor/job/0')).toBe(true);
   });
 }
+
+test('stop keeps the first live download id in the window that started it', async () => {
+  let polls = 0;
+  const download = (id: string, status = 'downloading') => ({ id, url: 'later:' + path, label: path, status, received: 17, total: 100, attempt: 1 });
+  const app = await open('./media-state-entry.tsx', {
+    platform: 'macos',
+    network: {
+      ['POST ' + base('editor') + 'fetch_media']: ok([], 2500),
+      ['POST ' + base('other') + 'fetch_media']: ok([], 2500),
+      ['POST ' + base('other') + 'downloads']: ok([download('other-id')]),
+      ['POST ' + base('editor') + 'downloads']: (r) => {
+        if (JSON.parse(r.body!).cancel) return ok(download('editor-id', 'cancelled'));
+        polls++;
+        return ok([polls === 1 ? download('old', 'failed') : download('another-live-id'), download('editor-id')]);
+      },
+    },
+  });
+  await app.keyboard.press('f5');
+  await app.waitUntil(() => polls >= 2);
+  await app.keyboard.press('f4');
+  await app.waitUntil(() => app.requests().some((r) => r.body?.includes('cancel')));
+  expect(
+    app
+      .requests()
+      .filter((r) => r.body?.includes('cancel'))
+      .map((r) => [r.url, JSON.parse(r.body!)]),
+  ).toEqual([[base('editor') + 'downloads', { cancel: 'editor-id' }]]);
+});
+
+test('the preview retries two failed files once when pressed twice during an automatic fetch', async () => {
+  const next = 'media/next.webp';
+  const files = [path, next].map((path) => ({ ...file, path, phase: 'failed', preview: 'none', error: 'offline' }));
+  const requests: string[] = [];
+  const app = await open('./media-state-entry.tsx', {
+    platform: 'macos',
+    network: {
+      ['POST ' + base('editor') + 'media_state']: (r) => {
+        const input = JSON.parse(r.body!);
+        return ok(files.filter((f) => !input.path || input.path === f.path));
+      },
+      ['POST ' + base('editor') + 'fetch_media']: (r) => {
+        const { path } = JSON.parse(r.body!);
+        requests.push(path);
+        if (requests.length <= 2) return { body: { ok: false, error: 'offline', ref: 'E-1234' } };
+        return ok([{ path, kind: 'image', name: path.split('/').pop() }], 600);
+      },
+    },
+  });
+  await app.keyboard.press('f6');
+  await app.waitFor('text:editor/file/offline');
+  await app.keyboard.press('f8');
+  await app.waitFor('id:media-retry');
+  // An automatic pass while the jobs are failed leaves both for the person.
+  await app.keyboard.press('f6');
+  expect(requests).toEqual([path, next]);
+  await app.press('id:media-retry');
+  await app.press('id:media-retry');
+  await app.keyboard.press('f6');
+  await app.waitUntil(() => requests.length >= 4);
+  await app.wait(700);
+  expect(requests).toEqual([path, next, path, next]);
+});

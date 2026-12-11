@@ -13,7 +13,8 @@ import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
-import { base, op, type ProjectEntry, type Ref } from '../api';
+import type { Download, FetchedMedia, PendingMedia } from '../../core/library.ts';
+import { base, op, rpc, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, scopedComputed, type Win } from '../scope';
 import { tellError } from '../error-notice';
@@ -63,7 +64,7 @@ export type Job = {
   kind?: Imported['kind'] | 'component';
   /** A file of the project still to come (via later): where it lands, which opens in the preview while it comes. */
   path?: string;
-  /** The project a deferred media file belongs to while this window is open. */
+  /** The project's base when this window started the download. */
   project?: string;
   /** Via live: the device it comes from, while that device still uploads it. */
   from?: string;
@@ -144,7 +145,7 @@ function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: s
     done: 0,
     state: 'waiting' as const,
     ...(x.path ? { path: x.path } : {}),
-    ...(x.via === 'later' ? { project: base.of(w)() } : {}),
+    ...(x.via === 'later' || x.via === 'hub' ? { project: base.of(w)() } : {}),
   }));
   // while anything is still coming in, these join its batch (the ring counts them all, what already came in too); once
   // everything came in, that batch is done with: the batch is this one, and the failures still waiting on a retry
@@ -166,6 +167,7 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
     state: (state, attempt) => patch(w, id, { state, attempt }),
   };
   // the maps first: the buttons read them when the job's state changes
+  retries.delete(id);
   if (stop) stops.set(id, stop);
   patch(w, id, { error: undefined, done: 0 });
   try {
@@ -318,25 +320,18 @@ export function chooseFiles() {
   });
 }
 
-/** A download as the server tells it (ops/download.ts). */
-export type DownloadState = {
-  id: string;
-  url?: string;
-  label: string;
-  status: 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
-  received: number;
-  total: number | null;
-  attempt: number;
-  error?: string;
-};
-/** Downloads under way here, by what they fetch (hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
+/** Downloads under way in this project window, by what they fetch (later:<path>, hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
  * the server's download once it says which. */
 type Following = { w: Win; id: string; download?: string };
-const followed = new Map<string, Following>();
-const apply = (f: Following, d: DownloadState) => {
+const followed = scopedComputed(() => {
+  base();
+  return new Map<string, Following>();
+});
+const ended = (d: Download) => d.status === 'done' || d.status === 'failed' || d.status === 'cancelled';
+const apply = (f: Following, d: Download) => {
   // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
   const j = f.w.run(jobs).find((x) => x.id === f.id);
-  if (!j || over(j.state)) return;
+  if (!j || over(j.state) || (f.download ? f.download !== d.id : ended(d))) return;
   f.download = d.id;
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')
@@ -347,13 +342,13 @@ const apply = (f: Following, d: DownloadState) => {
       bytes: d.total ?? 0,
     });
 };
-/** From the event stream (live.ts): a Hub package's download moves its job's bar. */
-export function downloadHeard(d: DownloadState) {
-  for (const [key, f] of followed) if (key.startsWith('hub:') && follows(key, d.url)) apply(f, d);
+/** From this project's event stream (live.ts): a download moves its job's bar. */
+export function downloadHeard(d: Download) {
+  for (const [key, f] of followed()) if (follows(key, d.url)) apply(f, d);
 }
 /** The job a download is, while it is one: the card that started it shows the same line. */
 export const downloadJob = (key: string) => {
-  const f = followed.get(key);
+  const f = followed().get(key);
   return f ? jobs().find((j) => j.id === f.id) : undefined;
 };
 /** Runs a download as a job: its bar follows the server's download of key, heard as events (hub) or asked for (a whole
@@ -361,39 +356,46 @@ export const downloadJob = (key: string) => {
 async function downloading<T>(key: string, name: string, bytes: number, work: () => Promise<T>, kind: Job['kind']): Promise<T> {
   const w = here();
   const [id] = queue(w, [{ name, via: 'hub', bytes }]);
-  return follow(w, id, key, work, () => kind);
+  const project = base.of(w)();
+  return follow(
+    w,
+    id,
+    key,
+    work,
+    () => kind,
+    () => !w.closed && base.of(w)() === project,
+  );
 }
 /** Runs a queued job whose work is the server's download of key: the bar follows it. */
-async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind'], current = () => true): Promise<T> {
+async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind'], current: () => boolean): Promise<T> {
   if (!current()) throw new Error('The project changed during the download');
   const f: Following = { w, id };
-  // Deferred media are polled by this job. The same path can be downloading in another project.
-  const listed = !key.startsWith('later:');
-  if (listed) followed.set(key, f);
+  const downloads = followed.of(w)();
+  downloads.set(key, f);
   let active = true;
+  // A stop pressed before the server reports its id is sent once the next poll finds it.
+  let stopRequested = false;
+  const stop = () => {
+    stopRequested = !f.download;
+    if (f.download && active && current()) void rpc('downloads', { cancel: f.download }, w).catch(() => {});
+  };
   // the server lists every download it is making (downloads): asked a few times a second, it moves the bar wherever
   // the event stream does not reach
   const timer = setInterval(() => {
     if (!current()) return;
-    void op<DownloadState[]>('downloads', {}, w)
+    void rpc('downloads', {}, w)
       .then((all) => {
         // an earlier download of the same thing that already ended is not this one (its full bar would stay)
-        const ended = (x: DownloadState) => x.status === 'done' || x.status === 'failed' || x.status === 'cancelled';
-        const d = all.find((x) => follows(key, x.url) && (!ended(x) || x.id === f.download));
-        if (d && active && current()) apply(f, d);
+        const d = all.find((x) => follows(key, x.url) && (f.download ? x.id === f.download : !ended(x)));
+        if (d && active && current()) {
+          apply(f, d);
+          if (stopRequested && !ended(d)) stop();
+        }
       })
       .catch(() => {});
   }, ASK_EVERY);
   try {
-    return await run(
-      w,
-      id,
-      (p) => (p.state('downloading'), work()),
-      kindOf,
-      () => {
-        if (f.download && current()) void op('downloads', { cancel: f.download }, w).catch(() => {});
-      },
-    );
+    return await run(w, id, (p) => (p.state('downloading'), w.run(work)), kindOf, stop);
   } catch (e) {
     // tried again, it is followed again, so its bar moves as the first time
     if (retries.has(id))
@@ -410,7 +412,7 @@ async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>
   } finally {
     clearInterval(timer);
     active = false;
-    if (listed && followed.get(key) === f) followed.delete(key);
+    if (downloads.get(key) === f) downloads.delete(key);
   }
 }
 /** How often a download's bar asks how far it has got. */
@@ -458,44 +460,51 @@ export const hubJob = (name: string) => downloadJob(`hub:${name}`);
 export const openFromHub = <T,>(c: { id: string; title: string; size: number }, open: () => Promise<T>) =>
   downloading(`cloud:${c.id}`, c.title, c.size, open, undefined);
 export const cloudJob = (id: string) => downloadJob(`cloud:${id}`);
-/** A file a project opened from the web still lacks (fetch_media list). */
-export type Later = { path: string; size: number; kind: 'video' | 'audio' | 'image' };
-/** Brings in the media a project opened from the web still lacks: all of them listed at once in the library, each with
- * its own bar, then downloaded one after another (fetch_media path). A file that did not come stays, with a retry. */
-export async function importLater(all: Later[]): Promise<Imported[]> {
+/** List every new file at once, then fetch them in order. A person's retry reuses the failed job.
+ * Claim those jobs before the first await so another press or automatic fetch sees them waiting. */
+export async function importLater(all: PendingMedia[], retry: boolean) {
   const w = here();
   const origin = base.of(w)();
   const current = () => !w.closed && base.of(w)() === origin;
-  // one already here as a job (failed, waiting on its retry) is not listed twice
-  const name = (f: Later) => f.path.split('/').pop() ?? f.path;
-  const files = all.filter((f) => !w.run(jobs).some((j) => j.via === 'later' && j.path === f.path));
-  if (!files.length) return [];
-  const ids = queue(
-    w,
-    files.map((f) => ({ name: name(f), via: 'later' as const, bytes: f.size, path: f.path })),
-  );
-  const got: Imported[] = [];
-  for (const [n, f] of files.entries()) {
+  const files: { id: string; file: PendingMedia }[] = [];
+  for (const file of all) {
+    const job = jobs().find((j) => j.via === 'later' && j.path === file.path);
+    if (job) {
+      if (!retry || job.state !== 'failed') continue;
+      retries.delete(job.id);
+      patch(w, job.id, { state: 'waiting', done: 0, error: undefined });
+    }
+    const id = job?.id ?? queue(w, [{ name: file.path.split('/').pop()!, via: 'later', bytes: file.size, path: file.path }])[0];
+    files.push({ id, file });
+  }
+  const got: FetchedMedia[] = [];
+  let error: unknown;
+  if (!files.length) return { got };
+  for (const { id, file } of files) {
     if (!current()) break;
-    await follow(
-      w,
-      ids[n],
-      `later:${f.path}`,
-      () => op<Imported[]>('fetch_media', { path: f.path }, w),
-      () => f.kind,
-      current,
-    )
-      .then((x) => got.push(...x))
-      .catch(() => {});
+    try {
+      const received = await follow(
+        w,
+        id,
+        `later:${file.path}`,
+        () => rpc('fetch_media', { path: file.path }, w),
+        () => file.kind,
+        current,
+      );
+      got.push(...received);
+    } catch (e) {
+      error ??= e;
+    }
   }
   if (!current()) {
-    allJobs.of(w).update((jobs) => jobs.filter((j) => !ids.includes(j.id)));
+    const ids = new Set(files.map(({ id }) => id));
+    allJobs.of(w).update((jobs) => jobs.filter((j) => !ids.has(j.id)));
     for (const id of ids) retries.delete(id);
-    return [];
+    return { got: [] };
   }
   settle(w);
   await tellImported(w, got);
-  return got;
+  return { got, error };
 }
 /** Copies another project's composition or asset into this one, as a job. */
 export async function importFromProject<T>(title: string, work: () => Promise<T>): Promise<T> {

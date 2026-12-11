@@ -14,7 +14,8 @@ import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
 import { reloadTokens } from './choices';
-import { downloadHeard, type DownloadState } from './imports';
+import type { Download } from '../../core/library.ts';
+import { downloadHeard } from './imports';
 import { mediaDownloadHeard, mediaHeard } from './media-state';
 import { cloudStatusNow } from './cloud-sync';
 import { joinPresence, presence, type Participant } from './presence';
@@ -182,7 +183,7 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show; download?: DownloadState; presence?: Participant[]; bake?: BakeProgress };
+              const e = JSON.parse(data) as { file?: string; show?: Show; download?: Download; presence?: Participant[]; bake?: BakeProgress };
               if (e.presence) {
                 w.run(() => presence.set(e.presence!));
                 continue;

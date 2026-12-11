@@ -13,6 +13,7 @@
 //     list (`dropLater`) and a download still on its way is not written.
 //   - fetch_media downloads them (all, or one by path) through download.ts: resumed, retried, checked, cancellable,
 //     each listed in downloads as later:<path> so the Studio's library shows its bar.
+import type { FetchedMedia } from '../core/library.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,14 +104,11 @@ export const laterKey = (rel: string) => `later:${rel}`;
 
 /** Downloads the files still to come (only `only` when given) into the project, one after another; a file is written
  * whole or not at all, and leaves the list once it is in. Returns what came in. */
-export async function fetchLater(
-  dir: string,
-  o: { only?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {},
-): Promise<{ kind: 'video' | 'audio' | 'image'; name: string; path: string }[]> {
+export async function fetchLater(dir: string, o: { only?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {}): Promise<FetchedMedia[]> {
   const todo = mediaLater(dir).filter((x) => !o.only || x.path === o.only);
   if (o.only && !todo.length && !fs.existsSync(path.join(dir, ...o.only.split('/'))))
     throw new Error(`${o.only} is not coming into this project (fetch_media lists what is)`);
-  const got: { kind: 'video' | 'audio' | 'image'; name: string; path: string }[] = [];
+  const got: FetchedMedia[] = [];
   // still listed, as it was: live sync may have brought another version of it, or removed it, meanwhile
   const listed = (x: Later) => mediaLater(dir).some((y) => y.path === x.path && JSON.stringify(y.from) === JSON.stringify(x.from));
   for (const x of todo) {
