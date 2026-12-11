@@ -23,9 +23,10 @@ for (const [handle, move, width, height] of [
 test('preview quality shows the encoded size and explains the fitted pixels and selected resolution', async () => {
   const app = await open('./resize-preview-entry.tsx', { width: 1100, height: 900, locale: 'zh-CN' });
   await app.waitFor('id:preview-quality-size');
-  // The small composition is enlarged to fill the preview. Full and half still refer to the composition.
+  // The small composition is enlarged to fill the preview: it bakes at twice its size, so it looks as sharp as the
+  // live page; half halves that.
   await app.keyboard.press('f8');
-  await app.waitFor('text:400 × 224');
+  await app.waitFor('text:800 × 448');
   await app.keyboard.press('f9');
   // A tab with a tiny preview in the same window bakes at the same size.
   const [before, small, after] = JSON.parse(app.storage()['test.window-scales']!);
@@ -36,8 +37,8 @@ test('preview quality shows the encoded size and explains the fitted pixels and 
   expect(app.texts().some((s) => s.includes('DPR') && s.includes('设备像素'))).toBe(true);
   await app.press('id:preview-resolution');
   await app.press('text:1/2');
-  await app.waitFor('text:200 × 112');
-  expect(app.texts().some((s) => s.includes('200 × 112 px') && s.includes('50%'))).toBe(true);
+  await app.waitFor('text:400 × 224');
+  expect(app.texts().some((s) => s.includes('400 × 224 px') && s.includes('50%'))).toBe(true);
 });
 
 test('a 4K composition bakes at the share of it this window could show, up to the next bake scale', async () => {
