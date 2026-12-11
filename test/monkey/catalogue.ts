@@ -7,7 +7,7 @@ import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import * as fixture from './fixture.ts';
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'history';
+export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
  * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
@@ -17,7 +17,7 @@ export type State = {
   files: string[];
   /** The files elements name that are gone (missing_media), as "media:<id>". */
   missing: string[];
-  variants: Record<'video' | 'image', string[]>;
+  variants: Record<FileKind, string[]>;
   undoable: number;
   redoable: number;
 };
@@ -113,14 +113,38 @@ export const DOMAIN: Record<string, Domain> = {
   muted: [false, true],
   fadeIn: [0, 0.5],
   fadeOut: [0, 0.5],
+  // an adjustment (opacity above)
+  exposure: [0, 1, -1],
+  contrast: [0, 0.5, -0.4],
+  saturation: [1, 0, 1.8],
+  temperature: [0, 0.7, -0.7],
+  tint: [0, 0.6],
+  curve: [
+    [
+      [0, 0],
+      [1, 1],
+    ],
+    [
+      [0, 0.2],
+      [1, 0.8],
+    ],
+    [
+      [0, 0],
+      [0.5, 0.8],
+      [1, 1],
+    ],
+  ],
+  lut: { by: 'look' },
+  lutMix: [1, 0.5, 0],
 };
 const values = (prop: string): readonly unknown[] | undefined => (Array.isArray(DOMAIN[prop]) ? (DOMAIN[prop] as readonly unknown[]) : undefined);
 // `hold` is a text prop (later) and a nested composition's (a boolean): the composition's is generated here.
 const valuesFor = (kind: PropType, prop: string) => (kind === 'composition' && prop === 'hold' ? [false, true] : values(prop));
 
 /** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
-export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image'];
-const kindOf = (e: Layer): PropType => (e.type === 'composition' || e.type === 'text' || e.type === 'video' || e.type === 'image' ? e.type : 'shape');
+export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment'];
+const kindOf = (e: Layer): PropType =>
+  e.type === 'composition' || e.type === 'text' || e.type === 'video' || e.type === 'image' || e.type === 'adjustment' ? e.type : 'shape';
 /** Props the monkey can set on an element of this kind. */
 export const settable = (kind: PropType) => propsOf(kind).filter((p) => valuesFor(kind, p));
 /** Props whose keyframes it can set: numbers only, so a stop's value interpolates. */
@@ -138,6 +162,22 @@ const sec = (v: unknown) => (typeof v === 'number' ? v : 0);
 // The film's length, and where an element ends in it, in seconds.
 const length = (s: Scope) => sec(s.doc.meta!.duration);
 const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(e.end));
+
+// ------------------------------------------------------------------ camera
+/** A composition's camera props and their values (core/types.ts Camera): with a lens the composition is a depth space. */
+const CAMERA: Record<string, readonly unknown[]> = {
+  x: [48, 30, 70],
+  y: [32, 20],
+  zoom: [1, 1.5, 0.8],
+  roll: [0, 12],
+  z: [0, -60, 80],
+  lens: [0, 200, 500],
+  focus: [0, 20, '@box'],
+  aperture: [0, 3],
+  motionBlur: [0, 180],
+};
+/** The camera, as edit_elements names it. */
+const CAMERA_ELEMENT = { id: '@camera' } as Layer;
 
 // ------------------------------------------------------------------ compositions
 /** The composition the oracles render; every other one is nested in it, or not shown at all. */
@@ -168,9 +208,18 @@ const nestable = (s: Scope, e: Layer) =>
 // ------------------------------------------------------------------ media
 /** The files the project starts with, under media/: two videos and two pictures. */
 export const MEDIA = ['clip.mp4', 'clip2.mp4', 'pic.png', 'pic2.png'] as const;
+/** Colour looks the project starts with, under media/ (a 2×2×2 .cube each): one warms, one turns colours round. */
+export const LUTS: Record<string, string> = {
+  'luts/warm.cube': 'LUT_3D_SIZE 2\n0.2 0.05 0\n1 0.1 0\n0.2 0.9 0\n1 1 0.1\n0.2 0.05 0.8\n1 0.1 0.8\n0.3 1 0.8\n1 1 0.9\n',
+  'luts/turn.cube': 'LUT_3D_SIZE 2\n0 0 0\n0 1 0\n0 0 1\n0 1 1\n1 0 0\n1 1 0\n1 0 1\n1 1 1\n',
+};
+export type FileKind = 'video' | 'image' | 'lut';
 /** What a file is, by its extension. */
-export const kindOfFile = (f: string): 'video' | 'image' => (f.endsWith('.mp4') ? 'video' : 'image');
+export const kindOfFile = (f: string): FileKind => (f.endsWith('.mp4') ? 'video' : f.endsWith('.cube') ? 'lut' : 'image');
 const base = (f: string) => f.slice(f.lastIndexOf('/') + 1);
+/** Names import brings a new file in under, and where it puts each (a colour look goes to media/luts/). */
+const NEW = ['new.mp4', 'new.png', 'new.cube'];
+const newAt = (n: string) => (kindOfFile(n) === 'lut' ? 'media/luts/' : 'media/') + n;
 /** Where a file can go: a folder, or another name beside it (never over a file there). */
 const destinations = (s: Scope, f: string) => {
   const ext = f.slice(f.lastIndexOf('.'));
@@ -179,13 +228,13 @@ const destinations = (s: Scope, f: string) => {
 /** What an element of a kind can show: a file under media/ by its path, or any file the table knows by its id (a missing
  * one too, which draws nothing), never what it shows now. */
 const sources = (s: Scope, e: Layer) => {
-  const kind = e.type === 'video' ? 'video' : 'image';
+  const kind: FileKind = e.type === 'video' ? 'video' : e.type === 'adjustment' ? 'lut' : 'image';
   return [
     ...s.files.filter((f) => kindOfFile(f) === kind).map((f) => '/' + f),
     ...Object.keys(s.table)
       .filter((id) => kindOfFile(s.table[id]!.path) === kind)
       .map((id) => 'media:' + id),
-  ].filter((v) => v !== e.props?.src);
+  ].filter((v) => v !== e.props?.[kind === 'lut' ? 'lut' : 'src']);
 };
 
 export const OPERATIONS: readonly Operation[] = [
@@ -368,12 +417,12 @@ export const OPERATIONS: readonly Operation[] = [
   {
     category: 'media',
     name: 'import',
-    enabled: (s) => ['new.mp4', 'new.png'].some((n) => !s.files.includes('media/' + n)),
+    enabled: (s) => NEW.some((n) => !s.files.includes(newAt(n))),
     // A new file, which no element shows until `source` picks it.
     make: (s, _, r) => {
       const name = pick(
         r,
-        ['new.mp4', 'new.png'].filter((n) => !s.files.includes('media/' + n)),
+        NEW.filter((n) => !s.files.includes(newAt(n))),
       );
       return { op: 'import_file', input: { name, data: pick(r, s.variants[kindOfFile(name)]) } };
     },
@@ -426,6 +475,71 @@ export const OPERATIONS: readonly Operation[] = [
       const f = s.table[src.slice('media:'.length)]!.path;
       return { op: 'relink_media', input: { media: src, name: base(f), data: pick(r, s.variants[kindOfFile(f)]) } };
     },
+  },
+  {
+    category: 'property',
+    name: 'look',
+    on: ['adjustment'],
+    enabled: (s, e) => !!e && sources(s, e).length > 0,
+    // Which colour look the grade applies, by its path or its id (a missing one too).
+    make: (s, e, r) => edit(s, e!, { props: { lut: pick(r, sources(s, e!)) } }),
+  },
+  {
+    category: 'order',
+    name: 'grade',
+    enabled: (s) => (s.doc.elements ?? []).filter((e) => e.type === 'adjustment').length < 2,
+    // An adjustment grades what is drawn before it: put among the elements, so some are graded and some not.
+    make: (s, _, r) => {
+      const ids = new Set((s.doc.elements ?? []).map((e) => e.id));
+      const look = s.files.filter((f) => kindOfFile(f) === 'lut');
+      return {
+        op: 'add_adjustment',
+        input: {
+          composition: s.name,
+          id: ['g1', 'g2', 'g3'].find((x) => !ids.has(x)),
+          at: Math.floor(r() * ((s.doc.elements ?? []).length + 1)),
+          ...pick(r, [{ exposure: 1 }, { saturation: 0 }, { temperature: 0.7, contrast: 0.5 }, ...(look.length ? [{ lut: pick(r, look) }] : [])]),
+        },
+      };
+    },
+  },
+  {
+    category: 'order',
+    name: 'move-element',
+    on: KINDS,
+    enabled: (s, e) => !!e && s.doc.elements!.length > 1,
+    // The same restack through move_element, as the Studio's layer menu does it.
+    make: (s, e, r) => ({ op: 'move_element', input: { composition: s.name, element: e!.id, to: pick(r, ['front', 'forward', 'backward', 'back']) } }),
+  },
+  {
+    category: 'camera',
+    name: 'camera-set',
+    enabled: () => true,
+    // A composition's camera (`@camera`): a flat one pans, zooms, rolls and blurs; one with a lens makes a depth space
+    // where z is distance.
+    make: (s, _, r) => {
+      const prop = pick(r, Object.keys(CAMERA));
+      return edit(s, CAMERA_ELEMENT, { props: { [prop]: other(r, CAMERA[prop]!, s.doc.camera?.props?.[prop]) } });
+    },
+  },
+  {
+    category: 'camera',
+    name: 'camera-track',
+    enabled: () => true,
+    make: (s, _, r) => {
+      const prop = pick(
+        r,
+        Object.keys(CAMERA).filter((p) => CAMERA[p]!.every((v) => typeof v === 'number')),
+      );
+      const times = [...new Set(Array.from({ length: 1 + Math.floor(r() * 3) }, () => pick(r, TIMES)))].sort((a, b) => a - b);
+      return edit(s, CAMERA_ELEMENT, { keyframes: { [prop]: times.map((t) => ({ t, v: pick(r, CAMERA[prop]!), ease: pick(r, EASES) })) } });
+    },
+  },
+  {
+    category: 'camera',
+    name: 'camera-clear',
+    enabled: (s) => !!s.doc.camera?.anim?.length,
+    make: (s, _, r) => edit(s, CAMERA_ELEMENT, { keyframes: { [pick(r, s.doc.camera!.anim!).prop]: null } }),
   },
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
