@@ -2277,12 +2277,10 @@ export const OPERATIONS: Operation[] = [
     },
   },
   // ------------------------------------------------------------------ conversations with an agent
-  {
-    name: 'list_plugins',
+  rpcOperation('list_plugins', {
     fr: 'FR7',
     description:
       'Panels a project adds to the Studio: plugins/<id>/plugin.json { title, icon?, place: "side" | "sub", entry? (default index.html) }. The Studio shows each page in a panel; the page calls operations at /api/ops/<name> like any client, and gets what is open and the playhead over postMessage. A plugin with a built-in panel\'s id (chat, library, settings, timeline) replaces it. Returns each plugin\'s id, title, icon, place and entry; to add one, write plugins/<id>/ with your file tools.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const root = path.join(ctx.project.dir, 'plugins');
       if (!fs.existsSync(root)) return [];
@@ -2301,7 +2299,7 @@ export const OPERATIONS: Operation[] = [
           };
         });
     },
-  },
+  }),
   ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
   ...CHAT_OPERATIONS,

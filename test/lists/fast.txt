@@ -152,6 +152,7 @@ test/media-state.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
+test/model-rpc.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
 test/near.test.ts
