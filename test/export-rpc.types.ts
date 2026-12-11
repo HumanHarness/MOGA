@@ -9,7 +9,13 @@ const sameBundle: Same<Omit<import('../core/export-rpc.ts').ExportedBundle, 'byt
 const sameTaste: Same<import('../core/export-rpc.ts').ExportedTaste, ReturnType<Exchange['exportTaste']>> = true;
 const sameDescribed: Same<import('../core/export-rpc.ts').PackedDescription, import('../ops/package-format.ts').Described> = true;
 const samePage: Same<import('../core/export-rpc.ts').DeckPage, import('../ops/presentation-deck.ts').Page> = true;
-void [sameBundle, sameTaste, sameDescribed, samePage];
+type Packed = import('../core/export-rpc.ts').PackedComponent;
+const sameManifest: Same<Omit<Packed, 'file' | 'bytes' | 'files' | 'previews' | 'warnings'>, Omit<import('../ops/package-format.ts').Manifest, 'files'>> = true;
+const samePackage: Same<
+  import('../core/export-rpc.ts').ComponentPackage,
+  Pick<import('../ops/packages.ts').PackageStatus, 'name' | 'version' | 'modified'>
+> = true;
+void [sameBundle, sameTaste, sameDescribed, samePage, sameManifest, samePackage];
 
 async function exportMenu(base: string) {
   // @ts-expect-error export_item needs a kind
