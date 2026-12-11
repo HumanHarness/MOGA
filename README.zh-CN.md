@@ -386,7 +386,7 @@ Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API k
 
 ```bash
 pnpm install
-pnpm studio:web && pnpm serve     # 浏览器里的 Studio → http://127.0.0.1:8790/（需要 NSH）
+pnpm studio:web && pnpm serve     # 浏览器里的 Studio → http://127.0.0.1:8790/（需要 NSH：scripts/dev-tools.sh，见 docs/dev-setup.md）
 pnpm studio                       # 原生桌面 Studio（先跑 pnpm serve）
 ```
 
