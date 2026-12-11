@@ -550,7 +550,7 @@ toolbar. Once times are on screen, keyframes are too, and they can be picked lik
 
 **Decision.** The timeline is a panel like the others: closed by default, opened from the rail (or the play bar), and
 moved and docked wherever a person drags it, under the preview or beside it (`studio/panels.tsx`). The play bar stays
-either way. How it lays a composition out is the composition's choice, saved in the document:
+either way. Its panel id comes off `RETIRED`, so a layout saved before #382 that names it shows it again. How it lays a composition out is the composition's choice, saved in the document:
 
 - **Tracks** (`timeline: "tracks"`, for a film), as in Premiere and DaVinci Resolve. Picture tracks V1, V2, … (a
   higher number draws on top) and sound tracks A1, A2, …. Any picture element goes on any V track: a video, a picture,
