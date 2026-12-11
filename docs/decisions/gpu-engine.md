@@ -91,6 +91,13 @@ engine draws 280–400 frames per second with the machine busy with other work. 
 Start-up is 9–13 ms, 260 ms the first time Metal compiles the pipelines. Against the stage on the same Mac: `film`
 47.1–58.4 dB, `zh` 40.3–42.8 dB, the same as in the container.
 
+**Same scene, same Mac.** On the 1,331-shape motion poster (`pnpm ui:heavy`'s project), on the Mac mini: the DOM
+stage paints 21 frames a second in Chromium and 5.8 in WebKit (iPad profile). The engine, compiling the source itself
+and presenting to a window with nothing read back (`moga-play`, on a generated poster of the same size: 1,331 shapes,
+160,000 segments a frame), draws a frame in 3.1 ms median, 294 frames a second, about 14 times Chromium and 50 times
+WebKit; with vsync it holds the display's 144 Hz with 3.3 ms of CPU a frame. Sampling the source costs 0.5 ms a
+frame, compiling it 12–25 ms once.
+
 On lavapipe (4 CPU cores) the engine draws `film` at 75 frames per second at 1920×1080 with the RGBA16F working
 texture, 85 with an 8-bit one: the cost of 16-bit float blending on a CPU rasteriser, which a GPU does not pay the same
 way. In SwiftShader the browser build plays at the display's rate with 0.4 ms of script per frame.
