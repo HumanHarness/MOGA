@@ -13,7 +13,7 @@ import { aroundWheel } from './preview-wheel';
 import { previewZoom, ZoomedFrame, type FrameZoom } from './preview-zoom';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
-import { op, WEB } from '../api';
+import { rpc, WEB } from '../api';
 import { asset, composition, info, reference, mediaFile, docItem, noteOn, playhead, playing, quote, selection, timeline, duration, refresh } from '../store';
 import { CommentButton, StillPane } from './item-notes';
 import { ReadOnlyChip, viewOnlyNow } from './read-only';
@@ -429,7 +429,7 @@ function CopyNote() {
   const write = async () => {
     const w = here();
     const kind = composition() ? 'composition' : 'asset';
-    await op('update_original', { kind, name: composition() || asset() });
+    await rpc('update_original', { kind, name: composition() || asset() }, w);
     await w.run(() => {
       confirming.set(false);
       wrote.set(tr('preview.wrote_back', { where: where() }));

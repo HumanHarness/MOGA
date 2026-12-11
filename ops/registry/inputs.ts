@@ -4,6 +4,8 @@
 import { timeFields } from '../../core/timeline-rpc.ts';
 import { renderFields } from '../../core/render-rpc.ts';
 import { formatFields } from '../../core/composition-rpc.ts';
+import { MOTION_LIST, UNIT, oneOrMany } from '../../core/edit-rpc.ts';
+export { MOTION_LIST, UNIT, oneOrMany };
 import { type In } from '../operation.ts';
 import { MG, type Target } from '../project.ts';
 import type { Context } from '../context.ts';
@@ -13,9 +15,7 @@ import { relPath } from '../rel.ts';
 
 /** An element id, or a list of ids that move as one (a card and its label). */
 export type Unit = string | string[];
-export const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
 /** One object, or a list of them. */
-export const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 export const S = {
   ...timeFields,
   side: formatFields.side,
@@ -67,14 +67,4 @@ export const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled
 export const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
-};
-/** A layer's motion presets as set_motion takes them: a list, or null for its asset's. */
-export const MOTION_LIST = {
-  type: ['array', 'null'],
-  items: {
-    type: 'object',
-    required: ['use'],
-    properties: { use: { type: 'string' }, at: S.time, by: { type: 'number' } },
-    additionalProperties: false,
-  },
 };

@@ -2,6 +2,7 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import type { ItemText } from '../core/edit-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import { historyInputs } from '../core/change-rpc.ts';
 import { elementSearchInput } from '../core/element-search.ts';
@@ -925,18 +926,12 @@ export const OPERATIONS: Operation[] = [
       return { removed: i.id };
     },
   },
-  {
-    name: 'read_item',
+  rpcOperation('read_item', {
     fr: 'FR1',
     description:
       'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), a composition as JSON (composition by its name from browse), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
-    input: {
-      type: 'object',
-      required: ['kind', 'name'],
-      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'element', 'composition'] }, name: { type: 'string', minLength: 1 } },
-    },
     positional: ['kind', 'name'],
-    run: async (ctx, i) => {
+    run: async (ctx, i): Promise<ItemText> => {
       const LANG: Record<string, string> = {
         ts: 'typescript',
         tsx: 'tsx',
@@ -1074,7 +1069,7 @@ export const OPERATIONS: Operation[] = [
       );
       return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
     },
-  },
+  }),
   ...NOTE_THREAD_OPERATIONS,
   // ------------------------------------------------------------------ timeline and the library
   rpcOperation('timeline', {
@@ -1598,21 +1593,11 @@ export const OPERATIONS: Operation[] = [
       return OPS[op].run(ctx, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
     },
   },
-  {
-    name: 'rename',
+  rpcOperation('rename', {
     fr: 'FR1',
     description:
       'Rename a composition, an asset or a project component, as an editor renames a comp: everything that uses it follows (the compositions and assets that nest it, show it or draw it, its library folder, the feedback judged on it, a component package record), so nothing breaks. Returns { kind, from, to, updated: what was rewritten }.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['kind', 'from', 'to'],
-      properties: {
-        kind: { enum: ['composition', 'asset', 'component'] },
-        from: { type: 'string', minLength: 1, description: 'Its name now (a component by its tag)' },
-        to: { type: 'string', minLength: 1, description: 'Its new name' },
-      },
-    },
     positional: ['kind', 'from', 'to'],
     run: (ctx, i) => {
       const { kind, from, to } = i as { kind: 'composition' | 'asset' | 'component'; from: string; to: string };
@@ -1685,7 +1670,7 @@ export const OPERATIONS: Operation[] = [
       }
       return { kind, from, to, updated };
     },
-  },
+  }),
   rpcOperation('delete_composition', {
     destructive: true,
     fr: 'FR1',
@@ -2789,17 +2774,11 @@ export const OPERATIONS: Operation[] = [
       return exchange.copyInto(other, ctx.project, kind, i.name, { as: i.as });
     },
   }),
-  {
-    name: 'update_original',
+  rpcOperation('update_original', {
     fr: 'FR1',
     description:
       'Write this copy (of a composition or asset taken from another project with import_item) back over its original, in that project: the original project records it as a version of its own, which can be restored there. Use it only when the person asks to change the original too; by default a copy is changed on its own.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['kind', 'name'],
-      properties: { kind: { enum: ['composition', 'asset'] }, name: { type: 'string' }, message: { type: 'string' } },
-    },
     run: async (ctx, i) => {
       const kind = i.kind === 'composition' ? 'compositions' : 'assets';
       const x = ctx.project.get(kind as 'compositions', i.name) as { meta?: { from?: { project: string } }; from?: { project: string } };
@@ -2818,7 +2797,7 @@ export const OPERATIONS: Operation[] = [
       ctx.project.put(kind, i.name, now);
       return { ...r, version: v };
     },
-  },
+  }),
   rpcOperation('export_item', {
     writes: true,
     idempotent: true,

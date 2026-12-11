@@ -11,7 +11,7 @@ import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -164,7 +164,7 @@ export function FormatDialog() {
       } else {
         const had = hadGround();
         await rpc('set_format', { composition: comp, width, height, fps: f }, w);
-        if (bg && bg !== had) await op('patch_composition', { name: comp, patch: [{ op: 'add', path: '/meta/background', value: bg }] }, w);
+        if (bg && bg !== had) await rpc('patch_composition', { name: comp, patch: [{ op: 'add', path: '/meta/background', value: bg }] }, w);
         await w.run(refresh);
         w.run(() => tell(tr('format.changed', { name: comp, size: `${width}×${height}`, fps: String(f) })));
       }

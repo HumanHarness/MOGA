@@ -2,7 +2,7 @@
 // variant picked. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the
 // order every surface shows stays the same.
 import { CAMERA, cameraEdit, cardsStayBeside, elementOf, listOf, mutateComposition, paramTarget } from './editing.ts';
-import { MOTION_LIST, S, UNIT, type Unit, oneOrMany, target, toFrame } from './inputs.ts';
+import { MOTION_LIST, S, type Unit, target, toFrame } from './inputs.ts';
 import { MG, type Project } from '../project.ts';
 import { cannotCollapse } from '../../core/collapse.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Components, Doc, Layer, Props } from '../../core/types.ts';
@@ -122,8 +122,7 @@ export function rowParams(project: Project, c: Compiled, doc: Doc, parent: strin
 }
 
 export const ELEMENT_OPERATIONS: Operation[] = [
-  {
-    name: 'edit_elements',
+  rpcOperation('edit_elements', {
     idempotent: true,
     fr: 'FR1',
     description:
@@ -131,69 +130,6 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       propsGuide() +
       '.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        elements: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['element'],
-            properties: {
-              element: {
-                type: 'string',
-                description:
-                  'Element id or name (timeline lists them); "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
-              },
-              name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
-              props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
-              start: S.time,
-              end: S.time,
-              dur: { ...S.time, description: 'In a sequence: how long this part lasts; later parts move with it' },
-              motion: MOTION_LIST,
-              keyframes: {
-                type: 'object',
-                description:
-                  'Per prop, its stops: { "opacity": [{ "t": 0, "v": 0 }, { "t": 0.4, "v": 1, "ease": "{md.sys.motion.spring.standard.effects.default}" }] }; ease may also be a bezier [0.4, 0, 0.2, 1] or "linear"; null clears',
-              },
-              order: { enum: ['front', 'forward', 'backward', 'back'] },
-              into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
-              space: { enum: ['flat', 'shared', null], description: 'A nested composition only: "shared" puts its elements into the depth space it is in' },
-              card: {
-                type: ['string', 'null'],
-                description:
-                  "The element whose card this one is part of (an element of the same group, most often the card's background): it travels, turns (rotate, tiltX, tiltY), scales and fades with that element as one plane, keeping its own place on it; null takes it off",
-              },
-            },
-          },
-        },
-        align: oneOrMany({
-          type: 'object',
-          required: ['elements', 'edge'],
-          properties: {
-            elements: { type: 'array', items: UNIT, minItems: 1 },
-            edge: { enum: ['left', 'center', 'right', 'top', 'middle', 'bottom'] },
-            to: {
-              type: 'string',
-              description: 'frame (default), safe (the title-safe area lint checks, 5 % in from each edge), selection (their joint box) or an element id',
-            },
-          },
-        }),
-        distribute: oneOrMany({
-          type: 'object',
-          required: ['elements', 'axis'],
-          properties: {
-            elements: { type: 'array', items: UNIT, minItems: 2 },
-            axis: { enum: ['horizontal', 'vertical'] },
-            gap: { type: 'number', description: 'Pixels between neighbours' },
-          },
-        }),
-        t: { ...S.time, description: 'When align and distribute measure the boxes' },
-        script: { type: 'string', minLength: 1, description: 'A JavaScript body that changes many elements by a rule (see above)' },
-      },
-    },
     run: async (ctx, i) => {
       const each: In[] = i.elements ?? [];
       if (!each.length && !i.align && !i.distribute && !i.script)
@@ -404,7 +340,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         ...(ran ? { script: ran } : {}),
       };
     },
-  },
+  }),
   rpcOperation('element_params', {
     fr: 'FR1',
     description:

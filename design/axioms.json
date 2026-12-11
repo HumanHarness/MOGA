@@ -392,6 +392,7 @@
         "core/export-rpc.ts",
         "core/diagnostics-rpc.ts",
         "core/composition-rpc.ts",
+        "core/edit-rpc.ts",
         "core/note-rpc.ts",
         "core/example-rpc.ts",
         "core/change-rpc.ts",
