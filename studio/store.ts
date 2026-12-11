@@ -37,6 +37,7 @@ import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { frontAfter } from './features/tabs-gone';
+import { loadRows } from './features/timeline-rows';
 import { keepMessages } from './features/chat-keep';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
@@ -308,6 +309,8 @@ export async function refresh() {
     rpc('list_references', {}, s).catch(() => []),
     rpc('list_media', {}, s).catch(() => []),
     still ? rpc('list_notes', { on: still }, s).catch(() => []) : [],
+    // the timeline panel's tracks and clips, with the version a trim dragged on them is written against
+    loadRows(composition(), read.current, s),
   ]);
   s.run(() => {
     if (!read.current()) return;

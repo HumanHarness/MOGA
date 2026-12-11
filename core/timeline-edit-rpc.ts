@@ -27,6 +27,11 @@ export const editFields = {
 } as const;
 
 export const timelineEditInputs = {
+  timeline_rows: {
+    type: 'object',
+    required: ['composition'],
+    properties: { composition: timeFields.composition },
+  },
   trim_elements: {
     type: 'object',
     required: ['composition', 'elements', 'edge'],
@@ -59,6 +64,16 @@ export type TimedElement = {
   in?: number;
 };
 
+/** One clip on a row of the timeline panel: an element and its window in seconds of the composition. */
+export type RowClip = { element: string; name?: string; type: string; start: number; end: number };
+/** A row of the timeline panel, top first: a track (its number from the bottom, its switches) or, in a layer
+ * composition, one element. */
+export type TimelineRow = { id: string; label: string; name?: string; off?: boolean; muted?: boolean; locked?: boolean; sync?: boolean; clips: RowClip[] };
+/** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it
+ * lays out, and its rows. */
+export type TimelineRows = { version: string | null; layout: 'tracks' | 'layers'; fps: number; duration: number; rows: TimelineRow[] };
+
 export type TimelineEditResults = {
+  timeline_rows: TimelineRows;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
 };

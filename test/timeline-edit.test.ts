@@ -270,3 +270,34 @@ test('lint: an element on no track, two at once on a track (a sound and a pictur
   );
   assert.deepEqual(issues({ version: 2, meta, elements: [shape('a', 0, 1)] }), []);
 });
+
+test("timeline_rows: a track composition's tracks top first with their clips, a layer composition's elements in draw order, and the version to send as base", async () => {
+  await put(
+    'rows',
+    reel(
+      [shape('b', 3, 5, 'v1'), shape('a', 0, 3, 'v1'), { id: 'm', type: 'audio', start: 0, end: 6, track: 'a1', props: {} }, shape('t', 1, 2, 'v2')],
+      [
+        { id: 'v1', name: '主轨' },
+        { id: 'v2', locked: true },
+        { id: 'a1', sync: false },
+      ],
+    ),
+  );
+  const r = await run('timeline_rows', { composition: 'rows' });
+  assert.equal(r.layout, 'tracks');
+  assert.equal(r.version, history.head(ctx.project)!.id);
+  assert.deepEqual(
+    r.rows.map((x: any) => [x.label, x.name ?? '', !!x.locked, x.sync !== false, x.clips.map((c: any) => `${c.element}@${c.start}-${c.end}`).join(' ')]),
+    [
+      ['3', '', false, false, 'm@0-6'],
+      ['2', '', true, true, 't@1-2'],
+      ['1', '主轨', false, true, 'a@0-3 b@3-5'],
+    ],
+  );
+  const l = await run('timeline_rows', { composition: 'layers' });
+  assert.equal(l.layout, 'layers');
+  assert.deepEqual(
+    l.rows.map((x: any) => x.label),
+    ['n', 'a'],
+  );
+});

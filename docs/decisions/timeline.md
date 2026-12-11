@@ -190,6 +190,10 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
   Fields the gesture did not read may have changed: it writes over them as usual.
+- **What ships first.** The timeline panel (`studio/features/timeline-panel.tsx`, rows from `timeline_rows`) and a
+  clip's end dragged on it (`held-timing.ts`). The stage has no timing overrides yet: while a clip's end is held the
+  playhead goes to its last frame and comes back when let go, and the frame shows the document's times there until the
+  trim is written.
 
 ## 7. Interactions
 
@@ -297,9 +301,9 @@ there (a copy; Alt moves). Last in phase 1.
 - **Oracles per operation.** Written expectations where the effect is exact: a split leaves every frame's picture as
   it was; a ripple delete moves later frames' pictures by exactly the length taken out; a trim changes only the frames
   it uncovers or covers; an overwrite leaves the frames outside the dropped span as they were.
-- **TLC (interaction level).** `formal/timeline-held/` extends `Held.tla` with gestures over several elements, the
-  `base` check and remote edits and agent edits during a hold: `OneWritePerRelease`, `NoFlashBack`, `AtMostOneHeld`,
-  `Settles`, and `NoSilentOverwrite` (a write never replaces a value another copy set after `base` among those it
+- **TLC (interaction level).** `formal/timeline-held/` (`pnpm verify:timeline-held`) extends `Held.tla` with gestures
+  over several elements, the `base` check and remote edits and agent edits during a hold: `OneWritePerRelease`,
+  `NoFlashBack`, `Settles`, and `NoSilentOverwrite` (a write never replaces a value another copy set after `base` among those it
   read), each with a config that takes its guard out and must fail. `formal/timeline-drop/`: an import and its add as
   one action, with cancel, failure, a project switched mid-import and undo (the media stays, the element goes).
 - **Studio tests.** Each interaction of [§7](#interactions) in `studio/test/`, web target, light and dark.
