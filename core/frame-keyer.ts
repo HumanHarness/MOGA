@@ -69,9 +69,10 @@ const sampled = (l: CompiledLayer, cardIds: Set<string>) => ['shape', 'text', 'i
 
 /** A group's visible elements change at their start and end frames. Hash their documents and file stamps once per
  * such window, even when the playhead visits its frames out of order. */
-function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
+/** `reuse` false: the caller keeps whole frame keys across snapshots instead (windowReuse). */
+function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string, reuse: boolean) {
   const edges = [...new Set(g.layers.flatMap((l) => (l.endFrame < g.endFrame ? [l.startFrame, l.endFrame] : [l.startFrame])))].sort((a, b) => a - b);
-  type Window = { key: (t: number) => string; sig: string; keys: Map<number, string>; prev?: Placed; changed: [Pose, Pose][] };
+  type Window = { key: (t: number) => string; sig: string; keys: Map<number, string>; prev?: Placed; changed: [Pose, Pose][]; misses: number };
   const windows = new Map<number, Window>();
   const env = o.hash([REUSE_VERSION, theme, k.tokens, k.meta.fps]);
   // A kept placement evaluates with the snapshot's tokens and clock only, so it holds no compiled snapshot alive.
@@ -151,6 +152,10 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
         const fixed = o.hash([base, poses]);
         key = () => fixed;
       }
+      if (!reuse) {
+        windows.set(lo, (w = { key, sig: '', keys: new Map(), changed: [], misses: 0 }));
+        return key(frame / k.meta.fps);
+      }
       // What the value reads beyond base: each sampled element's placement source.
       const places = selected.map((l, i) => {
         if (plans[i]!.pose === undefined) return null;
@@ -169,7 +174,7 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
         places.forEach((p, i) => {
           if (p !== prev.places[i]) changed.push([prev.poses[i]!, evaluators[i]!]);
         });
-      w = { key, sig, keys: keysOf(sig), prev: prev && prev.sig !== sig ? prev : undefined, changed };
+      w = { key, sig, keys: keysOf(sig), prev: prev && prev.sig !== sig ? prev : undefined, changed, misses: 0 };
       placedBy.delete(anchor);
       placedBy.set(anchor, last?.sig === sig ? last : { sig, places, poses: evaluators, keys: w.keys, before: last && { ...last, before: undefined } });
       for (const [old] of placedBy) {
@@ -178,11 +183,12 @@ function groupKeys(k: Compiled, g: CompiledGroup, o: Keying, theme: string) {
       }
       windows.set(lo, w);
     }
+    if (!reuse) return w.key(frame / k.meta.fps);
     let v = w.keys.get(frame);
     if (v === undefined) {
       const t = frame / k.meta.fps;
       const old = w.prev?.keys.get(frame);
-      if (old !== undefined && w.changed.every(([before, now]) => same(before(t), now(t)))) {
+      if (old !== undefined && placedAgain(w, t)) {
         placedHits++;
         v = old;
       } else v = w.key(t);
@@ -231,12 +237,143 @@ function remember(sig: string, keys: Map<number, string>, n: number, v: string) 
 }
 
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+// After this many differing frames in a row a window stops comparing placements: an edit that moves the rest of the
+// window evaluates each pose once, not three times. Stopping early only computes keys that could have been kept.
+const MISSES = 8;
+/** Every changed element is placed at t as it was before the edit. */
+function placedAgain(w: { prev?: unknown; changed: [Pose, Pose][]; misses: number }, t: number) {
+  if (w.changed.every(([before, now]) => same(before(t), now(t)))) {
+    w.misses = 0;
+    return true;
+  }
+  if (++w.misses >= MISSES) w.prev = undefined;
+  return false;
+}
 
+// Whole frame keys kept across compiled snapshots, by a signature of one stretch of the root timeline between element
+// edges. A signature names everything the stretch's keys read, so equal signatures give equal keys. Only a flat
+// composition (one group, no nested composition, no transition compositor, no camera) takes part: it skips the
+// per-frame hash around the group keys as well. Any other composition reuses its group keys (above).
+//
+// A stretch also has a signature without the placement of its plainly sampled elements (layerKey hashes their pose per
+// frame, not their keyframes). When only placements changed since the last snapshot with that signature, a frame
+// whose evaluated poses are equal for every changed element keeps its earlier key: one keyframe moved on an element
+// that spans the film re-keys the frames it moves, not the film.
+const FRAME_REUSE_VERSION = 2;
+const frameKeysBy = new Map<string, Map<number, string>>();
+let frameKeysKept = 0;
+type FramePlaced = { sig: string; poses: Map<string, { sig: string; at: Pose }>; keys: Map<number, string> };
+const framePlacedBy = new Map<string, FramePlaced>();
+
+function frameKeysOf(sig: string) {
+  let keys = frameKeysBy.get(sig);
+  if (!keys) frameKeysBy.set(sig, (keys = new Map()));
+  return keys;
+}
+
+function windowReuse(c: Compiled, o: Keying, theme: string) {
+  if (c.presentation || c.groups.length !== 1 || Object.keys(c.nested ?? {}).length) return null;
+  const g = c.groups[0]!;
+  // A camera reads elements outside the stretch (focus, shutter). Keep evaluating every frame.
+  if (g.camera) return null;
+  const { layers, ...rest } = g;
+  // groupKeys reads every element's kind, stacking and card links, wherever it shows. They belong to every stretch.
+  const shape = layers.map((l) => [l.id, l.type, !!l.fixed, l.card ?? null]);
+  const root = o.hash([FRAME_REUSE_VERSION, o.head, theme, o.codeScale ?? null, c.frames, c.meta, c.tokens, c.doc.components ?? null, rest, shape]);
+  const cardIds = new Set(layers.flatMap((l) => (l.card ? [l.card] : [])));
+  // A kept placement evaluates with the snapshot's tokens and clock only, so it holds no compiled snapshot alive.
+  const clock = { meta: c.meta, tokens: c.tokens } as Compiled;
+  const cuts = [...new Set([0, c.frames, ...layers.flatMap((l) => [l.startFrame, l.endFrame])])].filter((n) => n >= 0 && n <= c.frames).sort((a, b) => a - b);
+  type Window = { sig: string; keys: Map<number, string>; prev?: FramePlaced; changed: [Pose, Pose][]; misses: number };
+  const windows = new Map<number, Window>();
+  const windowOf = (n: number) => {
+    let lo = 0,
+      hi = cuts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >>> 1;
+      if (cuts[mid]! <= n) lo = mid;
+      else hi = mid - 1;
+    }
+    let w = windows.get(lo);
+    if (w === undefined) {
+      const a = cuts[lo]!,
+        b = cuts[lo + 1] ?? c.frames;
+      // The stretch is cut at every element edge, so the elements live at its first frame are live throughout.
+      // As in groupKeys, the elements their cards name are drawn with them.
+      const t = a / c.meta.fps;
+      const shown = layers.filter((l) => MG.layerLive(l, g, t));
+      const cards = new Set(shown.flatMap((l) => (l.card ? [l.card] : [])));
+      const live = cards.size ? layers.filter((l) => cards.has(l.id) || MG.layerLive(l, g, t)) : shown;
+      const extra = o.extra?.({ ...g, layers: live }) ?? [];
+      const sig = o.hash([root, a, b, live, ...extra]);
+      const poses = new Map<string, { sig: string; at: Pose }>();
+      const unplaced = live.map((l) => {
+        if (!sampled(l, cardIds)) return l;
+        const { x, y, scale, anchorX, anchorY, ...props } = l.props;
+        const { path, anim, start, ...doc } = l;
+        const own = anim.filter((s) => poseProps.has(s.prop));
+        poses.set(l.id, { sig: o.hash([start, x, y, scale, anchorX, anchorY, own, path ?? null]), at: placementOf(l, clock, theme).at });
+        return { ...doc, props, anim: anim.filter((s) => !poseProps.has(s.prop)) };
+      });
+      const base = o.hash([root, a, b, unplaced, ...extra]);
+      const prev = framePlacedBy.get(base);
+      const changed: Window['changed'] = [];
+      if (prev && prev.sig !== sig) {
+        for (const [id, p] of poses) {
+          const q = prev.poses.get(id)!;
+          if (q.sig !== p.sig) changed.push([q.at, p.at]);
+        }
+      }
+      w = { sig, keys: frameKeysOf(sig), prev: prev && prev.sig !== sig ? prev : undefined, changed, misses: 0 };
+      framePlacedBy.delete(base);
+      framePlacedBy.set(base, { sig, poses, keys: w.keys });
+      for (const [old] of framePlacedBy) {
+        if (framePlacedBy.size <= PLACED_WINDOWS) break;
+        framePlacedBy.delete(old);
+      }
+      windows.set(lo, w);
+    }
+    return w;
+  };
+  const set = (n: number, v: string) => {
+    const { sig } = windowOf(n);
+    const keys = frameKeysOf(sig);
+    // Most recently used last.
+    frameKeysBy.delete(sig);
+    frameKeysBy.set(sig, keys);
+    if (!keys.has(n)) frameKeysKept++;
+    keys.set(n, v);
+    for (const [old, frames] of frameKeysBy) {
+      if (frameKeysKept <= REUSE_FRAMES || old === sig) break;
+      frameKeysKept -= frames.size;
+      frameKeysBy.delete(old);
+      for (const [base, p] of framePlacedBy) if (p.sig === old) framePlacedBy.delete(base);
+    }
+  };
+  return {
+    get(n: number) {
+      const w = windowOf(n);
+      const hit = w.keys.get(n);
+      if (hit !== undefined || !w.prev) return hit;
+      const old = w.prev.keys.get(n);
+      if (old === undefined) return undefined;
+      const t = n / c.meta.fps;
+      if (!placedAgain(w, t)) return undefined;
+      placedHits++;
+      set(n, old);
+      return old;
+    },
+    set,
+  };
+}
 /** How many frames kept their key through an equal placement (tests check the path is taken). */
 export const placementReuses = () => placedHits;
 
 /** Forget the keys kept across snapshots (tests compare against a cold evaluation). */
 export function forgetReusedFrameKeys() {
+  frameKeysBy.clear();
+  framePlacedBy.clear();
+  frameKeysKept = 0;
   reused.clear();
   placedBy.clear();
   reusedFrames = 0;
@@ -251,7 +388,8 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
     const known = keyers.get(k);
     if (known) return known;
     const kfps = k.meta.fps;
-    const hashes = new Map(k.groups.map((s) => [s.id, groupKeys(k, s, o, theme)]));
+    const across = k === c ? windowReuse(c, o, theme) : null;
+    const hashes = new Map(k.groups.map((s) => [s.id, groupKeys(k, s, o, theme, !across)]));
     const head = k === (c.presentation ?? c) ? o.head : o.nestedHead(k);
     const memo = new Map<number, string>();
     // An inline composition's placement is sampled on its own clock. Its first keyframe can leave an initial
@@ -273,7 +411,7 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         return [[l.id, 'nested-frame-v2', open.has(child) ? l.props.composition : keyer(child)(Math.round(ct * child.meta.fps))]];
       });
     const key = (n: number) => {
-      let v = memo.get(n);
+      let v = memo.get(n) ?? across?.get(n);
       if (v === undefined) {
         open.add(k);
         const t = n / kfps;
@@ -293,7 +431,8 @@ export function frameKeyer(c: Compiled, o: Keying): (n: number) => string {
         ]);
         open.delete(k);
         memo.set(n, v);
-      }
+        across?.set(n, v);
+      } else memo.set(n, v);
       return v;
     };
     keyers.set(k, key);

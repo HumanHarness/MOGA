@@ -197,6 +197,20 @@ test('group keys reused across snapshots equal cold keys in nested, grouped, tra
       childFps = pick([8, 12]);
     },
     () => {
+      const k = pick(['top', 'inner', 'child'] as const);
+      lists[k] = one(lists[k], (e) => ({
+        ...e,
+        path:
+          r() < 0.3
+            ? undefined
+            : [
+                { at: 0, x: 10, y: 10 },
+                { at: int(1, 4) / 8, x: pick([10, 30]), y: 20 },
+                { at: 0.75, x: 30, y: pick([20, 40]) },
+              ],
+      }));
+    },
+    () => {
       transition = pick([undefined, { type: 'fade', dur: 0.5 }, { type: 'push', dur: 1 }] as const);
     },
   ];

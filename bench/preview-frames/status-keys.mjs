@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-// node bench/preview-frames/status-keys.mjs [seconds]: bake_status of a 1080p, 33-layer frame preview, warm and after an edit.
+// node bench/preview-frames/status-keys.mjs [seconds]: bake_status of a 1080p, 34-layer frame preview, warm, after an
+// edit that changes nearly every frame, and after an edit to a four-second element.
 const repo = path.resolve(import.meta.dirname, '../..');
 const secs = Number(process.argv[2] ?? 60);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-kb-'));
@@ -13,7 +14,7 @@ const dir = path.join(tmp, 'project');
 for (const f of ['media', 'compositions']) fs.mkdirSync(path.join(dir, f), { recursive: true });
 fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'kb' }));
 fs.writeFileSync(path.join(dir, 'media/take.mp4'), Buffer.alloc(1024));
-const doc = (end) => ({
+const doc = (end, badge = '#ffffff') => ({
   version: 2,
   meta: { width: 1920, height: 1080, fps: 30, duration: secs, background: '#182437' },
   elements: [
@@ -31,10 +32,11 @@ const doc = (end) => ({
       props: { x: 10, y: 64, w: 8, h: 24, fill: '#00ff00' },
       anim: [{ prop: 'x', at: 1, from: 10, to: end, ease: 'linear', dur: 2 }],
     },
+    { id: 'badge', type: 'shape', start: secs / 3, end: secs / 3 + 4, props: { x: 300, y: 300, w: 80, h: 80, fill: badge } },
   ],
 });
 const ctx = createContext(dir);
-const put = (end) => registry.run('put_composition', { name: 'film', composition: doc(end) }, ctx);
+const put = (end, badge) => registry.run('put_composition', { name: 'film', composition: doc(end, badge) }, ctx);
 await put(100);
 const backend = previewCaptureIdentity();
 const med = (a) => a.sort((x, y) => x - y)[a.length >> 1];
@@ -60,6 +62,15 @@ if (backend) {
     t.push(performance.now() - s);
   }
   out.statusAfterEditOnly = +med(t).toFixed(1);
+  // A local edit: a four-second element changes colour, the rest of the film keeps its keys.
+  const local = [];
+  for (let i = 0; i < 7; i++) {
+    await put(end, i % 2 ? '#ffffff' : '#ff00' + String(10 + i).padStart(2, '0'));
+    const s = performance.now();
+    await registry.run('bake_status', { composition: 'film', framePreview: true, keys: true }, ctx);
+    local.push(performance.now() - s);
+  }
+  out.statusAfterLocalEdit = +med(local).toFixed(1);
 }
 console.log(JSON.stringify(out));
 await ctx.renderer?.close?.();
