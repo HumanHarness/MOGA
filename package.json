@@ -47,6 +47,7 @@
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",
     "verify:held": "node formal/held/check.mjs",
+    "verify:timeline-held": "node formal/timeline-held/check.mjs",
     "verify:provider-setup": "node formal/provider-setup/check.mjs",
     "verify:media": "node formal/media/check.mjs",
     "verify:billing": "node formal/billing/check.mjs",

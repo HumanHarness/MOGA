@@ -5,7 +5,7 @@ import { MG, type Project } from '../project.ts';
 import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { isTrackComposition, trackIssues, trackLabels } from '../../core/tracks.ts';
-import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
+import type { TimedElement, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 
 /** What a refusal says when another device or an agent changed what the operation reads since `base`. */
@@ -69,6 +69,42 @@ function checkBase(p: Project, composition: string, base: string | undefined, re
 }
 
 export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
+  rpcOperation('timeline_rows', {
+    fr: 'FR1',
+    description:
+      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends.",
+    run(ctx, i) {
+      const c = ctx.project.compiled({ composition: i.composition });
+      const d = ctx.project.get('compositions', i.composition) as Doc;
+      const { fps, bpm } = c.meta;
+      const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
+      const length = d.meta?.duration !== undefined ? fr(d.meta.duration) : c.frames;
+      const placed = placeAll(d, fps, bpm, length);
+      const top = d.elements ?? [];
+      const clip = (el: Layer) => {
+        const p = placed.get(el.id)!;
+        return { element: el.id, ...(el.name ? { name: el.name } : {}), type: el.type ?? (el.use ? 'asset' : 'shape'), start: p.from / fps, end: p.to / fps };
+      };
+      const rows: TimelineRow[] = isTrackComposition(d)
+        ? (d.tracks ?? [])
+            .map((t, k) => ({
+              id: t.id,
+              label: String(k + 1),
+              ...(t.name ? { name: t.name } : {}),
+              ...(t.off ? { off: true } : {}),
+              ...(t.muted ? { muted: true } : {}),
+              ...(t.locked ? { locked: true } : {}),
+              ...(t.sync === false ? { sync: false } : {}),
+              clips: top
+                .filter((el) => el.track === t.id)
+                .map(clip)
+                .sort((a, b) => a.start - b.start),
+            }))
+            .reverse()
+        : top.map((el) => ({ id: el.id, label: el.name ?? el.id, clips: [clip(el)] })).reverse();
+      return { version: history.head(ctx.project)?.id ?? null, layout: isTrackComposition(d) ? 'tracks' : 'layers', fps, duration: length / fps, rows };
+    },
+  }),
   rpcOperation('trim_elements', {
     fr: 'FR1',
     description:

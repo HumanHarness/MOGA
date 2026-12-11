@@ -61,3 +61,13 @@ panel.history:
   de: 'Verlauf'
   fr: 'Historique'
   pt: 'Histórico'
+panel.timeline:
+  en: 'Timeline'
+  zh: '时间线'
+  zh-Hant: '時間線'
+  ja: 'タイムライン'
+  ko: '타임라인'
+  es: 'Línea de tiempo'
+  de: 'Zeitleiste'
+  fr: 'Timeline'
+  pt: 'Linha do tempo'
