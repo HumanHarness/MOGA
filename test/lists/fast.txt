@@ -1,5 +1,6 @@
 # The fast tests: `pnpm test` (scripts/tests.ts fast). One file per line, kept sorted; # starts a comment.
 test/about.test.ts
+test/account-packages-rpc.test.ts
 test/account-rpc.test.ts
 test/activity.test.ts
 test/agent-tools.test.ts

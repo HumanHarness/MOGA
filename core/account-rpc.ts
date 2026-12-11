@@ -1,6 +1,7 @@
 // A MOGA Hub account, as Settings › 账号 and the web version's sign-in use it: signing in and out, who is signed in,
 // the name and picture shown on one's packages, publishing this project's copy of one again, and reading a picture
-// dropped on the desktop. The inputs the operation registry and the Studio's Hono client share, and what each answers.
+// dropped on the desktop; one's own packages: listed, given a cover, taken off and back, deleted, asked to be listed,
+// and becoming a Marketplace creator. The inputs the operation registry and the Studio's Hono client share, and what each answers.
 import type { HubPlan } from './types.ts';
 
 /** Who an action on the Hub goes as (ops/hub-session.ts HUB_AS; test/operation-rpc.types.ts keeps the two the same). */
@@ -83,6 +84,44 @@ export const accountInputs = {
     required: ['path'],
     properties: { path: { type: 'string', description: 'The picture file' } },
   },
+  hub_mine: { type: 'object', properties: { space: { type: 'string', description: 'An organization of yours (org_...)' } } },
+  hub_cover: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      name: { type: 'string' },
+      image: { type: 'string', description: 'A picture file' },
+      image_data: {
+        type: 'string',
+        description: 'The picture itself, base64',
+      },
+      reset: { type: 'boolean', default: false },
+      as: AS_INPUT,
+    },
+  },
+  hub_unlist: {
+    type: 'object',
+    required: ['name'],
+    properties: { name: { type: 'string' }, as: AS_INPUT },
+  },
+  hub_relist: {
+    type: 'object',
+    required: ['name'],
+    properties: { name: { type: 'string' }, as: AS_INPUT },
+  },
+  hub_delete: {
+    type: 'object',
+    required: ['name'],
+    properties: { name: { type: 'string' }, as: AS_INPUT },
+  },
+  hub_request_public: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+  hub_creator: {
+    type: 'object',
+    properties: {
+      code: { type: 'string', description: 'The invite code; none: the one this computer was unlocked with' },
+      email: { type: 'string', description: 'The email the code is redeemed with; default the account’s' },
+    },
+  },
 } as const;
 
 /** ops/hub-session.ts's HubUser, as the Studio reads it (test/operation-rpc.types.ts keeps the two the same). */
@@ -114,6 +153,58 @@ export type HubUpdated = Published & {
   previous: string;
 };
 
+/** ops/hub.ts's HubCard: a package as the Hub lists it (test/operation-rpc.types.ts keeps the two the same). */
+export type HubCard = {
+  name: string;
+  tag: string;
+  kind: string;
+  title: string;
+  description: string;
+  license: string;
+  /** What the Marketplace finds it by (ops/tags.ts); an older Hub sends none. */
+  tags?: string[];
+  /** A component package: what it shows, as describe said it where it was packed. */
+  described?: string;
+  version: string;
+  hash: string;
+  size: number;
+  /** downloads of all time: its package file or a shadcn item, once per IP a day */
+  imports: number;
+  /** loads of its components as ES modules (/m/), counted apart from downloads and read by no ranking */
+  module_loads?: number;
+  /** how many projects imported it */
+  projects?: number;
+  /** how many people keep it as a favorite */
+  favorites?: number;
+  /** downloads in the last 7 days (on the hot and rising rankings) */
+  recent?: number;
+  /** true when the publisher chose the cover (previews then show it in both themes) */
+  cover?: boolean;
+  /** a bundle's library folder, where it was packed from */
+  folder?: string;
+  /** what a bundle holds, by kind (component, skill, rule); a project's compositions, components and media */
+  contents?: Record<string, number>;
+  /** a project's compositions by name, the one its cover shows first */
+  compositions?: string[];
+  /** false once its publisher took it off the Hub (hub_unlist) */
+  listed?: boolean;
+  /** private: in no list, reachable by its URLs; public once MOGA approves a request (hub_request_public) */
+  visibility?: 'public' | 'private';
+  /** the request to make it public: pending, approved or rejected (with review_reason, shown to its owner) */
+  review?: 'pending' | 'approved' | 'rejected';
+  review_reason?: string;
+  publisher?: { name: string; avatar?: string };
+  updated: string;
+  /** light and dark covers (the settled last frame), when the package has them */
+  previews: Record<string, string>;
+  /** each cover's blurred stand-in by theme (a ThumbHash in base64, ops/placeholder.ts), shown until it loads */
+  placeholders?: Record<string, string>;
+  /** the same covers 640 pixels wide as WebP (ops/thumb.ts), for a card; none for one published before them */
+  thumbs?: { light?: string; dark?: string };
+};
+/** One of one's own packages (hub_mine), with whether this project has what publishes its next version (local). */
+export type MyPackage = HubCard & { local: boolean };
+
 export type AccountResults = {
   hub_sign_in: SignIn | BrowserSignIn | { user: HubUser };
   hub_sign_in_check: SignInCheck;
@@ -122,4 +213,11 @@ export type AccountResults = {
   hub_profile: HubUser;
   hub_update: HubUpdated;
   read_picture: { type: 'png' | 'jpeg' | 'webp'; size: number; data: string };
+  hub_mine: { packages: MyPackage[] };
+  hub_cover: { name: string; cover: string | null };
+  hub_unlist: { name: string; listed: boolean };
+  hub_relist: { name: string; listed: boolean };
+  hub_delete: { name: string; deleted: boolean; versions: number };
+  hub_request_public: { name: string; visibility: 'public' | 'private'; review?: string; request?: number };
+  hub_creator: { creator: true; since: string };
 };

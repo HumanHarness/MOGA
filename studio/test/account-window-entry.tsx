@@ -1,5 +1,6 @@
 import { keymap, mount, signal, Text, View } from 'nsh';
-import { AccountDialogs, requireSignIn, signOut } from '../features/account';
+import { AccountDialogs, Labeled, requireSignIn, signOut } from '../features/account';
+import { Creator } from '../features/creator';
 import { focusScope, here, newScope, ScopeContext } from '../scope';
 import { clearProject, notice } from '../store';
 
@@ -23,15 +24,17 @@ const answers: Record<string, unknown> = {
   },
   hub_sign_in_check: { user },
   hub_sign_out: { signedOut: true },
+  hub_creator: { creator: true, since: '2026-12-11T00:00:00Z' },
+  beta: { unlocked: false },
 };
 const transport = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
-  const match = String(url).match(/\/p\/([^/]+)\/api\/ops\/(hub_\w+)$/);
+  const match = String(url).match(/\/p\/([^/]+)\/api\/ops\/(hub_\w+|beta)$/);
   if (!match) return transport(url, init);
   const [, id, op] = match;
-  calls.set([...calls(), `${id}/${op}/${String(init?.body ?? '')}`]);
+  if (op !== 'beta') calls.set([...calls(), `${id}/${op}/${String(init?.body ?? '')}`]);
   // the check and the sign-out wait until the test lets them through, while another window has the focus
-  if (op !== 'hub_sign_in') await new Promise<void>((r) => held.push(r));
+  if (op !== 'hub_sign_in' && op !== 'beta') await new Promise<void>((r) => held.push(r));
   return Response.json({ ok: true, result: answers[op] });
 };
 
@@ -49,6 +52,7 @@ mount(() => (
   <View class="flex-1">
     <ScopeContext.Provider value={editor}>
       <AccountDialogs />
+      <Creator Row={(p) => <View>{p.children}</View>} Labeled={Labeled} creator={() => false} reload={() => Promise.resolve()} />
     </ScopeContext.Provider>
     <Text class="tabular-nums">{'calls/' + calls().length}</Text>
     <Text>{calls().at(-1)}</Text>

@@ -513,12 +513,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
               : new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, i.avatar))),
       }),
   }),
-  {
-    name: 'hub_mine',
+  rpcOperation('hub_mine', {
     fr: 'FR1',
     description:
       'What you published on MOGA Hub, newest first, each with imports (downloads, once per IP a day), module_loads (loads as ES modules from web pages) and projects (how many different projects imported it). space: an organization of yours (hub_orgs), for its packages instead. Needs hub_sign_in.',
-    input: { type: 'object', properties: { space: { type: 'string', description: 'An organization of yours (org_...)' } } },
     run: async (ctx, i) => {
       const r = await hub.myPackages(i.space);
       // local: this project has the component under its tag, so hub_update can publish its next version from here
@@ -530,7 +528,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         })),
       };
     },
-  },
+  }),
   {
     name: 'hub_favorites',
     openWorld: true,
@@ -615,31 +613,16 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         return { ...r, previous: pkg.version };
       }),
   }),
-  {
-    name: 'hub_cover',
+  rpcOperation('hub_cover', {
     fr: 'FR1',
     description:
       "Choose the cover on one of your MOGA Hub packages' cards, in place of the light and dark covers packed with each version: image (a PNG, JPEG or WebP file) or image_data (its bytes, base64), up to 2 MB; 16:9 fills the card (1600×900 is a good size), anything else is cropped to the middle. reset: true goes back to the packed covers. Kept across new versions. Needs hub_sign_in.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string' },
-        image: { type: 'string', description: 'A picture file' },
-        image_data: {
-          type: 'string',
-          description: 'The picture itself, base64',
-        },
-        reset: { type: 'boolean', default: false },
-        as: AS,
-      },
-    },
     positional: ['name', 'image'],
     run: (ctx, i) => {
       if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
       return hub.asMoga(i.as, i.name, () => setCover(i.name, i.reset ? null : coverBytes(ctx, i)));
     },
-  },
+  }),
   rpcOperation('read_picture', {
     fr: 'FR1',
     description:
