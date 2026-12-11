@@ -164,3 +164,33 @@ async function versions(base: string) {
   }
 }
 void versions;
+
+async function restoreAndRevert(base: string) {
+  const commit = 'c1';
+  void requestOperation(base, 'restore', { commit, paths: ['TASTE.md'], before: true });
+  const restored = await (await requestOperation(base, 'restore', { commit, composition: 'main', element: 'title', message: 'Restore title' })).json();
+  if (restored.ok) {
+    restored.result.to?.toUpperCase();
+    restored.result.files.map((file) => file.toUpperCase());
+    // @ts-expect-error a restore returns the destination, not the id of the commit it recorded
+    void restored.result.id;
+  }
+  // @ts-expect-error supply the commit to restore
+  void requestOperation(base, 'restore', { before: true });
+  // @ts-expect-error restoring an element requires its composition
+  void requestOperation(base, 'restore', { commit, element: 'title' });
+  // @ts-expect-error select a composition file by path or an element by id
+  void requestOperation(base, 'restore', { commit, composition: 'main' });
+  // @ts-expect-error file and element targets are distinct
+  void requestOperation(base, 'restore', { commit, paths: [], composition: 'main', element: 'title' });
+  // @ts-expect-error revert takes back one whole change
+  void requestOperation(base, 'revert', { commit, paths: ['TASTE.md'] });
+  const reverted = await (await requestOperation(base, 'revert', { commit })).json();
+  if (reverted.ok) {
+    // @ts-expect-error an already undone change has no new commit
+    reverted.result.id.toUpperCase();
+    // @ts-expect-error conflicts reject the request
+    void reverted.result.conflicts;
+  }
+}
+void restoreAndRevert;

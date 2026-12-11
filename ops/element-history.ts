@@ -16,14 +16,6 @@ import type { Project } from './project.ts';
 
 const fileOf = (composition: string) => `compositions/${composition}.json`;
 
-export const RESTORE_INPUT = {
-  commit: { type: 'string' },
-  before: { type: 'boolean', default: false },
-  paths: { type: 'array', items: { type: 'string' } },
-  composition: { type: 'string', description: 'With element: the composition it is in' },
-  element: { type: 'string', description: 'With composition: only this element goes back' },
-};
-
 /** `history`'s list: every commit newest first, or those that changed a file, a composition or one element of it. */
 export function listed(p: Project, i: { path?: string; composition?: string; element?: string; snapshots?: boolean; limit?: number }): ListedCommit[] {
   if (i.composition && i.element) return elementCommits(p, i.composition, i.element, i.limit ?? 50);

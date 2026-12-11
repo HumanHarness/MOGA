@@ -34,7 +34,7 @@ async function setUp() {
   // the headline tuned and kept by an earlier run: teaser goes back to before the first such commit, so the change it
   // tunes again shows as that change left it (History offers its edit only then)
   const kept = (await rpc('history', { limit: 200 }, s)).filter((c) => c.op === 'edit_change' && c.message === KEPT);
-  if (kept.length) await op('restore', { commit: kept.at(-1)!.id, before: true, paths: ['compositions/teaser.json'] }, s);
+  if (kept.length) await rpc('restore', { commit: kept.at(-1)!.id, before: true, paths: ['compositions/teaser.json'] }, s);
   const other =
     (await rpc('list_projects', {}, s)).find((p) => p.name === OTHER && !p.missing) ?? (await op<ProjectEntry>('new_project', { name: OTHER, lang: 'zh' }, s));
   await opIn(other.id, 'put_token', { ref: '{brand.primary}', type: 'color', value: '{md.sys.color.tertiary}' });

@@ -136,6 +136,52 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       assert.ok(recent().some((e) => e.ev === 'op.history' && e.surface === 'http' && e.ok && e.call));
     });
 
+    await t.test('restoring and reverting in a window respect the target and record only changes', async () => {
+      const start = head(other.project)!;
+      const rootHead = head(ctx.project)?.id;
+      const paths = ['compositions/teaser.json'];
+      const setX = async (x: number) => {
+        assert.ok((await (await requestOperation(scoped, 'set_param', { ...input, name: 'x', value: x })).json()).ok);
+        return head(other.project)!.id;
+      };
+      const first = await setX(value + 1);
+      const later = await setX(value + 2);
+      const conflict = await (await requestOperation(scoped, 'revert', { commit: first })).json();
+      assert.ok(!conflict.ok && conflict.ref);
+      assert.match(conflict.error, /nothing was changed:[\s\S]*headline\/props\/x/);
+      assert.ok(recent().some((e) => e.ev === 'op.revert' && e.surface === 'http' && e.ref === conflict.ref));
+      assert.equal(head(other.project)?.id, later);
+      const readX = await (await requestOperation(scoped, 'element_params', input)).json();
+      assert.ok(readX.ok && readX.result.params.find((p) => p.name === 'x')?.value === value + 2);
+
+      const reversed = await (await requestOperation(scoped, 'revert', { commit: later })).json();
+      assert.ok(reversed.ok && reversed.result.id);
+      assert.deepEqual(reversed.result, { id: head(other.project)?.id, message: head(other.project)?.message, reverts: later, files: paths });
+      const again = await (await requestOperation(scoped, 'revert', { commit: later })).json();
+      assert.deepEqual(again, { ok: true, result: { id: null, message: 'nothing to take back: it is already undone', reverts: later, files: [] } });
+      assert.equal(head(other.project)?.id, reversed.result.id);
+
+      const made = await fetch(`${scoped}/api/ops/new_composition`, { method: 'POST', body: JSON.stringify({ name: 'interlude' }) }).then((r) => r.json());
+      assert.ok(made.ok);
+      const files = await (await requestOperation(scoped, 'restore', { commit: first, before: true, paths })).json();
+      assert.deepEqual(files, { ok: true, result: { to: start.id, files: paths } });
+      assert.equal(head(other.project)?.tree[paths[0]], start.tree[paths[0]]);
+      assert.ok(other.project.list('compositions').includes('interlude'));
+      const element = await (await requestOperation(scoped, 'restore', { commit: first, ...input })).json();
+      assert.deepEqual(element, { ok: true, result: { to: first, ...input, files: paths } });
+      const legacy = await fetch(`${scoped}/api/ops/restore`, {
+        method: 'POST',
+        body: JSON.stringify({ commit: first, composition: input.composition, layer: input.element, paths: ['compositions/interlude.json'] }),
+      }).then((r) => r.json());
+      assert.deepEqual(legacy, { ok: true, result: { to: first, ...input, files: [] } });
+      const whole = await (await requestOperation(scoped, 'restore', { commit: start.id, message: 'Back to the first cut' })).json();
+      assert.ok(whole.ok);
+      assert.deepEqual(whole.result.files.sort(), ['compositions/interlude.json', ...paths]);
+      assert.deepEqual(head(other.project)?.tree, start.tree);
+      assert.equal(head(other.project)?.message, 'Back to the first cut');
+      assert.equal(head(ctx.project)?.id, rootHead);
+    });
+
     await t.test("note replies and verdicts use the window's project and its latest change", async () => {
       const target = { ...filter, id: added.result.id };
       const wrongProject = await (await requestOperation(base, 'reply_note', { ...target, text: 'wrong window' })).json();
@@ -310,6 +356,8 @@ test('one server serves every project at /p/<id>/, each with its own operations 
         for (const denied of [
           await (await requestOperation(scoped, 'mark_example', input)).json(),
           await (await requestOperation(scoped, 'remove_example', id)).json(),
+          await (await requestOperation(scoped, 'restore', { commit: latest })).json(),
+          await (await requestOperation(scoped, 'revert', { commit: latest })).json(),
         ]) {
           assert.ok(!denied.ok && denied.ref);
           assert.match(denied.error, /nothing in it can be changed/);
