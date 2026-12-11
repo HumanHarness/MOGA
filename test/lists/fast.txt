@@ -13,6 +13,7 @@ test/bake-prune.test.ts
 test/bake-store.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
+test/billing-rpc.test.ts
 test/blur-steps.test.ts
 test/bundles.test.ts
 test/call-touches.test.ts
