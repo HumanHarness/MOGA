@@ -3,15 +3,15 @@
 // is chosen) and how much they think. Kept in the MOGA home by `orchestration` / `set_orchestration`.
 import { signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
+import type { Orchestration } from '../../core/settings-rpc.ts';
+import type { RpcInput } from '../../core/operation-rpc.ts';
+import { ENGINE } from '../../core/chat-rpc.ts';
 import { agentModels, loadAgentModels } from '../store';
 import { brandOf, shortModelName } from '../ui/brand';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
-
-type Thinking = 'off' | 'low' | 'medium' | 'high';
-type Orchestration = { on?: boolean; assignments?: { engine?: string; model?: string; provider?: string; thinking?: Thinking } };
 
 const SAME = 'same';
 const SEP = '\u0001';
@@ -20,12 +20,12 @@ let asked = false;
 const load = () => {
   if (asked) return;
   asked = true;
-  void op<Orchestration>('orchestration')
+  void rpc('orchestration', {})
     .then((r) => kept.set(r))
     .catch(() => kept.set({}));
 };
-const save = (input: object) =>
-  op<Orchestration>('set_orchestration', input)
+const save = (input: RpcInput<'set_orchestration'>) =>
+  rpc('set_orchestration', input)
     .then((r) => kept.set(r))
     .catch(() => undefined);
 
@@ -68,8 +68,9 @@ export function AssignmentModel() {
       value={value()}
       onChange={(v) => {
         if (v === SAME) return void save({ same: true });
-        const [engine, provider, model] = v.split(SEP);
-        void save({ engine, ...(provider ? { provider } : {}), model });
+        const [id, provider, model] = v.split(SEP);
+        const engine = ENGINE.enum.find((e) => e === id);
+        if (engine) void save({ engine, ...(provider ? { provider } : {}), model });
       }}
       label={tr('settings.assign_model')}
       outlined
