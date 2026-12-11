@@ -85,6 +85,12 @@ with FreeType, the engine draws unhinted outlines. Before the shipped faces were
 was at 20 dB, because the engine fell back to another Chinese face and the bold title came out regular. In the browser
 build `zh` differs from native in the device-font line only, which the browser build draws with a shipped face.
 
+On a real GPU (Mac mini, Apple M2 Pro, Metal, 1920×1080, 2026-12-11) a frame takes about 3 ms to draw and read
+back, most of it the read back, and 0.1 ms (`film`) to 0.25 ms (`zh`) to turn into GPU primitives on the CPU; the
+engine draws 280–400 frames per second with the machine busy with other work. Linear light costs nothing measurable.
+Start-up is 9–13 ms, 260 ms the first time Metal compiles the pipelines. Against the stage on the same Mac: `film`
+47.1–58.4 dB, `zh` 40.3–42.8 dB, the same as in the container.
+
 On lavapipe (4 CPU cores) the engine draws `film` at 75 frames per second at 1920×1080 with the RGBA16F working
 texture, 85 with an 8-bit one: the cost of 16-bit float blending on a CPU rasteriser, which a GPU does not pay the same
 way. In SwiftShader the browser build plays at the display's rate with 0.4 ms of script per frame.
