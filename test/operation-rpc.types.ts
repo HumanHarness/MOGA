@@ -621,3 +621,27 @@ async function projectSettings(base: string) {
   });
 }
 void projectSettings;
+
+async function projectManagement(base: string) {
+  void requestOperation(base, 'duplicate_project', { id: 'p0123456789', name: 'Copy' });
+  void requestOperation(base, 'move_project', { id: 'p0123456789', folder: '/films', close: true });
+  void requestOperation(base, 'forget_project', { id: 'p0123456789' });
+  void requestOperation(base, 'delete_project', { id: 'p0123456789', trash: false, close: true });
+  // @ts-expect-error a copy needs its name
+  void requestOperation(base, 'duplicate_project', { id: 'p0123456789' });
+  // @ts-expect-error moving needs the folder it goes into
+  void requestOperation(base, 'move_project', { id: 'p0123456789' });
+  // @ts-expect-error trash is a boolean
+  void requestOperation(base, 'delete_project', { id: 'p0123456789', trash: 'yes' });
+  const moved = await (await requestOperation(base, 'move_project', { id: 'p0123456789', folder: '/films' })).json();
+  if (moved.ok) moved.result.was.trim();
+  const deleted = await (await requestOperation(base, 'delete_project', { id: 'p0123456789' })).json();
+  if (deleted.ok) {
+    const trashed: boolean = deleted.result.trashed;
+    void trashed;
+  }
+  const forgotten = await (await requestOperation(base, 'forget_project', { id: 'p0123456789' })).json();
+  // @ts-expect-error forgetting answers only the id
+  if (forgotten.ok) void forgotten.result.dir;
+}
+void projectManagement;
