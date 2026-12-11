@@ -183,7 +183,7 @@ nesting, media, or the order of adjustments and the camera.
 | 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | yes, but masks (none exist: `clipX`…`clipR` is the clip) | keys + pixels                     |
 | 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | yes, but `update_original`, `pick_variant` (row 13)      | keys + pixels, files              |
 | 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | yes, but `set_keyframe` (no `dur`: another motion)       | files: equal to `edit_elements`'s |
-| 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | no                                                       | files                             |
+| 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | yes                                                      | files                             |
 | 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | no (models only)                                         | other                             |
 | 13  | Edits that must not change a frame: notes, feedback, examples, rules, folders, tags, chats, references, sites, documents, labels, media info, `clean`, `put_strings` without a language picked | 40 operations                                                                                                                                      | no                                                       | silent                            |
 
@@ -234,7 +234,12 @@ The key monkey's files and the cold project hold `assets/`. `pick_variant` only 
 can say, undoes it and makes it that way: an element's props through `set_props`, `patch_composition` and
 `set_param`; keys put on a prop that had none through `set_param` with `t`, one stop at a time; `edit_elements`'
 order through `move_element` and back; any change to one composition through `put_composition` of what it left. The
-compositions and the film's frame keys must be the same (about 700 such remakes over three seeds).
+compositions and the film's frame keys must be the same (about 700 such remakes over three seeds). Row 11: a category
+of its own (`past`) takes the last four changes made by the monkey and restores the project to one of them, or to
+before it (`restore`), restores one element of it (`restore_element`), reverts it (`revert`), accepts or takes it
+back (`review_change`, with or without force), and sets a field it changed back to what it was (`edit_change`). After
+a whole restore, the key monkey holds the compositions, assets, tokens and `moga.json` to those of that version. A
+step that would break the project is refused, and must leave the files as they were.
 
 What the first runs found:
 
@@ -357,6 +362,14 @@ What the first runs found:
   stop, so reading the stops and writing them back through the other operation changes the frames before it.
   `set_param` puts a stop on a whole frame and `edit_elements` does not. `set_keyframe` writes a segment without
   `dur`, which no stop list makes.
+- **Restoring an element, or reverting a change, could write a project that does not compile**: a part of a sequence
+  put back without `dur`, or an element attached to a part no longer in its sequence. `rollback` and `edit_change`
+  checked, `restore_element` and `revert` did not. All four check now through `ops/history-check.ts`, before writing
+  anything (`test/sequence.test.ts`; found by the key monkey, seed 15, step 233).
+- **Taking back a change, or setting a field back, could leave two elements with one id** in a composition, when an
+  element of that id stood elsewhere by then. It is refused now (`test/sequence.test.ts`; seed 19, step 319).
+- **Mutant:** a restore that leaves in place a file the version did not hold is caught by the files oracle (seed 1,
+  step 398). `update_original` and `pick_variant` are not in the monkey (row 9).
 
 ## Steps
 
