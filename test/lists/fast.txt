@@ -13,6 +13,7 @@ test/bake-prune.test.ts
 test/bake-store.test.ts
 test/beta.test.ts
 test/bundles.test.ts
+test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts

@@ -5,32 +5,25 @@
 //   only a whole file is published under its key;
 // - publishing, pruning and writing the index take the folder's one permit, so two bakes (several capture views, a
 //   Studio and an agent) never prune a second the other is publishing, or write the index from a listing taken mid-prune;
-// - the budget is the one place the disk cap is decided: the Studio's (Settings), or 2 GiB, and never past 1 GiB in a
-//   browser tab, whose storage is the device's own.
+// - its disk cap is decided with every other cache's (ops/disk-budget.ts); a temporary file a killed bake left goes
+//   at the next prune.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Effect, Semaphore } from 'effect';
+import { Effect } from 'effect';
 import { pruneBakeFrames, type FrameOrder } from './bake-frames.ts';
+import { permitOf, publish } from './cache-store.ts';
+import { BAKE_BUDGET as BUDGET, bakeBudget, leftBehind, TAB_BUDGET } from './disk-budget.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
-/** How much out/baked/ may hold unless told (the Studio's Settings): about an hour of 1080p60 film at the encoder's
- * rate. Past it the segments least recently baked or asked for go first (an edit leaves the seconds it changed behind). */
-export const BUDGET = 2 * 2 ** 30;
-/** The web version keeps its baked seconds in browser storage, read a range at a time as the preview plays them (web/src/
- * store.ts keepCold), not in the tab's memory; its storage is the device's own, shared with every project's media
- * (web/src/budget.ts), so the cache stays within 1 GiB, whatever the Settings ask. */
-export const TAB_BUDGET = 2 ** 30;
-
-/** The bytes out/baked/ may hold: `keep` GiB when the Studio sets it, else BUDGET; in a tab at most TAB_BUDGET. */
-export const bakeBudget = (keep: number | undefined, inTab = false) => {
-  const budget = keep ? keep * 2 ** 30 : BUDGET;
-  return inTab ? Math.min(budget, TAB_BUDGET) : budget;
-};
+export { bakeBudget, BUDGET, TAB_BUDGET };
 
 /** Removes the segments least recently baked or asked for until out/baked/ is within its budget, never one of `keep`. */
 export function prune(dir: string, keep: Set<string>, budget = BUDGET, withFrames = false, primary = false, order?: FrameOrder) {
-  const all = fs
-    .readdirSync(dir)
+  const names = fs.readdirSync(dir);
+  for (const f of names)
+    if (f.endsWith('.part') && leftBehind(f, fs.statSync(path.join(dir, f), { throwIfNoEntry: false })?.mtimeMs ?? Date.now()))
+      fs.rmSync(path.join(dir, f), { force: true });
+  const all = names
     .filter((f) => f.endsWith('.mp4'))
     .flatMap((f) => {
       const stat = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
@@ -67,16 +60,12 @@ function writeIndex(dir: string, segments = segmentsIn(dir)) {
   if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== index) writeFileAtomic(file, index);
 }
 
-let nextPartial = 0;
-const permits = new Map<string, Semaphore.Semaphore>();
-
 export type BakeStore = ReturnType<typeof bakeStore>;
 
 /** The store of one out/baked/ folder; every store of the same folder shares its permit. */
 export function bakeStore(dir: string) {
   const at = path.resolve(dir);
-  let permit = permits.get(at);
-  if (!permit) permits.set(at, (permit = Semaphore.makeUnsafe(1)));
+  const permit = permitOf(at);
   const locked = permit.withPermit.bind(permit);
   const file = (key: string) => path.join(at, `${key}.mp4`);
   return {
@@ -93,21 +82,7 @@ export function bakeStore(dir: string) {
       ),
     /** Writes the second named `key`: `write` fills a temporary file, published under the key once it answers true; a
      * failure or a stop removes the temporary file. Answers false, publishing nothing, when `write` does. */
-    write: (key: string, write: (tmp: string) => Promise<boolean>) =>
-      Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            yield* Effect.sync(() => fs.mkdirSync(at, { recursive: true }));
-            const tmp = yield* Effect.acquireRelease(
-              Effect.sync(() => `${file(key)}.${process.pid}.${++nextPartial}.part`),
-              (tmp) => Effect.sync(() => fs.rmSync(tmp, { force: true })),
-            );
-            if (!(yield* Effect.tryPromise({ try: () => write(tmp), catch: (e) => e }))) return false;
-            yield* locked(Effect.sync(() => fs.renameSync(tmp, file(key))));
-            return true;
-          }),
-        ),
-      ),
+    write: (key: string, write: (tmp: string) => Promise<boolean>) => Effect.runPromise(publish(file(key), async (tmp) => !!(await write(tmp)))),
     /** Prunes past `budget`, never a second of `touched`, then writes the index; answers whether anything went. */
     settle: (touched: Set<string>, budget: number, withFrames = false, primary = false, order?: FrameOrder) =>
       Effect.runPromise(

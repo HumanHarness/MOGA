@@ -346,14 +346,19 @@ test('deleting a resource takes what was made from it; marks on it stay watchabl
   const lib = path.join(ctx.project.dir, 'library', 'examples');
   fs.writeFileSync(path.join(lib, 'xstale.mp4'), 'xx');
   fs.mkdirSync(path.join(ctx.project.dir, 'out', 'cache', 'frames'), { recursive: true });
-  fs.writeFileSync(path.join(ctx.project.dir, 'out', 'cache', 'frames', 'a.png'), 'abc');
+  const frames = path.join(ctx.project.dir, 'out', 'cache', 'frames');
+  fs.writeFileSync(path.join(frames, 'a.png'), 'abc');
+  const idle = new Date(Date.now() - 10 * 60_000);
+  fs.utimesSync(path.join(frames, 'a.png'), idle, idle);
+  // a frame a render is using now stays (ops/cache-store.ts)
+  fs.writeFileSync(path.join(frames, 'busy.png'), 'abc');
   const dry = await run('clean', { dry_run: true });
   assert.ok(dry.would_remove.includes('library/examples/xstale.mp4'));
   assert.ok(dry.bytes >= 5);
   assert.ok(fs.existsSync(path.join(lib, 'xstale.mp4')));
   await run('clean', {});
   assert.ok(!fs.existsSync(path.join(lib, 'xstale.mp4')));
-  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out', 'cache')));
+  assert.deepEqual(fs.readdirSync(frames), ['busy.png']);
 });
 
 test('everything can be filed in folders, like a project panel; browse shows a folder or searches below it', async () => {
