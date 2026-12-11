@@ -34,19 +34,26 @@ for (const [name, launch] of browsers) {
   const b = await launch();
   const page = await (await b.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 })).newPage();
   await page.setContent(PAGE);
-  const row: Record<string, string | number> = { browser: name };
-  let base = 1;
-  for (const sd of SDS) {
-    await page.evaluate((sd) => {
-      document.getElementById('g')!.setAttribute('stdDeviation', `${sd} 0`);
-      document.getElementById('L')!.style.filter = sd ? 'url(#f)' : '';
-    }, sd);
-    await page.waitForTimeout(150);
-    const d = along(await page.screenshot({ clip: { x: 100, y: 100, width: 600, height: 300 } }));
-    if (!sd) base = d;
-    row[`σ${sd}`] = +(d / base).toFixed(3);
+  // svg: feGaussianBlur along x, as the motion streak and a shot's whip draw it; css: blur(), as a layer's blur and
+  // the lens's depth of field draw it
+  for (const kind of ['svg', 'css']) {
+    const row: Record<string, string | number> = { browser: name, kind };
+    let base = 1;
+    for (const sd of SDS) {
+      await page.evaluate(
+        ({ sd, kind }) => {
+          document.getElementById('g')!.setAttribute('stdDeviation', `${sd} 0`);
+          document.getElementById('L')!.style.filter = !sd ? '' : kind === 'svg' ? 'url(#f)' : `blur(${sd}px)`;
+        },
+        { sd, kind },
+      );
+      await page.waitForTimeout(150);
+      const d = along(await page.screenshot({ clip: { x: 100, y: 100, width: 600, height: 300 } }));
+      if (!sd) base = d;
+      row[`σ${sd}`] = +(d / base).toFixed(3);
+    }
+    rows.push(row);
   }
-  rows.push(row);
   await b.close();
 }
 console.table(rows);

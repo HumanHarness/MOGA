@@ -3,6 +3,7 @@ import { project, lensBlur, nearFade, depthIndex, linePoints, linePieces, type C
 import { clamp } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
 import { anchorOffset } from './props.ts';
+import { drawn } from './transitions.ts';
 
 /**
  * Places an element already painted flat (paintLayer: its own move, rotation, scale, opacity, blur) into the camera's
@@ -172,11 +173,6 @@ export function setMotionLevel(m: unknown) {
   motion = MOTION_LEVELS.includes(m as MotionLevel) ? (m as MotionLevel) : 'full';
 }
 setMotionLevel(new URLSearchParams(globalThis.location?.search).get('motion'));
-
-/** The softest Gaussian an export draws, in film px: Chromium, which renders at the film's size, leaves out a blur
- * narrower than this (its kernel rounds to one pixel), so a streak that slight is sharp in the film. */
-export const MIN_STREAK_SIGMA = 0.8;
-const drawn = (s: number) => (s < MIN_STREAK_SIGMA ? 0 : s);
 
 /** Sets the streak on f; false where the preview draws none (fast, a big layer; or a big layer that barely moved): the
  * layer is left as it is. */

@@ -241,14 +241,22 @@ export function stageFilter(parent: HTMLElement, key: string): SVGFilterElement 
   return filter;
 }
 
+/** The softest SVG Gaussian an export draws, in film px: Chromium, which renders at the film's size, rounds a narrower
+ * blur to none, while WebKit (the Mac's preview, Safari) draws it; from here up both draw the same blur, in the same
+ * steps (scripts/blur-curve.ts on a Mac). A blur narrower than this is left out so the preview shows the film. */
+export const MIN_BLUR_SIGMA = 0.8;
+export const drawn = (s: number) => (s < MIN_BLUR_SIGMA ? 0 : s);
+
 /** A moving shot's motion blur: a Gaussian stretched along x, plus a round defocus. */
 export function sceneBlur(se: HTMLDivElement, id: string, sx: number, round: number) {
-  if (sx < 0.3 && round < 0.05) return;
+  const x = drawn(sx + round),
+    y = drawn(round);
+  if (!x && !y) return;
   const f = stageFilter(se.parentElement!, 'transition:' + id);
   if (!f.firstElementChild) {
     for (const [k, v] of Object.entries({ x: '-10%', y: '-10%', width: '120%', height: '120%' })) f.setAttribute(k, v);
     f.appendChild(document.createElementNS(SVG, 'feGaussianBlur'));
   }
-  f.firstElementChild!.setAttribute('stdDeviation', `${(sx + round).toFixed(2)} ${round.toFixed(2)}`);
+  f.firstElementChild!.setAttribute('stdDeviation', `${x.toFixed(2)} ${y.toFixed(2)}`);
   se.style.filter = `url(#${f.id}) ${se.style.filter}`.trim();
 }
