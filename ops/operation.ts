@@ -37,13 +37,25 @@ export type Operation = {
 };
 
 /** The registry normalizes legacy arguments and validates this schema before calling run. */
-export function rpcOperation<N extends RpcName>(
+export function rpcOperation<N extends RpcName, P = undefined>(
   name: N,
-  spec: Omit<Operation, 'input' | 'name' | 'run'> & {
-    run(ctx: Context, input: RpcInput<NoInfer<N>>): RpcResults[NoInfer<N>] | Promise<RpcResults[NoInfer<N>]>;
-  },
+  spec: Omit<Operation, 'input' | 'name' | 'prepare' | 'run'> &
+    (
+      | { prepare?: never; run(ctx: Context, input: RpcInput<NoInfer<N>>): RpcResults[NoInfer<N>] | Promise<RpcResults[NoInfer<N>]> }
+      | {
+          prepare(ctx: Context, input: RpcInput<NoInfer<N>>): Promise<P>;
+          run(ctx: Context, input: RpcInput<NoInfer<N>>, prepared: NoInfer<P>): RpcResults[NoInfer<N>] | Promise<RpcResults[NoInfer<N>]>;
+        }
+    ),
 ): Operation {
-  return { ...spec, name, input: rpcInputs[name], run: (ctx, input) => spec.run(ctx, input as unknown as RpcInput<N>) };
+  const { prepare, run, ...fields } = spec;
+  return {
+    ...fields,
+    name,
+    input: rpcInputs[name],
+    ...(prepare && { prepare: (ctx, input) => prepare(ctx, input as RpcInput<N>) }),
+    run: (ctx, input, prepared) => run(ctx, input as RpcInput<N>, prepared),
+  };
 }
 
 let byName: Record<string, Operation> = {};

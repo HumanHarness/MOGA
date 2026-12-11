@@ -1790,21 +1790,12 @@ export const OPERATIONS: Operation[] = [
       return { [how]: i.path, ...dropMarks(ctx, (e) => same(e.reference), i.examples) };
     },
   },
-  {
-    name: 'link_codebase',
+  rpcOperation('link_codebase', {
     openWorld: true,
     fr: 'FR1',
     description:
       'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        path: { type: 'string', description: 'Absolute path of the folder' },
-        url: { type: 'string', description: 'Or a Git remote: https://…, ssh://… or git@host:path' },
-        name: { type: 'string', description: 'What @ calls it (default: the folder or repository name)' },
-      },
-    },
     positional: ['path'],
     // a clone or a pull comes in before the project's lock is taken; under it the codebase is only listed
     prepare: async (ctx, i) => {
@@ -1824,10 +1815,11 @@ export const OPERATIONS: Operation[] = [
       await cloneRepo(url, dir);
       return { name, dir };
     },
-    run: (ctx, i, cloned?: { name: string; dir: string }) => {
+    run: (ctx, i, cloned) => {
       // a remote given where a path goes (moga link_codebase https://…) is a remote
-      const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
-      if (!url && !i.path) throw new Error('give the folder (path) or a Git remote (url)');
+      const folder = i.path ?? '';
+      const url = i.url ?? (isGitUrl(folder) ? folder : undefined);
+      if (!url && !folder) throw new Error('give the folder (path) or a Git remote (url)');
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       const all: Codebase[] = cfg.codebases ?? [];
@@ -1838,9 +1830,9 @@ export const OPERATIONS: Operation[] = [
         if (same) return summarize(same);
         ({ name, dir } = cloned);
       } else {
-        if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
-        dir = path.resolve(i.path);
-        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
+        if (!path.isAbsolute(folder)) throw new Error('link a codebase by its absolute path');
+        dir = path.resolve(folder);
+        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${folder}" is not a folder`);
         const same = all.find((c) => path.resolve(c.path) === dir);
         if (same) return summarize(same);
         name ??= nameFor(
@@ -1856,7 +1848,7 @@ export const OPERATIONS: Operation[] = [
       ctx.project.config.codebases = cfg.codebases;
       return summarize(cb);
     },
-  },
+  }),
   rpcOperation('list_codebases', {
     fr: 'FR1',
     description:

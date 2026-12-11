@@ -319,3 +319,40 @@ async function mentionSources(base: string) {
   }
 }
 void mentionSources;
+
+async function linkSources(base: string) {
+  // @ts-expect-error a site needs its address
+  void requestOperation(base, 'add_site', { name: 'example' });
+  // @ts-expect-error a link needs its folder or Git remote
+  void requestOperation(base, 'link_codebase', { name: 'example' });
+  // @ts-expect-error an optional path still needs to be text
+  void requestOperation(base, 'link_codebase', { url: 'ssh://host/example', path: 42 });
+  const site = await (await requestOperation(base, 'add_site', { url: 'http://example.invalid' })).json();
+  if (site.ok) {
+    const saved = site.result;
+    rpcOperation('add_site', {
+      fr: 'FR1',
+      description: 'Save the prepared capture',
+      prepare: async (_ctx, i) => {
+        // @ts-expect-error sites take a URL
+        void i.path;
+        return { saved };
+      },
+      run: (_ctx, _i, prepared) => {
+        // @ts-expect-error run receives exactly what prepare produced
+        void prepared.capture;
+        return prepared.saved;
+      },
+    });
+    site.result.title.toUpperCase();
+    // @ts-expect-error a capture may omit its full-page dimensions
+    void site.result.full.h;
+  }
+  const code = await (await requestOperation(base, 'link_codebase', { url: 'ssh://host/example' })).json();
+  if (code.ok) {
+    code.result.files.toFixed();
+    // @ts-expect-error a codebase may have no branch
+    code.result.branch.toUpperCase();
+  }
+}
+void linkSources;

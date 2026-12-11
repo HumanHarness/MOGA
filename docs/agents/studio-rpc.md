@@ -50,4 +50,6 @@ The design token import batch migrates the library's one product call to `import
 
 The mention menu batch migrates the two reads of linked codebases and saved sites. At base `608a558c`, 215 product calls and 30 fixture calls remain. Opening @ starts both reads independently in the composer’s window. Narrowing the query searches files after a pause and reuses the two lists.
 
+The source linking batch migrates both library writes, `add_site` and `link_codebase`. At base `19b4bd20`, 213 product calls and 30 fixture calls remain. Site capture and Git cloning run outside the project lock. The window that started the request shows its result and refreshes its library.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

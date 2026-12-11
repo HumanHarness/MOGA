@@ -138,6 +138,22 @@ export const rpcInputs = {
     },
   },
   list_templates: empty,
+  add_site: {
+    type: 'object',
+    required: ['url'],
+    properties: {
+      url: { type: 'string', description: 'http or https address' },
+      name: { type: 'string', description: 'What @ calls it (default: its host)' },
+    },
+  },
+  link_codebase: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', description: 'Absolute path of the folder' },
+      url: { type: 'string', description: 'Or a Git remote: https://…, ssh://… or git@host:path' },
+      name: { type: 'string', description: 'What @ calls it (default: the folder or repository name)' },
+    },
+  },
   list_codebases: empty,
   list_sites: empty,
   list_media: empty,
@@ -213,6 +229,8 @@ export type RpcResults = LibraryResults &
       feel?: { bounce: number; dur: number };
     }[];
     list_templates: TemplateSummary[];
+    link_codebase: CodebaseSummary;
+    add_site: Site;
     list_codebases: CodebaseSummary[];
     list_sites: Site[];
     list_media: Media[];
@@ -234,6 +252,8 @@ type Inputs = {
           | 'put_token'
           | 'delete_token'
           | 'import_tokens'
+          | 'link_codebase'
+          | 'add_site'
           | 'set_param'
           | 'restore'
           | 'add_note'
@@ -256,6 +276,7 @@ type TimelineTarget =
 export type RpcInput<N extends RpcName> = Inputs[N] &
   // Studio reads version lists. The public operation also dispatches to pending_changes, show and changes.
   (N extends 'history' ? { pending?: never; all?: never; commit?: never; from?: never; to?: never } : unknown) &
+  (N extends 'link_codebase' ? { path: string } | { url: string } : unknown) &
   (N extends 'restore' ? RestoreTarget : unknown) &
   (N extends 'changes' ? ChangeRange : N extends 'review_change' ? ChangeRange & ReviewDecision & { message?: string } : unknown) &
   (N extends 'mark_example'
