@@ -294,6 +294,7 @@
         "ops/bake-frames.ts",
         "ops/bake-store.ts",
         "ops/cache-store.ts",
+        "ops/memory-lease.ts",
         "ops/chromium.ts",
         "ops/presentation-deck.ts",
         "ops/presentation-deck-media.ts",

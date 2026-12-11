@@ -5,7 +5,11 @@
 // - a page of a render or a desktop bake (headless Chromium): the engine and browser about 0.7 GB, each page 0.1-0.15
 //   GB more at 1080p (measured in the cloud: 3 pages 1.1 GB, 1 page 0.85 GB, on four example projects);
 // - a stage of the web version's bake (a canvas and a video encoder each): 1-1.5 GB (measured in Chrome on a Mac mini:
-//   2, 3 and 4 stages 5.7, 7-8 and 8-9 GB; on a MacBook Air with 8 GB a third stage made it slower).
+//   2, 3 and 4 stages 5.7, 7-8 and 8-9 GB; on a MacBook Air with 8 GB a third stage made it slower);
+// - a view of the Mac's capture (native/moga-capture, a WKWebView painting the stage): about 1.25 GB each (measured on
+//   a Mac with frame preview on: 2-10 GB for 2-8 views).
+// Within one MOGA process every page and view draws from one pool of this budget (ops/memory-lease.ts), so a render, a
+// bake and the capture running at once share it instead of each counting on all of it.
 // What a page takes moves with the pictures, videos and size of a film, so while a job runs, every page past its first
 // also waits whenever the device itself runs short (roomFor), and the job goes on with one page until memory is back.
 import { execFileSync } from 'node:child_process';
@@ -18,9 +22,9 @@ import { writeFileAtomic } from './write-atomic.ts';
 /** GiB a person may give MOGA (Settings' choices); 0 is automatic. */
 export const MEMORY_CAPS: readonly number[] = [0, 2, 4, 8, 16];
 /** GiB the Studio's window keeps out of the budget, so the interface stays quick while drawing runs. */
-const UI_GIB = 1.5;
+export const UI_GIB = 1.5;
 /** What drawing takes, in GiB: once for the engine and browser, then for each page (a little over what was measured). */
-const COST = { page: { base: 0.75, each: 0.2 }, stage: { base: 0, each: 1.25 } } as const;
+export const COST = { page: { base: 0.75, each: 0.2 }, stage: { base: 0, each: 1.25 }, view: { base: 0, each: 1.25 } } as const;
 export type PageKind = keyof typeof COST;
 
 const file = () => path.join(home(), 'settings.json');
