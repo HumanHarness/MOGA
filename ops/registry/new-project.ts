@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
-import { runOperation, type Operation } from '../operation.ts';
+import type { ProjectCover } from '../../core/project-cover-rpc.ts';
+import { rpcOperation, runOperation, runRpcOperation, type Operation } from '../operation.ts';
 import { Project as ProjectDir, type CoverChoice } from '../project.ts';
 import { ffmpeg } from '../ffmpeg.ts';
 import * as projects from '../projects.ts';
@@ -64,29 +65,20 @@ function fileCover(file: string, t: number, to: string) {
 }
 
 /** The picture a project's card on the Home shows: a still of one composition, in each theme; or the file picked. */
-export const project_cover: Operation = {
-  name: 'project_cover',
+export const project_cover = rpcOperation('project_cover', {
   writes: true,
   idempotent: true,
   fr: 'FR1',
   description:
     "Make this project's cover, the picture its card on the Home shows (list_projects gives its files as cover): a still of composition at t, in light and dark, or only theme. Without composition, what set_cover picked (a composition's frame, or a picture or a video's frame kept with the project), else main (or the first composition) at 40% of the way through. Kept as a library cover is, so asking again draws nothing until what that frame shows changes. Returns what it shows (composition and t, or media), the files, and cloud: true when the project is in the cloud and its card there took the new light picture.",
-  input: {
-    type: 'object',
-    properties: {
-      composition: { type: 'string' },
-      t: { type: ['number', 'string'], description: 'Seconds (2.5), frames ("80f") or beats ("4b")' },
-      theme: { type: 'string', enum: ['light', 'dark'] },
-    },
-  },
   run: async (ctx, i) => {
     const dir = ctx.project.dir;
     const names = compositionsOf(dir);
     // picked by hand, while what it names is still there
     const picked = i.composition === undefined ? ctx.project.config.cover : undefined;
-    const themes = i.theme ? [i.theme as 'light' | 'dark'] : (['light', 'dark'] as const);
-    const cover: { light?: string; dark?: string } = {};
-    const sent = async () => ((await sendCover(dir).catch(() => false)) ? { cloud: true } : {});
+    const themes = i.theme ? [i.theme] : (['light', 'dark'] as const);
+    const cover: ProjectCover['cover'] = {};
+    const sent = async () => ((await sendCover(dir).catch(() => false)) ? { cloud: true as const } : {});
     if (picked && 'media' in picked && fs.existsSync(path.resolve(dir, picked.media))) {
       // a picture has no theme: the same in both
       const light = path.join(dir, projects.COVER_FILE('light'));
@@ -111,25 +103,15 @@ export const project_cover: Operation = {
     // a project in the cloud: its card there shows the new picture too (offline, it goes with the next save)
     return { composition, t, cover, ...(await sent()) };
   },
-};
+});
 
 /** Picks what the project's cover shows, as Figma's Set as thumbnail does, and makes it (project_cover). */
-export const set_cover: Operation = {
-  name: 'set_cover',
+export const set_cover = rpcOperation('set_cover', {
   writes: true,
   idempotent: true,
   fr: 'FR1',
   description:
     "Pick what this project's cover shows, the picture its card on the Home (and in the cloud) shows, and make it: a composition's frame at t (default 40% of the way through), or a picture or a video kept with the project (media: its path, as media/shot.mp4; t: the video's second). clear goes back to the default, main (or the first composition) at 40%. Kept in moga.json (cover), so the cover made again later shows the same. Returns project_cover's answer.",
-  input: {
-    type: 'object',
-    properties: {
-      composition: { type: 'string' },
-      media: { type: 'string', description: 'A picture or a video in the project, by its path (media/shot.mp4)' },
-      t: { type: ['number', 'string'], description: 'A composition\'s: seconds (2.5), frames ("80f") or beats ("4b"); a video\'s: seconds' },
-      clear: { type: 'boolean', description: 'Back to the default cover' },
-    },
-  },
   run: async (ctx, i) => {
     const dir = ctx.project.dir;
     let choice: CoverChoice | undefined;
@@ -148,9 +130,9 @@ export const set_cover: Operation = {
     const cfg = path.join(dir, 'moga.json');
     const { cover: _old, ...m } = fs.existsSync(cfg) ? JSON.parse(fs.readFileSync(cfg, 'utf8')) : ({} as Record<string, unknown>);
     fs.writeFileSync(cfg, JSON.stringify(choice ? { ...m, cover: choice } : m, null, 2) + '\n');
-    return runOperation('project_cover', {}, ctx);
+    return runRpcOperation('project_cover', {}, ctx);
   },
-};
+});
 
 /** The open project's settings, as its 工程 menu's 工程设置… shows them: its name and its about (a few lines on what it
  * is for), kept in its moga.json. Without a field, says what they are. */

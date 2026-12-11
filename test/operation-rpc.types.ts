@@ -566,3 +566,32 @@ async function fileImports(base: string) {
   });
 }
 void fileImports;
+
+async function projectCovers(base: string) {
+  // @ts-expect-error only light and dark covers exist
+  void requestOperation(base, 'project_cover', { theme: 'both' });
+  // @ts-expect-error a choice or clear is required
+  void requestOperation(base, 'set_cover', {});
+  // @ts-expect-error select one source for the cover
+  void requestOperation(base, 'set_cover', { composition: 'main', media: 'media/picture.png' });
+  // @ts-expect-error a video's frame is addressed in seconds
+  void requestOperation(base, 'set_cover', { media: 'media/video.mp4', t: '12f' });
+  void requestOperation(base, 'set_cover', { clear: true });
+  void requestOperation(base, 'set_cover', { composition: 'main', t: '2b' });
+  const read = await (await requestOperation(base, 'project_cover', { theme: 'dark' })).json();
+  if (read.ok) {
+    const cloud: true | undefined = read.result.cloud;
+    void cloud;
+    // @ts-expect-error a single-theme result can omit the other theme
+    read.result.cover.light.toUpperCase();
+    if ('media' in read.result) read.result.t?.toFixed();
+    else read.result.t.toString();
+  }
+  rpcOperation('set_cover', {
+    fr: 'FR1',
+    description: 'Pick a project cover',
+    // @ts-expect-error a composition result includes its time
+    run: () => ({ composition: 'main', cover: {} }),
+  });
+}
+void projectCovers;
