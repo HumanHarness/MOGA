@@ -100,8 +100,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:token-clash', { timeout: 8000 });
     await app.wait(600);
     await app.screenshot(out(`tokens-clash-${colorScheme}`));
+    await app.press('id:token-clash-cancel');
+    await app.waitUntil(() => !app.shows('id:token-clash'));
+    await app.press('id:import-token-brand.primary');
+    await app.waitFor('id:token-clash-copy');
     await app.press('id:token-clash-copy');
     await app.waitFor('id:card-open-token-brand.primary-2', { timeout: 10000 });
+    // importing the original again still offers to put the other project's value in its place
+    await app.press('id:import-token-brand.primary');
+    await app.waitFor('id:token-clash-replace');
+    await app.press('id:token-clash-replace');
+    await app.waitUntil(() => !app.shows('id:token-clash'));
     // a colour of theirs this project lacks comes straight in
     await app.press('id:import-token-brand.sky');
     await app.wait(1500);

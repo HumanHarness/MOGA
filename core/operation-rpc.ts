@@ -128,6 +128,15 @@ export const rpcInputs = {
       replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
     },
   },
+  import_tokens: {
+    type: 'object',
+    required: ['project'],
+    properties: {
+      project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+      refs: { type: 'array', items: { type: 'string' }, description: 'The tokens to copy, {brand.red}; default: all of its own' },
+      conflicts: { enum: ['replace', 'copy'] },
+    },
+  },
   list_templates: empty,
   list_media: empty,
   list_references: empty,
@@ -181,6 +190,11 @@ export type RpcResults = LibraryResults &
     list_examples: ExampleSummary[];
     put_token: { token: string; uses: number };
     delete_token: { deleted: string; replaced: number; with?: string };
+    import_tokens: {
+      imported: { ref: string; as?: string }[];
+      shared: string[];
+      conflicts: { ref: string; mine: unknown; theirs: unknown }[];
+    };
     list_fonts: { bundled: string[]; system: string[] };
     list_tokens: {
       ref: string;
@@ -215,6 +229,7 @@ type Inputs = {
         (K extends
           | 'put_token'
           | 'delete_token'
+          | 'import_tokens'
           | 'set_param'
           | 'restore'
           | 'add_note'

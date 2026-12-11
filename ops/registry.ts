@@ -628,24 +628,14 @@ export const OPERATIONS: Operation[] = [
       return out;
     },
   }),
-  {
-    name: 'import_tokens',
+  rpcOperation('import_tokens', {
     fr: 'FR1',
     description:
       "Copy tokens of another project's own into this project's own, as files are copied (project: its id, from search kind project; refs: which, default all of them). The copies are this project's: changing one never changes the other. One here already with the same value is shared. One here with another value is a conflict: without conflicts nothing is copied and they are listed (ref, mine, theirs); conflicts replace puts theirs in place of this project's, copy keeps both, theirs under a free name ({brand.red-2}).",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['project'],
-      properties: {
-        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
-        refs: { type: 'array', items: { type: 'string' }, description: 'The tokens to copy, {brand.red}; default: all of its own' },
-        conflicts: { enum: ['replace', 'copy'] },
-      },
-    },
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
-  },
+  }),
   {
     name: 'list_components',
     fr: 'FR1',

@@ -3,7 +3,8 @@
 import { Scroll, Text, View } from 'nsh';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
-import { op } from '../api';
+import type { RpcInput, RpcResults } from '../../core/operation-rpc.ts';
+import { rpc } from '../api';
 import { tell, tellError } from '../store';
 import { Dialog } from 'nsh/base';
 import { dialogBox } from '../ui/dialog';
@@ -15,19 +16,22 @@ import { browse, importing, keyOf, picked, type Row } from './assets-library';
 
 /** Copies tokens of another project's into this one's own, as files are copied. Ones this project has with another
  * value are asked about first: theirs in place of this project's, or both kept (theirs as brand.red-2). */
-export type Clash = { ref: string; mine: unknown; theirs: unknown };
-export const clashes = scoped<{ rows: Row[]; list: Clash[] } | null>(null);
-export async function importTokens(rows: Row[], conflicts?: 'replace' | 'copy') {
+export const clashes = scoped<{ rows: Row[]; list: RpcResults['import_tokens']['conflicts'] } | null>(null);
+export async function importTokens(rows: Row[], conflicts?: RpcInput<'import_tokens'>['conflicts']) {
   const project = rows[0]?.project;
   if (!project) return;
   importing.set(keyOf(rows[0]!));
   const w = here();
   try {
-    const got = await op<{ imported: { ref: string; as?: string }[]; shared: string[]; conflicts: Clash[] }>('import_tokens', {
-      project: project.id,
-      refs: rows.map((r) => `{${r.name}}`),
-      ...(conflicts ? { conflicts } : {}),
-    });
+    const got = await rpc(
+      'import_tokens',
+      {
+        project: project.id,
+        refs: rows.map((r) => `{${r.name}}`),
+        conflicts,
+      },
+      w,
+    );
     if (got.conflicts.length && !conflicts) return w.run(() => clashes.set({ rows, list: got.conflicts }));
     w.run(reloadTokens);
     await w.run(browse);

@@ -261,3 +261,24 @@ async function tokenWrites(base: string) {
   }
 }
 void tokenWrites;
+
+async function tokenImport(base: string, project: string) {
+  // @ts-expect-error imports need the source project's id
+  void requestOperation(base, 'import_tokens', { refs: ['brand.red'] });
+  // @ts-expect-error refs are token names
+  void requestOperation(base, 'import_tokens', { project, refs: [1] });
+  // @ts-expect-error a conflict can only be replaced or copied
+  void requestOperation(base, 'import_tokens', { project, conflicts: 'skip' });
+  const reply = await (await requestOperation(base, 'import_tokens', { project, refs: ['brand.red'], conflicts: 'copy', message: 'Copy red' })).json();
+  if (reply.ok) {
+    reply.result.imported[0]?.as?.toUpperCase();
+    reply.result.shared[0]?.toUpperCase();
+    // @ts-expect-error a shared token is its ref
+    void reply.result.shared[0].ref;
+    // @ts-expect-error a conflict value may be any token value
+    reply.result.conflicts[0].theirs.toUpperCase();
+    // @ts-expect-error a conflict reports values, not the new copy's name
+    void reply.result.conflicts[0].as;
+  }
+}
+void tokenImport;
