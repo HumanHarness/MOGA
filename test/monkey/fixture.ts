@@ -60,10 +60,19 @@ export const film: Doc = {
   meta,
   elements: [
     { id: 'box', type: 'shape', props: { x: 32, y: 32, w: 20, h: 12, fill: '{brand.a}' } },
-    { id: 'label', type: 'text', start: 0.5, end: 2.5, props: { x: 48, y: 50, text: 'Hi', fontSize: 12, color: '#000000' } },
+    // Crosses the film fast enough (7 px a frame) that motion blur streaks it.
+    { id: 'puck', type: 'shape', props: { x: 8, y: 60, w: 8, h: 4, fill: '#1565c0' }, anim: [{ prop: 'x', at: 0, from: 8, to: 88, ease: 'linear', dur: 3 }] },
+    { id: 'label', type: 'text', start: 0.5, end: 2.5, motion: [{ use: 'rise', at: 0 }], props: { x: 48, y: 50, text: 'Hi', fontSize: 12, color: '#000000' } },
     { id: 'inner', type: 'composition', start: 0, end: 2, props: { composition: 'child', x: 60, y: 30, w: 48, h: 32, in: 1 } },
     { id: 'clip', type: 'video', start: 1, end: 3, props: { src: '/media/clip.mp4', x: 20, y: 44, w: 32, h: 18, in: 0.5 } },
-    { id: 'photo', type: 'image', start: 0.5, end: 2.5, props: { src: '/media/pic.png', x: 76, y: 50, w: 24, h: 16, fit: 'cover' } },
+    {
+      id: 'photo',
+      type: 'image',
+      start: 0.5,
+      end: 2.5,
+      motion: [{ use: 'fade', at: 0.25 }],
+      props: { src: '/media/pic.png', x: 76, y: 50, w: 24, h: 16, fit: 'cover' },
+    },
     // a second shot over the end of the first: the transition compositor draws the two through the cut
     {
       id: 'shot',

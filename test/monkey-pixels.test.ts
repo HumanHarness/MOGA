@@ -64,11 +64,13 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
       fs.mkdirSync(path.join(coldDir, 'library'), { recursive: true });
       fs.copyFileSync(path.join(p.dir, 'library', 'media.json'), path.join(coldDir, 'library', 'media.json'));
       // A preview frame's key names no file stamp (core/bake-key.ts: a file changed in place is baked again by hand),
-      // so it is held to one picture only while the media files' bytes stay the same.
+      // so it is held to one picture only while the bytes of the files under media/ and the kept sites stay the same.
+      const under = (d: string) =>
+        (fs.readdirSync(path.join(p.dir, d), { recursive: true }) as string[]).map((f) => `${d}/${f}`).filter((f) => fs.statSync(path.join(p.dir, f)).isFile());
       const bytes = createHash('sha256')
         .update(
-          p
-            .mediaFiles()
+          [...p.mediaFiles(), ...under('sites')]
+            .sort()
             .map(
               (f) =>
                 f +
