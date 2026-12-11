@@ -86,7 +86,11 @@ test('a corrupt preview is recaptured by key, with actual published bytes charge
       },
     });
   await run();
+  // A reused frame counts as recently used, so pruning drops colder frames first.
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(file, old, old);
   await run();
+  assert.ok(Date.now() - fs.statSync(file).mtimeMs < 30_000);
   assert.deepEqual(counts, { drawn: 1, reused: 1, encodes: 0 });
   assert.equal(charged, fs.statSync(file).size);
   assert.deepEqual(fs.readdirSync(dir), [path.basename(file)]);

@@ -94,7 +94,7 @@ export async function feedBakeFrames(o: {
   for (let start = 0; start < o.keys.length; start += batch) {
     o.signal?.throwIfAborted();
     const files = o.keys.slice(start, start + batch).map((key) => path.join(o.dir, bakeFrameFile(o.backend, key)));
-    const hits = await Promise.all(files.map((file) => (cacheable && !o.fresh ? readFrame(file, o.size) : undefined)));
+    const hits = await Promise.all(files.map((file) => (cacheable && !o.fresh ? readFrame(file, o.size, true) : undefined)));
     const missing = hits.flatMap((px, i) => (px ? [] : [o.from + start + i]));
     let i = 0;
     const send = async (px: Buffer) => {

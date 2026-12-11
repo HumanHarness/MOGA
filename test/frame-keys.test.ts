@@ -64,6 +64,21 @@ test('a picture replaced under the same name renders again where it shows, and n
   assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
 });
 
+test('keys kept with one compiled snapshot are checked against its file stamps', () => {
+  const dir = tmpProject('sample');
+  const ctx = createContext(dir);
+  const c = ctx.project.compiled({ composition: 'promo' });
+  const frames = Array.from({ length: c.frames }, (_, n) => n);
+  const keys = () => frameKeys(c, frames, { scale: 1, quality: 90, dir });
+  const before = keys();
+  assert.deepEqual(keys(), before);
+  fs.copyFileSync(path.join(dir, 'media/coffee.webp'), path.join(dir, 'media/postcard.webp'));
+  const after = keys();
+  const n = changed(before, after);
+  assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
+  assert.deepEqual(after, keysOf(dir, 'promo')());
+});
+
 test("a component's schema default renders again; a comment in its code does not", () => {
   const dir = tmpProject('tobs');
   const keys = keysOf(dir, 'teaser-slash');

@@ -64,8 +64,8 @@ function segmentKeyer(c: Compiled, key: (n: number) => string, motion: string, s
   };
 }
 // Project.compiled returns an immutable snapshot until a project input changes. A status poll needs
-// only the completed segment identities. Frame evaluation and its per-frame memo stay local to the request.
-const projectSegments = new WeakMap<Compiled, { variant: string; keys: Map<number, string> }>();
+// the completed segment identities, and a desktop frame preview every frame key. Both stay with the snapshot.
+const projectSegments = new WeakMap<Compiled, { variant: string; keys: Map<number, string>; frame?: (n: number) => string }>();
 
 export function projectBakeKeys(c: Compiled, theme: string, motion = 'full', scale = 1, previewScale = 1, group = '') {
   const variant = JSON.stringify([theme, motion, scale, previewScale, group]);
@@ -75,8 +75,9 @@ export function projectBakeKeys(c: Compiled, theme: string, motion = 'full', sca
     projectSegments.set(c, entry);
   }
   const { keys } = entry;
-  let evaluate: ((n: number) => string) | undefined;
-  const frame = (n: number) => (evaluate ??= bakeFrameKeyer(c, theme, previewScale))(n);
+  const memo = entry;
+  // The keyer memoizes each evaluated frame. Desktop frame previews ask for every frame on each status poll.
+  const frame = (n: number) => (memo.frame ??= bakeFrameKeyer(c, theme, previewScale))(n);
   const compute = segmentKeyer(c, frame, motion, scale, group);
   const segment = (s: number) => {
     const hit = keys.get(s);

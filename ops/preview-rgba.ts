@@ -59,7 +59,8 @@ export async function encodeFrame(file: string, px: Buffer, width?: number): Pro
   return bytes;
 }
 
-export async function readFrame(file: string, size: number, playback = false): Promise<Buffer | undefined> {
+/** `touch` marks a hit as recently used, so pruning (oldest modification first) keeps the frames still being read. */
+export async function readFrame(file: string, size: number, touch = false): Promise<Buffer | undefined> {
   try {
     const handle = await fs.promises.open(file, 'r');
     let bytes: Buffer;
@@ -94,7 +95,7 @@ export async function readFrame(file: string, size: number, playback = false): P
       px = Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
       if (!littleEndian) px.swap32();
     }
-    if (playback && Date.now() - lastUse > 1000) {
+    if (touch && Date.now() - lastUse > 1000) {
       const now = new Date();
       await fs.promises.utimes(file, now, now).catch(() => {});
     }

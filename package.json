@@ -43,6 +43,7 @@
     "verify:batch": "node formal/batch/check.mjs",
     "verify:sync": "node formal/sync/check.mjs",
     "verify:bake-cache": "node formal/bake-cache/check.mjs",
+    "verify:frame-preview": "node formal/frame-preview/check.mjs",
     "verify:frame-plan": "node formal/frame-plan/check.mjs",
     "verify:keys": "node formal/keys/check.mjs",
     "verify:held": "node formal/held/check.mjs",

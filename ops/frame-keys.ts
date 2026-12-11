@@ -58,15 +58,32 @@ export function frameKeys(
   frames: number[],
   o: { theme?: 'light' | 'dark'; scale: number; quality: number; alpha?: boolean; dir?: string; preview?: StagePreview },
 ): string[] {
-  const fps = c.meta.fps;
+  // Project.compiled returns one immutable snapshot until a project input changes. Reuse its keyer while every
+  // file stamp it read is still current: a picture replaced in place under the same name still renders again.
+  const variant = JSON.stringify([o.theme, o.scale, o.quality, o.alpha, o.dir, o.preview]);
+  const known = snapshots.get(c)?.get(variant);
+  if (known && [...known.stats].every(([f, v]) => stamp(f) === v)) return frames.map(known.key);
   const stats = new Map<string, string | undefined>();
   const stat = (f: string) => {
-    if (!stats.has(f)) {
-      const s = fs.statSync(f, { throwIfNoEntry: false });
-      stats.set(f, s?.isFile() ? `${s.size}-${Math.round(s.mtimeMs)}` : undefined);
-    }
+    if (!stats.has(f)) stats.set(f, stamp(f));
     return stats.get(f);
   };
+  const key = keyerOf(c, o, stat);
+  let byVariant = snapshots.get(c);
+  if (!byVariant) snapshots.set(c, (byVariant = new Map()));
+  byVariant.set(variant, { stats, key });
+  return frames.map(key);
+}
+
+type FrameKeyOptions = Parameters<typeof frameKeys>[2];
+const snapshots = new WeakMap<Compiled, Map<string, { stats: Map<string, string | undefined>; key: (n: number) => string }>>();
+function stamp(f: string) {
+  const s = fs.statSync(f, { throwIfNoEntry: false });
+  return s?.isFile() ? `${s.size}-${Math.round(s.mtimeMs)}` : undefined;
+}
+
+function keyerOf(c: Compiled, o: FrameKeyOptions, stat: (f: string) => string | undefined) {
+  const fps = c.meta.fps;
   // the project's own components a group draws: their code's version and their props' types and defaults, so an edited
   // component renders again where it shows and nowhere else
   const own = c.doc.components || {};
@@ -104,5 +121,5 @@ export function frameKeys(
     codeScale: o.preview?.previewScale === 1 ? undefined : o.preview?.previewScale,
     theme: o.theme,
   });
-  return frames.map(key);
+  return key;
 }
