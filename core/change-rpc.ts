@@ -48,6 +48,8 @@ export const changeInputs = {
 export type ChangeRange = { commit: string; from?: never; to?: never } | { from: string; to?: string; commit?: never };
 export type ReviewDecision = { decision: 'accept'; feedback?: never; force?: never } | { decision: 'rollback'; tune?: never; clip?: never };
 
+export type RestoreTarget = { paths?: string[]; composition?: never; element?: never } | { paths?: never; composition: string; element: string };
+
 export const historyInputs = {
   history: {
     type: 'object',
@@ -63,6 +65,22 @@ export const historyInputs = {
       all: { type: 'boolean', description: 'With pending: batches already decided too' },
       limit: { type: 'integer', minimum: 1, default: 50 },
     },
+  },
+  restore: {
+    type: 'object',
+    required: ['commit'],
+    properties: {
+      commit: { type: 'string' },
+      before: { type: 'boolean', default: false },
+      paths: { type: 'array', items: { type: 'string' } },
+      composition: { type: 'string', description: 'With element: the composition it is in' },
+      element: { type: 'string', description: 'With composition: only this element goes back' },
+    },
+  },
+  revert: {
+    type: 'object',
+    required: ['commit'],
+    properties: { commit: { type: 'string', description: 'The commit to take back (history lists them)' } },
   },
   snapshot: {
     type: 'object',

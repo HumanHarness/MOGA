@@ -121,7 +121,7 @@ export async function loadVersions() {
 /** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */
 export async function restoreTo(commit: string, before = false, message?: string) {
   const s = here();
-  await op('restore', { commit, before, ...(message ? { message } : {}) }, s);
+  await rpc('restore', { commit, before, ...(message ? { message } : {}) }, s);
   await s.run(() => {
     reviseProject();
     return Promise.all([refresh(), loadVersions()]);

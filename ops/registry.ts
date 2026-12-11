@@ -3236,20 +3236,14 @@ export const OPERATIONS: Operation[] = [
     positional: ['commit', 'path'],
     run: (ctx, i) => history.show(ctx.project, i.commit, i.path),
   },
-  {
-    name: 'restore',
+  rpcOperation('restore', {
     fr: 'FR1',
     description:
       "Go back to a version: the files become what they were in that commit (before=true: what they were just before it, undoing it and everything after, as going back to before a message). paths= only those files. composition with element: only that element goes back (the rest of the project stays as it is now), with a component layer's code. Nothing is lost: the restore is a commit of its own, and restoring its parent undoes it.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['commit'],
-      properties: elementHistory.RESTORE_INPUT,
-    },
     positional: ['commit'],
-    run: (ctx, i) => elementHistory.restoreIn(ctx.project, { ...i, commit: i.commit }),
-  },
+    run: (ctx, i) => elementHistory.restoreIn(ctx.project, i),
+  }),
   {
     name: 'undo',
     fr: 'FR1',
@@ -3263,20 +3257,18 @@ export const OPERATIONS: Operation[] = [
       return { id: c.id, message: c.message, undoes: c.undoes };
     },
   },
-  {
-    name: 'revert',
+  rpcOperation('revert', {
     fr: 'FR1',
     description:
       'Take back one change from history, any one, keeping every change after it (as git revert): its inverse is applied to the project as it is now, field by field, with elements found by id, so later changes to other elements or other fields stay. If a field it touched has changed again since, nothing is written and each conflict is named. Recorded as a commit, so it can be reverted in turn. history lists the commits.',
     mutates: true,
     keepsHistory: true,
-    input: { type: 'object', required: ['commit'], properties: { commit: { type: 'string', description: 'The commit to take back (history lists them)' } } },
     positional: ['commit'],
     run: (ctx, i) => {
       const r = revertCommit(ctx.project, i.commit, commitOf(ctx, 'revert', {}).author);
       return { id: r.commit?.id ?? null, message: r.commit?.message ?? 'nothing to take back: it is already undone', reverts: i.commit, files: r.files };
     },
-  },
+  }),
   {
     name: 'redo',
     fr: 'FR1',

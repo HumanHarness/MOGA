@@ -89,3 +89,21 @@ test('name a version in the project history and read it again after reopening', 
   await app.wait(400);
   await app.screenshot(out('history-snapshot-light'));
 }, 90000);
+
+test("go back to a reply's checkpoint and undo it in the same conversation", async () => {
+  const app = await start('light');
+  const button = 'id:before-mdemo02';
+  await app.waitFor(button, { timeout: 15000 });
+  await app.press(button);
+  await app.waitFor(`${button} >> text:撤销回退`, { timeout: 10000 });
+  await app.press(button);
+  await app.waitFor(`${button} >> text:回到这条之前`, { timeout: 10000 });
+  const restores = app.requests().filter((r) => r.url.endsWith('/api/ops/restore'));
+  expect(restores.length).toBe(2);
+  const [back, undo] = restores.map((r) => JSON.parse(r.body!));
+  expect(back.commit === undo.commit).toBe(false);
+  expect(undo.message).toBe('撤销回退');
+  await app.press('id:history-open');
+  await app.press('id:history-scope-project');
+  await app.waitFor('id:history >> text:撤销回退');
+}, 90000);

@@ -11,7 +11,7 @@ import {
 } from './timeline-rpc.ts';
 import { elementSearchInput, type ElementHit } from './element-search.ts';
 import type { Commit, ListedCommit } from './history.ts';
-import { changeInputs, historyInputs, type ChangeRange, type ReviewDecision } from './change-rpc.ts';
+import { changeInputs, historyInputs, type ChangeRange, type RestoreTarget, type ReviewDecision } from './change-rpc.ts';
 import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
 import type { ExampleSummary, JudgedExample, Media, Reference, TemplateSummary } from './library.ts';
@@ -118,6 +118,8 @@ export type RpcResults = LibraryResults &
   Record<NoteThreadOperation, Note> & {
     history: ListedCommit[];
     snapshot: Commit;
+    restore: { to: string | null; files: string[] } & ({ composition: string; element: string } | { composition?: never; element?: never });
+    revert: { id: string | null; message: string; reverts: string; files: string[] };
     changes: Changes;
     pending_changes: Batch[];
     review_change: Accepted | RolledBack;
@@ -150,7 +152,7 @@ type Inputs = {
   [K in RpcName]: keyof (typeof rpcInputs)[K]['properties'] extends never
     ? Record<string, never>
     : FromSchema<(typeof rpcInputs)[K] & { additionalProperties: false }, { keepDefaultedPropertiesOptional: true }> &
-        (K extends 'set_param' | 'add_note' | keyof typeof exampleInputs | NoteThreadOperation | Exclude<keyof LibraryResults, 'browse'>
+        (K extends 'set_param' | 'restore' | 'add_note' | keyof typeof exampleInputs | NoteThreadOperation | Exclude<keyof LibraryResults, 'browse'>
           ? { message?: string; feedback?: string[]; basis?: string[] }
           : unknown);
 };
@@ -167,6 +169,7 @@ type TimelineTarget =
 export type RpcInput<N extends RpcName> = Inputs[N] &
   // Studio reads version lists. The public operation also dispatches to pending_changes, show and changes.
   (N extends 'history' ? { pending?: never; all?: never; commit?: never; from?: never; to?: never } : unknown) &
+  (N extends 'restore' ? RestoreTarget : unknown) &
   (N extends 'changes' ? ChangeRange : N extends 'review_change' ? ChangeRange & ReviewDecision & { message?: string } : unknown) &
   (N extends 'mark_example'
     ? MarkTarget & { note: string }

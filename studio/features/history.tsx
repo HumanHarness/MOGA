@@ -14,7 +14,7 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
-import { op, rpc, type Commit, type Unit } from '../api';
+import { rpc, type Commit, type Unit } from '../api';
 import {
   active,
   activeTab,
@@ -214,7 +214,7 @@ export async function revertChange(c: Commit, s: Scope) {
   if (!c.parent) return;
   const w = here();
   const whole = async () => {
-    await op('revert', { commit: c.id });
+    await rpc('revert', { commit: c.id }, w);
     await w.run(() => {
       reviseProject();
       return Promise.all([refresh(), loadVersions()]);
@@ -239,11 +239,15 @@ const inScope = (u: Unit, s: Scope) => !s || (u.composition === s.composition &&
 export async function restoreIn(s: Scope, commit: string, before = false) {
   if (!s) return restoreTo(commit, before);
   const w = here();
-  await op('restore', {
-    commit,
-    before,
-    ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.json`] }),
-  });
+  await rpc(
+    'restore',
+    {
+      commit,
+      before,
+      ...(s.element ? { composition: s.composition, element: s.element } : { paths: [`compositions/${s.composition}.json`] }),
+    },
+    w,
+  );
   await w.run(() => {
     reviseProject();
     return Promise.all([refresh(), loadVersions()]);
