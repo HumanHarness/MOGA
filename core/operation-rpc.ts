@@ -38,6 +38,7 @@ import { missingMediaInputs, type MissingMediaResults } from './missing-media-rp
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
+import { betaInputs, type BetaResults } from './beta-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
@@ -97,6 +98,7 @@ export const rpcInputs = {
   ...curvePresetInputs,
   ...renderInputs,
   ...accountInputs,
+  ...betaInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
@@ -311,6 +313,7 @@ export const rpcInputs = {
 export type RpcResults = CurvePresetResults &
   RenderResults &
   AccountResults &
+  BetaResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &

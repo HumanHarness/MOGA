@@ -389,6 +389,7 @@
         "core/project-cover-rpc.ts",
         "core/render-rpc.ts",
         "core/account-rpc.ts",
+        "core/beta-rpc.ts",
         "core/export-rpc.ts",
         "core/diagnostics-rpc.ts",
         "core/composition-rpc.ts",
