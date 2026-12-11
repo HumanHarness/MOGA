@@ -44,6 +44,13 @@ test('a preset late in a scene trips motion/unsettled; moving it back clears it'
   assert.equal(r.errors, 0);
 });
 
+test('set_props removes a prop given null, as edit_elements does, and writes no null', async () => {
+  await run('set_props', { composition: 'teaser', element: 'ask', props: { letterSpacing: 2 } });
+  await run('set_props', { composition: 'teaser', element: 'ask', props: { letterSpacing: null } });
+  const ask = MG.findElement(ctx.project.get('compositions', 'teaser'), 'ask')!.el;
+  assert.ok(!('letterSpacing' in (ask.props ?? {})), JSON.stringify(ask.props));
+});
+
 test('set_props with a raw colour is flagged by the data rules, a token is not', async () => {
   await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: '#C9822B' } });
   assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/raw-color'));

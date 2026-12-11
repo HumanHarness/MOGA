@@ -182,7 +182,7 @@ nesting, media, or the order of adjustments and the camera.
 | 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | yes, but `new_component`, `import_package`, `hub_import` | keys + pixels                     |
 | 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | yes, but masks (none exist: `clipX`…`clipR` is the clip) | keys + pixels                     |
 | 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | yes, but `update_original`, `pick_variant` (row 13)      | keys + pixels, files              |
-| 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | partly (`edit_elements` only)                            | files: equal to `edit_elements`'s |
+| 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | yes, but `set_keyframe` (no `dur`: another motion)       | files: equal to `edit_elements`'s |
 | 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | no                                                       | files                             |
 | 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | no (models only)                                         | other                             |
 | 13  | Edits that must not change a frame: notes, feedback, examples, rules, folders, tags, chats, references, sites, documents, labels, media info, `clean`, `put_strings` without a language picked | 40 operations                                                                                                                                      | no                                                       | silent                            |
@@ -230,7 +230,11 @@ puts an asset again (`put_asset`), saves its file by hand, switches which asset 
 deletes one nothing shows, imports the composition under a free name or the asset (shared, or a copy beside it)
 with `import_item`, and puts the template in (`use_template`, which inserts a group and moves what starts later).
 The key monkey's files and the cold project hold `assets/`. `pick_variant` only marks examples (row 13);
-`update_original` writes another project.
+`update_original` writes another project. Row 10: `test/monkey-ways.test.ts` runs the monkey and, after each step another operation
+can say, undoes it and makes it that way: an element's props through `set_props`, `patch_composition` and
+`set_param`; keys put on a prop that had none through `set_param` with `t`, one stop at a time; `edit_elements`'
+order through `move_element` and back; any change to one composition through `put_composition` of what it left. The
+compositions and the film's frame keys must be the same (about 700 such remakes over three seeds).
 
 What the first runs found:
 
@@ -343,6 +347,16 @@ What the first runs found:
   the compiled props, keyframes and motion it gives its elements, so no key mutant is particular to it.
 - **An asset saved by hand can name a file by a path where none is** (one moved since): missing media lists it by
   that path, not an id, and `relink_media` takes it so.
+- **`set_props` wrote `null` into the file** for a prop given null, where `edit_elements` removes it (and so did the
+  monkey's splits and shape kinds). It removes it now (`test/ops.test.ts`; found by `test/monkey-ways.test.ts`).
+- **`set_param` refused a colour look by its media id**, the way a document names it once the file is in the media
+  table and the way `edit_elements` takes it, and any `.cube` filed outside `media/luts`. It takes either now, by id
+  or by a path to a file that is there (`test/params.test.ts`).
+- **By design, not equal:** one keyframe alone through `set_param` holds its value from the start (`paramSegments`),
+  while `edit_elements`' keyframes move there from where the prop rests; `element_params` reads both as the same one
+  stop, so reading the stops and writing them back through the other operation changes the frames before it.
+  `set_param` puts a stop on a whole frame and `edit_elements` does not. `set_keyframe` writes a segment without
+  `dur`, which no stop list makes.
 
 ## Steps
 
