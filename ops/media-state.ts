@@ -18,32 +18,13 @@
 //            none         it cannot: failed or missing, or a format MOGA does not read
 import fs from 'node:fs';
 import path from 'node:path';
+import type { MediaPreview, MediaState } from '../core/library.ts';
 import { listDownloads } from './download.ts';
 import { kindOf, laterKey, mediaLater } from './media-later.ts';
 import { liveMedia } from './media-away.ts';
 import { entryAt } from './media-ids.ts';
-import { shown, type CloudState, type DeviceState, type Elsewhere, type MediaPhase } from './media-machine.ts';
-
-export type { MediaPhase } from './media-machine.ts';
-export type MediaPreview = 'plays' | 'waits' | 'none';
-export type MediaState = {
-  path: string;
-  kind: 'video' | 'audio' | 'image';
-  phase: MediaPhase;
-  /** bytes: the file's size, or what it will be (0 when not known) */
-  size: number;
-  /** while downloading, the bytes in so far */
-  received?: number;
-  /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
-  uploading?: { done: number; from?: string };
-  /** left in the cloud by live sync until played (the web version): fetch_media with its path brings it */
-  cloud?: true;
-  /** its bytes are only on another device, and why (its entry says so): elsewhere; or, on that device, why they
-   * are not going up (ready, with the file here) */
-  only?: { from: string; why: Elsewhere; need?: number };
-  error?: string;
-  preview: MediaPreview;
-};
+import { shown, type CloudState, type DeviceState, type Elsewhere } from './media-machine.ts';
+export type { MediaPhase, MediaPreview, MediaState } from '../core/library.ts';
 
 /** The formats the preview and renders read: footage decoded by ffmpeg, sound and pictures by the stage. */
 const READS = new Set('mp4 mov webm m4v mkv mp3 wav m4a aac ogg flac png jpg jpeg gif webp svg avif'.split(' '));

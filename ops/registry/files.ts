@@ -3,7 +3,7 @@
 // import_file (upload=<id>) takes the whole file. Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place.
 import os from 'node:os';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { findMedia } from '../references.ts';
 import { reportTo } from '../download.ts';
 import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
@@ -68,27 +68,19 @@ export const FILE_OPERATIONS: Operation[] = [
         : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got));
     },
   },
-  {
-    name: 'media_state',
+  rpcOperation('media_state', {
     fr: 'FR1',
     description:
       'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; elsewhere: its bytes are only on another device, with only {from: that device, why: over-quota (the cloud space was full; need: the bytes short), kept (kept off the cloud) or paused}, and it goes up by itself once it can; missing: named by an element but not in the project, not coming and on no other device) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, elsewhere, missing, or a format MOGA does not read). composition or asset: the media it uses (nested compositions and assets included); path: one file; nothing: every file still to come. Read-only.',
-    input: {
-      type: 'object',
-      properties: {
-        composition: { type: 'string', description: 'The media this composition uses' },
-        asset: { type: 'string', description: 'The media this asset uses' },
-        path: { type: 'string', description: 'One file (media/…)' },
-      },
-    },
     positional: ['composition'],
     run: (ctx, i) => {
       const dir = ctx.project.dir;
       if (i.path) return mediaStates(dir, [i.path]);
-      if (i.composition || i.asset) return mediaStates(dir, mediaUsed(ctx.project, i.asset ? { asset: i.asset } : { composition: i.composition }));
+      if (i.asset) return mediaStates(dir, mediaUsed(ctx.project, { asset: i.asset }));
+      if (i.composition) return mediaStates(dir, mediaUsed(ctx.project, { composition: i.composition }));
       return mediaStates(dir);
     },
-  },
+  }),
   {
     name: 'upload_part',
     fr: 'FR1',

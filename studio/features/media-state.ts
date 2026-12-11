@@ -4,43 +4,53 @@
 // their downloads, tells the preview what the composition or asset it shows waits on (its chip in the preview's header), and
 // draws the stage again when one of those arrives. Everything else asks here instead of reading fetch_media,
 // downloads or the library on its own.
-import { untracked } from 'nsh';
-import { op } from '../api';
+import { signal, untracked } from 'nsh';
+import type { MediaPhase, MediaState } from '../../core/library.ts';
+import type { RpcInput } from '../../core/operation-rpc.ts';
+import { base, rpc } from '../api';
 import { asset, composition, info, reference, mediaFile, revision, reviseProject } from '../store';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
-import { importLater, jobs, type DownloadState, type Later } from './imports';
+import { importLater, jobs, type DownloadState } from './imports';
 
-/** elsewhere: its bytes are only on another device, which says why on the file's entry (`only`): the cloud space was
- * full, it was kept off the cloud, or its upload is paused (ops/media-machine.ts). */
-export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';
-export type MediaState = {
-  path: string;
-  kind: 'video' | 'audio' | 'image';
-  phase: MediaPhase;
-  size: number;
-  received?: number;
-  /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
-  uploading?: { done: number; from?: string };
-  /** left in the cloud by live sync until played (the web version): brought when its tab opens */
-  cloud?: true;
-  /** its bytes are only on another device, and why */
-  only?: { from: string; why: 'over-quota' | 'kept' | 'paused'; need?: number };
-  error?: string;
-  preview: 'plays' | 'waits' | 'none';
-};
+export type { MediaState } from '../../core/library.ts';
 
-/** What media_state said, by path: the files still to come, and those the thing on the stage uses. */
-const known = scoped<Record<string, MediaState>>({});
+/** A window opening another project gets a fresh set of paths, even for identically named media. */
+const projectMedia = scopedComputed(() => {
+  base();
+  return { known: signal<Record<string, MediaState>>({}), sequence: 0, updated: new Map<string, number>() };
+});
+
+// A download event or a newer read can arrive while a composition's media are being read.
+function merge(project: ReturnType<typeof projectMedia>, all: MediaState[], sequence = ++project.sequence) {
+  project.known.update((known) => {
+    const next = { ...known };
+    for (const s of all) {
+      if ((project.updated.get(s.path) ?? 0) > sequence) continue;
+      project.updated.set(s.path, sequence);
+      next[s.path] = s;
+    }
+    return next;
+  });
+}
+
+async function read(input: RpcInput<'media_state'>, w = here()) {
+  const project = projectMedia.of(w)();
+  const sequence = ++project.sequence;
+  const all = await rpc('media_state', input, w);
+  if (w.closed || project !== projectMedia.of(w)()) return;
+  merge(project, all, sequence);
+  return all.map((s) => project.known()[s.path]!);
+}
+
 /** The media the composition or asset on the stage uses, by path. */
 const used = scoped<string[]>([]);
-const merge = (all: MediaState[]) => known.update((k) => ({ ...k, ...Object.fromEntries(all.map((s) => [s.path, s])) }));
 
 /** One file's state (media/… or /media/…, as elements and tabs name it); undefined when not asked about yet. A file on
  * its way has got as far as its bar in the library (its job, imports.tsx) says, which hears it before anything else. */
 export function mediaState(p: string): MediaState | undefined {
-  const s = known()[p.replace(/^\//, '')];
+  const s = projectMedia().known()[p.replace(/^\//, '')];
   if (!s || s.phase === 'ready' || s.phase === 'failed') return s;
-  const j = jobs().find((x) => x.via === 'later' && x.name === s.path.split('/').pop() && x.state !== 'done' && x.state !== 'failed');
+  const j = jobs().find((x) => x.via === 'later' && x.path === s.path && x.state !== 'done' && x.state !== 'failed' && x.state !== 'cancelled');
   return j ? { ...s, phase: j.done > 0 ? 'downloading' : s.phase, received: Math.max(s.received ?? 0, Math.min(j.done, s.size)) } : s;
 }
 /** Whether the preview can show the file now: in and a format MOGA reads (a file never asked about is taken as in). */
@@ -68,43 +78,50 @@ scopeEffect(() => {
   revision();
   if (!c && !a) return used.set([]);
   const w = here();
-  void op<MediaState[]>('media_state', c ? { composition: c } : { asset: a })
-    .then((all) =>
-      w.run(() => {
-        if (untracked(composition) !== c || untracked(asset) !== a) return;
-        merge(all);
-        used.set(all.map((s) => s.path));
-      }),
-    )
-    .catch(() => w.run(() => used.set([])));
+  let current = true;
+  void read(c ? { composition: c } : { asset: a }, w).then(
+    (all) => {
+      if (all && current) used.of(w).set(all.map((s) => s.path));
+    },
+    () => {
+      if (current) used.of(w).set([]);
+    },
+  );
+  return () => {
+    current = false;
+  };
 });
 // a file tab or a reference video: its own file
 scopeEffect(() => {
   const p = mediaFile() || reference();
   if (!p || !p.replace(/^\//, '').startsWith('media/')) return;
   const w = here();
-  void op<MediaState[]>('media_state', { path: p })
+  let current = true;
+  void read({ path: p }, w)
     .then((all) => {
-      w.run(() => merge(all));
       // one live sync left in the cloud comes now, its tab being open
-      const away = all.filter((s) => s.cloud);
-      if (away.length) void w.run(() => bring(away));
+      const away = all?.filter((s) => s.cloud && s.phase === 'coming');
+      if (current && away?.length) void w.run(() => bring(away));
     })
     .catch(() => {});
+  return () => {
+    current = false;
+  };
 });
 
 /** A download heard on the event stream (live.ts): a file on its way moves its state; one that came in is in. */
 export function mediaDownloadHeard(d: DownloadState) {
   const m = /^later:(.+)$/.exec(d.url ?? '');
-  const s = m && known()[m[1]!];
+  const s = m && projectMedia().known()[m[1]!];
   if (!s) return;
   if (d.status === 'done') return arrived(s.path);
   const phase: MediaPhase = d.status === 'failed' ? 'failed' : d.status === 'cancelled' ? 'coming' : 'downloading';
-  merge([
+  merge(projectMedia(), [
     {
       ...s,
       phase,
       received: phase === 'downloading' ? Math.min(d.received, s.size) : undefined,
+      error: phase === 'failed' ? d.error : undefined,
       preview: phase === 'failed' ? 'none' : 'waits',
     },
   ]);
@@ -113,12 +130,11 @@ export function mediaDownloadHeard(d: DownloadState) {
  * once it is in. */
 export function mediaHeard(p: string): Promise<boolean> {
   const w = here();
-  return op<MediaState[]>('media_state', { path: p })
+  return read({ path: p }, w)
     .then((all) =>
       w.run(() => {
-        merge(all);
-        if (all[0]?.phase !== 'ready') return false;
-        arrived(all[0].path);
+        if (all?.[0]?.phase !== 'ready') return false;
+        redrawIfShown(all[0].path);
         return true;
       }),
     )
@@ -126,8 +142,11 @@ export function mediaHeard(p: string): Promise<boolean> {
 }
 /** A file came in: it plays, and the stage that waits on it draws again. */
 function arrived(p: string) {
-  const s = known()[p];
-  if (s) merge([{ ...s, phase: 'ready', received: undefined, error: undefined, preview: 'plays' }]);
+  const s = projectMedia().known()[p];
+  if (s) merge(projectMedia(), [{ ...s, phase: 'ready', received: undefined, error: undefined, preview: 'plays' }]);
+  redrawIfShown(p);
+}
+function redrawIfShown(p: string) {
   const shown = [reference(), mediaFile()].map((x) => x.replace(/^\//, ''));
   if (used().includes(p) || shown.includes(p)) reviseProject();
 }
@@ -145,8 +164,8 @@ async function bringLater(id: string) {
   if (bringing.has(key)) return;
   bringing.add(key);
   try {
-    const coming = await op<MediaState[]>('media_state', {});
-    w.run(() => merge(coming));
+    const coming = await read({}, w);
+    if (!coming) return;
     await w.run(() => bring(coming.filter((s) => s.phase !== 'downloading')));
   } catch {
     // listed again the next time the project is read
@@ -157,12 +176,11 @@ async function bringLater(id: string) {
 /** Brings files in (again, for those that did not come), each a job with its bar; each one in is marked in. */
 export async function bring(files: Pick<MediaState, 'path' | 'size' | 'kind'>[]) {
   const w = here();
-  const got = await importLater(files.map((f): Later => ({ path: f.path, size: f.size, kind: f.kind })));
+  const project = projectMedia.of(w)();
+  const got = await importLater(files);
+  if (w.closed || projectMedia.of(w)() !== project) return;
   w.run(() => got.forEach((g) => arrived(g.path)));
   // what did not come says so: asked again, with its error
   const left = files.filter((f) => !got.some((g) => g.path === f.path));
-  if (left.length)
-    await Promise.all(left.map((f) => op<MediaState[]>('media_state', { path: f.path })))
-      .then((all) => w.run(() => merge(all.flat())))
-      .catch(() => {});
+  await Promise.all(left.map((f) => read({ path: f.path }, w))).catch(() => {});
 }

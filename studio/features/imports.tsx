@@ -15,7 +15,7 @@ import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
 import { base, op, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
-import { here, scoped, type Win } from '../scope';
+import { here, scoped, scopedComputed, type Win } from '../scope';
 import { tellError } from '../error-notice';
 import { tell } from '../store';
 import { follows } from './download-key';
@@ -63,6 +63,8 @@ export type Job = {
   kind?: Imported['kind'] | 'component';
   /** A file of the project still to come (via later): where it lands, which opens in the preview while it comes. */
   path?: string;
+  /** The project a deferred media file belongs to while this window is open. */
+  project?: string;
   /** Via live: the device it comes from, while that device still uploads it. */
   from?: string;
 };
@@ -70,7 +72,8 @@ export type Job = {
 export type Progress = { at(done: number, bytes?: number): void; state(s: Job['state'], attempt?: number): void };
 
 /** This window's jobs, oldest first. */
-export const jobs = scoped<Job[]>([]);
+const allJobs = scoped<Job[]>([]);
+export const jobs = scopedComputed(() => allJobs().filter((j) => j.project === undefined || j.project === base()));
 /** The files on their way in, and those that did not come in (with why and a retry), for the library's placeholders. */
 export const incoming = () => jobs().filter((j) => (!settled(j) || j.state === 'failed') && isFile(j));
 const settled = (j: Job) => j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
@@ -116,15 +119,18 @@ const LINGER = 1500;
 let seq = 0;
 const newId = () => `im${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const patch = (w: Win, id: string, p: Partial<Job>) =>
-  w.run(() => jobs.update((all) => all.map((j) => (j.id === id ? { ...j, ...p, ...(p.state ? { state: moveJob(j.name, j.state, p.state) } : {}) } : j))));
+  w.run(() => allJobs.update((all) => all.map((j) => (j.id === id ? { ...j, ...p, ...(p.state ? { state: moveJob(j.name, j.state, p.state) } : {}) } : j))));
 const lingering = new Map<string, ReturnType<typeof setTimeout>>();
 /** Once nothing is coming in, what came in is let go a moment later (failures stay, in the library). */
 function settle(w: Win) {
   clearTimeout(lingering.get(w.key));
-  if (w.run(jobs).some((j) => !settled(j))) return;
+  const batch = w.run(jobs);
+  if (batch.some((j) => !settled(j))) return;
+  const finished = new Set(batch.filter((j) => !kept(j)).map((j) => j.id));
+  if (!finished.size) return;
   lingering.set(
     w.key,
-    setTimeout(() => w.run(() => !jobs().some((j) => !settled(j)) && jobs.set(jobs().filter(kept))), LINGER),
+    setTimeout(() => w.run(() => allJobs.update((all) => all.filter((j) => !finished.has(j.id)))), LINGER),
   );
 }
 /** Lists things before any starts, so a person sees at once everything they brought in. */
@@ -138,10 +144,11 @@ function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: s
     done: 0,
     state: 'waiting' as const,
     ...(x.path ? { path: x.path } : {}),
+    ...(x.via === 'later' ? { project: base.of(w)() } : {}),
   }));
   // while anything is still coming in, these join its batch (the ring counts them all, what already came in too); once
   // everything came in, that batch is done with: the batch is this one, and the failures still waiting on a retry
-  w.run(() => jobs.update((all) => [...(all.some((j) => !settled(j)) ? all : all.filter(kept)), ...add]));
+  w.run(() => allJobs.update((all) => [...(all.some((j) => !settled(j)) ? all : all.filter(kept)), ...add]));
   return add.map((j) => j.id);
 }
 /** Stops a job that can be stopped (a download). */
@@ -149,7 +156,7 @@ export const stopJob = (id: string) => stops.get(id)?.();
 export function dismiss(id?: string) {
   const gone = jobs().filter((j) => (id ? j.id === id : settled(j)));
   gone.forEach((j) => (retries.delete(j.id), stops.delete(j.id)));
-  jobs.set(jobs().filter((j) => !gone.includes(j)));
+  allJobs.update((all) => all.filter((j) => !gone.includes(j)));
 }
 
 /** Runs one job: its work is told how far it has got through `p`; a failure stays, with a retry. */
@@ -320,15 +327,16 @@ export type DownloadState = {
   received: number;
   total: number | null;
   attempt: number;
+  error?: string;
 };
 /** Downloads under way here, by what they fetch (hub:<package>, hub:<package>:<item>, cloud:<project>): their job, and
  * the server's download once it says which. */
-const followed = new Map<string, { w: Win; id: string; download?: string }>();
-const apply = (key: string, d: DownloadState) => {
-  const f = followed.get(key);
+type Following = { w: Win; id: string; download?: string };
+const followed = new Map<string, Following>();
+const apply = (f: Following, d: DownloadState) => {
   // a job that ended (done, or stopped) hears nothing more: a late event must not move it back
-  const j = f && f.w.run(jobs).find((x) => x.id === f.id);
-  if (!f || !j || over(j.state)) return;
+  const j = f.w.run(jobs).find((x) => x.id === f.id);
+  if (!j || over(j.state)) return;
   f.download = d.id;
   if (d.status === 'cancelled') patch(f.w, f.id, { state: 'cancelled' });
   else if (d.status !== 'failed')
@@ -341,17 +349,12 @@ const apply = (key: string, d: DownloadState) => {
 };
 /** From the event stream (live.ts): a Hub package's download moves its job's bar. */
 export function downloadHeard(d: DownloadState) {
-  for (const key of followed.keys()) if (key.startsWith('hub:') && follows(key, d.url)) apply(key, d);
+  for (const [key, f] of followed) if (key.startsWith('hub:') && follows(key, d.url)) apply(f, d);
 }
 /** The job a download is, while it is one: the card that started it shows the same line. */
 export const downloadJob = (key: string) => {
   const f = followed.get(key);
   return f ? jobs().find((j) => j.id === f.id) : undefined;
-};
-/** Stops a download by what it fetches. */
-const stopDownload = (key: string) => {
-  const d = followed.get(key)?.download;
-  if (d) void op('downloads', { cancel: d }).catch(() => {});
 };
 /** Runs a download as a job: its bar follows the server's download of key, heard as events (hub) or asked for (a whole
  * project, on the start screen, where no project's events are heard). */
@@ -361,17 +364,23 @@ async function downloading<T>(key: string, name: string, bytes: number, work: ()
   return follow(w, id, key, work, () => kind);
 }
 /** Runs a queued job whose work is the server's download of key: the bar follows it. */
-async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind']): Promise<T> {
-  followed.set(key, { w, id });
+async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind'], current = () => true): Promise<T> {
+  if (!current()) throw new Error('The project changed during the download');
+  const f: Following = { w, id };
+  // Deferred media are polled by this job. The same path can be downloading in another project.
+  const listed = !key.startsWith('later:');
+  if (listed) followed.set(key, f);
+  let active = true;
   // the server lists every download it is making (downloads): asked a few times a second, it moves the bar wherever
   // the event stream does not reach
   const timer = setInterval(() => {
+    if (!current()) return;
     void op<DownloadState[]>('downloads', {}, w)
       .then((all) => {
         // an earlier download of the same thing that already ended is not this one (its full bar would stay)
         const ended = (x: DownloadState) => x.status === 'done' || x.status === 'failed' || x.status === 'cancelled';
-        const d = all.find((x) => follows(key, x.url) && (!ended(x) || x.id === followed.get(key)?.download));
-        if (d) apply(key, d);
+        const d = all.find((x) => follows(key, x.url) && (!ended(x) || x.id === f.download));
+        if (d && active && current()) apply(f, d);
       })
       .catch(() => {});
   }, ASK_EVERY);
@@ -381,23 +390,27 @@ async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>
       id,
       (p) => (p.state('downloading'), work()),
       kindOf,
-      () => stopDownload(key),
+      () => {
+        if (f.download && current()) void op('downloads', { cancel: f.download }, w).catch(() => {});
+      },
     );
   } catch (e) {
     // tried again, it is followed again, so its bar moves as the first time
     if (retries.has(id))
       retries.set(id, () =>
-        follow(w, id, key, work, kindOf).then((got) =>
-          tellImported(
-            w,
-            [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
-          ),
-        ),
+        follow(w, id, key, work, kindOf, current).then((got) => {
+          if (current())
+            return tellImported(
+              w,
+              [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
+            );
+        }),
       );
     throw e;
   } finally {
     clearInterval(timer);
-    followed.delete(key);
+    active = false;
+    if (listed && followed.get(key) === f) followed.delete(key);
   }
 }
 /** How often a download's bar asks how far it has got. */
@@ -451,25 +464,35 @@ export type Later = { path: string; size: number; kind: 'video' | 'audio' | 'ima
  * its own bar, then downloaded one after another (fetch_media path). A file that did not come stays, with a retry. */
 export async function importLater(all: Later[]): Promise<Imported[]> {
   const w = here();
+  const origin = base.of(w)();
+  const current = () => !w.closed && base.of(w)() === origin;
   // one already here as a job (failed, waiting on its retry) is not listed twice
   const name = (f: Later) => f.path.split('/').pop() ?? f.path;
-  const files = all.filter((f) => !w.run(jobs).some((j) => j.via === 'later' && j.name === name(f)));
+  const files = all.filter((f) => !w.run(jobs).some((j) => j.via === 'later' && j.path === f.path));
   if (!files.length) return [];
   const ids = queue(
     w,
     files.map((f) => ({ name: name(f), via: 'later' as const, bytes: f.size, path: f.path })),
   );
   const got: Imported[] = [];
-  for (const [n, f] of files.entries())
+  for (const [n, f] of files.entries()) {
+    if (!current()) break;
     await follow(
       w,
       ids[n],
       `later:${f.path}`,
       () => op<Imported[]>('fetch_media', { path: f.path }, w),
       () => f.kind,
+      current,
     )
       .then((x) => got.push(...x))
       .catch(() => {});
+  }
+  if (!current()) {
+    allJobs.of(w).update((jobs) => jobs.filter((j) => !ids.includes(j.id)));
+    for (const id of ids) retries.delete(id);
+    return [];
+  }
   settle(w);
   await tellImported(w, got);
   return got;

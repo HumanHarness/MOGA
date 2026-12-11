@@ -1,6 +1,6 @@
 // Where each media file stands (media_state): in, still to come, on its way, failed or missing, and whether the
 // preview shows it now. A project opened from the web lacks its large media for a while (media-later.ts).
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,10 +9,18 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { addLater, laterKey } from '../ops/media-later.ts';
 import { downloadGroup } from '../ops/download.ts';
+import { createHandler, listen, withProjects } from '../server/http.ts';
+import { requestOperation } from '../studio/operation-client.ts';
+import { liveMediaFrom } from '../ops/media-away.ts';
+import { liveMedia } from '../ops/live-sync.ts';
+import { operation } from '../ops/operation.ts';
+import { recent } from '../core/log.ts';
+import { head } from '../ops/history.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject('sample'));
+after(() => ctx.renderer.close());
 const dir = ctx.project.dir;
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const by = (all: { path: string }[]): Record<string, any> => Object.fromEntries(all.map((s) => [s.path, s]));
@@ -63,4 +71,56 @@ test('a file named but neither here nor coming is missing; a format MOGA does no
   const [x] = await run('media_state', { path: 'media/notes.xyz' });
   assert.equal(x.phase, 'ready');
   assert.equal(x.preview, 'none');
+});
+
+test('media_state over HTTP keeps path, asset, composition and pending-file precedence in the requested project', async (t) => {
+  const other = createContext(tmpProject());
+  t.after(() => other.renderer.close());
+  const handler = (c: typeof ctx) => createHandler(c.project, { registry, ctx: c });
+  const server = await listen(withProjects(handler(other), () => handler(ctx)));
+  t.after(() => {
+    server.close();
+  });
+  const root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const at = root + '/p/p0000000001';
+  const path = 'media/coffee.webp';
+  await run('put_asset', { name: 'cup', asset: { type: 'image', props: { src: '/' + path } } });
+  const version = head(ctx.project)?.id;
+  const spec = operation('media_state');
+  assert.deepEqual(spec.positional, ['composition']);
+  assert.equal(spec.fr, 'FR1');
+  assert.ok(!spec.writes && !spec.mutates && !spec.prepare);
+  const cup = { path, kind: 'image', phase: 'ready', size: 78340, preview: 'plays' };
+  for (const input of [
+    { path: '/' + path, asset: 'absent', composition: 'absent' },
+    { path: '', asset: 'cup', composition: 'absent' },
+  ]) {
+    assert.deepEqual(await (await requestOperation(at, 'media_state', input)).json(), { ok: true, result: [cup] });
+  }
+  const composition = await run('media_state', { composition: 'promo' });
+  assert.ok(composition.length > 1);
+  assert.deepEqual(await (await requestOperation(at, 'media_state', { path: '', asset: '', composition: 'promo' })).json(), { ok: true, result: composition });
+  const plain = (body?: object) => fetch(at + '/api/ops/media_state', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
+  const pending = { ok: true, result: await run('media_state', {}) };
+  assert.deepEqual(await plain(), pending);
+  assert.deepEqual(await plain({ path: '', asset: '', composition: '', extra: true }), pending);
+  assert.deepEqual(await (await requestOperation(root, 'media_state', {})).json(), { ok: true, result: [] });
+  for (const input of [{ path: 3 }, { asset: 'no-such-asset', composition: 'promo' }]) {
+    const error = await plain(input);
+    assert.equal(error.ok, false);
+    assert.match(error.ref, /^E-/);
+    assert.ok(recent().some((e) => e.ev === 'op.media_state' && e.surface === 'http' && e.ref === error.ref));
+  }
+  const remote = 'media/remote.webm';
+  t.after(() => liveMediaFrom(liveMedia));
+  const file = { path: remote, kind: 'video', size: 100, preview: 'waits' };
+  for (const [live, state] of [
+    [{ incoming: { [remote]: { done: 25, total: 100, name: 'Studio Mac' } } }, { phase: 'coming', uploading: { done: 25, from: 'Studio Mac' } }],
+    [{ away: { [remote]: 100 } }, { phase: 'coming', cloud: true }],
+    [{ fetching: { [remote]: { done: 60, total: 100 } } }, { phase: 'downloading', received: 60 }],
+  ] as const) {
+    liveMediaFrom((project) => (project === dir ? live : {}));
+    assert.deepEqual(await (await requestOperation(at, 'media_state', { path: remote })).json(), { ok: true, result: [{ ...file, ...state }] });
+  }
+  assert.equal(head(ctx.project)?.id, version);
 });

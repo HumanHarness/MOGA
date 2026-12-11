@@ -11,9 +11,10 @@ import { Button } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { askFirst } from '../ui/ask';
-import { op } from '../api';
+import type { MediaState } from '../../core/library.ts';
+import { base, op, rpc } from '../api';
 import { info, launching, openTab, showLauncher, tellError } from '../store';
-import { here, scoped } from '../scope';
+import { here, scoped, scopedComputed } from '../scope';
 import { requireSignIn } from './account';
 import { size } from './imports';
 import { myOrgs } from './org-data';
@@ -22,20 +23,17 @@ import { act, busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncStatus, 
 import { movedNow, readReason, toPlan } from './read-only';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
-type Waiting = {
-  path: string;
-  phase: string;
-  size: number;
-  received?: number;
-  error?: string;
-  only?: { from: string; why: 'over-quota' | 'kept' | 'paused'; need?: number };
-};
+type Waiting = Pick<MediaState, 'path' | 'phase' | 'size' | 'error' | 'only'>;
 /** The cloud project's size and the space it is kept in (own, or an organization's); max: how many cloud projects the
  * person's own space may keep (Free: 3, hub/plans.ts projectsOf), counted: how many it keeps. */
 type Space = { size: number | null; used: number; quota: number | null; org?: string; max?: number | null; counted?: number };
 
-const open = signal(false);
-const waiting = scoped<Waiting[]>([]);
+const open = scoped(false);
+const media = scopedComputed(() => {
+  base();
+  return { rows: signal<Waiting[]>([]), request: 0, applied: 0 };
+});
+const waiting = () => media().rows();
 const space = scoped<Space | null>(null);
 
 const on = (l: LiveStatus | undefined): l is Exclude<LiveStatus, { state: 'off' }> => !!l && l.state !== 'off';
@@ -72,8 +70,14 @@ function word(s: SyncStatus | null): { label: string; icon: IconName; bad?: bool
 
 /** What the panel asks while it is open: the files still to come or kept on one device, and the space. */
 function loadMore(w = here()) {
-  void op<Waiting[]>('media_state', {}, w).then(
-    (all) => w.run(() => waiting.set(all.filter((x) => x.phase !== 'ready'))),
+  const list = media.of(w)();
+  const request = ++list.request;
+  void rpc('media_state', {}, w).then(
+    (all) => {
+      if (request <= list.applied) return;
+      list.applied = request;
+      list.rows.set(all.filter((x) => x.phase !== 'ready'));
+    },
     () => {},
   );
   const id = w.run(() => syncStatus()?.project);
@@ -109,8 +113,8 @@ export function RailCloud() {
   const w = here();
   // while the panel is open it follows what moves, every two seconds
   const follow = () => {
-    if (!open()) return;
-    cloudStatusNow();
+    if (w.closed || !open.of(w)()) return;
+    w.run(cloudStatusNow);
     loadMore(w);
     timer = setTimeout(follow, 2000);
   };

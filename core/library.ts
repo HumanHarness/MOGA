@@ -106,6 +106,29 @@ export type MissingFile = {
 
 export type Relinked = { src: string; id: string; path: string; name: string; also: { src: string; id: string; path: string }[] };
 
+export type MediaPhase = 'ready' | 'coming' | 'downloading' | 'failed' | 'elsewhere' | 'missing';
+/** Why a file's bytes are only on another device, as its entry says. */
+export type Elsewhere = 'over-quota' | 'kept' | 'paused';
+export type MediaPreview = 'plays' | 'waits' | 'none';
+export type MediaState = {
+  path: string;
+  kind: 'video' | 'audio' | 'image';
+  phase: MediaPhase;
+  /** bytes: the file's size, or what it will be (0 when not known) */
+  size: number;
+  /** while downloading, the bytes in so far */
+  received?: number;
+  /** coming from another device (live sync): its bytes up to the Hub so far, and that device's name */
+  uploading?: { done: number; from?: string };
+  /** left in the cloud by live sync until played (the web version): fetch_media with its path brings it */
+  cloud?: true;
+  /** its bytes are only on another device, and why (its entry says so): elsewhere; or, on that device, why they
+   * are not going up (ready, with the file here) */
+  only?: { from: string; why: Elsewhere; need?: number };
+  error?: string;
+  preview: MediaPreview;
+};
+
 export type Media = { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number };
 
 export type Reference = {

@@ -467,3 +467,28 @@ async function missingFiles(base: string, media: string) {
   });
 }
 void missingFiles;
+
+async function mediaState(base: string) {
+  void requestOperation(base, 'media_state', {});
+  // @ts-expect-error a file is addressed by its path
+  void requestOperation(base, 'media_state', { file: 'media/one.mp4' });
+  // @ts-expect-error a composition is named by a string
+  void requestOperation(base, 'media_state', { composition: 1 });
+  const result = await (await requestOperation(base, 'media_state', { composition: 'main', asset: 'picture', path: '/media/picture.png' })).json();
+  if (result.ok)
+    for (const file of result.result) {
+      file.uploading?.from?.toUpperCase();
+      file.only?.need?.toFixed();
+      // @ts-expect-error a file that has not started downloading has no byte count yet
+      file.received.toFixed();
+      // @ts-expect-error the public field is size
+      void file.bytes;
+    }
+  rpcOperation('media_state', {
+    fr: 'FR1',
+    description: 'Read media state',
+    // @ts-expect-error every phase includes the preview state
+    run: () => [{ path: 'media/one.mp4', kind: 'video', size: 1, phase: 'coming' }],
+  });
+}
+void mediaState;
