@@ -9,12 +9,15 @@ import { FIT_KNOTS, fitError, fitLut, fitPixel } from '../core/lut-fit.ts';
 function cube(size: number, f: (r: number, g: number, b: number) => [number, number, number]): Cube {
   const data = new Float32Array(size ** 3 * 3);
   for (let b = 0; b < size; b++)
-    for (let g = 0; g < size; g++)
-      for (let r = 0; r < size; r++) data.set(f(r / (size - 1), g / (size - 1), b / (size - 1)), ((b * size + g) * size + r) * 3);
+    for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) data.set(f(r / (size - 1), g / (size - 1), b / (size - 1)), ((b * size + g) * size + r) * 3);
   return { size, data, min: [0, 0, 0], max: [1, 1, 1] };
 }
 const line = Array.from({ length: FIT_KNOTS }, (_, i) => i / (FIT_KNOTS - 1));
-const identity = { t1: [line, line, line] as [number[], number[], number[]], m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], t2: [line, line, line] as [number[], number[], number[]] };
+const identity = {
+  t1: [line, line, line] as [number[], number[], number[]],
+  m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+  t2: [line, line, line] as [number[], number[], number[]],
+};
 
 test('a look made of tone curves and a colour cast is fitted almost exactly', () => {
   // warm and contrasty: a power per channel, then a little of each channel into the others
