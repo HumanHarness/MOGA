@@ -14,9 +14,10 @@
 //! );
 //! ```
 //!
-//! Only literals: a number, a string, `true`/`false`, or a keyframe list `[{ at, value, ease?, spring? }]`. Anything
-//! else (a variable, a call, a spread) is an error that says so; computed values belong in a Code layer, keyframed
-//! through its declared parameters. Every element carries an `id`, which is how edits find it.
+//! A value takes one of three forms: a literal (a number, a string, `true`/`false`), a keyframe list
+//! `[{ at, value, ease?, spring? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
+//! (arithmetic, `PI` and a few pure functions; shown in the timeline but not draggable). Anything else (a variable, a
+//! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
 
 use std::collections::HashMap;
 
@@ -69,6 +70,90 @@ pub enum Value {
 pub enum Param {
     Fixed(Value),
     Keys(Vec<Key>),
+    /// `t => 540 + 40 * sin(t * 2)`: drawn every frame, shown in the timeline, not draggable
+    Expr(Expr),
+}
+
+/// A value computed from `t` (seconds). Plain arithmetic and a few pure functions, so a frame still depends on `t` alone.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    Num(f64),
+    T,
+    Neg(Box<Expr>),
+    Bin(Op, Box<Expr>, Box<Expr>),
+    Call(Func, Vec<Expr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Func {
+    Sin,
+    Cos,
+    Abs,
+    Min,
+    Max,
+    Floor,
+    Pow,
+    Sqrt,
+    Clamp,
+    Mix,
+}
+
+/// name, function, how many arguments
+const FUNCS: &[(&str, Func, usize)] = &[
+    ("sin", Func::Sin, 1),
+    ("cos", Func::Cos, 1),
+    ("abs", Func::Abs, 1),
+    ("min", Func::Min, 2),
+    ("max", Func::Max, 2),
+    ("floor", Func::Floor, 1),
+    ("pow", Func::Pow, 2),
+    ("sqrt", Func::Sqrt, 1),
+    ("clamp", Func::Clamp, 3),
+    ("mix", Func::Mix, 3),
+];
+
+impl Expr {
+    pub fn eval(&self, t: f64) -> f64 {
+        match self {
+            Expr::Num(n) => *n,
+            Expr::T => t,
+            Expr::Neg(a) => -a.eval(t),
+            Expr::Bin(op, a, b) => {
+                let (a, b) = (a.eval(t), b.eval(t));
+                match op {
+                    Op::Add => a + b,
+                    Op::Sub => a - b,
+                    Op::Mul => a * b,
+                    Op::Div => a / b,
+                    Op::Rem => a % b,
+                }
+            }
+            Expr::Call(f, args) => {
+                let a = |i: usize| args[i].eval(t);
+                match f {
+                    Func::Sin => a(0).sin(),
+                    Func::Cos => a(0).cos(),
+                    Func::Abs => a(0).abs(),
+                    Func::Min => a(0).min(a(1)),
+                    Func::Max => a(0).max(a(1)),
+                    Func::Floor => a(0).floor(),
+                    Func::Pow => a(0).powf(a(1)),
+                    Func::Sqrt => a(0).sqrt(),
+                    Func::Clamp => a(0).clamp(a(1).min(a(2)), a(2).max(a(1))),
+                    Func::Mix => a(0) + (a(1) - a(0)) * a(2),
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -241,6 +326,9 @@ pub struct Editable {
     pub path: String,
     pub start: u32,
     pub end: u32,
+    /// a `t => …` expression: shown, but an editor edits it as text rather than by dragging
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub computed: bool,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -643,6 +731,7 @@ impl Compiler<'_> {
                             path: path.into(),
                             start: span.start,
                             end: span.end,
+                            computed: false,
                         });
                         Some(Param::Fixed(Value::Num(n)))
                     }
@@ -736,6 +825,7 @@ impl Compiler<'_> {
                 path: path.into(),
                 start: x.span().start,
                 end: x.span().end,
+                computed: false,
             });
             return Some(Param::Fixed(Value::Num(n)));
         }
@@ -760,13 +850,16 @@ impl Compiler<'_> {
                 }
                 self.keys(arr, spec, el, path)
             }
+            Expression::ArrowFunctionExpression(f) if spec.ty == Type::Number && spec.keys => {
+                self.arrow(f, spec, el, path)
+            }
             _ => {
                 let what = match x {
                     Expression::Identifier(_) => "a variable",
                     Expression::CallExpression(_) => "a call",
                     Expression::TemplateLiteral(_) => "a template string",
                     Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
-                        "a function"
+                        "a function (only keyframeable numbers take `t => …`)"
                     }
                     _ => "a computed value",
                 };
@@ -780,6 +873,170 @@ impl Compiler<'_> {
                 );
                 None
             }
+        }
+    }
+
+    /// `t => expr`, with one parameter named `t` and an expression body
+    fn arrow(
+        &mut self,
+        f: &ArrowFunctionExpression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let params = &f.params.items;
+        let named_t = params.len() == 1
+            && matches!(&params[0].pattern, BindingPattern::BindingIdentifier(b) if b.name == "t");
+        if !named_t || f.params.rest.is_some() {
+            self.error(
+                "bad-expression",
+                &format!(
+                    "`{}` takes `t => …`, with one parameter named `t` (seconds)",
+                    spec.name
+                ),
+                f.params.span,
+                Some(el),
+                Some(spec.name),
+                Some("t => …".into()),
+            );
+            return None;
+        }
+        let body = match f.body.as_expression() {
+            Some(x) => x,
+            None => {
+                self.error(
+                    "bad-expression",
+                    "write the expression itself after `=>`, without braces or `return`",
+                    f.body.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            }
+        };
+        let e = self.lower(body, spec, el)?;
+        self.out.editable.push(Editable {
+            path: path.into(),
+            start: f.span.start,
+            end: f.span.end,
+            computed: true,
+        });
+        Some(Param::Expr(e))
+    }
+
+    fn lower(&mut self, x: &Expression, spec: &Spec, el: &str) -> Option<Expr> {
+        let bad = |c: &mut Self, msg: &str, span: Span, sug: Option<String>| {
+            c.error("bad-expression", msg, span, Some(el), Some(spec.name), sug);
+            None
+        };
+        match x {
+            Expression::NumericLiteral(n) => Some(Expr::Num(n.value)),
+            Expression::ParenthesizedExpression(p) => self.lower(&p.expression, spec, el),
+            Expression::Identifier(i) if i.name == "t" => Some(Expr::T),
+            Expression::Identifier(i) if i.name == "PI" => Some(Expr::Num(std::f64::consts::PI)),
+            Expression::StaticMemberExpression(m)
+                if matches!(&m.object, Expression::Identifier(o) if o.name == "Math")
+                    && m.property.name == "PI" =>
+            {
+                Some(Expr::Num(std::f64::consts::PI))
+            }
+            Expression::Identifier(i) => {
+                let names = ["t", "PI"];
+                let sug = closest(&i.name, &names).map(|s| format!("did you mean `{s}`?"));
+                bad(
+                    self,
+                    &format!(
+                        "`{}` is not known here; an expression sees only `t` (seconds) and `PI`",
+                        i.name
+                    ),
+                    i.span,
+                    sug,
+                )
+            }
+            Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
+                Some(Expr::Neg(Box::new(self.lower(&u.argument, spec, el)?)))
+            }
+            Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryPlus => {
+                self.lower(&u.argument, spec, el)
+            }
+            Expression::BinaryExpression(b) => {
+                let op = match b.operator {
+                    BinaryOperator::Addition => Op::Add,
+                    BinaryOperator::Subtraction => Op::Sub,
+                    BinaryOperator::Multiplication => Op::Mul,
+                    BinaryOperator::Division => Op::Div,
+                    BinaryOperator::Remainder => Op::Rem,
+                    o => {
+                        return bad(
+                            self,
+                            &format!("`{}` is not supported; use + - * / %", o.as_str()),
+                            b.span,
+                            None,
+                        );
+                    }
+                };
+                let l = self.lower(&b.left, spec, el);
+                let r = self.lower(&b.right, spec, el);
+                Some(Expr::Bin(op, Box::new(l?), Box::new(r?)))
+            }
+            Expression::CallExpression(c) => {
+                let name = match &c.callee {
+                    Expression::Identifier(i) => Some(i.name.as_str()),
+                    Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::Identifier(o) if o.name == "Math") => {
+                        Some(m.property.name.as_str())
+                    }
+                    _ => None,
+                };
+                let Some(name) = name else {
+                    return bad(
+                        self,
+                        "call a function by its name, such as `sin(t)`",
+                        c.callee.span(),
+                        None,
+                    );
+                };
+                let Some(&(_, f, n)) = FUNCS.iter().find(|(k, ..)| *k == name) else {
+                    let names: Vec<&str> = FUNCS.iter().map(|(k, ..)| *k).collect();
+                    let sug = closest(name, &names).map(|s| format!("did you mean `{s}`?"));
+                    return bad(
+                        self,
+                        &format!(
+                            "`{name}` is not a function here; there are {}",
+                            names.join(", ")
+                        ),
+                        c.callee.span(),
+                        sug,
+                    );
+                };
+                if c.arguments.len() != n {
+                    return bad(
+                        self,
+                        &format!(
+                            "`{name}` takes {n} argument{}, not {}",
+                            if n == 1 { "" } else { "s" },
+                            c.arguments.len()
+                        ),
+                        c.span,
+                        None,
+                    );
+                }
+                let mut args = vec![];
+                let mut ok = true;
+                for a in &c.arguments {
+                    match a.as_expression().and_then(|a| self.lower(a, spec, el)) {
+                        Some(e) => args.push(e),
+                        None => ok = false,
+                    }
+                }
+                ok.then_some(Expr::Call(f, args))
+            }
+            other => bad(
+                self,
+                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses and the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix",
+                other.span(),
+                None,
+            ),
         }
     }
 
@@ -824,6 +1081,7 @@ impl Compiler<'_> {
                                 path: kp,
                                 start: v.span().start,
                                 end: v.span().end,
+                                computed: false,
                             });
                             if key == "at" {
                                 at = Some(n);
@@ -1176,6 +1434,7 @@ impl Node {
         match self.props.get(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
             Some(Param::Keys(keys)) => sample(keys, t),
+            Some(Param::Expr(e)) => e.eval(t),
             _ => d,
         }
     }
@@ -1433,5 +1692,42 @@ export default (
         assert!((spring(10.0, 0.3, 0.8) - 1.0).abs() < 1e-6);
         assert!((0..60).any(|i| spring(i as f64 * 0.05, 0.3, 0.8) > 1.0));
         assert!((0..100).all(|i| spring(i as f64 * 0.05, 0.0, 0.8) <= 1.0 + 1e-12));
+    }
+
+    #[test]
+    fn a_value_can_be_an_expression_of_t() {
+        let src = FILM.replace(
+            "x={700}",
+            "x={t => 700 + 40 * Math.sin(t * PI)} rotate={t => clamp(t * 90, 0, 45)}",
+        );
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let e = out.editable.iter().find(|e| e.path == "star/x").unwrap();
+        assert!(e.computed);
+        assert!(src[e.start as usize..e.end as usize].starts_with("t =>"));
+        let star = &out.comp.unwrap().nodes[1];
+        assert!((star.num("x", 0.5, 0.0) - 740.0).abs() < 1e-9);
+        assert_eq!(star.num("rotate", 1.0, 0.0), 45.0);
+    }
+
+    #[test]
+    fn expressions_say_what_they_may_use() {
+        let src = FILM.replace("x={700}", "x={t => sn(t) + time}");
+        let out = compile(&src);
+        let got: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(
+            got.contains(&("bad-expression", Some("did you mean `sin`?".into()))),
+            "{got:?}"
+        );
+        assert!(
+            got.contains(&("bad-expression", None)) || got.len() == 2,
+            "{got:?}"
+        );
+        let src = FILM.replace("fill=\"#6b4f8a\"", "fill={t => t}");
+        assert_eq!(compile(&src).diagnostics[0].code, "not-literal");
     }
 }

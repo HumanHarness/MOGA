@@ -36,7 +36,7 @@ export default (
         { at: 2, value: 0, ease: 'out' },
       ]}
     />
-    <Shape id="ring" shape="circle" x={520} y={540} w={300} h={300} stroke="#4d5d8f" strokeWidth={10} />
+    <Shape id="ring" shape="circle" x={520} y={540} w={300} h={300} scale={(t) => 1 + 0.04 * sin(t * PI * 2)} stroke="#4d5d8f" strokeWidth={10} />
     <Group
       id="titles"
       x={1180}

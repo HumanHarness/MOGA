@@ -172,26 +172,42 @@ The engine starts from the smallest set of things it draws, and everything else 
 AI's freedom is the point: at bottom everything is a path, so anything can be drawn procedurally, and effects are
 nodes laid over it.
 
-1. **Four atoms.** The engine draws only paths, text, pictures and video, and shaders. A circle, a rectangle or an M3
-   shape is a standard library element written in the same language, made of paths, with the same standing as an
-   element an agent or a user writes. Bounded shapes are paths; glow, noise, blur and volumes are shaders. Text goes
-   through the layout engine, and can be turned into paths when each glyph needs to move on its own. Custom elements
-   break down, layer by layer, into these atoms, as React components end in `div` and `svg`. (The prototype's `Box`,
-   `Shape` and `Text` are built in for now; `Box` and `Shape` move to the standard library.)
+1. **The atoms are kinds of data, not draw calls** (revised after reading Caddis). A path is a geometric value that
+   can be worked on: boolean operations, offset, trim and warp, all before anything is drawn. Text carries its layout
+   result (each line, glyph and its position), so each character can be animated, and text can be turned into a path.
+   Pictures and video are images; shaders make or change images. Fill and stroke are set where a value is drawn, in a
+   `Draw` step, so one path can be drawn many times in different ways. A circle, a rectangle or an M3 shape is a
+   standard library element written in the same language that outputs a path, with the same standing as an element an
+   agent or a user writes. Custom elements break down, layer by layer, into these kinds, as React components end in
+   `div` and `svg`. (The prototype's `Box`, `Shape` and `Text` are built in and draw at once; they move to the standard
+   library as path makers followed by `Draw`.)
+   - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
+     Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
+     one instanced draw on the GPU.
+   - **Containers** are built in: a group or a nested composition, with a time range (start, trim, speed), a blend
+     mode, a mask (by alpha or luma, from any path or layer) and a transform.
 2. **Performance.** When one shape is drawn many times, the engine instances it on the GPU on its own. A path built
    procedurally every frame costs CPU to flatten, which the engine must keep in view (caching by shape, flattening on
-   the GPU).
+   the GPU). A standard library element written in code is cached by the values of its parameters, not by
+   its source text, so a thousand stars with three distinct sizes flatten three times.
 3. **Imports are static**, at the top of a file, never a path built at run time. Lint draws the whole dependency graph
    without running anything, and a cycle is an error.
 4. **What can be keyframed.** A value written on a standard library element can be keyframed as it is. A custom
    element shows only the parameters it declares, so the timeline does not fill with tracks nobody wants.
 5. **A value takes one of three forms**, and the editor treats each its own way: a fixed value (`r: 40`, dragged), a
    keyframe list (`r: [{ at: 0, value: 40 }, { at: 1, value: 80 }]`, keyed in the timeline), or an expression of `t`
-   (`r: t => 40 + 10 * sin(t)`, shown but not dragged, like an After Effects expression).
+   (`r: t => 40 + 10 * sin(t)`, shown but not dragged, like an After Effects expression). The
+   prototype compiles all three; an expression may use `t`, `PI`, + - * / %, parentheses and `sin`, `cos`, `abs`,
+   `min`, `max`, `floor`, `pow`, `sqrt`, `clamp`, `mix` (with or without `Math.`), and lint names anything else with a
+   did-you-mean.
+   - **Keyframes follow Caddis's model**: four interpolations per key (hold, linear, smooth, bezier), three handle modes
+     (auto, linked, broken), spatial curves for positions (the path between two keys is itself a curve that can be
+     edited), and named easing presets. The prototype's `ease` names and `spring` become presets on top of that model.
 6. **A frame depends only on `t`.** Nothing is kept from one frame to the next, so any time can be drawn on its own
    and preview and export agree. An effect that needs state across frames (particles, feedback) is a Solver node.
 
-This is the starting point; references from Blender, game engines and Caddis will add to it.
+This is the starting point. Caddis has been read (point 1, the cache in point 2, the keyframe model in point 5);
+references from Blender and game engines will add to it.
 
 ## The project is code
 
