@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { REPO, tmpProject } from './helpers.ts';
+import * as history from '../ops/history.ts';
 
 const ctx = createContext(tmpProject());
 // results are checked by value here, so they are typed loosely
@@ -276,6 +277,25 @@ test('look: one time is that frame; a stretch is a grid with a caption band unde
   } finally {
     await client.close();
   }
+});
+
+test('look against an earlier version: before, after and diff in a row per time, with the share that changed', async () => {
+  await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: '#ff0000' } });
+  const commit = history.head(ctx.project)!.id;
+  const r = await run('look', { composition: 'teaser', t: [0.5, 6.2], against: `${commit}^` });
+  assert.match(r.file, /-against-.*\.jpg$/);
+  // the layer recoloured shows at 6.2 s; nothing else changed at 0.5 s
+  const [early, late] = r.frames;
+  assert.equal(early.changed, 0, JSON.stringify(r.frames));
+  assert.ok(late.changed > 0, JSON.stringify(r.frames));
+  // three across (before, after, diff), two down
+  const { w, h } = probe(r.file);
+  assert.ok(w > h, `${w}x${h}`);
+  // the same version on both sides: nothing changed
+  const same = await run('look', { composition: 'teaser', t: 6.2, against: commit });
+  assert.equal(same.frames[0].changed, 0);
+  await assert.rejects(run('look', { asset: 'botCard', against: commit }), /composition/);
+  await assert.rejects(run('look', { composition: 'teaser', t: [1, 2, 3, 4, 5, 6, 7], against: commit }), /up to 6/);
 });
 
 test('elements_at says what is on screen at a time and where; a region narrows it; judged examples ride along', async () => {
