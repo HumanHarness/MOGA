@@ -1,10 +1,10 @@
 // A layer opened on the timeline panel (its chevron, or its keyframe chip) shows a keyframe row under it for each value it
 // can animate (the chip: only those with keyframes). A row's header names the value and has ‹ (the playhead to its
-// keyframe before), the keyframe toggle (filled when a keyframe sits at the playhead: a press takes it out, hollow: a
+// keyframe before), its value at the playhead as a number field (held-key.ts), the keyframe toggle (filled when a keyframe sits at the playhead: a press takes it out, hollow: a
 // press puts one in with the value there) and › (the next); its lane draws the value's keyframes as diamonds on the
 // composition's clock, a faint line between two. The values come from element_params, read again with the rows.
 // Design: docs/decisions/timeline.md#keyframe-rows.
-import { Text, View } from 'nsh';
+import { Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -16,6 +16,9 @@ import { Button as Press } from 'nsh/base';
 import { Hint, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { MiddleText } from '../ui/middle-text';
+import { NumberField } from '../ui/scrub';
+import { keyAdapter, keyDraft, keyHeld, valueAt } from './held-key';
+import { stepOf } from './param-rows';
 
 export type KeyParam = ElementParams['params'][number];
 
@@ -70,6 +73,7 @@ export function KeyHeader(props: { row: TimelineRow; param: KeyParam }) {
   return (
     <View class="flex-row items-center gap-(--space-1)" style={{ height: 28, paddingLeft: INDENT }} testID={`timeline-key-head-${id}`}>
       <MiddleText text={props.param.label} class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" />
+      <KeyValue row={props.row} param={props.param} />
       <View class="flex-row">
         <IconButton
           icon="chevron-left"
@@ -144,6 +148,40 @@ export function KeyChip(props: { row: TimelineRow }) {
           {k()!.values}
         </Text>
       </Press>
+    </If>
+  );
+}
+
+/** A key row's value at the playhead: a number field (dragged across or typed, held and written once, on the keyframe
+ * at the playhead when the value has keyframes), else the value as words. */
+function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
+  const name = props.param.name;
+  const element = props.row.id;
+  const a = keyAdapter(composition() ?? '', element, name, () => untracked(playhead));
+  const v = () => {
+    const d = keyDraft()[`${element}:${name}`];
+    const p = keyParams()[element];
+    return d !== undefined ? d : p ? valueAt(p, name, playhead()) : undefined;
+  };
+  const id = `timeline-key-value-${element}-${name}`;
+  return (
+    <If
+      when={props.param.type === 'number'}
+      else={<Text class="w-16 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{String(v() ?? '')}</Text>}
+    >
+      <NumberField
+        value={Number(v()) || 0}
+        min={props.param.min ?? -1e6}
+        max={props.param.max ?? 1e6}
+        step={stepOf(props.param)}
+        onChange={(n) => keyHeld().hold(a, n)}
+        onEnd={(n) => {
+          keyHeld().hold(a, n);
+          void keyHeld().commit(a.key);
+        }}
+        label={props.param.label}
+        testID={id}
+      />
     </If>
   );
 }
