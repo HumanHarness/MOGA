@@ -189,7 +189,8 @@ nodes laid over it.
      one instanced draw on the GPU. The prototype's first form is `<Repeat count columns gap>`: copies of its children on a
      grid, each reading its index as `i` in `(t, i) => …` (with `rand(i)` for a scatter that is the same every frame).
      Copies of one path share one set of segments, flattened once in the path's own units; the path shader places
-     each copy by its matrix (`engine/fixture/source/field.tsx`: 3,520 stars, about 1 ms of CPU per frame).
+     each copy by its matrix (`engine/fixture/source/field.tsx`: 3,520 stars; on the Mac mini (M2 Pro, Metal) 455 fps on screen with 1.8 ms
+     of CPU per frame, and 6.8 ms to draw and read back a 1920 × 1080 frame).
    - **Containers** are built in: a group or a nested composition, with a time range (start, trim, speed), a blend
      mode, a mask (by alpha or luma, from any path or layer) and a transform.
 2. **Performance.** When one shape is drawn many times, the engine instances it on the GPU on its own. A path built
