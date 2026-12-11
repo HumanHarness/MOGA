@@ -1,6 +1,6 @@
 // The library's side of bringing files in (the import module, imports.tsx, moves the bytes): the lately-brought-in rows
 // shown first, and linking a codebase folder. Split from assets.tsx.
-import { op, WEB } from '../api';
+import { rpc, WEB } from '../api';
 import { loadProject, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -36,11 +36,11 @@ export async function linkCodebase() {
     if (repo && WEB) throw new Error(tr('web.repo_desktop_only'));
     if (/^https?:\/\//.test(p) && !repo) {
       tell(tr('library.site_opening', { url: p }));
-      const w = await op<{ name: string; title: string }>('add_site', { url: p });
+      const w = await rpc('add_site', { url: p }, at);
       at.run(() => tell(tr('library.site_added', { title: w.title || w.name, name: w.name })));
     } else {
       if (repo) tell(tr('library.cloning', { url: p }));
-      const c = await op<{ name: string; files: number }>('link_codebase', repo ? { url: p } : { path: p });
+      const c = await rpc('link_codebase', repo ? { url: p } : { path: p }, at);
       at.run(() => tell(tr('library.codebase_linked', { name: c.name, n: c.files })));
     }
     at.run(() => {

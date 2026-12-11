@@ -407,6 +407,8 @@ test('one server serves every project at /p/<id>/, each with its own operations 
           await (await requestOperation(scoped, 'put_token', { ref: 'brand.sky', type: 'color', value: '#0088aa' })).json(),
           await (await requestOperation(scoped, 'delete_token', { ref: 'brand.sky' })).json(),
           await (await requestOperation(scoped, 'import_tokens', { project: e.id })).json(),
+          await (await requestOperation(scoped, 'link_codebase', { path: ctx.project.dir })).json(),
+          await (await requestOperation(scoped, 'add_site', { url: 'http://fixture.invalid' })).json(),
           await (await requestOperation(scoped, 'undo', {})).json(),
           await (await requestOperation(scoped, 'redo', {})).json(),
         ]) {
@@ -477,6 +479,15 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mention-code-'));
       const site = await seedMentionSources(other.project.dir, folder);
       const code = { name: 'fixture-code', path: folder, files: 1, components: 1, styles: 0, tokens: [] };
+      assert.deepEqual(await (await requestOperation(scoped, 'link_codebase', { path: folder })).json(), { ok: true, result: code });
+      for (const [op, error] of [
+        ['link_codebase', 'give the folder'],
+        ['add_site', 'invalid input for add_site'],
+      ]) {
+        const res = await fetch(scoped + '/api/ops/' + op, { method: 'POST' });
+        const reply = await res.json();
+        assert.ok(res.status === 400 && !reply.ok && reply.ref && reply.error.includes(error));
+      }
       for (const at of [base, scoped]) {
         const discovery = await fetch(at + '/api/ops').then((r) => r.json());
         for (const name of ['list_codebases', 'list_sites'] as const) {
