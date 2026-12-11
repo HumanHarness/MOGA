@@ -10,35 +10,17 @@ import { KeyField } from '../ui/key-field';
 import { Button } from '../ui/button';
 import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
 import { ADD, bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
-import { inApp, op, rpc, WEB } from '../api';
+import { inApp, rpc, WEB } from '../api';
 import { Icon } from '../ui/icon';
 import { engines, loadAgentModels, uiLocale } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { providerSetup, type Answer, type Setup } from './provider-setup';
 
-export type ProviderRow = {
-  id: string;
-  label: string;
-  keyUrl: string | null;
-  hasKey: boolean;
-  model: string | null;
-  models: string[];
-  url?: string;
-  /** The environment variable its key can come from. */
-  env?: string;
-  /** Where the key it has came from: saved here, or that environment variable. */
-  keyFrom?: 'saved' | 'env' | null;
-  /** It runs on this computer and needs no key. */
-  local?: boolean;
-  /** Model ids added by hand (add_model): listed first among its models, to switch between. */
-  added?: string[];
-  /** A model it serves free on a key anyone can make (agent/providers.ts): offered first in the setup card. */
-  free?: { model: string; limits: string };
-};
-type ModelInfo = { id: string; name?: string };
+import type { ModelInfo, ProviderId, ProviderRow } from '../../core/model-rpc.ts';
+export type { ProviderRow };
 type ModelList = { live: boolean; models: ModelInfo[] };
 export const providers = signal<{ active: string | null; providers: ProviderRow[] } | null>(null);
-export const loadProviders = () => op<{ active: string | null; providers: ProviderRow[] }>('list_providers').then(providers.set, () => providers.set(null));
+export const loadProviders = () => rpc('list_providers', {}).then(providers.set, () => providers.set(null));
 
 /** What a form that sets the model service up holds, and how it saves: Settings' full panel and the composer's short
  * one share it. Saving asks the service first (set_provider), so a refused key says so and is not kept; what the
@@ -55,7 +37,8 @@ function providerForm() {
   const modelId = signal('');
   const status = signal<{ ok: boolean; text: string } | null>(null);
   const phase = signal<Setup>({ s: 'editing' });
-  const id = () => chosen() ?? providers()?.active ?? 'deepseek';
+  // a service list_providers named: one of agent/providers.ts's ids
+  const id = () => (chosen() ?? providers()?.active ?? 'deepseek') as ProviderId;
   const row = () => providers()?.providers.find((p) => p.id === id());
   const said = (st: Setup) =>
     st.s === 'ready'
@@ -85,11 +68,12 @@ function providerForm() {
   const save = async () => {
     const ask = setup.check();
     let r: Answer & { models: string[] };
+    const m = model();
     try {
-      r = await op<Answer & { models: string[] }>('set_provider', {
+      r = await rpc('set_provider', {
         provider: id(),
         ...(key().trim() ? { key: key().trim() } : {}),
-        ...(model() ? { model: model() } : {}),
+        ...(m ? { model: m } : {}),
         ...(id() === 'custom' ? { url: url().trim() } : {}),
       });
     } catch (e) {
@@ -127,7 +111,7 @@ function providerForm() {
   /** Forgets a model id added by hand (remove_model). */
   const removeModel = async (m: string) => {
     try {
-      await op('remove_model', { provider: id(), model: m });
+      await rpc('remove_model', { provider: id(), model: m });
       if (model() === m) model.set(null);
       await loadProviders();
       void loadAgentModels(true);
@@ -158,7 +142,7 @@ function providerForm() {
     const of = id();
     loading.set(true);
     try {
-      const r = await op<ModelList>('list_models', {
+      const r = await rpc('list_models', {
         provider: id(),
         ...(typed.length >= 16 ? { key: typed } : {}),
         ...(id() === 'custom' ? { url: url().trim() } : {}),

@@ -3,14 +3,14 @@
 //   Studio → page  { type: "context", composition, asset, playhead, theme }
 //   page → Studio  { type: "seek", t } | { type: "open", kind: "composition" | "asset", name } | { type: "quote", t, to? }
 import { effect, WebView, type WebViewRef } from 'nsh';
-import { op, base } from '../api';
+import { base, rpc } from '../api';
 import { asset, composition, mode, openTab, playhead, playing, quote } from '../store';
 import { panels, registerPanel, unregisterPanel, type PanelDef } from '../panels';
 import type { IconName } from '../ui/icon';
 import { ICONS } from '../ui/icons';
 import { bind, here, perScope } from '../scope';
 
-type Plugin = { id: string; title: string; icon: string; place: 'side' | 'sub'; order: number; url: string };
+import type { Plugin } from '../../core/model-rpc.ts';
 
 function PluginView(props: { p: Plugin }) {
   let web: WebViewRef | undefined;
@@ -41,7 +41,7 @@ function PluginView(props: { p: Plugin }) {
 const replaced = perScope(() => new Map<string, PanelDef>());
 export async function loadPlugins() {
   const w = here();
-  const list = await op<Plugin[]>('list_plugins').catch(() => [] as Plugin[]);
+  const list = await rpc('list_plugins', {}, w).catch((): Plugin[] => []);
   w.run(() => register(list));
 }
 function register(list: Plugin[]) {
