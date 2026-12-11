@@ -122,7 +122,11 @@ test(
       });
       document.body.appendChild(frame);
       await heard('hello');
-      send({ type: 'load', composition: 'bake-check', theme: 'light', doc: stage.doc, tokens: stage.tokens, seq: 1 });
+      // as the Studio hands them (bake-preview.ts): each second's key from bake_status, for this revision and variant
+      const status = await op('bake_status', { composition: 'bake-check', theme: 'light', keys: true });
+      const variant = JSON.stringify(['light', 'full', 1, 1, '']); // core/bake-key.ts bakeVariant
+      send({ type: 'baked', revision: 1, bakeKeys: { variant, seconds: status.result.segments } });
+      send({ type: 'load', composition: 'bake-check', theme: 'light', doc: stage.doc, tokens: stage.tokens, seq: 1, revision: 1 });
       await heard('loaded');
       await new Promise((ok) => setTimeout(ok, 1500));
       send({ type: 'play', t: 0 });
