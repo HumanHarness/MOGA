@@ -96,6 +96,46 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     const all = await (await requestOperation(scoped, 'list_notes', {})).json();
     assert.ok(all.ok && all.result.find((note) => note.id === legacy.result.id)?.where?.elements[0]?.id === 'headline');
 
+    await t.test('a named version belongs to its window and history keeps its public dispatch order', async () => {
+      const previous = head(other.project)!;
+      const rootHead = head(ctx.project)?.id;
+      const name = 'First cut';
+      const made = await (await requestOperation(scoped, 'snapshot', { name })).json();
+      assert.ok(made.ok);
+      const { tree, ...row } = made.result;
+      assert.equal(row.snapshot, name);
+      assert.equal(row.parent, previous.id);
+      assert.equal(tree['compositions/teaser.json'], previous.tree['compositions/teaser.json']);
+      assert.equal(head(ctx.project)?.id, rootHead);
+      const list = await (await requestOperation(scoped, 'history', { limit: 2 })).json();
+      assert.ok(list.ok);
+      assert.deepEqual(list.result[0], row);
+      assert.equal(list.result[1]?.id, previous.id);
+      const root = await (await requestOperation(base, 'history', { snapshots: true })).json();
+      assert.ok(root.ok && !root.result.some((c) => c.id === row.id));
+
+      const post = (name: string, args: object) => fetch(`${scoped}/api/ops/${name}`, { method: 'POST', body: JSON.stringify(args) }).then((r) => r.json());
+      const element = await (await requestOperation(scoped, 'history', { ...input, limit: 1 })).json();
+      assert.ok(element.ok && element.result.length === 1);
+      assert.deepEqual(await post('history', { composition: input.composition, layer: input.element, limit: 1 }), element);
+      const file = { commit: row.id, path: 'moga.json' };
+      const shown = await post('history', { ...file, from: previous.id });
+      assert.ok(shown.ok && shown.result.name === '另一个工程');
+      const changes = await post('history', { from: previous.id, to: row.id });
+      assert.ok(changes.ok && Array.isArray(changes.result.units));
+      assert.deepEqual(await post('history', { commit: row.id }), changes);
+      const pending = { limit: 1, all: true };
+      const batches = await (await requestOperation(scoped, 'pending_changes', pending)).json();
+      assert.ok(batches.ok);
+      assert.deepEqual(await post('history', { ...file, ...pending, pending: true }), batches);
+
+      const bad = await (await requestOperation(scoped, 'snapshot', { name: '' })).json();
+      assert.ok(!bad.ok && bad.ref);
+      assert.equal(head(other.project)?.id, row.id);
+      assert.ok(recent().some((e) => e.ev === 'op.snapshot' && e.surface === 'http' && e.ref === bad.ref));
+      assert.ok(recent().some((e) => e.ev === 'op.history' && e.surface === 'http' && e.ok && e.call));
+    });
+
     await t.test("note replies and verdicts use the window's project and its latest change", async () => {
       const target = { ...filter, id: added.result.id };
       const wrongProject = await (await requestOperation(base, 'reply_note', { ...target, text: 'wrong window' })).json();

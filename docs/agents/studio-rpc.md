@@ -36,4 +36,6 @@ The judged examples batch migrates all four Studio calls to `mark_example` and `
 
 The change review batch migrates all five Studio calls to `changes`, `pending_changes` and `review_change`, including the elements highlighted when an agent's version arrives. At base `db2dece2`, 235 product calls and 35 fixture calls remain. Accepting returns the feedback answered or still waiting. Rolling back reports skipped fields, conflicts and the notes associated with the reverted elements.
 
+The version history batch migrates four product calls and two fixture calls to `history` and `snapshot`. At base `5176c127`, 231 product calls and 33 fixture calls remain. The Studio lists versions newest first without their file trees. Naming a version returns its full commit. Public history queries can also read pending batches, a file at a commit or changes across versions.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

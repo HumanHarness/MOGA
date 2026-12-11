@@ -56,7 +56,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:stage-before'), { timeout: 5000 });
   }, 90000);
 
-test('taking a version back, then naming one (light)', async () => {
+test('taking a version back (light)', async () => {
   const app = await start('light');
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
@@ -69,11 +69,23 @@ test('taking a version back, then naming one (light)', async () => {
   await app.waitUntil(() => restores() > 0, { timeout: 10000 });
   await app.wait(400);
   await app.screenshot(out('history-reverted-light'));
+}, 90000);
+
+test('name a version in the project history and read it again after reopening', async () => {
+  const app = await start('light');
+  const name = `改完 logo ${Date.now()}`;
+  await app.waitFor('id:stage', { timeout: 15000 });
+  await app.press('id:history-open');
+  await app.press('id:history-scope-project');
   // a named version, from the whole project's tab
   await app.press('id:snapshot');
-  await app.type('id:snapshot-name', '改完 logo');
+  await app.type('id:snapshot-name', name);
   await app.press('id:snapshot-save');
-  await app.waitFor('id:history >> text:改完 logo', { timeout: 5000 });
+  await app.waitFor(`id:history >> text:${name}`, { timeout: 5000 });
+  await app.keyboard.press('Escape');
+  await app.waitUntil(() => !app.shows('id:history-popup'));
+  await app.press('id:history-open');
+  await app.waitFor(`id:history >> text:${name}`);
   await app.wait(400);
   await app.screenshot(out('history-snapshot-light'));
 }, 90000);

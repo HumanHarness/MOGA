@@ -115,7 +115,7 @@ export const versions = scoped<Commit[]>([]);
 export { previewRevision, reviseProject, revision } from './timeline-read';
 export async function loadVersions() {
   const s = here();
-  const v = await op<Commit[]>('history', { limit: 200 }, s).catch(() => [] as Commit[]);
+  const v = await rpc('history', { limit: 200 }, s).catch(() => []);
   s.run(() => (heardVersions(versions(), v), versions.set(v)));
 }
 /** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */

@@ -28,6 +28,9 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     );
     const hints = (name: string) => tools.find((t) => t.name === name)!.annotations;
     assert.deepEqual(hints('get_composition'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    assert.equal(hints('history')!.readOnlyHint, true);
+    assert.equal(hints('snapshot')!.readOnlyHint, false);
+    assert.equal(hints('snapshot')!.idempotentHint, false);
     // writes outside the history (a job, a file in out/) is not read-only either
     assert.equal(hints('jobs')!.readOnlyHint, false);
     assert.equal(hints('export_item')!.readOnlyHint, false);
@@ -47,6 +50,8 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     // what it changes waits for review as one batch, named after the program that connected
     await client.callTool({ name: 'set_props', arguments: { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 } } });
     const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
+    const history = await client.callTool({ name: 'history', arguments: { pending: true } });
+    assert.deepEqual(history.content, waiting.content);
     const [batch] = JSON.parse((waiting.content as { text: string }[])[0].text);
     assert.equal(batch.client, 'moga-test');
     assert.equal(batch.surface, 'mcp');

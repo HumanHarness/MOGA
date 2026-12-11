@@ -286,7 +286,7 @@ keymap.bind(
     f8: () => {
       watchStage();
       void Promise.all([
-        op<unknown[]>('history', { limit: 500 }).then((h) => Storage.setItem('test.history', String(h.length))),
+        rpc('history', { limit: 500 }).then((h) => Storage.setItem('test.history', String(h.length))),
         stageSize().then((v) => Storage.setItem('test.stage-size', JSON.stringify(v ?? null))),
       ]).then(() => Storage.setItem('test.probe', String(++probes)));
     },

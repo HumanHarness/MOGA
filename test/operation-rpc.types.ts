@@ -139,3 +139,28 @@ function incompleteReviewHandler() {
   });
 }
 void incompleteReviewHandler;
+
+async function versions(base: string) {
+  const list = await (await requestOperation(base, 'history', { composition: 'main', element: 'title', limit: 20 })).json();
+  if (list.ok) {
+    list.result.map((c) => [c.parent, c.author.kind, c.changes.map((f) => f.after)]);
+    // @ts-expect-error listing a version leaves out its file tree
+    void list.result[0]?.tree;
+  }
+  const file = { commit: 'version', path: 'moga.json' };
+  // @ts-expect-error this combination reads the historical file
+  void requestOperation(base, 'history', file);
+  // @ts-expect-error a range returns changes
+  void requestOperation(base, 'history', { from: 'first', to: 'last' });
+  // @ts-expect-error pending lists batches
+  void requestOperation(base, 'history', { pending: true });
+  // @ts-expect-error a snapshot needs its name
+  void requestOperation(base, 'snapshot', {});
+  const snap = await (await requestOperation(base, 'snapshot', { name: 'First cut' })).json();
+  if (snap.ok) {
+    void snap.result.tree['moga.json'];
+    // @ts-expect-error a snapshot returns the commit itself
+    void snap.result.commit;
+  }
+}
+void versions;

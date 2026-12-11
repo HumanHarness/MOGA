@@ -14,7 +14,7 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
-import { op, type Commit, type Unit } from '../api';
+import { op, rpc, type Commit, type Unit } from '../api';
 import {
   active,
   activeTab,
@@ -473,7 +473,7 @@ export function HistoryTools() {
     const n = snapName().trim();
     if (!n) return;
     const w = here();
-    await op('snapshot', { name: n });
+    await rpc('snapshot', { name: n }, w);
     await w.run(() => {
       naming.set(false);
       snapName.set('');
@@ -597,7 +597,7 @@ export function versionsIn(s: NonNullable<Scope>): Commit[] | null {
   if (!got && !busy.has(key)) {
     busy.add(key);
     const w = here();
-    void op<Commit[]>('history', { composition: s.composition, element: s.element, limit: 200 })
+    void rpc('history', { composition: s.composition, element: s.element, limit: 200 }, w)
       .then(
         (v) => w.run(() => elementLists.set({ ...elementLists(), [key]: v })),
         () => w.run(() => elementLists.set({ ...elementLists(), [key]: [] })),
