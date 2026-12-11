@@ -14,11 +14,22 @@ const arg = (name: string, def: string) => {
   return i > 0 ? process.argv[i + 1] : def;
 };
 const backend = arg('--backend', 'native');
-const out = path.resolve(arg('--out', 'engine/out/media'));
+// clips made by an earlier version of this list are made again: the folder is named for it
+const out = path.resolve(arg('--out', 'engine/out/media-v2'));
 const bin = path.resolve('engine/target/release/moga-media');
 fs.mkdirSync(out, { recursive: true });
 
-const src = (s: number, size: string, rate: number) => ['-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=${rate}:duration=${s}`];
+// tagged BT.709 as cameras and phones tag it: an untagged clip is converted as BT.601 by ffmpeg and as BT.709 by
+// AVFoundation, so only a tagged one can show whether two backends agree
+const src = (s: number, size: string, rate: number) => [
+  '-f',
+  'lavfi',
+  '-i',
+  `testsrc2=size=${size}:rate=${rate}:duration=${s}`,
+  '-vf',
+  'scale=out_color_matrix=bt709:out_range=tv',
+  ...['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'],
+];
 const clips: { name: string; args: string[]; rates: number[]; turn?: number }[] = [
   { name: 'h264-30.mp4', args: [...src(4, '1280x720', 30), '-c:v', 'libx264', '-g', '30', '-bf', '2', '-pix_fmt', 'yuv420p'], rates: [30, 60, 24] },
   { name: 'h264-24.mp4', args: [...src(3, '960x540', 24), '-c:v', 'libx264', '-g', '48', '-pix_fmt', 'yuv420p'], rates: [60, 30] },

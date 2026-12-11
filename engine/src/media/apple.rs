@@ -68,8 +68,38 @@ fn open(path: &Path) -> Result<Box<dyn Decoder>, Error> {
     }))
 }
 
-/// Each frame's presentation time and duration, read from the track's samples without decoding them.
+/// The track's edit list as (media start, media end, track start) in seconds, the edits that show media. A clip with
+/// B-frames carries one: its first frame is stored at, say, 0.067 s of media time and shown at 0 s of track time.
+fn edits(track: &AVAssetTrack) -> Vec<(f64, f64, f64)> {
+    let segments = unsafe { track.segments() };
+    segments
+        .iter()
+        .filter(|s| !unsafe { s.isEmpty() })
+        .map(|s| {
+            let m = unsafe { s.timeMapping() };
+            let from = unsafe { m.source.start.seconds() };
+            let len = unsafe { m.source.duration.seconds() };
+            (from, from + len, unsafe { m.target.start.seconds() })
+        })
+        .filter(|e| e.0.is_finite() && e.1.is_finite() && e.2.is_finite())
+        .collect()
+}
+
+/// Each frame's presentation time and duration, read from the track's samples without decoding them. A reader that
+/// does not decode gives times in the media's own timeline; the edit list maps them to the track's, where a decoding
+/// reader puts its frames (and ffmpeg its stills). A frame no edit shows is left out, as both leave it out.
 fn times(asset: &AVURLAsset, track: &AVAssetTrack, start: f64) -> Result<Timing, Error> {
+    let edits = edits(track);
+    let shown = |at: f64| -> Option<f64> {
+        if edits.is_empty() {
+            return Some(at);
+        }
+        // a hair of slack: an edit's ends and a frame's time are rounded to different time scales
+        edits
+            .iter()
+            .find(|(a, b, _)| at >= a - 1e-6 && at < b - 1e-6)
+            .map(|(a, _, t)| t + (at - a))
+    };
     let reader = unsafe { AVAssetReader::assetReaderWithAsset_error(asset) }.map_err(|e| ns(&e))?;
     let output = unsafe {
         AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(track, None)
@@ -115,7 +145,9 @@ fn times(asset: &AVURLAsset, track: &AVAssetTrack, start: f64) -> Result<Timing,
             } else {
                 at
             };
-            samples.push((at - start, d));
+            if let Some(at) = shown(at) {
+                samples.push((at - start, d));
+            }
         }
     }
     if unsafe { reader.status() } == AVAssetReaderStatus::Failed {
@@ -161,15 +193,13 @@ struct Clip {
 unsafe impl Send for Clip {}
 
 impl Clip {
-    /// A reader putting out frames from `index` on: its range starts halfway between that frame and the one before
-    /// it, so the first frame it puts out is that one (AVFoundation decodes from the key frame before, unseen).
+    /// A reader putting out frames from `index` on (AVFoundation decodes from the key frame before, unseen). Its range
+    /// starts a quarter of a frame after that frame's time: a reader first puts out the frame on screen at its range's
+    /// start, stamped with that start, so the range must not start while the frame before is still showing.
     fn reader_at(&self, index: usize) -> Result<Reader, Error> {
         let t = &self.timing.times;
-        let at = if index == 0 {
-            0.0
-        } else {
-            (t[index - 1] + t[index]) / 2.0
-        };
+        let gap = t.get(index + 1).map_or(0.004, |n| (n - t[index]) / 4.0);
+        let at = t[index] + gap.min(0.004);
         let reader = unsafe { AVAssetReader::assetReaderWithAsset_error(&self.asset) }
             .map_err(|e| ns(&e))?;
         let settings = bgra();
