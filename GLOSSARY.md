@@ -332,6 +332,10 @@ _Avoid_: layer colour, type colour
 The strip of times along the top of the timeline's lanes: a press puts the playhead at the frame under the pointer, and held it scrubs. Carries the playhead's head and the work area.
 _Avoid_: timebar, scrubber, time header
 
+**Cache bar** (缓存条):
+The strip under the timeline's time ruler that shows, frame by frame, whether a frame's picture is in memory, baked to disk, being baked, made before an edit that changed it (no longer valid), or not made, so a person sees what will play smoothly.
+_Avoid_: render bar, buffer, progress bar
+
 **Timecode field** (时间码):
 The playhead's time in the timeline's panel header, in seconds or frames (`h:m:s:f`, or a frame count); pressed, it takes a time to go to.
 _Avoid_: time display, counter

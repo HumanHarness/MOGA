@@ -327,7 +327,9 @@ _Decided 2026-12-12, from the requester's notes on prototypes A–D; the look is
   beside it the switch between seconds and frames (this device). Then snapping and ＋. No words that explain.
 - **Search field.** Above the row headers, left of the time ruler: filters rows by name as it is typed (a group layer
   stays while one of its layers matches); on a track composition it dims the clips that do not match instead.
-- **Time ruler** (时间标尺). The strip of times along the top of the lanes ([§7.9](#playhead)).
+- **Time ruler** (时间标尺). The strip of times along the top of the lanes ([§7.10](#playhead)).
+- **Cache bar** (缓存条). A thin strip right under the time ruler that shows, frame by frame, what is ready to play
+  ([§7.10](#cache-bar)).
 - **Header gap.** The 8 px between the row headers and the lanes. Dragged sideways it sizes the row headers (200–520 px,
   this device).
 - **Look.** Corners 2 px or none; no borders: parts are told apart by their surface tone; a bar is its layer label
@@ -361,12 +363,30 @@ Grips win over the body, the playhead's line wins over a bar, and a keyframe win
 <a id="playhead"></a>
 
 - **Drawn** as WeftCut draws it (MIT): a head (a short cap and a pentagon) on the time ruler and a line one device pixel
-  wide down the lanes, both snapped to device pixels at the start of the shown frame. Zoomed in to 4 px or more a
-  frame, a band shows the frame's whole width, from its start to the next one's.
+  wide down the lanes, both snapped to device pixels at the start of the shown frame. Only the line: no band or
+  tint beside it, however far in it is zoomed.
 - **Moved** by dragging its head or its line, by a press on the time ruler (it goes there, frame-exact, the frame under the
   pointer) and on along while held, by the timecode field, and by the keys of [§7.6](#keys). It snaps to keyframes and
   edges while snapping is on. A press on an empty lane does not move it ([§7.1](#interactions)).
 - While playing, the view pages with it until the person scrolls ([§7.5](#moving-around)).
+
+<a id="cache-bar"></a>
+
+**Cache bar** (缓存条, _added 2026-12-12_). A strip 4 px high under the time ruler, the width of the lanes, as After
+Effects and DaVinci Resolve draw theirs. Each frame shows where its picture is, from the [baked frames](studio.md#baked-frames)
+state the play bar already reads (`bakeView` in `studio/features/bake-status.ts`):
+
+| Frame                                                         | Drawn                             |
+| ------------------------------------------------------------- | --------------------------------- |
+| In memory, ready to show at once (`ram`)                      | solid green (`label-green`)       |
+| On disk, a baked segment that still holds (`baked`)           | solid blue (`label-blue`)         |
+| Being baked now (`baking`)                                    | blue, lighter, moving             |
+| Made before an edit that changed it (its key no longer holds) | the old colour, faded and hatched |
+| Not made, or it cannot be (`live`)                            | empty                             |
+
+An edit fades only the frames whose key it changed, and they fill again as they are baked, nearest the playhead first.
+Hovering the bar says what a stretch is (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效 · 未缓存) and how many frames;
+nothing on it is pressed. It belongs to this device and is never sent to an agent.
 
 ### 7.11 Beyond the composition's time
 
