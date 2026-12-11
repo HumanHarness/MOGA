@@ -11,12 +11,19 @@
 //! `--no-device-fonts`. `--linear` blends in linear light instead of as the browser does (engine/src/gpu.rs Blend).
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
+//!
+//!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
+//!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30]
+//!
+//! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
+//! back where the platform allows it; `--encoder ffmpeg` encodes the same NV12 frames with libx264/libx265 instead.
+//! `--fps` is for a display list; a source has its own.
 
 use std::time::Instant;
 
 use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::Frame;
-use moga_gpu::{FaceInfo, Painter, format};
+use moga_gpu::{FaceInfo, Painter, encode, format};
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -50,6 +57,7 @@ fn run() -> Result<(), String> {
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
+    let mut export = Export::default();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -63,6 +71,7 @@ fn run() -> Result<(), String> {
             "--json" => json = true,
             "--no-device-fonts" => no_device_fonts = true,
             "--linear" => linear = true,
+            a if export.arg(a, &mut args)? => {}
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -89,6 +98,7 @@ fn run() -> Result<(), String> {
             }
         }
         let comp = compiled.comp.ok_or("nothing compiled")?;
+        export.fps.get_or_insert(comp.fps);
         chars = Some(comp.chars());
         let last = to.unwrap_or(((comp.duration * comp.fps).ceil() as u64).saturating_sub(1));
         let t = Instant::now();
@@ -173,6 +183,18 @@ fn run() -> Result<(), String> {
     );
     let target = gpu.target(w, h);
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    if let Some(path) = &export.path {
+        return export.run(
+            path,
+            &mut painter,
+            &mut gpu,
+            &target,
+            list.iter().map(|l| (l.n, &l.frame)),
+            w,
+            h,
+            json,
+        );
+    }
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
     }
@@ -305,4 +327,92 @@ fn write_png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
     writer
         .write_image_data(rgba)
         .map_err(|e| format!("{path}: {e}"))
+}
+
+/// `--encode` and its settings: the frames drawn and handed to an encoder (moga_gpu::encode), timed.
+#[derive(Default)]
+struct Export {
+    path: Option<String>,
+    prefer: Option<String>,
+    codec: Option<String>,
+    rate: Option<encode::Rate>,
+    keyframe: Option<f64>,
+    fps: Option<f64>,
+}
+
+impl Export {
+    /// Takes `a` (and its value) when it is one of export's arguments.
+    fn arg(&mut self, a: &str, args: &mut impl Iterator<Item = String>) -> Result<bool, String> {
+        let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
+        let num = |v: String, name: &str| {
+            v.parse::<f64>()
+                .map_err(|_| format!("{name}: not a number"))
+        };
+        match a {
+            "--encode" => self.path = Some(value(a)?),
+            "--encoder" => self.prefer = Some(value(a)?),
+            "--codec" => self.codec = Some(value(a)?),
+            "--crf" => self.rate = Some(encode::Rate::Crf(num(value(a)?, a)? as f32)),
+            "--quality" => self.rate = Some(encode::Rate::Quality(num(value(a)?, a)? as f32)),
+            "--bitrate" => self.rate = Some(encode::Rate::Bitrate(num(value(a)?, a)? as u32)),
+            "--keyframe" => self.keyframe = Some(num(value(a)?, a)?),
+            "--fps" => self.fps = Some(num(value(a)?, a)?),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run<'a>(
+        &self,
+        path: &str,
+        painter: &mut Painter,
+        gpu: &mut Renderer,
+        target: &wgpu::Texture,
+        frames: impl ExactSizeIterator<Item = (u64, &'a Frame)>,
+        w: u32,
+        h: u32,
+        json: bool,
+    ) -> Result<(), String> {
+        let mut s = encode::Settings::new(path, w, h, self.fps.unwrap_or(30.0));
+        if let Some(c) = &self.codec {
+            s.codec = encode::Codec::parse(c)?;
+        }
+        if let Some(r) = self.rate {
+            s.rate = r;
+        }
+        if let Some(k) = self.keyframe {
+            s.keyframe = k;
+        }
+        let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        let t0 = Instant::now();
+        let backend = encode::open(&gpu.device, &gpu.queue, &s, prefer)?;
+        let mut encoder = encode::Encoder::new(&gpu.device, backend);
+        let open_ms = t0.elapsed().as_secs_f64() * 1e3;
+        let count = frames.len();
+        let t1 = Instant::now();
+        let mut first = None;
+        for (n, frame) in frames {
+            let base = *first.get_or_insert(n);
+            let (prims, _) = painter.paint(frame);
+            gpu.draw(&prims, &view);
+            encoder.frame(&gpu.device, &gpu.queue, target, n - base)?;
+        }
+        let summary = encoder.finish()?;
+        let secs = t1.elapsed().as_secs_f64();
+        let fps = count as f64 / secs;
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "path": path, "size": [w, h], "fps": s.fps, "openMs": open_ms, "seconds": secs, "framesPerSecond": fps, "summary": summary })
+            );
+        } else {
+            println!(
+                "{path}: {} frames of {w}×{h} with {} in {secs:.2} s ({fps:.1} frames/s, open {open_ms:.0} ms), {} bytes",
+                summary.frames, summary.encoder, summary.bytes
+            );
+        }
+        Ok(())
+    }
 }

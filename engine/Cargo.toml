@@ -37,6 +37,20 @@ base64 = "0.22"
 winit = "0.30"
 png = "0.18"
 
+# exporting with the platform's own hardware encoder (src/encode): VideoToolbox and AVAssetWriter on Apple, frames handed
+# over as IOSurface-backed pixel buffers the engine draws into (src/apple_surface.rs); the versions wgpu-hal 29 uses
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+objc2-metal = { version = "0.3", features = ["objc2-io-surface"] }
+objc2-io-surface = "0.3"
+objc2-core-video = { version = "0.3", features = ["objc2-io-surface", "objc2-metal"] }
+objc2-core-media = { version = "0.3", features = ["objc2-core-video"] }
+objc2-video-toolbox = { version = "0.3", features = ["objc2-core-media", "objc2-core-video"] }
+objc2-av-foundation = { version = "0.3", features = ["objc2-core-media", "block2"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

@@ -1,0 +1,430 @@
+//! VideoToolbox's hardware encoder (H.264, HEVC) into an MP4 written by AVAssetWriter, on macOS and iOS.
+//!
+//! The engine draws each frame's NV12 planes straight into an IOSurface-backed `CVPixelBuffer` (crate::apple_surface),
+//! which goes to `VTCompressionSessionEncodeFrame` as it is: the frame never reaches the CPU. Encoded samples come back
+//! on VideoToolbox's thread and are appended to the file on ours, in decode order, as AVAssetWriter wants them.
+
+use std::collections::VecDeque;
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use objc2::rc::Retained;
+use objc2_av_foundation::{
+    AVAssetWriter, AVAssetWriterInput, AVAssetWriterStatus, AVFileTypeMPEG4, AVMediaTypeVideo,
+};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_media::{
+    CMSampleBuffer, CMTime, kCMTimeInvalid, kCMTimeZero, kCMVideoCodecType_H264,
+    kCMVideoCodecType_HEVC,
+};
+use objc2_core_video::{
+    CVAttachmentMode, CVPixelBuffer, kCVImageBufferColorPrimaries_ITU_R_709_2,
+    kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunction_ITU_R_709_2,
+    kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+    kCVImageBufferYCbCrMatrixKey, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+};
+use objc2_foundation::{NSString, NSURL};
+use objc2_video_toolbox::{
+    VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
+    kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
+    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_MaxKeyFrameInterval,
+    kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, kVTCompressionPropertyKey_ProfileLevel,
+    kVTCompressionPropertyKey_Quality, kVTCompressionPropertyKey_RealTime,
+    kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix,
+    kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
+    kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
+};
+
+use super::{Backend, Codec, Planes, Rate, Settings, Summary};
+use crate::apple_surface;
+
+/// VideoToolbox's `Quality` (0 to 1) for an x264 CRF, so `render`'s final (CRF 18) and draft (26) ask the hardware
+/// encoder for about the same fidelity. Measured on the Mac mini (M-series) against libx264 on the same NV12 input:
+/// see docs/decisions/gpu-engine.md, Export. Clamped to what the encoder takes.
+pub fn quality_for_crf(crf: f32) -> f32 {
+    // linear between the two measured points, final and draft
+    const FINAL: (f32, f32) = (18.0, 0.65);
+    const DRAFT: (f32, f32) = (26.0, 0.45);
+    let q = FINAL.1 + (crf - FINAL.0) * (DRAFT.1 - FINAL.1) / (DRAFT.0 - FINAL.0);
+    q.clamp(0.0, 1.0)
+}
+
+/// How many frames' pixel buffers the engine may have in flight at once (the encoder holds a few for reordering).
+const RING: usize = 8;
+
+/// What VideoToolbox's callback hands back, read on our thread.
+#[derive(Default)]
+struct Encoded {
+    samples: VecDeque<CFRetained<CMSampleBuffer>>,
+    error: Option<String>,
+}
+
+pub struct VideoToolbox {
+    s: Settings,
+    session: CFRetained<VTCompressionSession>,
+    /// boxed so its address, VideoToolbox's refcon, stays put
+    encoded: Box<Mutex<Encoded>>,
+    /// pixel buffers with their Y and CbCr textures; one is free when only this ring holds it
+    ring: Vec<(CFRetained<CVPixelBuffer>, Vec<wgpu::Texture>)>,
+    lent: Option<usize>,
+    writer: Retained<AVAssetWriter>,
+    input: Option<Retained<AVAssetWriterInput>>,
+    timescale: i32,
+    frames: u64,
+}
+
+unsafe extern "C-unwind" fn on_encoded(
+    refcon: *mut c_void,
+    _frame: *mut c_void,
+    status: i32,
+    _flags: VTEncodeInfoFlags,
+    sample: *mut CMSampleBuffer,
+) {
+    // SAFETY: refcon is the boxed Mutex<Encoded>, which outlives the session (finish and drop invalidate it first)
+    let encoded = unsafe { &*(refcon as *const Mutex<Encoded>) };
+    let Ok(mut e) = encoded.lock() else { return };
+    if status != 0 {
+        e.error.get_or_insert(format!(
+            "VideoToolbox could not encode a frame (OSStatus {status})"
+        ));
+        return;
+    }
+    if let Some(sample) = NonNull::new(sample) {
+        // SAFETY: a valid sample buffer, retained for as long as we keep it
+        e.samples.push_back(unsafe { CFRetained::retain(sample) });
+    }
+}
+
+fn set(session: &VTCompressionSession, key: &CFString, value: &CFType) -> Result<(), String> {
+    // SAFETY: a compression session is a VTSession; each value is of the type its key documents
+    let status = unsafe { VTSessionSetProperty(session.as_ref(), key, Some(value)) };
+    if status != 0 {
+        return Err(format!("VideoToolbox refused {key} (OSStatus {status})"));
+    }
+    Ok(())
+}
+
+impl VideoToolbox {
+    pub fn open(device: &wgpu::Device, s: &Settings) -> Result<Self, String> {
+        let encoded = Box::new(Mutex::new(Encoded::default()));
+        let codec = match s.codec {
+            Codec::H264 => kCMVideoCodecType_H264,
+            Codec::Hevc => kCMVideoCodecType_HEVC,
+        };
+        // SAFETY: Core Foundation and VideoToolbox statics are immutable; every pointer handed over is valid for the call
+        let session = unsafe {
+            let spec = CFDictionary::<CFString, CFType>::from_slices(
+                &[kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder],
+                &[CFBoolean::new(true).as_ref()],
+            );
+            let attrs = apple_surface::shareable_attributes(
+                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                s.width as usize,
+                s.height as usize,
+            );
+            let mut out: *mut VTCompressionSession = std::ptr::null_mut();
+            let status = VTCompressionSession::create(
+                None,
+                s.width as i32,
+                s.height as i32,
+                codec,
+                Some(spec.as_opaque()),
+                Some(attrs.as_opaque()),
+                None,
+                Some(on_encoded),
+                &*encoded as *const Mutex<Encoded> as *mut c_void,
+                NonNull::from(&mut out),
+            );
+            if status != 0 {
+                return Err(format!(
+                    "VideoToolbox has no hardware {:?} encoder for {}×{} (OSStatus {status})",
+                    s.codec, s.width, s.height
+                ));
+            }
+            CFRetained::from_raw(NonNull::new(out).ok_or("VideoToolbox gave no session")?)
+        };
+
+        // SAFETY: as above
+        unsafe {
+            set(
+                &session,
+                kVTCompressionPropertyKey_RealTime,
+                CFBoolean::new(false),
+            )?;
+            set(
+                &session,
+                kVTCompressionPropertyKey_ProfileLevel,
+                match s.codec {
+                    Codec::H264 => kVTProfileLevel_H264_High_AutoLevel,
+                    Codec::Hevc => kVTProfileLevel_HEVC_Main_AutoLevel,
+                },
+            )?;
+            set(
+                &session,
+                kVTCompressionPropertyKey_AllowFrameReordering,
+                CFBoolean::new(true),
+            )?;
+            set(
+                &session,
+                kVTCompressionPropertyKey_ExpectedFrameRate,
+                &CFNumber::new_f64(s.fps),
+            )?;
+            let g = ((s.fps * s.keyframe).round() as i64).max(1);
+            set(
+                &session,
+                kVTCompressionPropertyKey_MaxKeyFrameInterval,
+                &CFNumber::new_i64(g),
+            )?;
+            set(
+                &session,
+                kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
+                &CFNumber::new_f64(s.keyframe),
+            )?;
+            match s.rate {
+                Rate::Crf(c) => set(
+                    &session,
+                    kVTCompressionPropertyKey_Quality,
+                    &CFNumber::new_f32(quality_for_crf(c)),
+                )?,
+                Rate::Quality(q) => set(
+                    &session,
+                    kVTCompressionPropertyKey_Quality,
+                    &CFNumber::new_f32(q),
+                )?,
+                Rate::Bitrate(k) => set(
+                    &session,
+                    kVTCompressionPropertyKey_AverageBitRate,
+                    &CFNumber::new_i64(k as i64 * 1000),
+                )?,
+            }
+            set(
+                &session,
+                kVTCompressionPropertyKey_ColorPrimaries,
+                kCVImageBufferColorPrimaries_ITU_R_709_2,
+            )?;
+            set(
+                &session,
+                kVTCompressionPropertyKey_TransferFunction,
+                kCVImageBufferTransferFunction_ITU_R_709_2,
+            )?;
+            set(
+                &session,
+                kVTCompressionPropertyKey_YCbCrMatrix,
+                kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+            )?;
+        }
+
+        let ring = (0..RING)
+            .map(|_| {
+                let (pb, textures) = apple_surface::pixel_buffer_for(
+                    device,
+                    s.width as usize,
+                    s.height as usize,
+                    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                )
+                .ok_or("no IOSurface-backed pixel buffer on this device (is wgpu on Metal?)")?;
+                // SAFETY: the keys and values are Core Video's own constants
+                unsafe {
+                    for (k, v) in [
+                        (
+                            kCVImageBufferColorPrimariesKey,
+                            kCVImageBufferColorPrimaries_ITU_R_709_2,
+                        ),
+                        (
+                            kCVImageBufferTransferFunctionKey,
+                            kCVImageBufferTransferFunction_ITU_R_709_2,
+                        ),
+                        (
+                            kCVImageBufferYCbCrMatrixKey,
+                            kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                        ),
+                    ] {
+                        pb.set_attachment(k, v, CVAttachmentMode::ShouldPropagate);
+                    }
+                }
+                Ok((pb, textures))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+
+        // AVAssetWriter will not write over a file
+        let _ = std::fs::remove_file(&s.path);
+        let path =
+            std::path::absolute(&s.path).map_err(|e| format!("{}: {e}", s.path.display()))?;
+        // SAFETY: a file URL and AVFoundation's own file type constant
+        let writer = unsafe {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+            AVAssetWriter::assetWriterWithURL_fileType_error(
+                &url,
+                AVFileTypeMPEG4.ok_or("no MPEG-4")?,
+            )
+            .map_err(|e| format!("AVAssetWriter: {}", e.localizedDescription()))?
+        };
+
+        Ok(Self {
+            s: s.clone(),
+            session,
+            encoded,
+            ring,
+            lent: None,
+            writer,
+            input: None,
+            timescale: (s.fps * 1000.0).round() as i32,
+            frames: 0,
+        })
+    }
+
+    /// Appends what the encoder has finished to the file, starting the file at the first sample (whose format the
+    /// writer passes through).
+    fn drain(&mut self) -> Result<(), String> {
+        loop {
+            let sample = {
+                let mut e = self.encoded.lock().map_err(|_| "encoder state poisoned")?;
+                if let Some(err) = e.error.take() {
+                    return Err(err);
+                }
+                e.samples.pop_front()
+            };
+            let Some(sample) = sample else { return Ok(()) };
+            // SAFETY: AVFoundation calls on objects we own, from one thread
+            unsafe {
+                if self.input.is_none() {
+                    let format = sample.format_description();
+                    let input = AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings_sourceFormatHint(
+                        AVMediaTypeVideo.ok_or("no video media type")?,
+                        None,
+                        format.as_deref(),
+                    );
+                    input.setExpectsMediaDataInRealTime(false);
+                    if !self.writer.canAddInput(&input) {
+                        return Err("AVAssetWriter cannot take this video track".into());
+                    }
+                    self.writer.addInput(&input);
+                    if !self.writer.startWriting() {
+                        return Err(self.writer_error("start"));
+                    }
+                    self.writer.startSessionAtSourceTime(kCMTimeZero);
+                    self.input = Some(input);
+                }
+                let input = self.input.as_ref().unwrap();
+                let since = Instant::now();
+                while !input.isReadyForMoreMediaData() {
+                    if since.elapsed() > Duration::from_secs(10) {
+                        return Err("AVAssetWriter stopped taking frames".into());
+                    }
+                    std::thread::sleep(Duration::from_micros(500));
+                }
+                if !input.appendSampleBuffer(&sample) {
+                    return Err(self.writer_error("append a frame"));
+                }
+            }
+        }
+    }
+
+    fn writer_error(&self, what: &str) -> String {
+        // SAFETY: reading the writer's error
+        let e = unsafe { self.writer.error() };
+        format!(
+            "AVAssetWriter could not {what}: {}",
+            e.map(|e| e.localizedDescription().to_string())
+                .unwrap_or_else(|| "no reason given".into())
+        )
+    }
+}
+
+impl Backend for VideoToolbox {
+    fn name(&self) -> String {
+        format!(
+            "VideoToolbox {} (hardware)",
+            match self.s.codec {
+                Codec::H264 => "H.264",
+                Codec::Hevc => "HEVC",
+            }
+        )
+    }
+
+    fn planes(&mut self) -> Result<Planes, String> {
+        // a buffer the encoder has let go of: only the ring holds it
+        let since = Instant::now();
+        let i = loop {
+            if let Some(i) = self.ring.iter().position(|(pb, _)| pb.retain_count() == 1) {
+                break i;
+            }
+            self.drain()?;
+            if since.elapsed() > Duration::from_secs(10) {
+                return Err("VideoToolbox kept every pixel buffer for 10 s".into());
+            }
+            std::thread::sleep(Duration::from_micros(500));
+        };
+        self.lent = Some(i);
+        let t = &self.ring[i].1;
+        Ok(Planes {
+            y: t[0].create_view(&Default::default()),
+            uv: t[1].create_view(&Default::default()),
+        })
+    }
+
+    fn submit(&mut self, n: u64) -> Result<(), String> {
+        let i = self.lent.take().ok_or("submit without planes")?;
+        let pb = &self.ring[i].0;
+        // SAFETY: the GPU finished writing the buffer (Encoder::frame waited); VideoToolbox retains it while encoding
+        let status = unsafe {
+            self.session.encode_frame(
+                pb,
+                CMTime::new(n as i64 * 1000, self.timescale),
+                CMTime::new(1000, self.timescale),
+                None,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if status != 0 {
+            return Err(format!(
+                "VideoToolbox refused frame {n} (OSStatus {status})"
+            ));
+        }
+        self.frames += 1;
+        self.drain()
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<Summary, String> {
+        // SAFETY: flushing and closing what we opened
+        unsafe {
+            let status = self.session.complete_frames(kCMTimeInvalid);
+            if status != 0 {
+                return Err(format!("VideoToolbox could not finish (OSStatus {status})"));
+            }
+            self.drain()?;
+            let input = self.input.as_ref().ok_or("no frame was encoded")?;
+            input.markAsFinished();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let done = block2::RcBlock::new(move || {
+                let _ = tx.send(());
+            });
+            self.writer.finishWritingWithCompletionHandler(&done);
+            rx.recv_timeout(Duration::from_secs(60))
+                .map_err(|_| "AVAssetWriter did not finish the file in 60 s")?;
+            if self.writer.status() != AVAssetWriterStatus::Completed {
+                return Err(self.writer_error("finish the file"));
+            }
+        }
+        let bytes = std::fs::metadata(&self.s.path)
+            .map(|m| m.len())
+            .unwrap_or(0);
+        Ok(Summary {
+            encoder: self.name(),
+            frames: self.frames,
+            bytes,
+        })
+    }
+}
+
+impl Drop for VideoToolbox {
+    fn drop(&mut self) {
+        // no callback may run once `encoded` is freed
+        // SAFETY: invalidating our own session
+        unsafe { self.session.invalidate() };
+    }
+}
