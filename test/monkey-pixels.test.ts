@@ -18,7 +18,8 @@ import { frameRange } from '../core/core.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { registry } from '../ops/registry.ts';
-import { COMPOSITIONS, monkeyProject, random } from './monkey/project.ts';
+import { ROOT } from './monkey/catalogue.ts';
+import { monkeyProject, random } from './monkey/project.ts';
 import { test } from './slow-test.ts';
 
 const STEPS = Number(process.env.MONKEY_STEPS ?? 150);
@@ -60,20 +61,30 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
     for (let i = 0; i <= STEPS; i++) {
       // Step 0 is the project as made.
       const label = i === 0 ? 'the project as made' : (await p.step(r, i)).label;
-      const c = p.ctx.project.compiled({ composition: 'film' });
+      const c = p.ctx.project.compiled({ composition: ROOT });
       const ns = Array.from({ length: c.frames }, (_, n) => n);
       const keys = { render: frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir }), bake: ns.map(bakeFrameKeyer(c, 'light')) };
       // The media table too: the project names a file by its id once it has read a document naming it by path
       // (ops/media-ids.ts), and without the table the cold project would draw no picture for it.
       fs.mkdirSync(path.join(coldDir, 'library'), { recursive: true });
       fs.copyFileSync(path.join(p.dir, 'library', 'media.json'), path.join(coldDir, 'library', 'media.json'));
-      // The nested composition first: the film names it.
-      for (const name of [...COMPOSITIONS].reverse()) await registry.run('put_composition', { name, composition: JSON.parse(p.read(name)) }, cold);
+      // The same compositions: one deleted or renamed goes, and the nested ones come before the film, which names them.
+      const names = p.names();
+      for (const name of cold.project.list('compositions')) if (!names.includes(name)) await registry.run('delete_composition', { name }, cold);
+      for (const name of [...names.filter((n) => n !== ROOT), ROOT])
+        await registry.run('put_composition', { name, composition: JSON.parse(p.read(name)) }, cold);
       fs.rmSync(cold.renderer.cacheDir(), { recursive: true, force: true });
-      const target = { composition: 'film' };
-      const out = await cold.renderer.run(
-        cold.renderer.renderToCache(target, { range: frameRange(cold.project.compiled(target)), scale: 1, quality: 97, alpha: true, workers: 1 }),
-      );
+      const target = { composition: ROOT };
+      const out = await cold.renderer
+        .run(cold.renderer.renderToCache(target, { range: frameRange(cold.project.compiled(target)), scale: 1, quality: 97, alpha: true, workers: 1 }))
+        .catch((e: unknown) => {
+          if (process.env.MONKEY_OUT) {
+            fs.mkdirSync(process.env.MONKEY_OUT, { recursive: true });
+            for (const name of names)
+              fs.copyFileSync(path.join(cold.project.dir, 'compositions', name + '.json'), path.join(process.env.MONKEY_OUT, name + '.json'));
+          }
+          throw new Error(`rendering the film after ${label} failed: ${(e as Error).message}`, { cause: e });
+        });
       assert.equal(out.cached, 0);
       const pngs = out.files.map((f) => PNG.sync.read(fs.readFileSync(f)));
       const pixels = pngs.map((png) => createHash('sha256').update(png.data).digest('hex'));
