@@ -350,3 +350,26 @@ test('set_layers: the layer row switches are in the composition and renders keep
   );
   await assert.rejects(run('set_layers', { composition: 'switches', elements: ['a'] }), /give a switch/);
 });
+
+test('timeline_rows: a layer with keyframes says how many of its values have them and how many there are', async () => {
+  await put('keyed', {
+    version: 2,
+    meta,
+    elements: [
+      shape('a', 0, 5),
+      {
+        ...shape('k', 0, 5),
+        anim: [
+          { prop: 'opacity', from: 0, to: 1, at: 0, dur: 0.5 },
+          { prop: 'opacity', from: 1, to: 0, at: 0.5, dur: 1 },
+          { prop: 'x', to: 200, at: 1 },
+        ],
+      },
+    ],
+  });
+  await run('set_param', { composition: 'keyed', element: 'k', name: 'scale', t: 2, value: 1.2 });
+  const rows = await run('timeline_rows', { composition: 'keyed' });
+  const of = (id: string) => rows.rows.find((r: any) => r.id === id).layer.keys;
+  assert.deepEqual(of('k'), { values: 3, frames: 5 });
+  assert.equal(of('a'), undefined);
+});

@@ -213,9 +213,15 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then (TB5).** The time ruler over the lanes (`studio/features/timeline-ruler.tsx`): ticks in whole steps far enough
   apart for their labels, the playhead's head on it, and a press (and on along while held) putting the playhead on the
   frame under the pointer; under it the cache bar (`studio/features/cache-bar.ts`) from `bakeView`, stale stretches kept
-  after an edit until baked again. Still to come: the chevron and keyframe rows, the keyframe chip, a drag down a switch
-  column, the head drawn as a pentagon, the cache bar's hatching and hover, snapping on the ruler, and `locked` refused by
-  the timeline operations still to come.
+  after an edit until baked again.
+- **Then (TB6).** A layer opens (its chevron) to a keyframe row per value it can animate, or (its keyframe chip, counted
+  by `timeline_rows`' `layer.keys`) to those with keyframes alone; a row's header has ‹, the keyframe toggle
+  (`set_param { t, split }` puts one in with the value there, `{ t, remove }` takes it out) and ›, and its lane the
+  value's keyframes as diamonds (`studio/features/timeline-keys.tsx`, values read with the rows by `element_params`).
+  The rows scroll; a row's right-click menu renames it and picks its label as a double press and its icon do. Still to
+  come: the number field in a key row's header, picking, moving and the popover of keyframes, a drag down a switch
+  column, the head drawn as a pentagon, the cache bar's hatching and hover, snapping on the ruler, and `locked` refused
+  by the timeline operations still to come.
 
 ## 7. Interactions
 

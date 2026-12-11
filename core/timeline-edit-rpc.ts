@@ -92,6 +92,8 @@ export type LayerSwitches = {
   composition?: string;
   sound?: boolean;
   inline?: boolean;
+  /** Its keyframes: how many of its values have them, and how many there are in all (the keyframe chip). */
+  keys?: { values: number; frames: number };
 };
 /** A row of the timeline panel, top first: a track (its number from the bottom, its switches) or, in a layer
  * composition, one element. */

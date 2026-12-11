@@ -48,6 +48,20 @@ const timeOf = (frames: number, fps: number): Time => {
 const SOURCE_KINDS = new Set(['video', 'audio', 'composition']);
 /** Whether an element can be heard, so its row has a sound switch: a video, a sound, a composition it shows, or a
  * composition nested inline that holds one of those. */
+/** An element's keyframes from its anim, as the keyframe chip counts them: a value per prop, a keyframe per frame a
+ * stop sits on (one segment alone is its one stop; each segment of a run ends on the next). */
+function keyCount(el: Layer, frame: (t: Time) => number): { values: number; frames: number } | null {
+  const by = new Map<string, Set<number>>();
+  for (const s of el.anim ?? []) {
+    const at = frame(s.at ?? 0);
+    const set = by.get(s.prop) ?? by.set(s.prop, new Set()).get(s.prop)!;
+    set.add(at);
+    if (s.dur !== undefined && s.from !== undefined) set.add(at + frame(s.dur));
+  }
+  let frames = 0;
+  for (const set of by.values()) frames += set.size;
+  return by.size ? { values: by.size, frames } : null;
+}
 const heard = (el: Layer): boolean => (MG.isGroup(el) ? (el.elements ?? []).some(heard) : SOURCE_KINDS.has(el.type ?? ''));
 
 /** The element named by id or name. */
@@ -108,6 +122,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
             .map((el) => {
               const type = clip(el).type;
               const shows = el.props?.composition;
+              const keys = keyCount(el, fr);
               const layer = {
                 type,
                 ...(el.off ? { off: true } : {}),
@@ -118,6 +133,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
                 ...(typeof shows === 'string' && !MG.isGroup(el) ? { composition: shows } : {}),
                 ...(MG.isGroup(el) ? { inline: true } : {}),
                 ...(heard(el) ? { sound: true } : {}),
+                ...(keys ? { keys } : {}),
               };
               return { id: el.id, label: el.name ?? el.id, layer, clips: [clip(el)] };
             })

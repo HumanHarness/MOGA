@@ -1,8 +1,9 @@
 // The timeline panel on the web target: opened from the rail, it shows the open composition's rows (its layers here,
 // top first) with their clips; a clip's end dragged left trims it, written once when let go, and the clip stays as
 // short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows;
-// its type icon picks a label colour; its name pressed twice is renamed, and cut in the middle when too long; a press
-// on the time ruler moves the playhead. Pictures land in out/studio-nsh/timeline-panel-*.png.
+// its type icon picks a label colour; its menu renames it, and a long name is cut in the middle; a press on the time
+// ruler moves the playhead; its chevron opens its keyframe rows, whose toggle puts a keyframe in, and the keyframe chip
+// then opens that value alone. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open (each test undoes its trim): nsh test --target web test/timeline-panel.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -78,10 +79,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:timeline-label-reset-intro');
     await app.wait(1500);
 
-    // its name pressed twice: renamed in place, Enter keeps it; a name longer than its header is cut in the middle
+    // its name pressed twice (or its menu's 重命名): renamed in place, Enter keeps it; a name longer than its header is cut in the middle
     const long = 'intro-title-card-with-a-rather-long-name-take-03.mp4';
-    await app.press('id:timeline-name-intro');
-    await app.press('id:timeline-name-intro');
+    // (in the panel's scroll view a test's press takes longer than a double press may: the row's menu renames as well)
+    await app.rightClick('id:timeline-head-row-intro');
+    await app.wait(400);
+    await app.press('id:menu-timeline-rename-intro');
     await app.waitFor('id:timeline-rename-intro', { timeout: 5000 });
     await app.type('id:timeline-rename-intro', long);
     await app.keyboard.press('Enter');
@@ -102,4 +105,24 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(line.x - (ruler.x + ruler.width / 2))).toBeLessThan(ruler.width / 50);
     expect(app.layout('id:timeline-cache-bar')).not.toBeNull();
     await app.screenshot(out(`timeline-panel-ruler-${colorScheme}`));
+
+    // its chevron opens a keyframe row per value; the toggle puts a keyframe in at the playhead, and the keyframe chip
+    // then counts it and opens that value alone (the playhead in intro first, about 1 s)
+    await app.drag('id:timeline-ruler', { x: -ruler.width * 0.4 });
+    await app.press('id:timeline-open-intro');
+    await app.waitFor('id:timeline-key-head-intro-scale', { timeout: 10000 });
+    expect(app.layout('id:timeline-keys-intro')).toBeNull();
+    await app.press('id:timeline-key-toggle-intro-scale');
+    await app.waitFor('id:timeline-keys-intro', { timeout: 10000 });
+    await app.wait(1000);
+    await app.screenshot(out(`timeline-panel-keys-${colorScheme}`));
+    await app.press('id:timeline-keys-intro');
+    await app.wait(600);
+    expect(app.layout('id:timeline-key-head-intro-scale')).not.toBeNull();
+    expect(app.layout('id:timeline-key-head-intro-x')).toBeNull();
+    await app.screenshot(out(`timeline-panel-chip-${colorScheme}`));
+    await app.press('id:timeline-keys-intro');
+    await app.keyboard.press('mod+z');
+    await app.wait(1500);
+    expect(app.layout('id:timeline-keys-intro')).toBeNull();
   }, 120000);
