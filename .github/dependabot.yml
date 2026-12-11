@@ -11,3 +11,9 @@ updates:
     schedule:
       interval: weekly
     labels: [dependencies, github_actions, risk:medium]
+  # nsh-core follows the NSH release CI installs (setup-nsh, always the latest), so it is checked daily
+  - package-ecosystem: cargo
+    directory: /studio/ext/moga-native
+    schedule:
+      interval: daily
+    labels: [dependencies, risk:medium]
