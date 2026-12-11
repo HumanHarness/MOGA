@@ -11,6 +11,7 @@ test/bake-encode.test.ts
 test/bake-key.test.ts
 test/bake-prune.test.ts
 test/bake-store.test.ts
+test/beta-rpc.test.ts
 test/beta.test.ts
 test/bundles.test.ts
 test/call-touches.test.ts
@@ -19,6 +20,7 @@ test/camera-view.test.ts
 test/carry-over.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
+test/chat-store-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
 test/cloud-renders.test.ts

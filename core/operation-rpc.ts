@@ -38,11 +38,13 @@ import { missingMediaInputs, type MissingMediaResults } from './missing-media-rp
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
+import { betaInputs, type BetaResults } from './beta-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
 import { editInputs, type EditResults } from './edit-rpc.ts';
 import { frameInputs, type FrameResults } from './frame-rpc.ts';
+import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -96,11 +98,13 @@ export const rpcInputs = {
   ...curvePresetInputs,
   ...renderInputs,
   ...accountInputs,
+  ...betaInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
   ...editInputs,
   ...frameInputs,
+  ...chatStoreInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -309,11 +313,13 @@ export const rpcInputs = {
 export type RpcResults = CurvePresetResults &
   RenderResults &
   AccountResults &
+  BetaResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
   EditResults &
   FrameResults &
+  ChatStoreResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {

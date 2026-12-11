@@ -7,7 +7,7 @@ import { liveAsk, liveShow, liveStop } from '../live-sync.ts';
 import type { Context } from '../context.ts';
 import { ENGINES } from '../../agent/engines.ts';
 import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
-import { operations, type Operation } from '../operation.ts';
+import { operations, rpcOperation, type Operation } from '../operation.ts';
 import { estimateTokens } from '../../agent/context-usage.ts';
 import { toolset } from '../../agent/toolset.ts';
 import { chatContext } from '../../agent/chat-context.ts';
@@ -22,50 +22,28 @@ const orch = (ctx: Context, i: { orchestrator?: string }) =>
   i.orchestrator || ctx.chats.outside(readOrchestration().assignments?.engine ?? (ENGINES.api.available().ok ? 'api' : 'deepseek'));
 
 export const CHAT_OPERATIONS: Operation[] = [
-  {
-    name: 'list_skills',
+  rpcOperation('list_skills', {
     fr: 'FR8',
     description:
       'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/), each with its name and description. A message names one as /name at its start.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => ctx.chats.skills().map(({ body: _b, ...s }) => s),
-  },
-  {
-    name: 'list_chats',
+  }),
+  rpcOperation('list_chats', {
     fr: 'FR8',
     description:
       'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message; an assignment names its orchestrator (parent).',
-    input: { type: 'object', properties: {} },
     run: (ctx) => ctx.chats.list(),
-  },
-  {
-    name: 'get_chat',
+  }),
+  rpcOperation('get_chat', {
     fr: 'FR8',
     description: 'One conversation with its messages: quotes, mentions, the skill used, and the tools the agent called.',
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
     run: (ctx, i) => liveShow(ctx.project.dir, ctx.chats.get(i.id)),
-  },
-  {
-    name: 'new_chat',
+  }),
+  rpcOperation('new_chat', {
     fr: 'FR8',
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        engine: ENGINE,
-        model: MODEL,
-        provider: PROVIDER,
-        composition: S.composition,
-        title: { type: 'string' },
-        mode: {
-          enum: ['compose', 'edit', 'orchestrate'],
-          description:
-            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion). orchestrate makes an orchestrator: it reads the project but edits nothing itself; it hands work to assignments (create_assignment), chats of their own in the mode that fits, which run at once and report back to it',
-        },
-      },
-    },
     run: (ctx, i) => {
       const engine = i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek');
       if (i.mode === 'orchestrate' && engine !== 'api' && engine !== 'deepseek')
@@ -81,7 +59,7 @@ export const CHAT_OPERATIONS: Operation[] = [
         i.title,
       );
     },
-  },
+  }),
   {
     name: 'chat_send',
     fr: 'FR8',
@@ -178,16 +156,14 @@ export const CHAT_OPERATIONS: Operation[] = [
         i.engine ? { engine: i.engine, ...(i.model ? { model: i.model } : {}), ...(i.provider ? { provider: i.provider } : {}) } : undefined,
       ),
   },
-  {
-    name: 'stop_chat',
+  rpcOperation('stop_chat', {
     writes: true,
     fr: 'FR8',
     description: "Stop the agent's answer in a conversation.",
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
     // live sync: a turn running on the chat's home device is stopped there
     run: (ctx, i) => (liveStop(ctx.project.dir, ctx.chats.get(i.id)) ? { stopped: true, on: 'home' } : ctx.chats.stop(i.id)),
-  },
+  }),
   {
     name: 'withdraw_message',
     writes: true,
@@ -343,26 +319,22 @@ export const CHAT_OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow, i.allow ? i.answers : undefined),
   },
-  {
-    name: 'rename_chat',
+  rpcOperation('rename_chat', {
     fr: 'FR8',
     description: 'Give a conversation a new title.',
     mutates: true,
-    input: { type: 'object', required: ['id', 'title'], properties: { id: { type: 'string' }, title: { type: 'string', minLength: 1 } } },
     positional: ['id', 'title'],
     run: (ctx, i) => ctx.chats.rename(i.id, i.title),
-  },
-  {
-    name: 'delete_chat',
+  }),
+  rpcOperation('delete_chat', {
     destructive: true,
     fr: 'FR8',
     description: 'Delete a conversation.',
     mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
     run: (ctx, i) => {
       ctx.chats.remove(i.id);
       return { removed: i.id };
     },
-  },
+  }),
 ];
