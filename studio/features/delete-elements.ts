@@ -3,7 +3,7 @@
 // all back; the snack bar that says so carries that undo. A nested composition picked as a whole goes the same way.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { here, type Win } from '../scope';
 import { composition, loadProject, refresh, selection, tell, tellError, type Selection } from '../store';
 import { picksOf } from './feedback';
@@ -27,7 +27,7 @@ export async function deletePicked() {
   if (!name || !ids.length) return;
   const w = here();
   try {
-    await op('patch_composition', { name, patch: ids.map((id) => ({ op: 'remove', path: `/elements/${step(id)}` })) }, w);
+    await rpc('patch_composition', { name, patch: ids.map((id) => ({ op: 'remove' as const, path: `/elements/${step(id)}` })) }, w);
   } catch (e) {
     return w.run(() => tellError((e as Error).message, e));
   }

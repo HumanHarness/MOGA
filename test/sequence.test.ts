@@ -233,3 +233,30 @@ test('dur outside a sequence is refused: start and end say when a shot plays the
   });
   await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', dur: 1 }] }), /not in a sequence/);
 });
+
+test('an element moved into a sequence takes its dur in the same edit', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_composition', {
+    name: 't',
+    composition: {
+      meta: { fps: 30, width: 1920, height: 1080, duration: 4 },
+      elements: [
+        { id: 'a', type: 'shape', props: { fill: '#000000' } },
+        { id: 'seq', type: 'composition', sequence: true, elements: [{ id: 'p1', type: 'shape', dur: 1, props: { fill: '#ffffff' } }] },
+      ],
+    },
+  });
+  // dur is checked where the element goes, not where it was: into a sequence it is its turn's length
+  await run('edit_elements', { composition: 't', elements: [{ element: 'a', into: 'seq', dur: 2 }] });
+  const seq = (await run('get_composition', { name: 't' })).elements.find((e: { id: string }) => e.id === 'seq');
+  assert.deepEqual(
+    seq.elements.map((e: { id: string; dur: number }) => [e.id, e.dur]),
+    [
+      ['p1', 1],
+      ['a', 2],
+    ],
+  );
+  // out of the sequence again, dur would change nothing
+  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', into: '', dur: 1 }] }), /not in a sequence/);
+});

@@ -1,8 +1,10 @@
 // The published seconds of the current preview variant. The latest requested frame owns the canvas.
 // A missing file, pending decoder or late frame leaves the stage free to paint that time live.
+// Each second's key comes from the host (bake_status, worked out in Node): the page never works one out itself, as
+// JavaScriptCore and V8 can round an eased value differently and name another file than the one baked.
 import type { PreviewFrames } from '../core/preview-frames.ts';
 import { previewFrameStore } from './preview-frames.ts';
-import { bakeSegmentKeyer, bakeSeconds, opaqueBake } from '../core/bake-key.ts';
+import { bakeSeconds, bakeVariant, opaqueBake } from '../core/bake-key.ts';
 import type { Compiled } from '../core/types.ts';
 import { Footage, fetchFile, served } from './footage.ts';
 import { canAsk } from './app-fetch.ts';
@@ -11,6 +13,8 @@ import { bakeScaleOf } from '../core/bake-scale.ts';
 import { bakedPlayed, bakedPlaying } from './frame-budget.ts';
 
 type Index = { version: 3; segments: string[] };
+/** The keys the host handed: by second, for one preview variant (bakeVariant). */
+export type HandedKeys = { variant: string; seconds: Record<number, string> };
 const LOOK_MS = 1000;
 
 export function bakedPlayer(
@@ -24,6 +28,7 @@ export function bakedPlayer(
   let fps = 30;
   let compiled: { c: Compiled; theme: string; group: string } | null = null;
   let keys: string[] = [];
+  let handed: HandedKeys | null = null;
   let have = new Set<string>();
   let looked = 0;
   let lookup = 0;
@@ -157,8 +162,8 @@ export function bakedPlayer(
     if (!compiled || !opaqueBake(compiled.c, compiled.group)) return;
     const { c, theme, group } = compiled;
     fps = Math.round(c.meta.fps);
-    const key = bakeSegmentKeyer(c, theme, motionLevel(), bakeScale, previewScale(), group);
-    keys = Array.from({ length: bakeSeconds(c) }, (_, s) => key(s));
+    const mine = handed?.variant === bakeVariant(theme, motionLevel(), bakeScale, previewScale(), group) ? handed.seconds : {};
+    keys = Array.from({ length: bakeSeconds(c) }, (_, s) => mine[s] ?? '');
     void refresh();
   }
   return {
@@ -188,7 +193,14 @@ export function bakedPlayer(
       compiled.group = group;
       select();
     },
-    refresh: () => refresh(true),
+    /** Reads the index again; with keys, takes them (null: none) and selects the seconds again. */
+    refresh(next?: HandedKeys | null) {
+      if (next === undefined) return void refresh(true);
+      if (JSON.stringify(next) === JSON.stringify(handed)) return;
+      handed = next;
+      select();
+      if (compiled) repaint();
+    },
     stop,
     release,
     visible: () => drawn !== -1,

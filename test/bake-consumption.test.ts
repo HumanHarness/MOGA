@@ -8,6 +8,7 @@ import { chromium, webkit } from 'playwright';
 import { PNG } from 'pngjs';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
+import { bakeVariant } from '../core/bake-key.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { tmpProject } from './helpers.ts';
 import { test } from './slow-test.ts';
@@ -56,14 +57,19 @@ test('a paused, playing or scrubbed preview draws the exact segment frame or the
   const page = await browser.newPage({ viewport: { width: 128, height: 80 } });
   await page.goto(base + '/runtime/stage.html');
   const { doc, tokens } = await (await fetch(base + '/api/stage?composition=mixed')).json();
-  const load = (previewScale: number) =>
-    page.evaluate(
-      async ({ doc, tokens, previewScale }) => {
+  // as the Studio does (bake-preview.ts): the keys come from bake_status, worked out in Node, never on the page
+  const load = async (previewScale: number) => {
+    const { segments } = (await registry.run('bake_status', { ...bake, previewScale, keys: true }, ctx)) as { segments: Record<number, string> };
+    const keys = { variant: bakeVariant('light', 'full', 0.5, previewScale, ''), seconds: segments };
+    await page.evaluate(
+      async ({ doc, tokens, previewScale, keys }) => {
         window.MOGA.setBakeScale(0.5);
+        window.MOGA.refreshBake(keys);
         await window.MOGA.load(doc, tokens, { live: true, previewScale, at: 0 });
       },
-      { doc, tokens, previewScale },
+      { doc, tokens, previewScale, keys },
     );
+  };
   await load(0.5);
   // Each timestamp has a known colour; a previously drawn frame is never accepted for another timestamp.
   const seek = (at: number) => page.evaluate((at) => window.MOGA.scrub(at), at);

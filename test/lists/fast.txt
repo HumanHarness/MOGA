@@ -1,5 +1,7 @@
 # The fast tests: `pnpm test` (scripts/tests.ts fast). One file per line, kept sorted; # starts a comment.
 test/about.test.ts
+test/account-packages-rpc.test.ts
+test/account-rpc.test.ts
 test/activity.test.ts
 test/agent-tools.test.ts
 test/analytics.test.ts
@@ -16,6 +18,7 @@ test/camera-view.test.ts
 test/carry-over.test.ts
 test/change-lock.test.ts
 test/changelog.test.ts
+test/chat-store-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
 test/cloud-renders.test.ts
@@ -25,6 +28,7 @@ test/codebase.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts
+test/composition-rpc.test.ts
 test/context-usage.test.ts
 test/cost-lint.test.ts
 test/cover-still.test.ts
@@ -38,11 +42,13 @@ test/descriptions-travel.test.ts
 test/design-lint.test.ts
 test/design.test.ts
 test/diag.test.ts
+test/diagnostics-rpc.test.ts
 test/doctor.test.ts
 test/documents.test.ts
 test/download.test.ts
 test/e2ee-live.test.ts
 test/e2ee.test.ts
+test/edit-rpc.test.ts
 test/effects-lint.test.ts
 test/element-colors.test.ts
 test/element-history.test.ts
@@ -53,6 +59,7 @@ test/engine-build.test.ts
 test/engines.test.ts
 test/events.test.ts
 test/exchange.test.ts
+test/export-rpc.test.ts
 test/feedback-events.test.ts
 test/feedback-export.test.ts
 test/feedback-share.test.ts
@@ -69,6 +76,7 @@ test/frame-budget.test.ts
 test/frame-diff.test.ts
 test/frame-key-reuse.test.ts
 test/frame-keys.test.ts
+test/frame-rpc.test.ts
 test/geometry-queries.test.ts
 test/grade.test.ts
 test/held-value.test.ts

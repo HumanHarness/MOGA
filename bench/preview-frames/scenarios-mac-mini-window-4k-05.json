@@ -1,0 +1,171 @@
+{
+  "footage": "1d17815c748e974a9fad25d67d1901d0a2160fd6c7052640ac66670f64d67171",
+  "edits": 16,
+  "scale": 0.5,
+  "report": [
+    {
+      "scenario": "4k-three-clips",
+      "framePreview": false,
+      "scale": 0.5,
+      "frames": 300,
+      "cold": {
+        "ms": 78691,
+        "drawn": 300,
+        "encodes": 10,
+        "mib": 253
+      },
+      "scrub": {
+        "jumpMs": 490.9,
+        "backMs": 264.2,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 2830.8,
+        "timeouts": 0,
+        "refillMs": 19577.4,
+        "refillFrames": 90,
+        "refillEncodes": 3
+      },
+      "disk": {
+        "mib": 323.1
+      },
+      "play": {
+        "cached": 157,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 58.8,
+            "nodeRss": 345.6,
+            "capture": 352.3,
+            "stageWebKit": 633.4,
+            "captureWebKit": 9862.2
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 59.6,
+            "nodeRss": 348.3,
+            "capture": 353.2,
+            "stageWebKit": 1697.1,
+            "captureWebKit": 2577
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 60,
+            "nodeRss": 343.5,
+            "capture": 353,
+            "stageWebKit": 1682.8,
+            "captureWebKit": 4166.2
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 60.4,
+            "nodeRss": 373,
+            "capture": 356.1,
+            "stageWebKit": 1623.4,
+            "captureWebKit": 8298.2
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 60.6,
+            "nodeRss": 369.7,
+            "capture": 356.4,
+            "stageWebKit": 1657,
+            "captureWebKit": 2165.8
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.08,
+          "nodeRss": 3.27,
+          "capture": 0.42,
+          "stageWebKit": -3.22,
+          "captureWebKit": -250.05
+        }
+      }
+    },
+    {
+      "scenario": "4k-three-clips",
+      "framePreview": true,
+      "scale": 0.5,
+      "frames": 300,
+      "cold": {
+        "ms": 97237,
+        "drawn": 300,
+        "encodes": 0,
+        "mib": 1102.7
+      },
+      "scrub": {
+        "jumpMs": 41.3,
+        "backMs": 3.8,
+        "timeouts": 0
+      },
+      "edit": {
+        "toCachedMs": 452.1,
+        "timeouts": 0,
+        "refillMs": 22589.6,
+        "refillFrames": 119,
+        "refillEncodes": 0
+      },
+      "disk": {
+        "mib": 8238.4
+      },
+      "play": {
+        "cached": 158,
+        "live": 0
+      },
+      "memory": {
+        "samples": [
+          {
+            "edit": 0,
+            "nodeHeap": 61.5,
+            "nodeRss": 368.6,
+            "capture": 356.5,
+            "stageWebKit": 643,
+            "captureWebKit": 3657.5
+          },
+          {
+            "edit": 4,
+            "nodeHeap": 61.8,
+            "nodeRss": 419.2,
+            "capture": 357,
+            "stageWebKit": 1434.5,
+            "captureWebKit": 3665.7
+          },
+          {
+            "edit": 8,
+            "nodeHeap": 61.9,
+            "nodeRss": 409.3,
+            "capture": 357.4,
+            "stageWebKit": 1376.4,
+            "captureWebKit": 7622
+          },
+          {
+            "edit": 12,
+            "nodeHeap": 61.9,
+            "nodeRss": 424.7,
+            "capture": 357.8,
+            "stageWebKit": 1374.5,
+            "captureWebKit": 1871.7
+          },
+          {
+            "edit": 16,
+            "nodeHeap": 62,
+            "nodeRss": 416.3,
+            "capture": 358.2,
+            "stageWebKit": 1406.9,
+            "captureWebKit": 2218.8
+          }
+        ],
+        "perEditMiB": {
+          "nodeHeap": 0.01,
+          "nodeRss": 0.88,
+          "capture": 0.1,
+          "stageWebKit": 3.81,
+          "captureWebKit": -675.4
+        }
+      }
+    }
+  ]
+}

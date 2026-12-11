@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../core/core.ts';
-import { bakeFrameKeyer, bakeSegmentKeyer, bakeSeconds, projectBakeKeys } from '../core/bake-key.ts';
+import { bakeFrameKeyer, bakeSegmentKeyer, bakeSeconds, fingerprint, projectBakeKeys } from '../core/bake-key.ts';
 import type { Doc, Layer } from '../core/types.ts';
 
 const doc = (x: number) =>
@@ -203,12 +203,14 @@ test('a nested edit changes the parent frames sampling it at their evaluated tim
 
 test('a preview shown smaller bakes at the next size up from it, half halving that; never a size the stage would not know', async () => {
   const { bakeScaleFor, bakeScaleOf, bakeSize, previewScaleOf } = await import('../core/bake-scale.ts');
-  assert.equal(bakeScaleFor(1.4), 1);
+  assert.equal(bakeScaleFor(1.4), 1.5);
+  assert.equal(bakeScaleFor(3), 2);
+  assert.equal(bakeScaleFor(1.1), 1.25);
   assert.equal(bakeScaleFor(1), 1);
   assert.equal(bakeScaleFor(0.71), 0.75);
   assert.equal(bakeScaleFor(0.71, 0.5), 0.375);
-  assert.equal(bakeScaleFor(2.5, 0.5), 0.5);
-  assert.equal(bakeScaleFor(2.5, 0.25), 0.25);
+  assert.equal(bakeScaleFor(2.5, 0.5), 1);
+  assert.equal(bakeScaleFor(2.5, 0.25), 0.5);
   assert.deepEqual(bakeSize(1920, 1080, 0.375), { width: 720, height: 406 });
   assert.deepEqual(bakeSize(8, 12, 0.0625), { width: 2, height: 2 });
   assert.equal(bakeScaleFor(0.05), 0.0625);
@@ -275,4 +277,12 @@ test('a video frame is named by the source frame it shows: trims keep it, `in`, 
   // holds its `from` before it, so one from another value changes them all.)
   assert.deepEqual(changed(base, clip({ anim: [{ prop: 'in', at: 1, from: 1, to: 3, ease: 'linear', dur: 0.5 }] })), range(31, 60));
   assert.deepEqual(changed(base, clip({ anim: [{ prop: 'in', at: 1, from: 2, to: 3, ease: 'linear', dur: 0.5 }] })), range(0, 60));
+});
+
+test('a key ignores the last bit of an eased value, where the stage page and Node can round differently', () => {
+  // WebKit's u ** 3 and either engine's Math.sin can differ from Node's in the last bit; moga-promo then baked 21
+  // seconds that the stage page never found.
+  const near = (v: number) => v + Math.abs(v) * Number.EPSILON;
+  for (const v of [0.1 + 0.2, 0.7 ** 3, Math.sin(1.3) * 960, 123.456789]) assert.equal(fingerprint([v, 'x']), fingerprint([near(v), 'x']));
+  assert.notEqual(fingerprint([100.5]), fingerprint([100.501]));
 });

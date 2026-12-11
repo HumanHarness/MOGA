@@ -10,10 +10,17 @@ import { frameKeyer } from './frame-keyer.ts';
 import { previewScaleOf } from './bake-scale.ts';
 
 // 2: evaluated layer placement, including the previous sample for motion blur.
-const BAKE_VERSION = 2;
+// 3: fractions rounded to a millionth before hashing (fingerprint).
+const BAKE_VERSION = 3;
+
+// Node (V8) and the stage page (JavaScriptCore in WebKit, V8 in Chromium) can disagree on the last bit of an eased
+// value: u ** 3, Math.sin, Math.cos, Math.atan2, Math.exp. A key that hashed the raw float named a different second on
+// each side, so baked seconds the stage asked for were never found and played live. A millionth of a pixel or of a
+// scale is far below what changes a frame, and +, *, / and Math.round give the same result everywhere.
+const settle = (_: string, v: unknown) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e6) / 1e6 : v);
 
 export function fingerprint(v: unknown): string {
-  const s = JSON.stringify(v) ?? '';
+  const s = JSON.stringify(v, settle) ?? '';
   let a = 0x811c9dc5,
     b = 0x01000193 ^ s.length;
   for (let i = 0; i < s.length; i++) {
@@ -88,6 +95,10 @@ export function projectBakeKeys(c: Compiled, theme: string, motion = 'full', sca
   };
   return { frame, segment };
 }
+/** The preview variant a set of segment keys is for: the Studio hands keys with it, and the stage takes them only while
+ * its own theme, motion blur, bake scale, preview scale and open group are the same (runtime/baked.ts). */
+export const bakeVariant = (theme: string, motion: string, scale: number, previewScale: number, group: string) =>
+  JSON.stringify([theme, motion, scale, previewScale, group]);
 /** How many seconds (segments) the film has. */
 export const bakeSeconds = (c: Compiled) => Math.ceil(c.frames / Math.round(c.meta.fps));
 

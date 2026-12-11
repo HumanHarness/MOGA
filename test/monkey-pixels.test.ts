@@ -7,7 +7,6 @@
 // and passes. Keys that change while the pixels do not cost a render only; the test counts them, without failing.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,28 +18,14 @@ import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { registry } from '../ops/registry.ts';
 import { ROOT } from './monkey/catalogue.ts';
-import { monkeyProject, random, type Media } from './monkey/project.ts';
+import { monkeyMedia } from './monkey/media.ts';
+import { monkeyProject, random } from './monkey/project.ts';
 import { test } from './slow-test.ts';
 
 const STEPS = Number(process.env.MONKEY_STEPS ?? 150);
 
 test(`monkey pixels: over ${STEPS} random operations, no frame key shows two different pictures`, { timeout: 30 * 60_000 }, async () => {
-  const media = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-media-'));
-  const ffmpeg = (out: string, ...args: string[]) => {
-    execFileSync('ffmpeg', ['-loglevel', 'error', ...args, path.join(media, out)]);
-    return path.join(media, out);
-  };
-  // Every source frame of a video differs (a frame counter over a test pattern), each a key frame so any `in` decodes
-  // exactly; the two videos and the two pictures are different patterns.
-  const video = (src: string, out: string) =>
-    ffmpeg(out, '-f', 'lavfi', '-i', `${src}=size=64x40:rate=4:duration=8`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-g', '1');
-  const picture = (src: string, out: string) => ffmpeg(out, '-f', 'lavfi', '-i', `${src}=size=48x32`, '-frames:v', '1');
-  const files: Media = {
-    'clip.mp4': video('testsrc2', 'clip.mp4'),
-    'clip2.mp4': video('testsrc', 'clip2.mp4'),
-    'pic.png': picture('smptebars', 'pic.png'),
-    'pic2.png': picture('rgbtestsrc', 'pic2.png'),
-  };
+  const { dir: media, files } = monkeyMedia();
   const p = await monkeyProject(files);
   const coldDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-cold-'));
   fs.writeFileSync(path.join(coldDir, 'moga.json'), JSON.stringify({ name: 'monkey cold' }));
@@ -70,6 +55,11 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
       if (tokens) {
         fs.copyFileSync(path.join(p.dir, tokens), path.join(coldDir, tokens));
         fs.writeFileSync(path.join(coldDir, 'moga.json'), JSON.stringify({ name: 'monkey cold', tokens }));
+      }
+      // The project's components and kept sites, as they are now.
+      for (const d of ['components', 'sites']) {
+        fs.rmSync(path.join(coldDir, d), { recursive: true, force: true });
+        fs.cpSync(path.join(p.dir, d), path.join(coldDir, d), { recursive: true, preserveTimestamps: true });
       }
       fs.mkdirSync(path.join(coldDir, 'library'), { recursive: true });
       fs.copyFileSync(path.join(p.dir, 'library', 'media.json'), path.join(coldDir, 'library', 'media.json'));
@@ -118,7 +108,9 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
           if (before && before.pixels !== pixels[n]) {
             const { width: w, height: h } = pngs[n]!;
             // Pixels that differ, anti-aliased edges left out.
-            const differ = pixelmatch(before.png.data, pngs[n]!.data, null, w, h, { threshold: 0.1 });
+            // (a picture of another size differs everywhere: one key named two sizes)
+            const differ =
+              before.png.width === w && before.png.height === h ? pixelmatch(before.png.data, pngs[n]!.data, null, w, h, { threshold: 0.1 }) : w * h;
             // The same picture with an edge anti-aliased otherwise: the page's order of an element that is not live
             // then (a restack) can change how Chromium composites an edge.
             if (differ === 0) return void edges[kind]++;

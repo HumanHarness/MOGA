@@ -3,6 +3,11 @@
 // composition or asset it names, a stretch of time or history). Part of the operation registry (DP6).
 import { timeFields } from '../../core/timeline-rpc.ts';
 import { renderFields } from '../../core/render-rpc.ts';
+import { formatFields } from '../../core/composition-rpc.ts';
+import { MOTION_LIST, UNIT, oneOrMany } from '../../core/edit-rpc.ts';
+export { MOTION_LIST, UNIT, oneOrMany };
+import { ENGINE, MODEL, PROVIDER } from '../../core/chat-rpc.ts';
+export { ENGINE, MODEL, PROVIDER };
 import { type In } from '../operation.ts';
 import { MG, type Target } from '../project.ts';
 import type { Context } from '../context.ts';
@@ -12,39 +17,18 @@ import { relPath } from '../rel.ts';
 
 /** An element id, or a list of ids that move as one (a card and its label). */
 export type Unit = string | string[];
-export const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
 /** One object, or a list of them. */
-export const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 export const S = {
   ...timeFields,
-  side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
-  format: {
-    type: 'string',
-    enum: Object.keys(MG.FORMATS),
-    description:
-      'A named size: ' +
-      Object.entries(MG.FORMATS)
-        .map(([k, f]) => `${k} = ${f.label}`)
-        .join('; ') +
-      '. width / height given too win.',
-  },
-  orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
-  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
-  name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
+  side: formatFields.side,
+  format: formatFields.format,
+  orientation: formatFields.orientation,
+  fps: formatFields.fps,
+  name: formatFields.name,
   theme: renderFields.theme,
   element: renderFields.element,
   lang: renderFields.lang,
   background: renderFields.background,
-};
-export const ENGINE = {
-  enum: ['api', 'claude', 'codex', 'deepseek'],
-  description:
-    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
-};
-export const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
-export const PROVIDER = {
-  type: 'string',
-  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
 };
 // The command line waits for every render: its process ends with the command.
 export const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
@@ -75,14 +59,4 @@ export const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled
 export const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
-};
-/** A layer's motion presets as set_motion takes them: a list, or null for its asset's. */
-export const MOTION_LIST = {
-  type: ['array', 'null'],
-  items: {
-    type: 'object',
-    required: ['use'],
-    properties: { use: { type: 'string' }, at: S.time, by: { type: 'number' } },
-    additionalProperties: false,
-  },
 };

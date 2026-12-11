@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
-import { child, film, other } from './fixture.ts';
+import { CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS } from './fixture.ts';
 import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
 import type { Layer } from '../../core/types.ts';
 
@@ -44,10 +44,21 @@ export async function monkeyProject(media: Media) {
         .map((n) => bytes[n]!.toString('base64')),
     ]),
   ) as State['variants'];
+  // what the code element's page loads, the kept site's pieces and picture, and the project's components
+  fs.mkdirSync(path.join(dir, 'media', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media', 'lib', 'paint.js'), PAINTS[0]!);
+  fs.mkdirSync(path.join(dir, 'sites', 'demo', 'html'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'sites', 'demo', 'img'), { recursive: true });
+  PIECES.forEach((p, k) => fs.writeFileSync(path.join(dir, 'sites', 'demo', 'html', k ? `piece${k + 1}.html` : 'piece.html'), p));
+  fs.writeFileSync(path.join(dir, 'sites', 'demo', 'img', 'dot.png'), bytes['pic2.png']!);
   const ctx = createContext(dir);
+  await registry.run('put_component', { tag: 'mk-chip', code: CHIPS[0], schema: SCHEMAS[0] }, ctx);
+  await registry.run('put_component', { tag: 'mk-dot', code: DOT, schema: SCHEMAS[1] }, ctx);
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);
   await registry.run('put_composition', { name: ROOT, composition: film }, ctx);
+  // Undo never takes the fixture back: undoing its first change would delete the film, which no step may.
+  const setup = new Set(((await registry.run('history', { limit: 20 }, ctx)) as { id: string }[]).map((c) => c.id));
   const read = (name: string) => fs.readFileSync(path.join(dir, 'compositions', name + '.json'), 'utf8');
   /** The project's compositions now, by name. */
   const names = () =>
@@ -97,6 +108,16 @@ export async function monkeyProject(media: Media) {
         fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'),
         tokenFile(),
         JSON.stringify(table()),
+        // the project's components and kept sites, by what they hold and their stamps
+        ...['components', 'sites'].flatMap((d) =>
+          (fs.readdirSync(path.join(dir, d), { recursive: true }) as string[])
+            .sort()
+            .filter((f) => fs.statSync(path.join(dir, d, f)).isFile())
+            .map((f) => {
+              const st = fs.statSync(path.join(dir, d, f));
+              return `${d}/${f}=${st.size}-${Math.round(st.mtimeMs)}:${fs.readFileSync(path.join(dir, d, f)).toString('base64')}`;
+            }),
+        ),
         ...mediaFiles().map((f) => {
           const st = fs.statSync(path.join(dir, f));
           return `${f}=${st.size}-${Math.round(st.mtimeMs)}`;
@@ -104,16 +125,17 @@ export async function monkeyProject(media: Media) {
       ].join('\0'),
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
-      const history = (await registry.run('undo_state', {}, ctx)) as { undo: unknown; redo: unknown };
+      const history = (await registry.run('undo_state', {}, ctx)) as { undo: { id: string } | null; redo: unknown };
       const s: State = {
         docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])),
         table: table(),
-        files: mediaFiles(),
+        // the files media steps act on (not the scripts a page loads, which import_file does not take)
+        files: mediaFiles().filter((f) => !f.endsWith('.js')),
         tokens: ownTokens(),
         // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
         missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
         variants,
-        undoable: history.undo ? 1 : 0,
+        undoable: history.undo && !setup.has(history.undo.id) ? 1 : 0,
         redoable: history.redo ? 1 : 0,
       };
       const next = nextStep(s, r);
@@ -133,6 +155,14 @@ export async function monkeyProject(media: Media) {
 
 /** A change made to the project's files outside MOGA, as a person does in Finder or a sync tool does. */
 function outside(dir: string, o: Outside) {
+  if ('write' in o) {
+    // a file written again under its name, padded to another size, so its stamp changes within a millisecond too
+    const f = path.join(dir, o.write);
+    const data = Buffer.from(o.data, 'base64');
+    const was = fs.statSync(f, { throwIfNoEntry: false })?.size;
+    fs.writeFileSync(f, Buffer.concat([data, Buffer.from(data.length === was ? ' ' : '')]));
+    return;
+  }
   const from = path.join(dir, o.from);
   if (o.to === null) fs.rmSync(from);
   else {

@@ -4,6 +4,7 @@
 // the organization whose space keeps it (hub/who.ts may); anyone else is told there is no such project, so the
 // address can go to a teammate or to one's own other computer, and is no use to anybody else.
 import { rpc, op, WEB, type ProjectEntry } from '../api';
+import { here } from '../scope';
 // where the web version lives: links point there from the desktop app too, so they open on any computer
 import { WEB_APP } from '../../core/place-link.ts';
 
@@ -42,7 +43,7 @@ const SIGNING_IN = 'moga.signing-in';
 export async function signInAway(page: Page & { location: { assign(u: string): void } }, save: (k: string, v: string) => Promise<unknown>) {
   const back = page.location.href;
   const state = crypto.randomUUID();
-  const r = await op<{ url: string; code_verifier: string }>('hub_sign_in', { redirect_uri: new URL('/', back).href, state });
+  const r = await rpc('hub_sign_in', { redirect_uri: new URL('/', back).href, state }, here());
   await save(SIGNING_IN, JSON.stringify({ state, verifier: r.code_verifier, back } satisfies Back));
   page.location.assign(r.url);
 }
@@ -54,6 +55,7 @@ export async function finishSignIn(
   read: (k: string) => Promise<string | null>,
   drop: (k: string) => Promise<unknown>,
 ): Promise<{ back: string } | null> {
+  const w = here();
   const u = new URL(href);
   const code = u.searchParams.get('code');
   const state = u.searchParams.get('state');
@@ -62,6 +64,6 @@ export async function finishSignIn(
   const b = kept ? (JSON.parse(kept) as Back) : null;
   if (!b || b.state !== state) return null;
   await drop(SIGNING_IN);
-  await op('hub_sign_in_check', { code, code_verifier: b.verifier });
+  await rpc('hub_sign_in_check', { code, code_verifier: b.verifier }, w);
   return { back: b.back };
 }

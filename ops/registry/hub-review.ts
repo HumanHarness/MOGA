@@ -1,7 +1,7 @@
 // Upload review on MOGA Hub (ops/hub-review.ts, hub/review.ts): a person asks for their private package to be listed;
 // a person who runs the Hub (hub_me staff), signed in as themselves, lists the queue, approves or rejects with a reason,
 // and marks people trusted. Part of the operation registry (DP6): registry/packages.ts lists these after the Hub and cloud operations.
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import * as billing from '../hub-billing.ts';
 import * as review from '../hub-review.ts';
 import { becomeCreator } from '../hub-creator.ts';
@@ -15,34 +15,24 @@ const IDS = {
 const gb = (n: number | null | undefined) => (n === null || n === undefined ? null : `${(n / 1024 ** 3).toFixed(2)} GB`);
 
 export const HUB_REVIEW_OPERATIONS: Operation[] = [
-  {
-    name: 'hub_request_public',
+  rpcOperation('hub_request_public', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       "Ask MOGA to list one of your private MOGA Hub packages on the Marketplace. Only a Marketplace creator asks (hub_me creator; become one with an invite code: hub_creator); anyone else's packages stay private. Until it is approved it stays private: in no search or list, but its page and files open by their link, for you and for MOGA. The answer's review is pending; hub_mine shows how it went (review: approved, or rejected with review_reason; ask again after fixing it). A trusted publisher's package is public at once. Needs hub_sign_in.",
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],
     run: (_ctx, i) => review.requestPublic(i.name),
-  },
-  {
-    name: 'hub_creator',
+  }),
+  rpcOperation('hub_creator', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       'Become a Marketplace creator on MOGA Hub with an invite code from trymoga.app (MOGA-XXXX-XXXX): only a creator asks for a package to be listed (hub_request_public, request_public on hub_publish); anyone signed in still publishes to their private space. The code is redeemed at trymoga.app with the email of the account signed in (email: another one, the one the invite was for); a code already redeemed signs in again with the same email. With no code, the invite this computer was unlocked with (beta) is used. One invite makes one account a creator. hub_me says creator: true after. Needs hub_sign_in.',
-    input: {
-      type: 'object',
-      properties: {
-        code: { type: 'string', description: 'The invite code; none: the one this computer was unlocked with' },
-        email: { type: 'string', description: 'The email the code is redeemed with; default the account’s' },
-      },
-    },
     positional: ['code', 'email'],
     run: (_ctx, i) => becomeCreator({ code: i.code, email: i.email }),
-  },
+  }),
   {
     name: 'hub_review',
     writes: true,

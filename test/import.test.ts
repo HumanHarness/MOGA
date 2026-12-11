@@ -167,6 +167,28 @@ test('a compiled composition follows its file: moved by MOGA, moved by hand, or 
   await run('remove', { kind: 'composition', id: 'mug' });
 });
 
+test('an edit that names a file by its path is undone in one step: the id it is read as is written by the edit itself', async () => {
+  await run('import_file', { name: 'tea.webp', data: b64('tea') });
+  await run('import_file', { name: 'tea2.webp', data: b64('tea2') });
+  await run('put_composition', {
+    name: 'tea',
+    composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src: '/media/tea.webp', w: 10, h: 10 } }] },
+  });
+  const src = () => (ctx.project.get('compositions', 'tea') as any).elements[0].props.src;
+  assert.equal(src(), 'media:tea');
+  await run('edit_elements', { composition: 'tea', elements: [{ element: 'pic', props: { src: '/media/tea2.webp' } }] });
+  assert.equal(src(), 'media:tea2');
+  // reading it changed nothing since the edit: undo takes the edit back, not a rewrite recorded as made outside MOGA
+  const state = await run('undo_state', {});
+  assert.equal(state.undo.op, 'edit_elements');
+  await run('undo', {});
+  assert.equal(src(), 'media:tea');
+  assert.equal((await run('undo_state', {})).redo.op, 'edit_elements');
+  await run('redo', {});
+  assert.equal(src(), 'media:tea2');
+  await run('remove', { kind: 'composition', id: 'tea' });
+});
+
 test('rename: a composition, an asset or a component keeps every use of it', async () => {
   await run('put_asset', { name: 'chip', asset: { description: 'A chip', type: 'rect', props: { w: 80, h: 30, fill: '#345' } } });
   await run('put_component', {

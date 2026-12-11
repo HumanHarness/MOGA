@@ -5,7 +5,8 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
-import { op } from '../api';
+import { op, rpc } from '../api';
+import { here } from '../scope';
 import { tell } from '../store';
 
 const creatorCode = signal('');
@@ -15,13 +16,14 @@ const creatorError = signal('');
 const keptInvite = signal(false);
 
 async function becomeCreator(reload: () => Promise<unknown>, code?: string) {
+  const w = here();
   creatorBusy.set(true);
   creatorError.set('');
   try {
-    await op('hub_creator', code ? { code } : {});
+    await rpc('hub_creator', code ? { code } : {}, w);
     creatorCode.set('');
     await reload();
-    tell(tr('account.creator_done'));
+    w.run(() => tell(tr('account.creator_done')));
   } catch (e) {
     creatorError.set((e as Error).message);
   } finally {

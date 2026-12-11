@@ -259,6 +259,22 @@ test('an element on a card turns with it as one plane, in its depth, and edit_el
   await assert.rejects(edit({ element: 'bg', card: 'dot' }), /on a card itself/);
   await assert.rejects(edit({ element: 'dot', card: 'dot' }), /its own card/);
   await assert.rejects(edit({ element: 'far', card: 'bg' }), /not in the same group/);
+  // moved into another group, an element would leave its card behind (and a card those on it): refused, by edit_elements
+  // and by move_element; moved together they stay beside each other
+  for (const id of ['dot', 'bg']) {
+    await assert.rejects(edit({ element: id, into: 'other' }), /on the card "bg", which would not be beside it/);
+    await assert.rejects(run('move_element', { composition: 'deck', element: id, into: 'other' }), /would not be beside it/);
+  }
+  await run('move_element', { composition: 'deck', elements: ['bg', 'dot'], into: 'other' });
+  assert.deepEqual(
+    (MG.findElement(ctx.project.get('compositions', 'deck') as Doc, 'other')!.el as any).elements.map((l: any) => [l.id, l.card ?? null]),
+    [
+      ['far', null],
+      ['bg', null],
+      ['dot', 'bg'],
+    ],
+  );
+  await run('move_element', { composition: 'deck', elements: ['bg', 'dot'], into: '' });
   await edit({ element: 'dot', card: null });
   assert.equal((ctx.project.get('compositions', 'deck') as Doc).elements![1].card, undefined);
   // lint names a card that is not there

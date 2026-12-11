@@ -9,10 +9,15 @@
 //      So what is baked ahead grows as one piece and the playhead runs into it, instead of a second here and there;
 //   2. then from the start of the film up to there, so the next time through (a loop) plays those seconds baked too.
 //      Frames painted live are not kept: reading them back from the preview costs what baking them does.
+// A second that plays live because the disk budget was full (a bake stops rather than drop frames nearer the playhead
+// than the second it bakes, ops/registry/bake.ts) is baked again once the playhead comes near it: the budget then drops
+// frames farther from the new playhead instead (retryNear).
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
 import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
+import { bakeVariant } from '../../core/bake-key.ts';
+import { bakeScaleOf, previewScaleOf } from '../../core/bake-scale.ts';
 import { BAKES, base, op } from '../api';
 import { composition, lang, mode, playhead, playing, previewRevision, timeline } from '../store';
 import { later, rushWhile } from '../background';
@@ -131,8 +136,25 @@ export function bakeAsShown() {
       ...(language ? { lang: language } : {}),
     };
     const read = () =>
-      op<{ seconds: number; baked: number[]; keys?: Record<number, string>; frameParts?: PreviewFrames[] }>('bake_status', look, w, gone.signal);
+      op<{ seconds: number; baked: number[]; keys?: Record<number, string>; segments?: Record<number, string>; frameParts?: PreviewFrames[] }>(
+        'bake_status',
+        look,
+        w,
+        gone.signal,
+      );
+    // the stage plays a second baked only by the key worked out on the server, for this revision (runtime/baked.ts)
+    const revision = untracked(previewRevision);
+    const variant = bakeVariant(theme, motion, bakeScaleOf(scale), previewScaleOf(detail), group);
+    const handKeys = (r: { segments?: Record<number, string>; frameParts?: PreviewFrames[] } | null) => {
+      const seconds = r?.segments ?? (r?.frameParts && Object.fromEntries(r.frameParts.map((p) => [p.second, p.segment])));
+      if (seconds) post({ type: 'baked', revision, bakeKeys: { variant, seconds } });
+    };
+    /** Seconds waiting in the queue or baking, so a retry never asks for one twice. */
+    const queued = new Set<number>();
+    /** Live seconds a bake again would not change: it failed, or the bake skips them (too large, transparent). */
+    const hopeless = new Set<number>();
     const queue = (s: number) => {
+      queued.add(s);
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
       let views: number | undefined;
       let running = false;
@@ -168,6 +190,7 @@ export function bakeAsShown() {
               pruned?: boolean;
               keys?: Record<number, string>;
               frameParts?: PreviewFrames[];
+              full?: boolean;
             }>(
               'bake',
               {
@@ -189,6 +212,9 @@ export function bakeAsShown() {
             signal.throwIfAborted();
             const published = remaining ? remaining.baked.includes(s) : r.keys ? !!r.keys[s] : !r.skipped && (r.baked ?? 0) + (r.kept ?? 0) > 0;
             benchBaked(s, performance.now() - began, published ? 'baked' : 'skipped');
+            queued.delete(s);
+            if (published || r.full) hopeless.delete(s);
+            else hopeless.add(s);
             w.run(() => {
               if (r.pruned) checked(view, remaining?.baked ?? [], true, remaining?.keys);
               baked(view, s, !published, remaining ? remaining.keys?.[s] : r.keys?.[s]);
@@ -206,11 +232,14 @@ export function bakeAsShown() {
             if (!now()) return;
             benchBaked(s, performance.now() - began, signal.aborted ? 'stopped' : 'skipped');
             // a second that fails to bake plays live, so playing never waits on it
-            if (!signal.aborted)
+            if (!signal.aborted) {
+              queued.delete(s);
+              hopeless.add(s);
               w.run(() => {
                 baked(view, s, true);
                 resume();
               });
+            }
             throw e;
           } finally {
             running = false;
@@ -222,11 +251,13 @@ export function bakeAsShown() {
     };
     const collect = async () => {
       // An older server may not know bake_status. Its bake operation still checks each second on disk.
-      const disk = freshRun ? null : await read().catch(() => null);
+      const status = await read().catch(() => null);
+      const disk = freshRun ? null : status;
       if (!now()) return;
       const have = new Set(disk?.baked);
       w.run(() => {
         checked(view, disk?.baked ?? [], false, disk?.keys);
+        handKeys(status);
         if (disk?.frameParts) {
           publishFrames(view, disk.frameParts, true);
           post({ type: 'frame-parts', parts: disk.frameParts, replace: true });
@@ -240,11 +271,23 @@ export function bakeAsShown() {
         if (!have.has(s)) queue(s);
       }
     };
+    /** The second the playhead was in when live seconds near it were last asked again. */
+    let near = -1;
+    /** Bakes again the live seconds from `at` to LEAD seconds ahead, once each time the playhead arrives in a second: a
+     * second marked live because the disk was full (or whose frames the budget dropped) plays live until then, since a
+     * missing frame alone only bakes that frame (fillLatest). */
+    const retryNear = (at: number) => {
+      if (at === near) return;
+      near = at;
+      const live = bakeView().live;
+      for (let s = at; s <= at + LEAD; s++) if (live.has(s) && !hopeless.has(s) && !queued.has(s)) queue(s);
+    };
     const repair = repairFrames();
     let pending: { frame: number; expectedSegment: string } | null = null;
     let busy = false;
     repair.need = (frame, expectedSegment) => {
       const p = bakeView().frameParts?.find((p) => p.second === Math.floor(frame / p.fps));
+      if (now() && p) retryNear(p.second);
       if (!now() || !p || p.segment !== expectedSegment || p.files[frame % p.fps] || p.width * p.height * 4 > 32 * 2 ** 20) return;
       pending = { frame, expectedSegment };
       void fillLatest();
@@ -280,7 +323,7 @@ export function bakeAsShown() {
     }
     const repaired = new Set<number>();
     repair.queue = (s) => {
-      if (now() && !repaired.has(s)) {
+      if (now() && !repaired.has(s) && !queued.has(s)) {
         repaired.add(s);
         queue(s);
       }

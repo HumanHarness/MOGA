@@ -26,14 +26,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - name: Install verified NSH release
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
-          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$archive"
-          printf '%s  %s\n' d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200 "$archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - uses: native-shell/setup-nsh@v1 # the latest NSH release, cached per version
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser == 'ipad' && 'webkit' || 'chromium' }}
       - run: pnpm web:build
       - name: Fuzz
@@ -69,14 +62,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - name: Install verified NSH release
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/nsh-linux-x86_64.tar.gz"
-          curl -fsSL https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-linux-x86_64.tar.gz -o "$archive"
-          printf '%s  %s\n' d6fd87bed647299bafbe81da9b1f5d65a035e4c8af420a237c285cbd632cd200 "$archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - uses: native-shell/setup-nsh@v1 # the latest NSH release, cached per version
       # MOGA renders in Chromium whichever browser shows the Studio, and bakes with ffmpeg
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pnpm exec playwright install --with-deps chromium ${{ matrix.browser == 'ipad' && 'webkit' || '' }}

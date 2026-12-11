@@ -11,7 +11,7 @@ import { KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, typ
 import { AGENT_TAGS, normaliseTags, packageTags, TAG_MAX, TAGS_PER_ITEM } from '../tags.ts';
 import { bundleTags, contentsOf, folderContents } from '../bundles.ts';
 
-import { ITEMS } from '../../core/library-rpc.ts';
+import { ITEMS, PACKAGE_TAGS } from '../../core/library-rpc.ts';
 export { TAGS_INPUT } from '../../core/library-rpc.ts';
 
 export const FILING_OPERATIONS: Operation[] = [
@@ -143,12 +143,7 @@ export function tagMade(p: Project, kind: Kind, name: string, tags: unknown): vo
   if (add.length) tag(p, [{ kind, name }], { add });
 }
 
-/** The tags a package is found by on the Marketplace. */
-export const PACKAGE_TAGS = {
-  type: 'array',
-  items: { type: 'string' },
-  description: 'What the Marketplace finds it by (at most 8). Default: the tags of what it holds, the most shared first',
-} as const;
+export { PACKAGE_TAGS };
 
 /** What a package of a component, a folder or the whole project would be found by, before anyone changes it: the
  * publish dialog starts from it. */

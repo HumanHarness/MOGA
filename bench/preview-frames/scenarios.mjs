@@ -1,10 +1,12 @@
 // Frame preview off vs on, on projects shaped like real work, through the real WebKit stage and native capture:
-//   MOGA_CAPTURE_VIEWS=1 node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB]
+//   MOGA_CAPTURE_VIEWS=1 node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB] [--scale S]
 // <footage.mp4> is any 1080p clip (compression.md uses Jellyfish, SHA-256 1d17815c…). The harness derives 4K and 1080p
 // clips from it (hue shifts and film grain, so no two clips compress alike), builds the projects in a temporary folder
 // and removes it at the end.
 //
-// Per scenario and mode it measures, as Studio drives them (full resolution, fast motion blur, a 16 GiB budget or --keep GiB):
+// Per scenario and mode it measures, as Studio drives them (fast motion blur, a 16 GiB budget or --keep GiB, frames baked at
+// --scale S of the composition, default 1: Studio bakes at the share of it the window shows, bakeScaleFor in
+// core/bake-scale.ts, so a 4K film in a 1920 × 1080 window at 1x bakes at 0.5):
 // - cold: the first full bake (wall time, frames drawn, video encodes, bytes on disk);
 // - scrub: a jump to a baked frame until the baked picture shows, then a jump back to it (RAM or decoded segment);
 // - edit: after each edit, the time until the frame at the playhead shows baked again, then the background refill;
@@ -21,15 +23,23 @@ import { webkit } from 'playwright';
 
 const args = process.argv.slice(2);
 const footage = path.resolve(args.find((a) => a.endsWith('.mp4')) ?? '');
-assert.ok(fs.existsSync(footage), 'usage: node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB]');
+assert.ok(
+  fs.existsSync(footage),
+  'usage: node --expose-gc bench/preview-frames/scenarios.mjs <footage.mp4> [scenario...] [--edits N] [--keep GiB] [--scale S]',
+);
 const editsAt = args.indexOf('--edits');
 const EDITS = editsAt >= 0 ? Number(args[editsAt + 1]) : 16;
 const keepAt = args.indexOf('--keep');
 // GiB of disk the baked frames may take: Studio's default on a computer (preview-quality.ts bakeCache).
 const KEEP = keepAt >= 0 ? Number(args[keepAt + 1]) : 16;
+const scaleAt = args.indexOf('--scale');
+// The share of the composition's size frames are baked at: one of BAKE_SCALES, as the window gives it in Studio.
+const SCALE = scaleAt >= 0 ? Number(args[scaleAt + 1]) : 1;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-scenarios-'));
 process.env.MOGA_HOME = path.join(tmp, 'home');
 delete process.env.MOGA_FRAME_PREVIEW;
+const { BAKE_SCALES } = await import('../../core/bake-scale.ts');
+assert.ok(BAKE_SCALES.includes(SCALE), `--scale must be one of ${BAKE_SCALES.join(', ')}`);
 const { createContext } = await import('../../ops/context.ts');
 const { registry } = await import('../../ops/registry.ts');
 const { capture, stopCapture } = await import('../../ops/capture-mac.ts');
@@ -270,7 +280,7 @@ try {
       try {
         // The stage keys its baked seconds by the same motion level and size the bake uses, as Studio sets them.
         await page.goto(base + '/runtime/stage.html?motion=fast');
-        const look = { composition: 'film', scale: 1, previewScale: 1, motion: 'fast', keep: KEEP, framePreview };
+        const look = { composition: 'film', scale: SCALE, previewScale: 1, motion: 'fast', keep: KEEP, framePreview };
         const put = (i) => registry.run('put_composition', { name: 'film', composition: s.doc(i) }, ctx);
         const status = () => registry.run('bake_status', look, ctx);
         const sync = async () => {
@@ -284,11 +294,12 @@ try {
         const load = async (n) => {
           const { doc, tokens } = await (await fetch(base + '/api/stage?composition=film')).json();
           await page.evaluate(
-            ({ doc, tokens, t }) => (window.MOGA.setBakeScale(1), window.MOGA.load(doc, tokens, { live: true, previewScale: 1, at: t, wait: 5000 })),
+            ({ doc, tokens, t, scale }) => (window.MOGA.setBakeScale(scale), window.MOGA.load(doc, tokens, { live: true, previewScale: 1, at: t, wait: 5000 })),
             {
               doc,
               tokens,
               t: n / 30,
+              scale: SCALE,
             },
           );
           return sync();
@@ -375,6 +386,7 @@ try {
         const row = {
           scenario: name,
           framePreview,
+          scale: SCALE,
           frames,
           cold: { ms: Math.round(coldMs), drawn: cold.drawn, encodes: cold.encodes, mib: +(coldBytes / 2 ** 20).toFixed(1) },
           scrub: { jumpMs: med(jumpMs), backMs: med(backMs), timeouts: jumpMs.filter((x) => x === Infinity).length },
@@ -397,6 +409,7 @@ try {
           JSON.stringify({
             scenario: name,
             framePreview,
+            scale: SCALE,
             cold: row.cold,
             scrub: row.scrub,
             edit: row.edit,
@@ -413,7 +426,7 @@ try {
       }
     }
   }
-  console.log(JSON.stringify({ footage: createHash('sha256').update(fs.readFileSync(footage)).digest('hex'), edits: EDITS, report }, null, 1));
+  console.log(JSON.stringify({ footage: createHash('sha256').update(fs.readFileSync(footage)).digest('hex'), edits: EDITS, scale: SCALE, report }, null, 1));
 } finally {
   await browser?.close();
   stopCapture();

@@ -386,7 +386,7 @@ Six small tasks: the pointer does each one in the real Studio first, then it is 
 
 ```bash
 pnpm install
-pnpm studio:web && pnpm serve     # the Studio in a browser at http://127.0.0.1:8790/ (needs NSH)
+pnpm studio:web && pnpm serve     # the Studio in a browser at http://127.0.0.1:8790/ (needs NSH: scripts/dev-tools.sh, docs/dev-setup.md)
 pnpm studio                       # the native desktop Studio (run pnpm serve first)
 ```
 

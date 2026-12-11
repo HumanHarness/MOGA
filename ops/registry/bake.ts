@@ -341,7 +341,11 @@ function bakeSpan(c: Compiled, group?: string) {
 const previewSettings = {
   framePreview: { type: 'boolean', description: 'Request independent lossless frames on a supported macOS engine. False selects video segments.' },
   composition: S.composition,
-  keys: { type: 'boolean', description: 'Include the segment keys of completed seconds, for matching decoder reports.' },
+  keys: {
+    type: 'boolean',
+    description:
+      "Include the segment keys of completed seconds, for matching decoder reports, and every second's key as `segments`, which the stage plays baked seconds by.",
+  },
   theme: S.theme,
   lang: S.lang,
   group: { type: 'string', description: 'An inline composition open in its own Studio tab, in its local view.' },
@@ -559,17 +563,20 @@ export const BAKE_OPERATIONS: Operation[] = [
       const files = new Set(segments);
       const baked: number[] = [];
       const keys: Record<number, string> = {};
-      if (files.size && opaqueBake(c, i.group)) {
+      // with keys, every second's: the stage plays a second baked only by the key worked out here (runtime/baked.ts)
+      const all: Record<number, string> = {};
+      if ((files.size || i.keys) && opaqueBake(c, i.group)) {
         const { segment } = projectBakeKeys(c, i.theme ?? c.meta.theme ?? 'light', i.motion, bakeScaleOf(i.scale), previewScaleOf(i.previewScale), i.group);
         for (let s = Math.floor(span.from); s < seconds; s++) {
           const key = segment(s);
+          if (i.keys) all[s] = key;
           if (files.has(key)) {
             baked.push(s);
             if (i.keys) keys[s] = key;
           }
         }
       }
-      return { seconds, baked, ...(i.group ? { span } : {}), ...(i.keys ? { keys } : {}) };
+      return { seconds, baked, ...(i.group ? { span } : {}), ...(i.keys ? { keys, segments: all } : {}) };
     },
   },
   {

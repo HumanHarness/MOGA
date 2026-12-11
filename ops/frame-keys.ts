@@ -32,20 +32,48 @@ const stageCodeHash = () =>
     .digest('hex'));
 const sha1 = (v: unknown) => crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex');
 
+/** A project file a page loads: "/media/…" or "/sites/…" up to a quote, a space, a bracket, a query or a fragment. */
+const PAGE_FILES = /(?<![\w.])\/(?:media|sites)\/[^"'`\s()<>?#]+/g;
 /**
  * The files a value names (a picture, a clip, a LUT, a kept site's page or fonts: a path in the project, "/media/x.webp",
  * or a linked file's absolute path), each by its size and age, so a file replaced under the same name renders again.
- * A code layer's own page (its html) names no file of the project's.
+ * A code layer's own page (its html) is not a path, but the files it loads from the project ("/media/lib.js" in a
+ * script src, an import or a url()) are named in it and stamped too, and so are those a kept site's piece (an html
+ * layer's src, /sites/…/x.html) shows: its pictures. A file one of those loads in turn is not.
  */
+// a piece's text by its path and stamp: read again only when it changes
+const pieces = new Map<string, { stamp: string; text: string }>();
+function pieceOf(f: string, stamp: string): string {
+  const kept = pieces.get(f);
+  if (kept?.stamp === stamp) return kept.text;
+  let text = '';
+  try {
+    text = fs.readFileSync(f, 'utf8');
+  } catch {
+    // gone meanwhile: its stamp says so next time
+  }
+  pieces.set(f, { stamp, text });
+  return text;
+}
 function fileStamps(dir: string | undefined, v: unknown, stat: (f: string) => string | undefined): string[] {
   if (!dir) return [];
   const out: string[] = [];
+  const one = (x: string, deeper = true) => {
+    const inside = path.resolve(dir, x.replace(/^\/+/, ''));
+    const s = (inside.startsWith(dir + path.sep) && stat(inside)) || (path.isAbsolute(x) && stat(x));
+    if (!s) return;
+    out.push(`${x}=${s}`);
+    // a kept site's piece: the files it shows
+    if (deeper && /^\/?sites\/.+\.html$/.test(x)) for (const m of new Set(pieceOf(inside, s).match(PAGE_FILES) ?? [])) one(m, false);
+  };
   const walk = (x: unknown, key = '') => {
     if (typeof x === 'string') {
-      if (key === 'html' || x.length > 1024 || !(x.startsWith('/') || path.isAbsolute(x))) return;
-      const inside = path.resolve(dir, x.replace(/^\/+/, ''));
-      const s = (inside.startsWith(dir + path.sep) && stat(inside)) || (path.isAbsolute(x) && stat(x));
-      if (s) out.push(`${x}=${s}`);
+      if (key === 'html') {
+        for (const m of new Set(x.match(PAGE_FILES) ?? [])) one(m);
+        return;
+      }
+      if (x.length > 1024 || !(x.startsWith('/') || path.isAbsolute(x))) return;
+      one(x);
     } else if (Array.isArray(x)) x.forEach((y) => walk(y));
     else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) walk(y, k);
   };

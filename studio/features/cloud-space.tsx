@@ -5,7 +5,8 @@ import { signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip, ChipGroup } from '../ui/chip';
 import { ListCard, ListRow } from '../ui/list';
-import { op } from '../api';
+import { rpc } from '../api';
+import { here } from '../scope';
 import { cached } from '../query';
 import { Button } from '../ui/button';
 import { RowSkeleton } from '../ui/skeleton';
@@ -31,9 +32,10 @@ const PAGE = 5;
 export function loadSpacePackages(force?: boolean) {
   const who = account();
   if (!who) return;
+  const w = here();
   const space = homeSpace();
   packages.to(['hub_mine', who.id, space], () =>
-    op<{ packages: SpacePackage[] }>('hub_mine', space ? { space } : {}).then(
+    rpc('hub_mine', space ? { space } : {}, w).then(
       (r) => r.packages,
       () => [],
     ),

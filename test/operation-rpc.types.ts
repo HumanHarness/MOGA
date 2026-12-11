@@ -691,3 +691,58 @@ async function renderQueue(base: string) {
   if (stopped.ok) void stopped.result.done.toFixed();
 }
 void renderQueue;
+
+// the Studio's copies of a Hub user, the sign-in and a published version stay the ones ops/ answers with
+const sameUser: Same<import('../core/account-rpc.ts').HubUser, import('../ops/hub-session.ts').HubUser> = true;
+const sameSignIn: Same<import('../core/account-rpc.ts').SignIn, import('../ops/hub.ts').SignIn> = true;
+const samePublished: Same<import('../core/account-rpc.ts').Published, import('../ops/hub.ts').Published> = true;
+const sameAs: Same<typeof import('../core/account-rpc.ts').HUB_AS, typeof import('../ops/hub-session.ts').HUB_AS> = true;
+void [sameUser, sameSignIn, samePublished, sameAs];
+
+async function account(base: string) {
+  // @ts-expect-error hub_me takes nothing
+  void requestOperation(base, 'hub_me', { user: 'di' });
+  // @ts-expect-error read_picture needs the picture's path
+  void requestOperation(base, 'read_picture', {});
+  // @ts-expect-error hub_update goes as self or moga
+  void requestOperation(base, 'hub_update', { name: 'di-price', as: 'someone' });
+  // @ts-expect-error a profile's name is text
+  void requestOperation(base, 'hub_profile', { name: 1 });
+  const me = await (await requestOperation(base, 'hub_me', {})).json();
+  if (me.ok) void me.result.user?.plan?.plan;
+  const check = await (await requestOperation(base, 'hub_sign_in_check', { device_code: 'd' })).json();
+  if (check.ok && 'user' in check.result) void check.result.user.id;
+  // @ts-expect-error a pending check has no user
+  if (check.ok && 'pending' in check.result) void check.result.user;
+  const up = await (await requestOperation(base, 'hub_update', { name: 'di-price' })).json();
+  if (up.ok) up.result.previous.trim();
+  const picture = await (await requestOperation(base, 'read_picture', { path: 'a.png' })).json();
+  if (picture.ok) void (picture.result.type satisfies 'png' | 'jpeg' | 'webp');
+}
+void account;
+
+const sameCard: Same<import('../core/account-rpc.ts').HubCard, import('../ops/hub.ts').HubCard> = true;
+void sameCard;
+
+async function accountPackages(base: string) {
+  // @ts-expect-error each package action names its package
+  void requestOperation(base, 'hub_unlist', {});
+  // @ts-expect-error hub_delete goes as self or moga
+  void requestOperation(base, 'hub_delete', { name: 'di-price', as: 'someone' });
+  // @ts-expect-error reset is a yes or no
+  void requestOperation(base, 'hub_cover', { name: 'di-price', reset: 'yes' });
+  // @ts-expect-error an invite code is text
+  void requestOperation(base, 'hub_creator', { code: 1 });
+  const mine = await (await requestOperation(base, 'hub_mine', {})).json();
+  if (mine.ok) mine.result.packages.map((c) => c.local satisfies boolean);
+  const off = await (await requestOperation(base, 'hub_unlist', { name: 'di-price' })).json();
+  if (off.ok) void (off.result.listed satisfies boolean);
+  const gone = await (await requestOperation(base, 'hub_delete', { name: 'di-price' })).json();
+  if (gone.ok) void gone.result.versions.toFixed();
+  const asked = await (await requestOperation(base, 'hub_request_public', { name: 'di-price' })).json();
+  if (asked.ok) void (asked.result.visibility satisfies 'public' | 'private');
+  const cover = await (await requestOperation(base, 'hub_cover', { name: 'di-price', reset: true })).json();
+  // @ts-expect-error a reset cover may be null
+  if (cover.ok) cover.result.cover.trim();
+}
+void accountPackages;

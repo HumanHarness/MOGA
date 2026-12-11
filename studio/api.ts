@@ -5,6 +5,11 @@ import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, 
 import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
 import type { Reply, RpcInput, RpcName, RpcResults } from '../core/operation-rpc.ts';
 import type { NotedJob } from '../core/render-rpc.ts';
+import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
+import type { ComponentDetail, ExportedBundle } from '../core/export-rpc.ts';
+import type { ImportedItem } from '../core/composition-rpc.ts';
+import type { OpenedRef } from '../core/frame-rpc.ts';
+import type { Doc } from '../core/types.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
 import { signal, Storage } from 'nsh';
@@ -104,6 +109,34 @@ export function rpc(name: 'render', input: RpcInput<'render'> & { background: tr
 export function rpc(name: 'jobs', input: RpcInput<'jobs'> & { job: string }, s?: Win, signal?: AbortSignal): Promise<NotedJob>;
 export function rpc(name: 'pin', input: RpcInput<'pin'> & { release: true }, s?: Win, signal?: AbortSignal): Promise<{ released: boolean }>;
 export function rpc(name: 'pin', input: RpcInput<'pin'> & { release?: false }, s?: Win, signal?: AbortSignal): Promise<{ pin: string }>;
+export function rpc(name: 'hub_sign_in', input: RpcInput<'hub_sign_in'> & { redirect_uri: string }, s?: Win, signal?: AbortSignal): Promise<BrowserSignIn>;
+export function rpc(
+  name: 'hub_sign_in',
+  input: RpcInput<'hub_sign_in'> & { redirect_uri?: never; wait: true },
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<{ user: HubUser }>;
+export function rpc(
+  name: 'hub_sign_in',
+  input: RpcInput<'hub_sign_in'> & { redirect_uri?: never; wait?: false },
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<SignIn>;
+export function rpc(
+  name: 'export_item',
+  input: RpcInput<'export_item'> & { kind: 'composition' | 'asset' },
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<ExportedBundle>;
+export function rpc(name: 'list_components', input: { tag: string }, s?: Win, signal?: AbortSignal): Promise<ComponentDetail>;
+export function rpc(name: 'get_composition', input: { name: string; element?: undefined }, s?: Win, signal?: AbortSignal): Promise<Doc>;
+export function rpc(
+  name: 'import_item',
+  input: RpcInput<'import_item'> & { kind: 'composition' | 'asset' },
+  s?: Win,
+  signal?: AbortSignal,
+): Promise<ImportedItem>;
+export function rpc(name: 'lookup', input: { ref: string }, s?: Win, signal?: AbortSignal): Promise<OpenedRef>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
@@ -192,98 +225,28 @@ export type Reference = RpcResults['list_references'][number];
 export type Codebase = RpcResults['list_codebases'][number];
 export type Site = RpcResults['list_sites'][number];
 export type Template = RpcResults['list_templates'][number];
-export type Lint = {
-  errors: number;
-  warnings: number;
-  reviews?: number;
-  issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
-};
-import type { Ref } from '../core/chat-ref.ts';
+import type { Message } from '../core/chat-rpc.ts';
+export type {
+  AgentModel,
+  Chat,
+  ChatSummary,
+  ContextSource,
+  ContextUsage,
+  Engine,
+  EngineId,
+  Lint,
+  Message,
+  ModelGroup,
+  ModelLimit,
+  Pick,
+  Question,
+  Quote,
+  Skill,
+  ToolCall,
+} from '../core/chat-rpc.ts';
 export type { Ref } from '../core/chat-ref.ts';
-export type Quote =
-  | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
-  | { kind: 'example'; id: string }
-  /** composition '' with on: a comment on another library item (kind:name). */
-  | { kind: 'note'; composition: string; on?: string; id: string };
-/** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
- * the order they happened. */
-export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
-/** Something the agent asks the person (agent/turn.ts): 2 to 4 options, one picked or (multiSelect) several. */
-export type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
-export type Message = {
-  id: string;
-  role: 'user' | 'agent';
-  text: string;
-  at: string;
-  refs?: Ref[];
-  quotes?: Quote[];
-  skill?: string;
-  engine?: string;
-  model?: string;
-  provider?: string;
-  tools?: ToolCall[];
-  /** What the model thought, each at the length of the text and the number of tools that came before it. */
-  thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`price`: at the
-   * official prices, as the usage page estimates it). */
-  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
-  /** How much of the conversation the model read on the reply's latest request, and its window when the engine says. */
-  context?: { tokens: number; window?: number };
-  /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered.
-   * With questions, what it asked the person before going on, and their answers (question → picks or their words). */
-  asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Record<string, string> }[];
-  status?: 'running' | 'done' | 'error';
-  error?: string;
-  /** The error was the model's service refusing for now (rate limited, quota used up): said plainly above the error. */
-  limit?: ModelLimit & { provider: string; model: string; detail?: string };
-  /** The error's reference in the log (Settings › Diagnostics, `moga logs <ref>`). */
-  ref?: string;
-  /** The version the project was at when this reply started. */
-  checkpoint?: string;
-  /** A message the person did not write: an orchestrator's instructions to its assignment, or its assignments' reports. */
-  from?: 'orchestrator' | 'report';
-  reports?: { chat: string; title: string; status: 'done' | 'error' }[];
-  /** A message of the person's to an orchestrator: the assignments it handed it to (started, or sent it on to). */
-  to?: { chat: string; title: string; how: 'started' | 'sent' }[];
-  /** Sent while a turn ran: waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
-  later?: 'pending' | 'steered' | 'queued';
-};
 /** Whether a conversation's agent is still at work: a reply coming, or a message sent meanwhile not yet answered. */
 export const working = (c: { messages: Message[] }) => c.messages.some((m) => m.status === 'running' || m.later === 'pending' || m.later === 'queued');
-/** What fills a conversation's context (chat_context, agent/context-usage.ts). */
-export type ContextSource =
-  | 'system'
-  | 'tools'
-  | 'input'
-  | 'skills'
-  | 'quotes'
-  | 'references'
-  | 'composition'
-  | 'summary'
-  | 'replies'
-  | 'thinking'
-  | 'tool-calls';
-export type ContextUsage = {
-  engine: string;
-  model?: string;
-  used: number;
-  window: number;
-  windowFrom: 'engine' | 'model' | 'guess';
-  measured: boolean;
-  compactAt?: number;
-  parts: { source: ContextSource; tokens: number; tools?: { name: string; calls: number; tokens: number }[] }[];
-  /** What the conversation cost so far in US dollars: its own calls, and an orchestrator's assignments'. */
-  cost?: {
-    total: number;
-    own: number;
-    assignments: { count: number; cost: number };
-    calls: number;
-    unpriced: number;
-    atPrice: boolean;
-    subscription: boolean;
-  };
-};
 /** The run of versions a tab in compare mode steps through one edit at a time (an agent's turn): features/compare-edits.tsx. */
 export type Turn = { from: string; to: string; title: string };
 /** A tab's compare mode (store.ts Tab): the change it shows before and after (from..to), what it is shown on, and the
@@ -311,44 +274,5 @@ export type Attempt = {
 /** A ref in full (lookup): its brief, and what it holds. */
 export type RefDetail = Omit<Basis, 'units' | 'commits'> & { detail: Record<string, unknown> | undefined };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
-/** An orchestrator reads the project and hands the work to assignments (agent/orchestrate.ts); an assignment names its
- * orchestrator (parent) and works in a mode (compose, edit; none is design). */
-type ChatRole = { mode?: string; orchestrator?: boolean; parent?: string; brief?: string; owns?: string[]; resolved?: string };
-export type Chat = ChatRole & { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
-export type ChatSummary = ChatRole & {
-  id: string;
-  createdAt: string;
-  title: string;
-  engine: EngineId;
-  count: number;
-  last: string;
-  status: 'running' | 'done' | 'error' | 'empty';
-  preview: string;
-  /** The questions its turn waits on the person for (asks of its last message, unanswered). */
-  asking?: { id: string; tool: string; questions?: NonNullable<Message['asks']>[number]['questions'] }[];
-};
-export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
-export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
-/** A model to answer with, picked in the composer: the engine's own (Claude Code's, Codex's) or a service's (api). */
-export type Pick = { model?: string; provider?: string };
-/** A model's service refusing it for now: too many requests, or its quota used up; `until` when to try again (ms). */
-export type ModelLimit = { kind: 'rate' | 'quota'; until?: number };
-export type AgentModel = { id: string; name?: string; isDefault?: boolean; limit?: ModelLimit };
-/** Who serves a set of models (list_agent_models): Claude Code or Codex on its login (a subscription or a key), or a
- * model service on its key. */
-export type ModelGroup = {
-  engine: EngineId;
-  provider?: string;
-  label: string;
-  ok: boolean;
-  detail: string;
-  billing?: 'subscription' | 'key';
-  plan?: string;
-  model?: string | null;
-  /** The service the api engine answers with when a conversation names none. */
-  active?: boolean;
-  models: AgentModel[];
-};
-export type Skill = { name: string; description: string };
 
 export type ProjectEntry = RpcResults['list_projects'][number];
