@@ -19,36 +19,32 @@ import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { registry } from '../ops/registry.ts';
 import { ROOT } from './monkey/catalogue.ts';
-import { monkeyProject, random } from './monkey/project.ts';
+import { monkeyProject, random, type Media } from './monkey/project.ts';
 import { test } from './slow-test.ts';
 
 const STEPS = Number(process.env.MONKEY_STEPS ?? 150);
 
 test(`monkey pixels: over ${STEPS} random operations, no frame key shows two different pictures`, { timeout: 30 * 60_000 }, async () => {
-  const media = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-clip-'));
-  const clip = path.join(media, 'clip.mp4');
-  // Every source frame differs (a frame counter over a test pattern), each a key frame so any `in` decodes exactly.
-  execFileSync('ffmpeg', [
-    '-loglevel',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'testsrc2=size=64x40:rate=4:duration=8',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:v',
-    'libx264',
-    '-g',
-    '1',
-    clip,
-  ]);
-  const p = await monkeyProject(clip);
+  const media = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-media-'));
+  const ffmpeg = (out: string, ...args: string[]) => {
+    execFileSync('ffmpeg', ['-loglevel', 'error', ...args, path.join(media, out)]);
+    return path.join(media, out);
+  };
+  // Every source frame of a video differs (a frame counter over a test pattern), each a key frame so any `in` decodes
+  // exactly; the two videos and the two pictures are different patterns.
+  const video = (src: string, out: string) =>
+    ffmpeg(out, '-f', 'lavfi', '-i', `${src}=size=64x40:rate=4:duration=8`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-g', '1');
+  const picture = (src: string, out: string) => ffmpeg(out, '-f', 'lavfi', '-i', `${src}=size=48x32`, '-frames:v', '1');
+  const files: Media = {
+    'clip.mp4': video('testsrc2', 'clip.mp4'),
+    'clip2.mp4': video('testsrc', 'clip2.mp4'),
+    'pic.png': picture('smptebars', 'pic.png'),
+    'pic2.png': picture('rgbtestsrc', 'pic2.png'),
+  };
+  const p = await monkeyProject(files);
   const coldDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-cold-'));
   fs.writeFileSync(path.join(coldDir, 'moga.json'), JSON.stringify({ name: 'monkey cold' }));
   fs.mkdirSync(path.join(coldDir, 'compositions'));
-  fs.mkdirSync(path.join(coldDir, 'media'));
-  fs.copyFileSync(clip, path.join(coldDir, 'media', 'clip.mp4'));
   const cold = createContext(coldDir);
   try {
     const r = random(Number(process.env.MONKEY_SEED ?? 7));
@@ -64,10 +60,29 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
       const c = p.ctx.project.compiled({ composition: ROOT });
       const ns = Array.from({ length: c.frames }, (_, n) => n);
       const keys = { render: frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir }), bake: ns.map(bakeFrameKeyer(c, 'light')) };
-      // The media table too: the project names a file by its id once it has read a document naming it by path
-      // (ops/media-ids.ts), and without the table the cold project would draw no picture for it.
+      // The media files as they are now, and the media table: the project names a file by its id once it has read a
+      // document naming it by path (ops/media-ids.ts), and without the table the cold project would draw no picture.
+      fs.rmSync(path.join(coldDir, 'media'), { recursive: true, force: true });
+      fs.cpSync(path.join(p.dir, 'media'), path.join(coldDir, 'media'), { recursive: true });
       fs.mkdirSync(path.join(coldDir, 'library'), { recursive: true });
       fs.copyFileSync(path.join(p.dir, 'library', 'media.json'), path.join(coldDir, 'library', 'media.json'));
+      // A preview frame's key names no file stamp (core/bake-key.ts: a file changed in place is baked again by hand),
+      // so it is held to one picture only while the media files' bytes stay the same.
+      const bytes = createHash('sha256')
+        .update(
+          p
+            .mediaFiles()
+            .map(
+              (f) =>
+                f +
+                '=' +
+                createHash('sha256')
+                  .update(fs.readFileSync(path.join(p.dir, f)))
+                  .digest('hex'),
+            )
+            .join('\n'),
+        )
+        .digest('hex');
       // The same compositions: one deleted or renamed goes, and the nested ones come before the film, which names them.
       const names = p.names();
       for (const name of cold.project.list('compositions')) if (!names.includes(name)) await registry.run('delete_composition', { name }, cold);
@@ -90,7 +105,8 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
       const pixels = pngs.map((png) => createHash('sha256').update(png.data).digest('hex'));
       assert.equal(pixels.length, ns.length);
       for (const kind of ['render', 'bake'] as const)
-        keys[kind].forEach((key, n) => {
+        keys[kind].forEach((k, n) => {
+          const key = kind === 'bake' ? k + ' ' + bytes : k;
           const before = shown[kind].get(key);
           if (before && before.pixels !== pixels[n]) {
             const { width: w, height: h } = pngs[n]!;

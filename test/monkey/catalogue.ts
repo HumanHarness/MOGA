@@ -7,13 +7,26 @@ import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import * as fixture from './fixture.ts';
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'history';
+export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'history';
 export type Rand = () => number;
-/** The project as the monkey sees it: every composition's document, and how far it can undo and redo. */
-export type State = { docs: Record<string, Doc>; undoable: number; redoable: number };
+/** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
+ * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
+export type State = {
+  docs: Record<string, Doc>;
+  table: Record<string, { path: string }>;
+  files: string[];
+  /** The files elements name that are gone (missing_media), as "media:<id>". */
+  missing: string[];
+  variants: Record<'video' | 'image', string[]>;
+  undoable: number;
+  redoable: number;
+};
 /** One composition the monkey acts in: its name and document. */
 export type Scope = State & { name: string; doc: Doc };
 export type Step = { op: string; input: Record<string, unknown> };
+/** A step done to the files outside MOGA (op OUTSIDE): a file under media/ moved (`to`) or deleted (`to: null`). */
+export const OUTSIDE = 'outside';
+export type Outside = { from: string; to: string | null };
 export type Operation = {
   category: Category;
   name: string;
@@ -95,7 +108,7 @@ export const DOMAIN: Record<string, Domain> = {
   fit: ['cover', 'contain'],
   crop: { later: 'crop rectangles need their own generator' },
   // a video (in, start, rate and fit above)
-  src: { later: 'replacing media needs a second file and the media operations' },
+  src: { by: 'source' },
   volume: [1, 0.5],
   muted: [false, true],
   fadeIn: [0, 0.5],
@@ -106,8 +119,8 @@ const values = (prop: string): readonly unknown[] | undefined => (Array.isArray(
 const valuesFor = (kind: PropType, prop: string) => (kind === 'composition' && prop === 'hold' ? [false, true] : values(prop));
 
 /** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
-export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video'];
-const kindOf = (e: Layer): PropType => (e.type === 'composition' || e.type === 'text' || e.type === 'video' ? e.type : 'shape');
+export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image'];
+const kindOf = (e: Layer): PropType => (e.type === 'composition' || e.type === 'text' || e.type === 'video' || e.type === 'image' ? e.type : 'shape');
 /** Props the monkey can set on an element of this kind. */
 export const settable = (kind: PropType) => propsOf(kind).filter((p) => valuesFor(kind, p));
 /** Props whose keyframes it can set: numbers only, so a stop's value interpolates. */
@@ -152,6 +165,29 @@ const nestedIn = (docs: Record<string, Doc>, name: string, seen = new Set<string
  * none that nests its own (a composition cannot nest itself, directly or through others). */
 const nestable = (s: Scope, e: Layer) =>
   Object.keys(s.docs).filter((n) => n !== ROOT && n !== s.name && n !== e.props?.composition && !nestedIn(s.docs, n).has(s.name));
+// ------------------------------------------------------------------ media
+/** The files the project starts with, under media/: two videos and two pictures. */
+export const MEDIA = ['clip.mp4', 'clip2.mp4', 'pic.png', 'pic2.png'] as const;
+/** What a file is, by its extension. */
+export const kindOfFile = (f: string): 'video' | 'image' => (f.endsWith('.mp4') ? 'video' : 'image');
+const base = (f: string) => f.slice(f.lastIndexOf('/') + 1);
+/** Where a file can go: a folder, or another name beside it (never over a file there). */
+const destinations = (s: Scope, f: string) => {
+  const ext = f.slice(f.lastIndexOf('.'));
+  return [`media/sub/${base(f)}`, `media/${base(f).slice(0, -ext.length)}-b${ext}`, `media/sub/x${ext}`].filter((to) => to !== f && !s.files.includes(to));
+};
+/** What an element of a kind can show: a file under media/ by its path, or any file the table knows by its id (a missing
+ * one too, which draws nothing), never what it shows now. */
+const sources = (s: Scope, e: Layer) => {
+  const kind = e.type === 'video' ? 'video' : 'image';
+  return [
+    ...s.files.filter((f) => kindOfFile(f) === kind).map((f) => '/' + f),
+    ...Object.keys(s.table)
+      .filter((id) => kindOfFile(s.table[id]!.path) === kind)
+      .map((id) => 'media:' + id),
+  ].filter((v) => v !== e.props?.src);
+};
+
 export const OPERATIONS: readonly Operation[] = [
   {
     category: 'property',
@@ -309,6 +345,86 @@ export const OPERATIONS: readonly Operation[] = [
       );
       const at = { start: pick(r, [0, 0.5, 1]), x: pick(r, DOMAIN.x as number[]), y: pick(r, DOMAIN.y as number[]) };
       return { op: 'nest_composition', input: { composition: s.name, nested, id, ...at, ...pick(r, [{}, { w: 40, h: 24, fit: 'cover' }]) } };
+    },
+  },
+  {
+    category: 'property',
+    name: 'source',
+    on: ['video', 'image'],
+    enabled: (s, e) => !!e && sources(s, e).length > 0,
+    // Which file the element shows, named by its path or by its id.
+    make: (s, e, r) => edit(s, e!, { props: { src: pick(r, sources(s, e!)) } }),
+  },
+  {
+    category: 'media',
+    name: 'replace',
+    enabled: (s) => s.files.length > 0,
+    // A file replaced in place under its name, by other bytes of its kind (or the same bytes again).
+    make: (s, _, r) => {
+      const f = pick(r, s.files);
+      return { op: 'import_file', input: { name: base(f), data: pick(r, s.variants[kindOfFile(f)]), replace: true } };
+    },
+  },
+  {
+    category: 'media',
+    name: 'import',
+    enabled: (s) => ['new.mp4', 'new.png'].some((n) => !s.files.includes('media/' + n)),
+    // A new file, which no element shows until `source` picks it.
+    make: (s, _, r) => {
+      const name = pick(
+        r,
+        ['new.mp4', 'new.png'].filter((n) => !s.files.includes('media/' + n)),
+      );
+      return { op: 'import_file', input: { name, data: pick(r, s.variants[kindOfFile(name)]) } };
+    },
+  },
+  {
+    category: 'media',
+    name: 'move',
+    enabled: (s) => s.files.some((f) => destinations(s, f).length),
+    // Renamed or filed in a folder by move_media: every element names it by its id, so each draws the same.
+    make: (s, _, r) => {
+      const f = pick(
+        r,
+        s.files.filter((x) => destinations(s, x).length),
+      );
+      const id = Object.keys(s.table).find((k) => s.table[k]!.path === f);
+      return { op: 'move_media', input: { media: id && r() < 0.5 ? 'media:' + id : f, to: pick(r, destinations(s, f)) } };
+    },
+  },
+  {
+    category: 'media',
+    name: 'stray',
+    enabled: (s) => s.files.some((f) => destinations(s, f).length),
+    // Moved outside MOGA: the project finds it again by its size and hash (ops/media-ids.ts).
+    make: (s, _, r) => {
+      const f = pick(
+        r,
+        s.files.filter((x) => destinations(s, x).length),
+      );
+      return { op: OUTSIDE, input: { from: f, to: pick(r, destinations(s, f)) } };
+    },
+  },
+  {
+    category: 'media',
+    name: 'lose',
+    enabled: (s) => s.files.length > 0,
+    // Deleted outside MOGA: an element showing it draws nothing until it is relinked or imported again. Mostly a file
+    // the table knows (one an element has named), so relink has something to do.
+    make: (s, _, r) => {
+      const known = s.files.filter((f) => Object.values(s.table).some((e) => e.path === f));
+      return { op: OUTSIDE, input: { from: pick(r, known.length && r() < 0.8 ? known : s.files), to: null } };
+    },
+  },
+  {
+    category: 'media',
+    name: 'relink',
+    enabled: (s) => s.missing.length > 0,
+    // A missing file pointed at other bytes of its kind: it keeps its id, so every element showing it shows them.
+    make: (s, _, r) => {
+      const src = pick(r, s.missing);
+      const f = s.table[src.slice('media:'.length)]!.path;
+      return { op: 'relink_media', input: { media: src, name: base(f), data: pick(r, s.variants[kindOfFile(f)]) } };
     },
   },
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
