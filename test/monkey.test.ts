@@ -39,6 +39,7 @@ const child: Doc = {
   meta: { ...meta, duration: 4, background: 'transparent' },
   elements: [
     { id: 'dot', type: 'shape', props: { x: 20, y: 20, w: 8, h: 8, fill: '#ff0000' }, anim: [{ prop: 'x', at: 0, from: 10, to: 80, ease: 'linear', dur: 4 }] },
+    { id: 'word', type: 'text', start: 1, end: 3, props: { x: 40, y: 40, text: 'A', fontSize: 10, color: '#000000' } },
   ],
 };
 const film: Doc = {
@@ -48,14 +49,18 @@ const film: Doc = {
     { id: 'box', type: 'shape', props: { x: 32, y: 32, w: 20, h: 12, fill: '#ffc600' } },
     { id: 'label', type: 'text', start: 0.5, end: 2.5, props: { x: 48, y: 50, text: 'Hi', fontSize: 12, color: '#000000' } },
     { id: 'inner', type: 'composition', start: 0, end: 2, props: { composition: 'child', x: 60, y: 30, w: 48, h: 32, in: 1 } },
+    { id: 'clip', type: 'video', start: 1, end: 3, props: { src: '/media/clip.mp4', x: 20, y: 44, w: 32, h: 18, in: 0.5 } },
   ],
 };
 
 for (const seed of [1, 2, 3]) {
-  test(`monkey ${seed}: after each of 120 random operations, frame keys equal a cold project's, and the same files give the same keys`, async () => {
+  test(`monkey ${seed}: after each of 400 random operations, frame keys equal a cold project's, and the same files give the same keys`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-'));
     fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'monkey' }));
     fs.mkdirSync(path.join(dir, 'compositions'));
+    // Keys read a video's file stamp, not its pixels: any bytes will do until the pixel oracle.
+    fs.mkdirSync(path.join(dir, 'media'));
+    fs.writeFileSync(path.join(dir, 'media', 'clip.mp4'), 'not a video');
     const ctx = createContext(dir);
     try {
       await registry.run('put_composition', { name: 'child', composition: child }, ctx);
@@ -71,8 +76,8 @@ for (const seed of [1, 2, 3]) {
       let undoable = 0,
         redoable = 0;
       const tally: Record<string, number> = {};
-      for (let i = 0; i < 120; i++) {
-        const s: State = { doc: JSON.parse(read('film')), undoable, redoable };
+      for (let i = 0; i < 400; i++) {
+        const s: State = { docs: { film: JSON.parse(read('film')), child: JSON.parse(read('child')) }, undoable, redoable };
         const { operation, element, step } = nextStep(s, r);
         const label = `step ${i} ${operation.category}.${operation.name}${element ? ' on ' + element.id : ''}: ${JSON.stringify(step.input)}`;
         try {
