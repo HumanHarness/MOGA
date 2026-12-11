@@ -10,6 +10,18 @@ import type { Doc, Layer } from '../core/types.ts';
 const FRAMES = 48;
 const meta = { width: 64, height: 48, fps: 8, duration: FRAMES / 8, background: '#ffffff' };
 
+// A clip's or a nested composition's timing as the Studio edits it: `in`, `rate` and a delay (`start` prop) by hand,
+// or a trim of the left edge that moves `in` by as much.
+function retime(e: Layer, r: () => number): Layer {
+  const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
+  if (r() < 0.4) {
+    const shift = pick([1, 2, -1]) / 8;
+    const start = Math.max(0, Number(e.start ?? 0) + shift);
+    return { ...e, start, props: { ...e.props, in: Math.max(0, Number(e.props?.in ?? 0) + (start - Number(e.start ?? 0)) * Number(e.props?.rate ?? 1)) } };
+  }
+  return { ...e, props: { ...e.props, [pick(['in', 'rate', 'start'])]: pick([0, 0.25, 0.5, 1, 2]) || undefined } };
+}
+
 function random(seed: number) {
   return () => {
     seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) | 0;
@@ -28,8 +40,10 @@ test('keys reused across snapshots equal cold keys after 600 random edits', () =
     end: int(3, 6),
     props: { x: 10 + i * 8, y: 20, w: 10, h: 8, fill: '#336699' },
   }));
+  layers.push({ id: 'clip', type: 'video', start: 1, end: 5, props: { src: '/media/clip.mp4', x: 30, y: 20, w: 20, h: 12, in: 0.5 } });
   let next = 5;
   const edits: ((l: Layer[]) => Layer[])[] = [
+    (l) => l.map((e) => (e.type === 'video' ? retime(e, r) : e)),
     (l) =>
       l.map((e, i) =>
         i === int(0, l.length - 1)
@@ -144,6 +158,15 @@ test('group keys reused across snapshots equal cold keys in nested, grouped, tra
       anim: i ? [] : [{ prop: 'x', at: 0, from: 10, to: 30, ease: 'linear', dur: 5 }],
     }));
   const lists: Record<'top' | 'inner' | 'child', Layer[]> = { top: shapes('t'), inner: shapes('i'), child: shapes('c') };
+  lists.inner.push({ id: 'clip', type: 'video', start: 0, end: 3, props: { src: '/media/clip.mp4', x: 30, y: 20, w: 20, h: 12, in: 0.5 } });
+  let nest: Layer = {
+    id: 'nest',
+    type: 'composition',
+    start: 0,
+    end: 6,
+    props: { composition: 'child', x: 20 },
+    anim: [{ prop: 'rate', at: 2, from: 1, to: 1.5, dur: 1 }],
+  };
   // A themed position: the same document places the element elsewhere in dark.
   lists.top[2] = { ...lists.top[2]!, props: { ...lists.top[2]!.props, x: '{space.pad}' } };
   const tokens = { space: { pad: { $type: 'number', $value: 12, $extensions: { dark: 24 } } } };
@@ -156,6 +179,12 @@ test('group keys reused across snapshots equal cold keys in nested, grouped, tra
     return l.map((e, i) => (i === at ? f(e) : e));
   };
   const edits: (() => void)[] = [
+    () => {
+      lists.inner = lists.inner.map((e) => (e.type === 'video' ? retime(e, r) : e));
+    },
+    () => {
+      nest = retime(nest, r);
+    },
     () => {
       const k = pick(['top', 'inner', 'child'] as const);
       lists[k] = one(lists[k], (e) => ({
@@ -222,18 +251,7 @@ test('group keys reused across snapshots equal cold keys in nested, grouped, tra
       version: 2,
       meta,
       ...(camera ? { camera } : {}),
-      elements: [
-        ...lists.top,
-        { id: 'grp', type: 'composition', start: 1, end: 5, ...(transition ? { transition } : {}), elements: lists.inner },
-        {
-          id: 'nest',
-          type: 'composition',
-          start: 0,
-          end: 6,
-          props: { composition: 'child', x: 20 },
-          anim: [{ prop: 'rate', at: 2, from: 1, to: 1.5, dur: 1 }],
-        },
-      ],
+      elements: [...lists.top, { id: 'grp', type: 'composition', start: 1, end: 5, ...(transition ? { transition } : {}), elements: lists.inner }, nest],
       precomps: { child: { version: 2, meta: { ...meta, fps: childFps }, elements: lists.child } },
     };
     const theme = step % 7 ? 'light' : 'dark';
