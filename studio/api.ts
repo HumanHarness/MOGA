@@ -1,3 +1,5 @@
+import type { Download, FetchedMedia, PendingMedia } from '../core/library.ts';
+import type { DownloadResult } from '../core/download-rpc.ts';
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, TimelineOverview, TimelineReply } from '../core/timeline-rpc.ts';
 import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
@@ -77,6 +79,10 @@ export async function op<T>(name: string, input: object = {}, s: Win = here(), s
   );
 }
 
+export function rpc(name: 'fetch_media', input: RpcInput<'fetch_media'> & { list: true }, s?: Win, signal?: AbortSignal): Promise<PendingMedia[]>;
+export function rpc(name: 'fetch_media', input: RpcInput<'fetch_media'> & { list?: false }, s?: Win, signal?: AbortSignal): Promise<FetchedMedia[]>;
+export function rpc(name: 'downloads', input: { cancel?: undefined }, s?: Win, signal?: AbortSignal): Promise<Download[]>;
+export function rpc<Id extends string>(name: 'downloads', input: { cancel: Id }, s?: Win, signal?: AbortSignal): Promise<DownloadResult<Id>>;
 export function rpc<Q extends RpcInput<'timeline'>>(
   name: 'timeline',
   input: Q & Record<Exclude<keyof Q, keyof RpcInput<'timeline'>>, never>,

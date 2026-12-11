@@ -2,7 +2,7 @@ import { keymap, mount, Text, View } from 'nsh';
 import { projectId } from '../api';
 import { bring, mediaDownloadHeard, mediaHeard, mediaState, waiting } from '../features/media-state';
 import { MediaChip } from '../features/preview-media';
-import { dismiss, jobs } from '../features/imports';
+import { dismiss, jobs, stopJob } from '../features/imports';
 import { focusScope, newScope, ScopeContext } from '../scope';
 import { composition, reviseProject } from '../store';
 
@@ -18,6 +18,7 @@ keymap.bind(
     f1: () => editor.run(() => void bring([file])),
     f2: () => editor.run(() => projectId.set('editor')),
     f3: () => editor.run(() => dismiss()),
+    f4: () => editor.run(() => jobs()[0] && stopJob(jobs()[0].id)),
     f5: () => {
       editor.run(() => void bring([file]));
       other.run(() => void bring([file]));
@@ -29,7 +30,18 @@ keymap.bind(
     f11: () => editor.run(reviseProject),
     f9: () =>
       editor.run(() => {
-        mediaDownloadHeard({ id: 'download', url: 'later:' + path, label: path, status: 'downloading', received: 45, total: 100, attempt: 1 });
+        mediaDownloadHeard({
+          id: 'download',
+          rate: 0,
+          resumedFrom: 0,
+          started: new Date().toISOString(),
+          url: 'later:' + path,
+          label: path,
+          status: 'downloading',
+          received: 45,
+          total: 100,
+          attempt: 1,
+        });
       }),
     f10: () => editor.run(() => void mediaHeard(path)),
   },

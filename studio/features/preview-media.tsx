@@ -10,7 +10,7 @@ import { Chip } from '../ui/chip';
 import { fileUrl } from '../api';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { mediaFile, reference } from '../store';
-import { scopedComputed } from '../scope';
+import { bind, scopedComputed } from '../scope';
 import { bring, mediaState, waiting, type MediaState } from './media-state';
 import { size } from './imports';
 import { openMissing } from './missing';
@@ -46,23 +46,29 @@ export function MediaChip() {
       : w().coming.length
         ? tr('preview.media_chip_coming', { n: w().coming.length, pct: pct(w().progress) })
         : tr('preview.media_chip_elsewhere', { n: w().elsewhere.length });
-  const press = () => {
-    if (broke().length) return void bring(broke());
+  const press = bind(() => {
+    if (broke().length) return void bring(broke(), true);
     if (missing().length) openMissing(missing()[0]!.path);
-  };
+  });
   const action = () => (broke().length ? tr('preview.media_retry') : missing().length ? tr('missing.handle') : '');
+  // Chip chooses a button or a read-only view when mounted. A failure needs a fresh button.
+  const chip = (actionable: boolean) => (
+    <Chip
+      size="sm"
+      tone={w().failed.length ? 'bad' : away() ? 'neutral' : 'secondary'}
+      icon={w().failed.length ? 'circle-exclamation-point' : away() ? 'cloud-off' : undefined}
+      mark={<CircularProgress size={14} value={() => w().progress} track={() => 'surface-container-lowest'} testID="media-chip-progress" />}
+      label={label()}
+      hint={action() ? tr('preview.media_chip_hint', { what: sentence(), action: action() }) : sentence()}
+      onPress={actionable ? press : undefined}
+      testID={broke().length ? 'media-retry' : missing().length ? 'media-relink' : 'media-chip'}
+    />
+  );
   return (
     <If when={shows()}>
-      <Chip
-        size="sm"
-        tone={w().failed.length ? 'bad' : away() ? 'neutral' : 'secondary'}
-        icon={w().failed.length ? 'circle-exclamation-point' : away() ? 'cloud-off' : undefined}
-        mark={<CircularProgress size={14} value={() => w().progress} track={() => 'surface-container-lowest'} testID="media-chip-progress" />}
-        label={label()}
-        hint={action() ? tr('preview.media_chip_hint', { what: sentence(), action: action() }) : sentence()}
-        onPress={w().failed.length ? press : undefined}
-        testID={broke().length ? 'media-retry' : missing().length ? 'media-relink' : 'media-chip'}
-      />
+      <If when={w().failed.length > 0} else={chip(false)}>
+        {chip(true)}
+      </If>
     </If>
   );
 }
@@ -122,7 +128,7 @@ export function MediaWait() {
             <Button label={tr('missing.handle')} variant="tonal" size="sm" onPress={() => openMissing(s().path)} testID="media-wait-relink" />
           </If>
           <If when={s().phase === 'failed'}>
-            <Button label={tr('preview.media_retry')} variant="tonal" size="sm" onPress={() => void bring([s()])} testID="media-wait-retry" />
+            <Button label={tr('preview.media_retry')} variant="tonal" size="sm" onPress={bind(() => void bring([s()], true))} testID="media-wait-retry" />
           </If>
         </View>
         <If when={!failed() && !away()}>

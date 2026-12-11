@@ -11,19 +11,20 @@ import { Button } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { askFirst } from '../ui/ask';
-import type { MediaState } from '../../core/library.ts';
+import type { MediaState, PendingMedia } from '../../core/library.ts';
 import { base, op, rpc } from '../api';
 import { info, launching, openTab, showLauncher, tellError } from '../store';
-import { here, scoped, scopedComputed } from '../scope';
+import { bind, here, scoped, scopedComputed } from '../scope';
 import { requireSignIn } from './account';
+import { bring } from './media-state';
 import { size } from './imports';
 import { myOrgs } from './org-data';
 import { spot } from '../ui/spot';
-import { act, busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
+import { act, busy, cloudStatusNow, keepMine, lastLine, openTheirs, syncAction, syncStatus, type LiveStatus, type SyncStatus } from './cloud-sync';
 import { movedNow, readReason, toPlan } from './read-only';
 
 /** A media file live sync has not got everywhere yet, as media_state says (only: on one device alone, and why). */
-type Waiting = Pick<MediaState, 'path' | 'phase' | 'size' | 'error' | 'only'>;
+type Waiting = Pick<MediaState, 'path' | 'size' | 'error' | 'only'> & (Pick<MediaState, 'phase' | 'kind'> | { phase: 'ready' });
 /** The cloud project's size and the space it is kept in (own, or an organization's); max: how many cloud projects the
  * person's own space may keep (Free: 3, hub/plans.ts projectsOf), counted: how many it keeps. */
 type Space = { size: number | null; used: number; quota: number | null; org?: string; max?: number | null; counted?: number };
@@ -270,6 +271,12 @@ function onlyLine(w: Waiting, full?: string): string {
 /** The files that are not everywhere yet: on one device alone (and why), or not come; each opens in a tab, and one that
  * failed to come is tried again. */
 function NotEverywhere() {
+  const retry = bind((file: PendingMedia) =>
+    syncAction(async () => {
+      const error = await bring([file], true);
+      if (error) throw error;
+    }),
+  );
   const props = {
     get live() {
       return syncStatus()?.liveSync as Exclude<LiveStatus, { state: 'off' }>;
@@ -308,13 +315,7 @@ function NotEverywhere() {
                 <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{onlyLine(w, props.live.full)}</Text>
               </View>
               {w.phase === 'failed' ? (
-                <Button
-                  label={tr('cloud.file_retry')}
-                  variant="text"
-                  size="sm"
-                  onPress={() => void act('fetch_media', { path: w.path })}
-                  testID="cloud-file-retry"
-                />
+                <Button label={tr('cloud.file_retry')} variant="text" size="sm" disabled={busy()} onPress={() => void retry(w)} testID="cloud-file-retry" />
               ) : null}
             </Press>
           ))}

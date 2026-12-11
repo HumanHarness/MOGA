@@ -492,3 +492,42 @@ async function mediaState(base: string) {
   });
 }
 void mediaState;
+
+async function downloadReplies(base: string, id: string) {
+  // @ts-expect-error list is a boolean
+  void requestOperation(base, 'fetch_media', { list: 'yes' });
+  // @ts-expect-error cancellation takes the download id
+  void requestOperation(base, 'downloads', { path: 'media/file' });
+  const listed = await (await requestOperation(base, 'fetch_media', { list: true, path: 'ignored' })).json();
+  if (listed.ok) {
+    listed.result[0].size.toFixed();
+    // @ts-expect-error a pending file has no imported name
+    void listed.result[0].name;
+  }
+  const fetched = await (await requestOperation(base, 'fetch_media', {})).json();
+  if (fetched.ok) {
+    fetched.result[0].name.toLowerCase();
+    // @ts-expect-error fetching returns the file that arrived without a byte count
+    void fetched.result[0].size;
+  }
+  const all = await (await requestOperation(base, 'downloads', { cancel: '' })).json();
+  if (all.ok) all.result.map((d) => [d.started, d.rate, d.resumedFrom, d.project, d.total]);
+  const one = await (await requestOperation(base, 'downloads', { cancel: 'd-1' })).json();
+  if (one.ok) {
+    one.result.id.toLowerCase();
+    // @ts-expect-error stopping one download returns one record
+    one.result.map(() => 0);
+  }
+  const either = await (await requestOperation(base, 'downloads', { cancel: id })).json();
+  if (either.ok) {
+    // @ts-expect-error an empty id lists downloads
+    void either.result.id;
+  }
+  rpcOperation('downloads', {
+    fr: 'FR1',
+    description: 'Read downloads',
+    // @ts-expect-error progress includes the rate, start time and resumed byte count
+    run: () => [{ id, url: id, label: id, status: 'checking', received: 0, total: null, attempt: 1 }],
+  });
+}
+void downloadReplies;

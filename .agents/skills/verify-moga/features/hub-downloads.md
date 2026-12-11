@@ -17,6 +17,7 @@ Library → filter 在线, or the rail's 素材市场 switch (the Marketplace pa
 
 - `node --test test/download.test.ts`: a local server that cuts, stalls, ignores Range and answers 503/429.
 - `node --test test/hub.test.ts`: the Hub's ranged blob answers (206, 416, counted once) and `hub_import` progress.
+- Deferred media: build with `pnpm studio:web`, then run `node --import ./test/home.ts --test --test-force-exit test/studio-media-state.test.ts`. Retry a failed picture from the composition, its file tab, the library and the cloud panel. Each restores the original bytes. Stop a download from the library and check its server id and cancellation. The cloud panel retry uses a live-sync status fixture.
 - Studio, light and dark: `pnpm hub:local`, a slow flaky front on 8789 for it (first request per blob cut halfway, second 503 with Retry-After), `MOGA_HUB_URL=http://127.0.0.1:8789 moga serve`, then `cd studio && nsh test --target web test/download-shots.test.tsx`.
 
 ## Gotchas
