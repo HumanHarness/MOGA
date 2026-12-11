@@ -154,24 +154,11 @@ export const project_settings = rpcOperation('project_settings', {
 export const IN_PROJECT = [project_cover, set_cover, project_settings];
 
 export const PROJECT_OPERATIONS: Operation[] = [
-  {
-    name: 'new_project',
+  rpcOperation('new_project', {
     writes: true,
     fr: 'FR1',
     description:
       "Make a project: a new one (moga.json, compositions/, assets/, media/) holding its main composition `main` (1920×1080, 30 fps, 10 s, no element yet; titled in lang). In dir, or a folder named after it in the MOGA home. MOGA's sample project is not made here: it is the official project package @moga/sample (Chinese) or @moga/sample-en, opened with hub_import. Returns its id and its composition.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string', minLength: 1, maxLength: 80, description: 'Project name' },
-        dir: { type: 'string', description: 'Folder to make it in (default: one named after it in the MOGA home)' },
-        lang: {
-          type: 'string',
-          description: "The person's language: zh (and zh-Hant) titles the main composition in Chinese, anything else in English. Default en.",
-        },
-      },
-    },
     positional: ['name'],
     run: async (ctx, i) => {
       const p = projects.newProject(i.name, i.dir);
@@ -187,7 +174,7 @@ export const PROJECT_OPERATIONS: Operation[] = [
       );
       return { ...p, composition: main.name };
     },
-  },
+  }),
   rpcOperation('rename_project', {
     writes: true,
     idempotent: true,

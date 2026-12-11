@@ -432,22 +432,6 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
   return { ...openProject(dir), ...(later.length ? { later: later.length } : {}) };
 }
 
-/** open_pack's input: a packed project or a package, by its bytes or where it is. */
-export const OPEN_PACK_INPUT = {
-  type: 'object',
-  properties: {
-    data: { type: 'string', description: 'The file, base64' },
-    path: { type: 'string' },
-    name: { type: 'string', maxLength: 80 },
-    url: {
-      type: 'string',
-      description:
-        "Where it is on the web. Alone (no data or path), it is downloaded from there: a .moga file on a server that sends parts of files opens once its documents are in, and its large media come after it (fetch_media); a package is downloaded whole. With data, a package's record keeps it.",
-    },
-    builds: { type: 'object', description: "A package: its components' modules by tag (the Hub's live preview has them)" },
-  },
-} as const;
-
 /** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. Given only a
  * url, it is downloaded from there: a .moga file is read in pieces where the server can (open-link.ts), so it opens
  * before its large media are in. */

@@ -181,7 +181,7 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
     !WEB && {
       label: tr(platform.os === 'macos' ? 'launcher.menu.reveal_mac' : 'launcher.menu.reveal'),
       icon: 'folder-search',
-      onSelect: () => void op('reveal', { path: p.dir }).catch((e: Error) => launchNote.set({ text: e.message, error: true })),
+      onSelect: () => void rpc('reveal', { path: p.dir }, at).catch((e: Error) => at.run(() => launchNote.set({ text: e.message, error: true }))),
       testID: `project-menu-reveal-${id}`,
     },
     { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir), testID: `project-menu-path-${id}` },

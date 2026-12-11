@@ -66,6 +66,22 @@ export const CLOSE_PROJECT = {
     'Close it first wherever it is open: stop the AI answering in it (as the stop button does) and let go of what serves it (its live updates, folder watches and renderer), so a Studio window on it goes back to the start screen or closes. Never the project an agent itself works in.',
 } as const;
 
+/** open_pack's input: a packed project or a package, by its bytes or where it is. */
+export const OPEN_PACK_INPUT = {
+  type: 'object',
+  properties: {
+    data: { type: 'string', description: 'The file, base64' },
+    path: { type: 'string' },
+    name: { type: 'string', maxLength: 80 },
+    url: {
+      type: 'string',
+      description:
+        "Where it is on the web. Alone (no data or path), it is downloaded from there: a .moga file on a server that sends parts of files opens once its documents are in, and its large media come after it (fetch_media); a package is downloaded whole. With data, a package's record keeps it.",
+    },
+    builds: { type: 'object', description: "A package: its components' modules by tag (the Hub's live preview has them)" },
+  },
+} as const;
+
 export const rpcInputs = {
   ...projectCoverInputs,
   ...fileImportInputs,
@@ -237,6 +253,21 @@ export const rpcInputs = {
       close: CLOSE_PROJECT,
     },
   },
+  new_project: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      name: { type: 'string', minLength: 1, maxLength: 80, description: 'Project name' },
+      dir: { type: 'string', description: 'Folder to make it in (default: one named after it in the MOGA home)' },
+      lang: {
+        type: 'string',
+        description: "The person's language: zh (and zh-Hant) titles the main composition in Chinese, anything else in English. Default en.",
+      },
+    },
+  },
+  open_pack: OPEN_PACK_INPUT,
+  export_project: { type: 'object', properties: { to: { type: 'string', description: 'The folder to put it in (default: the first indexed folder)' } } },
+  reveal: { type: 'object', required: ['path'], properties: { path: { type: 'string', minLength: 1 } } },
   list_projects: empty,
   working_projects: empty,
   open_project: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
@@ -267,6 +298,10 @@ export type RpcResults = CurvePresetResults &
   Record<NoteThreadOperation, Note> & {
     project_settings: { name: string; about: string; lang: string; dir: string };
     rename_project: ProjectEntry;
+    new_project: ProjectEntry & { composition: string };
+    open_pack: ProjectEntry & { later?: number };
+    export_project: ProjectEntry;
+    reveal: { path: string };
     duplicate_project: ProjectEntry;
     move_project: ProjectEntry & { was: string };
     forget_project: { id: string };
