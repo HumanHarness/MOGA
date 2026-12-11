@@ -132,6 +132,22 @@ and existing components are rewritten into it, by AI, in bulk.
   timeline. Keyframes are the AI's to set and the user's to adjust. Parameter ids are stable: when the AI edits the
   code, keyframes the user set on a parameter stay on it. Inside one layer the AI can write several nodes wired into
   a small node graph and expose only the parameters it chooses on the layer.
+- **Errors and lint, in Rust.** The format's parser and lint are Rust, in the engine crate, so the same checks run
+  natively, in Wasm and behind MCP. Every error names its line, column and parameter, and what was expected (a type,
+  a range, a list of values). A misspelt name gets "did you mean `xxx`"; an unsupported construct gets the supported
+  way to write it. Small slips (a missing unit, a colour in another notation) are fixed by lint, which says what it
+  changed. Every error and fix is also written as structured JSON, so an agent reads them through MCP and fixes the
+  code itself.
+- **Parameter ids are stable, not permanent.** Stable means an id is never changed by accident; a parameter can still
+  be deleted on purpose. The engine compares the parameter ids of the old and new version of a layer's code to tell
+  what happened:
+  - **Renamed:** only the display name changes; the id and its keyframes stay.
+  - **Deleted:** the id is gone. If it had keyframes, the edit says first how many will be deleted, and it can be
+    undone.
+  - **Type changed:** keyframes are converted where the types allow it (a number to a length, say); otherwise the edit
+    says which keyframes will be cleared.
+  - **Lint warns** when an AI rewrite drops one id and adds another that looks like the same parameter (same name or
+    type, the old one keyframed): the usual way keyframes would be lost by accident.
 - **Effects as shader nodes.** What CSS filters and WebGL code layers do today becomes WGSL passes the engine runs
   between layers, nodes in the same graph.
 - **WebKit later, as a plugin.** Once the engine is stable, an `html` element (a frozen website, a three.js page) can
