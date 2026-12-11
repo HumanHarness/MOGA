@@ -8,7 +8,7 @@ import type { Doc } from '../../core/types.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
 import { child, film, other } from './fixture.ts';
-import { nextStep, ROOT, type Operation, type Rand, type State, type Step } from './catalogue.ts';
+import { kindOfFile, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
 import type { Layer } from '../../core/types.ts';
 
 export function random(seed: number): Rand {
@@ -18,16 +18,22 @@ export function random(seed: number): Rand {
   };
 }
 
-/** A new project holding the fixture; `clip` is the video's bytes or the file to copy (once: a file replaced in place
- * renders again, ops/frame-keys.ts). */
-export async function monkeyProject(clip: string | Buffer) {
+/** The media files the project starts with, by name under media/: two videos and two pictures, each pair different. */
+export type Media = Record<(typeof MEDIA)[number], string | Buffer>;
+
+/** A new project holding the fixture; `media` gives each file's bytes or the file to copy. */
+export async function monkeyProject(media: Media) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-'));
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'monkey' }));
   fs.mkdirSync(path.join(dir, 'compositions'));
   fs.mkdirSync(path.join(dir, 'media'));
-  const to = path.join(dir, 'media', 'clip.mp4');
-  if (typeof clip === 'string') fs.copyFileSync(clip, to);
-  else fs.writeFileSync(to, clip);
+  const bytes = Object.fromEntries(MEDIA.map((n) => [n, typeof media[n] === 'string' ? fs.readFileSync(media[n]) : media[n]])) as Record<string, Buffer>;
+  for (const n of MEDIA) fs.writeFileSync(path.join(dir, 'media', n), bytes[n]!);
+  // What import and relink bring in: any file's bytes, by kind.
+  const variants = {
+    video: MEDIA.filter((n) => kindOfFile(n) === 'video').map((n) => bytes[n]!.toString('base64')),
+    image: MEDIA.filter((n) => kindOfFile(n) === 'image').map((n) => bytes[n]!.toString('base64')),
+  };
   const ctx = createContext(dir);
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);
@@ -40,40 +46,67 @@ export async function monkeyProject(clip: string | Buffer) {
       .filter((f) => f.endsWith('.json'))
       .map((f) => f.slice(0, -5))
       .sort();
-  // Monkey changes on the undo stack, and undone ones that redo can put back.
-  let undoable = 0,
-    redoable = 0;
+  /** The files under media/, as paths in the project (media/…), sorted. */
+  const mediaFiles = () =>
+    (fs.readdirSync(path.join(dir, 'media'), { recursive: true }) as string[])
+      .map((f) => 'media/' + f.split(path.sep).join('/'))
+      .filter((f) => fs.statSync(path.join(dir, f)).isFile())
+      .sort();
+  const table = () => {
+    const f = path.join(dir, 'library', 'media.json');
+    return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as State['table']) : {};
+  };
   return {
     dir,
     ctx,
     read,
     names,
-    /** Every file the keys read (the compositions, by name, and the media table), as one string: equal files, equal
-     * project. */
-    files: () => [...names().map((n) => n + '\n' + read(n)), fs.readFileSync(path.join(dir, 'library', 'media.json'), 'utf8')].join('\0'),
+    mediaFiles,
+    /** Every file the keys read, as one string: equal files, equal project. The compositions by name, the media table,
+     * and each media file by its path, size and age, as a key reads it (ops/frame-keys.ts stamp). */
+    files: () =>
+      [
+        ...names().map((n) => n + '\n' + read(n)),
+        JSON.stringify(table()),
+        ...mediaFiles().map((f) => {
+          const st = fs.statSync(path.join(dir, f));
+          return `${f}=${st.size}-${Math.round(st.mtimeMs)}`;
+        }),
+      ].join('\0'),
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
-      const s: State = { docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])), undoable, redoable };
+      const history = (await registry.run('undo_state', {}, ctx)) as { undo: unknown; redo: unknown };
+      const s: State = {
+        docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])),
+        table: table(),
+        files: mediaFiles(),
+        // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
+        missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
+        variants,
+        undoable: history.undo ? 1 : 0,
+        redoable: history.redo ? 1 : 0,
+      };
       const next = nextStep(s, r);
       const { operation, element, step } = next;
-      const label = `step ${i} ${operation.category}.${operation.name}${element ? ' on ' + element.id : ''}: ${JSON.stringify(step.input)}`;
+      const label = `step ${i} ${operation.category}.${operation.name}${element ? ' on ' + element.id : ''}: ${JSON.stringify(step.input, (k, v) => (k === 'data' ? `<${String(v).length} base64>` : v))}`;
       try {
-        await registry.run(step.op, step.input, ctx);
+        if (step.op === OUTSIDE) outside(dir, step.input as Outside);
+        else await registry.run(step.op, step.input, ctx);
       } catch (e) {
         throw new Error(`${label} was refused: ${(e as Error).message}`, { cause: e });
-      }
-      if (operation.name === 'undo') {
-        undoable--;
-        redoable++;
-      } else if (operation.name === 'redo') {
-        undoable++;
-        redoable--;
-      } else {
-        undoable++;
-        redoable = 0;
       }
       return { ...next, label };
     },
     remove: () => fs.rmSync(dir, { recursive: true, force: true }),
   };
+}
+
+/** A change made to the project's files outside MOGA, as a person does in Finder or a sync tool does. */
+function outside(dir: string, o: Outside) {
+  const from = path.join(dir, o.from);
+  if (o.to === null) fs.rmSync(from);
+  else {
+    fs.mkdirSync(path.dirname(path.join(dir, o.to)), { recursive: true });
+    fs.renameSync(from, path.join(dir, o.to));
+  }
 }

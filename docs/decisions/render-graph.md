@@ -174,7 +174,7 @@ nesting, media, or the order of adjustments and the camera.
 | #   | What                                                                                                                                                                                           | Operations                                                                                                                                         | Covered                       | Oracle                            |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------- |
 | 1   | Switching which composition is nested; the nested composition's size, fps, duration and ground; renaming or deleting it                                                                        | `edit_elements` (`composition`), `set_format`, `patch_composition` on `/meta`, `rename`, `nest_composition`, `nest_elements`, `delete_composition` | yes, but `nest_elements`      | keys + pixels, files              |
-| 2   | Media replaced in place, relinked, moved or switched (`src`); image elements                                                                                                                   | `import_file`, `relink_media`, `move_media`, `edit_elements` (`src`)                                                                               | no (video: partly)            | keys + pixels, files              |
+| 2   | Media replaced in place, relinked, moved or switched (`src`); image elements                                                                                                                   | `import_file`, `relink_media`, `move_media`, `edit_elements` (`src`)                                                                               | yes                           | keys + pixels, files              |
 | 3   | Adjustment and camera: grades, curve and LUT, the camera's props and keyframes, lens and depth, the adjustment's place among the elements                                                      | `add_adjustment`, `edit_elements` (`@camera`, adjustment props, `order`), `move_element`                                                           | no                            | keys + pixels                     |
 | 4   | Tokens and theme: a colour or size the elements name                                                                                                                                           | `put_token`, `delete_token`, `import_tokens`                                                                                                       | no                            | keys + pixels, files              |
 | 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | no                            | keys + pixels                     |
@@ -192,7 +192,13 @@ start and end; retime (`in`, `rate`, `loop`, `hold`); restack; undo and redo. Ro
 to nest (`child` and `other`, which differ in size, fps, length and ground; `test/monkey/fixture.ts`), and the monkey
 switches which one an element shows, changes a nested one's format, duration and ground, renames, deletes and makes
 them again under four names, and nests one more in the film. An element left naming a deleted composition draws
-nothing, and is still edited.
+nothing, and is still edited. Row 2: two videos and two pictures (an image element in the film); the monkey switches
+which file a video or picture shows (by path or by id, a missing one too), replaces a file in place (`import_file`
+with `replace`), imports a new one, moves it (`move_media`, by path or id), moves or deletes it by hand outside MOGA,
+and relinks a missing one (`relink_media`). The key monkey's cold project forgets every kept value of the process
+(`clearMemos`), so a value kept past a change of its inputs shows as a key unlike a cold one. A preview key names no
+file stamp by design (`core/bake-key.ts`), so the pixel oracle holds it to one picture only while the media bytes stay
+the same.
 
 What the first runs found:
 
@@ -212,6 +218,12 @@ What the first runs found:
   until `retime` existed: `set` picks one prop of some thirty, so a video's `rate` came up once in a thousand steps.
   Keying a nested composition without its meta (its head) is caught by the pixel oracle once row 1 changes a nested
   composition's ground (seed 3, step 23), and missed by the catalogue before it in 150 steps.
+- **A file moved by `move_media`, or by hand, drew nothing** until the next edit of a composition: `Project.compiled`
+  was kept until a composition, asset, token or component file changed, and the media table was not among them, so the
+  stage doc kept the file's old path. Its inputs now include the table and the file each id names (found by the key
+  monkey once its cold project cleared kept values; `test/import.test.ts`).
+- **Mutant:** a file's stamp left out of the render key (its path kept) is caught by the pixel oracle when a video is
+  replaced in place (seed 3, step 52).
 - **A render failed once with "no picture for frame 0"** (`ops/frame-grab.ts`: five begin-frames without a screenshot)
   while two pixel oracles ran at once on 4 cores; the same seed passed alone and again beside two others. Not
   reproduced; a render under load that never gets a first picture would fail the same way.

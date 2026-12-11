@@ -1,7 +1,8 @@
 // The monkey test (docs/decisions/render-graph.md, "Operations as states and actions"): random sequences of the
 // operations in test/monkey/catalogue.ts, run through the real registry on the project in test/monkey/project.ts.
 // After every operation the frame keys must be what a cold project computes for the same files, and the same files
-// must always give the same keys (so undo and redo return the keys of the revision they restore). Keys equal to a
+// must always give the same keys (so undo and redo return the keys of the revision they restore). Cold means no value
+// this process kept (ops/memo.ts), so a value kept past a change of what it was made from shows too. Keys equal to a
 // cold project's can still both miss an input; test/monkey-pixels.test.ts checks them against rendered pixels.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ import { propsOf } from '../core/props.ts';
 import type { Compiled } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
+import { clearMemos } from '../ops/memo.ts';
 import { DOMAIN, KINDS, OPERATIONS } from './monkey/catalogue.ts';
 import { monkeyProject, random } from './monkey/project.ts';
 
@@ -32,8 +34,14 @@ test('every prop of every kind the monkey acts on has values or says why not yet
 
 for (const seed of [1, 2, 3]) {
   test(`monkey ${seed}: after each of 400 random operations, frame keys equal a cold project's, and the same files give the same keys`, async () => {
-    // Keys read a video's file stamp, not its pixels: any bytes will do.
-    const p = await monkeyProject(Buffer.from('not a video'));
+    // Keys read a file's stamp, not its pixels: any bytes will do, two of a kind of the same size (a file replaced by
+    // as many bytes still renders again, by its age).
+    const p = await monkeyProject({
+      'clip.mp4': Buffer.from('video one'),
+      'clip2.mp4': Buffer.from('video two'),
+      'pic.png': Buffer.from('picture one'),
+      'pic2.png': Buffer.from('picture two'),
+    });
     try {
       const r = random(seed);
       const keysOf = (c: Compiled) => {
@@ -46,7 +54,9 @@ for (const seed of [1, 2, 3]) {
         const { operation, label } = await p.step(r, i);
         tally[`${operation.category}.${operation.name}`] = (tally[`${operation.category}.${operation.name}`] ?? 0) + 1;
         const warm = JSON.stringify(keysOf(p.ctx.project.compiled({ composition: 'film' })));
+        // Cold: no frame key, compiled composition or other kept value of this process (ops/memo.ts) is reused.
         forgetReusedFrameKeys();
+        clearMemos();
         const cold = JSON.stringify(keysOf(createContext(p.dir).project.compiled({ composition: 'film' })));
         assert.equal(warm, cold, `${label}: kept keys differ from a cold project's`);
         // Warm the kept keys with this revision again, so the next operation reuses them.

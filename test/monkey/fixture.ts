@@ -1,5 +1,5 @@
 // The documents the monkey's project starts with (test/monkey/project.ts): a film with a shape, a text, a nested
-// composition and a video, and two compositions it can nest, `child` (in it at first) and `other`, which differ in
+// composition, a video and a picture, and two compositions it can nest, `child` (in it at first) and `other`, which differ in
 // size, frame rate, length and background, so switching between them or changing either shows in the film.
 import type { Doc } from '../../core/types.ts';
 
@@ -33,5 +33,6 @@ export const film: Doc = {
     { id: 'label', type: 'text', start: 0.5, end: 2.5, props: { x: 48, y: 50, text: 'Hi', fontSize: 12, color: '#000000' } },
     { id: 'inner', type: 'composition', start: 0, end: 2, props: { composition: 'child', x: 60, y: 30, w: 48, h: 32, in: 1 } },
     { id: 'clip', type: 'video', start: 1, end: 3, props: { src: '/media/clip.mp4', x: 20, y: 44, w: 32, h: 18, in: 0.5 } },
+    { id: 'photo', type: 'image', start: 0.5, end: 2.5, props: { src: '/media/pic.png', x: 76, y: 50, w: 24, h: 16, fit: 'cover' } },
   ],
 };

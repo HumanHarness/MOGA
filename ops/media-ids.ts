@@ -28,7 +28,9 @@ type Table = Record<string, MediaEntry>;
 export const MEDIA_REF = /^media:([\p{L}\p{N}_-]{1,48})$/u;
 /** An id alone (not a path). */
 export const MEDIA_ID = /^[\p{L}\p{N}_-]{1,48}$/u;
-const tableFile = (dir: string) => path.join(dir, 'library', 'media.json');
+/** Where a project keeps its media table. */
+export const mediaTableFile = (dir: string) => path.join(dir, 'library', 'media.json');
+const tableFile = mediaTableFile;
 // read once per change of the file: a stage doc is resolved on every frame request
 const cache = new Map<string, { mtime: number; table: Table }>();
 
