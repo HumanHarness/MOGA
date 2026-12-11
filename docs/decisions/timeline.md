@@ -209,9 +209,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   gap ([§7.8](#anatomy)).
 - **Then (TB4).** The rest of a layer's header but the chevron: its type icon pressed opens the eight labels in place of
   its name (and one back to its kind's), written by `set_layers { label }`; its name pressed twice is renamed in place
-  (`edit_elements { name }`); names are cut in the middle (`studio/ui/middle-text.tsx`). Still to come: the chevron and
-  keyframe rows, the keyframe chip, a drag down a switch column, the time ruler and cache bar, and `locked` refused by
-  operations other than `trim_elements`.
+  (`edit_elements { name }`); names are cut in the middle (`studio/ui/middle-text.tsx`).
+- **Then (TB5).** The time ruler over the lanes (`studio/features/timeline-ruler.tsx`): ticks in whole steps far enough
+  apart for their labels, the playhead's head on it, and a press (and on along while held) putting the playhead on the
+  frame under the pointer; under it the cache bar (`studio/features/cache-bar.ts`) from `bakeView`, stale stretches kept
+  after an edit until baked again. Still to come: the chevron and keyframe rows, the keyframe chip, a drag down a switch
+  column, the head drawn as a pentagon, the cache bar's hatching and hover, snapping on the ruler, and `locked` refused by
+  the timeline operations still to come.
 
 ## 7. Interactions
 

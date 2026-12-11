@@ -1,7 +1,8 @@
 // The timeline panel on the web target: opened from the rail, it shows the open composition's rows (its layers here,
 // top first) with their clips; a clip's end dragged left trims it, written once when let go, and the clip stays as
-// short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows; its type icon picks a
-// label colour; its name pressed twice is renamed, and cut in the middle where the headers are narrow. Pictures land in out/studio-nsh/timeline-panel-*.png.
+// short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows;
+// its type icon picks a label colour; its name pressed twice is renamed, and cut in the middle when too long; a press
+// on the time ruler moves the playhead. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open (each test undoes its trim): nsh test --target web test/timeline-panel.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -92,4 +93,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`timeline-panel-renamed-${colorScheme}`));
     await app.keyboard.press('mod+z');
     await app.wait(1500);
+
+    // a press on the time ruler puts the playhead (its head and its line) on the frame under the pointer
+    const ruler = app.layout('id:timeline-ruler')!;
+    await app.drag('id:timeline-ruler', { x: 1 });
+    await app.wait(600);
+    const line = app.layout('id:timeline-playhead')!;
+    expect(Math.abs(line.x - (ruler.x + ruler.width / 2))).toBeLessThan(ruler.width / 50);
+    expect(app.layout('id:timeline-cache-bar')).not.toBeNull();
+    await app.screenshot(out(`timeline-panel-ruler-${colorScheme}`));
   }, 120000);

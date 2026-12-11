@@ -491,3 +491,13 @@ timeline.label_teal:
   de: 'Petrol'
   fr: 'Bleu canard'
   pt: 'Verde-azulado'
+timeline.ruler:
+  en: 'Time ruler: press to move the playhead'
+  zh: '时间刻度：按下移动播放头'
+  zh-Hant: '時間刻度：按下移動播放頭'
+  ja: 'タイムルーラー：押して再生ヘッドを移動'
+  ko: '타임 눈금자: 눌러서 재생 헤드 이동'
+  es: 'Regla de tiempo: pulsa para mover el cabezal'
+  de: 'Zeitlineal: drücken, um den Abspielkopf zu bewegen'
+  fr: 'Règle temporelle : appuyez pour déplacer la tête de lecture'
+  pt: 'Régua de tempo: toque para mover o cursor'

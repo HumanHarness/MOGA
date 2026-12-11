@@ -2,7 +2,8 @@
 // row has its timeline row header (its type icon in its layer label colour, pressed to pick another; its name, cut in
 // the middle when too long and pressed twice to rename it; and a layer's four layer row switches in fixed columns:
 // visible, solo, lock, sound) and a lane with its clips on the composition's clock, the
-// playhead across them. A search field over the headers filters the rows by name; the gap between headers and lanes is
+// playhead across them; over the lanes the time ruler, pressed to move the playhead, and the cache bar
+// (timeline-ruler.tsx). A search field over the headers filters the rows by name; the gap between headers and lanes is
 // dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
 // to trim it (held-timing.ts): only the panel and the playhead move while it is held, and letting go writes one trim.
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
@@ -28,6 +29,7 @@ import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
 import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
+import { TimeRuler } from './timeline-ruler';
 import { rows } from './timeline-rows';
 
 export const TIMELINE = 'timeline';
@@ -88,7 +90,7 @@ function TimelinePane() {
       else={<Empty icon="chart-no-axes-gantt" title={tr('timeline.empty_title')} body={tr('timeline.empty_body')} />}
     >
       <View class="flex-1 px-(--space-2) py-(--space-1)" testID="timeline-panel">
-        <View class="flex-row items-center pb-(--space-1)">
+        <View class="flex-row items-stretch pb-(--space-1)">
           <View style={{ width: headWidth() }}>
             <TextField
               value={query()}
@@ -99,6 +101,8 @@ function TimelinePane() {
               testID="timeline-search"
             />
           </View>
+          <View style={{ width: GAP }} />
+          <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} />
         </View>
         <View class="flex-1 flex-row">
           <View style={{ width: headWidth() }}>
