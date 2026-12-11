@@ -5,7 +5,7 @@ Decisions about how the Studio shows a composition and takes a person's picks. T
 ## 1. No timeline: elements and time are picked on the preview
 
 <a id="no-timeline"></a>
-_Accepted 2026-12-04 (#382)._
+_Accepted 2026-12-04 (#382). To be superseded by [22](#timeline) once that is accepted._
 
 The Studio has no timeline panel. Its jobs moved onto the preview:
 
@@ -536,3 +536,93 @@ An element’s disclosure button opens its values and keyframes under its row: t
   where it rests; its ◇ starts its keyframes at the playhead. Editing a value or keyframe keeps the property order. Extra numeric tracks without a declared position follow the declared properties in property-name order.
 - **Selection and disclosure.** Clicking a row selects it. Its chevron opens or closes its values independently. The toolbar's 调整 operates on the selected element. Start and end use the containing composition's clock. Each endpoint can be trimmed independently. Moving the time position shifts both endpoints by the same number of frames in one edit. Duration displays their difference in frames. The containing composition's document order gives the rows their stable order while trimming. Timing has no keyframes. A sequence places its parts consecutively, so the start of an unattached part follows the preceding part. In an inline composition, clearing the selection shows the composition's camera values and keyframes when it has a camera.
 - Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.
+
+## 22. A timeline under the preview: tracks for a film, one row per element for a shot
+
+<a id="timeline"></a>
+_Proposed 2026-12-11. Supersedes [1](#no-timeline) once accepted. Explored in a clickable
+[prototype](https://claude.ai/artifact/98g6NsWdBCHm88Y7UboKMj)._
+
+**Need.** [1](#no-timeline) named its own costs, and they are what people now hit: a trim is a number typed in the
+tab's values instead of an edge dragged against the film, the order and length of elements cannot be seen, an element
+not drawn at the playhead cannot be picked, and a stretch of time for a note is set with chips on the selection
+toolbar. Once times are on screen, keyframes are too, and they can be picked like elements.
+
+**Decision.** A timeline panel sits under the preview, opened from the play bar and closed back to it (the play bar
+stays either way). How it lays a composition out is the composition's choice, saved in the document:
+
+- **Tracks** (`timeline: "tracks"`, for a film), as in Premiere and DaVinci Resolve. Picture tracks V1, V2, … (a
+  higher number draws on top) and sound tracks A1, A2, …. Any picture element goes on any V track: a video, a picture,
+  a text, a component, a composition. Titles are pictures on a V track; there is no title or caption track, because
+  languages are already `locales/` over the same elements (a caption that must leave as a subtitle file can later be
+  marked with a role, not a track). One element at a time per track.
+- **One row per element** (the default, for a shot), as in After Effects: rows in draw order, the top row drawn on
+  top; a row opens to its keyframed values with their keyframes. Rows are not packed together; a composition with too
+  many rows is split with 预合成 (`nest_elements`).
+- **Nesting goes both ways.** A composition element in a track composition is a shot of its own; a track composition
+  nested in a shot is one element, one row. A double press opens it ([20](#only-compositions-open)).
+
+**Times are always absolute.** Every element keeps its own `start` and `end` (and `track` in a track composition);
+nothing in the document says "after the one before". An agent reads and writes one kind of time whatever the
+composition, and two edits to different elements never rewrite each other ([document model](document-model.md#tracks)).
+
+**Editing is operations.** Every gesture is an operation the CLI, MCP and the Studio share, so an agent does what a
+person does with the same call:
+
+| Gesture | Operation | |
+|---|---|---|
+| Drag an edge | `edit_elements` (`start`/`end`; the head also moves `in`) | exists |
+| Drag an edge with ripple | `edit_elements { ripple }` | new argument |
+| Move, or to another track of the same kind | `edit_elements` (`start`, `end`, `track`); what it lands on is cut away (overwrite) | `track`, `overwrite` new |
+| Slip (Alt-drag a video or a composition) | `edit_elements` (`in`) | exists |
+| Split at the playhead (B) | `split_element { element, at }`: the second half's `in` moves on, keyframes divide at the cut | new |
+| Delete / ripple delete | `delete_elements { ripple }` | `ripple` new |
+| Move keyframes | `move_keyframes` | new |
+| Insert a shot and push the rest | `insert_element { at, ripple }` | new |
+
+`ripple` names the tracks that move with the edit; a person's sync locks decide it in the Studio, an agent names them
+(all by default). A code element or a component split in two needs a clock offset like `in` so its second half draws
+what it drew before.
+
+**Magnetic V1 is a way of editing, not a kind of document.** A switch in the timeline's toolbar (and a key) makes V1
+magnetic, as Final Cut's primary storyline: V1 takes only shots (composition, video, picture) end to end, and a trim,
+delete or move on it is sent with `ripple`, carrying the tracks whose sync lock is on. What is written is still
+absolute times. Like hidden and shown alone ([4](#view-only-visibility)), the switch and the sync locks are kept per
+tab on this device and never reach the document or an agent.
+
+**On the frame.** The box around a picked element gains Figma's handles: drag to move, corners to scale, a knob to
+rotate (Shift snaps 15°). A value with keyframes gets a keyframe at the playhead (`set_param { at }`), one without
+moves where it rests (`set_props`), as After Effects does once a stopwatch is on; written when the hand lets go
+([14](#held-values)). A keyed position shows its path.
+
+**Frame cache.** Frames are cached by what they show (`core/frame-keyer.ts`), not where they sit (#929, #930; #952
+stores each frame losslessly with no encode), so a ripple, a move or a reorder finds the frames it already has and
+repaints only what changed. The timeline shows the same per-frame coverage as the play bar, under its ruler.
+
+**Phases.**
+
+1. The timeline: both layouts, the editing operations above, magnetic V1 and sync locks, handles on the frame.
+2. Feedback from the timeline: a picked element, track, stretch, keyframe or cut becomes the note's subject (`layer`,
+   `layers`, `track`, `t`/`to`, and new `keys` and `cut`), on the same selection toolbar; an agent asked about picked
+   keyframes changes only those, and the timeline shows each changed keyframe before and after to keep or reject.
+3. Effects: an effects panel beside the preview for the picked element or the whole composition, as nodes (as Caddis
+   puts a graph per layer beside its timeline); the render pipeline comes with it.
+
+**Why.** Premiere and Resolve's tracks are the editing model most people know, and are few to learn (picture, sound).
+Final Cut's magnetism is kept where it helps, reordering shots, without a second kind of time an agent must
+understand. After Effects' rows stay for animation inside a shot, where draw order and keyframes matter more than
+cuts. We compared one row per element everywhere (rows explode in a film), tracks everywhere (a shot's draw order and
+keyframes get lost in lanes), CapCut's track per content type (text, stickers and effects are all pictures, so their
+order becomes hard to control) and storing Final Cut's magnetic sequence in the document (an agent would need two time
+models).
+
+**Costs.** Studio UI the Studio did not have, against "the UI stays small": justified by trims and stretches a person
+must judge by eye. A track composition and a shot lay out differently, so a person learns two layouts. Overwrite on
+drop removes what it lands on (undoable). The timeline takes height from the preview on small screens, so it closes to
+the play bar.
+
+**Open questions.** `track` already names, on a note and in `timeline_tracks`, every element showing the same asset; the
+new field needs that word, so the asset grouping is renamed first. Whether `sequence: true` and `attach`
+(`core/sequence.ts`) are migrated to absolute times or kept as an agent's shorthand that compile resolves. Whether the
+timeline is open by default on a desktop.
+

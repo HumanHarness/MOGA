@@ -284,6 +284,26 @@ _Avoid_: 3D path, spline, polyline
 A nested composition marked to put its elements into the depth space of the composition it is in, so an element of that composition can pass in front of some of them and behind others. It keeps its own start and end, but has no camera, ground, transition or box of its own. A composition element naming another composition can be one too: it collapses into the outer space, standing where the element is placed (its x and y put the composition's centre there, its z sets it back).
 _Avoid_: shared group, merged precomp
 
+**Timeline** (时间线):
+The panel under the preview that shows a composition's elements against its time, in tracks or one row per element as the composition says; its edits are operations.
+_Avoid_: sequence (a composition whose parts follow one another, `core/sequence.ts`), storyline
+
+**Track** (轨道):
+A numbered row of a track composition: V1, V2, … hold pictures, a higher number drawn on top; A1, A2, … hold sound. An element names its track; one element at a time on a track.
+_Avoid_: layer, lane, channel
+
+**Ripple** (波纹):
+An edit that moves what comes after it on the tracks it names by as much as it lengthened or shortened the film, so no gap opens or nothing is covered.
+_Avoid_: shift, push, close gap
+
+**Sync lock** (同步锁):
+A track's switch in the Studio saying whether a ripple moves it too. Kept per tab on the device, never in the document.
+_Avoid_: link, track lock (that stops edits)
+
+**Magnetic V1** (磁性):
+A way of editing a track composition in the Studio where V1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
+_Avoid_: magnetic timeline, primary storyline
+
 ### Motion and look
 
 **Motion preset**:

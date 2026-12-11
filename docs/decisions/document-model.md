@@ -146,3 +146,16 @@ external resource loads and no permission to navigate the parent. The raw docume
 does not carry unused modules. Other code elements and linked fonts are reported,
 not silently flattened. System fonts can differ
 across devices. The export is available in the CLI and in Web Studio.
+
+## Tracks: absolute times on numbered rows
+
+<a id="tracks"></a>
+_Proposed 2026-12-11 with the Studio's [timeline](studio.md#timeline)._
+
+A composition laid out in tracks says so (`timeline: "tracks"`, set with `patch_composition`), and each of its elements
+names its row: `track: "V1"` … for pictures (a higher number draws on top, before the element order), `track: "A1"` …
+for sound. Times stay what they are everywhere: `start` and `end` in the composition, `in` for what plays. One element
+at a time on a track (lint `track/overlap`); a gap on V1 shows the ground and is flagged (`film/gap`) unless meant.
+Ripple, split and overwrite are arguments and operations that write these times ([studio](studio.md#timeline)); the
+document never stores "after the one before". A composition without `timeline` draws its elements in order, as now.
+
