@@ -168,24 +168,18 @@ export const HOME_OPERATIONS: Operation[] = [
         ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
       }),
   },
-  {
-    name: 'share_feedback',
+  rpcOperation('share_feedback', {
     writes: true,
     fr: 'FR12',
     description:
       'Share one piece of feedback (a comment or a good or bad mark, by id) with the MOGA team, as the person chose in set_feedback_text: kept as out/feedback/shared/<id>.zip with the feedback as given, the conversation before it (session) and its frame with what was framed boxed (screenshot). The Studio calls it for the feedback that brought the question, once the person said yes; later feedback is shared as it is given. Nothing happens while sharing is off.',
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: { id: { type: 'string' }, session: { type: 'boolean' }, screenshot: { type: 'boolean' } },
-    },
     positional: ['id'],
     run: (ctx, i) =>
       shareFeedback(ctx, i.id, {
         ...(i.session !== undefined ? { session: i.session } : {}),
         ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
       }),
-  },
+  }),
   {
     name: 'track',
     writes: true,
