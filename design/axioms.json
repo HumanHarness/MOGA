@@ -395,6 +395,7 @@
         "core/share-rpc.ts",
         "core/cloud-renders-rpc.ts",
         "core/usage-rpc.ts",
+        "core/org-rpc.ts",
         "core/export-rpc.ts",
         "core/diagnostics-rpc.ts",
         "core/composition-rpc.ts",

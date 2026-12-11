@@ -165,6 +165,7 @@ test/ops-motion.test.ts
 test/ops.test.ts
 test/orchestrate.test.ts
 test/org-life.test.ts
+test/org-rpc.test.ts
 test/packages.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts

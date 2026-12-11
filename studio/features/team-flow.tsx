@@ -8,8 +8,8 @@
 import { openUrl, Scroll, Text, View } from 'nsh';
 import { Button as Press, Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
-import { scoped } from '../scope';
+import { op, rpc } from '../api';
+import { here, scoped } from '../scope';
 import { mode, tell, tellError, uiLocale } from '../store';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -120,17 +120,20 @@ function close() {
 
 /** 下一步：付款. Makes the organization the first time, renames it when the name changed after. */
 async function toPay() {
+  const w = here();
   busy.set(true);
   try {
     const n = name().trim();
     const o = org();
-    if (!o) org.set(await op<Org>('hub_org_create', { name: n }));
-    else if (o.name !== n) org.set(await op<Org>('hub_org_rename', { id: o.id, name: n }));
-    step.set('pay');
+    const made = !o ? await rpc('hub_org_create', { name: n }, w) : o.name !== n ? await rpc('hub_org_rename', { id: o.id, name: n }, w) : o;
+    w.run(() => {
+      org.set(made);
+      step.set('pay');
+    });
   } catch (e) {
-    tellError((e as Error).message, e);
+    w.run(() => tellError((e as Error).message, e));
   } finally {
-    busy.set(false);
+    w.run(() => busy.set(false));
   }
 }
 
@@ -198,6 +201,7 @@ function addEmail(raw: string) {
 
 /** Sends each invitation; one refused leaves the others sent. */
 async function invite() {
+  const w = here();
   const o = org();
   if (!o) return;
   if (draft().trim()) addEmail(draft());
@@ -206,17 +210,19 @@ async function invite() {
   let latest = o;
   for (const email of emails()) {
     try {
-      latest = await op<Org>('hub_org_invite', { id: o.id, email });
+      latest = await rpc('hub_org_invite', { id: o.id, email }, w);
     } catch (e) {
       no.push({ email, why: (e as Error).message });
     }
   }
-  org.set(latest);
-  onChanged?.(o.id);
-  refused.set(no);
-  emails.set(no.map((x) => x.email));
-  busy.set(false);
-  if (!no.length) step.set('done');
+  w.run(() => {
+    org.set(latest);
+    onChanged?.(o.id);
+    refused.set(no);
+    emails.set(no.map((x) => x.email));
+    busy.set(false);
+    if (!no.length) step.set('done');
+  });
 }
 
 const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground';
