@@ -62,6 +62,16 @@ pub enum Item {
         #[serde(default = "two")]
         stroke_width: f64,
     },
+    /// A path built by the format's standard library (`<Rect>`, `<Ellipse>`, `<Polygon>`, `<Star>`), centred on its
+    /// place, already a curve: nothing between the source and the GPU is a string.
+    #[serde(skip)]
+    Geometry {
+        place: Place,
+        path: std::sync::Arc<kurbo::BezPath>,
+        fill: Option<String>,
+        stroke: Option<String>,
+        stroke_width: f64,
+    },
     /// An SVG path in its w × h box (a shape's kind or its `d`), its stroke centred on the outline as SVG draws it.
     #[serde(rename_all = "camelCase")]
     Path {

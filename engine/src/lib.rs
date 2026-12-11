@@ -279,6 +279,31 @@ impl Painter {
                         place.opacity.min(1.0) as f32,
                     );
                 }
+                Item::Geometry {
+                    place,
+                    path,
+                    fill,
+                    stroke,
+                    stroke_width,
+                } => {
+                    tally.items += 1;
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                        continue;
+                    }
+                    path_prim(
+                        &mut out,
+                        parent * placed(place, 0.0, 0.0),
+                        path,
+                        fill,
+                        stroke,
+                        *stroke_width,
+                        place.opacity.min(1.0) as f32,
+                    );
+                }
                 Item::Path {
                     place,
                     w,

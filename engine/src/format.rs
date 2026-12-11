@@ -20,6 +20,9 @@
 //! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+
+use kurbo::BezPath;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
@@ -41,12 +44,93 @@ pub struct Comp {
     pub duration: f64,
     pub background: Option<String>,
     pub nodes: Vec<Node>,
+    /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
+    /// three sizes are built three times
+    pub paths: PathCache,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
+pub struct PathCache(std::sync::Mutex<HashMap<(Kind, [u64; 4]), Arc<BezPath>>>);
+
+impl Clone for PathCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for PathCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PathCache({})", self.len())
+    }
+}
+
+impl PathCache {
+    pub fn len(&self) -> usize {
+        self.0.lock().map_or(0, |m| m.len())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn get(&self, kind: Kind, p: [f64; 4]) -> Arc<BezPath> {
+        let key = (kind, p.map(f64::to_bits));
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 4096 {
+            m.clear();
+        }
+        m.entry(key)
+            .or_insert_with(|| Arc::new(build(kind, p)))
+            .clone()
+    }
+}
+
+/// The standard library's path makers, each centred on (0, 0).
+fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
+    use kurbo::Shape as _;
+    let ring = |n: usize, r: &dyn Fn(usize) -> f64| {
+        let mut p = BezPath::new();
+        for i in 0..n {
+            let th = (i as f64 / n as f64) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
+            let pt = (r(i) * th.cos(), r(i) * th.sin());
+            if i == 0 { p.move_to(pt) } else { p.line_to(pt) }
+        }
+        p.close_path();
+        p
+    };
+    match kind {
+        // w, h, radius
+        Kind::Rect => kurbo::RoundedRect::new(
+            -a / 2.0,
+            -b / 2.0,
+            a / 2.0,
+            b / 2.0,
+            c.min(a / 2.0).min(b / 2.0).max(0.0),
+        )
+        .to_path(0.05),
+        // w, h
+        Kind::Ellipse => kurbo::Ellipse::new((0.0, 0.0), (a / 2.0, b / 2.0), 0.0).to_path(0.05),
+        // sides, radius
+        Kind::Polygon => ring(a.round().clamp(3.0, 256.0) as usize, &|_| b),
+        // points, radius, inner (a fraction of radius)
+        Kind::Star => ring(2 * a.round().clamp(2.0, 256.0) as usize, &|i| {
+            if i % 2 == 0 { b } else { b * c }
+        }),
+        _ => {
+            let _ = d;
+            BezPath::new()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Box,
     Shape,
+    Rect,
+    Ellipse,
+    Polygon,
+    Star,
     Text,
     Group,
 }
@@ -288,6 +372,7 @@ pub enum Type {
     Align,
 }
 
+#[derive(Clone, Copy)]
 struct Spec {
     name: &'static str,
     ty: Type,
@@ -332,6 +417,41 @@ const SHAPE: &[Spec] = &[
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
+const DRAW: [Spec; 3] = [
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+];
+const RECT: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
+const ELLIPSE: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
+const POLYGON: &[Spec] = &[
+    p("sides", Type::Number, true, Some((3.0, 256.0))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
+const STAR: &[Spec] = &[
+    p("points", Type::Number, true, Some((2.0, 256.0))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("inner", Type::Number, true, Some((0.0, 1.0))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
 const TEXT: &[Spec] = &[
     p("text", Type::String, false, None),
     p("font", Type::String, false, None),
@@ -358,6 +478,10 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         None => COMP,
         Some(Kind::Box) => BOX,
         Some(Kind::Shape) => SHAPE,
+        Some(Kind::Rect) => RECT,
+        Some(Kind::Ellipse) => ELLIPSE,
+        Some(Kind::Polygon) => POLYGON,
+        Some(Kind::Star) => STAR,
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => &[],
     };
@@ -369,12 +493,26 @@ fn tag_kind(tag: &str) -> Option<Kind> {
     match tag {
         "Box" => Some(Kind::Box),
         "Shape" => Some(Kind::Shape),
+        "Rect" => Some(Kind::Rect),
+        "Ellipse" => Some(Kind::Ellipse),
+        "Polygon" => Some(Kind::Polygon),
+        "Star" => Some(Kind::Star),
         "Text" => Some(Kind::Text),
         "Group" => Some(Kind::Group),
         _ => None,
     }
 }
-const TAGS: &[&str] = &["Composition", "Box", "Shape", "Text", "Group"];
+const TAGS: &[&str] = &[
+    "Composition",
+    "Box",
+    "Shape",
+    "Rect",
+    "Ellipse",
+    "Polygon",
+    "Star",
+    "Text",
+    "Group",
+];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // diagnostics
@@ -605,6 +743,7 @@ impl Compiler<'_> {
             duration: num("duration", 5.0),
             background,
             nodes,
+            paths: PathCache::default(),
         })
     }
 
@@ -1533,7 +1672,7 @@ impl Comp {
     pub fn frame(&self, t: f64) -> Frame {
         let mut items = vec![];
         for n in &self.nodes {
-            n.paint(t, &mut items);
+            n.paint(t, &self.paths, &mut items);
         }
         Frame {
             width: self.width,
@@ -1578,7 +1717,7 @@ impl Node {
         }
     }
 
-    fn paint(&self, t: f64, items: &mut Vec<Item>) {
+    fn paint(&self, t: f64, paths: &PathCache, items: &mut Vec<Item>) {
         let place = self.place(t);
         match self.kind {
             Kind::Box => items.push(Item::Box {
@@ -1606,6 +1745,36 @@ impl Node {
                     stroke_width: self.num("strokeWidth", t, 0.0),
                 })
             }
+            Kind::Rect | Kind::Ellipse | Kind::Polygon | Kind::Star => {
+                let p = match self.kind {
+                    Kind::Rect => [
+                        self.num("w", t, 100.0),
+                        self.num("h", t, 100.0),
+                        self.num("radius", t, 0.0),
+                        0.0,
+                    ],
+                    Kind::Ellipse => [self.num("w", t, 100.0), self.num("h", t, 100.0), 0.0, 0.0],
+                    Kind::Polygon => [
+                        self.num("sides", t, 6.0).round(),
+                        self.num("radius", t, 50.0),
+                        0.0,
+                        0.0,
+                    ],
+                    _ => [
+                        self.num("points", t, 5.0).round(),
+                        self.num("radius", t, 50.0),
+                        self.num("inner", t, 0.5),
+                        0.0,
+                    ],
+                };
+                items.push(Item::Geometry {
+                    place,
+                    path: paths.get(self.kind, p),
+                    fill: self.str("fill"),
+                    stroke: self.str("stroke"),
+                    stroke_width: self.num("strokeWidth", t, 2.0),
+                });
+            }
             Kind::Text => items.push(Item::Text {
                 place,
                 text: self.str("text").unwrap_or_default(),
@@ -1631,7 +1800,7 @@ impl Node {
                     clip: None,
                 });
                 for ch in &self.children {
-                    ch.paint(t, items);
+                    ch.paint(t, paths, items);
                 }
                 items.push(Item::Pop);
             }
@@ -1851,5 +2020,33 @@ export default (
         );
         let src = FILM.replace("fill=\"#6b4f8a\"", "fill={t => t}");
         assert_eq!(compile(&src).diagnostics[0].code, "not-literal");
+    }
+
+    #[test]
+    fn stdlib_paths_are_cached_by_their_parameters() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Star id="a" x={50} points={5} radius={20} inner={0.4} fill="#000" />
+    <Star id="b" x={150} points={5} radius={20} inner={0.4} fill="#000" />
+    <Polygon id="p" sides={6} radius={20} rotate={t => t * 90} fill="#000" />
+    <Rect id="r" w={40} h={20} radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        comp.frame(0.0);
+        assert_eq!(comp.paths.len(), 3, "two equal stars share one path");
+        comp.frame(0.5);
+        assert_eq!(
+            comp.paths.len(),
+            4,
+            "rotating does not rebuild; a new radius does"
+        );
+        let f = comp.frame(0.0);
+        let Item::Geometry { path, .. } = &f.items[0] else {
+            panic!()
+        };
+        assert_eq!(path.elements().len(), 11);
     }
 }

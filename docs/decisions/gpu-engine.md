@@ -180,8 +180,10 @@ nodes laid over it.
    `Draw` step, so one path can be drawn many times in different ways. A circle, a rectangle or an M3 shape is a
    standard library element written in the same language that outputs a path, with the same standing as an element an
    agent or a user writes. Custom elements break down, layer by layer, into these kinds, as React components end in
-   `div` and `svg`. (The prototype's `Box`, `Shape` and `Text` are built in and draw at once; they move to the standard
-   library as path makers followed by `Draw`.)
+   `div` and `svg`. (The prototype's first path makers are `<Rect>`, `<Ellipse>`, `<Polygon>` and `<Star>`: each builds a curve from
+   its parameters, cached by their values, and draws it with the same coverage shader as any path
+   (`engine/fixture/source/stdlib.tsx`). `Box`, `Shape` and `Text` are still built in and draw at once; `Box` keeps
+   its SDF as a fast path for a rounded rectangle, and the `Draw` step comes when paths become values.)
    - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
      Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
      one instanced draw on the GPU.
