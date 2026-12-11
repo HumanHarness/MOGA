@@ -16,7 +16,7 @@ try {
   const faces = await (await fetch('/out/fonts/faces.json')).json();
   for (const f of faces) {
     const bytes = new Uint8Array(await (await fetch('/out/fonts/' + f.file.split('/').pop())).arrayBuffer());
-    engine.addFont(bytes, f.family, new Uint32Array(f.ranges.flat()));
+    engine.addFont(bytes, f.family, new Uint32Array(f.ranges.flat()), f.weight, f.italic);
   }
   const frames = (await (await fetch('/out/frames.jsonl')).text()).trim().split('\n');
   const byN = new Map(frames.map((l) => [JSON.parse(l).n, l]));

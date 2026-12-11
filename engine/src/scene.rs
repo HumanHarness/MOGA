@@ -12,6 +12,9 @@ pub struct Frame {
     /// The composition's ground as a CSS colour; none draws a transparent frame.
     #[serde(default)]
     pub ground: Option<String>,
+    /// The project's language (BCP 47): which face a character falls back to, and its forms.
+    #[serde(default)]
+    pub lang: Option<String>,
     pub items: Vec<Item>,
 }
 

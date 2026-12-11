@@ -21,7 +21,9 @@ const { values, positionals } = parseArgs({
 });
 const [dir, composition] = positionals;
 if (!dir || !composition) throw new Error('usage: node engine/frames.ts <project> <composition> --frames 0,30 | --from 0 --to 89');
-const c = new Project(dir).compiled({ composition });
+const project = new Project(dir);
+const c = project.compiled({ composition });
+const lang = project.config.lang ?? 'zh';
 const ns = values.frames
   ? values.frames.split(',').map(Number)
   : Array.from(
@@ -32,9 +34,11 @@ const ns = values.frames
     );
 const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });
-const lines = ns.map((n) => displayList(c, n, values.theme));
+const lines = ns.map((n) => displayList(c, n, values.theme, lang));
 fs.writeFileSync(path.join(out, 'frames.jsonl'), lines.map((f) => JSON.stringify(f)).join('\n') + '\n');
-const faces = writeFaces(path.join(out, 'fonts'));
+// the characters the frames draw (groups nest their items), so only the subsets they use are written
+const text = JSON.stringify(lines.map((f) => f.items));
+const faces = writeFaces(path.join(out, 'fonts'), text);
 const missing = new Map<string, string>();
 for (const f of lines) for (const u of f.unsupported) missing.set(`${u.id}: ${u.why}`, u.why);
 console.log(

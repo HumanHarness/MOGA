@@ -15,11 +15,11 @@ what made HTML the right choice for code-to-video?
 
 ## What the prototype shows
 
-`engine/` is one Rust crate (Vello 0.12 on wgpu 30 for paths and glyphs, Parley for text layout) with two targets:
+`engine/` is one Rust crate on wgpu 29 (the version `nsh-gpu` 0.9 uses) with two targets:
 
 - **Native**, no window: `moga-gpu` draws display lists to PNG (Vulkan, Metal or DX12; lavapipe on a machine with no
   GPU, so it keeps MOGA's headless rule).
-- **Browser**: the same crate compiled to Wasm (`wasm-bindgen`, 4.1 MB, 1.3 MB gzipped) draws into a canvas over
+- **Browser**: the same crate compiled to Wasm (`wasm-bindgen`, 3.2 MB, 1.0 MB gzipped) draws into a canvas over
   WebGPU.
 
 The document is still read by TypeScript. `engine/display-list.ts` samples a composition at a frame with the same core
@@ -27,24 +27,70 @@ the stage uses (`compile`, `groupsAt`, `layerProps`, `cameraProps`, `project`) a
 boxes, paths, texts and pushes with every value resolved. The engine knows nothing of time, keyframes, springs or
 tokens. This is the "paint" fold of the render plan (`render-graph.md`): one plan, a DOM backend and a GPU backend.
 
-Measured on 2026-12-11 in a cloud container with no GPU (lavapipe and SwiftShader, so pixels count and speed does not),
-on `engine/fixture` (boxes, a ring, a star, an ellipse, two texts in Google Sans Flex; springs on scale, opacity,
-position and rotation):
+### The renderer is MOGA's own
 
-| Comparison                                       | Frames            | PSNR         | Pixels off by ≥ 12/255 |
-| ------------------------------------------------ | ----------------- | ------------ | ---------------------- |
-| Stage (`moga still`, Chromium) vs engine, native | 0, 6, 12 (shapes) | 55.1–58.2 dB | 0.03–0.04 %            |
-| Stage vs engine, native, with text on screen     | 24 … 119          | 44.4–46.7 dB | 0.22–0.25 %            |
-| Engine native (Vulkan) vs engine Wasm (WebGPU)   | 0, 60, 119        | 80.6–82.5 dB | 0 (worst 3/255)        |
+An earlier version of the prototype drew with Vello. Vello is gone: its colours did not match the stage, and the
+engine has to own every pixel. The renderer (`engine/src/gpu.rs`, `engine/src/shaders.wgsl`) is three small pipelines
+and a present pass:
 
-What is left between the stage and the engine is anti-aliasing at glyph and shape edges; the shapes, positions,
-colours and fades agree. Text needed one fix to agree: Blink rounds a face's ascent and descent to whole pixels and
-floors the half leading, which moved every line by up to a pixel (`engine/src/lib.rs`). Faces are registered as the
-stage's `@font-face` rules declare them, each subset under its family for its unicode-range, so a family made of
-subsets is composed as a browser composes it.
+- **Boxes** are rounded rectangles drawn from a signed distance in the box's own space, so a rotated or scaled box
+  keeps a one-pixel edge. A border is drawn inside the box, as CSS draws it.
+- **Paths and glyphs** are flattened to line segments on the CPU (kurbo, 0.1 px tolerance; strokes expanded with
+  round joins and caps) and each pixel of a path's bounds sums the exact area each segment covers (non-zero winding).
+  This is analytic coverage like Skia's, which is why edges agree with Chromium's. Lyon tessellation with MSAA was the
+  other plan; it gives 4 or 8 coverage levels per pixel where the browser has 256, and needs a resolve. Coverage costs
+  a loop over the path's segments per pixel, so very long paths will need their segments binned into tiles.
+- **Layers**: an opacity or a clip pushes an offscreen texture, drawn back over its parent with the clip's coverage.
+- **The working texture is RGBA16F.** Every pass draws into 16-bit float textures; a present pass writes the frame out
+  as 8-bit sRGB. Blending happens in sRGB-encoded values by default, as a browser composites CSS, so frames match the
+  stage. `Blend::Linear` (`moga-gpu --linear`) linearises colours first and encodes once at the end: light adds up
+  and colours meet without dark fringes, but edges no longer match the stage. Which one a project uses is a later
+  decision; the working texture already has room for linear light and for wide-gamut colour.
+
+Glyph outlines come from skrifa and are cached per font, glyph, size and variation. Colour glyphs (emoji) are not
+drawn yet; they will be textures.
+
+### Fonts
+
+The engine draws with the faces the stage loads, read from the stylesheets `runtime/stage.html` links: fontsource's
+Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, and Google Sans Flex from `runtime/m3e.css`. Each `@font-face` is
+registered with its family, weight, style and unicode-range (`engine/fonts.ts`, Fontique's overrides), so a family
+made of subsets is composed as a browser composes it, and only the subsets the frames use are loaded, as
+`runtime/fonts-load.ts` does for the stage. These shipped faces are the default, so Chinese is drawn the same on every
+machine. A family that no shipped face has is looked up among the device's own fonts (Core Text on macOS, DirectWrite
+on Windows, fontconfig on Linux, through Fontique), with the project's language deciding which CJK forms a fallback
+uses (简体, 繁體, 日本語). The browser build cannot reach device fonts, so there a device family falls back to the
+shipped faces.
+
+Text is laid out by Parley with the stage's `.layer.text` rules (line height 1.15, letter spacing −0.01em, no wrap
+unless a width is set) and quantised as Blink lays text out: the first available font's ascent and descent are
+rounded to whole pixels and the half leading above the baseline is floored, so a line of Chinese and Latin sits on
+the browser's baseline whichever face each character comes from.
+
+### Measured
+
+Measured on 2026-12-11 in a cloud container with no GPU (lavapipe and SwiftShader, so pixels count and speed does
+not). `film` is shapes and Google Sans Flex text with springs on scale, opacity, position and rotation; `zh` is a dark
+panel with a bold Chinese title, a wrapped paragraph of Chinese and English, and a line in a device font:
+
+| Comparison                                       | Frames                   | PSNR         | Pixels off by ≥ 12/255 |
+| ------------------------------------------------ | ------------------------ | ------------ | ---------------------- |
+| Stage (`moga still`, Chromium) vs engine, native | `film` 0, 6, 12 (shapes) | 57.4–60.5 dB | 0.02–0.03 %            |
+| Stage vs engine, native, with text on screen     | `film` 24 … 119          | 44.5–47.0 dB | about 0.2 %            |
+| Stage vs engine, native, Chinese                 | `zh` 0, 30, 89           | 39.6–42.4 dB | 0.3–0.5 %              |
+| Engine native (Vulkan) vs engine Wasm (WebGPU)   | `film` 0, 60, 119        | 70.4–74.3 dB | 0 (worst 1/255)        |
+
+What is left between the stage and the engine is anti-aliasing at glyph edges: the browser hints and positions glyphs
+with FreeType, the engine draws unhinted outlines. Before the shipped faces were registered with their weights, `zh`
+was at 20 dB, because the engine fell back to another Chinese face and the bold title came out regular. In the browser
+build `zh` differs from native in the device-font line only, which the browser build draws with a shipped face.
+
+On lavapipe (4 CPU cores) the engine draws `film` at 75 frames per second at 1920×1080 with the RGBA16F working
+texture, 85 with an 8-bit one: the cost of 16-bit float blending on a CPU rasteriser, which a GPU does not pay the same
+way. In SwiftShader the browser build plays at the display's rate with 0.4 ms of script per frame.
 
 Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, `node engine/coverage.ts
-examples/*`), the engine draws 975 exactly. The rest, by first reason:
+examples/*`), the engine draws 985 exactly. The rest, by first reason:
 
 | Left out                                             | Count |
 | ---------------------------------------------------- | ----: |
@@ -56,7 +102,6 @@ examples/*`), the engine draws 975 exactly. The rest, by first reason:
 | transitions                                          |    36 |
 | nested composition elements                          |    28 |
 | a path drawn along its length (`draw`)               |    26 |
-| fonts other than the stage's default faces           |    10 |
 | pictures, video, code pages, depth of field, shadows |    13 |
 
 Everything but the first row is a feature of the engine to write (clips, masks and blur are layers and passes; typing
@@ -66,8 +111,8 @@ web). The first row is the real question.
 ## The web
 
 The engine runs in the browser as Wasm on WebGPU, which Chrome and Edge (113+), Safari 26 and Firefox (141+ on
-Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 and a Qualcomm or ARM GPU. Vello needs
-compute shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
+Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 and a Qualcomm or ARM GPU. The engine uses
+storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
 same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
 
 ## Components and code: what "replacing WebKit" means
@@ -76,7 +121,7 @@ A third of the elements the engine leaves out are components: a project's own `c
 DOM every frame. Replacing WebKit means they draw something else. Three ways, not exclusive:
 
 1. **Components return a node tree instead of DOM.** The same TSX an LLM writes today, with a CSS subset that the
-   engine lays out (Taffy for flex and grid, Parley for text) and draws (Vello). `renderAt(t, props, ctx)` stays; JSX
+   engine lays out (Taffy for flex and grid, Parley for text) and draws. `renderAt(t, props, ctx)` stays; JSX
    makes engine nodes instead of elements. This keeps what LLMs are good at (JSX, flexbox, CSS properties) while the
    engine owns every pixel. It needs a JS runtime on native (the Studio already has one; renders need one too).
 2. **Effects as shader nodes.** What CSS filters and WebGL code layers do today becomes WGSL passes the engine runs
@@ -92,10 +137,9 @@ HTML, so the LLM-authoring advantage at the composition level does not depend on
 
 - **Speed on real GPUs.** The numbers above come from CPU rasterisers. The next measurement is `moga-gpu` on Metal and
   the Wasm build in Safari and Chrome on the same Mac, against the WK stage, on the `bench/studio-metal` scenes.
-- **NSH.** `nsh-gpu` 0.9.0 is on wgpu 29; Vello 0.12 needs wgpu 30 (Vello 0.10 is the last on 29). Embedding the engine
-  in the Studio's `gpuView` needs the two to agree.
-- **CJK text.** The stage names Noto Sans SC but MOGA ships no CJK face, so today each machine draws Chinese with what
-  it has. The engine draws only faces it is given, so it needs one shipped (which would also make the DOM stage agree
-  across machines).
+- **Linear light or browser blending.** The working texture supports both; a project, or the whole product, has to
+  pick one, and linear light gives up matching the DOM stage.
+- **Hinting.** Whether the engine should hint glyphs as FreeType does on Linux, or stay unhinted as macOS draws, decides
+  how close Chinese can get to the stage on each OS.
 - **The pixel oracle.** Frame keys and caches (`core/frame-keyer.ts`) describe pictures; a second backend needs the
   monkey's pixel oracle to run per backend.

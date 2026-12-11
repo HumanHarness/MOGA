@@ -185,7 +185,7 @@
       "id": "label",
       "type": "text",
       "props": {
-        "text": "wgpu + Vello, one crate",
+        "text": "wgpu, drawn by our own shaders",
         "font": "flex",
         "fontSize": 40,
         "fontWeight": 500,

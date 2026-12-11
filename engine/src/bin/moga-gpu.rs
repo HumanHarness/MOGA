@@ -1,16 +1,18 @@
 //! Draws frames from a display list file (one JSON frame per line, `engine/display-list.ts` writes it) with wgpu, with
 //! no window: each to a PNG, and how long each step took.
 //!
-//!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json]
+//!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts] [--linear]
+//!
+//! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
+//! `--no-device-fonts`. `--linear` blends in linear light instead of as the browser does (engine/src/gpu.rs Blend).
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 
 use std::time::Instant;
 
+use moga_gpu::gpu::{self, Renderer};
 use moga_gpu::scene::Frame;
-use moga_gpu::{Gpu, Painter};
-use vello::util::RenderContext;
-use vello::wgpu;
+use moga_gpu::{FaceInfo, Painter};
 
 /// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
 #[derive(serde::Deserialize)]
@@ -18,6 +20,9 @@ struct Face {
     file: String,
     family: String,
     ranges: Vec<(u32, u32)>,
+    weight: Option<f32>,
+    #[serde(default)]
+    italic: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -36,6 +41,8 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
+    let mut no_device_fonts = false;
+    let mut linear = false;
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
     while let Some(a) = args.next() {
@@ -45,6 +52,8 @@ fn run() -> Result<(), String> {
             "--out" => out = args.next(),
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
+            "--no-device-fonts" => no_device_fonts = true,
+            "--linear" => linear = true,
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -60,22 +69,33 @@ fn run() -> Result<(), String> {
         return Err("no frames".into());
     }
 
-    let mut painter = Painter::new();
+    let mut painter = Painter::new(!no_device_fonts);
     if let Some(list) = &faces {
         let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
         let faces: Vec<Face> = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
         for f in &faces {
             let bytes = std::fs::read(&f.file).map_err(|e| format!("{}: {e}", f.file))?;
-            painter.add_font(&bytes, Some(&f.family), &f.ranges)?;
+            painter.add_font(
+                &bytes,
+                FaceInfo {
+                    family: Some(&f.family),
+                    ranges: &f.ranges,
+                    weight: f.weight,
+                    italic: f.italic,
+                },
+            )?;
         }
     }
 
     let t0 = Instant::now();
-    let mut ctx = RenderContext::new();
-    let id = pollster::block_on(ctx.device(None)).ok_or("no GPU adapter (wgpu found none)")?;
-    let handle = &ctx.devices[id];
-    let info = handle.adapter().get_info();
-    let mut gpu = Gpu::new(handle.device.clone(), handle.queue.clone())?;
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
+    let info = adapter.get_info();
+    let mut gpu = Renderer::new(device, queue);
+    if linear {
+        gpu.blend = gpu::Blend::Linear;
+    }
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let (w, h) = (
@@ -92,9 +112,9 @@ fn run() -> Result<(), String> {
     let mut rows = vec![];
     for line in &list {
         let a = Instant::now();
-        let tally = painter.encode(&line.frame);
+        let (prims, tally) = painter.paint(&line.frame);
         let b = Instant::now();
-        gpu.draw(&painter.scene, &view, w, h)?;
+        gpu.draw(&prims, &view);
         let pixels = read_back(&gpu, &target, w, h)?;
         let c = Instant::now();
         if let Some(dir) = &out {
@@ -114,8 +134,8 @@ fn run() -> Result<(), String> {
         let a = Instant::now();
         for _ in 0..repeat {
             for line in &list {
-                painter.encode(&line.frame);
-                gpu.draw(&painter.scene, &view, w, h)?;
+                let (prims, _) = painter.paint(&line.frame);
+                gpu.draw(&prims, &view);
                 gpu.device
                     .poll(wgpu::PollType::wait_indefinitely())
                     .map_err(|e| format!("poll: {e}"))?;
@@ -132,7 +152,7 @@ fn run() -> Result<(), String> {
     let encode = med(rows.iter().map(|r| r.1).collect());
     let draw = med(rows.iter().map(|r| r.2).collect());
     if json {
-        let frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs })).collect();
+        let frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs, "segments": t.segments })).collect();
         let report = serde_json::json!({
             "adapter": { "name": info.name, "backend": format!("{:?}", info.backend), "type": format!("{:?}", info.device_type), "driver": info.driver },
             "size": [w, h], "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr, "frames": frames,
@@ -156,7 +176,7 @@ fn run() -> Result<(), String> {
 }
 
 /// Copies the texture to a buffer and waits for it: rows padded to 256 bytes, as wgpu needs them, then unpadded.
-fn read_back(gpu: &Gpu, texture: &wgpu::Texture, w: u32, h: u32) -> Result<Vec<u8>, String> {
+fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<Vec<u8>, String> {
     let row = w * 4;
     let padded = row.div_ceil(256) * 256;
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -190,12 +210,19 @@ fn read_back(gpu: &Gpu, texture: &wgpu::Texture, w: u32, h: u32) -> Result<Vec<u
     gpu.device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| format!("poll: {e}"))?;
-    let data = slice
-        .get_mapped_range()
-        .map_err(|e| format!("map: {e:?}"))?;
+    let data = slice.get_mapped_range();
     let mut out = Vec::with_capacity((row * h) as usize);
     for y in 0..h as usize {
         out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
+    }
+    // the frame is premultiplied; a PNG is not
+    for px in out.chunks_exact_mut(4) {
+        let a = px[3] as u32;
+        if a > 0 && a < 255 {
+            for c in &mut px[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
     }
     Ok(out)
 }

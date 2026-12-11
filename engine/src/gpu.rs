@@ -1,0 +1,568 @@
+//! The GPU half: MOGA's own pipelines (`shaders.wgsl`) drawing a frame's [`Prims`] into a texture, natively or in the
+//! browser. No renderer library: wgpu, one shader file and this module.
+
+use std::ops::Range;
+
+use bytemuck::{Pod, Zeroable};
+use kurbo::Affine;
+
+use crate::{Op, Prims, Rgba};
+
+/// The format every target and layer is drawn in: 8-bit, sRGB-encoded values blended as they are (not linearised),
+/// as a browser composites CSS.
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// The format a frame and its layers are drawn and blended in before the present pass writes it out in [`FORMAT`]:
+/// 16-bit float, so blending loses nothing and linear light has room.
+pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// What blending happens in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Blend {
+    /// sRGB-encoded values blended as they are, as a browser composites CSS: frames match the stage.
+    #[default]
+    Srgb,
+    /// Linear light: colours are linearised before they are drawn and encoded once at the end. Physically right
+    /// (no dark fringes where colours meet, light adds up), but edges and soft gradients differ from the stage.
+    Linear,
+}
+
+/// A premultiplied sRGB-encoded colour as `blend` draws it.
+fn space(c: Rgba, blend: Blend) -> Rgba {
+    if blend == Blend::Srgb || c[3] <= 0.0 {
+        return c;
+    }
+    let lin = |v: f32| {
+        let v = (v / c[3]).clamp(0.0, 1.0);
+        let l = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        };
+        l * c[3]
+    };
+    [lin(c[0]), lin(c[1]), lin(c[2]), c[3]]
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct BoxData {
+    inv: [f32; 4],
+    inv_t: [f32; 4],
+    bounds: [f32; 4],
+    size: [f32; 4],
+    fill: Rgba,
+    stroke: Rgba,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PathData {
+    bounds: [f32; 4],
+    ranges: [u32; 4],
+    fill: Rgba,
+    stroke: Rgba,
+    extra: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct LayerData {
+    inv: [f32; 4],
+    inv_t: [f32; 4],
+    bounds: [f32; 4],
+    clip: [f32; 4],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Box,
+    Path,
+    /// laid over its parent from the layer texture at this depth
+    Layer(usize),
+}
+
+/// One render pass: a target (0 the frame, n the layer at depth n), cleared or kept, and its draws in order.
+struct Pass {
+    depth: usize,
+    clear: Option<Rgba>,
+    draws: Vec<(Kind, Range<u32>)>,
+}
+
+pub struct Renderer {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    group0: wgpu::BindGroupLayout,
+    group1: wgpu::BindGroupLayout,
+    boxes: wgpu::RenderPipeline,
+    paths: wgpu::RenderPipeline,
+    layers: wgpu::RenderPipeline,
+    present: wgpu::RenderPipeline,
+    /// what blending happens in; sRGB unless set
+    pub blend: Blend,
+    /// working textures by depth (0 the frame, then a layer for each open push), kept at the frame's size
+    stack: Vec<(wgpu::Texture, wgpu::BindGroup)>,
+    stack_size: (u32, u32),
+    /// the view uniform and the boxes, paths, segments and layers, kept between frames
+    buffers: [Option<wgpu::Buffer>; 5],
+    group: Option<wgpu::BindGroup>,
+}
+
+impl Renderer {
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("moga-gpu"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders.wgsl").into()),
+        });
+        let storage = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let group0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("moga-gpu frame"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                storage(1),
+                storage(2),
+                storage(3),
+                storage(4),
+            ],
+        });
+        let group1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("moga-gpu layer"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let flat = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&group0)],
+            immediate_size: 0,
+        });
+        let with_layer = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&group0), Some(&group1)],
+            immediate_size: 0,
+        });
+        let pipeline = |layout: &wgpu::PipelineLayout,
+                        vs: &str,
+                        fs: &str,
+                        format: wgpu::TextureFormat,
+                        blend: Option<wgpu::BlendState>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(fs),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vs),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let boxes = pipeline(&flat, "box_vs", "box_fs", WORK, over);
+        let paths = pipeline(&flat, "path_vs", "path_fs", WORK, over);
+        let layers = pipeline(&with_layer, "layer_vs", "layer_fs", WORK, over);
+        let present = pipeline(&with_layer, "present_vs", "present_fs", FORMAT, None);
+        Self {
+            device,
+            queue,
+            group0,
+            group1,
+            boxes,
+            paths,
+            layers,
+            present,
+            blend: Blend::Srgb,
+            stack: vec![],
+            stack_size: (0, 0),
+            buffers: Default::default(),
+            group: None,
+        }
+    }
+
+    /// A texture a frame can be drawn into, then read back or shown.
+    pub fn target(&self, width: u32, height: u32) -> wgpu::Texture {
+        self.texture(width, height, FORMAT)
+    }
+
+    fn texture(&self, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("moga-gpu target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    }
+
+    /// Draws a frame into `view` (a texture of the frame's size in [`FORMAT`]) and submits it.
+    pub fn draw(&mut self, prims: &Prims, view: &wgpu::TextureView) {
+        let (w, h) = (prims.width, prims.height);
+        let full = [0.0, 0.0, w as f32, h as f32];
+        let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
+        let blend = self.blend;
+        let mut passes = vec![Pass {
+            depth: 0,
+            clear: Some(space(prims.ground, blend)),
+            draws: vec![],
+        }];
+        // what each open layer is laid over its parent with
+        let mut open: Vec<LayerData> = vec![];
+        let add = |passes: &mut Vec<Pass>, kind: Kind, index: u32| {
+            let draws = &mut passes.last_mut().unwrap().draws;
+            match draws.last_mut() {
+                Some((k, r)) if *k == kind && r.end == index => r.end += 1,
+                _ => draws.push((kind, index..index + 1)),
+            }
+        };
+        for op in &prims.ops {
+            match op {
+                Op::Box(b) => {
+                    let inv = b.transform.inverse();
+                    let k = b.transform.as_coeffs();
+                    let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
+                    // the box and a pixel around it, in frame pixels
+                    let rect = b
+                        .transform
+                        .transform_rect_bbox(kurbo::Rect::new(
+                            0.0,
+                            0.0,
+                            b.size[0] as f64,
+                            b.size[1] as f64,
+                        ))
+                        .inflate(1.0, 1.0);
+                    let (i, t) = coeffs(inv);
+                    add(&mut passes, Kind::Box, boxes.len() as u32);
+                    boxes.push(BoxData {
+                        inv: i,
+                        inv_t: [t[0], t[1], (1.0 / scale) as f32, b.opacity],
+                        bounds: clamp_bounds(
+                            [
+                                rect.x0.floor() as f32,
+                                rect.y0.floor() as f32,
+                                rect.x1.ceil() as f32,
+                                rect.y1.ceil() as f32,
+                            ],
+                            full,
+                        ),
+                        size: [b.size[0], b.size[1], b.radius, b.border],
+                        fill: space(b.fill, blend),
+                        stroke: space(b.stroke, blend),
+                    });
+                }
+                Op::Path(p) => {
+                    let bounds = clamp_bounds(p.bounds, full);
+                    if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
+                        continue;
+                    }
+                    add(&mut passes, Kind::Path, paths.len() as u32);
+                    paths.push(PathData {
+                        bounds,
+                        ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
+                        fill: space(p.fill_color, blend),
+                        stroke: space(p.stroke_color, blend),
+                        extra: [p.opacity, 0.0, 0.0, 0.0],
+                    });
+                }
+                Op::Push { opacity, clip } => {
+                    let l = match clip {
+                        Some((m, [cw, ch])) => {
+                            let k = m.as_coeffs();
+                            let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
+                            let rect = m
+                                .transform_rect_bbox(kurbo::Rect::new(
+                                    0.0, 0.0, *cw as f64, *ch as f64,
+                                ))
+                                .inflate(1.0, 1.0);
+                            let (i, t) = coeffs(m.inverse());
+                            LayerData {
+                                inv: i,
+                                inv_t: [t[0], t[1], (1.0 / scale) as f32, *opacity],
+                                bounds: clamp_bounds(
+                                    [
+                                        rect.x0.floor() as f32,
+                                        rect.y0.floor() as f32,
+                                        rect.x1.ceil() as f32,
+                                        rect.y1.ceil() as f32,
+                                    ],
+                                    full,
+                                ),
+                                clip: [*cw, *ch, 1.0, 0.0],
+                            }
+                        }
+                        None => LayerData {
+                            inv: [1.0, 0.0, 0.0, 1.0],
+                            inv_t: [0.0, 0.0, 1.0, *opacity],
+                            bounds: full,
+                            clip: [0.0; 4],
+                        },
+                    };
+                    open.push(l);
+                    passes.push(Pass {
+                        depth: open.len(),
+                        clear: Some([0.0; 4]),
+                        draws: vec![],
+                    });
+                }
+                Op::Pop => {
+                    let Some(l) = open.pop() else { continue };
+                    let depth = open.len() + 1;
+                    passes.push(Pass {
+                        depth: open.len(),
+                        clear: None,
+                        draws: vec![],
+                    });
+                    add(&mut passes, Kind::Layer(depth), layers.len() as u32);
+                    layers.push(l);
+                }
+            }
+        }
+
+        let deepest = passes.iter().map(|p| p.depth).max().unwrap_or(0);
+        self.layers_for(deepest, w, h);
+        // the frame's data goes into buffers kept from frame to frame, grown when a frame needs more: a browser
+        // runs out of room for mapped buffers when each frame makes its own
+        let view_size = [
+            w as f32,
+            h as f32,
+            if self.blend == Blend::Linear {
+                1.0
+            } else {
+                0.0
+            },
+            0.0,
+        ];
+        let data: [&[u8]; 5] = [
+            bytemuck::cast_slice(&view_size),
+            bytemuck::cast_slice(&boxes),
+            bytemuck::cast_slice(&paths),
+            bytemuck::cast_slice(&prims.segments),
+            bytemuck::cast_slice(&layers),
+        ];
+        let mut grown = self.group.is_none();
+        for (i, bytes) in data.iter().enumerate() {
+            let need = (bytes.len() as u64).max(256).next_power_of_two();
+            if self.buffers[i].as_ref().is_none_or(|b| b.size() < need) {
+                let usage = if i == 0 {
+                    wgpu::BufferUsages::UNIFORM
+                } else {
+                    wgpu::BufferUsages::STORAGE
+                };
+                self.buffers[i] = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: None,
+                    size: need,
+                    usage: usage | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+                grown = true;
+            }
+            if !bytes.is_empty() {
+                self.queue
+                    .write_buffer(self.buffers[i].as_ref().unwrap(), 0, bytes);
+            }
+        }
+        if grown {
+            let entries: Vec<wgpu::BindGroupEntry> = self
+                .buffers
+                .iter()
+                .enumerate()
+                .map(|(i, b)| wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource: b.as_ref().unwrap().as_entire_binding(),
+                })
+                .collect();
+            self.group = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.group0,
+                entries: &entries,
+            }));
+        }
+        let group = self.group.as_ref().unwrap();
+
+        let views: Vec<wgpu::TextureView> = self
+            .stack
+            .iter()
+            .map(|(t, _)| t.create_view(&Default::default()))
+            .collect();
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("moga-gpu frame"),
+            });
+        for pass in &passes {
+            let target = &views[pass.depth];
+            let load = match pass.clear {
+                Some(c) => wgpu::LoadOp::Clear(wgpu::Color {
+                    r: c[0] as f64,
+                    g: c[1] as f64,
+                    b: c[2] as f64,
+                    a: c[3] as f64,
+                }),
+                None => wgpu::LoadOp::Load,
+            };
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            rp.set_bind_group(0, group, &[]);
+            for (kind, range) in &pass.draws {
+                match kind {
+                    Kind::Box => rp.set_pipeline(&self.boxes),
+                    Kind::Path => rp.set_pipeline(&self.paths),
+                    Kind::Layer(d) => {
+                        rp.set_pipeline(&self.layers);
+                        rp.set_bind_group(1, &self.stack[*d].1, &[]);
+                    }
+                }
+                rp.draw(0..6, range.clone());
+            }
+        }
+        // the working texture out to the target, encoded to sRGB when it holds linear light
+        let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("moga-gpu present"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rp.set_pipeline(&self.present);
+        rp.set_bind_group(0, group, &[]);
+        rp.set_bind_group(1, &self.stack[0].1, &[]);
+        rp.draw(0..3, 0..1);
+        drop(rp);
+        self.queue.submit([enc.finish()]);
+    }
+
+    /// Keeps a layer texture for each depth up to `depth`, at the frame's size.
+    fn layers_for(&mut self, depth: usize, w: u32, h: u32) {
+        if self.stack_size != (w, h) {
+            self.stack.clear();
+            self.stack_size = (w, h);
+        }
+        while self.stack.len() <= depth {
+            let t = self.texture(w, h, WORK);
+            let g = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.group1,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &t.create_view(&Default::default()),
+                    ),
+                }],
+            });
+            self.stack.push((t, g));
+        }
+    }
+}
+
+/// An affine's a b c d and e f, as the shader reads them.
+fn coeffs(m: Affine) -> ([f32; 4], [f32; 2]) {
+    let k = m.as_coeffs();
+    (
+        [k[0] as f32, k[1] as f32, k[2] as f32, k[3] as f32],
+        [k[4] as f32, k[5] as f32],
+    )
+}
+
+fn clamp_bounds(b: [f32; 4], full: [f32; 4]) -> [f32; 4] {
+    [
+        b[0].max(full[0]),
+        b[1].max(full[1]),
+        b[2].min(full[2]),
+        b[3].min(full[3]),
+    ]
+}
+
+/// The first adapter wgpu offers (the high-performance one), and a device on it.
+pub async fn device(
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'_>>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), String> {
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: surface,
+        })
+        .await
+        .map_err(|e| format!("no GPU adapter: {e}"))?;
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("moga-gpu"),
+            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        })
+        .await
+        .map_err(|e| format!("no GPU device: {e}"))?;
+    Ok((adapter, device, queue))
+}

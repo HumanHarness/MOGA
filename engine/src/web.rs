@@ -2,24 +2,30 @@
 //! lists (engine/display-list.ts, which runs in the page as it runs in Node) and the stage's faces.
 //!
 //!   const engine = await createEngine(canvas);
-//!   engine.addFont(bytes, 'Google Sans Flex Variable', new Uint32Array([0, 255, …]));
+//!   engine.addFont(bytes, 'Noto Sans SC', new Uint32Array([0x4e00, 0x9fff, …]), 700, false);
 //!   engine.draw(JSON.stringify(frame));
 
-use vello::util::{RenderContext, RenderSurface};
-use vello::wgpu;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+use crate::gpu::{self, Renderer};
 use crate::scene::Frame;
-use crate::{Gpu, Painter};
+use crate::{FaceInfo, Painter};
 
 #[wasm_bindgen]
 pub struct WebEngine {
-    // kept alive: the surface and device belong to it
-    _ctx: RenderContext,
-    surface: RenderSurface<'static>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
     painter: Painter,
-    gpu: Gpu,
+    gpu: Renderer,
+}
+
+fn js(e: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&e.to_string())
+}
+
+fn parse(frame: &str) -> Result<Frame, JsValue> {
+    serde_json::from_str(frame).map_err(|e| js(format!("frame: {e}")))
 }
 
 /// Opens WebGPU on `canvas` and builds the renderer's pipelines. Fails where the browser has no WebGPU.
@@ -27,89 +33,103 @@ pub struct WebEngine {
 pub async fn create_engine(canvas: HtmlCanvasElement) -> Result<WebEngine, JsValue> {
     console_error_panic_hook::set_once();
     let (w, h) = (canvas.width().max(1), canvas.height().max(1));
-    let mut ctx = RenderContext::new();
-    let surface = ctx
-        .instance
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let surface = instance
         .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
-        .map_err(|e| JsValue::from_str(&format!("surface: {e}")))?;
-    let surface = ctx
-        .create_render_surface(surface, w, h, wgpu::PresentMode::AutoVsync)
-        .await
-        .map_err(|e| JsValue::from_str(&format!("WebGPU: {e}")))?;
-    let dev = &ctx.devices[surface.dev_id];
-    let gpu = Gpu::new(dev.device.clone(), dev.queue.clone()).map_err(|e| JsValue::from_str(&e))?;
+        .map_err(|e| js(format!("surface: {e}")))?;
+    let (adapter, device, queue) = gpu::device(&instance, Some(&surface)).await.map_err(js)?;
+    let caps = surface.get_capabilities(&adapter);
+    // the canvas takes the renderer's own format (WebGPU canvases offer rgba8unorm), so frames draw straight into it
+    if !caps.formats.contains(&gpu::FORMAT) {
+        return Err(js(format!("the canvas does not offer {:?}", gpu::FORMAT)));
+    }
+    let alpha = if caps
+        .alpha_modes
+        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+    {
+        wgpu::CompositeAlphaMode::PreMultiplied
+    } else {
+        caps.alpha_modes[0]
+    };
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format: gpu::FORMAT,
+        width: w,
+        height: h,
+        present_mode: wgpu::PresentMode::AutoVsync,
+        desired_maximum_frame_latency: 2,
+        alpha_mode: alpha,
+        view_formats: vec![],
+    };
+    surface.configure(&device, &config);
+    // a browser page names its fonts itself (addFont); the device's are not reachable from Wasm
     Ok(WebEngine {
-        _ctx: ctx,
         surface,
-        painter: Painter::new(),
-        gpu,
+        config,
+        painter: Painter::new(false),
+        gpu: Renderer::new(device, queue),
     })
 }
 
 #[wasm_bindgen]
 impl WebEngine {
-    /// Adds a face (TTF, OTF or WOFF2) under `family`, for the code points in `ranges` (pairs, first and last).
+    /// Adds a face (TTF, OTF or WOFF2) under `family`, for the code points in `ranges` (pairs, first and last), at
+    /// `weight` (absent for a variable face).
     #[wasm_bindgen(js_name = addFont)]
     pub fn add_font(
         &mut self,
         bytes: &[u8],
         family: Option<String>,
         ranges: Vec<u32>,
+        weight: Option<f32>,
+        italic: Option<bool>,
     ) -> Result<(), JsValue> {
         let pairs: Vec<(u32, u32)> = ranges.chunks_exact(2).map(|p| (p[0], p[1])).collect();
-        self.painter
-            .add_font(bytes, family.as_deref(), &pairs)
-            .map(|_| ())
-            .map_err(|e| JsValue::from_str(&e))
+        let face = FaceInfo {
+            family: family.as_deref(),
+            ranges: &pairs,
+            weight,
+            italic: italic.unwrap_or(false),
+        };
+        self.painter.add_font(bytes, face).map(|_| ()).map_err(js)
     }
 
     /// Draws one frame (a display list as JSON) and shows it. Answers the items and glyphs it drew.
     pub fn draw(&mut self, frame: &str) -> Result<JsValue, JsValue> {
-        let frame: Frame =
-            serde_json::from_str(frame).map_err(|e| JsValue::from_str(&format!("frame: {e}")))?;
-        let (w, h) = (frame.width.round() as u32, frame.height.round() as u32);
-        if (w, h) != (self.surface.config.width, self.surface.config.height) {
-            self._ctx.resize_surface(&mut self.surface, w, h);
+        let frame = parse(frame)?;
+        let (prims, tally) = self.painter.paint(&frame);
+        if (prims.width, prims.height) != (self.config.width, self.config.height) {
+            self.config.width = prims.width.max(1);
+            self.config.height = prims.height.max(1);
+            self.surface.configure(&self.gpu.device, &self.config);
         }
-        let tally = self.painter.encode(&frame);
-        self.gpu
-            .draw(&self.painter.scene, &self.surface.target_view, w, h)
-            .map_err(|e| JsValue::from_str(&e))?;
-        let texture = match self.surface.surface.get_current_texture() {
+        let texture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            _ => return Err(JsValue::from_str("no surface texture this frame")),
+            _ => return Err(js("no surface texture this frame")),
         };
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut enc = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        self.surface
-            .blitter
-            .copy(&self.gpu.device, &mut enc, &self.surface.target_view, &view);
-        self.gpu.queue.submit([enc.finish()]);
-        self.gpu.queue.present(texture);
+        self.gpu.draw(&prims, &view);
+        texture.present();
         Ok(JsValue::from_str(&format!(
             "{{\"items\":{},\"glyphs\":{}}}",
             tally.items, tally.glyphs
         )))
     }
 
-    /// Draws one frame into a texture of its own and answers its pixels (RGBA, row by row), as the native build's
-    /// PNG holds them: what a check compares, since a headless browser does not always composite a WebGPU canvas.
+    /// Draws one frame into a texture of its own and answers its pixels (RGBA, premultiplied, row by row): what a
+    /// check compares, since a headless browser does not always composite a WebGPU canvas.
     pub async fn pixels(&mut self, frame: &str) -> Result<Vec<u8>, JsValue> {
-        let frame: Frame =
-            serde_json::from_str(frame).map_err(|e| JsValue::from_str(&format!("frame: {e}")))?;
-        let (w, h) = (frame.width.round() as u32, frame.height.round() as u32);
-        self.painter.encode(&frame);
+        let frame = parse(frame)?;
+        let (prims, _) = self.painter.paint(&frame);
+        let (w, h) = (prims.width, prims.height);
         let target = self.gpu.target(w, h);
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        self.gpu
-            .draw(&self.painter.scene, &view, w, h)
-            .map_err(|e| JsValue::from_str(&e))?;
+        self.gpu.draw(
+            &prims,
+            &target.create_view(&wgpu::TextureViewDescriptor::default()),
+        );
         let row = w * 4;
         let padded = row.div_ceil(256) * 256;
         let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -144,12 +164,9 @@ impl WebEngine {
             let _ = tx.send(r);
         });
         rx.await
-            .map_err(|_| JsValue::from_str("read back dropped"))?
-            .map_err(|e| JsValue::from_str(&format!("map: {e}")))?;
-        let data = buffer
-            .slice(..)
-            .get_mapped_range()
-            .map_err(|e| JsValue::from_str(&format!("map: {e:?}")))?;
+            .map_err(|_| js("read back dropped"))?
+            .map_err(|e| js(format!("map: {e}")))?;
+        let data = buffer.slice(..).get_mapped_range();
         let mut out = Vec::with_capacity((row * h) as usize);
         for y in 0..h as usize {
             out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);

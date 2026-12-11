@@ -1,12 +1,15 @@
-// The faces the engine draws with: the ones the stage loads (runtime/m3e.css, Google Sans Flex as WOFF2 subsets in
-// data URLs), each with its @font-face family and unicode-range, so the engine picks a face for each character as the
-// browser does (Fontique's unicode_range override; engine/src/lib.rs add_font). The engine reads WOFF2 itself.
+// The faces the engine draws with: the ones the stage loads, read from the stylesheets runtime/stage.html links
+// (fontsource's Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, and Google Sans Flex in runtime/m3e.css), each
+// with its @font-face family, weight, style and unicode-range, so the engine picks a face for each character as the
+// browser does (Fontique's overrides; engine/src/lib.rs add_font). The engine reads WOFF2 itself. Like the stage
+// (runtime/fonts-load.ts), only the subsets the text uses are loaded.
 import fs from 'node:fs';
 import path from 'node:path';
 
-const CSS = path.join(import.meta.dirname, '..', 'runtime', 'm3e.css');
+const RUNTIME = path.join(import.meta.dirname, '..', 'runtime');
 
-export type Face = { file: string; family: string; ranges: [number, number][] };
+/** `weight` is absent for a variable face that covers a range of weights. */
+export type Face = { file: string; family: string; ranges: [number, number][]; weight?: number; italic?: boolean };
 
 /** CSS unicode-range (`U+0-FF, U+131, U+4??`) as inclusive code point ranges. */
 export function unicodeRanges(css: string): [number, number][] {
@@ -21,22 +24,45 @@ export function unicodeRanges(css: string): [number, number][] {
     });
 }
 
-/** Writes the faces into `dir` with a faces.json the engine reads (moga-gpu --faces); answers that file. */
-export function writeFaces(dir: string): string {
+/** The stylesheets the stage links, in order. */
+function stylesheets(): string[] {
+  const html = fs.readFileSync(path.join(RUNTIME, 'stage.html'), 'utf8');
+  return [...html.matchAll(/<link rel="stylesheet" href="([^"]+\.css)"/g)].map((m) => path.resolve(RUNTIME, m[1]!));
+}
+
+/**
+ * Writes the faces into `dir` with a faces.json the engine reads (moga-gpu --faces); answers that file. With `text`,
+ * a face split by unicode-range is kept only when the text uses a character in its range.
+ */
+export function writeFaces(dir: string, text?: string): string {
   fs.mkdirSync(dir, { recursive: true });
-  const css = fs.readFileSync(CSS, 'utf8');
+  const used = text === undefined ? undefined : [...new Set([...text].map((c) => c.codePointAt(0)!))];
   const faces: Face[] = [];
-  for (const m of css.matchAll(/@font-face\s*\{([\s\S]*?)\}/g)) {
-    const block = m[1]!;
-    const data = /base64,([^)]+)\)/.exec(block)?.[1];
-    const family = /font-family:\s*['"]?([^;'"]+)['"]?;/.exec(block)?.[1]?.trim();
-    if (!data || !family) continue;
-    const range = /unicode-range:([^;]*);/.exec(block)?.[1];
-    const file = path.join(dir, `${family.replace(/\W+/g, '-').toLowerCase()}-${faces.length}.woff2`);
-    fs.writeFileSync(file, Buffer.from(data, 'base64'));
-    faces.push({ file, family, ranges: range ? unicodeRanges(range) : [] });
+  for (const sheet of stylesheets()) {
+    const css = fs.readFileSync(sheet, 'utf8');
+    for (const m of css.matchAll(/@font-face\s*\{([\s\S]*?)\}/g)) {
+      const block = m[1]!;
+      const family = /font-family:\s*['"]?([^;'"]+)['"]?;/.exec(block)?.[1]?.trim();
+      if (!family) continue;
+      const range = /unicode-range:([^;]*);/.exec(block)?.[1];
+      const ranges = range ? unicodeRanges(range) : [];
+      if (used && ranges.length && !used.some((c) => ranges.some(([a, b]) => c >= a && c <= b))) continue;
+      const data = /base64,([^)]+)\)/.exec(block)?.[1];
+      const url = /url\(['"]?([^)'"]+\.woff2)['"]?\)/.exec(block)?.[1];
+      if (!data && !url) continue;
+      const weights = (/font-weight:\s*([^;]+);/.exec(block)?.[1] ?? '400').trim().split(/\s+/);
+      const file = path.join(dir, `${family.replace(/\W+/g, '-').toLowerCase()}-${faces.length}.woff2`);
+      fs.writeFileSync(file, data ? Buffer.from(data, 'base64') : fs.readFileSync(path.resolve(path.dirname(sheet), url!)));
+      faces.push({
+        file,
+        family,
+        ranges,
+        ...(weights.length === 1 ? { weight: Number(weights[0]) } : {}),
+        ...(/font-style:\s*italic/.test(block) ? { italic: true } : {}),
+      });
+    }
   }
-  if (!faces.length) throw new Error(`no faces in ${CSS}`);
+  if (!faces.length) throw new Error('no faces in the stage stylesheets');
   const list = path.join(dir, 'faces.json');
   fs.writeFileSync(list, JSON.stringify(faces, null, 1));
   return list;

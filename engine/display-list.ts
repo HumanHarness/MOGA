@@ -73,20 +73,23 @@ export type Frame = {
   unsupported: { id: string; why: string }[];
 };
 
-/** The faces the engine is given (engine/fonts.ts), by the stage's font names (runtime/stage-load.ts FONTS). The
- * stage's default face is Roboto, which MOGA does not ship, so a browser draws whatever its system has; the engine
- * draws M3 Expressive's face for it until MOGA ships one face for both. */
+/** Font families by the stage's font names, as the stage writes them (runtime/stage.html #stage, runtime/stage-load.ts
+ * FONTS): the engine is given the faces the stage bundles (engine/fonts.ts) and finds the rest among the device's own
+ * fonts, as a browser does. A name that is not one of these is a family on the device (meta.fonts or one installed). */
 export const FAMILIES: Record<string, string> = {
-  flex: "'Google Sans Flex Variable', sans-serif",
-  sans: "'Google Sans Flex Variable', sans-serif",
+  sans: "Roboto, 'Noto Sans SC', sans-serif",
+  serif: "'Noto Serif', 'Noto Sans SC', serif",
+  mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
+  flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
 };
+export const familyOf = (font: string): string => FAMILIES[font] ?? `"${font.replace(/"/g, '')}", 'Noto Sans SC', sans-serif`;
 
 /** The display list of composition `c` at frame `n`. */
-export function displayList(c: Compiled, n: number, theme: string = c.meta.theme || 'light'): Frame {
+export function displayList(c: Compiled, n: number, theme: string = c.meta.theme || 'light', lang?: string): Frame {
   const W = c.meta.width,
     H = c.meta.height;
   const t = n / c.meta.fps;
-  const out: Frame = { n, width: W, height: H, items: [], unsupported: [] };
+  const out: Frame = { n, width: W, height: H, ...(lang ? { lang } : {}), items: [], unsupported: [] };
   const top = c.groups.find((g) => g.parent === null)!;
   const ground = resolve(groundOf(c.meta.background), c.tokens, theme);
   if (typeof ground === 'string' && ground !== 'transparent') out.ground = ground;
@@ -199,13 +202,12 @@ export function displayList(c: Compiled, n: number, theme: string = c.meta.theme
           why: 'typing or split text (drawn whole)',
         });
       const font = String(p.font || 'sans');
-      if (!(font in FAMILIES)) out.unsupported.push({ id: l.id, why: `font ${font}` });
       out.items.push({
         kind: 'text',
         id: l.id,
         place,
         text: String(p.text ?? ''),
-        family: FAMILIES[font] ?? FAMILIES.sans!,
+        family: familyOf(font),
         size: Number(p.fontSize) || 16,
         weight: Number(p.fontWeight) || 700,
         color: String(p.color ?? '#000'),

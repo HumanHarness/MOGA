@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "meta": { "title": "中文", "width": 1920, "height": 1080, "fps": 30, "duration": 3, "theme": "dark", "background": "{md.sys.color.surface}" },
+  "elements": [
+    {
+      "id": "panel",
+      "type": "shape",
+      "props": {
+        "x": 960,
+        "y": 540,
+        "w": 1400,
+        "h": 700,
+        "radius": 56,
+        "fill": "{md.sys.color.surface-container-high}",
+        "stroke": "{md.sys.color.outline-variant}",
+        "strokeWidth": 4
+      },
+      "anim": [{ "prop": "rotate", "from": -4, "to": 0, "at": 0, "dur": 1.2, "ease": "{md.sys.motion.spring.expressive.spatial.default}" }]
+    },
+    {
+      "id": "title",
+      "type": "text",
+      "props": { "text": "让每一帧都在 GPU 上画", "font": "sans", "fontSize": 96, "fontWeight": 700, "color": "{md.sys.color.on-surface}", "x": 960, "y": 420 },
+      "anim": [{ "prop": "opacity", "from": 0, "to": 1, "at": 0.2, "dur": 0.5, "ease": "{md.sys.motion.spring.standard.effects.default}" }]
+    },
+    {
+      "id": "body",
+      "type": "text",
+      "props": {
+        "text": "原生和网页用同一个引擎，中英混排 Mixed text 也要对齐。",
+        "font": "sans",
+        "fontSize": 48,
+        "fontWeight": 400,
+        "color": "{md.sys.color.on-surface-variant}",
+        "x": 960,
+        "y": 600,
+        "w": 1100,
+        "wrap": true,
+        "align": "center"
+      }
+    },
+    {
+      "id": "tag",
+      "type": "text",
+      "props": {
+        "text": "设备字体：Noto Sans CJK SC",
+        "font": "Noto Sans CJK SC",
+        "fontSize": 36,
+        "fontWeight": 500,
+        "color": "{md.sys.color.primary}",
+        "x": 960,
+        "y": 780
+      }
+    }
+  ]
+}
