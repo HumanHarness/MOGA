@@ -1,5 +1,6 @@
-// node bench/preview-frames/key-strategies.mjs: per-frame keys, FilmCraft-style segment keys and per-frame keys with
-// stretch reuse, on the same edits of a 1080p, 1800-frame film: key time after the edit and frames invalidated.
+// node bench/preview-frames/key-strategies.mjs [--rich]: per-frame keys, FilmCraft-style segment keys and per-frame
+// keys with group window reuse (hybrid), on the same edits of a 1080p, 1800-frame film: key time after the edit and
+// frames invalidated.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,10 +17,42 @@ for (const f of ['media', 'compositions']) fs.mkdirSync(path.join(dir, f), { rec
 fs.writeFileSync(path.join(dir, 'moga.json'), '{"name":"st"}');
 fs.writeFileSync(path.join(dir, 'media/take.mp4'), Buffer.alloc(9));
 const secs = 60;
+// --rich adds what flat-only reuse skipped: a camera that focuses on an element, an inline group with a transition
+// and a nested composition.
+const rich = process.argv.includes('--rich');
+const extras = rich
+  ? {
+      camera: { props: { lens: 900, aperture: 16, focus: '@t3' } },
+      precomps: {
+        lower: {
+          version: 2,
+          meta: { width: 1920, height: 1080, fps: 30, duration: 10 },
+          elements: [
+            { id: 'bar', type: 'shape', props: { x: 960, y: 980, w: 1600, h: 90, fill: '#000' }, anim: [{ prop: 'x', at: 0, from: 900, to: 1020, dur: 10 }] },
+          ],
+        },
+      },
+    }
+  : {};
+const richElements = rich
+  ? [
+      {
+        id: 'grp',
+        type: 'composition',
+        start: 30,
+        end: 50,
+        transition: { type: 'fade', dur: 1 },
+        elements: [{ id: 'g0', type: 'text', props: { x: 400, y: 400, text: 'Chapter' } }],
+      },
+      { id: 'lower', type: 'composition', start: 5, end: 15, props: { composition: 'lower' } },
+    ]
+  : [];
 const film = (o = {}) => ({
   version: 2,
   meta: { width: 1920, height: 1080, fps: 30, duration: secs, background: '#182437' },
+  ...extras,
   elements: [
+    ...richElements,
     { id: 'clip', type: 'video', props: { src: '/media/take.mp4', x: 960, y: 540, w: 1920, h: 1080 } },
     ...Array.from({ length: 30 }, (_, i) => ({
       id: 't' + i,
@@ -49,7 +82,7 @@ const snap = async (doc) => {
   await registry.run('put_composition', { name: 'film', composition: doc }, ctx);
   return ctx.project.compiled({ composition: 'film' });
 };
-// FilmCraft-like: cut at every layer edge, hash each segment's layer documents (keyframes as data), start relative to the cut.
+// FilmCraft-like (root group only): cut at every layer edge, hash each segment's layer documents (keyframes as data), start relative to the cut.
 function segmentKeys(c) {
   const g = c.groups[0];
   const edges = new Set([0, c.frames]);
