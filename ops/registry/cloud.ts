@@ -1,7 +1,7 @@
 // Whole projects on MOGA Hub: private cloud saves (save, pull, open, delete) and auto sync. A project goes public as a
 // package of kind project (registry/project-packages.ts). Part of the operation registry (DP6): registry/packages.ts
 // lists these right after the package and Hub operations, so they sit together on every surface.
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
 import { RENDER_ANYWHERE, RENDER_OPERATIONS } from './cloud-renders.ts';
 import * as sync from '../cloud-sync.ts';
@@ -65,20 +65,12 @@ export const CLOUD_OPERATIONS: Operation[] = [
       return placeLinks(place, process.env.MOGA_WEB_URL || WEB_APP);
     },
   },
-  {
-    name: 'cloud_save',
+  rpcOperation('cloud_save', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       "Save this whole project to the cloud (MOGA Hub): a snapshot only you see and can open on any computer you sign in on (cloud_open). Only files the cloud lacks are sent, so footage already saved is not sent again. Left out: out/, .git, node_modules, .env files; references and codebases linked from elsewhere on this computer are listed in outside, not uploaded. Each account keeps up to its quota (used, quota in bytes). When another computer saved this project since this folder last matched the cloud, the save is refused: cloud_pull brings that save in (or opens it beside this one when both changed), or force saves anyway (the other save stays in the cloud's history). Saving is not publishing: hub_publish { whole_project: true } puts a project on the Marketplace. Needs hub_sign_in.",
-    input: {
-      type: 'object',
-      properties: {
-        force: { type: 'boolean', default: false, description: "Save even though another computer's save came in since" },
-        space: { type: 'string', description: 'The first save only: an organization of yours (org_…, hub_orgs) to keep it, instead of your own space' },
-      },
-    },
     run: async (ctx, i) => {
       const r = await cloud.cloudSave(ctx.project.dir, ctx.project.name, { ...reportTo(ctx), progress: ctx.progress, force: i.force, space: i.space });
       // a project's first save makes it a cloud project, and every cloud project is live-synced: its room joined now,
@@ -86,37 +78,31 @@ export const CLOUD_OPERATIONS: Operation[] = [
       live.resumeLiveSync(ctx.project.dir);
       return r;
     },
-  },
-  {
-    name: 'cloud_pull',
+  }),
+  rpcOperation('cloud_pull', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       "Bring this project's newest cloud save (from another computer) into this folder. When nothing changed here since the folder last matched the cloud, the changed files are written and removed ones removed (updated, removed). When both changed, nothing here changes: the cloud's newest is opened as another project beside this one (conflict, opened: its id), to compare and keep what you want. current: nothing new. Needs hub_sign_in.",
     mutates: true,
-    input: { type: 'object', properties: {} },
     run: (ctx) => cloud.cloudPull(ctx.project.dir, { ...reportTo(ctx), progress: ctx.progress }),
-  },
-  {
-    name: 'cloud_sync_status',
+  }),
+  rpcOperation('cloud_sync_status', {
     fr: 'FR1',
     description:
       "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error), and whether a sync of it is running now (syncing). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one).",
-    input: { type: 'object', properties: {} },
     run: (ctx) => sync.syncStatus(ctx.project.dir),
-  },
-  {
-    name: 'set_cloud_sync',
+  }),
+  rpcOperation('set_cloud_sync', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       "Turn auto sync on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it): every project MOGA works on is kept in step with its cloud save by saving and taking in whole snapshots, so you can carry on from another computer. A cloud project the app or `moga serve` has open is live-synced instead (live_sync), always. Only the person's own answer sets it. Needs hub_sign_in to do anything.",
-    input: { type: 'object', properties: { auto: { type: 'boolean' } } },
     positional: ['auto'],
     run: (_ctx, i) => sync.setAutoSync({ auto: i.auto }),
-  },
+  }),
   {
     name: 'live_sync',
     writes: true,
@@ -175,16 +161,14 @@ export const CLOUD_OPERATIONS: Operation[] = [
     input: { type: 'object', properties: {} },
     run: (ctx) => live.liveSyncStatus(ctx.project.dir),
   },
-  {
-    name: 'cloud_sync',
+  rpcOperation('cloud_sync', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       "Sync this project with its cloud save now, as auto sync does: save it when it changed here (the first sync makes its cloud project), take in another computer's newer save when nothing changed here, and when both changed change nothing and answer state: conflict (see cloud_sync_status). Answers state: current, saved, pulled, conflict, error or signed-out. Needs hub_sign_in.",
-    input: { type: 'object', properties: {} },
     run: (ctx) => sync.syncNow(ctx.project.dir),
-  },
+  }),
   {
     name: 'cloud_projects',
     openWorld: true,

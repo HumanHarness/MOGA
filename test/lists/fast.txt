@@ -23,6 +23,7 @@ test/chat-store-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
 test/cloud-renders.test.ts
+test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
