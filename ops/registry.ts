@@ -3244,19 +3244,17 @@ export const OPERATIONS: Operation[] = [
     positional: ['commit'],
     run: (ctx, i) => elementHistory.restoreIn(ctx.project, i),
   }),
-  {
-    name: 'undo',
+  rpcOperation('undo', {
     fr: 'FR1',
     description:
       'Take back the last change to the project made here, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. With live sync, a change from another device is never undone here, and one changed since on another device goes back property by property, keeping their change. Recorded as a commit, so redo puts it back. Undo again takes back the one before.',
     mutates: true,
     keepsHistory: true,
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const c = history.undo(ctx.project, commitOf(ctx, 'undo', {}).author);
       return { id: c.id, message: c.message, undoes: c.undoes };
     },
-  },
+  }),
   rpcOperation('revert', {
     fr: 'FR1',
     description:
@@ -3269,18 +3267,16 @@ export const OPERATIONS: Operation[] = [
       return { id: r.commit?.id ?? null, message: r.commit?.message ?? 'nothing to take back: it is already undone', reverts: i.commit, files: r.files };
     },
   }),
-  {
-    name: 'redo',
+  rpcOperation('redo', {
     fr: 'FR1',
     description: 'Put back the change the last undo took back. A new change after an undo means there is nothing to redo.',
     mutates: true,
     keepsHistory: true,
-    input: { type: 'object', properties: {} },
     run: (ctx) => {
       const c = history.redo(ctx.project, commitOf(ctx, 'redo', {}).author);
       return { id: c.id, message: c.message, redoes: c.redoes };
     },
-  },
+  }),
   {
     name: 'undo_state',
     fr: 'FR1',

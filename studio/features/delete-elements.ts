@@ -3,8 +3,8 @@
 // all back; the snack bar that says so carries that undo. A nested composition picked as a whole goes the same way.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
-import { here } from '../scope';
+import { op, rpc } from '../api';
+import { here, type Win } from '../scope';
 import { composition, loadProject, refresh, selection, tell, tellError, type Selection } from '../store';
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
@@ -36,17 +36,16 @@ export async function deletePicked() {
     selection.set(null);
     tell(ids.length > 1 ? tr('menu.library.deleted_n', { n: ids.length }) : tr('menu.library.deleted', { name: ids[0]! }), {
       label: tr('shortcut.undo'),
-      run: () => void undoDelete(),
+      run: () => void undoDelete(w),
     });
   });
   await w.run(refresh);
 }
 
 /** The snack bar's undo: the project's last change, which is the delete unless something changed it since. */
-async function undoDelete() {
-  const w = here();
+async function undoDelete(w: Win) {
   try {
-    await op('undo', {}, w);
+    await rpc('undo', {}, w);
   } catch (e) {
     w.run(() => tellError((e as Error).message, e));
   }

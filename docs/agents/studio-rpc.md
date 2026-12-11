@@ -40,4 +40,6 @@ The version history batch migrates four product calls and two fixture calls to `
 
 The restore and revert batch migrates three product calls and one fixture call. At base `8378f454`, 228 product calls and 32 fixture calls remain. Restoring a whole version, selected files or one element reports the destination version and changed files. With `before`, the destination is the parent. Reverting returns its new commit id, or null when the change is already undone. A conflict rejects the request before any files are changed.
 
+The undo and redo batch migrates the shared keyboard and play bar action and the undo offered after deleting elements. At base `ea7c48ec`, 226 product calls and 32 fixture calls remain. Undo first checks the current tab's visibility. A project undo or redo runs in the window that requested it. Studio has no caller for `undo_state`.
+
 For each slice, share the operation's JSON Schema and its result with the registry handler and the Hono client. Use the window's current base and platform fetch; preserve logging, cache invalidation, cancellation and error references. Route execution through `registry.run` for validation, history, permissions and sync. The browser engine's worker messages, stage, files and SSE retain their own protocols. Run `pnpm typecheck`, `nsh check studio`, `pnpm lint` and the affected HTTP, Web and Studio tests.

@@ -76,6 +76,8 @@ export const rpcInputs = {
       fit: FIT_INPUT,
     },
   },
+  undo: empty,
+  redo: empty,
   info: empty,
   list_examples: {
     type: 'object',
@@ -118,6 +120,8 @@ export type RpcResults = LibraryResults &
   Record<NoteThreadOperation, Note> & {
     history: ListedCommit[];
     snapshot: Commit;
+    undo: Pick<Commit, 'id' | 'message' | 'undoes'>;
+    redo: Pick<Commit, 'id' | 'message' | 'redoes'>;
     restore: { to: string | null; files: string[] } & ({ composition: string; element: string } | { composition?: never; element?: never });
     revert: { id: string | null; message: string; reverts: string; files: string[] };
     changes: Changes;

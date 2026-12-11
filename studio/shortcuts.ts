@@ -7,7 +7,7 @@
 import { effect, keymap, platform, signal, Storage } from 'nsh';
 import { composition, loadProject, noteOn, openTab, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
-import { op } from './api';
+import { rpc } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
@@ -53,7 +53,7 @@ export async function step(name: 'undo' | 'redo') {
   if (name === 'undo' && undoLook()) return;
   const w = here();
   try {
-    const r = await op<{ message: string }>(name, {});
+    const r = await (name === 'undo' ? rpc('undo', {}, w) : rpc('redo', {}, w));
     await w.run(loadProject);
     // the server says "撤回：set_format teaser"; in words, in the app's language: Undid: change format teaser
     const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
