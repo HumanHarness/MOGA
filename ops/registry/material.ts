@@ -3,7 +3,7 @@
 // registry (DP6): ops/registry.ts lists these in OPERATIONS at their place.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { forget } from '../organize.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from '../sites.ts';
 import { READ_MAX, readDocument, removeDocument } from '../documents.ts';
@@ -56,13 +56,11 @@ export const MATERIAL_OPERATIONS: Operation[] = [
       return saveSite(ctx.project.dir, name, moved);
     },
   },
-  {
-    name: 'list_sites',
+  rpcOperation('list_sites', {
     fr: 'FR1',
     description: 'Websites kept as references (add_site): name, address, title, when captured, the pictures and the design values read from them.',
-    input: { type: 'object', properties: {} },
     run: (ctx) => listSites(ctx.project.dir),
-  },
+  }),
   {
     name: 'delete_site',
     destructive: true,

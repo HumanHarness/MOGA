@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, fileUrl, rpc, op, outUrl, working, type Codebase } from '../api';
+import { base, fileUrl, rpc, op, outUrl, working } from '../api';
 import {
   chat,
   error,
@@ -304,15 +304,15 @@ function Composer() {
   // the codebases when the @ list opens, and the files matching each query as it narrows (the last answer asked wins)
   let open = false;
   let latest = '';
-  function setQuery(a: { sign: string; query: string } | null) {
+  const setQuery = bind((a: { sign: string; query: string } | null) => {
     if (!a && !untracked(query)) return;
     query.set(a);
     const at = !!a && a.sign === '@';
     if (at && !open) {
       const setCodebases = codebases.set;
       const setSites = sites.set;
-      void op<Codebase[]>('list_codebases').then(setCodebases, () => setCodebases([]));
-      void op<{ name: string; url: string; title: string }[]>('list_sites').then(setSites, () => setSites([]));
+      void rpc('list_codebases', {}).then(setCodebases, () => setCodebases([]));
+      void rpc('list_sites', {}).then(setSites, () => setSites([]));
       const setRows = mentionRows.set;
       void rpc('browse', { deep: true, kind: ['composition', 'document', 'rule', 'component', 'token', 'template'] }).then(
         (r) => setRows(r.items),
@@ -328,7 +328,7 @@ function Composer() {
       (r) => latest === q && setHits(r.items.slice(0, 8)),
       () => setHits([]),
     );
-  }
+  });
   const dismissed = signal('');
   const options = computed<Option[]>(() => {
     const a = query();

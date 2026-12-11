@@ -172,7 +172,8 @@ export type { ProjectInfo as Info, ShareView } from '../core/project-info.ts';
 export type Media = RpcResults['list_media'][number];
 export type Reference = RpcResults['list_references'][number];
 /** A product codebase linked to the project (list_codebases). */
-export type Codebase = { name: string; path: string; missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
+export type Codebase = RpcResults['list_codebases'][number];
+export type Site = RpcResults['list_sites'][number];
 export type Template = RpcResults['list_templates'][number];
 export type Lint = {
   errors: number;

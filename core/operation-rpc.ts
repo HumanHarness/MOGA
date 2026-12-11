@@ -14,7 +14,7 @@ import type { Commit, ListedCommit } from './history.ts';
 import { changeInputs, historyInputs, type ChangeRange, type RestoreTarget, type ReviewDecision } from './change-rpc.ts';
 import type { Accepted, Batch, Changes, RolledBack } from './change-review.ts';
 import { exampleInputs, type MarkTarget } from './example-rpc.ts';
-import type { ExampleSummary, JudgedExample, Media, Reference, TemplateSummary } from './library.ts';
+import type { CodebaseSummary, ExampleSummary, JudgedExample, Media, Reference, Site, TemplateSummary } from './library.ts';
 import { libraryInputs, type LibraryResults } from './library-rpc.ts';
 // JSON operations shared by the registry and the Studio's Hono client. Runtime validation stays in registry.run.
 import type { ProjectEntry, ProjectInfo } from './project-info.ts';
@@ -138,6 +138,8 @@ export const rpcInputs = {
     },
   },
   list_templates: empty,
+  list_codebases: empty,
+  list_sites: empty,
   list_media: empty,
   list_references: empty,
   list_projects: empty,
@@ -211,6 +213,8 @@ export type RpcResults = LibraryResults &
       feel?: { bounce: number; dur: number };
     }[];
     list_templates: TemplateSummary[];
+    list_codebases: CodebaseSummary[];
+    list_sites: Site[];
     list_media: Media[];
     list_references: (Reference & { good: string[]; bad: string[] })[];
     list_projects: (ProjectEntry & { working?: boolean })[];

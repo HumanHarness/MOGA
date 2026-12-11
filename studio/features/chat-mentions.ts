@@ -1,7 +1,7 @@
 // What @ in the composer can point at, and how a query ranks it: open tabs, feedback already given, assets, the
 // parts of what is on screen, templates, skills, and the product's codebases, sites, documents and lint rules. Split from chat.tsx.
 import { type IconName } from '../ui/icon';
-import { fileUrl, type Codebase, type Example, type Ref } from '../api';
+import { fileUrl, type Codebase, type Example, type Ref, type Site } from '../api';
 import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote } from '../store';
 import { clock, span } from './draft';
 import { iconOf, localDetail, refOf, type Row } from './assets-library';
@@ -33,7 +33,7 @@ export type Option = {
 // which searches every file; the look comes first: tokens, components, styles)
 export const codebases = scoped<Codebase[]>([]);
 /** Websites kept for their look (list_sites). */
-export const sites = scoped<{ name: string; url: string; title: string }[]>([]);
+export const sites = scoped<Site[]>([]);
 /** Items fetched across library folders when @ opens. */
 export const mentionRows = scoped<Row[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
