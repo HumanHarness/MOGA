@@ -201,8 +201,17 @@ export type Layer = {
    * shot stands at its own place in one world. Default
    * "flat": it is a frame of its own, one flat card in the outer space. */
   space?: 'flat' | 'shared';
-  /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */
+  /** Its colour label: an inline composition's, as a named one's meta.label (with icon); any other element's layer
+   * label colour on the timeline (default its kind's, KIND_LABEL). */
   label?: Label;
+  /** The timeline's layer row switches (docs/decisions/timeline.md#row-header), kept by renders and exports as by the
+   * preview. off: neither drawn nor heard. solo: while an element of the same list is solo, only the solo ones are drawn
+   * and heard. muted: its sound (a video's own, a sound's, a nested composition's) is not heard. locked: the timeline's
+   * operations refuse to change it (set_layers still unlocks it); it changes no frame. */
+  off?: boolean;
+  solo?: boolean;
+  muted?: boolean;
+  locked?: boolean;
   icon?: CompositionIcon;
   /** How a group replaces the group before it among its siblings (the one before keeps playing under it for dur). */
   transition?: Transition;

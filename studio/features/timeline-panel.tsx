@@ -1,26 +1,44 @@
-// The timeline panel: the open composition's tracks (or, in a composition without tracks, its layers), top first, each
-// a lane with its clips laid on the composition's clock and the playhead across them. A press on a clip picks it, as a
-// press on the stage does; a clip's end is dragged to trim it (held-timing.ts): only the panel and the playhead move
-// while it is held, and letting go writes one trim. Rows come from timeline_rows (timeline-rows.ts).
-// Design: docs/decisions/timeline.md, docs/decisions/studio.md#timeline-panel.
+// The timeline panel: the open composition's tracks (or, in a composition without tracks, its layers), top first. Each
+// row has its timeline row header (its type icon in its layer label colour, its name, and a layer's four layer row
+// switches in fixed columns: visible, solo, lock, sound) and a lane with its clips on the composition's clock, the
+// playhead across them. A search field over the headers filters the rows by name; the gap between headers and lanes is
+// dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
+// to trim it (held-timing.ts): only the panel and the playhead move while it is held, and letting go writes one trim.
+// A switch is a press, written at once (set_layers). Rows come from timeline_rows (timeline-rows.ts).
+// Design: docs/decisions/timeline.md §7.8–7.12, docs/decisions/studio.md#timeline-panel.
 import { signal, Text, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { rpc } from '../api';
 import { registerPanel } from '../panels';
-import { onScope } from '../scope';
-import { composition, playhead, selection } from '../store';
-import { scrubCursor } from '../ui/cursors';
+import { here, onScope, scoped } from '../scope';
+import { composition, playhead, refresh, selection, tell } from '../store';
+import { IconButton } from '../ui/button';
+import { DIVIDER, TRIM } from '../ui/cursors';
+import { TextField } from '../ui/field';
+import { Icon } from '../ui/icon';
+import type { IconName } from '../ui/icons';
+import { LOOK, labelOf, type Label } from '../ui/labels';
 import { Empty } from '../ui/surface';
 import { inContent } from '../ui/zoom';
 import { pickLayer } from './feedback';
-import { cancelTail, dropTail, holdTail, tailDraft, type TailDrag } from './held-timing';
+import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
+import { iconOfTrack, trackLabel } from './labels';
 import { rows } from './timeline-rows';
 
 export const TIMELINE = 'timeline';
-const LANE = 28;
-const LABEL = 88;
-/** How wide the grip at a clip's end is. */
-const GRIP = 8;
+const LANE = 32;
+/** How wide the grip at each end of a clip is. */
+const GRIP = 6;
+/** The gap between the row headers and the lanes, dragged to size the headers. */
+const GAP = 8;
+const HEAD_MIN = 200;
+const HEAD_MAX = 520;
+
+/** How wide the row headers are, on this device. */
+const headWidth = scoped(260);
+/** What the search field holds: rows whose name has it show. */
+const query = scoped('');
 
 onScope(() => {
   registerPanel({
@@ -35,104 +53,217 @@ onScope(() => {
   });
 });
 
+/** A row's name as the header shows it and the search matches it. */
+const nameOf = (r: TimelineRow) => r.name ?? r.label;
+/** A row's layer label colour: its element's own label, else its kind's (or the composition it shows). */
+const labelOfRow = (r: TimelineRow): Label =>
+  r.layer?.label
+    ? labelOf(r.layer.label)
+    : (trackLabel({ type: r.layer?.type ?? r.clips[0]?.type, composition: r.layer?.composition ?? null }) ?? labelOf(undefined));
+const iconOfRow = (r: TimelineRow): IconName => iconOfTrack({ type: r.layer?.type ?? r.clips[0]?.type, composition: r.layer?.composition ?? null });
+
 function TimelinePane() {
   const width = signal(0);
   const length = () => Math.max(rows()?.duration ?? 0, 1e-3);
   const x = (t: number) => (t / length()) * width();
+  const shown = () => {
+    const q = query().trim().toLowerCase();
+    const all = rows()?.rows ?? [];
+    return q ? all.filter((r) => nameOf(r).toLowerCase().includes(q)) : all;
+  };
   return (
     <If
       when={composition() && rows()?.rows.length}
       else={<Empty icon="chart-no-axes-gantt" title={tr('timeline.empty_title')} body={tr('timeline.empty_body')} />}
     >
-      <View class="flex-1 flex-row px-(--space-2) py-(--space-1)" testID="timeline-panel">
-        <View style={{ width: LABEL }}>
-          {rows()!.rows.map((r) => (
-            <View class="justify-center px-(--space-2)" style={{ height: LANE }}>
-              <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{r.label}</Text>
-            </View>
-          ))}
+      <View class="flex-1 px-(--space-2) py-(--space-1)" testID="timeline-panel">
+        <View class="flex-row items-center pb-(--space-1)">
+          <View style={{ width: headWidth() }}>
+            <TextField
+              value={query()}
+              onChange={(v) => query.set(v)}
+              icon="search"
+              label={tr('timeline.search_layers')}
+              placeholder={tr('timeline.search_layers')}
+              testID="timeline-search"
+            />
+          </View>
         </View>
-        <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)} testID="timeline-lanes">
-          {rows()!.rows.map((r) => (
-            <Lane row={r} x={x} per={() => length() / Math.max(1, width())} />
-          ))}
-          <View class="absolute top-0 bottom-0 w-px bg-primary" style={{ left: x(playhead()), pointerEvents: 'none' }} testID="timeline-playhead" />
+        <View class="flex-1 flex-row">
+          <View style={{ width: headWidth() }}>
+            {shown().map((r) => (
+              <RowHeader row={r} />
+            ))}
+          </View>
+          <HeaderGap />
+          <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)} testID="timeline-lanes">
+            {shown().map((r) => (
+              <Lane row={r} x={x} per={() => length() / Math.max(1, width())} />
+            ))}
+            <View class="absolute top-0 bottom-0 w-px bg-primary" style={{ left: x(playhead()), pointerEvents: 'none' }} testID="timeline-playhead" />
+          </View>
         </View>
       </View>
     </If>
   );
 }
 
-function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => number }) {
+/** The gap between the row headers and the lanes: dragged sideways, it sizes the headers. */
+function HeaderGap() {
+  let x0 = 0;
+  let w0 = 0;
+  const held = signal(false);
   return (
-    <View class={`relative ${props.row.off ? 'opacity-50' : ''}`} style={{ height: LANE }} testID={`timeline-row-${props.row.id}`}>
+    <View
+      class={`rounded-(--radius-xs) ${held() ? 'bg-surface-container-highest' : 'hover:bg-surface-container-high'}`}
+      style={{ width: GAP, cursor: DIVIDER }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e: GestureResponderEvent) => {
+        x0 = inContent(e).pageX;
+        w0 = headWidth();
+        held.set(true);
+      }}
+      onResponderMove={(e: GestureResponderEvent) => headWidth.set(Math.max(HEAD_MIN, Math.min(HEAD_MAX, w0 + inContent(e).pageX - x0)))}
+      onResponderRelease={() => held.set(false)}
+      onResponderTerminate={() => held.set(false)}
+      testID="timeline-gap"
+    />
+  );
+}
+
+type Switch = 'off' | 'solo' | 'locked' | 'muted';
+
+/** A row's timeline row header: its type icon in its layer label colour, its name, and a layer's row switches. */
+function RowHeader(props: { row: TimelineRow }) {
+  const r = props.row;
+  const w = here();
+  const look = () => LOOK[labelOfRow(r)];
+  const set = (k: Switch, on: boolean) => {
+    const v = rows()?.version;
+    void rpc('set_layers', { composition: composition(), elements: [r.id], [k]: on, ...(v ? { base: v } : {}) }, w).then(
+      () => w.run(refresh),
+      (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
+    );
+  };
+  const sw = (k: Switch, icon: IconName, label: string, selected: boolean) => (
+    <IconButton icon={icon} label={label} size="sm" selected={selected} onPress={() => set(k, !r.layer?.[k])} testID={`timeline-${k}-${r.id}`} />
+  );
+  const blank = <View class="h-8 w-8" />;
+  return (
+    <View
+      class={`flex-row items-center gap-(--space-1) pl-(--space-2) ${r.layer?.off || r.off ? 'opacity-60' : ''}`}
+      style={{ height: LANE }}
+      testID={`timeline-head-row-${r.id}`}
+    >
+      <Icon name={iconOfRow(r)} size={16} tone={look().ink} />
+      <Text class="flex-1 truncate text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground">{nameOf(r)}</Text>
+      <If when={!!r.layer} else={<View class="h-8" />}>
+        <View class="flex-row">
+          {r.layer?.off ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
+          {sw('solo', 'circle-dot', tr('timeline.switch_solo'), !!r.layer?.solo)}
+          {sw('locked', 'lock', r.layer?.locked ? tr('timeline.switch_unlock') : tr('timeline.switch_lock'), !!r.layer?.locked)}
+          {r.layer?.sound
+            ? r.layer.muted
+              ? sw('muted', 'volume-x', tr('timeline.switch_unmute'), false)
+              : sw('muted', 'volume-2', tr('timeline.switch_mute'), false)
+            : blank}
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => number }) {
+  const locked = () => !!props.row.locked || !!props.row.layer?.locked;
+  const dim = () => props.row.off || props.row.layer?.off;
+  return (
+    <View class={`relative ${dim() ? 'opacity-50' : ''}`} style={{ height: LANE }} testID={`timeline-row-${props.row.id}`}>
       {props.row.clips.map((c) => (
-        <Clip clip={c} locked={!!props.row.locked} x={props.x} per={props.per} />
+        <Clip clip={c} label={labelOfRow(props.row)} locked={locked()} inline={!!props.row.layer?.inline} x={props.x} per={props.per} />
       ))}
     </View>
   );
 }
 
-function Clip(props: { clip: RowClip; locked: boolean; x: (t: number) => number; per: () => number }) {
+function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boolean; x: (t: number) => number; per: () => number }) {
   const c = props.clip;
+  const start = () => {
+    const d = edgeDraft();
+    return d?.element === c.element && d.edge === 'head' ? d.at : c.start;
+  };
   const end = () => {
-    const d = tailDraft();
-    return d?.element === c.element ? d.end : c.end;
+    const d = edgeDraft();
+    return d?.element === c.element && d.edge === 'tail' ? d.at : c.end;
   };
   const picked = () => selection()?.layer === c.element;
-  let x0 = 0;
-  let at = 0;
-  let drag: TailDrag | null = null;
-  /** Let go: the playhead goes back to where it was before the drag showed the edge. */
-  const done = () => {
-    if (drag) playhead.set(at);
-    drag = null;
-  };
-  const grip = {
-    onStartShouldSetResponder: () => !props.locked,
-    onResponderGrant: (e: GestureResponderEvent) => {
-      const r = rows();
-      if (!r) return;
-      x0 = inContent(e).pageX;
-      at = playhead();
-      drag = { composition: composition(), element: c.element, end: c.end, fps: r.fps, version: r.version };
-    },
-    onResponderMove: (e: GestureResponderEvent) => {
-      if (!drag) return;
-      const f = 1 / drag.fps;
-      const raw = drag.end + (inContent(e).pageX - x0) * props.per();
-      // on whole frames, never shorter than one
-      const to = Math.max(c.start + f, Math.round(raw * drag.fps) / drag.fps);
-      holdTail(drag, to);
-    },
-    onResponderRelease: () => {
-      if (drag) void dropTail(drag);
-      done();
-    },
-    onResponderTerminate: () => {
-      if (drag) cancelTail(drag);
-      done();
-    },
-  };
+  const look = () => LOOK[props.label];
   return (
     <View
-      class={`absolute top-(--space-1) bottom-(--space-1) justify-center overflow-hidden rounded-(--radius-sm) px-(--space-2) ${picked() ? 'bg-primary/40' : 'bg-primary/20'}`}
-      style={{ left: props.x(c.start), width: Math.max(2, props.x(end()) - props.x(c.start)) }}
+      class={`absolute top-0 bottom-0 justify-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().fill : look().fillSoft}`}
+      style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())) }}
       onStartShouldSetResponder={() => true}
       onResponderRelease={() => pickLayer('', c.element)}
       testID={`timeline-clip-${c.element}`}
     >
-      <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-foreground">{c.name ?? c.element}</Text>
+      <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`}>{c.name ?? c.element}</Text>
+      {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>
-        <View
-          class="absolute top-0 right-0 bottom-0"
-          style={{ width: GRIP, cursor: scrubCursor(tailDraft()?.element === c.element) }}
-          {...grip}
-          testID={`timeline-tail-${c.element}`}
-        >
-          <View class="absolute top-0 right-0 bottom-0 w-1 bg-primary" />
-        </View>
+        <If when={!props.inline}>
+          <Grip clip={c} edge="head" per={props.per} />
+        </If>
+        <Grip clip={c} edge="tail" per={props.per} />
       </If>
     </View>
+  );
+}
+
+/** A clip's edge, dragged to trim it: the playhead shows the frame at that edge while it is held, and comes back after. */
+function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number }) {
+  const c = props.clip;
+  let x0 = 0;
+  let at = 0;
+  let drag: EdgeDrag | null = null;
+  const done = () => {
+    if (drag) playhead.set(at);
+    drag = null;
+  };
+  const f = () => 1 / (rows()?.fps ?? 30);
+  return (
+    <View
+      class={`absolute top-0 bottom-0 ${props.edge === 'head' ? 'left-0' : 'right-0'} hover:bg-foreground/20`}
+      style={{ width: GRIP, cursor: TRIM }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e: GestureResponderEvent) => {
+        const r = rows();
+        if (!r) return;
+        x0 = inContent(e).pageX;
+        at = playhead();
+        drag = {
+          composition: composition(),
+          element: c.element,
+          edge: props.edge,
+          at: props.edge === 'head' ? c.start : c.end,
+          fps: r.fps,
+          version: r.version,
+        };
+      }}
+      onResponderMove={(e: GestureResponderEvent) => {
+        if (!drag) return;
+        const raw = drag.at + (inContent(e).pageX - x0) * props.per();
+        // on whole frames, never shorter than one
+        const snapped = Math.round(raw * drag.fps) / drag.fps;
+        const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
+        holdEdge(drag, to);
+      }}
+      onResponderRelease={() => {
+        if (drag) void dropEdge(drag);
+        done();
+      }}
+      onResponderTerminate={() => {
+        if (drag) cancelEdge(drag);
+        done();
+      }}
+      testID={`timeline-${props.edge}-${c.element}`}
+    />
   );
 }

@@ -95,7 +95,7 @@ Track compositions:
 - `I7` No operation changes an element on a `locked` track.
 
 Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a group layer
-are adjacent in element order. `I10` no operation but `set_layers` changes a `locked` element.
+are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
 
 ## 4. Actions
 
@@ -200,9 +200,15 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
   Fields the gesture did not read may have changed: it writes over them as usual.
 - **What ships first.** The timeline panel (`studio/features/timeline-panel.tsx`, rows from `timeline_rows`) and a
-  clip's end dragged on it (`held-timing.ts`). The stage has no timing overrides yet: while a clip's end is held the
-  playhead goes to its last frame and comes back when let go, and the frame shows the document's times there until the
-  trim is written.
+  clip's head or tail dragged on it (`held-timing.ts`, one `edge` adapter). The stage has no timing overrides yet: while
+  an edge is held the playhead goes to the frame at it (the first frame for a head, the last for a tail) and comes back
+  when let go, and the frame shows the document's times there until the trim is written.
+- **Then (TB3).** The timeline row header ([§7.12](#row-header)) with the type icon in the layer label colour, the name
+  and the four layer row switches, written by `set_layers` and kept by renders (`core/layer-switches.ts`: compile marks a
+  layer left out `off`, and `layerLive` leaves it out of the stage and the frame keys); the search field and the header
+  gap ([§7.8](#anatomy)). Still to come: the chevron and keyframe rows, the keyframe chip, picking a label colour, a
+  double press to rename, names cut in the middle, the time ruler and cache bar, and `locked` refused by operations other
+  than `trim_elements`.
 
 ## 7. Interactions
 

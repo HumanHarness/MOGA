@@ -285,12 +285,25 @@ export const OPERATIONS: readonly Operation[] = [
     category: 'timing',
     name: 'trim',
     on: KINDS,
-    enabled: (s, e) => !!e && trims(s, e).length > 0,
+    enabled: (s, e) => !!e && !e.locked && trims(s, e).length > 0,
     // As the timeline trims (trim_elements, docs/decisions/timeline.md §5): a whole number of frames, so it is exact at
     // any of the fixture's frame rates.
     make: (s, e, r) => {
       const [edge, by] = pick(r, trims(s, e!));
       return { op: 'trim_elements', input: { composition: s.name, elements: [e!.id], edge, by } };
+    },
+  },
+  {
+    category: 'property',
+    name: 'layer-switch',
+    on: KINDS,
+    enabled: (s, e) => !!e && !s.doc.timeline,
+    // The timeline's layer row switches and label colour (set_layers, docs/decisions/timeline.md#row-header): each
+    // turned to what it is not, so a step always changes something; off and solo change which frames show what.
+    make: (s, e, r) => {
+      const k = pick(r, ['off', 'solo', 'muted', 'locked', 'label'] as const);
+      const value = k === 'label' ? (e!.label ? null : pick(r, ['teal', 'red', 'amber'])) : !e![k];
+      return { op: 'set_layers', input: { composition: s.name, elements: [e!.id], [k]: value } };
     },
   },
   {
