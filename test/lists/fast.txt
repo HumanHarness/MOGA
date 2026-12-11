@@ -10,6 +10,7 @@ test/bake-key.test.ts
 test/bake-prune.test.ts
 test/beta.test.ts
 test/bundles.test.ts
+test/cache-bar.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts
