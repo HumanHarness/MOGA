@@ -199,105 +199,54 @@ export const HOME_OPERATIONS: Operation[] = [
     },
     run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
   },
-  {
-    name: 'beta',
+  rpcOperation('beta', {
     fr: 'FR13',
     description:
       'Whether this computer may use the MOGA beta: unlocked, the member (email, name) and, when locked, why (none). Unlocking is once: the pass is kept in the MOGA home, checked on this computer only (never with the network) and never runs out; only signing out forgets it. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
-    input: { type: 'object', properties: {} },
     run: () => betaStatus(),
-  },
-  {
-    name: 'beta_redeem',
+  }),
+  rpcOperation('beta_redeem', {
     writes: true,
     fr: 'FR13',
     description:
       "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. Nothing else is asked: whoever joined the waitlist told the site who they are there. Refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
-    input: {
-      type: 'object',
-      required: ['code', 'email'],
-      properties: {
-        code: { type: 'string' },
-        email: { type: 'string' },
-        appVersion: { type: 'string' },
-      },
-    },
     positional: ['code', 'email'],
     run: (_ctx, i) => betaRedeem({ ...i, code: i.code, email: i.email }),
-  },
-  {
-    name: 'beta_apply',
+  }),
+  rpcOperation('beta_apply', {
     writes: true,
     fr: 'FR13',
     description:
       "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
-    input: {
-      type: 'object',
-      required: ['email', 'name', 'useCase'],
-      properties: {
-        email: { type: 'string' },
-        name: { type: 'string' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Who they are: tag ids from beta_tags (vtuber, editor, …) or new labels, at most 8.' },
-        platforms: {
-          type: 'array',
-          items: {
-            type: 'string',
-            enum: ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'],
-          },
-          description: 'Where they publish.',
-        },
-        contactType: { type: 'string', enum: ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'], description: 'Where contact is.' },
-        contact: { type: 'string', description: 'Their handle there (an @handle, a WeChat ID, …).' },
-        about: { type: 'string', description: 'Anything else: videos they made, their channel.' },
-        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
-        links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
-        lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
-      },
-    },
     run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, useCase: i.useCase }),
-  },
-  {
-    name: 'beta_tags',
+  }),
+  rpcOperation('beta_tags', {
     fr: 'FR13',
     description:
       'The tags people chose for who they are on the beta waitlist, most chosen first, each with how many chose it (count). A seeded tag (seed: true) is named by its id (vtuber, editor, …); a new tag shows once three people chose it.',
-    input: { type: 'object', properties: {} },
     run: () => betaTags(),
-  },
-  {
-    name: 'beta_related_tags',
+  }),
+  rpcOperation('beta_related_tags', {
     fr: 'FR13',
     description:
       'The tags people most often chose together with one tag on the beta waitlist (in the same application), most first, each with how many applications carry both (together) and its own count: what the waitlist form suggests once that tag is chosen. Only tags that show.',
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'The tag: its id from beta_tags (vtuber) or its words.' },
-        limit: { type: 'number', description: 'How many, 1 to 20 (6).' },
-      },
-    },
     positional: ['id'],
     run: (_ctx, i) => betaRelatedTags({ id: i.id, limit: i.limit }),
-  },
-  {
-    name: 'beta_invites',
+  }),
+  rpcOperation('beta_invites', {
     writes: true,
     fr: 'FR13',
     description:
       "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
-    input: { type: 'object', properties: {} },
     run: () => betaInvites(),
-  },
-  {
-    name: 'beta_sign_out',
+  }),
+  rpcOperation('beta_sign_out', {
     writes: true,
     idempotent: true,
     fr: 'FR13',
     description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
-    input: { type: 'object', properties: {} },
     run: () => betaSignOut(),
-  },
+  }),
   {
     name: 'list_prices',
     fr: 'FR10',

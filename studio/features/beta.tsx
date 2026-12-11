@@ -18,17 +18,13 @@ import { Icon } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
 import { LanguagePick } from './setup';
 import { LinearProgress } from '../ui/progress';
-import { op, server, WEB } from '../api';
+import { rpc, server, WEB } from '../api';
+import type { BetaStatus, Invite, Tag } from '../../core/beta-rpc.ts';
 import { uiLocale } from '../store';
 import { VERSION } from './changelog';
 import { engineProblem, engineSince, engineState, engineStep, ensureEngine } from './engine';
 
-export type BetaStatus = {
-  unlocked: boolean;
-  member?: { email: string; name: string };
-  reason?: 'none';
-};
-export type Invite = { code: string; link: string; state: 'available' | 'used'; usedBy: string | null; usedAt: number | null };
+export type { BetaStatus, Invite };
 
 // web/src/boot.ts marks a web build that asks (VITE_MOGA_BETA=1); the desktop app's release has a version, a development run none
 type Page = { mogaBeta?: boolean; top?: Page | null };
@@ -47,7 +43,7 @@ export const beta = signal<BetaStatus | null>(null);
 export const reachable = signal<boolean | null>(null);
 /** Asks MOGA whether this computer may use the beta (checked on this computer only). */
 export const loadBeta = () =>
-  op<BetaStatus>('beta').then(
+  rpc('beta', {}).then(
     (s) => (reachable.set(true), beta.set(s), s),
     () => (reachable.set(false), null),
   );
@@ -92,7 +88,7 @@ const form = {
   contact: signal(''),
   contactType: signal<Contact | ''>(''),
   tags: signal<string[]>([]),
-  platforms: signal<string[]>([]),
+  platforms: signal<Platform[]>([]),
   about: signal(''),
   useCase: signal(''),
   links: signal(''),
@@ -106,7 +102,7 @@ async function unlock() {
   busy.set(true);
   problem.set('');
   try {
-    beta.set(await op<BetaStatus>('beta_redeem', { code: form.code().trim(), email: form.email().trim(), appVersion: VERSION }));
+    beta.set(await rpc('beta_redeem', { code: form.code().trim(), email: form.email().trim(), appVersion: VERSION }));
   } catch (e) {
     problem.set(problemOf(e));
   } finally {
@@ -116,7 +112,6 @@ async function unlock() {
 
 // ---- the waitlist form's picks, as on trymoga.app/join: who they are (tags people made, the most chosen first, with how
 // many chose each), where they publish, and one other way to reach them with what to type there
-type Tag = { id: string; label: string; seed: boolean; count: number };
 /** The tags the site starts with, named in the reader's language by their id (the site's worker/beta/profile.ts). */
 const SEEDS = [
   'youtuber',
@@ -156,13 +151,14 @@ const isSeed = (id: string): id is Seed => (SEEDS as readonly string[]).includes
 const PLATFORMS = ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'] as const;
 const CONTACTS = ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'] as const;
 type Contact = (typeof CONTACTS)[number];
+type Platform = (typeof PLATFORMS)[number];
 const TAG_MAX = 8;
 const TAG_LEN = 24;
 /** How many of the most chosen tags show as chips; the rest are found by typing. */
 const TOP_TAGS = 12;
 const tagList = signal<Tag[]>(SEEDS.slice(0, TOP_TAGS).map((id) => ({ id, label: id, seed: true, count: 0 })));
 const loadTags = () =>
-  op<{ tags: Tag[] }>('beta_tags').then(
+  rpc('beta_tags', {}).then(
     (r) => r.tags.length && tagList.set(r.tags),
     () => {},
   );
@@ -179,7 +175,7 @@ export function shortCount(n: number) {
   const v = n / d;
   return `${v < 10 ? Math.floor(v * 10) / 10 : Math.floor(v)}${unit}`;
 }
-const toggle = (list: () => string[], set: (v: string[]) => void, id: string, max = Infinity) =>
+const toggle = <T,>(list: () => T[], set: (v: T[]) => void, id: T, max = Infinity) =>
   list().includes(id) ? set(list().filter((x) => x !== id)) : list().length < max && set([...list(), id]);
 // a chosen tag brings the ones people who chose it also chose, right after it (five at most, none already showing), and
 // each round of them a tint of its own, so what just came in stands apart from the round before
@@ -202,7 +198,7 @@ const tagChips = () => {
   return order;
 };
 async function suggest(id: string) {
-  const r = await op<{ tags: Tag[] }>('beta_related_tags', { id, limit: 20 }).catch(() => ({ tags: [] as Tag[] }));
+  const r = await rpc('beta_related_tags', { id, limit: 20 }).catch(() => ({ tags: [] as Tag[] }));
   if (!form.tags().includes(id)) return;
   const showing = new Set(tagChips());
   const fresh = r.tags.filter((t) => !showing.has(t.id)).slice(0, 5);
@@ -234,15 +230,16 @@ async function apply() {
   const v = { email: form.email().trim(), name: form.name().trim(), about: form.about().trim(), useCase: form.useCase().trim() };
   if (!v.email || !v.name || !v.useCase) return problem.set(tr('beta.error.missing'));
   if (!form.tags().length) return problem.set(tr('beta.error.no_tags'));
-  const contact = form.contactType() ? form.contact().trim() : '';
+  const contactType = form.contactType();
+  const contact = contactType ? form.contact().trim() : '';
   busy.set(true);
   problem.set('');
   try {
-    await op('beta_apply', {
+    await rpc('beta_apply', {
       ...v,
       tags: form.tags(),
       platforms: form.platforms(),
-      ...(contact ? { contact, contactType: form.contactType() } : {}),
+      ...(contact && contactType ? { contact, contactType } : {}),
       links: form.links().trim(),
       lang: mailLang(),
     });
@@ -667,7 +664,7 @@ function InviteRow(props: { invite: Invite }) {
 
 export function BetaPage() {
   effect(() => {
-    if (beta()?.unlocked) void op<{ quota: number; codes: Invite[] }>('beta_invites').then(invites.set, (e) => pageProblem.set(problemOf(e)));
+    if (beta()?.unlocked) void rpc('beta_invites', {}).then(invites.set, (e) => pageProblem.set(problemOf(e)));
   });
   void loadBeta();
   const left = () => invites()?.codes.filter((c) => c.state === 'available').length ?? 0;
@@ -692,7 +689,7 @@ export function BetaPage() {
               icon="log-out"
               variant="text"
               size="sm"
-              onPress={() => void op<BetaStatus>('beta_sign_out').then(beta.set)}
+              onPress={() => void rpc('beta_sign_out', {}).then(beta.set)}
               testID="beta-sign-out"
             />
           }
