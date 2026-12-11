@@ -7,9 +7,12 @@ import { cannotCollapse } from '../../core/collapse.ts';
 import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
+import { DOMAIN, valuesFor } from './domain.ts';
 import * as fixture from './fixture.ts';
 
-export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'film' | 'structure' | 'history';
+export { DOMAIN };
+
+export type Category = 'property' | 'keyframe' | 'timing' | 'order' | 'composition' | 'media' | 'camera' | 'token' | 'film' | 'structure' | 'code' | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
  * under media/ (media/…), the bytes it can bring in by kind (base64), and whether it can undo and redo. */
@@ -28,9 +31,10 @@ export type State = {
 /** One composition the monkey acts in: its name and document. */
 export type Scope = State & { name: string; doc: Doc };
 export type Step = { op: string; input: Record<string, unknown> };
-/** A step done to the files outside MOGA (op OUTSIDE): a file under media/ moved (`to`) or deleted (`to: null`). */
+/** A step done to the files outside MOGA (op OUTSIDE): a file under media/ moved (`to`) or deleted (`to: null`), or a
+ * file written again under its name (`write`, its bytes in base64), as an editor saves it. */
 export const OUTSIDE = 'outside';
-export type Outside = { from: string; to: string | null };
+export type Outside = { from: string; to: string | null } | { write: string; data: string };
 export type Operation = {
   category: Category;
   name: string;
@@ -47,113 +51,11 @@ const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
   return pick(r, rest.length ? rest : xs);
 };
 
-// ------------------------------------------------------------------ property values
-/** A prop's values for the monkey, the operation that makes them (when they depend on the project), or why it has none
- * yet. Every prop of every kind in KINDS must be listed here (test/monkey.test.ts): a new prop without an entry fails
- * the catalogue test. */
-type Domain = readonly unknown[] | { by: string } | { later: string };
-// A colour or size may name a token: a kit one, one the project sets (TOKENS), or one it has not made yet.
-const colors = ['#ffc600', '#8000ff', '#223344', '{md.sys.color.primary}', '{brand.a}', '{brand.b}'];
-export const DOMAIN: Record<string, Domain> = {
-  x: [10, 32, 48, 70],
-  y: [12, 32, 50],
-  anchorX: [0, 5, 10],
-  anchorY: [0, 4, 8],
-  w: [12, 20, 40],
-  h: [8, 12, 24],
-  scale: [0.5, 1, 1.5],
-  rotate: [0, 30, 90],
-  tiltX: [0, 25],
-  tiltY: [0, 40],
-  opacity: [0, 0.4, 1],
-  z: [0, 20, -10],
-  front: [0, 1],
-  blur: [0, 2],
-  clipX: [0, 0.2],
-  clipY: [0, 0.3],
-  clipW: [1, 0.5],
-  clipH: [1, 0.6],
-  clipR: [0, 4],
-  // shape
-  fill: colors,
-  stroke: ['#000000', '#ff0000'],
-  strokeWidth: [0, 2],
-  radius: [0, 6],
-  shadow: [null, '0 2px 6px rgba(0,0,0,0.4)'],
-  d: { later: 'a path needs its own generator (valid SVG within the box)' },
-  kind: { later: 'polygon and star kinds need sides and inner together' },
-  sides: { later: 'with kind' },
-  inner: { later: 'with kind' },
-  draw: [1, 0.5],
-  drawStart: [0, 0.25],
-  points: { later: 'depth lines need a lens camera fixture' },
-  // text
-  text: ['A', 'Hi', 'MOGA'],
-  font: ['sans', 'serif', 'mono', '{font.display}'],
-  fontSize: [10, 16, 24, '{size.title}'],
-  fontWeight: [400, 700],
-  color: ['#000000', '#ffffff', '{md.sys.color.on-surface}', '{brand.a}'],
-  align: ['left', 'center', 'right'],
-  wrap: { later: 'wrapping needs a box narrower than the text' },
-  letterSpacing: [0, 2],
-  typed: [1, 0.5],
-  caret: [false, true],
-  hold: { later: 'text hold and composition hold share the name; text hold needs typed' },
-  split: { later: 'split text units need char: props' },
-  stagger: { later: 'with split' },
-  staggerFrom: { later: 'with split' },
-  staggerEase: { later: 'with split' },
-  staggerSeed: { later: 'with split' },
-  // a nested composition
-  composition: { by: 'switch' },
-  in: [0, 0.5, 1],
-  start: [0, 0.25, 0.5],
-  rate: [1, 0.5, 2],
-  loop: [false, true],
-  fit: ['cover', 'contain'],
-  crop: { later: 'crop rectangles need their own generator' },
-  // a video (in, start, rate and fit above)
-  src: { by: 'source' },
-  volume: [1, 0.5],
-  muted: [false, true],
-  fadeIn: [0, 0.5],
-  fadeOut: [0, 0.5],
-  // an adjustment (opacity above)
-  exposure: [0, 1, -1],
-  contrast: [0, 0.5, -0.4],
-  saturation: [1, 0, 1.8],
-  temperature: [0, 0.7, -0.7],
-  tint: [0, 0.6],
-  curve: [
-    [
-      [0, 0],
-      [1, 1],
-    ],
-    [
-      [0, 0.2],
-      [1, 0.8],
-    ],
-    [
-      [0, 0],
-      [0.5, 0.8],
-      [1, 1],
-    ],
-  ],
-  lut: { by: 'look' },
-  lutMix: [1, 0.5, 0],
-};
-const values = (prop: string): readonly unknown[] | undefined => (Array.isArray(DOMAIN[prop]) ? (DOMAIN[prop] as readonly unknown[]) : undefined);
-// `hold` is a text prop (later) and a nested composition's (a boolean): the composition's is generated here.
-const valuesFor = (kind: PropType, prop: string) => (kind === 'composition' && prop === 'hold' ? [false, true] : values(prop));
-
 /** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
-export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group'];
+export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group', 'code', 'html', 'component'];
+const OWN_KINDS: readonly string[] = ['composition', 'text', 'video', 'image', 'adjustment', 'code', 'html', 'component'];
 const kindOf = (e: Layer): PropType =>
-  e.type === 'composition' && Array.isArray(e.elements)
-    ? 'group'
-    : e.type === 'composition' || e.type === 'text' || e.type === 'video' || e.type === 'image' || e.type === 'adjustment'
-      ? e.type
-      : 'shape';
+  e.type === 'composition' && Array.isArray(e.elements) ? 'group' : OWN_KINDS.includes(e.type ?? '') ? (e.type as PropType) : 'shape';
 /** Every element of a document, those inside its inline groups too (edit_elements finds one by id at any depth). */
 export const flat = (elements: readonly Layer[] = []): Layer[] => elements.flatMap((e) => [e, ...flat(e.elements)]);
 /** The inline groups of a document (a composition element with its own elements). */
@@ -271,12 +173,15 @@ const destinations = (s: Scope, f: string) => {
 };
 /** What an element of a kind can show: a file under media/ by its path, or any file the table knows by its id (a missing
  * one too, which draws nothing), never what it shows now. */
+/** The kept site's pieces an html element can show, and one that is not there. */
+export const SITE_PIECES = ['/sites/demo/html/piece.html', '/sites/demo/html/piece2.html', '/sites/demo/html/gone.html'];
 const sources = (s: Scope, e: Layer) => {
+  if (e.type === 'html') return SITE_PIECES.filter((p) => p !== e.props?.src);
   const kind: FileKind = e.type === 'video' ? 'video' : e.type === 'adjustment' ? 'lut' : 'image';
   return [
     ...s.files.filter((f) => kindOfFile(f) === kind).map((f) => '/' + f),
     ...Object.keys(s.table)
-      .filter((id) => kindOfFile(s.table[id]!.path) === kind)
+      .filter((id) => !s.table[id]!.path.endsWith('.js') && kindOfFile(s.table[id]!.path) === kind)
       .map((id) => 'media:' + id),
   ].filter((v) => v !== e.props?.[kind === 'lut' ? 'lut' : 'src']);
 };
@@ -464,7 +369,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     category: 'composition',
     name: 'nest',
-    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 12 && Object.keys(s.docs).length > 1,
+    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 16 && Object.keys(s.docs).length > 1,
     make: (s, _, r) => {
       const id = freeId(s.doc, ['n1', 'n2', 'n3', 'n4', 'n5']);
       const nested = pick(
@@ -478,7 +383,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     category: 'property',
     name: 'source',
-    on: ['video', 'image'],
+    on: ['video', 'image', 'html'],
     enabled: (s, e) => !!e && sources(s, e).length > 0,
     // Which file the element shows, named by its path or by its id.
     make: (s, e, r) => edit(s, e!, { props: { src: pick(r, sources(s, e!)) } }),
@@ -765,6 +670,101 @@ export const OPERATIONS: readonly Operation[] = [
         e!.attach && r() < 0.5 ? [{ op: 'remove', path }] : [{ op: 'add', path, value: { to: pick(r, siblings(s.doc, e!)).id, at: pick(r, [0, 0.25, 0.5]) } }],
       );
     },
+  },
+  // ---- row 7: a page of its own, a project component, a kept site's piece
+  {
+    category: 'code',
+    name: 'page',
+    on: ['code'],
+    enabled: (_, e) => !!e,
+    // The page itself, given again (add_code with the element's id replaces its page and keeps its box).
+    make: (s, e) => ({ op: 'add_code', input: { composition: s.name, id: e!.id, html: fixture.PAGES.find((p) => p !== e!.props?.html) } }),
+  },
+  {
+    category: 'code',
+    name: 'param',
+    on: ['code'],
+    enabled: (_, e) => !!e,
+    // A value the page reads (MOGA_CODE.params, seek's second argument): at rest, keyframed, or its track cleared.
+    make: (s, e, r) => {
+      const k = r();
+      if (k < 0.4) return edit(s, e!, { props: { 'param:level': other(r, [0, 0.3, 0.5, 1], e!.props?.['param:level']) } });
+      if (k < 0.8)
+        return edit(s, e!, {
+          keyframes: {
+            'param:level': [
+              { t: 0, v: pick(r, [0, 0.2]) },
+              { t: pick(r, [1, 2]), v: pick(r, [0.6, 1]), ease: pick(r, EASES) },
+            ],
+          },
+        });
+      return edit(s, e!, { keyframes: { 'param:level': null } });
+    },
+  },
+  {
+    category: 'code',
+    name: 'paint',
+    enabled: () => true,
+    // The script the page loads from the project, saved again by hand with another colour.
+    make: (_, __, r) => ({ op: OUTSIDE, input: { write: 'media/lib/paint.js', data: Buffer.from(pick(r, fixture.PAINTS)).toString('base64') } }),
+  },
+  {
+    category: 'code',
+    name: 'component-code',
+    enabled: () => true,
+    // The project component's source, put again: another version, or the same one.
+    make: (_, __, r) => ({ op: 'put_component', input: { tag: 'mk-chip', code: pick(r, fixture.CHIPS) } }),
+  },
+  {
+    category: 'code',
+    name: 'component-schema',
+    enabled: () => true,
+    // Its props' defaults: what an element that sets no size draws.
+    make: (_, __, r) => ({ op: 'put_component', input: { tag: pick(r, ['mk-chip', 'mk-dot']), schema: pick(r, fixture.SCHEMAS) } }),
+  },
+  {
+    category: 'code',
+    name: 'tag',
+    on: ['component'],
+    enabled: (_, e) => !!e,
+    // Which component the element draws.
+    make: (s, e) => edit(s, e!, { props: { tag: e!.props?.tag === 'mk-chip' ? 'mk-dot' : 'mk-chip' } }),
+  },
+  {
+    category: 'code',
+    name: 'attr',
+    on: ['component'],
+    enabled: (_, e) => !!e,
+    // An attr at rest (or none: the schema's default), or keyframed as "attr:size".
+    make: (s, e, r) => {
+      const k = r();
+      const attrs = { ...(e!.props?.attrs as Record<string, unknown> | undefined) };
+      if (k < 0.3) return edit(s, e!, { props: { attrs: { ...attrs, fill: other(r, ['#e91e63', '#fdd835', '{md.sys.color.primary}'], attrs.fill) } } });
+      if (k < 0.5) {
+        const { size: _size, ...rest } = attrs;
+        return edit(s, e!, { props: { attrs: attrs.size === undefined ? { ...attrs, size: pick(r, [0.3, 1]) } : rest } });
+      }
+      if (k < 0.8)
+        return edit(s, e!, {
+          keyframes: {
+            'attr:size': [
+              { t: 0, v: 0.2 },
+              { t: pick(r, [1, 2]), v: pick(r, [0.7, 1]), ease: pick(r, EASES) },
+            ],
+          },
+        });
+      return edit(s, e!, { keyframes: { 'attr:size': null } });
+    },
+  },
+  {
+    category: 'code',
+    name: 'piece',
+    enabled: () => true,
+    // The kept site's piece, or its picture, saved again by hand.
+    make: (s, _, r) =>
+      r() < 0.5
+        ? { op: OUTSIDE, input: { write: 'sites/demo/html/piece.html', data: Buffer.from(pick(r, fixture.PIECES)).toString('base64') } }
+        : { op: OUTSIDE, input: { write: 'sites/demo/img/dot.png', data: pick(r, s.variants.image) } },
   },
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
