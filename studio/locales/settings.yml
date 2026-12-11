@@ -1432,15 +1432,15 @@ settings.bake_cache:
   fr: "Disque pour l'aperçu précalculé"
   pt: 'Disco para a prévia pré-renderizada'
 settings.bake_cache_body:
-  en: 'The preview renders each second ahead of time into a video on this computer, so heavy shots play smoothly. Past this size, the seconds used least recently are removed and made again when needed.'
-  zh: '预览会把每一秒提前渲染成视频存在这台电脑上，重镜头因此能流畅播放。超过这个大小时，最久没用的部分会被删除，需要时再重新渲染。'
-  zh-Hant: '預覽會把每一秒預先算繪成影片存在這台電腦上，重鏡頭因此能流暢播放。超過這個大小時，最久沒用的部分會被刪除，需要時再重新算繪。'
-  ja: 'プレビューは各秒を前もって動画にしてこのコンピュータに保存し、重いショットも滑らかに再生します。このサイズを超えると、最も長く使われていない部分から削除され、必要になったら作り直します。'
-  ko: '미리보기는 각 초를 미리 영상으로 만들어 이 컴퓨터에 저장해 무거운 장면도 부드럽게 재생합니다. 이 크기를 넘으면 가장 오래 쓰지 않은 부분부터 지우고, 필요할 때 다시 만듭니다.'
-  es: 'La vista previa convierte cada segundo en un video por adelantado y lo guarda en este equipo, para que las tomas pesadas se reproduzcan con fluidez. Al superar este tamaño, se borran los segundos usados hace más tiempo y se vuelven a crear cuando hacen falta.'
-  de: 'Die Vorschau rendert jede Sekunde vorab als Video auf diesem Computer, damit schwere Szenen flüssig laufen. Über dieser Größe werden die am längsten ungenutzten Sekunden gelöscht und bei Bedarf neu erstellt.'
-  fr: "L'aperçu rend chaque seconde à l'avance en vidéo sur cet ordinateur, pour que les plans lourds soient fluides. Au-delà de cette taille, les secondes utilisées il y a le plus longtemps sont supprimées et refaites au besoin."
-  pt: 'A prévia renderiza cada segundo antecipadamente como vídeo neste computador, para que cenas pesadas rodem com fluidez. Acima deste tamanho, os segundos usados há mais tempo são apagados e refeitos quando necessário.'
+  en: 'The preview bakes ahead of time on this computer so heavy shots play smoothly: lossless frames with frame-by-frame preview, video otherwise. Past this size, the frames farthest from the playhead or the seconds unused longest are removed first, and baked again when needed.'
+  zh: '预览会提前在这台电脑上烘焙，重镜头因此能流畅播放：开启逐帧预览时存为无损画面，否则存为视频。超过这个大小时，离播放头最远的画面或最久没用的秒会先被删除，需要时再重新烘焙。'
+  zh-Hant: '預覽會預先在這台電腦上烘焙，重鏡頭因此能流暢播放：開啟逐幀預覽時存為無損畫面，否則存為影片。超過這個大小時，離播放頭最遠的畫面或最久沒用的秒會先被刪除，需要時再重新烘焙。'
+  ja: 'プレビューは重いショットも滑らかに再生できるよう、このコンピュータで前もって焼き込みます。フレーム単位のプレビューでは可逆圧縮のフレーム、それ以外では動画として保存します。このサイズを超えると、再生ヘッドから最も遠いフレームや最も長く使われていない秒から削除され、必要になったら作り直します。'
+  ko: '미리보기는 무거운 장면도 부드럽게 재생되도록 이 컴퓨터에서 미리 베이크합니다. 프레임별 미리보기에서는 무손실 프레임으로, 그 외에는 영상으로 저장합니다. 이 크기를 넘으면 재생 헤드에서 가장 먼 프레임이나 가장 오래 쓰지 않은 초부터 지우고, 필요할 때 다시 만듭니다.'
+  es: 'La vista previa se hornea por adelantado en este equipo para que las tomas pesadas se reproduzcan con fluidez: fotogramas sin pérdida con la vista previa por fotogramas, video en otro caso. Al superar este tamaño, se borran primero los fotogramas más lejanos del cabezal o los segundos usados hace más tiempo, y se vuelven a crear cuando hacen falta.'
+  de: 'Die Vorschau wird vorab auf diesem Computer gebacken, damit schwere Szenen flüssig laufen: als verlustfreie Bilder mit der Einzelbildvorschau, sonst als Video. Über dieser Größe werden zuerst die Bilder am weitesten vom Abspielkopf oder die am längsten ungenutzten Sekunden gelöscht und bei Bedarf neu erstellt.'
+  fr: "L'aperçu est précalculé à l'avance sur cet ordinateur pour que les plans lourds soient fluides : en images sans perte avec l'aperçu image par image, en vidéo sinon. Au-delà de cette taille, les images les plus éloignées de la tête de lecture ou les secondes utilisées il y a le plus longtemps sont supprimées en premier et refaites au besoin."
+  pt: 'A prévia é pré-renderizada neste computador para que cenas pesadas rodem com fluidez: quadros sem perda com a prévia quadro a quadro, vídeo nos outros casos. Acima deste tamanho, os quadros mais distantes do cursor de reprodução ou os segundos usados há mais tempo são apagados primeiro e refeitos quando necessário.'
 settings.section.org:
   en: 'Organization'
   zh: '组织'

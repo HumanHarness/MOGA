@@ -73,9 +73,12 @@ export const bakeDetails = scopedComputed(() => {
   };
 });
 
-// One preference for all project windows on this device. An explicit click wins over a late startup read.
+// One preference for all project windows on this device, on by default where it is supported (decided 2026-12-11 on
+// bench/preview-frames/scenarios-mac-mini-window-*.json: at the window's bake size every scenario played as much from
+// the cache as with it off, and scrubs and edits showed baked frames several times sooner). An explicit click wins over
+// a late startup read.
 export const supportsFramePreview = platform.os === 'macos';
-export const framePreview = signal(false);
+export const framePreview = signal(supportsFramePreview);
 const FRAME_PREVIEW = 'moga.frame-preview';
 let choseFramePreview = false;
 export function setFramePreview(on: boolean) {
@@ -85,7 +88,7 @@ export function setFramePreview(on: boolean) {
 }
 if (supportsFramePreview)
   void Storage.getItem(FRAME_PREVIEW).then((value) => {
-    if (!choseFramePreview) framePreview.set(value === 'true');
+    if (!choseFramePreview) framePreview.set(value !== 'false');
   });
 
 export const bakeWhilePlaying = signal(platform.os === 'macos');
