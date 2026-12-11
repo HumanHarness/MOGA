@@ -118,7 +118,9 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
           if (before && before.pixels !== pixels[n]) {
             const { width: w, height: h } = pngs[n]!;
             // Pixels that differ, anti-aliased edges left out.
-            const differ = pixelmatch(before.png.data, pngs[n]!.data, null, w, h, { threshold: 0.1 });
+            // (a picture of another size differs everywhere: one key named two sizes)
+            const differ =
+              before.png.width === w && before.png.height === h ? pixelmatch(before.png.data, pngs[n]!.data, null, w, h, { threshold: 0.1 }) : w * h;
             // The same picture with an edge anti-aliased otherwise: the page's order of an element that is not live
             // then (a restack) can change how Chromium composites an edge.
             if (differ === 0) return void edges[kind]++;
