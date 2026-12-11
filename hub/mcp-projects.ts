@@ -396,15 +396,16 @@ async function create(env: Env, who: Who, token: string, a: Record<string, unkno
   });
 }
 
-/** POST /mcp/projects: the signed-in server; null for any other path. A request with no valid session answers 401 with
- * where to sign in (oauth.ts challenge), which starts the client's OAuth. */
+/** POST /mcp/projects: the cloud server; null for any other path. Without a token it still lists every tool and runs
+ * MOGA Hub's public ones, and answers any other tool with 401 and where to sign in (oauth.ts challenge), which starts the
+ * client's OAuth: a client signs in when the server asks. A token that no longer signs anyone in answers 401 at once. */
 export async function projectsMcpRoute(req: Request, u: URL, env: Env, route: Route): Promise<Response | null> {
   if (u.pathname !== MCP_PROJECTS) return null;
   const headers = { 'content-type': 'application/json', ...cors };
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   const who = token ? await whoIs(req, env) : null;
-  if (!who || who.admin) return challenge(u.origin, token ? 'this sign-in has ended; sign in to MOGA again' : 'sign in to MOGA');
+  if (token && (!who || who.admin)) return challenge(u.origin, 'this sign-in has ended; sign in to MOGA again');
   if (req.method !== 'POST')
     return new Response(JSON.stringify(error(null, -32000, `POST JSON-RPC messages to ${MCP_PROJECTS}; this server keeps no stream`)), {
       status: 405,
@@ -442,7 +443,12 @@ export async function projectsMcpRoute(req: Request, u: URL, env: Env, route: Ro
       const name = String(p.name);
       const args = (p.arguments as Record<string, unknown>) ?? {};
       const known = (await tools()).some((t) => t.name === name);
-      const r = known ? await call(env, who, token, name, args, route, u.origin).catch((e: Error) => text(e.message, true)) : null;
+      if (known && !who && !HUB.some((t) => t.name === name)) return challenge(u.origin, 'sign in to MOGA');
+      const r = !known
+        ? null
+        : who
+          ? await call(env, who, token, name, args, route, u.origin).catch((e: Error) => text(e.message, true))
+          : await hubCall(name, args, route, u.origin).catch((e: Error) => text(e.message, true));
       out = r ? reply(msg.id, r) : error(msg.id, -32602, `no tool ${name}`);
       break;
     }

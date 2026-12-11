@@ -1,6 +1,28 @@
 import type { Label } from './labels.ts';
 import type { Attempt, NoteReply, Who } from './types.ts';
 
+/**
+ * The licences a package may carry (SPDX ids): open ones only, so anything on the Hub is free to install, copy and
+ * change, inside MOGA or outside it (docs/decisions/hub.md#licences). Non-commercial, no-derivatives and "all rights
+ * reserved" are refused; a copyleft one is allowed and said on its registry item.
+ */
+export const LICENSES = [
+  'MIT',
+  'Apache-2.0',
+  'BSD-2-Clause',
+  'BSD-3-Clause',
+  'ISC',
+  '0BSD',
+  'Unlicense',
+  'CC0-1.0',
+  'CC-BY-4.0',
+  'CC-BY-SA-4.0',
+  'MPL-2.0',
+  'OFL-1.1',
+  'LGPL-3.0-or-later',
+  'GPL-3.0-or-later',
+] as const;
+
 export const KINDS = [
   'composition',
   'asset',

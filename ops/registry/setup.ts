@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromiumInstall, chromiumStatus, installChromium } from '../chromium.ts';
 import { ffmpegStatus } from '../ffmpeg.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
+import type { Check } from '../../core/diagnostics-rpc.ts';
 import { REPO } from '../project.ts';
 
-export type Check = { id: 'node' | 'chromium' | 'ffmpeg'; ok: boolean; detail: string; need: string; fix?: string; fixable?: boolean; fixed?: boolean };
+export type { Check };
 
 /** The Node.js MOGA asks for (package.json "engines"), as [major, minor]. */
 function nodeNeeded(): [number, number] {
@@ -63,15 +64,10 @@ export async function checks(): Promise<Check[]> {
 }
 
 export const SETUP_OPERATIONS: Operation[] = [
-  {
-    name: 'doctor',
+  rpcOperation('doctor', {
     fr: 'FR4',
     description:
       "Checks what MOGA needs beyond its npm packages: Node.js, Playwright's Chromium (renders every frame) and ffmpeg with ffprobe (MP4s, footage). Each check says whether it is met, what it found and, when not, `fix`: the command that meets it on this computer. fix=true downloads Chromium itself (a few minutes, about 150 MB); ffmpeg's command may need an administrator, so run it yourself. Run it first when a render fails, or right after installing MOGA.",
-    input: {
-      type: 'object',
-      properties: { fix: { type: 'boolean', default: false, description: 'Download Chromium when it is missing' } },
-    },
     writes: true,
     idempotent: true,
     openWorld: true,
@@ -88,5 +84,5 @@ export const SETUP_OPERATIONS: Operation[] = [
         checks: list,
       };
     },
-  },
+  }),
 ];

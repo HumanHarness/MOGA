@@ -3,7 +3,7 @@
 // elements in tabs of their own (element-icons.test.tsx); F8 puts the composition teaser in front, F9 it again. F7
 // deletes it.
 import { keymap } from 'nsh';
-import { op } from '../api';
+import { op, rpc } from '../api';
 import { loadProject, openTab, playhead } from '../store';
 import '../App';
 
@@ -47,7 +47,7 @@ keymap.bind(
     // another composition in front: the element tabs keep their own icons
     f8: () => openTab({ kind: 'composition', name: 'teaser' }),
     f9: () => openTab({ kind: 'composition', name: 'icons-demo' }),
-    f7: () => void op('delete_composition', { name: 'icons-demo' }).then(() => loadProject()),
+    f7: () => void rpc('delete_composition', { name: 'icons-demo' }).then(() => loadProject()),
   },
   { when: 'always' },
 );

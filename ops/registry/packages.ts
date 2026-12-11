@@ -115,37 +115,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     positional: ['folder'],
     run: (ctx, i) => contentsOf(ctx, i),
   },
-  {
-    name: 'pack_component',
+  rpcOperation('pack_component', {
     writes: true,
     fr: 'FR1',
     description:
       "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
-    input: {
-      type: 'object',
-      required: ['tag', 'version'],
-      properties: {
-        tag: { type: 'string' },
-        version: { type: 'string', description: 'e.g. 1.0.0' },
-        name: {
-          type: 'string',
-          description: 'Package name, default the tag; e.g. @acme/price-ticker',
-        },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
-        tags: PACKAGE_TAGS,
-        to: {
-          type: 'string',
-          description: 'The folder to write it in (default out/packages)',
-        },
-        preview: {
-          type: 'boolean',
-          default: true,
-          description: 'Put light and dark covers in it (the frame of preview_component that shows the most of it, cut to what it draws), shown on its card',
-        },
-      },
-    },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
       const warnings: string[] = [];
@@ -170,7 +144,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         ...(warnings.length ? { warnings } : {}),
       };
     },
-  },
+  }),
   ...PROJECT_PACKAGE_OPERATIONS,
   ...MEDIA_PACKAGE_OPERATIONS,
   PACKAGE_TAGS_OPERATION,

@@ -15,7 +15,7 @@ const doc = (text: string) => ({
 });
 
 async function seed() {
-  await op('delete_composition', { name: 'renamed-b' }).catch(() => {});
+  await rpc('delete_composition', { name: 'renamed-b' }).catch(() => {});
   await op('put_composition', { name: 'gone-a', composition: doc('甲') });
   await op('put_composition', { name: 'gone-b', composition: doc('乙') });
   await loadProject();
@@ -27,7 +27,7 @@ async function seed() {
 async function remote() {
   const id = info()!.id;
   // a few milliseconds apart, as live sync writes one revision's files: the delete first, the settings after it
-  const gone = op('delete_composition', { name: 'gone-b' });
+  const gone = rpc('delete_composition', { name: 'gone-b' });
   await new Promise((r) => setTimeout(r, 5));
   await Promise.all([gone, rpc('rename_project', { id, name: '另一台设备改了' })]);
 }

@@ -5,7 +5,7 @@
 import { signal, Text, View } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
-import { op, WEB } from '../api';
+import { rpc, WEB } from '../api';
 import { clientLog, withRef, type ClientEntry } from '../log';
 import { installed } from './update';
 import { deliverExport, fileName } from './export-delivery';
@@ -21,7 +21,6 @@ import { Card } from './diagnostics-card';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 type Entry = Pick<ClientEntry, 't' | 'ev' | 'ref' | 'msg'> & { src?: string };
-type Exported = { path: string; url?: string; content?: string; counts: { entries: number; errors: number } };
 
 const errors = signal<Entry[]>([]);
 const problem = signal('');
@@ -32,7 +31,7 @@ const feedbackSaved = signal('');
 /** MOGA's errors of the last week and the Studio's own, newest first, one per reference. */
 async function load() {
   try {
-    const r = await op<{ entries: Entry[] }>('logs', { level: 'error', hours: 168, limit: 50 });
+    const r = await rpc('logs', { level: 'error', hours: 168, limit: 50 });
     const mine = clientLog().filter((e) => e.lvl === 'error');
     const byRef = new Map<string, Entry>();
     for (const e of [...r.entries, ...mine]) if (e.ref && !byRef.has(e.ref)) byRef.set(e.ref, e);
@@ -49,7 +48,7 @@ export async function packLog(ref?: string): Promise<string | null> {
   const w = here();
   const dest = await exportDestination();
   if (!dest) return null;
-  const r = await op<Exported>(
+  const r = await rpc(
     'export_logs',
     {
       ...dest,
@@ -74,7 +73,7 @@ async function exportFeedback() {
   try {
     const dest = await exportDestination();
     if (!dest) return;
-    const r = await op<{ path: string; content?: string; feedback: number }>(
+    const r = await rpc(
       'export_feedback',
       {
         ...dest,

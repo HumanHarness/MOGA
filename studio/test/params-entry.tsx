@@ -251,7 +251,7 @@ keymap.bind(
       void op('put_composition', { name: 'params-baked', composition: BAKED })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
-    f11: () => void op('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
+    f11: () => void rpc('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
     f9: () =>
       void op('put_composition', { name: 'params-dense', composition: DENSE })
         .then(() => loadProject())
@@ -269,7 +269,7 @@ keymap.bind(
     f7: () =>
       void Promise.all(
         ['params-demo', 'params-dense', 'params-jitter', 'params-graded', 'params-shapes', 'params-video', 'params-video-track'].map((name) =>
-          op('delete_composition', { name }).catch(() => undefined),
+          rpc('delete_composition', { name }).catch(() => undefined),
         ),
       ).then(() => loadProject()),
     // the play bar zoomed in to its second quarter and a half, as a wheel over it would (time-zoom.test.tsx)

@@ -3,7 +3,7 @@
 // column's element list (tab-elements.test.tsx) is looked at on it: the seeded compositions hold only nested ones. F7
 // deletes it again.
 import { keymap } from 'nsh';
-import { op } from '../api';
+import { op, rpc } from '../api';
 import { loadProject, openTab } from '../store';
 import '../App';
 // the demo's own colours, which element-peek.test.tsx expects as dots (a document's colours, not the Studio's)
@@ -45,7 +45,7 @@ keymap.bind(
         .then(() => loadProject())
         .then(() => openTab({ kind: 'composition', name: 'list-demo' })),
     // the project is shared with the other tests: the composition goes when the test is done
-    f7: () => void op('delete_composition', { name: 'list-demo' }).then(() => loadProject()),
+    f7: () => void rpc('delete_composition', { name: 'list-demo' }).then(() => loadProject()),
   },
   { when: 'always' },
 );

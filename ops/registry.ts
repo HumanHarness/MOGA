@@ -539,24 +539,15 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', properties: {} },
     run: async (ctx) => ((await OPS.info.run(ctx, {})) as { compositions: unknown[] }).compositions,
   },
-  {
-    name: 'get_composition',
+  rpcOperation('get_composition', {
     fr: 'FR1',
     description:
       'Read one composition document (its elements, the compositions nested in it, keyframes), or only one element of it (with its JSON Patch path).',
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { ...S.name, description: 'Composition name' },
-        element: { type: 'string', description: 'Only this element (or nested composition)' },
-      },
-    },
     positional: ['name'],
     run: (ctx, i) => {
       return i.element ? readElement(ctx, i.name, i.element) : ctx.project.get('compositions', i.name);
     },
-  },
+  }),
   rpcOperation('list_fonts', {
     fr: 'FR1',
     description:
@@ -636,12 +627,10 @@ export const OPERATIONS: Operation[] = [
     positional: ['project'],
     run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   }),
-  {
-    name: 'list_components',
+  rpcOperation('list_components', {
     fr: 'FR1',
     description:
       'List the components a "component" element can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
-    input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
     positional: ['tag'],
     run: (ctx, i) => {
       const all = ctx.project.components();
@@ -655,7 +644,7 @@ export const OPERATIONS: Operation[] = [
         return {
           tag: i.tag,
           ...all[i.tag],
-          source: 'project',
+          source: 'project' as const,
           ...(pkg ? { package: { name: pkg.name, version: pkg.version, modified: pkg.modified } } : {}),
           files: componentPaths(ctx.project.dir, i.tag),
           code: fs.readFileSync(f.source!, 'utf8'),
@@ -665,7 +654,7 @@ export const OPERATIONS: Operation[] = [
       return [
         ...Object.entries(all).map(([tag, s]) => ({
           tag,
-          source: 'project',
+          source: 'project' as const,
           ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
           title: s.title,
           description: s.description,
@@ -673,10 +662,10 @@ export const OPERATIONS: Operation[] = [
             .filter(([, p]) => p['x-m3e-animatable'])
             .map(([k]) => k),
         })),
-        ...problems.map((p) => ({ tag: p.tag, source: 'project', error: p.error })),
+        ...problems.map((p) => ({ tag: p.tag, source: 'project' as const, error: p.error })),
       ];
     },
-  },
+  }),
   {
     name: 'new_component',
     fr: 'FR1',
@@ -1697,21 +1686,12 @@ export const OPERATIONS: Operation[] = [
       return { kind, from, to, updated };
     },
   },
-  {
-    name: 'delete_composition',
+  rpcOperation('delete_composition', {
     destructive: true,
     fr: 'FR1',
     description:
       'Delete a composition and what was made from it: its renders, previews, sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: S.composition,
-        examples: { enum: ['keep', 'delete'], default: 'keep', description: 'keep: marks judged on it stay; delete: they go too' },
-      },
-    },
     positional: ['name'],
     run: (ctx, i) => {
       ctx.project.get('compositions', i.name); // throws when there is none
@@ -1719,15 +1699,13 @@ export const OPERATIONS: Operation[] = [
       forget(ctx.project, { kind: 'composition', name: i.name });
       return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.composition === i.name, i.examples) };
     },
-  },
-  {
-    name: 'delete_asset',
+  }),
+  rpcOperation('delete_asset', {
     destructive: true,
     fr: 'FR1',
     description:
       'Delete a reusable asset and its previews. Refused while a composition still shows it (the error names them). Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
     mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: S.asset, examples: { enum: ['keep', 'delete'], default: 'keep' } } },
     positional: ['name'],
     run: (ctx, i) => {
       ctx.project.get('assets', i.name);
@@ -1737,22 +1715,13 @@ export const OPERATIONS: Operation[] = [
       forget(ctx.project, { kind: 'asset', name: i.name });
       return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.asset === i.name && !e.composition, i.examples) };
     },
-  },
-  {
-    name: 'delete_reference',
+  }),
+  rpcOperation('delete_reference', {
     destructive: true,
     fr: 'FR1',
     description:
       'Stop using a reference video: a linked one is unlinked (the file on disk is left alone; a link whose file is gone is dropped too), one under media/ is deleted. Marks on it keep their clip and list as gone, unless examples="delete" removes them too.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['path'],
-      properties: {
-        path: { type: 'string', description: 'The reference, e.g. media/ref.mov (search kind reference)' },
-        examples: { enum: ['keep', 'delete'], default: 'keep', description: 'keep: marks on it stay and list as gone; delete: they go too' },
-      },
-    },
     positional: ['path'],
     run: (ctx, i) => {
       const f = path.join(ctx.project.dir, 'moga.json');
@@ -1771,9 +1740,10 @@ export const OPERATIONS: Operation[] = [
       } else throw new Error(`"${i.path}" is neither a linked reference nor a video under media/`);
       forget(ctx.project, { kind: 'reference', name: i.path });
       const same = (r?: string) => !!r && path.resolve(ctx.project.dir, r) === abs;
-      return { [how]: i.path, ...dropMarks(ctx, (e) => same(e.reference), i.examples) };
+      const gone = how === 'unlinked' ? { unlinked: i.path } : { deleted: i.path };
+      return { ...gone, ...dropMarks(ctx, (e) => same(e.reference), i.examples) };
     },
-  },
+  }),
   rpcOperation('link_codebase', {
     openWorld: true,
     fr: 'FR1',
@@ -2753,14 +2723,12 @@ export const OPERATIONS: Operation[] = [
       'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where search kind project finds it on any computer that indexes that folder. Returns where it went.',
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
   }),
-  {
-    name: 'pack_project',
+  rpcOperation('pack_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Write this project as one .moga file (its folder zipped, all but out/) to <to>/<name>.moga (to defaults to out/), to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
-    input: { type: 'object', properties: { to: { type: 'string', minLength: 1, description: 'Destination folder (default: out/)' } } },
     run: (ctx, i) => {
       const file = path.resolve(ctx.project.dir, i.to || ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
       const bytes = projects.packProject(ctx.project.dir, file);
@@ -2768,7 +2736,7 @@ export const OPERATIONS: Operation[] = [
       fs.writeFileSync(file, bytes);
       return { file, bytes: bytes.length };
     },
-  },
+  }),
   ...FEEDBACK_EXPORT_OPERATIONS,
   rpcOperation('reveal', {
     writes: true,
@@ -2792,22 +2760,11 @@ export const OPERATIONS: Operation[] = [
   }),
   ...PROJECT_OPERATIONS,
   ...PRESENCE_OPERATIONS,
-  {
-    name: 'import_item',
+  rpcOperation('import_item', {
     fr: 'FR1',
     description:
       "Copy a composition or an asset into this project from another project (project: its id, from search kind project, with kind and name) or from an exported bundle (bundle: a .moga folder, or a .moga.zip file, from export_item; kind and name default to what it holds): with the assets its elements use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, its own style package, and the rule files in rules/*.md, added where missing): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
     mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
-        bundle: { type: 'string', description: 'A .moga folder, or a .moga.zip file, from export_item' },
-        kind: { enum: ['composition', 'asset', 'taste'] },
-        name: { type: 'string' },
-        as: { type: 'string' },
-      },
-    },
     positional: ['bundle'],
     run: (ctx, i) => {
       if (!i.project === !i.bundle) throw new Error('give project (an id from search kind project) or bundle (a .moga folder), one of them');
@@ -2825,13 +2782,13 @@ export const OPERATIONS: Operation[] = [
           if (zipped) fs.rmSync(zipped.root, { recursive: true, force: true });
         }
       }
-      const other = new ProjectDir(projects.projectById(i.project).dir);
+      const other = new ProjectDir(projects.projectById(i.project!).dir);
       if (i.kind === 'taste') return exchange.importTaste(other.dir, ctx.project, other.name);
       if (!i.kind || !i.name) throw new Error('give kind and name: what to copy from that project');
       const kind = i.kind === 'composition' ? 'compositions' : 'assets';
       return exchange.copyInto(other, ctx.project, kind, i.name, { as: i.as });
     },
-  },
+  }),
   {
     name: 'update_original',
     fr: 'FR1',
@@ -2862,27 +2819,12 @@ export const OPERATIONS: Operation[] = [
       return { ...r, version: v };
     },
   },
-  {
-    name: 'export_item',
+  rpcOperation('export_item', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       "Write a composition or an asset to <to>/<name>.moga (to defaults to out/exports), a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its elements use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
-    input: {
-      type: 'object',
-      required: ['kind'],
-      properties: {
-        kind: { enum: ['composition', 'asset', 'taste'] },
-        name: { type: 'string', description: "The composition or asset (for taste: the bundle's name, default taste)" },
-        to: { type: 'string', description: 'The folder to write the bundle in (default out/exports, where an earlier bundle of the same name is replaced)' },
-        zip: {
-          type: 'boolean',
-          default: false,
-          description: 'Write it as one file, <name>.moga.zip, instead of a folder (for a browser download or an email)',
-        },
-      },
-    },
     positional: ['kind', 'name', 'to'],
     run: (ctx, i) => {
       // `export-item taste <to>`: a taste needs no name, so the second word is where it goes
@@ -2917,7 +2859,7 @@ export const OPERATIONS: Operation[] = [
         fs.rmSync(tmp, { recursive: true, force: true });
       }
     },
-  },
+  }),
   {
     name: 'history',
     fr: 'FR1',

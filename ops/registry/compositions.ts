@@ -9,7 +9,7 @@ import { CAMERA, cameraEdit, cardsStayBeside, elementOf, evenSides, formatSize, 
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Compiled, Doc, Layer } from '../../core/types.ts';
-import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
+import { ICON, LABEL } from '../../core/composition-rpc.ts';
 import { CLEAR } from '../../core/ground.ts';
 import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
@@ -17,9 +17,6 @@ import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 import { upgradeCompositions } from '../separate-compositions.ts';
-
-const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
-const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default layers)' };
 
 /**
  * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
@@ -85,35 +82,11 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return doc;
     },
   },
-  {
-    name: 'new_composition',
+  rpcOperation('new_composition', {
     fr: 'FR1',
     description:
       'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration) and holds no element yet. Its `background` is "transparent" unless given: nothing is painted behind its elements (an MP4 shows black there; WebM and ProRes keep the transparency), so when it will be exported as an MP4, consider a colour token such as {md.sys.color.surface}. Nest it in another composition with nest_composition. A small part (a 40×40 icon, a looping badge) is a composition of its own size too, made once and nested wherever it shows.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: S.name,
-        title: { type: 'string' },
-        format: S.format,
-        orientation: S.orientation,
-        width: S.side,
-        height: S.side,
-        fps: { ...S.fps, default: 30 },
-        duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
-        theme: { enum: ['light', 'dark'], default: 'light' },
-        background: {
-          type: 'string',
-          default: CLEAR,
-          description: 'What it paints behind its elements: "transparent" (nothing), a colour token such as {md.sys.color.surface}, or a colour',
-        },
-        label: LABEL,
-        icon: ICON,
-        tags: TAGS_INPUT,
-      },
-    },
     positional: ['name'],
     run: (ctx, i) => {
       if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
@@ -141,19 +114,13 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       tagMade(ctx.project, 'composition', i.name, i.tags);
       return { name: i.name, meta: doc.meta };
     },
-  },
-  {
-    name: 'set_format',
+  }),
+  rpcOperation('set_format', {
     idempotent: true,
     fr: 'FR1',
     description:
       "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: { composition: S.composition, format: S.format, orientation: S.orientation, width: S.side, height: S.side, fps: S.fps },
-    },
     positional: ['composition'],
     run: (ctx, i) => {
       const cur = ctx.project.compiled({ composition: i.composition }).meta;
@@ -164,7 +131,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       });
       return { composition: i.composition, meta: doc.meta };
     },
-  },
+  }),
   {
     name: 'set_label',
     idempotent: true,

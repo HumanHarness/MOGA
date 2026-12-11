@@ -26,6 +26,35 @@ export const other: Doc = {
     { id: 'tag', type: 'text', start: 0.5, props: { x: 32, y: 40, text: 'B', fontSize: 12, color: '#202020' } },
   ],
 };
+/** The code element's pages: each loads /media/lib/paint.js (its colour, PAINTS) and draws by its level and time. */
+export const PAGES = [
+  '<script src="/media/lib/paint.js"></script><body style="margin:0"><div id="bar" style="height:100vh"></div><script>window.seek = (t, p) => { bar.style.background = window.PAINT; bar.style.width = (p.level * 100) + "%" }</script>',
+  '<script src="/media/lib/paint.js"></script><body style="margin:0;display:flex;gap:2px"><i id="a" style="flex:1"></i><i id="b" style="flex:1;background:#333"></i><script>window.seek = (t, p) => { a.style.background = window.PAINT; b.style.opacity = String(Math.min(1, p.level + t / 3)) }</script>',
+];
+export const PAINTS = ['window.PAINT = "#00897b"', 'window.PAINT = "#f4511e";'];
+/** Two project components: a chip and a dot, each drawn from its attrs (fill, size), the chip in two versions. */
+const component = (body: string) => `export default class extends HTMLElement {
+  renderAt(t, props) {
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' }).innerHTML = '<i style="display:block;width:100%;height:100%"></i>';
+    const i = this.shadowRoot.querySelector('i');
+    ${body}
+  }
+}
+`;
+export const CHIPS = [
+  component("i.style.background = props.fill; i.style.transform = 'scale(' + props.size + ')';"),
+  component("i.style.background = props.fill; i.style.borderRadius = '50%'; i.style.transform = 'scale(' + props.size + ')';"),
+];
+export const DOT = component("i.style.background = props.fill; i.style.clipPath = 'circle(' + (props.size * 50) + '%)';");
+export const SCHEMAS = [0.5, 0.9].map((size) => ({
+  properties: { fill: { type: 'string', default: '#3949ab' }, size: { type: 'number', default: size, minimum: 0, maximum: 1, 'x-m3e-animatable': true } },
+}));
+/** The kept site's pieces (sites/demo/html/), each a block of colour and the site's own picture (sites/demo/img/dot.png). */
+export const PIECES = [
+  '<div style="width:24px"><div style="height:6px;background:#8d6e63"></div><img src="/sites/demo/img/dot.png" style="width:24px;height:8px;display:block"></div>',
+  '<div style="width:24px"><img src="/sites/demo/img/dot.png" style="width:24px;height:8px;display:block"><div style="height:4px;background:#26a69a"></div></div>',
+];
+
 export const film: Doc = {
   version: 2,
   meta,
@@ -72,5 +101,13 @@ export const film: Doc = {
         { id: 'cap', type: 'text', dur: 0.5, attach: { to: 'p2', at: 0.25 }, props: { x: 48, y: 52, text: 'c', fontSize: 8, color: '#000000' } },
       ],
     },
+    // a page of its own (a code element, its level a param), a project component, and a piece of a kept site
+    {
+      id: 'gl',
+      type: 'code',
+      props: { x: 16, y: 6, w: 28, h: 8, html: PAGES[0], 'param:level': 0.5, params: { level: { type: 'number', min: 0, max: 1, default: 0.5 } } as never },
+    },
+    { id: 'chip', type: 'component', props: { x: 46, y: 6, w: 10, h: 10, tag: 'mk-chip', attrs: { fill: '#e91e63', size: 0.6 } } },
+    { id: 'piece', type: 'html', props: { x: 80, y: 8, w: 24, src: '/sites/demo/html/piece.html' } },
   ],
 };

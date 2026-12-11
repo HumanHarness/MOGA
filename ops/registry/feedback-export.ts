@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { zipSync } from 'fflate';
 import type { Entry } from '../../core/log.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { packProject } from '../projects.ts';
 import { Library } from '../library.ts';
 import { trail } from '../trail.ts';
@@ -41,22 +41,11 @@ function base64(b: Uint8Array) {
 const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 2));
 
 export const FEEDBACK_EXPORT_OPERATIONS: Operation[] = [
-  {
-    name: 'export_feedback',
+  rpcOperation('export_feedback', {
     writes: true,
     fr: 'FR7',
     description:
       "Pack this project's feedback for the MOGA team, for a beta tester to send: one zip with the whole project (project.moga: compositions, history, conversations, every piece of feedback with its still and clip), each composition's feedback as a trail (what was said, each fix, the verdict on it), the model calls of its conversations and the log of the last days (secrets and the home folder taken out). Nothing is uploaded. Returns the file's path, its URL under /files/ for the default destination, its size and how much feedback it holds; with inline, its bytes as base64 too.",
-    input: {
-      type: 'object',
-      properties: {
-        hours: { type: 'number', minimum: 1, maximum: 168, default: 168, description: 'How many hours of the log to include' },
-        version: { type: 'string', description: "The app's version, as the app knows it" },
-        entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
-        to: { type: 'string', minLength: 1, description: 'Destination folder for the export' },
-        inline: { type: 'boolean', default: false, description: "Also return the file's bytes, base64 (the web app saves them as a download)" },
-      },
-    },
     run: (ctx, i) => {
       const p = ctx.project;
       const all = new Library(p).examples({ all: true });
@@ -101,5 +90,5 @@ export const FEEDBACK_EXPORT_OPERATIONS: Operation[] = [
         ...(i.inline ? { content: base64(bytes) } : {}),
       };
     },
-  },
+  }),
 ];
