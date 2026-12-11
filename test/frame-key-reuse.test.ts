@@ -129,3 +129,110 @@ test('keys reused across snapshots equal cold keys after 600 random edits', () =
   const placed = placementReuses() - before;
   assert.ok(placed > 50, `placement reuse kept ${placed} frames`);
 });
+
+test('group keys reused across snapshots equal cold keys in nested, grouped, transitioned and camera compositions', () => {
+  const r = random(11);
+  const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
+  const int = (a: number, b: number) => a + Math.floor(r() * (b - a + 1));
+  const shapes = (prefix: string): Layer[] =>
+    Array.from({ length: 3 }, (_, i) => ({
+      id: prefix + i,
+      type: 'shape',
+      start: int(0, 2),
+      end: int(3, 5),
+      props: { x: 10 + i * 8, y: 20, z: i * 5, w: 10, h: 8, fill: '#336699' },
+      anim: i ? [] : [{ prop: 'x', at: 0, from: 10, to: 30, ease: 'linear', dur: 5 }],
+    }));
+  const lists: Record<'top' | 'inner' | 'child', Layer[]> = { top: shapes('t'), inner: shapes('i'), child: shapes('c') };
+  // A themed position: the same document places the element elsewhere in dark.
+  lists.top[2] = { ...lists.top[2]!, props: { ...lists.top[2]!.props, x: '{space.pad}' } };
+  const tokens = { space: { pad: { $type: 'number', $value: 12, $extensions: { dark: 24 } } } };
+  let childFps = 8;
+  let camera: Doc['camera'];
+  let transition: { type: 'fade' | 'push'; dur: number } | undefined;
+  let next = 0;
+  const one = (l: Layer[], f: (e: Layer) => Layer) => {
+    const at = int(0, l.length - 1);
+    return l.map((e, i) => (i === at ? f(e) : e));
+  };
+  const edits: (() => void)[] = [
+    () => {
+      const k = pick(['top', 'inner', 'child'] as const);
+      lists[k] = one(lists[k], (e) => ({
+        ...e,
+        anim: [
+          ...(e.anim ?? []).filter(() => r() < 0.7),
+          {
+            prop: pick(['x', 'y', 'scale', 'z', 'opacity'] as const),
+            at: int(0, 30) + 'f',
+            from: pick([10, 20, undefined]),
+            to: pick([10, 20, 30]),
+            ease: pick(['linear', 'hold']),
+            dur: int(0, 12) / 8,
+          },
+        ],
+      }));
+    },
+    () => {
+      const k = pick(['top', 'inner', 'child'] as const);
+      lists[k] = one(lists[k], (e) => ({ ...e, props: { ...e.props, fill: pick(['#336699', '#993366']) } }));
+    },
+    () => {
+      const k = pick(['top', 'inner', 'child'] as const);
+      lists[k] = one(lists[k], (e) => ({ ...e, start: int(0, 2), end: int(3, 5) }));
+    },
+    () => {
+      const k = pick(['top', 'inner', 'child'] as const);
+      lists[k] = [...lists[k], { id: 'n' + next++, type: 'shape', start: int(0, 3), end: int(3, 5), props: { x: int(0, 60), y: int(0, 40), w: 6, h: 6 } }];
+    },
+    () => {
+      camera = pick([
+        undefined,
+        { props: { zoom: 1.2 } },
+        { props: { lens: 800, aperture: 20, focus: '@t1' } },
+        { props: { zoom: 1, motionBlur: 180 }, anim: [{ prop: 'x', at: 0, from: 30, to: 50, dur: 2 }] },
+      ] as Doc['camera'][]);
+    },
+    () => {
+      childFps = pick([8, 12]);
+    },
+    () => {
+      transition = pick([undefined, { type: 'fade', dur: 0.5 }, { type: 'push', dur: 1 }] as const);
+    },
+  ];
+  forgetReusedFrameKeys();
+  const before = placementReuses();
+  for (let step = 0; step < 300; step++) {
+    pick(edits)();
+    const doc: Doc = {
+      version: 2,
+      meta,
+      ...(camera ? { camera } : {}),
+      elements: [
+        ...lists.top,
+        { id: 'grp', type: 'composition', start: 1, end: 5, ...(transition ? { transition } : {}), elements: lists.inner },
+        {
+          id: 'nest',
+          type: 'composition',
+          start: 0,
+          end: 6,
+          props: { composition: 'child', x: 20 },
+          anim: [{ prop: 'rate', at: 2, from: 1, to: 1.5, dur: 1 }],
+        },
+      ],
+      precomps: { child: { version: 2, meta: { ...meta, fps: childFps }, elements: lists.child } },
+    };
+    const theme = step % 7 ? 'light' : 'dark';
+    const c = compile(doc, tokens);
+    const order = Array.from({ length: c.frames }, (_, n) => n).sort(() => r() - 0.5);
+    const warm = bakeFrameKeyer(c, theme);
+    const saved = new Map(order.map((n) => [n, warm(n)] as const));
+    forgetReusedFrameKeys();
+    const cold = bakeFrameKeyer(compile(doc, tokens), theme);
+    for (let n = 0; n < c.frames; n++) assert.equal(saved.get(n), cold(n), `step ${step} frame ${n}`);
+    forgetReusedFrameKeys();
+    for (let n = 0; n < c.frames; n++) bakeFrameKeyer(c, theme)(n);
+  }
+  const placed = placementReuses() - before;
+  assert.ok(placed > 50, `placement reuse kept ${placed} frames`);
+});
