@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>MOGA GPU engine</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #222;
+        color: #ddd;
+        font:
+          13px system-ui,
+          sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+      #status {
+        position: fixed;
+        right: 8px;
+        bottom: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage" width="1920" height="1080"></canvas>
+    <div id="status">loading</div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

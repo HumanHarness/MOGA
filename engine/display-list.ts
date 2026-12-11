@@ -1,0 +1,252 @@
+// A composition at one frame as the GPU engine draws it (engine/src/scene.rs): a flat list of boxes, paths, texts and
+// pushes in paint order, every value already sampled. Time, keyframes, springs, tokens and the theme stay here, in the
+// same core the stage paints from (compile, groupsAt, layerProps, cameraProps), so the engine and the DOM stage read one
+// document the same way and differ only in how pixels are made.
+//
+// A prototype: what it does not draw yet it names in `unsupported` (an element id and why) instead of guessing, so a
+// comparison with the stage says what was left out.
+import { groupsAt, layerLive, layerProps, resolve } from '../core/core.ts';
+import { camOf, cameraProps, hiddenByProps, NO_CAM, project, nearFade, type Cam } from '../core/depth.ts';
+import { groundOf } from '../core/ground.ts';
+import { drawsPath, pathOf } from '../core/shapes.ts';
+import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
+
+export type Place = {
+  x: number;
+  y: number;
+  rotate: number;
+  scale: number;
+  anchorX?: number;
+  anchorY?: number;
+  opacity: number;
+};
+export type Item =
+  | {
+      kind: 'box';
+      id: string;
+      place: Place;
+      w: number;
+      h: number;
+      radius: number;
+      fill?: string;
+      stroke?: string;
+      strokeWidth: number;
+    }
+  | {
+      kind: 'path';
+      id: string;
+      place: Place;
+      w: number;
+      h: number;
+      d: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth: number;
+    }
+  | {
+      kind: 'text';
+      id: string;
+      place: Place;
+      text: string;
+      family: string;
+      size: number;
+      weight: number;
+      color: string;
+      align: string;
+      w?: number;
+      wrap: boolean;
+      letterSpacing?: number;
+    }
+  | {
+      kind: 'push';
+      matrix: [number, number, number, number, number, number];
+      opacity?: number;
+      clip?: [number, number];
+    }
+  | { kind: 'pop' };
+export type Frame = {
+  n: number;
+  width: number;
+  height: number;
+  ground?: string;
+  items: Item[];
+  unsupported: { id: string; why: string }[];
+};
+
+/** The faces the engine is given (engine/fonts.ts), by the stage's font names (runtime/stage-load.ts FONTS). The
+ * stage's default face is Roboto, which MOGA does not ship, so a browser draws whatever its system has; the engine
+ * draws M3 Expressive's face for it until MOGA ships one face for both. */
+export const FAMILIES: Record<string, string> = {
+  flex: "'Google Sans Flex Variable', sans-serif",
+  sans: "'Google Sans Flex Variable', sans-serif",
+};
+
+/** The display list of composition `c` at frame `n`. */
+export function displayList(c: Compiled, n: number, theme: string = c.meta.theme || 'light'): Frame {
+  const W = c.meta.width,
+    H = c.meta.height;
+  const t = n / c.meta.fps;
+  const out: Frame = { n, width: W, height: H, items: [], unsupported: [] };
+  const top = c.groups.find((g) => g.parent === null)!;
+  const ground = resolve(groundOf(c.meta.background), c.tokens, theme);
+  if (typeof ground === 'string' && ground !== 'transparent') out.ground = ground;
+  const live = new Map(groupsAt(c, t).map((x) => [x.group.id, x]));
+  const byId = new Map(c.groups.map((g) => [g.id, g]));
+
+  const paintGroup = (g: CompiledGroup) => {
+    const at = live.get(g.id);
+    if (!at) return;
+    if (at.inType || at.outType)
+      out.unsupported.push({
+        id: g.id,
+        why: `transition ${at.inType ?? at.outType}`,
+      });
+    if (g.transform) out.unsupported.push({ id: g.id, why: 'group placement' });
+    if (g.background && g.parent !== null) out.unsupported.push({ id: g.id, why: 'group ground' });
+    const cam = g.camera ? camOf(cameraProps(g.camera, at.lt, t, c, theme)) : null;
+    const flat = cam && !cam.lens;
+    // the stage's flatCamera, as one matrix: T(W/2, H/2) · S(zoom) · R(−roll) · T(−x, −y)
+    if (flat) out.items.push({ kind: 'push', matrix: flatCameraMatrix(cam, W, H) });
+    if (cam?.aperture) out.unsupported.push({ id: g.id, why: 'depth of field' });
+    const layers = new Map(g.layers.map((l) => [l.id, l]));
+    // CSS stacking: an element with z is ordered by it (z-index), the rest keep document order
+    const order = g.children
+      .map((ch, i) => ({
+        ch,
+        i,
+        z: ch.layer ? zOf(layers.get(ch.layer), t, c, theme) : 0,
+      }))
+      .sort((a, b) => a.z - b.z || a.i - b.i);
+    for (const { ch } of order) {
+      if (ch.group) {
+        const sub = byId.get(ch.group);
+        if (sub) paintGroup(sub);
+        continue;
+      }
+      const l = ch.layer ? layers.get(ch.layer) : undefined;
+      if (l) paintLayer(l, g, cam && cam.lens ? cam : null);
+    }
+    if (flat) out.items.push({ kind: 'pop' });
+  };
+
+  const paintLayer = (l: CompiledLayer, g: CompiledGroup, lens: Cam | null) => {
+    if (!layerLive(l, g, t)) return;
+    const lt = t - l.start;
+    const p = layerProps(l, lt, c, theme);
+    if (hiddenByProps(p)) return;
+    const why = unsupportedProps(l, p);
+    if (why) out.unsupported.push({ id: l.id, why });
+    const w = Number(p.w) || 0,
+      h = Number(p.h) || 0;
+    // an idle element bobs, as the stage's paintLayer bobs it
+    const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
+    let place: Place = {
+      x: Number(p.x) || 0,
+      y: (Number(p.y) || 0) + bob,
+      rotate: Number(p.rotate) || 0,
+      scale: p.scale === undefined ? 1 : Number(p.scale),
+      opacity: Math.max(0, Math.min(1, p.opacity === undefined ? 1 : Number(p.opacity))),
+      ...(p.anchorX != null ? { anchorX: Number(p.anchorX) } : {}),
+      ...(p.anchorY != null ? { anchorY: Number(p.anchorY) } : {}),
+    };
+    // a depth space places each element itself (runtime/depth.ts placeInDepth): where its z projects, scaled by distance
+    if (lens && !l.fixed) {
+      const q = project(place.x, place.y, Number(p.z) || 0, lens, W, H);
+      const seen = nearFade(q.d, lens.lens);
+      if (seen <= 0) return;
+      place = {
+        ...place,
+        x: q.sx,
+        y: q.sy,
+        rotate: place.rotate - (lens.roll || 0),
+        scale: place.scale * q.s,
+        opacity: place.opacity * Math.min(1, seen),
+      };
+    }
+    if (l.type === 'shape' || l.type === 'rect') {
+      if (drawsPath(p)) {
+        const d = pathOf(p, w, h);
+        if (d)
+          out.items.push({
+            kind: 'path',
+            id: l.id,
+            place,
+            w,
+            h,
+            d,
+            fill: paint(p.fill),
+            stroke: paint(p.stroke),
+            strokeWidth: Number(p.strokeWidth ?? 8),
+          });
+      } else
+        out.items.push({
+          kind: 'box',
+          id: l.id,
+          place,
+          w,
+          h,
+          radius: Number(p.radius) || 0,
+          fill: paint(p.fill),
+          stroke: paint(p.stroke),
+          strokeWidth: Number(p.strokeWidth ?? 2),
+        });
+      return;
+    }
+    if (l.type === 'text') {
+      if (l.typing || p.split || p.caret || p.typed !== undefined)
+        out.unsupported.push({
+          id: l.id,
+          why: 'typing or split text (drawn whole)',
+        });
+      const font = String(p.font || 'sans');
+      if (!(font in FAMILIES)) out.unsupported.push({ id: l.id, why: `font ${font}` });
+      out.items.push({
+        kind: 'text',
+        id: l.id,
+        place,
+        text: String(p.text ?? ''),
+        family: FAMILIES[font] ?? FAMILIES.sans!,
+        size: Number(p.fontSize) || 16,
+        weight: Number(p.fontWeight) || 700,
+        color: String(p.color ?? '#000'),
+        align: String(p.align || 'center'),
+        ...(w ? { w } : {}),
+        wrap: !!p.wrap,
+        ...(p.letterSpacing !== undefined ? { letterSpacing: Number(p.letterSpacing) } : {}),
+      });
+      return;
+    }
+    out.unsupported.push({ id: l.id, why: `${l.type} element` });
+  };
+
+  paintGroup(top);
+  return out;
+}
+
+const paint = (v: unknown): string | undefined => (typeof v === 'string' && v && v !== 'none' && v !== 'transparent' ? v : undefined);
+
+function zOf(l: CompiledLayer | undefined, t: number, c: Compiled, theme: string): number {
+  if (!l || (!l.anim.some((s) => s.prop === 'z') && l.props.z === undefined)) return 0;
+  return Math.round((Number(layerProps(l, t - l.start, c, theme).z) || 0) * 100);
+}
+
+/** What the stage would draw for this element that the engine does not draw yet. */
+function unsupportedProps(l: CompiledLayer, p: Record<string, any>): string | null {
+  if (Number(p.blur) > 0.05) return 'blur';
+  if (Number(p.tiltX) || Number(p.tiltY)) return 'tilt';
+  if (p.clipW && p.clipH) return 'clip';
+  if (p.shadow) return 'shadow';
+  if (l.motionBlur) return 'motion blur';
+  if (p.draw !== undefined || p.drawStart !== undefined) return 'draw (a path grown along its length)';
+  if (p.points) return 'a line in depth';
+  return null;
+}
+
+function flatCameraMatrix(cam: Cam = NO_CAM, W: number, H: number): [number, number, number, number, number, number] {
+  const a = (-(cam.roll || 0) * Math.PI) / 180,
+    z = cam.zoom,
+    cos = Math.cos(a) * z,
+    sin = Math.sin(a) * z;
+  // T(W/2, H/2) · [z·R] · T(−x, −y)
+  return [cos, sin, -sin, cos, W / 2 - (cos * cam.x - sin * cam.y), H / 2 - (sin * cam.x + cos * cam.y)];
+}

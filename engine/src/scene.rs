@@ -1,0 +1,113 @@
+//! One frame as the engine draws it: a flat list of items in paint order, every value already sampled at that frame
+//! (keyframes, springs, tokens and the theme are resolved on the TypeScript side, `engine/display-list.ts`). The engine
+//! knows nothing of time or of the document: what it is given is what it draws.
+
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Frame {
+    pub width: f64,
+    pub height: f64,
+    /// The composition's ground as a CSS colour; none draws a transparent frame.
+    #[serde(default)]
+    pub ground: Option<String>,
+    pub items: Vec<Item>,
+}
+
+/// Where an element stands, as the stage's CSS places a `.layer`: its box's anchor (its centre unless `anchorX`/`anchorY`
+/// say otherwise, in px of its own box) at (`x`, `y`), turned by `rotate` degrees and scaled by `scale` about it.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub rotate: f64,
+    #[serde(default = "one")]
+    pub scale: f64,
+    #[serde(default)]
+    pub anchor_x: Option<f64>,
+    #[serde(default)]
+    pub anchor_y: Option<f64>,
+    #[serde(default = "one")]
+    pub opacity: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+fn two() -> f64 {
+    2.0
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Item {
+    /// A box: `fill` under a `stroke` drawn inside its edge, its corners rounded by `radius` (CSS border-box).
+    #[serde(rename_all = "camelCase")]
+    Box {
+        place: Place,
+        w: f64,
+        h: f64,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// An SVG path in its w × h box (a shape's kind or its `d`), its stroke centred on the outline as SVG draws it.
+    #[serde(rename_all = "camelCase")]
+    Path {
+        place: Place,
+        w: f64,
+        h: f64,
+        d: String,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// A line of text (or a paragraph wrapped to `w`), laid out by Parley as the stage's `.layer.text` lays it out:
+    /// `line-height: 1.15`, `white-space: nowrap` unless `wrap`, `letterSpacing` in em.
+    #[serde(rename_all = "camelCase")]
+    Text {
+        place: Place,
+        text: String,
+        /// A CSS font-family list.
+        family: String,
+        size: f64,
+        #[serde(default = "weight")]
+        weight: f64,
+        color: String,
+        #[serde(default)]
+        align: Option<String>,
+        #[serde(default)]
+        w: Option<f64>,
+        #[serde(default)]
+        wrap: bool,
+        #[serde(default)]
+        letter_spacing: Option<f64>,
+    },
+    /// Everything up to the matching `pop` is drawn through `matrix` (a, b, c, d, e, f as in CSS `matrix()`), at
+    /// `opacity`, and inside the `clip` box (w, h in the pushed space) when there is one: a camera, a group, a nested
+    /// composition.
+    #[serde(rename_all = "camelCase")]
+    Push {
+        matrix: [f64; 6],
+        #[serde(default = "one")]
+        opacity: f64,
+        #[serde(default)]
+        clip: Option<[f64; 2]>,
+    },
+    Pop,
+}
+
+fn weight() -> f64 {
+    700.0
+}

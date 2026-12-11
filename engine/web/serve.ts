@@ -1,0 +1,47 @@
+// Serves the web build of the engine: this folder, the Wasm package (engine/pkg) and the frames engine/frames.ts wrote.
+//   node engine/web/serve.ts [--out engine/out] [--port 5190]
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+
+const root = path.join(import.meta.dirname, '..');
+const TYPES: Record<string, string> = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.wasm': 'application/wasm',
+  '.json': 'application/json',
+};
+
+export function serve(port: number, out: string): Promise<http.Server> {
+  const dirs: Record<string, string> = {
+    '/pkg/': path.join(root, 'pkg'),
+    '/out/': path.resolve(out),
+    '/': import.meta.dirname,
+  };
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x').pathname;
+    const prefix = Object.keys(dirs).find((p) => url.startsWith(p))!;
+    const file = path.join(dirs[prefix]!, url.slice(prefix.length) || 'index.html');
+    if (!file.startsWith(dirs[prefix]!) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
+    });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((ok) => server.listen(port, () => ok(server)));
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      out: { type: 'string', default: 'engine/out' },
+      port: { type: 'string', default: '5190' },
+    },
+  });
+  await serve(Number(values.port), values.out!);
+  console.log(`http://localhost:${values.port}/`);
+}
