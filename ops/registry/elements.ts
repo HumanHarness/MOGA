@@ -28,6 +28,7 @@ import { paramLayerOf } from '../../core/compiled-layers.ts';
 import { operation, rpcOperation, type In, type Operation } from '../operation.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { mediaTable } from '../media-ids.ts';
 
 /** The project's colour looks, as an adjustment element's lut names them ("/media/luts/<name>.cube"), by name. */
 const projectLuts = (dir: string): string[] => {
@@ -402,7 +403,13 @@ export const ELEMENT_OPERATIONS: Operation[] = [
           );
         if ((p.prop === 'anchorX' || p.prop === 'anchorY') && i.value !== undefined && !(typeof i.value === 'number' && Number.isFinite(i.value)))
           throw new Error(`"${p.name}" takes a finite number in local pixels; edit_elements props with null restores the automatic centre`);
-        if (p.type === 'choice' && i.value !== undefined && !p.options?.includes(String(i.value))) throw new Error(`"${n}" is one of ${p.options?.join(', ')}`);
+        // a colour look given by its media id (as documents name a file once it is in the media table) or by its path,
+        // one moved out of media/luts too, which the choices do not list
+        const named = typeof i.value === 'string' && i.value.startsWith('media:') ? mediaTable(ctx.project.dir)[i.value.slice('media:'.length)] : undefined;
+        const file = typeof i.value === 'string' && i.value.startsWith('/media/') ? i.value.slice(1) : named?.path;
+        const look = p.prop === 'lut' && !!file?.toLowerCase().endsWith('.cube') && fs.existsSync(path.join(ctx.project.dir, file));
+        if (p.type === 'choice' && i.value !== undefined && !look && !p.options?.includes(String(i.value)))
+          throw new Error(`"${n}" is one of ${p.options?.join(', ')}`);
         return p;
       });
       return mutateComposition(ctx, i.composition, (d) => {

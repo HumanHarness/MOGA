@@ -16,30 +16,20 @@ import {
   serviceModels,
   writeProviders,
 } from '../../agent/providers.ts';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { limitOf } from '../../agent/limits.ts';
 
 export const ENGINE_OPERATIONS: Operation[] = [
-  {
-    name: 'list_engines',
+  rpcOperation('list_engines', {
     fr: 'FR8',
     description:
       'Agents a conversation can run on, and whether each is ready here: api (the model service set up with set_provider), claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
-    input: { type: 'object', properties: {} },
     run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
-  },
-  {
-    name: 'list_agent_models',
+  }),
+  rpcOperation('list_agent_models', {
     fr: 'FR8',
     description:
       "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
-    input: {
-      type: 'object',
-      properties: {
-        q: { type: 'string', description: 'Only models whose id or name contains these words' },
-        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
-      },
-    },
     positional: ['q'],
     run: async (_ctx, i) => {
       const words = String(i.q ?? '')
@@ -98,15 +88,13 @@ export const ENGINE_OPERATIONS: Operation[] = [
           }),
         };
       });
-      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
+      return { groups: (await Promise.all([...agents, ...services])).filter((g) => g !== null) };
     },
-  },
-  {
-    name: 'list_providers',
+  }),
+  rpcOperation('list_providers', {
     fr: 'FR8',
     description:
       'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Huawei Cloud ModelArts MaaS, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key, and for the ones with a free model (Gemini, GLM, OpenRouter) that model and its limits; and the active one; models added by hand (add_model) come first, under added too. list_models gives every model a service offers.',
-    input: { type: 'object', properties: {} },
     run: () => {
       const s = readProviders();
       return {
@@ -127,24 +115,13 @@ export const ENGINE_OPERATIONS: Operation[] = [
         })),
       };
     },
-  },
-  {
-    name: 'set_provider',
+  }),
+  rpcOperation('set_provider', {
     writes: true,
     idempotent: true,
     fr: 'FR8',
     description:
       'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use, whether the api engine is ready, and when it is not what it still needs (need: key, url or model; a custom service that lists no models needs its model id given). A model the service does not list is kept as added by hand (add_model), so it stays to switch back to.',
-    input: {
-      type: 'object',
-      required: ['provider'],
-      properties: {
-        provider: { enum: PROVIDERS.map((p) => p.id) },
-        key: { type: 'string', description: 'The API key; leave out to keep the one saved' },
-        model: { type: 'string' },
-        url: { type: 'string', description: 'For custom: the base URL, …/v1' },
-      },
-    },
     run: async (_ctx, i) => {
       const s = readProviders();
       const p = providerOf(i.provider)!;
@@ -162,22 +139,11 @@ export const ENGINE_OPERATIONS: Operation[] = [
       const a = active(s);
       return { provider: p.id, model: s.models[p.id] ?? null, models, ready: !('missing' in a), ...('missing' in a ? { need: a.need } : {}) };
     },
-  },
-  {
-    name: 'list_models',
+  }),
+  rpcOperation('list_models', {
     fr: 'FR8',
     description:
       "Every model a model service offers, read from the service itself (OpenRouter's whole catalogue, OpenCode Go's, your OpenAI or Anthropic account's …), with its display name where the service gives one; models that do not chat (embeddings, speech, images) are left out. Uses the key given, else the saved one or its environment variable; a key the service refuses is an error. Without a key (or when the service has no list) it answers the suggested models with live: false.",
-    input: {
-      type: 'object',
-      required: ['provider'],
-      properties: {
-        provider: { enum: PROVIDERS.map((p) => p.id) },
-        key: { type: 'string', description: 'A key to try instead of the saved one; it is not saved' },
-        url: { type: 'string', description: 'For custom: the base URL, …/v1, instead of the saved one' },
-        q: { type: 'string', description: 'Only models whose id or name contains these words' },
-      },
-    },
     positional: ['provider', 'q'],
     run: async (_ctx, i) => {
       const s = readProviders();
@@ -187,7 +153,7 @@ export const ENGINE_OPERATIONS: Operation[] = [
       const models = words.length ? r.models.filter((m) => words.every((w: string) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : r.models;
       return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
     },
-  },
+  }),
   {
     name: 'add_model',
     writes: true,
@@ -216,17 +182,11 @@ export const ENGINE_OPERATIONS: Operation[] = [
       return { provider: p.id, added: addedModels(p, s), model: s.models[p.id] ?? p.models[0] ?? null };
     },
   },
-  {
-    name: 'remove_model',
+  rpcOperation('remove_model', {
     writes: true,
     idempotent: true,
     fr: 'FR8',
     description: "Forget a model id added by hand for a model service (add_model). When it was the service's model, the service goes back to its first model.",
-    input: {
-      type: 'object',
-      required: ['provider', 'model'],
-      properties: { provider: { enum: PROVIDERS.map((p) => p.id) }, model: { type: 'string' } },
-    },
     positional: ['provider', 'model'],
     run: (_ctx, i) => {
       const s = readProviders();
@@ -242,5 +202,5 @@ export const ENGINE_OPERATIONS: Operation[] = [
       writeProviders(s);
       return { provider: p.id, added: left, model: s.models[p.id] ?? null };
     },
-  },
+  }),
 ];

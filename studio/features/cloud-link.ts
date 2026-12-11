@@ -3,7 +3,7 @@
 // they have one, else the project from the cloud (cloud_open). The Hub decides who may: its owner, and the members of
 // the organization whose space keeps it (hub/who.ts may); anyone else is told there is no such project, so the
 // address can go to a teammate or to one's own other computer, and is no use to anybody else.
-import { rpc, op, WEB, type ProjectEntry } from '../api';
+import { rpc, WEB, type ProjectEntry } from '../api';
 import { here } from '../scope';
 // where the web version lives: links point there from the desktop app too, so they open on any computer
 import { WEB_APP } from '../../core/place-link.ts';
@@ -27,11 +27,11 @@ export function linkedCloud(href: string): string | null {
 
 /** Opens cloud project id: the copy on this computer bound to it when there is one (cloud_projects says where), else
  * a new folder from the cloud. */
-export async function openCloud(id: string): Promise<ProjectEntry> {
-  const mine = await op<{ projects: { id: string; dir?: string }[] }>('cloud_projects', { space: 'all' }).catch(() => null);
+export async function openCloud(id: string, w = here()): Promise<ProjectEntry> {
+  const mine = await rpc('cloud_projects', { space: 'all' }, w).catch(() => null);
   const dir = mine?.projects.find((p) => p.id === id)?.dir;
-  if (dir) return rpc('open_project', { dir });
-  return op<ProjectEntry>('cloud_open', { id, later: true });
+  if (dir) return rpc('open_project', { dir }, w);
+  return rpc('cloud_open', { id, later: true }, w);
 }
 
 type Back = { state: string; verifier: string; back: string };

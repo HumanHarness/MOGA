@@ -1,6 +1,6 @@
-// What operations share about their input: schema pieces (an element or a group, the common properties in S, the
-// agent's engine, model and provider, a list of motion presets) and the small helpers that read an input (the
-// composition or asset it names, a stretch of time or history). Part of the operation registry (DP6).
+// What operations share about their input: schema pieces (an element or a group, the common properties in S, a list of
+// motion presets) and the small helpers that read an input (the composition or asset it names, a stretch of time or
+// history). Part of the operation registry (DP6).
 import { timeFields } from '../../core/timeline-rpc.ts';
 import { renderFields } from '../../core/render-rpc.ts';
 import { formatFields } from '../../core/composition-rpc.ts';
@@ -27,16 +27,6 @@ export const S = {
   element: renderFields.element,
   lang: renderFields.lang,
   background: renderFields.background,
-};
-export const ENGINE = {
-  enum: ['api', 'claude', 'codex', 'deepseek'],
-  description:
-    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
-};
-export const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
-export const PROVIDER = {
-  type: 'string',
-  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
 };
 // The command line waits for every render: its process ends with the command.
 export const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';

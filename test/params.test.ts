@@ -449,6 +449,27 @@ test('element_params says which adjustment elements grade an element: after it i
   assert.deepEqual(await graded('over'), ['outer']);
 });
 
+test('set_param takes a colour look by its media id, as edit_elements and the document name it', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('new_composition', { name: 'c' });
+  await run('add_adjustment', { composition: 'c', id: 'grade', saturation: 0.4 });
+  const cube = 'LUT_3D_SIZE 2\n' + [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n') + '\n';
+  const looks = [];
+  for (const n of ['warm', 'indigo']) looks.push(await run('import_file', { name: `${n}.cube`, data: Buffer.from(cube).toString('base64') }));
+  const [warm, indigo] = looks.map((l: { src: string }) => l.src);
+  await run('edit_elements', { composition: 'c', elements: [{ element: 'grade', props: { lut: warm } }] });
+  // the other look, by its id: as a document names it once the file is in the media table
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: indigo });
+  assert.equal(ctx.project.get('compositions', 'c').elements!.find((e) => e.id === 'grade')!.props?.lut, indigo);
+  await assert.rejects(run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: 'media:nope' }), /is one of/);
+  // one filed elsewhere under media/ is still a colour look, by its id or its path
+  await run('move_media', { media: warm, to: 'media/looks/' });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: warm });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/looks/warm.cube' });
+  await assert.rejects(run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/looks/nope.cube' }), /is one of/);
+});
+
 test("an adjustment element's grade is its values: tuned where it rests and keyframed like any other", async () => {
   const ctx = createContext(tmpProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);

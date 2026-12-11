@@ -7,8 +7,9 @@ import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
-import { CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS } from './fixture.ts';
+import { ASSETS, CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS } from './fixture.ts';
 import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
+import { TEMPLATE } from './asset-ops.ts';
 import type { Layer } from '../../core/types.ts';
 
 export function random(seed: number): Rand {
@@ -54,9 +55,21 @@ export async function monkeyProject(media: Media) {
   const ctx = createContext(dir);
   await registry.run('put_component', { tag: 'mk-chip', code: CHIPS[0], schema: SCHEMAS[0] }, ctx);
   await registry.run('put_component', { tag: 'mk-dot', code: DOT, schema: SCHEMAS[1] }, ctx);
+  for (const [name, versions] of Object.entries(ASSETS)) await registry.run('put_asset', { name, asset: versions[0] }, ctx);
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);
   await registry.run('put_composition', { name: ROOT, composition: film }, ctx);
+  // A clip template (a second of child) and the bundles import_item brings in, written outside the project.
+  const example = (await registry.run(
+    'mark_example',
+    { verdict: 'good', scope: 'range', composition: 'child', from: 0, to: 1, note: 'a clip', still: false, clip: false },
+    ctx,
+  )) as { id: string };
+  await registry.run('promote_example', { id: example.id, name: TEMPLATE }, ctx);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-bundles-'));
+  await registry.run('export_item', { kind: 'composition', name: 'other', to: out }, ctx);
+  await registry.run('export_item', { kind: 'asset', name: 'badge', to: out }, ctx);
+  const bundles = { composition: path.join(out, 'other.moga'), asset: path.join(out, 'badge.moga') };
   // Undo never takes the fixture back: undoing its first change would delete the film, which no step may.
   const setup = new Set(((await registry.run('history', { limit: 20 }, ctx)) as { id: string }[]).map((c) => c.id));
   const read = (name: string) => fs.readFileSync(path.join(dir, 'compositions', name + '.json'), 'utf8');
@@ -89,6 +102,14 @@ export async function monkeyProject(media: Media) {
     if (text) walk(JSON.parse(text), []);
     return refs.sort();
   };
+  /** The project's assets by name, with each one's kind. */
+  const assets = () =>
+    Object.fromEntries(
+      fs
+        .readdirSync(path.join(dir, 'assets'))
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => [f.slice(0, -5), (JSON.parse(fs.readFileSync(path.join(dir, 'assets', f), 'utf8')) as { type: string }).type]),
+    );
   const table = () => {
     const f = path.join(dir, 'library', 'media.json');
     return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as State['table']) : {};
@@ -109,7 +130,7 @@ export async function monkeyProject(media: Media) {
         tokenFile(),
         JSON.stringify(table()),
         // the project's components and kept sites, by what they hold and their stamps
-        ...['components', 'sites'].flatMap((d) =>
+        ...['components', 'sites', 'assets'].flatMap((d) =>
           (fs.readdirSync(path.join(dir, d), { recursive: true }) as string[])
             .sort()
             .filter((f) => fs.statSync(path.join(dir, d, f)).isFile())
@@ -132,6 +153,11 @@ export async function monkeyProject(media: Media) {
         // the files media steps act on (not the scripts a page loads, which import_file does not take)
         files: mediaFiles().filter((f) => !f.endsWith('.js')),
         tokens: ownTokens(),
+        assets: assets(),
+        bundles,
+        held: ['assets', 'library/templates']
+          .flatMap((d) => (fs.existsSync(path.join(dir, d)) ? fs.readdirSync(path.join(dir, d)).map((f) => fs.readFileSync(path.join(dir, d, f), 'utf8')) : []))
+          .join('\n'),
         // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
         missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
         variants,
@@ -149,7 +175,10 @@ export async function monkeyProject(media: Media) {
       }
       return { ...next, label };
     },
-    remove: () => fs.rmSync(dir, { recursive: true, force: true }),
+    remove: () => {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(out, { recursive: true, force: true });
+    },
   };
 }
 

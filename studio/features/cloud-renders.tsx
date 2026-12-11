@@ -6,7 +6,9 @@
 // cloud_render_delete) an agent runs over MCP or the CLI.
 import { Clipboard, openUrl, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
+import { here, type Win } from '../scope';
+import type { CloudRender, CloudRenders } from '../../core/cloud-renders-rpc.ts';
 import { IconButton } from '../ui/button';
 import { ListCard, ListRow } from '../ui/list';
 import { RowSkeleton } from '../ui/skeleton';
@@ -16,31 +18,20 @@ import { afterYes } from '../ui/ask';
 import { account } from './account';
 import { size } from './imports';
 
-export type CloudRender = {
-  id: string;
-  name: string;
-  size: number;
-  type: string;
-  project: string | null;
-  composition: string | null;
-  by: 'person' | 'agent';
-  state: 'uploading' | 'ready';
-  created: string;
-};
-type List = { renders: CloudRender[]; used: number; quota: number | null };
+export type { CloudRender };
 
 /** One's own cloud renders as the Hub last listed them: null until they came (or when signed out). */
-export const cloudRenders = signal<List | null>(null);
+export const cloudRenders = signal<CloudRenders | null>(null);
 export const rendersPending = signal(false);
 /** What the last share or delete did, or why it could not, shown above the list. */
 const note = signal<{ text: string; error?: boolean } | null>(null);
 
 /** Asks the Hub again for one's own cloud renders (none when signed out). */
-export async function loadRenders() {
+export async function loadRenders(w: Win = here()) {
   if (!account()) return cloudRenders.set(null);
   rendersPending.set(true);
   try {
-    cloudRenders.set(await op<List>('cloud_renders'));
+    cloudRenders.set(await rpc('cloud_renders', {}, w));
   } catch {
     cloudRenders.set(cloudRenders() ?? { renders: [], used: 0, quota: null });
   } finally {
@@ -51,20 +42,19 @@ export async function loadRenders() {
 /** How many are ready to download: the sidebar's count. */
 export const readyCount = () => (cloudRenders()?.renders ?? []).filter((r) => r.state === 'ready').length;
 
-/** Sends a file a render wrote to one's cloud space; the list is asked for again once it is there. */
-export async function sendRender(file: string, composition?: string) {
-  const r = await op<CloudRender & { url: string }>('cloud_render', {
-    file,
-    ...(composition ? { composition } : {}),
-  });
-  void loadRenders();
+/** Sends a file a render wrote in window `w`'s project to one's cloud space; the list is asked for again once it is
+ * there. */
+export async function sendRender(file: string, composition?: string, w: Win = here()) {
+  const r = await rpc('cloud_render', { file, ...(composition ? { composition } : {}) }, w);
+  void loadRenders(w);
   return r;
 }
 
 async function downloadRender(r: CloudRender) {
+  const w = here();
   try {
     // a link of its own for this download, used at once: an hour is plenty
-    const { url } = await op<{ url: string }>('cloud_render_link', { id: r.id, hours: 1 });
+    const { url } = await rpc('cloud_render_link', { id: r.id, hours: 1 }, w);
     await openUrl(url);
   } catch (e) {
     note.set({ text: (e as Error).message, error: true });
@@ -77,8 +67,9 @@ const shareTitle = (h: number) => (h < 48 ? tr('renders.share_hours', { n: h }) 
 
 /** A link for whoever the person sends it to, working for the hours they picked, copied to the clipboard. */
 async function shareRender(r: CloudRender, hours: number) {
+  const w = here();
   try {
-    const { url, expires } = await op<{ url: string; expires: string }>('cloud_render_link', { id: r.id, hours });
+    const { url, expires } = await rpc('cloud_render_link', { id: r.id, hours }, w);
     await Clipboard.writeText(url);
     note.set({ text: tr('renders.share_copied', { until: when(expires) }) });
   } catch (e) {
@@ -87,8 +78,9 @@ async function shareRender(r: CloudRender, hours: number) {
 }
 
 async function deleteRender(r: CloudRender) {
+  const w = here();
   try {
-    await op('cloud_render_delete', { id: r.id });
+    await rpc('cloud_render_delete', { id: r.id }, w);
     cloudRenders.set(
       cloudRenders()
         ? {
@@ -99,7 +91,7 @@ async function deleteRender(r: CloudRender) {
     );
     note.set({ text: tr('renders.deleted', { name: r.name }) });
   } finally {
-    void loadRenders();
+    void loadRenders(w);
   }
 }
 
