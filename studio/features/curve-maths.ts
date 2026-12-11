@@ -234,5 +234,5 @@ export function activeStops(stops: readonly CurveStop[], picked: readonly number
 export const sameIds = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** A tokens map (what easeSpec reads) from list_tokens' answer. */
-export const tokenMap = (list: readonly { ref: string; type: string; value: unknown }[] | null | undefined): Tokens =>
+export const tokenMap = (list: readonly { ref: string; type?: string; value: unknown }[] | null | undefined): Tokens =>
   Object.fromEntries((list ?? []).map((x) => [x.ref.replace(/^\{|\}$/g, ''), { type: x.type, value: x.value }]));

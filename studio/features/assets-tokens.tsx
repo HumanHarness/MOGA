@@ -29,7 +29,7 @@ export async function importTokens(rows: Row[], conflicts?: 'replace' | 'copy') 
       ...(conflicts ? { conflicts } : {}),
     });
     if (got.conflicts.length && !conflicts) return w.run(() => clashes.set({ rows, list: got.conflicts }));
-    reloadTokens();
+    w.run(reloadTokens);
     await w.run(browse);
     w.run(() => {
       clashes.set(null);
