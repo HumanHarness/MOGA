@@ -4,15 +4,18 @@
 //   frame (WebKit draws that filter on the CPU: about 5 times a frame's cost in the sample's heaviest stretch); off.
 //   Fast unless picked otherwise on a Mac, where the preview's seconds bake as it is drawn (moga-capture), so they
 //   play and bake lighter, and in WebKit on the web (Safari, an iPad), where the stage shares the UI's thread; elsewhere full.
-// - Resolution: Full uses the composition's pixel dimensions. Lower choices scale each side once,
-//   for both the persisted picture and the live Code backing buffers. Resizing the window fits their display.
+// - Resolution: the seconds the preview plays baked (studio/features/bake-preview.ts) are made at the size the frame is
+//   shown at, fitted whole on this screen (its device pixels, rounded up to one of core/bake-scale.ts's sizes): an iPad
+//   shows a 1080p film at about 0.7 of it, so Full bakes at 0.75, and a 4K film shown about 1500 device pixels wide bakes
+//   at 0.5. Lower resolutions reduce the bake further and also reduce the pixels a live code layer is asked to draw,
+//   independently of its on-screen size. Export stays full.
 // - Whether the seconds ahead of the playhead bake while it plays (bake-preview.ts; on by default on a Mac, `false` in
 //   `moga.bake-while-playing` turns it off, with no control yet), so each time through plays smoother: on an M3 with
 //   fast blur, MOGA 宣传片 from 0:40 played 32 %, 82 % and 98 % of its frames baked in passes 1 to 3, the slowest
 //   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
 import { platform, signal, Storage } from 'nsh';
-import { bakeSize, PREVIEW_SCALES } from '../../core/bake-scale.ts';
+import { bakeScaleFor, bakeSize, PREVIEW_SCALES } from '../../core/bake-scale.ts';
 import { scoped, scopedComputed } from '../scope';
 import { timeline } from '../store';
 
@@ -35,7 +38,7 @@ export const previewResolution = signal<Resolution>('full');
 export type PreviewFit = { share: number; dpr: number };
 export const shownFit = scoped<() => PreviewFit | null>(() => null);
 /** The size the preview's seconds are baked at. */
-export const bakeScale = scopedComputed(() => previewScale());
+export const bakeScale = scopedComputed(() => bakeScaleFor(shownFit()()?.share ?? 1, previewScale()));
 /** The numbers behind the quality chip, once the frame has been measured. */
 export const bakeDetails = scopedComputed(() => {
   const fit = shownFit()();
@@ -68,9 +71,11 @@ if (supportsFramePreview)
 
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 
-export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 20];
-/** GiB of disk the baked seconds may hold. */
-export const bakeCache = signal(2);
+export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 16, 20, 32, 64];
+/** GiB of disk the baked seconds may hold: 16 on a computer, where frame preview keeps lossless frames (a 1080p second
+ * of grainy footage takes about 100 MiB of them), 2 on a phone or tablet. The web version keeps at most 1 GiB, whatever
+ * this says (ops/registry/bake.ts TAB_BUDGET). */
+export const bakeCache = signal(platform.os === 'macos' || platform.os === 'windows' || platform.os === 'linux' ? 16 : 2);
 export function setBakeCache(g: number) {
   bakeCache.set(g);
   void Storage.setItem('moga.bake-cache', String(g));
