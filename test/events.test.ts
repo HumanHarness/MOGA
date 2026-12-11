@@ -1,7 +1,7 @@
 // /api/events watches the whole project. Making footage stills fills a .part folder under out/ and removes it; when
 // another process does that, the recursive watcher on Linux may try to list a folder already gone. That error has to
 // stay inside the stream, not take the server down mid-chat.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -26,13 +26,29 @@ test('folders that come and go under the project do not crash the live-update st
     srv.close();
   });
   let events = '';
+  /** Writes compositions/<name>.json until the stream tells of it: FSEvents, behind on the thousands of changes the
+   * footage stills made, may fold a single write into ones it already dropped. */
+  const until = async (t: TestContext, name: string, seen: RegExp) => {
+    const file = path.join(ctx.project.dir, 'compositions', `${name}.json`);
+    let n = 0;
+    await t.waitFor(
+      () => {
+        fs.writeFileSync(file, JSON.stringify({ n: n++ }));
+        assert.match(events, seen);
+      },
+      { timeout: 20_000, interval: 250 },
+    );
+  };
   req.on('response', (res) => res.on('data', (d) => (events += d)));
   await new Promise((r) => req.once('response', r));
   // another process (the agent's own `moga` call) making footage stills, as ops/references.ts does: a .part folder
   // made, filled and removed again and again while this server watches
   const out = path.join(ctx.project.dir, 'out', 'footage', 'clip@30');
   fs.mkdirSync(out, { recursive: true });
-  await new Promise((r) => setTimeout(r, 100));
+  // the watch is live once it tells of a file written now: macOS's FSEvents starts late, and first tells of the
+  // project's files copied just before, so one fixed pause is not enough there
+  const told = (name: string) => new RegExp(`data: \\{"file":"compositions[\\\\/]+${name}\\.json"\\}`);
+  await until(t, 'before', told('before'));
   const code = `const fs = require('fs'), p = require('path'), out = ${JSON.stringify(out)};
     for (let n = 0; n < 400; n++) {
       const t = fs.mkdtempSync(p.join(out, '.part-'));
@@ -41,8 +57,7 @@ test('folders that come and go under the project do not crash the live-update st
     }`;
   await new Promise((r) => spawn(process.execPath, ['-e', code], { stdio: 'inherit' }).on('exit', r));
   // and the stream still tells the Studio about an edit after it
-  fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'after.json'), '{}');
-  await t.waitFor(() => assert.match(events, /data: \{"file":"compositions[\\/]+after\.json"\}/), { timeout: 5000 });
+  await until(t, 'after', told('after'));
   assert.deepEqual(
     crashes.map((e) => e.message),
     [],
