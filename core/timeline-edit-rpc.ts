@@ -2,6 +2,7 @@
 // (ops/registry/timeline-edit.ts), the CLI, MCP and the Studio's typed Hono client (core/operation-rpc.ts rpcInputs).
 // Every one takes the composition and base, the version the gesture started from (timeline.md §6): when another device
 // or an agent changed what it reads since, it is refused instead of writing over that.
+import { LABELS } from './labels.ts';
 import { timeFields } from './timeline-rpc.ts';
 
 /** A signed amount of time: seconds (-0.5), frames ("-12f") or beats ("2b"). */
@@ -54,6 +55,21 @@ export const timelineEditInputs = {
       },
     },
   },
+  set_layers: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      off: { type: 'boolean', description: 'true: neither drawn nor heard, in the preview, renders and exports alike' },
+      solo: { type: 'boolean', description: 'true: while any element of the same list is solo, only the solo ones are drawn and heard' },
+      muted: { type: 'boolean', description: "true: its sound is not heard (a video's own, a sound's, a nested composition's)" },
+      locked: { type: 'boolean', description: 'true: the timeline operations refuse to change it; it changes no frame' },
+      label: {
+        anyOf: [{ enum: [...LABELS] }, { type: 'null' }],
+        description: "Its layer label colour on the timeline, one of the eight labels; null: its kind's own",
+      },
+    },
+  },
 } as const;
 
 /** An element's window after a timeline operation, in seconds of the composition (in: seconds of its source). */
@@ -66,9 +82,31 @@ export type TimedElement = {
 
 /** One clip on a row of the timeline panel: an element and its window in seconds of the composition. */
 export type RowClip = { element: string; name?: string; type: string; start: number; end: number };
+/** A layer's switches and colour as the timeline row header draws them (docs/decisions/timeline.md#row-header). */
+export type LayerSwitches = {
+  off?: boolean;
+  solo?: boolean;
+  muted?: boolean;
+  locked?: boolean;
+  label?: string;
+  composition?: string;
+  sound?: boolean;
+  inline?: boolean;
+};
 /** A row of the timeline panel, top first: a track (its number from the bottom, its switches) or, in a layer
  * composition, one element. */
-export type TimelineRow = { id: string; label: string; name?: string; off?: boolean; muted?: boolean; locked?: boolean; sync?: boolean; clips: RowClip[] };
+export type TimelineRow = {
+  id: string;
+  label: string;
+  name?: string;
+  off?: boolean;
+  muted?: boolean;
+  locked?: boolean;
+  sync?: boolean;
+  /** A layer composition's row: its element's kind, switches and colour. */
+  layer?: { type: string } & LayerSwitches;
+  clips: RowClip[];
+};
 /** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it
  * lays out, and its rows. */
 export type TimelineRows = { version: string | null; layout: 'tracks' | 'layers'; fps: number; duration: number; rows: TimelineRow[] };
@@ -76,4 +114,5 @@ export type TimelineRows = { version: string | null; layout: 'tracks' | 'layers'
 export type TimelineEditResults = {
   timeline_rows: TimelineRows;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
+  set_layers: { elements: string[] };
 };

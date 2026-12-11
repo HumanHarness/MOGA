@@ -46,6 +46,9 @@ const timeOf = (frames: number, fps: number): Time => {
 };
 
 const SOURCE_KINDS = new Set(['video', 'audio', 'composition']);
+/** Whether an element can be heard, so its row has a sound switch: a video, a sound, a composition it shows, or a
+ * composition nested inline that holds one of those. */
+const heard = (el: Layer): boolean => (MG.isGroup(el) ? (el.elements ?? []).some(heard) : SOURCE_KINDS.has(el.type ?? ''));
 
 /** The element named by id or name. */
 function find(placed: Map<string, Placed>, ref: string): Placed {
@@ -101,7 +104,24 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
                 .sort((a, b) => a.start - b.start),
             }))
             .reverse()
-        : top.map((el) => ({ id: el.id, label: el.name ?? el.id, clips: [clip(el)] })).reverse();
+        : top
+            .map((el) => {
+              const type = clip(el).type;
+              const shows = el.props?.composition;
+              const layer = {
+                type,
+                ...(el.off ? { off: true } : {}),
+                ...(el.solo ? { solo: true } : {}),
+                ...(el.muted ? { muted: true } : {}),
+                ...(el.locked ? { locked: true } : {}),
+                ...(el.label ? { label: el.label } : {}),
+                ...(typeof shows === 'string' && !MG.isGroup(el) ? { composition: shows } : {}),
+                ...(MG.isGroup(el) ? { inline: true } : {}),
+                ...(heard(el) ? { sound: true } : {}),
+              };
+              return { id: el.id, label: el.name ?? el.id, layer, clips: [clip(el)] };
+            })
+            .reverse();
       return { version: history.head(ctx.project)?.id ?? null, layout: isTrackComposition(d) ? 'tracks' : 'layers', fps, duration: length / fps, rows };
     },
   }),
@@ -167,6 +187,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           if (tracks && t.list !== (d.elements ?? [])) throw new Error(`"${el.id}" is inside a group: trim the group on its track`);
           if (t.inSequence) throw new Error(`"${el.id}" is a part of a sequence: change its dur (edit_elements)`);
           if (locked(el)) throw new Error(`"${el.id}" is on ${labels.get(el.track!)}, which is locked`);
+          if (el.locked) throw new Error(`"${el.id}" is locked: unlock it first (set_layers locked false)`);
           const old = edgeOf(t);
           const next = i.to !== undefined ? fr(i.to) : old + fr(i.by!);
           const delta = next - old;
@@ -235,6 +256,42 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         if (moved.length) answer = { ...answer, moved };
       });
       return answer;
+    },
+  }),
+  rpcOperation('set_layers', {
+    fr: 'FR1',
+    description:
+      "Set the timeline's layer row switches and layer label colour of elements: off (neither drawn nor heard), solo (while any element of the same list is solo, only the solo ones are drawn and heard), muted (its sound not heard), locked (the timeline operations refuse to change it; no frame changes) and label (one of the eight labels; null: its kind's own). They are in the composition, so renders and exports keep them as the preview shows them. A switch set to false is taken out. base: the version it was worked out on.",
+    mutates: true,
+    run(ctx, i) {
+      const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
+      if (!SWITCHES.some((k) => i[k] !== undefined) && i.label === undefined) throw new Error('give a switch (off, solo, muted, locked) or label to set');
+      const done: string[] = [];
+      mutateComposition(ctx, i.composition, (d) => {
+        const c = ctx.project.compiled({ composition: i.composition });
+        const length = d.meta?.duration !== undefined ? Math.round(MG.toFrames(d.meta.duration, c.meta.fps, c.meta.bpm)) : c.frames;
+        const placed = placeAll(d, c.meta.fps, c.meta.bpm, length);
+        const targets = [...new Map(i.elements.map((ref) => [find(placed, ref).el.id, find(placed, ref).el])).values()];
+        checkBase(ctx.project, i.composition, i.base, (doc) => {
+          const ps = placeAll(doc, c.meta.fps, c.meta.bpm, length);
+          return targets.map((t) => {
+            const el = ps.get(t.id)?.el;
+            return el ? [el.off, el.solo, el.muted, el.locked, el.label] : null;
+          });
+        });
+        for (const el of targets) {
+          for (const k of SWITCHES) {
+            const v = i[k];
+            if (v === undefined) continue;
+            if (v) el[k] = true;
+            else delete el[k];
+          }
+          if (i.label === null) delete el.label;
+          else if (i.label !== undefined) el.label = i.label;
+          done.push(el.id);
+        }
+      });
+      return { elements: done };
     },
   }),
 ];

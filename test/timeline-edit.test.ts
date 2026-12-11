@@ -301,3 +301,52 @@ test("timeline_rows: a track composition's tracks top first with their clips, a 
     ['n', 'a'],
   );
 });
+
+test('set_layers: the layer row switches are in the composition and renders keep them; a locked layer refuses a trim', async () => {
+  await put('switches', {
+    version: 2,
+    meta,
+    elements: [shape('a', 0, 5), shape('b', 0, 5), { id: 's', type: 'audio', start: 0, end: 5, props: { src: 'media/x.wav' } }],
+  });
+  const drawn = () => {
+    const c = MG.compile(read('switches'), {});
+    return c.groups.flatMap((g) => g.layers.filter((l) => MG.layerLive(l, g, 1)).map((l) => l.id));
+  };
+  assert.deepEqual(drawn(), ['a', 'b']);
+
+  await run('set_layers', { composition: 'switches', elements: ['a'], off: true });
+  assert.equal(el('switches', 'a').off, true);
+  assert.deepEqual(drawn(), ['b'], 'off: not drawn');
+
+  await run('set_layers', { composition: 'switches', elements: ['a'], off: false });
+  assert.equal('off' in el('switches', 'a'), false, 'a switch set to false is taken out');
+  await run('set_layers', { composition: 'switches', elements: ['b'], solo: true });
+  assert.deepEqual(drawn(), ['b'], 'solo: only the solo ones are drawn');
+  await run('set_layers', { composition: 'switches', elements: ['b'], solo: false });
+
+  assert.equal(MG.compile(read('switches'), {}).meta.sounds?.length, 1);
+  await run('set_layers', { composition: 'switches', elements: ['s'], muted: true });
+  assert.equal(MG.compile(read('switches'), {}).meta.sounds, undefined, 'muted: not heard');
+
+  await run('set_layers', { composition: 'switches', elements: ['a'], label: 'teal' });
+  assert.equal(el('switches', 'a').label, 'teal');
+  await run('set_layers', { composition: 'switches', elements: ['a'], label: null });
+  assert.equal('label' in el('switches', 'a'), false);
+
+  await run('set_layers', { composition: 'switches', elements: ['a'], locked: true });
+  await assert.rejects(run('trim_elements', { composition: 'switches', elements: ['a'], edge: 'tail', by: -1 }), /locked/);
+  await run('set_layers', { composition: 'switches', elements: ['a'], locked: false });
+  await run('trim_elements', { composition: 'switches', elements: ['a'], edge: 'tail', by: -1 });
+  assert.equal(el('switches', 'a').end, 4);
+
+  const rows = await run('timeline_rows', { composition: 'switches' });
+  assert.deepEqual(
+    rows.rows.map((r: any) => [r.id, r.layer]),
+    [
+      ['s', { type: 'audio', muted: true, sound: true }],
+      ['b', { type: 'shape' }],
+      ['a', { type: 'shape' }],
+    ],
+  );
+  await assert.rejects(run('set_layers', { composition: 'switches', elements: ['a'] }), /give a switch/);
+});

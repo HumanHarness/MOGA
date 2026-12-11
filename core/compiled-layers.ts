@@ -64,3 +64,23 @@ export function paramLayerOf(c: Compiled, id: string) {
   const group = groupOf(c, id);
   return group ? groupTransform(c, group) : (layerOf(c, id) ?? c.audioLayers?.find((l) => l.id === id));
 }
+
+/**
+ * An element with its own times (anim, typing, path) counted from its group's start instead of its own, for checks
+ * that compare elements of one group on one clock.
+ */
+export function inGroupTime(l: CompiledLayer, g: CompiledGroup): CompiledLayer {
+  const off = l.start - g.start;
+  if (Math.abs(off) < 1e-9) return l;
+  return {
+    ...l,
+    anim: l.anim.map((a) => ({ ...a, at: a.at + off })),
+    ...(l.typing ? { typing: { ...l.typing, at: l.typing.at + off } } : {}),
+    ...(l.path ? { path: l.path.map((p) => ({ ...p, at: p.at + off })) } : {}),
+  };
+}
+
+/** Whether an element shows at absolute time t: inside its window, or past it when it ends with its group (which plays
+ * on under a transition out), and is not left out by the timeline's switches (compile marks it off,
+ * core/layer-switches.ts). */
+export const layerLive = (l: CompiledLayer, g: CompiledGroup, t: number): boolean => !l.off && t >= l.start && (t < l.end || l.endFrame >= g.endFrame);

@@ -36,6 +36,7 @@ import { nestedSize } from './fit.ts';
 import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
 import { migrate } from './migrate.ts';
 import { audioSound, instanceSounds, videoSound } from './sound-track.ts';
+import { leftOut, withoutSwitches } from './layer-switches.ts';
 export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
 export const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
@@ -462,7 +463,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
       ? pa.map((p, i) => ({ at: at(p.at, { layer: l.id, field: `path[${i}].at` }) / fps, x: Number(p.x), y: Number(p.y) })).sort((p, q) => p.at - q.at)
       : undefined;
     return {
-      ...rest,
+      ...withoutSwitches(rest),
       ...(typing ? { typing } : {}),
       ...(path ? { path } : {}),
       // a rectangle is a shape with no path (an asset may still say rect)
@@ -503,7 +504,10 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
       children: [],
     };
     groups.push(g);
+    const out = leftOut(elements); // the layer row switches (core/layer-switches.ts)
     for (const l of elements) {
+      const gone = out(l);
+      if (gone && isGroup(l)) continue;
       const s = startFrame + (l.start === undefined ? 0 : at(l.start, { layer: l.id, field: 'start' }));
       const e = l.end === undefined ? endFrame : startFrame + at(l.end, { layer: l.id, field: 'end' });
       if (isGroup(l)) {
@@ -533,15 +537,18 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
           meta.theme,
           keyedAt,
         );
-        if (sound) sounds.push(sound);
+        if (gone) cl.off = true;
+        if (sound && !l.muted && !gone) sounds.push(sound);
       } else {
         g.children.push({ layer: l.id });
         const cl = layer(l, id, s, e);
+        if (gone) cl.off = true;
         g.layers.push(cl);
-        const own = cl.type === 'video' ? videoSound(cl, s / fps, (e - s) / fps, tokens, meta.theme, keyedAt) : null;
+        const heard = !l.muted && !gone;
+        const own = heard && cl.type === 'video' ? videoSound(cl, s / fps, (e - s) / fps, tokens, meta.theme, keyedAt) : null;
         if (own) sounds.push(own);
         const source = cl.type === 'composition' ? nested?.[String(cl.props.composition)] : undefined;
-        if (source?.meta.sounds) sounds.push(...instanceSounds(cl, source.meta.sounds, duration(source)));
+        if (source?.meta.sounds && heard) sounds.push(...instanceSounds(cl, source.meta.sounds, duration(source)));
       }
     }
   }
@@ -641,22 +648,7 @@ export function elementIds(doc: Doc): string[] {
   return out;
 }
 
-export { groupOf, layerOf, layersOf, siblingGroups, prevGroup, nextGroup } from './compiled-layers.ts';
-
-/**
- * An element with its own times (anim, typing, path) counted from its group's start instead of its own, for checks
- * that compare elements of one group on one clock.
- */
-export function inGroupTime(l: CompiledLayer, g: CompiledGroup): CompiledLayer {
-  const off = l.start - g.start;
-  if (Math.abs(off) < 1e-9) return l;
-  return {
-    ...l,
-    anim: l.anim.map((a) => ({ ...a, at: a.at + off })),
-    ...(l.typing ? { typing: { ...l.typing, at: l.typing.at + off } } : {}),
-    ...(l.path ? { path: l.path.map((p) => ({ ...p, at: p.at + off })) } : {}),
-  };
-}
+export { groupOf, layerOf, layersOf, siblingGroups, prevGroup, nextGroup, inGroupTime, layerLive } from './compiled-layers.ts';
 
 /** The stretches a person sees as shots: every group, and the composition itself when it shows elements of its own or holds no group. */
 export const shots = (c: Compiled): CompiledGroup[] => c.groups.filter((g) => g.parent !== null || g.layers.length || c.groups.length === 1);
@@ -666,9 +658,6 @@ export function groupAtTime(c: Compiled, t: number): CompiledGroup {
   const live = groupsAt(c, t);
   return live.length ? live[live.length - 1].group : c.groups[0];
 }
-
-/** Whether an element shows at absolute time t: inside its window, or past it when it ends with its group (which plays on under a transition out). */
-export const layerLive = (l: CompiledLayer, g: CompiledGroup, t: number): boolean => t >= l.start && (t < l.end || l.endFrame >= g.endFrame);
 
 /**
  * The time inside a nested composition (a composition layer) at element-local time lt: in + (lt − start) × rate, held on

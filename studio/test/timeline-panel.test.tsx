@@ -1,6 +1,6 @@
 // The timeline panel on the web target: opened from the rail, it shows the open composition's rows (its layers here,
 // top first) with their clips; a clip's end dragged left trims it, written once when let go, and the clip stays as
-// short once the rows are read again. Pictures land in out/studio-nsh/timeline-panel-*.png.
+// short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open (each test undoes its trim): nsh test --target web test/timeline-panel.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -36,4 +36,30 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('mod+z');
     await app.wait(2000);
     expect(Math.abs(app.layout('id:timeline-clip-intro')!.width - before.width)).toBeLessThan(2);
+
+    // its head dragged right: it starts later and still ends where it did
+    await app.drag('id:timeline-head-intro', { x: before.width / 4 });
+    await app.wait(2000);
+    const late = app.layout('id:timeline-clip-intro')!;
+    expect(Math.abs(late.x - (before.x + before.width / 4))).toBeLessThan(8);
+    expect(Math.abs(late.x + late.width - (before.x + before.width))).toBeLessThan(2);
+    await app.screenshot(out(`timeline-panel-head-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.wait(2000);
+
+    // the eye of its row header turns it off in the composition (renders keep it), and on again
+    await app.press('id:timeline-off-intro');
+    await app.wait(1500);
+    await app.screenshot(out(`timeline-panel-off-${colorScheme}`));
+    await app.waitFor('id:timeline-off-intro', { timeout: 5000 });
+    await app.press('id:timeline-off-intro');
+    await app.wait(1500);
+
+    // the search field leaves the rows whose name has what it holds
+    expect(app.layout('id:timeline-head-row-team')).not.toBeNull();
+    await app.type('id:timeline-search', 'intro');
+    await app.wait(600);
+    expect(app.layout('id:timeline-head-row-team')).toBeNull();
+    expect(app.layout('id:timeline-head-row-intro')).not.toBeNull();
+    await app.screenshot(out(`timeline-panel-search-${colorScheme}`));
   }, 120000);
