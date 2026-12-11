@@ -25,6 +25,7 @@ test/chat-turn-rpc.test.ts
 test/chat.test.ts
 test/cloud-cover.test.ts
 test/cloud-projects-rpc.test.ts
+test/cloud-renders-rpc.test.ts
 test/cloud-renders.test.ts
 test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts

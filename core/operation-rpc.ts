@@ -41,6 +41,8 @@ import { accountInputs, type AccountResults } from './account-rpc.ts';
 import { betaInputs, type BetaResults } from './beta-rpc.ts';
 import { cloudInputs, type CloudResults } from './cloud-rpc.ts';
 import { shareInputs, type ShareResults } from './share-rpc.ts';
+import { cloudRenderInputs, type CloudRenderResults } from './cloud-renders-rpc.ts';
+import { usageInputs, type UsageResults } from './usage-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
@@ -105,6 +107,8 @@ export const rpcInputs = {
   ...betaInputs,
   ...cloudInputs,
   ...shareInputs,
+  ...cloudRenderInputs,
+  ...usageInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
@@ -324,6 +328,8 @@ export type RpcResults = CurvePresetResults &
   BetaResults &
   CloudResults &
   ShareResults &
+  CloudRenderResults &
+  UsageResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
