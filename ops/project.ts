@@ -25,7 +25,7 @@ import { fileMemo, stamp } from './memo.ts';
 import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
 import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
-import { mediaIds, resolveMedia } from './media-ids.ts';
+import { mediaIds, mediaTable, mediaTableFile, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
@@ -199,10 +199,17 @@ export class Project {
       ...walk(path.join(this.dir, 'sites')),
     ];
   }
-  /** Every file a composition's stage doc can be made from: the design values, the documents, the translations and
-   * the project's own components. A compiled composition is kept while none of them changes. */
+  /** Every file a composition's stage doc can be made from: the design values, the documents, the translations, the
+   * project's own components, and the media table with the file each id names, since a stage doc names a file by
+   * where it is now (resolveMedia): moved by move_media, relinked, or moved by hand and found again. A compiled
+   * composition is kept while none of them changes. */
   inputs(): string[] {
-    return [...this.tokenFiles(), ...['compositions', 'assets', 'locales', 'components'].flatMap((d) => walk(path.join(this.dir, d)))];
+    return [
+      ...this.tokenFiles(),
+      ...['compositions', 'assets', 'locales', 'components'].flatMap((d) => walk(path.join(this.dir, d))),
+      mediaTableFile(this.dir),
+      ...Object.values(mediaTable(this.dir)).map((e) => (path.isAbsolute(e.path) ? e.path : path.join(this.dir, e.path))),
+    ];
   }
   /** The design values, merged; kept until one of their files changes (shared: never change it in place). */
   tokens(): TokenTree {

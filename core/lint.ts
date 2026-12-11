@@ -1,5 +1,6 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
 // Render-level rules that need real layout live in runtime/inspect.ts.
+import { trackIssues } from './tracks.ts';
 import {
   isRef,
   isColor,
@@ -14,6 +15,7 @@ import {
   groupOf,
   inGroupTime,
   siblingGroups,
+  toFrames,
 } from './core.ts';
 import { COMPONENT_RULES, componentIssues } from './component-lint.ts';
 export { COMPONENT_ERRORS, schemaReview } from './component-lint.ts';
@@ -47,6 +49,9 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'error',
     doc: "A composition's label or icon (meta.label, meta.icon, or an inline one's label and icon) is not one of core/labels.ts: the Studio cannot colour it.",
   },
+  'track/unknown': { sev: 'error', doc: 'An element of a track composition is on no track, or names a track the composition does not have.' },
+  'track/overlap': { sev: 'error', doc: 'Two elements of one track overlap in time: a track holds one element at a time.' },
+  'track/layer': { sev: 'error', doc: 'A layer composition (no timeline: "tracks") has tracks, or an element of it names one.' },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
   'timeline/beat': { sev: 'warn', doc: 'Scene boundary is not on the beat grid (meta.bpm).' },
   'continuity/hard-cut': {
@@ -355,6 +360,8 @@ export function lintDoc(
     if (icon !== undefined && !isCompositionIcon(icon))
       add('composition/label', where, `icon ${JSON.stringify(icon)} is not a composition icon`, `Use one of ${COMPOSITION_ICONS.join(', ')}.`);
   }
+  for (const x of trackIssues(c.doc, (t) => Math.round(toFrames(t, c.meta.fps, c.meta.bpm) + 1e-9)))
+    add(x.rule, x.element ? { layer: x.element } : {}, x.message, x.fix);
   for (const o of c.offFrame || [])
     add(
       'timeline/off-frame',

@@ -214,7 +214,17 @@ export type Layer = {
   /** In a sequence: what this element sits over instead of taking a turn (a subtitle, a name strap, a cutaway, music):
    * a part's id and when it starts into that part (default 0); it lasts dur, or to the part's end. */
   attach?: { to: string; at?: Time };
+  /** In a track composition (Doc.timeline "tracks"): the id of the track it is on (core/tracks.ts). */
+  track?: string;
 };
+
+/**
+ * A track of a track composition (docs/decisions/document-model.md, "Tracks"): a numbered row its elements sit on, one
+ * at a time, whatever they are (a video, a picture, a sound, a composition). Tracks are listed bottom up and numbered
+ * from 1 that way, never stored; a higher one draws on top. off leaves its pictures out of renders, muted its sound;
+ * locked refuses every edit to its elements; sync (default true) says whether a ripple moves them.
+ */
+export type Track = { id: string; name?: string; off?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
 
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
@@ -491,6 +501,11 @@ export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;
+  /** "tracks": its elements sit on numbered tracks at absolute times, as in Premiere or Resolve (core/tracks.ts);
+   * without it, a layer composition: its elements draw in order, as in After Effects. */
+  timeline?: 'tracks';
+  /** A track composition's tracks: video bottom up, then audio. */
+  tracks?: Track[];
   /** Its elements play one after another (Layer.sequence). */
   sequence?: boolean;
   /** The composition's camera: moves everything not fixed, groups included. */

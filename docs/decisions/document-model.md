@@ -152,13 +152,14 @@ across devices. The export is available in the CLI and in Web Studio.
 <a id="tracks"></a>
 _Proposed 2026-12-11 with the Studio's [timeline](studio.md#timeline)._
 
-A composition laid out in tracks says so (`timeline: "tracks"`) and keeps its tracks (`tracks: [{ id, kind, name?,
-off?, muted?, locked?, sync? }]`, video tracks bottom up, then audio); each of its elements names one by id (`track`).
-A higher video track draws on top, before the element order; labels V1, A1 are worked out from the order, never
-stored ([timeline](timeline.md#state)). Times stay what they are everywhere: `start` and `end` in the composition, `in` for what plays. One element
-at a time on a track (lint `track/overlap`); a gap on V1 shows the ground and is flagged (`film/gap`) unless meant.
-Ripple, split and overwrite are arguments and operations that write these times ([studio](studio.md#timeline)); the
-document never stores "after the one before". A composition without `timeline` draws its elements in order, as now. A composition written with `sequence: true` and
-`attach` is migrated into this form (V1 for its parts, V2 and up or A tracks for what was attached), and neither is
-written again ([studio](studio.md#timeline)).
-
+A composition laid out in tracks says so (`timeline: "tracks"`) and keeps its tracks (`tracks: [{ id, name?, off?,
+muted?, locked?, sync? }]`, bottom up); each of its elements names one by id (`track`). A track has no type: any
+element goes on any track ([timeline](timeline.md#any-track)). A higher track draws on top, before the element order;
+numbers (track 1, 2) are worked out from the order, never stored ([timeline](timeline.md#state)). A video keeps its own
+sound in its element; separating it makes an audio element of its own ([timeline](timeline.md#own-sound)). Times stay
+what they are everywhere: `start` and `end` in the composition, `in` for what plays. One element at a time on a track
+(lint `track/overlap`); a gap on track 1 shows the ground and is flagged (`film/gap`) unless meant. Ripple, split and
+overwrite are arguments and operations that write these times ([studio](studio.md#timeline)); the document never
+stores "after the one before". A composition without `timeline` draws its elements in order, as now. A composition
+written with `sequence: true` and `attach` is migrated into this form (track 1 for its parts, the tracks above for what
+was attached), and neither is written again ([studio](studio.md#timeline)).

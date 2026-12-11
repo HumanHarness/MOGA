@@ -289,7 +289,7 @@ The panel under the preview that shows a composition's elements against its time
 _Avoid_: sequence (the old `sequence: true`, migrated to tracks), storyline
 
 **Track** (轨道):
-A row of a track composition, kept in the composition (`tracks`) with its name, mute or output, lock and sync: video tracks (V1, V2, …, a higher one drawn on top) hold pictures, audio tracks (A1, A2, …) hold sound. An element names its track by id; one element at a time on a track.
+A row of a track composition, kept in the composition (`tracks`) with its name, mute or output, lock and sync, numbered from the bottom (track 1, 2, …, a higher one drawn on top). Any element goes on any track: a video, a picture, a sound, a composition. An element names its track by id; one element at a time on a track. Track 1 is the main track.
 _Avoid_: layer, lane, channel
 
 **Ripple** (波纹):
@@ -300,8 +300,8 @@ _Avoid_: shift, push, close gap
 A track's switch (`sync`, in the document) saying whether a ripple moves it too, for a person and an agent alike.
 _Avoid_: link, track lock (that stops edits)
 
-**Magnetic V1** (磁性):
-A way of editing a track composition in the Studio where V1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
+**Magnetic main track** (磁性主轨):
+A way of editing a track composition in the Studio where track 1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
 _Avoid_: magnetic timeline, primary storyline
 
 ### Motion and look

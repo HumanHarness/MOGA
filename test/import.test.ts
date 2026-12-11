@@ -151,6 +151,22 @@ test('a file is named by its id: moved or renamed, by MOGA or by hand, every ele
   await run('remove', { kind: 'composition', id: 'cup' });
 });
 
+test('a compiled composition follows its file: moved by MOGA, moved by hand, or relinked', async () => {
+  const { src } = await run('import_file', { name: 'mug.webp', data: b64('mug') });
+  await run('put_composition', { name: 'mug', composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src, w: 10, h: 10 } }] } });
+  // compiled() is kept until a file it is made from changes: the media table and the files it names are such files
+  const compiledSrc = () => ctx.project.compiled({ composition: 'mug' }).groups[0]!.layers[0]!.props.src;
+  assert.equal(compiledSrc(), '/media/mug.webp');
+  await run('move_media', { media: src, to: 'media/cups/' });
+  assert.equal(compiledSrc(), '/media/cups/mug.webp');
+  fs.renameSync(path.join(ctx.project.dir, 'media/cups/mug.webp'), path.join(ctx.project.dir, 'media/mug2.webp'));
+  assert.equal(compiledSrc(), '/media/mug2.webp');
+  fs.rmSync(path.join(ctx.project.dir, 'media/mug2.webp'));
+  await run('relink_media', { media: src, name: 'other.webp', data: b64('other') });
+  assert.equal(compiledSrc(), '/media/other.webp');
+  await run('remove', { kind: 'composition', id: 'mug' });
+});
+
 test('rename: a composition, an asset or a component keeps every use of it', async () => {
   await run('put_asset', { name: 'chip', asset: { description: 'A chip', type: 'rect', props: { w: 80, h: 30, fill: '#345' } } });
   await run('put_component', {

@@ -2,6 +2,7 @@
 // agent's engine, model and provider, a list of motion presets) and the small helpers that read an input (the
 // composition or asset it names, a stretch of time or history). Part of the operation registry (DP6).
 import { timeFields } from '../../core/timeline-rpc.ts';
+import { renderFields } from '../../core/render-rpc.ts';
 import { type In } from '../operation.ts';
 import { MG, type Target } from '../project.ts';
 import type { Context } from '../context.ts';
@@ -30,18 +31,10 @@ export const S = {
   orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
   fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
-  theme: { type: 'string', enum: ['light', 'dark'] },
-  element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
-  lang: {
-    type: 'string',
-    pattern: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
-    description: 'Language to show (e.g. en). Default: the source language the documents are written in; others come from locales/<lang>.json',
-  },
-  background: {
-    type: 'boolean',
-    default: false,
-    description: 'Return a job at once and render in the background (MCP and HTTP only); follow it with jobs, stop it with cancel',
-  },
+  theme: renderFields.theme,
+  element: renderFields.element,
+  lang: renderFields.lang,
+  background: renderFields.background,
 };
 export const ENGINE = {
   enum: ['api', 'claude', 'codex', 'deepseek'],
