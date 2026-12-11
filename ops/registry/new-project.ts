@@ -136,24 +136,16 @@ export const set_cover = rpcOperation('set_cover', {
 
 /** The open project's settings, as its 工程 menu's 工程设置… shows them: its name and its about (a few lines on what it
  * is for), kept in its moga.json. Without a field, says what they are. */
-export const project_settings: Operation = {
-  name: 'project_settings',
+export const project_settings = rpcOperation('project_settings', {
   writes: true,
   idempotent: true,
   fr: 'FR1',
   description:
     'The settings of the project this call runs in, kept in its moga.json: name (what the start screen and its windows show; its folder and id stay) and about (a few lines on what the project is for; publishing it as a project package starts its description from them; an empty string clears it). Without either, says what they are. Returns { name, about, lang (the language its documents are written in), dir }.',
-  input: {
-    type: 'object',
-    properties: {
-      name: { type: 'string', minLength: 1, maxLength: 80 },
-      about: { type: 'string', maxLength: 2000 },
-    },
-  },
   run: (ctx, i) => {
     const f = path.join(ctx.project.dir, 'moga.json');
-    const name = typeof i.name === 'string' ? i.name.trim() : undefined;
-    const about = typeof i.about === 'string' ? i.about.trim() : undefined;
+    const name = i.name?.trim();
+    const about = i.about?.trim();
     if (i.name !== undefined && !name) throw new Error('a project needs a name');
     if (name !== undefined || about !== undefined) {
       const { about: was, ...m } = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : ({} as Record<string, unknown>);
@@ -163,7 +155,7 @@ export const project_settings: Operation = {
     const c = ctx.project.config;
     return { name: ctx.project.name, about: c.about ?? '', lang: ctx.project.sourceLang, dir: ctx.project.dir };
   },
-};
+});
 
 /** The ones that work on the project the call runs in, so they wait for one to be picked. */
 export const IN_PROJECT = [project_cover, set_cover, project_settings];
@@ -203,21 +195,15 @@ export const PROJECT_OPERATIONS: Operation[] = [
       return { ...p, composition: main.name };
     },
   },
-  {
-    name: 'rename_project',
+  rpcOperation('rename_project', {
     writes: true,
     idempotent: true,
     fr: 'FR1',
     description:
       'Rename a project (id from list_projects): the name in its moga.json, which the start screen and its windows show. Its folder stays where it is, so its id holds. Returns the project.',
-    input: {
-      type: 'object',
-      required: ['id', 'name'],
-      properties: { id: { type: 'string', pattern: '^p[0-9a-f]{10}$' }, name: { type: 'string', minLength: 1, maxLength: 80 } },
-    },
     positional: ['id', 'name'],
     run: (_ctx, i) => projects.renameProject(i.id, i.name.trim()),
-  },
+  }),
   {
     name: 'duplicate_project',
     writes: true,
