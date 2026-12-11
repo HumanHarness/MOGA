@@ -194,3 +194,23 @@ async function restoreAndRevert(base: string) {
   }
 }
 void restoreAndRevert;
+
+async function undoAndRedo(base: string) {
+  // @ts-expect-error undo takes the most recent change
+  void requestOperation(base, 'undo', { commit: 'c1' });
+  // @ts-expect-error redo takes no arguments
+  void requestOperation(base, 'redo', { redoes: 'c1' });
+  const undo = await (await requestOperation(base, 'undo', {})).json();
+  if (undo.ok) {
+    undo.result.undoes?.toUpperCase();
+    // @ts-expect-error only redo reports redoes
+    void undo.result.redoes;
+  }
+  const redo = await (await requestOperation(base, 'redo', {})).json();
+  if (redo.ok) {
+    redo.result.redoes?.toUpperCase();
+    // @ts-expect-error only undo reports undoes
+    void redo.result.undoes;
+  }
+}
+void undoAndRedo;

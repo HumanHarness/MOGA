@@ -71,6 +71,29 @@ test('one server serves every project at /p/<id>/, each with its own operations 
       assert.ok(read.ok);
       assert.equal(read.result.params.find((p) => p.name === 'x')?.value, expected);
     }
+    await t.test('undo and redo record one step each in the window that made the change', async () => {
+      const edit = head(other.project)!;
+      const root = head(ctx.project)?.id;
+      const undo = await (await requestOperation(scoped, 'undo', {})).json();
+      const undone = head(other.project)!;
+      assert.deepEqual(undo, { ok: true, result: { id: undone.id, message: `撤回：${edit.message}`, undoes: edit.id } });
+      assert.equal(undone.parent, edit.id);
+      const redo = await (await requestOperation(scoped, 'redo', {})).json();
+      const redone = head(other.project)!;
+      assert.deepEqual(redo, { ok: true, result: { id: redone.id, message: `重做：${edit.message}`, redoes: edit.id } });
+      assert.equal(redone.parent, undone.id);
+      assert.deepEqual(redone.tree, edit.tree);
+      assert.equal(head(ctx.project)?.id, root);
+
+      // A plain POST can still omit its body.
+      const empty = await fetch(`${scoped}/api/ops/redo`, { method: 'POST' });
+      assert.equal(empty.status, 400);
+      const failure = await empty.json();
+      assert.ok(!failure.ok && failure.ref && failure.error.includes('nothing to redo'));
+      assert.ok(recent().some((e) => e.ev === 'op.redo' && e.surface === 'http' && e.ref === failure.ref));
+      for (const op of ['undo', 'redo']) assert.ok(recent().some((e) => e.ev === `op.${op}` && e.surface === 'http' && e.ok && e.call));
+      assert.equal(head(other.project)?.id, redone.id);
+    });
     const scopedInfo = await (await requestOperation(scoped, 'info', {})).json();
     assert.ok(scopedInfo.ok && scopedInfo.result.name === p.result.name);
     const failure = await (await requestOperation(base, 'element_params', { ...input, element: 'no-such-element' })).json();
@@ -358,6 +381,8 @@ test('one server serves every project at /p/<id>/, each with its own operations 
           await (await requestOperation(scoped, 'remove_example', id)).json(),
           await (await requestOperation(scoped, 'restore', { commit: latest })).json(),
           await (await requestOperation(scoped, 'revert', { commit: latest })).json(),
+          await (await requestOperation(scoped, 'undo', {})).json(),
+          await (await requestOperation(scoped, 'redo', {})).json(),
         ]) {
           assert.ok(!denied.ok && denied.ref);
           assert.match(denied.error, /nothing in it can be changed/);
