@@ -691,3 +691,32 @@ async function renderQueue(base: string) {
   if (stopped.ok) void stopped.result.done.toFixed();
 }
 void renderQueue;
+
+// the Studio's copies of a Hub user, the sign-in and a published version stay the ones ops/ answers with
+const sameUser: Same<import('../core/account-rpc.ts').HubUser, import('../ops/hub-session.ts').HubUser> = true;
+const sameSignIn: Same<import('../core/account-rpc.ts').SignIn, import('../ops/hub.ts').SignIn> = true;
+const samePublished: Same<import('../core/account-rpc.ts').Published, import('../ops/hub.ts').Published> = true;
+const sameAs: Same<typeof import('../core/account-rpc.ts').HUB_AS, typeof import('../ops/hub-session.ts').HUB_AS> = true;
+void [sameUser, sameSignIn, samePublished, sameAs];
+
+async function account(base: string) {
+  // @ts-expect-error hub_me takes nothing
+  void requestOperation(base, 'hub_me', { user: 'di' });
+  // @ts-expect-error read_picture needs the picture's path
+  void requestOperation(base, 'read_picture', {});
+  // @ts-expect-error hub_update goes as self or moga
+  void requestOperation(base, 'hub_update', { name: 'di-price', as: 'someone' });
+  // @ts-expect-error a profile's name is text
+  void requestOperation(base, 'hub_profile', { name: 1 });
+  const me = await (await requestOperation(base, 'hub_me', {})).json();
+  if (me.ok) void me.result.user?.plan?.plan;
+  const check = await (await requestOperation(base, 'hub_sign_in_check', { device_code: 'd' })).json();
+  if (check.ok && 'user' in check.result) void check.result.user.id;
+  // @ts-expect-error a pending check has no user
+  if (check.ok && 'pending' in check.result) void check.result.user;
+  const up = await (await requestOperation(base, 'hub_update', { name: 'di-price' })).json();
+  if (up.ok) up.result.previous.trim();
+  const picture = await (await requestOperation(base, 'read_picture', { path: 'a.png' })).json();
+  if (picture.ok) void (picture.result.type satisfies 'png' | 'jpeg' | 'webp');
+}
+void account;

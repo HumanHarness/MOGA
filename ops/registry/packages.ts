@@ -21,6 +21,7 @@ import { CLOUD_OPERATIONS } from './cloud.ts';
 export { ACCOUNT_ANYWHERE } from './cloud.ts';
 import { HUB_REVIEW_OPERATIONS } from './hub-review.ts';
 import { AS, HUB_LISTING_OPERATIONS, HUB_YANK } from './hub-manage.ts';
+import type { HubUpdated } from '../../core/account-rpc.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 import { MEDIA_PACKAGE_OPERATIONS, packMediaFile, publishMediaPreviews } from './media-packages.ts';
 
@@ -454,23 +455,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       }),
   },
   HUB_YANK,
-  {
-    name: 'hub_sign_in',
+  rpcOperation('hub_sign_in', {
     fr: 'FR1',
     description:
       'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check. With redirect_uri (a browser signing itself in, as the web version does): no code, but the sign-in page to send the browser to (url) and a code_verifier; the page comes back to redirect_uri with ?code and ?state, finished by hub_sign_in_check { code, code_verifier }.',
-    input: {
-      type: 'object',
-      properties: {
-        redirect_uri: { type: 'string', description: 'Sign this browser in: the page the sign-in comes back to (registered for MOGA)' },
-        state: { type: 'string', description: 'With redirect_uri: passed back to it unchanged' },
-        wait: {
-          type: 'boolean',
-          default: false,
-          description: 'Wait here until the code is confirmed (up to its expiry)',
-        },
-      },
-    },
     run: async (_ctx, i) => {
       if (i.redirect_uri) return hub.signInHere(i.redirect_uri, i.state);
       const s = await hub.signIn();
@@ -486,61 +474,33 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       }
       throw new Error('the code expired before it was confirmed; sign in again');
     },
-  },
-  {
-    name: 'hub_sign_in_check',
+  }),
+  rpcOperation('hub_sign_in_check', {
     fr: 'FR1',
     description:
       'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call. A browser coming back from hub_sign_in { redirect_uri } passes its code and code_verifier instead of device_code.',
-    input: {
-      type: 'object',
-      properties: {
-        device_code: { type: 'string' },
-        code: { type: 'string', description: 'The code the sign-in page came back with (hub_sign_in redirect_uri)' },
-        code_verifier: { type: 'string', description: "With code: hub_sign_in's code_verifier" },
-      },
-    },
     positional: ['device_code'],
     run: (_ctx, i) => {
       if (i.code && i.code_verifier) return hub.signInCheck({ code: i.code, code_verifier: i.code_verifier });
       if (!i.device_code) throw new Error('device_code is missing (or code and code_verifier)');
       return hub.signInCheck(i.device_code);
     },
-  },
-  {
-    name: 'hub_sign_out',
+  }),
+  rpcOperation('hub_sign_out', {
     fr: 'FR1',
     description: 'Sign out of MOGA Hub on this computer (the session ends on the Hub too).',
-    input: { type: 'object', properties: {} },
     run: () => hub.signOut(),
-  },
-  {
-    name: 'hub_me',
+  }),
+  rpcOperation('hub_me', {
     fr: 'FR1',
     description:
       'Who is signed in to MOGA Hub: { user } (staff: runs the Hub; creator: may ask for packages to be listed on the Marketplace, hub_creator), or { user: null }; as: "moga" when calls go as MOGA.',
-    input: { type: 'object', properties: {} },
     run: async () => ({ user: await hub.me(), ...(hub.actingAsMoga() ? { as: 'moga' as const } : {}) }),
-  },
-  {
-    name: 'hub_profile',
+  }),
+  rpcOperation('hub_profile', {
     fr: 'FR1',
     description:
       'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the Google or GitHub sign-in brought.',
-    input: {
-      type: 'object',
-      properties: {
-        name: { type: 'string' },
-        avatar: {
-          type: 'string',
-          description: 'A picture file, or "" for none',
-        },
-        avatar_data: {
-          type: 'string',
-          description: 'The picture itself, base64 (instead of avatar)',
-        },
-      },
-    },
     run: (ctx, i) =>
       hub.setProfile({
         name: i.name,
@@ -552,7 +512,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
               ? null
               : new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, i.avatar))),
       }),
-  },
+  }),
   {
     name: 'hub_mine',
     fr: 'FR1',
@@ -611,39 +571,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (_ctx, i) => hub.setFavorite(i.name, false),
   },
-  {
-    name: 'hub_update',
+  rpcOperation('hub_update', {
     fr: 'FR1',
     description:
       "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; search kind package with filter {outdated: true} shows them the new one. Needs hub_sign_in.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: {
-          type: 'string',
-          description: 'The package, e.g. @acme/price-ticker',
-        },
-        tag: {
-          type: 'string',
-          description: "The project component to publish (default the package's tag)",
-        },
-        folder: {
-          type: 'string',
-          description: "A bundle's library folder (default the one it was packed from)",
-        },
-        version: {
-          type: 'string',
-          description: 'Default: the patch after the newest',
-        },
-        preview: {
-          type: 'boolean',
-          default: true,
-          description: 'New light and dark covers',
-        },
-        as: AS,
-      },
-    },
     positional: ['name'],
     run: (ctx, i) =>
       hub.asMoga(i.as, i.name, async () => {
@@ -680,10 +611,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
             as: i.as,
           },
           ctx,
-        )) as Record<string, unknown>;
+        )) as Omit<HubUpdated, 'previous'>;
         return { ...r, previous: pkg.version };
       }),
-  },
+  }),
   {
     name: 'hub_cover',
     fr: 'FR1',
@@ -709,16 +640,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       return hub.asMoga(i.as, i.name, () => setCover(i.name, i.reset ? null : coverBytes(ctx, i)));
     },
   },
-  {
-    name: 'read_picture',
+  rpcOperation('read_picture', {
     fr: 'FR1',
     description:
       'A PNG, JPEG or WebP file on this computer as { type, size, data } (data: its bytes, base64), up to 2 MB: what a picture dropped on the desktop Studio becomes, as a cover to show and send to hub_cover.',
-    input: {
-      type: 'object',
-      required: ['path'],
-      properties: { path: { type: 'string', description: 'The picture file' } },
-    },
     positional: ['path'],
     run: (ctx, i) => {
       const bytes = fs.readFileSync(path.resolve(ctx.project.dir, i.path));
@@ -727,7 +652,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       if (bytes.length > 2 * 1024 * 1024) throw new Error(`${path.basename(i.path)} is over 2 MB`);
       return { type, size: bytes.length, data: bytes.toString('base64') };
     },
-  },
+  }),
   ...HUB_LISTING_OPERATIONS,
   // whole projects on the Hub: cloud saves and public projects
   ...CLOUD_OPERATIONS,
@@ -736,7 +661,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
 ];
 
 /** png, jpeg or webp, from a picture's first bytes; '' for anything else. */
-const pictureType = (b: Uint8Array) =>
+const pictureType = (b: Uint8Array): 'png' | 'jpeg' | 'webp' | '' =>
   b[0] === 0x89 && b[1] === 0x50 ? 'png' : b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'webp' : '';
 /** A chosen cover's bytes, from a file or base64. */
 const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>

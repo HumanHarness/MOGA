@@ -3,14 +3,10 @@
 // keeps in its audit trail with their name. Part of the operation registry (DP6): registry/packages.ts lists these.
 import type { Operation } from '../operation.ts';
 import * as hub from '../hub.ts';
+import { AS_INPUT } from '../../core/account-rpc.ts';
 
 /** Who an action on the Hub goes as: the person signed in (self), or MOGA (a person who runs the Hub acting for it). */
-export const AS = {
-  type: 'string',
-  enum: [...hub.HUB_AS],
-  description:
-    'self (default): as the person signed in. moga: as MOGA, for a person who runs the Hub (hub_me staff); the Hub records who did it. A name under @moga/ goes as MOGA when unsaid',
-} as const;
+export const AS = AS_INPUT;
 
 export const HUB_YANK: Operation = {
   name: 'hub_yank',
