@@ -3,7 +3,7 @@
 // video; a picture's own file). It takes the place of the tab's tooltip, so its whole name still shows on hover.
 import { Text, View, type JSX } from 'nsh';
 import { HoverCard, type Placement } from 'nsh/base';
-import { fileUrl, op, outUrl } from '../api';
+import { fileUrl, outUrl, rpc } from '../api';
 import { Icon } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { Picture } from '../ui/surface';
@@ -40,9 +40,9 @@ function coverOf(t: Pick<Tab, 'kind' | 'name'>): string {
   const at = duration ? +(duration * 0.4).toFixed(2) : 1;
   const keep = (file?: string) => w.run(() => covers.set({ ...covers(), [k]: file ? outUrl(file) : '' }));
   (t.kind === 'reference'
-    ? op<{ file: string }>('reference_frame', { reference: t.name, t: at })
+    ? rpc('reference_frame', { reference: t.name, t: at }, w)
     : // perf: once per tab (asked)
-      op<{ file: string }[]>('still', { [t.kind]: t.name, t: [at] }).then((x) => x[0])
+      rpc('still', { ...(t.kind === 'asset' ? { asset: t.name } : { composition: t.name }), t: [at] }, w).then((x) => x[0])
   )
     .then((f) => keep(f?.file))
     .catch(() => keep());

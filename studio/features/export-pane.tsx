@@ -3,7 +3,7 @@
 // The queue, the dialog and the files it lists are in export.tsx.
 import { Image, Scroll, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, outUrl, viewable, WEB } from '../api';
+import { outUrl, rpc, viewable, WEB } from '../api';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { LinearProgress } from '../ui/progress';
@@ -117,7 +117,7 @@ function stillOf(name: string, duration: number) {
   stills.update((x) => ({ ...x, [k]: '' }));
   const keep = (url: string) => w.run(() => stills.update((x) => ({ ...x, [k]: url })));
   // perf: once per composition and theme (stills)
-  void op<{ file: string }[]>('still', { composition: name, theme: mode(), t: [+(duration * 0.4).toFixed(2)] })
+  void rpc('still', { composition: name, theme: mode(), t: [+(duration * 0.4).toFixed(2)] }, w)
     .then((x) => keep(x[0]?.file ? outUrl(x[0].file) : ''))
     .catch(() => {});
   return '';

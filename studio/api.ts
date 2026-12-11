@@ -8,6 +8,7 @@ import type { NotedJob } from '../core/render-rpc.ts';
 import type { BrowserSignIn, HubUser, SignIn } from '../core/account-rpc.ts';
 import type { ComponentDetail, ExportedBundle } from '../core/export-rpc.ts';
 import type { ImportedItem } from '../core/composition-rpc.ts';
+import type { OpenedRef } from '../core/frame-rpc.ts';
 import type { Doc } from '../core/types.ts';
 import { requestOperation } from './operation-client.ts';
 import { afterOp } from './query';
@@ -135,6 +136,7 @@ export function rpc(
   s?: Win,
   signal?: AbortSignal,
 ): Promise<ImportedItem>;
+export function rpc(name: 'lookup', input: { ref: string }, s?: Win, signal?: AbortSignal): Promise<OpenedRef>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s?: Win, signal?: AbortSignal): Promise<RpcResults[N]>;
 export function rpc<N extends RpcName>(name: N, input: RpcInput<N>, s: Win = here(), signal?: AbortSignal): Promise<RpcResults[N]> {
   return observeOp<RpcResults[N]>(name, s, signal, (at) => requestOperation(at, name, input, signal));
