@@ -44,7 +44,7 @@ import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
-import { livePaths } from './live-files.ts';
+import { livePaths, pickFiles } from './live-files.ts';
 import { FileStamps } from './live-stamps.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
@@ -73,7 +73,6 @@ export class LiveSync {
   private chain: Promise<void> = Promise.resolve();
   private socket: Socket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  /** a write the folder's watcher never reported, found by its stamp (live-stamps.ts) */
   private stamps = new FileStamps(() => [this.dir, this.localPaths(), (f) => this.away.has(f) || this.fetching.has(f)]);
   private retry = 0;
   /** the room's `retry` answers in a row */ private refusals = 0;
@@ -473,16 +472,18 @@ export class LiveSync {
           this.shadow = {};
           for (const f of this.localPaths()) this.dirty.add(f);
         } else {
-          // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
+          // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now; a change
+          // on its way the room never applied is measured again from disk, so its files are changed here
+          if (flight && !inState && !onWay) for (const c of flight.changes) this.dirty.add(c.file);
           for (const f of this.stamps.changed()) this.dirty.add(f); // a write the watcher never reported is a change here
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
-          const base = this.pick(here);
+          const base = pickFiles(this.shadow!, here);
           applyAll(base, sent);
           const mine = diffFiles(base, this.read(here), here);
           this.overs.note(overlap(mine, diffFiles(this.shadow, m.files, files), undefined));
           this.shadow = m.files;
-          const next = this.pick(files);
+          const next = pickFiles(this.shadow!, files);
           if (onWay) applyAll(next, sent);
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
           this.dropped += mine.length - applyAll(next, mine).length;
@@ -545,6 +546,7 @@ export class LiveSync {
       this.you = m.you;
       // the change on its way when the socket dropped, applied, is answered among these; else measured again from disk
       const applied = !!l.unsure && typeof m.last === 'number' && m.last >= l.unsure.seq;
+      if (!applied) for (const c of l.unsure?.changes ?? []) this.dirty.add(c.file);
       this.link = move(this.link, { s: 'catching', ...(applied ? { flight: l.unsure } : {}) });
       this.kept.heard(m.last);
       await this.kept.settle(this.link);
@@ -621,7 +623,7 @@ export class LiveSync {
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
-      const base = this.pick(here);
+      const base = pickFiles(this.shadow!, here);
       applyAll(base, sent);
       const mine = diffFiles(base, this.read(here), here);
       if (m.by !== this.you) {
@@ -630,7 +632,7 @@ export class LiveSync {
       }
       applyAll(shadow, m.changes);
       this.rev = m.rev;
-      const next = this.pick(files);
+      const next = pickFiles(this.shadow!, files);
       if (answered) {
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped += m.dropped ?? 0;
@@ -639,16 +641,10 @@ export class LiveSync {
       this.dropped += mine.length - applyAll(next, mine).length;
       // this copy's own change, answered, is already on disk and in its history: nothing to record
       this.writeLocal(files, next, m.by === this.you ? false : true, m.from);
-      for (const f of this.dirty) if (same(shadow[f], next[f])) this.dirty.delete(f);
+      // changed here again since its change on its way: still changed, that change may yet land over it (Room.tla Noticed)
+      for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f)) this.dirty.delete(f);
     });
     return took;
-  }
-
-  /** A copy of the room's files at these paths. */
-  private pick(files: Iterable<string>): Files {
-    const out: Files = {};
-    for (const f of files) if (this.shadow![f] !== undefined) out[f] = structuredClone(this.shadow![f]);
-    return out;
   }
 
   /** The files on disk at these paths (absent ones left out; one still to come from the Hub as the cloud names it). */

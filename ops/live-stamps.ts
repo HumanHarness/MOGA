@@ -1,12 +1,12 @@
 // What each synced file of a copy was when live sync last looked (ops/live-copy.ts): size, time and inode. On a Mac
 // the folder's recursive watcher (FSEvents) drops some of a burst's events, more so with several watchers in one
 // process, so a write it never reported is found by its stamp the next time anything in the folder is heard from, or
-// at the latest within RESCAN_MS: a burst whose every event was dropped is found too (formal/sync/Room.tla, Unheard).
+// at the latest within LOOK_MS: a burst whose every event was dropped is found too (formal/sync/Room.tla, the Deaf configs).
 import path from 'node:path';
 import { stamp } from './memo.ts';
 
 /** How often a copy looks at every synced file's stamp while nothing in its folder is heard from (ms). */
-export const RESCAN_MS = 2000;
+export const LOOK_MS = 3000;
 
 export class FileStamps {
   private was: Map<string, string> | null = null;
@@ -18,7 +18,7 @@ export class FileStamps {
     this.look = look;
   }
   /** Looks at every file now, from here on the stamps compared with, and calls `tick` every `ms` till stop. */
-  reset(tick: () => void, ms = RESCAN_MS) {
+  reset(tick: () => void, ms = LOOK_MS) {
     this.was = this.now(this.look());
     this.stop();
     this.timer = setInterval(tick, ms);

@@ -99,7 +99,7 @@ Broadcast(m) == [c \in Copies |-> IF joined[c] THEN Append(down[c], m) ELSE down
 \* only another of the operation's writes is heard, its lock or commit; "none": not one, a Mac's FSEvents in a burst,
 \* or an edit outside MOGA). Rescan "none" is the code before: only the file's own event marks it changed. "send"
 \* (#1058): anything heard looks at every file's stamp before the next send. "full" is the code: that, and a look at
-\* the stamps every RESCAN_MS (Look) and before what the room sends is measured against what changed here (Hear)
+\* the stamps every LOOK_MS (Look) and before what the room sends is measured against what changed here (Hear)
 Edit(c, v) ==
   /\ edits < MaxEdits /\ v # local[c] /\ (~Filter \/ ~reader[c])
   /\ local' = [local EXCEPT ![c] = v] /\ edits' = edits + 1
@@ -108,7 +108,7 @@ Edit(c, v) ==
   /\ UNCHANGED <<reader, clean, files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, seqn, waiting, sent,
                  took, gwait, kept, once, drops, fails, fresh>>
 
-\* Rescan "full": the copy looks at every file's stamp (FileStamps, every RESCAN_MS); a write nothing reported differs
+\* Rescan "full": the copy looks at every file's stamp (FileStamps, every LOOK_MS); a write nothing reported differs
 \* from what the room last agreed while the copy does not know it changed anything
 Unheard(c) == ~dirty[c] /\ local[c] # shadow[c]
 Look(c) ==
@@ -214,7 +214,9 @@ Hear(c) ==
                     /\ waiting' = [waiting EXCEPT ![c] = IF answered THEN 0 ELSE @]
                     /\ gwait' = [gwait EXCEPT ![c] = IF mine THEN 0 ELSE @]
                     /\ kept' = (kept /\ next = want)
-                    /\ dirty' = [dirty EXCEPT ![c] = d /\ next # m.v]
+                    \* no longer changed here once it is as the room has it, unless changed again since the change on its
+                    \* way (that change may yet land over it: the code before dropped it, and the edit was never sent)
+                    /\ dirty' = [dirty EXCEPT ![c] = (d /\ next # m.v) \/ (here /\ local[c] # base)]
                     /\ UNCHANGED live
             [] m.t = "state" ->
                  \* Ids: the hello's answer says whether the room applied the change on its way (Link unsure)
@@ -227,13 +229,16 @@ Hear(c) ==
                     /\ waiting' = [waiting EXCEPT ![c] = 0]
                     /\ gwait' = [gwait EXCEPT ![c] = IF later THEN g ELSE 0]
                     /\ kept' = (kept /\ next = want)
-                    /\ dirty' = [dirty EXCEPT ![c] = d /\ next # m.v]
+                    \* a change on its way the room never applied is measured again from disk: its file is changed here
+                    /\ dirty' = [dirty EXCEPT ![c] = d \/ (waiting[c] # 0 /\ ~(Ids /\ waiting[c] <= m.last))]
                     /\ live' = [live EXCEPT ![c] = TRUE]
             [] m.t = "catchup" ->
                  \* Ids: the change on its way, applied, is among the changes that follow, and answered there
                  /\ waiting' = [waiting EXCEPT ![c] = IF Ids /\ @ # 0 /\ @ <= m.last THEN @ ELSE 0]
                  /\ gwait' = [gwait EXCEPT ![c] = IF g # 0 /\ (m.took >= g \/ took[c] >= g) THEN g ELSE 0]
-                 /\ UNCHANGED <<live, shadow, crev, local, kept, fails, fresh, dirty>>
+                 \* ... else measured again from disk: its file is changed here
+                 /\ dirty' = [dirty EXCEPT ![c] = @ \/ (waiting[c] # 0 /\ ~(Ids /\ waiting[c] <= m.last))]
+                 /\ UNCHANGED <<live, shadow, crev, local, kept, fails, fresh>>
             [] m.t = "live" ->
                  /\ live' = [live EXCEPT ![c] = TRUE]
                  /\ UNCHANGED <<shadow, crev, local, waiting, gwait, kept, fails, fresh, dirty>>
@@ -385,8 +390,10 @@ Quiet ==
 Agree == Quiet => \A c \in Copies : local[c] = files
 \* whatever the folder's watcher drops, every edit reaches every copy in the end (FairSpec)
 Converge == <>[](\A c \in Copies : local[c] = files)
-\* with every write heard, a copy always knows what it changed (the dirty set covers what differs from the room)
-Noticed == Deaf \/ \A c \in Copies : local[c] # shadow[c] => dirty[c]
+\* with every write heard, a copy with nothing on its way knows what it changed: the dirty set covers what differs from
+\* the room (the code before dropped a file changed again since its change on its way, when another copy's change
+\* made it the room's for a moment: that change landed last, and the edit was never sent)
+Noticed == Deaf \/ \A c \in Copies : (waiting[c] = 0 /\ local[c] # shadow[c]) => dirty[c]
 Kept == kept
 Once == once
 Knows == \A c \in Copies : waiting[c] = gwait[c]

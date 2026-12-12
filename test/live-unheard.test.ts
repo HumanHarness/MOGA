@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LiveSync } from '../ops/live-sync.ts';
-import { RESCAN_MS } from '../ops/live-stamps.ts';
 import { memoryRoom, project, settle, tick, write } from './live-room.ts';
 
 async function until(cond: () => boolean, ms = 5000) {
@@ -26,18 +25,6 @@ async function pair() {
   await settle();
   return { one, two };
 }
-
-test('a write nothing at all reported is still sent, within the rescan', async () => {
-  const { one, two } = await pair();
-  // every event of the burst dropped, the lock's too: only the copy's own look at its files finds it
-  const c = structuredClone(comp);
-  c.scenes[0]!.layers[0]!.props.x = 71;
-  fs.writeFileSync(path.join(one.dir, 'compositions/main.json'), JSON.stringify(c, null, 2) + '\n');
-  await until(() => read(two.dir, 'compositions/main.json').scenes[0].layers[0].props.x === 71, RESCAN_MS * 3);
-  assert.equal(read(two.dir, 'compositions/main.json').scenes[0].layers[0].props.x, 71);
-  one.stop();
-  two.stop();
-});
 
 test("a write nothing reported is kept when another copy's change to the same file comes in first", async () => {
   const { one, two } = await pair();

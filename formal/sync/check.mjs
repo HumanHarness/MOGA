@@ -38,7 +38,8 @@ const EXPECT = {
   // never applied it, since the answer says the last number applied, not the fence
   TwoDrops: 'pass',
   // before: the answer said the fence the first hello raised, so the copy took its change as applied and never sent it
-  FencedLast: 'Kept violated',
+  // (its link then also no longer knows what it has on its way: whichever TLC finds first)
+  FencedLast: 'Kept or Knows violated',
   // a room that answers nothing, with no watchdog on the copy: it waits for good, and its edits never leave it
   NoWatchdog: 'Answered violated',
   // a copy's process ends with a change on its way (a phone's system kills the app) and starts again from what it kept:
@@ -52,7 +53,7 @@ const EXPECT = {
   // change still on the wire landed after the copy had measured it again (Knows is left out: it breaks at once)
   Forget: 'Once or Kept violated',
   // the folder's watcher may drop any of an edit's events (a Mac's FSEvents in a burst, an edit outside MOGA): the
-  // code looks at every synced file's stamp before it sends, every RESCAN_MS, and before what the room sends is
+  // code looks at every synced file's stamp before it sends, every LOOK_MS, and before what the room sends is
   // measured against what changed here (ops/live-stamps.ts), so no edit is written over and every one arrives
   // (Converge, under fairness)
   DeafFull: 'pass',

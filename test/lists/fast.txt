@@ -137,6 +137,7 @@ test/limits.test.ts
 test/lint-later.test.ts
 test/listen-volume.test.ts
 test/live-delete-tabs.test.ts
+test/live-edit-again.test.ts
 test/live-first-join.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
