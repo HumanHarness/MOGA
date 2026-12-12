@@ -35,6 +35,7 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
     for (let i = 0; i <= STEPS; i++) {
       // Step 0 is the project as made.
       const label = i === 0 ? 'the project as made' : (await p.step(r, i)).label;
+      if (process.env.MONKEY_TRACE) console.log('TRACE', label);
       const c = p.ctx.project.compiled({ composition: ROOT });
       const ns = Array.from({ length: c.frames }, (_, n) => n);
       // Each in the theme the cold render draws: the film's own (bake and render take it when no theme is given).

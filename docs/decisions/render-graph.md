@@ -256,9 +256,18 @@ and unlinks a codebase, accepts a taste rule into TASTE.md, brings a document in
 `silent`: the film's keys after it must be the keys before. The key monkey also keys the film in French once there are
 translations. Two kept sites with design values come with the fixture, and the film's colours can name one
 (`{site.brand.ink}`); deleting a site (and putting it back by hand) is a token step, not a silent one, since a key
-holds every token. Not in the monkey: `chat_send` (it runs an agent), `add_site` (it opens a web page),
-`link_reference` (a real video), `delete_reference` (deletes a video under media/: a media step), `guard_example`
-and `delete_lint_rule` (lint rules).
+holds every token. Not in the monkey: `chat_send` (it runs an agent), `delete_reference` of a video under media/
+(a media step), `guard_example` and `delete_lint_rule` (lint rules).
+
+Also added on 2026-12-12 (`test/monkey/elsewhere-ops.ts`, category `elsewhere`; `test/monkey/outside-world.ts`): what
+the project points at outside itself. A real video (made with ffmpeg; ffprobe reads it when it is linked) sits
+outside the project; the monkey links it where it is (`link_reference`), has a video element show it by its absolute
+path, writes it over by hand with another video or the same one, moves it by hand to a second place and back, links
+it again where it went (`relink_reference`) and lets the link go (`delete_reference`). The key monkey's files hold the
+linked file's stamp wherever it is. Without ffmpeg these steps never run, and the coverage test says so; the check job
+installs ffmpeg. A web page served from the test process, its ink colour from its address, is taken for its look
+(`add_site`, in the renderer's browser) under the name the film's colours use (`brand`), one nothing uses, or a new
+one: a token step, since a key holds every token.
 
 Added on 2026-12-12 (`test/monkey/build-ops.ts`, a category of its own, `build`): what makes compositions and
 components or brings them from elsewhere. The monkey moves one or two of a composition's own elements into a
@@ -432,6 +441,23 @@ What the first runs found:
   oracle at the first label (seed 1, step 40).
 - **Mutants:** dropping what the search reads from the inputs is caught by the sync monkey (seed 1, step 19; seed 2,
   step 17); a pull that counts every change here as a conflict, by the cloud monkey.
+- **A video elsewhere on disk kept its frames' keys when it was linked or let go**, though the stage draws it only
+  while it is linked (`/footage` refuses any other path). A stage doc names no video at a path that is not linked
+  now, so its frames render again either way (`onlyLinked` in `ops/project.ts`; `test/frame-keys.test.ts`; found by
+  the pixel oracle, seed 7, step 111: `delete_reference`).
+- **On Linux, live sync stopped hearing a folder put in place by a rename or deleted and made again**: a package
+  installed (`import_package`, `hub_import`), a component undone and started again, a site captured again. Node's
+  recursive `fs.watch` reports nothing more from such a folder, so a later save in it (a restore, an undo, an edit by
+  hand) never reached the other copies. The watch starts anew after each burst of writes, and the folders written in
+  meanwhile are heard whole (`writes.watch` in `ops/live-sync.ts`; `test/live-sync-watch.test.ts`; found by the sync
+  monkey, seed 2, step 76: a restore right after a `hub_import`).
+- **By design:** `set_media_info` says what a file under media/ is, for the Marketplace; a linked video is none, and is
+  refused.
+- **The pixel oracle's cold project kept tokens the project no longer had** once a restore took its tokens file away
+  (it copied the file only while moga.json named one), and its preview check did not count the linked video's bytes.
+  Both fixed in `test/monkey-pixels.test.ts`; its cold project also takes the links in moga.json.
+- **Mutant:** a linked video's stamp left out of the render key is caught by the pixel oracle when the file is written
+  over by hand (seed 7, step 101).
 - **Mutants:** a nested composition's key holding its sounds is caught by the silent oracle at a sound put under it
   (seed 3, step 62); holding where a copy came from, at an `update_original` (seed 6, step 203).
 - **A sound put under a composition nested in the film, or a copy written back over its original, rendered the film

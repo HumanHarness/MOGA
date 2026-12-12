@@ -17,6 +17,7 @@ import { frameKeys } from '../ops/frame-keys.ts';
 import { clearMemos } from '../ops/memo.ts';
 import { registry } from '../ops/registry.ts';
 import { DOMAIN, KINDS, OPERATIONS } from './monkey/catalogue.ts';
+import { hasFfmpeg } from './monkey/outside-world.ts';
 import { monkeyProject, random } from './monkey/project.ts';
 
 test('every prop of every kind the monkey acts on has values or says why not yet', () => {
@@ -108,5 +109,13 @@ for (const seed of SEEDS) {
 
 test('every operation of the catalogue ran in some seed', () => {
   if (process.env.MONKEY_TRACE) console.log('TALLY', JSON.stringify(tally));
-  for (const o of OPERATIONS) assert.ok(tally[`${o.category}.${o.name}`], `${o.category}.${o.name} never ran`);
+  // a linked video needs ffprobe to be read: without ffmpeg on this computer those steps never run, and say so
+  const ffmpeg = hasFfmpeg();
+  for (const o of OPERATIONS) {
+    if (o.needs === 'ffmpeg' && !ffmpeg) {
+      console.log(`${o.category}.${o.name}: not run, no ffmpeg here`);
+      continue;
+    }
+    assert.ok(tally[`${o.category}.${o.name}`], `${o.category}.${o.name} never ran`);
+  }
 });

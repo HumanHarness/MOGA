@@ -15,6 +15,7 @@ import { MORE } from './more-ops.ts';
 import { PAST } from './past-ops.ts';
 import { QUIET } from './quiet-ops.ts';
 import { BUILD } from './build-ops.ts';
+import { ELSEWHERE } from './elsewhere-ops.ts';
 
 export { DOMAIN };
 
@@ -35,6 +36,7 @@ export type Category =
   | 'past'
   | 'quiet'
   | 'build'
+  | 'elsewhere'
   | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
@@ -76,9 +78,12 @@ export type State = {
     /** The project's components, by tag (components/<tag>/). */
     components: string[];
   };
-  /** Made with the project, outside it: another project (its id) to copy from and write back to, and a package of
-   * the chip (pack_component). */
-  elsewhere: { upstream: string; package: string; hub: string[] };
+  /** Made with the project, outside it: another project (its id) to copy from and write back to, a package of the
+   * chip (pack_component) and its versions on the Hub; a real video on disk at one of two places (none without
+   * ffmpeg) with the bytes of two videos, and a web page whose look add_site keeps. */
+  elsewhere: { upstream: string; package: string; hub: string[]; linked: string[]; videos: string[]; site: string };
+  /** The videos moga.json links (link_reference), by their absolute paths. */
+  references: string[];
 };
 export type Past = {
   id: string;
@@ -104,6 +109,8 @@ export type Operation = {
   refused?: RegExp;
   /** It must not change a frame: the film's keys after it are the keys before (row 13). */
   silent?: true;
+  /** A tool it needs on this computer (ffprobe reads a linked video): without it, it never runs. */
+  needs?: 'ffmpeg';
 };
 
 export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
@@ -747,6 +754,7 @@ export const OPERATIONS: readonly Operation[] = [
   ...PAST,
   ...QUIET,
   ...BUILD,
+  ...ELSEWHERE,
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];
