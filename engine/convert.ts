@@ -17,7 +17,7 @@ import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
-import { seeded } from '../runtime/component-ctx.ts';
+import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
 
 const { values, positionals } = parseArgs({
@@ -655,6 +655,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
+      else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -2002,6 +2003,339 @@ function catmullRom(pts: number[][], SPAN = 12): number[][] {
     }
   }
   return out;
+}
+
+/**
+ * The transitions kit's overlays (examples/transitions components: wipe-panels, shape-reveal, tile-dissolve,
+ * ink-reveal, light-sweep, whip-blur) from basics. Each is read frame by frame from the project's own component code
+ * (its pure helpers: when a band starts, where a drop lands, a shape's outline), so they move as the stage draws them;
+ * what the browser drew with CSS is drawn here with the engine's own: bands and tiles as Rects, a shape and its hole as
+ * a Morph and a Subtract, ink as circles joined in a Union, and a backdrop filter as a Grade that holds its region.
+ */
+const transitionKit = await (async () => {
+  const lib = path.resolve(dir!, 'components');
+  // a component module defines its element class when it loads; only its pure helpers are used here
+  (globalThis as { HTMLElement?: unknown }).HTMLElement ??= class {};
+  const kits = new Map<string, { mod: any; cover: any; defaults: Record<string, unknown> }>();
+  for (const tag of ['wipe-panels', 'shape-reveal', 'tile-dissolve', 'ink-reveal', 'light-sweep', 'whip-blur']) {
+    const at = path.join(lib, tag);
+    if (!fs.existsSync(path.join(at, 'component.ts')) || !fs.existsSync(path.join(at, 'cover.ts'))) continue;
+    const schema = fs.existsSync(path.join(at, 'schema.json')) ? JSON.parse(fs.readFileSync(path.join(at, 'schema.json'), 'utf8')) : {};
+    const defaults: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries((schema.properties ?? {}) as Record<string, { default?: unknown }>))
+      if (v.default !== undefined) defaults[k] = v.default;
+    kits.set(tag, { mod: await import(path.join(at, 'component.ts')), cover: await import(path.join(at, 'cover.ts')), defaults });
+  }
+  return kits;
+})();
+
+function transition(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps,
+    tag = String(P(n0).tag);
+  const kit = transitionKit.get(tag);
+  if (!kit) return w.missing.push({ id: l.id, why: `component <${tag}> (its files are not in the project)` });
+  const { mod, cover } = kit;
+  const W = Number(P(n0).w) || c.meta.width,
+    H = Number(P(n0).h) || c.meta.height;
+  const motion = motionCtx(c.tokens, theme);
+  const ctx = (n: number) => ({
+    ease: motion.ease,
+    token: motion.token,
+    width: W,
+    height: H,
+    duration: l.end - l.start,
+    fps,
+    frame: n - l.startFrame,
+    theme,
+  });
+  // its props as the component reads them: the schema's defaults under its attributes, numbers as numbers
+  const props = (n: number) => {
+    const q = P(n);
+    const out: Record<string, any> = { ...kit.defaults, ...(q.attrs as object) };
+    for (const k in q) if (k.startsWith('attr:')) out[k.slice(5)] = q[k];
+    for (const k in out) if (typeof kit.defaults[k] === 'number' && typeof out[k] === 'string') out[k] = Number(out[k]);
+    return out;
+  };
+  const p = props(n0);
+  const T = (n: number) => n / fps - l.start;
+  const A = (name: string, f: Track, fallback?: number) => attr(name, f, n0, n1, fps, t0, fallback);
+  const role = (r: string) => String(resolve(`{md.sys.color.${r}}`, c.tokens, theme) ?? '#000');
+  const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+  const deg = (r: number) => (r * 180) / Math.PI;
+  const shutter = cover.shutterOf(p.shutter, fps, p.progress ?? -1) > 0 ? Number(p.shutter ?? 180) || 180 : 0;
+  const blurOf = shutter ? ` motionBlur={${num(shutter)}}` : '';
+  // CSS brightness() multiplies display values; in linear light that is a gain of b^2.2, in stops
+  const stops = (b: number) => 2.2 * Math.log2(Math.max(1e-6, b));
+  const line = (d: number, s: string) => w.line(depth + d, s);
+  line(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  if (tag === 'wipe-panels') {
+    const n = Math.round(clamp(p.panels || 3, 1, 4));
+    const turn = ({ left: 180, right: 0, up: -90, down: 90 } as Record<string, number>)[p.direction] ?? 0;
+    const colours = cover.paletteOf(p.palette);
+    const at = (nn: number, i: number) => {
+      const q = props(nn),
+        x = ctx(nn);
+      const { cover: cv, reveal } = cover.phase(T(nn), x.duration, q.hold ?? 0.05, q.progress ?? -1);
+      if (reveal > 0) return x.ease(cover.REVEAL, mod.staggered(reveal, n - 1 - i, n), 1) * 101;
+      return (x.ease(cover.COVER, mod.staggered(cv, i, n), 1) - 1) * 101;
+    };
+    // the rig, 2.2 frames each way, turned so the bands travel along `direction`, slanted by `angle`; each band is
+    // as big as the rig and slides across it by a share of its own width
+    line(1, `<Group id="rig" rotate={${num(turn + (p.angle ?? 12))}}>`);
+    for (let i = 0; i < n; i++) {
+      const xs = A('x', (nn) => (clamp(at(nn, i), -101, 101) / 100) * W * 2.2);
+      const shown = A('opacity', (nn) => (Math.abs(at(nn, i)) >= 101 ? 0 : 1), 1);
+      line(
+        2,
+        `<Rect id=${str(`band-${i}`)} ${some([xs, shown]).join(' ')} w={${num(W * 2.2)}} h={${num(H * 2.2)}} fill=${str(role(colours[(n - 1 - i) % colours.length]))}${blurOf} />`,
+      );
+    }
+    line(1, '</Group>');
+  } else if (tag === 'tile-dissolve') {
+    const px = (clamp(p.size || 120, 40, 360) * H) / 1080;
+    const cols = Math.max(2, Math.round(W / px)),
+      rows = Math.max(2, Math.round(H / px));
+    const cw = W / cols,
+      ch = H / rows;
+    const delays: number[] = mod.tileDelays(cols, rows, clamp(p.x ?? 0.5), clamp(p.y ?? 0.5), p.order);
+    const [main, second] = cover.paletteOf(p.palette).map((r: string) => roleColor(c, `var(--md-sys-color-${r})`));
+    const own = 0.45;
+    const sizes = new Map<number, number[]>();
+    const S = (nn: number) => {
+      let v = sizes.get(nn);
+      if (v) return v;
+      const q = props(nn),
+        x = ctx(nn);
+      const { cover: cv, reveal } = cover.phase(T(nn), x.duration, q.hold ?? 0.06, q.progress ?? -1);
+      v = delays.map((dl) => {
+        const d = dl * (1 - own);
+        return reveal > 0 ? 1 - x.ease(cover.REVEAL, clamp((reveal - d) / own), 1) : x.ease(cover.COVER, clamp((cv - d) / own), 1);
+      });
+      sizes.set(nn, v);
+      return v;
+    };
+    // a solid backing, shown only while every tile is full, so no hairline seams show at the cut
+    const back = A('opacity', (nn) => (Math.min(...S(nn)) >= 0.999 ? 1 : 0), 1);
+    line(1, `<Rect id="back" w={${num(W)}} h={${num(H)}} fill=${str(mixRgba(main, main, 0))} ${back ?? ''} />`);
+    for (let r = 0; r < rows; r++)
+      for (let col = 0; col < cols; col++) {
+        const i = r * cols + col;
+        const s = (nn: number) => S(nn)[i]!;
+        // a little over full size once grown, so neighbours meet without a seam; round while small, square when full
+        const look = some([
+          A('scale', (nn) => s(nn) * mix(1, 1.08, s(nn)), 1),
+          A('radius', (nn) => (mix(50, 0, s(nn) ** 2) / 100) * Math.min(cw, ch), 0),
+          colorAttr('fill', (nn) => mixRgba(second, main, mix(55, 100, clamp(s(nn) / 0.8)) / 100), n0, n1, fps, t0),
+        ]);
+        line(
+          1,
+          `<Rect id=${str(`tile-${i}`)} x={${num((col + 0.5) * cw - W / 2)}} y={${num((r + 0.5) * ch - H / 2)}} w={${num(cw)}} h={${num(ch)}} ${look.join(' ')} />`,
+        );
+      }
+  } else if (tag === 'shape-reveal') {
+    const colours = cover.paletteOf(p.palette);
+    const cx = clamp(p.x ?? 0.5) * W,
+      cy = clamp(p.y ?? 0.5) * H;
+    const far = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) / 0.7;
+    const pad = 0.2 * W;
+    const open = cover.shutterOf(p.shutter, fps, p.progress ?? -1);
+    // layer i's outline at time t: the cover growing or the hole opening, its growth 0 → 1 and its turn
+    const pose = (t: number, i: 0 | 1, nn: number) => {
+      const q = props(nn),
+        x = ctx(nn);
+      const { cover: cv, reveal } = cover.phase(t, x.duration, q.hold ?? 0.04, q.progress ?? -1);
+      const spin = ((q.spin ?? 90) * Math.PI) / 180;
+      if (reveal <= 0) {
+        const g = x.ease(cover.COVER, mod.layerPhase(cv, i, true), 1);
+        return { hole: false, g, turn: spin * (g - 1) * (i ? -1 : 1) };
+      }
+      const g = x.ease(cover.REVEAL, mod.layerPhase(reveal, i, false), 1);
+      return { hole: true, g, turn: -spin * g * (i ? -1 : 1) };
+    };
+    // a shape at radius 100 and the circle it rounds into, point for point (the shape's own 144 angles)
+    const outline = (shape: string, k: number) => mod.shapePath(shape, k, 0, 0, 100, 0);
+    const morph = (shape: string, progress: string | null) =>
+      `<Morph id="shape" ${progress ?? ''}><Path id="from" d=${str(outline(shape, 0))} /><Path id="to" d=${str(outline(shape, 1))} /></Morph>`;
+    for (const i of [1, 0] as const) {
+      const at = (nn: number) => pose(T(nn), i, nn);
+      const blur = A('blur', (nn) => {
+        if (!open) return 0;
+        const now = at(nn),
+          before = pose(T(nn) - open, i, nn);
+        const moved = before.hole === now.hole ? Math.abs(now.g - before.g) * far + Math.abs(now.turn - before.turn) * far * 0.15 : 0;
+        // as the stage's round blur: σ is 0.3 of a third of the edge's move, at most 48 px
+        return 0.3 * Math.min(moved * 0.35, 48);
+      });
+      const fill = str(role(colours[i]));
+      const turnA = A('rotate', (nn) => deg(at(nn).turn));
+      const sizeA = A('scale', (nn) => (far * at(nn).g) / 100, 1);
+      line(1, `<Group id=${str(`layer-${i}`)} ${blur ?? ''}>`);
+      // on the way in, the shape grows from the point, rounding toward a circle as it fills
+      const coverShown = A('opacity', (nn) => (!at(nn).hole && at(nn).g > 0 ? 1 : 0), 1);
+      line(2, `<Group id="cover" x={${num(cx - W / 2)}} y={${num(cy - H / 2)}} ${some([turnA, sizeA, coverShown]).join(' ')}>`);
+      line(
+        3,
+        morph(
+          p.shape,
+          A('progress', (nn) => at(nn).g ** 2),
+        ).replace('<Morph id="shape"', `<Morph id="shape" fill=${fill}`),
+      );
+      line(2, '</Group>');
+      // on the way out, the frame with a hole in it, in the other shape, opening from the same point
+      const holeShown = A('opacity', (nn) => (at(nn).hole && at(nn).g < 1 ? 1 : 0), 1);
+      line(2, `<Subtract id="hole" fill=${fill} ${holeShown ?? ''}>`);
+      line(3, `<Rect id="frame" w={${num(W + 2 * pad)}} h={${num(H + 2 * pad)}} />`);
+      line(3, `<Group id="opening" x={${num(cx - W / 2)}} y={${num(cy - H / 2)}} ${some([turnA, sizeA]).join(' ')}>`);
+      line(
+        4,
+        morph(
+          p.hole,
+          A('progress', (nn) => at(nn).g),
+        ),
+      );
+      line(3, '</Group>');
+      line(2, '</Subtract>');
+      line(1, '</Group>');
+    }
+  } else if (tag === 'ink-reveal') {
+    const n = Math.round(clamp(p.drops || 9, 3, 24));
+    const drops: { x: number; y: number; at: number; size: number }[] = mod.dropsOf(n, Math.round(p.seed ?? 7));
+    const [main] = cover.paletteOf(p.palette);
+    const diag = Math.hypot(W, H);
+    const radii = new Map<number, { ri: number[]; ro: number[]; full: boolean }>();
+    const R = (nn: number) => {
+      let v = radii.get(nn);
+      if (v) return v;
+      const q = props(nn),
+        x = ctx(nn);
+      const { cover: cv, reveal } = cover.phase(T(nn), x.duration, q.hold ?? 0.06, q.progress ?? -1);
+      v = { ri: [], ro: [], full: false };
+      for (const d of drops) {
+        const reach = Math.hypot(Math.max(d.x, 1 - d.x) * W, Math.max(d.y, 1 - d.y) * H) * 1.08;
+        const grow = (qq: number, e: unknown) => x.ease(e, clamp((qq - d.at) / (1 - d.at)), 1);
+        const ri = Math.min(reach, grow(cv, cover.COVER) * diag * 0.55 * d.size + (cv >= 1 ? reach : 0));
+        const ro = Math.min(reach, grow(reveal, cover.REVEAL) * diag * 0.55 * d.size + (reveal >= 1 ? reach : 0));
+        if (ri >= reach / 1.08) v.full = true;
+        v.ri.push(Math.max(0, ri));
+        v.ro.push(Math.max(0, ro));
+      }
+      radii.set(nn, v);
+      return v;
+    };
+    // the drops joined (the stage's smooth union also bridges drops closer than ~96 px; here they only overlap),
+    // less the new shot's blooms
+    line(1, `<Subtract id="ink" fill=${str(role(main))}>`);
+    line(2, '<Union id="drops">');
+    line(3, `<Rect id="whole" ${some([A('w', (nn) => (R(nn).full ? W + 4 : 0)), A('h', (nn) => (R(nn).full ? H + 4 : 0))]).join(' ')} />`);
+    drops.forEach((d, i) => {
+      const size = A('w', (nn) => 2 * R(nn).ri[i]!);
+      line(3, `<Ellipse id=${str(`drop-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`);
+    });
+    line(2, '</Union>');
+    drops.forEach((d, i) => {
+      const size = A('w', (nn) => 2 * R(nn).ro[i]!);
+      line(2, `<Ellipse id=${str(`bloom-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`);
+    });
+    line(1, '</Subtract>');
+  } else if (tag === 'light-sweep') {
+    const SWEEP = { curve: 'inOutCubic', dur: 1 };
+    const angle = p.angle ?? 18;
+    const state = (nn: number) => {
+      const q = props(nn),
+        x = ctx(nn);
+      const ph = (t: number) => cover.phase(t, x.duration, q.hold ?? 0.04, q.progress ?? -1);
+      const centre = (t: number) => {
+        const qq = ph(t);
+        return (x.ease(SWEEP, qq.reveal > 0 ? 0.5 + 0.5 * qq.reveal : 0.5 * qq.cover, 1) - 0.5) * W * 2.2;
+      };
+      const { cover: cv, reveal } = ph(T(nn));
+      const swell = reveal > 0 ? 1 - reveal : cv;
+      const k = swell * swell;
+      const near = cv >= 1 && reveal <= 0 ? 1 : reveal > 0 ? Math.pow(1 - reveal, 6) : Math.pow(cv, 8);
+      return {
+        centre: centre(T(nn)),
+        width: W * clamp(q.width ?? 0.35, 0.05, 1) * mix(0.5, 1.6, k),
+        k,
+        opacity: clamp(Math.min(cv * 4, (1 - reveal) * 4)),
+        flash: clamp(q.flash ?? 1) * near,
+      };
+    };
+    const S = new Map<number, ReturnType<typeof state>>();
+    const st = (nn: number) => S.get(nn) ?? (S.set(nn, state(nn)), S.get(nn)!);
+    const band = some([A('x', (nn) => st(nn).centre), A('w', (nn) => st(nn).width)]).join(' ');
+    // under the band the picture brightens and softens, most at the cut: a backdrop filter, the band its region
+    const on = (nn: number) => st(nn).k > 0.01;
+    const grade = some([
+      A('exposure', (nn) => (on(nn) ? stops(mix(1.1, 1.8, st(nn).k)) : 0), 0),
+      A('saturation', (nn) => (on(nn) ? mix(1.1, 0.7, st(nn).k) : 1), 1),
+      A('blur', (nn) => (on(nn) ? st(nn).k * 6 : 0), 0),
+      A('opacity', (nn) => st(nn).opacity, 1),
+    ]);
+    line(1, `<Grade id="light" ${grade.join(' ')}>`);
+    line(2, `<Group id="region" rotate={${num(angle)}}>`);
+    line(3, `<Rect id="band" ${band} h={${num(2 * H)}} fill="#000" />`);
+    line(2, '</Group>');
+    line(1, '</Grade>');
+    // light edged with a tint of the primary colour
+    const tint = (r: string, a: number) => {
+      const [cr, cg, cb] = roleColor(c, `var(--md-sys-color-${r})`);
+      return `rgba(${cr}, ${cg}, ${cb}, ${a})`;
+    };
+    const core = `linear-gradient(90deg, rgba(0, 0, 0, 0), ${tint('primary', 0.22)} 30%, ${tint('surface-bright', 0.92)} 50%, ${tint('primary', 0.22)} 70%, rgba(0, 0, 0, 0))`;
+    line(1, `<Group id="rig" rotate={${num(angle)}}>`);
+    line(2, `<Rect id="core" ${band} h={${num(2 * H)}} fill=${str(core)} ${A('opacity', (nn) => st(nn).opacity, 1) ?? ''}${blurOf} />`);
+    line(1, '</Group>');
+    // the flash: the whole frame washes to the lightest surface around the cut, fading fast either side
+    const wash = A('opacity', (nn) => st(nn).flash, 1);
+    if (wash !== 'opacity={0}') line(1, `<Rect id="wash" w={${num(W)}} h={${num(H)}} fill=${str(role('surface-bright'))} ${wash ?? ''} />`);
+  } else if (tag === 'whip-blur') {
+    const strength = clamp(p.strength ?? 1, 0, 2);
+    const vertical = p.direction === 'up' || p.direction === 'down';
+    const sign = p.direction === 'left' || p.direction === 'up' ? -1 : 1;
+    const k = (nn: number) => {
+      const q = props(nn);
+      return mod.whipAt(T(nn), ctx(nn).duration, q.hold ?? 0.03, q.progress ?? -1) as number;
+    };
+    // the whole frame blurred (round) and brightened, hardest at the cut: a backdrop filter over the frame
+    const grade = some([
+      A('exposure', (nn) => (k(nn) > 0.01 ? stops(mix(1, 1.12, k(nn))) : 0), 0),
+      A('blur', (nn) => (k(nn) > 0.01 ? k(nn) * strength * 28 * (H / 1080) : 0), 0),
+    ]);
+    line(1, `<Grade id="smear" ${grade.join(' ')}>`);
+    line(2, `<Rect id="frame" w={${num(W)}} h={${num(H)}} fill="#000" />`);
+    line(1, '</Grade>');
+    // streaks of the film's ink race across, carrying the direction of travel
+    const n = Math.round(clamp(p.streaks ?? 10, 0, 30));
+    const seed = Math.round(p.seed ?? 3);
+    const ink = theme === 'dark' ? 'surface-bright' : 'on-surface';
+    const [ir, ig, ib] = roleColor(c, `var(--md-sys-color-${ink})`);
+    const fill = `linear-gradient(${vertical ? 180 : 90}deg, rgba(0, 0, 0, 0), rgba(${ir}, ${ig}, ${ib}, ${theme === 'dark' ? 0.7 : 0.35}), rgba(0, 0, 0, 0))`;
+    const hash = cover.hash as (a: number, b?: number) => number;
+    for (let i = 0; i < n; i++) {
+      const lane = hash(seed + i, 1);
+      const len = mix(0.25, 0.7, hash(seed + i, 2)) * (vertical ? H : W);
+      const thick = mix(2, 14, hash(seed + i, 3) ** 2) * (H / 1080);
+      const speed = mix(0.8, 1.4, hash(seed + i, 4));
+      const span = (vertical ? H : W) + len;
+      const pos = (nn: number) => {
+        const q = props(nn);
+        const { cover: cv, reveal } = cover.phase(T(nn), ctx(nn).duration, q.hold ?? 0.03, q.progress ?? -1);
+        const run = reveal > 0 ? 1 + reveal : cv;
+        const along = (run / 2) * speed * span * 1.4 - len + (hash(seed + i, 5) - 0.5) * span * 0.4;
+        return (sign > 0 ? along : (vertical ? H : W) - along - len) + len / 2 - (vertical ? H : W) / 2;
+      };
+      const across = (vertical ? lane * W - W / 2 : lane * H - H / 2) + thick / 2;
+      const opacity = A('opacity', (nn) => k(nn) * strength * mix(0.35, 0.9, hash(seed + i, 6)), 1);
+      const at = vertical ? some([`x={${num(across)}}`, A('y', pos)]) : some([A('x', pos), `y={${num(across)}}`]);
+      line(
+        1,
+        `<Rect id=${str(`streak-${i}`)} ${at.join(' ')} w={${num(vertical ? thick : len)}} h={${num(vertical ? len : thick)}} radius={${num(thick / 2)}} fill=${str(fill)} ${opacity ?? ''} />`,
+      );
+    }
+  }
+  line(0, '</Group>');
 }
 
 /** An <m3e-shape>: a morph between two of the library's shapes; where the pair changes, one morph for each stretch. */

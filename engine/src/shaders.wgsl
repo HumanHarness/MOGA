@@ -266,10 +266,10 @@ fn layer_color(in: Out) -> vec4<f32> {
   var sum = vec4(0.0);
   for (var i = 0; i < n; i++) {
     let u = f32(i) / f32(n - 1) - 0.5;
-    let at = vec2<i32>(floor(in.pos.xy - l.streak.xy * u));
-    if (all(at >= vec2(0)) && all(at < size)) {
-      sum += textureLoad(layer_tex, at, 0);
-    }
+    // past the frame's edge the layer goes on as its edge pixels (what was drawn there is not kept), so a move or
+    // a blur that crosses the edge does not fade into it
+    let at = clamp(vec2<i32>(floor(in.pos.xy - l.streak.xy * u)), vec2(0), size - 1);
+    sum += textureLoad(layer_tex, at, 0);
   }
   return sum / f32(n) * k;
 }
@@ -365,10 +365,8 @@ fn blur_fs(in: Out) -> @location(0) vec4<f32> {
     let d = l.streak.xy * f32(i);
     let w = exp(-dot(d, d) / (2.0 * s * s));
     total += w;
-    let at = vec2<i32>(floor(in.pos.xy + d));
-    if (all(at >= vec2(0)) && all(at < size)) {
-      sum += textureLoad(layer_tex, at, 0) * w;
-    }
+    let at = clamp(vec2<i32>(floor(in.pos.xy + d)), vec2(0), size - 1);
+    sum += textureLoad(layer_tex, at, 0) * w;
   }
   return sum / total;
 }

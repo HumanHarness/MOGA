@@ -745,6 +745,23 @@ impl Renderer {
                         });
                     }
                 }
+                Op::Backdrop => {
+                    // the target this layer (or this masked pair) is laid on, as drawn so far: its pass has ended,
+                    // so it is read whole, as a layer laid down plainly
+                    let Some(o) = open.last() else { continue };
+                    let under = open.len() - if o.stage == Stage::Content { 2 } else { 1 };
+                    if o.stage == Stage::Mask {
+                        continue;
+                    }
+                    add(&mut passes, Kind::Layer(under, 0), layers.len() as u32);
+                    layers.push(LayerData {
+                        inv: [1.0, 0.0, 0.0, 1.0],
+                        inv_t: [0.0, 0.0, 1.0, 1.0],
+                        bounds: full,
+                        ..bytemuck::Zeroable::zeroed()
+                    });
+                    grow(&mut open, full);
+                }
                 Op::Pop => {
                     let Some(o) = open.pop() else { continue };
                     let depth = open.len() + 1;

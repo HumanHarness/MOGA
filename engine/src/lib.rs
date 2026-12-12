@@ -7,13 +7,13 @@
 //! each pixel, faded or clipped groups in layers of their own. Natively the frame is read back to PNG (`moga-gpu`); in
 //! the browser the same crate compiled to Wasm draws into a canvas over WebGPU (`web.rs`).
 
-pub mod eval;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(target_vendor = "apple")]
 pub mod apple_surface;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod baked;
 pub mod encode;
+pub mod eval;
 pub mod fonts;
 pub mod format;
 pub mod gpu;
@@ -146,6 +146,8 @@ pub enum Op {
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
+    /// what is drawn so far under the layer this one is laid on, copied into it (CSS backdrop-filter's backdrop)
+    Backdrop,
     Pop,
 }
 
@@ -392,6 +394,7 @@ impl Painter {
                     stack.push((m, opens));
                 }
                 Item::MaskEnd => out.ops.push(Op::MaskEnd),
+                Item::Backdrop => out.ops.push(Op::Backdrop),
                 Item::Pop => {
                     if stack.len() > 1 && stack.pop().unwrap().1 {
                         out.ops.push(Op::Pop);
