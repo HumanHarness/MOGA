@@ -5,7 +5,7 @@
 //! wide gamut, linear) comes as 16-bit RGBA with its tags on the picture, for the renderer to convert
 //! (crate::colour); anything else as 8-bit RGBA, exactly the stage's stills.
 
-use super::{Backend, Decoder, Error, Layout, Picture, Timing, err, timing_of};
+use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, err, timing_of};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -120,6 +120,7 @@ impl Backend for Ffmpeg {
             size: (w, h),
             colour,
             run: None,
+            pool: Pool::default(),
         }))
     }
 }
@@ -146,6 +147,8 @@ struct Clip {
     /// its colour from its tags; sRGB is decoded to 8 bits as before, anything else to 16
     colour: crate::colour::Source,
     run: Option<Run>,
+    /// buffers of frames let go, to decode the next into (as `windows::Clip`'s)
+    pool: Pool,
 }
 
 impl Clip {
@@ -216,7 +219,7 @@ impl Decoder for Clip {
         }
         let (w, h) = self.size;
         let layout = self.layout();
-        let mut buf = vec![0u8; (w * h * layout.bytes_per_pixel()) as usize];
+        let mut buf = self.pool.take((w * h * layout.bytes_per_pixel()) as usize);
         let run = self.run.as_mut().unwrap();
         while run.next <= index {
             if let Err(e) = run.out.read_exact(&mut buf) {
@@ -227,6 +230,7 @@ impl Decoder for Clip {
         }
         let mut p = Picture::new(w, h, layout, buf, 0);
         p.colour = self.colour;
+        p.pool = Some(self.pool.clone());
         Ok(p)
     }
 }
