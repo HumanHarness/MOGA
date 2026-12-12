@@ -12,7 +12,7 @@ import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
 import { capture, previewCaptureIdentity, stopCapture } from '../capture-mac.ts';
-import { bakeFrameFile, feedBakeFrames, frameWriterBudget, pruneBakeFrames, type BakeCounts, type FrameOrder } from '../bake-frames.ts';
+import { bakeFrameFile, feedBakeFrames, frameRank, frameWriterBudget, pruneBakeFrames, type BakeCounts, type FrameOrder } from '../bake-frames.ts';
 import { frameKeys } from '../frame-keys.ts';
 import { bakeSeconds, projectBakeKeys, opaqueBake } from '../../core/bake-key.ts';
 import { BAKE_SCALES, PREVIEW_SCALES, bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
@@ -388,7 +388,9 @@ async function framePreview(ctx: Context, i: In, backend: string, write: boolean
   if (write) {
     const all = Array.from({ length: Math.min(c.frames, end * fps) - start * fps }, (_, j) => start * fps + j);
     const at = Math.round((i.playhead ?? (selected !== undefined ? selected / fps : (seconds[0] ?? 0))) * fps);
-    const rank = (n: number) => (n >= at ? n - at : 2 * (at - n));
+    // Frames of a second that plays live in time go first, unless it is a second being baked now.
+    const live = new Set(((i.live ?? []) as number[]).filter((s) => !seconds.includes(s)));
+    const rank = frameRank(at, fps, live);
     const frameOf = new Map(
       frameKeys(c, all, { theme, scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how }).map((p, j) => [
         bakeFrameFile(backend, p + variant.frame(all[j]!)),
@@ -560,6 +562,12 @@ export const BAKE_OPERATIONS: Operation[] = [
           type: 'array',
           items: { type: 'integer', minimum: 0 },
           description: 'Which seconds (0 is the first)',
+        },
+        live: {
+          type: 'array',
+          items: { type: 'integer', minimum: 0 },
+          description:
+            'Seconds the experimental lossless desktop preview was seen playing live in time: past the disk budget their frames go first, before any farther from the playhead.',
         },
         views: {
           type: 'integer',
