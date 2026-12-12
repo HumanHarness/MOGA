@@ -39,7 +39,7 @@ import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
-import { SNAP_PX, snapNear } from './timeline-snap';
+import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
@@ -504,6 +504,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
           x={props.x}
           per={props.per}
           trackAt={(dy) => props.trackAt(props.row.id, dy)}
+          row={props.row.id}
         />
       ))}
     </View>
@@ -520,6 +521,8 @@ function Clip(props: {
   x: (t: number) => number;
   per: () => number;
   trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy'>;
+  /** The row (track) it is on. */
+  row: string;
 }) {
   const c = props.clip;
   /** How far the clip is drawn over (and down) while its body is dragged. */
@@ -567,9 +570,18 @@ function Clip(props: {
     const by =
       head !== null && (tail === null || Math.abs(head - c.start - raw) <= Math.abs(tail - c.end - raw)) ? head - c.start : tail !== null ? tail - c.end : raw;
     snapLine.set(head !== null && by === head - c.start ? head : tail !== null && by === tail - c.end ? tail : null);
-    // whole frames, never before the composition's start
-    // landing on other clips covers them; with Ctrl/⌘ held it pushes them later
-    holdMove(drag, { by: Math.max(-c.start, Math.round(by * drag.fps) / drag.fps), ...props.trackAt(dy), insert: togglesOne(e.modifiers) });
+    // whole frames, never before the composition's start; with Ctrl/⌘ held it pushes what it lands on later (insert),
+    // else it stops against the clip it runs into, never covering one (a gap too small for it: it stays)
+    const insert = togglesOne(e.modifiers);
+    const to = props.trackAt(dy);
+    let at = Math.max(0, c.start + Math.round(by * drag.fps) / drag.fps);
+    if (drag.tracks && !insert) {
+      const others = (rows()?.rows.find((r) => r.id === (to.track ?? props.row))?.clips ?? []).filter((x) => x.element !== c.element);
+      const stop = stopAtNeighbours(at, c.end - c.start, others, drag.fps);
+      if (stop === null) return holdMove(drag, { by: 0, track: null, dy: 0 });
+      at = stop;
+    }
+    holdMove(drag, { by: at - c.start, ...to, insert });
   };
   const release = () => {
     if (drag && moving) void dropMove(drag);

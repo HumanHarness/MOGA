@@ -22,6 +22,7 @@ import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { deletePickedKeys, pasteKeys } from './features/held-picked';
 import { splitPicked, trimToPlayhead } from './features/timeline-split';
+import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
@@ -29,7 +30,8 @@ import { columnTabs } from './features/pins';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
- * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused. */
+ * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused.
+ * `passThrough`: the page still gets the keys (⌘C still copies text that is selected). */
 export type Action = {
   id: string;
   label: string;
@@ -39,6 +41,7 @@ export type Action = {
   always?: boolean;
   over?: boolean;
   overClicked?: boolean;
+  passThrough?: boolean;
 };
 
 const fps = () => timeline()?.fps ?? 30;
@@ -312,13 +315,32 @@ export const ACTIONS: Action[] = [
     run: () => void splitPicked(),
   },
   {
+    id: 'duplicate',
+    get label() {
+      return tr('shortcut.duplicate');
+    },
+    // what is picked, copied right after itself (timeline-paste.ts)
+    keys: 'mod+d',
+    run: () => void duplicatePicked(),
+  },
+  {
+    id: 'copy',
+    get label() {
+      return tr('shortcut.copy');
+    },
+    // the picked keyframes, else what is picked, kept for ⌘V (timeline-paste.ts); text selected on the page still copies
+    keys: 'mod+c',
+    passThrough: true,
+    run: () => void copyPicked(),
+  },
+  {
     id: 'paste-keys',
     get label() {
       return tr('shortcut.paste_keys');
     },
-    // the keyframes the timeline's toolbar copied, at the playhead (held-picked.ts); nothing when none were
+    // the keyframes copied, else the elements copied, at the playhead (held-picked.ts, timeline-paste.ts)
     keys: 'mod+v',
-    run: () => void pasteKeys(),
+    run: () => void (pasteKeys() || pasteElements()),
   },
   {
     id: 'cite',
@@ -508,13 +530,14 @@ export function bindShortcuts() {
     const anywhere: Record<string, () => void> = {};
     const over: Record<string, () => void> = {};
     const clicked: Record<string, () => void> = {};
+    const through: Record<string, () => void> = {};
     const menu = menuTakesKeys();
     for (const a of ACTIONS) {
       if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
       // a shortcut the keymap runs was pressed on a keyboard of keys, which keyboard.ts tells the composers
       if (shown(k))
-        (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = () => {
+        (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : a.passThrough ? through : once)[k] = () => {
           heardKeyboard();
           a.run();
         };
@@ -522,6 +545,7 @@ export function bindShortcuts() {
     const off = [
       keymap.bind(once, { when: 'notEditing' }),
       keymap.bind(clicked, { when: 'notEditing', overFocused: 'pointer' }),
+      keymap.bind(through, { when: 'notEditing', passThrough: true }),
       keymap.bind(held, { when: 'notEditing', repeat: true }),
       keymap.bind(anywhere, { when: 'always' }),
       keymap.bind(over, { when: 'always', overFocused: true }),

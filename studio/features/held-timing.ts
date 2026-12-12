@@ -73,11 +73,12 @@ export const dropEdge = (d: EdgeDrag) => held().commit(edgeHeld(d).key);
 export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
 
 /** A clip being dragged along the timeline: which clip, where it started, the version of the rows it was pressed on, and
- * whether its composition has tracks (where it lands on others: overwrite, or with Ctrl/⌘ insert). */
+ * whether its composition has tracks (where, with Ctrl/⌘ held, it pushes what it lands on later: insert; else it was
+ * stopped against its neighbours, so it covers nothing). */
 export type MoveDrag = { composition: string; element: string; start: number; fps: number; version: string | null; tracks: boolean };
 
 /** Where a clip is held: `by` seconds along, and in a track composition onto `track` (null: its own), drawn `dy` points
- * down to that track's lane, pushing what it lands on later (insert, Ctrl/⌘ held) instead of covering it. */
+ * down to that track's lane, pushing what it lands on later (insert, Ctrl/⌘ held). */
 export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean };
 
 /** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
@@ -106,7 +107,7 @@ export function moveHeld(d: MoveDrag): Adapter {
           elements: [d.element],
           by: frames,
           ...(track ? { track } : {}),
-          ...(d.tracks ? (insert ? { insert: true } : { overwrite: true }) : {}),
+          ...(d.tracks && insert ? { insert: true } : {}),
           ...(d.version ? { base: d.version } : {}),
         },
         w,

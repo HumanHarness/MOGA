@@ -219,6 +219,7 @@ test/timeline-delete.test.ts
 test/timeline-edit.test.ts
 test/timeline-land.test.ts
 test/timeline-move.test.ts
+test/timeline-paste.test.ts
 test/timeline-snap.test.ts
 test/timeline-split.test.ts
 test/timeline-track.test.ts

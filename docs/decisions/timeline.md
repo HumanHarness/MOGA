@@ -162,7 +162,7 @@ and why, in words the Studio shows as they are.
 | `trim_elements`                           | `elements`, `edge: "head" \| "tail"`, `by` or `to`, `ripple?` (T)                                                                              | each element's `start`, `end`, `in`; with ripple, later elements | `start` or `end`, `in` for the head, keyframe times for the head; with ripple, later times                                                                                                                                                    | past the source's length (I1); onto a neighbour without ripple (T, I5) |
 | `slip_elements`                           | `elements`, `by`                                                                                                                               | `in`                                                             | `in`                                                                                                                                                                                                                                          | past the source                                                        |
 | `split_element`                           | `element`, `at`                                                                                                                                | `start`, `end`, `in`, keyframes                                  | the element's `end`; a new element (id `<id>-2`), on the same track (T) or a new row right above (L), its `in` moved on, keyframes divided with a keyframe at the cut on each side for every keyed value                                      | `at` not strictly inside                                               |
-| `paste_elements`                          | `elements` (from any composition), `at`, `track?` / `row?`, `overwrite \| insert` (T)                                                          | the target span                                                  | new elements (new ids), nested compositions and media referenced, never copied                                                                                                                                                                | as `add_elements`                                                      |
+| `paste_elements`                          | `elements` (from any composition), `at`, `track?` / `row?`, `free \| overwrite` (T)                                                            | the target span                                                  | new elements (new ids), nested compositions and media referenced, never copied                                                                                                                                                                | as `add_elements`                                                      |
 | `add_track`, `move_track`, `delete_track` | `at`, `name?`; `track`, `to`; `track`                                                                                                          | the track list; delete: its elements                             | `tracks`; delete removes its elements                                                                                                                                                                                                         | deleting the last track, a locked track                                |
 | `set_track`                               | `tracks`, `name?` (one track), `off?`, `solo?`, `muted?`, `locked?`, `sync?`                                                                   | the track                                                        | the track                                                                                                                                                                                                                                     |                                                                        |
 | `separate_audio`                          | `elements`, `track?`                                                                                                                           | each element's `start`, `end`, `in`, `rate`, sound               | a new audio element per element (id `<id>-audio`) on the given track, or the first track below its own free over its time (a new one under it when none is) (T), or a row right below (L), same times, `in` and `rate`; the element's `muted` | no sound; already muted                                                |
@@ -313,7 +313,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   in two what it covers in the middle (the part after is `<id>-N`, as a split names it); `{ insert }` pushes what is at
   or after where it lands later by its length, on its track and every track that syncs, cutting in two what it lands
   inside. A locked element in the way refuses either, as does a composition nested inline that would lose its head.
-  The Studio's clip drag overwrites by default and inserts with Ctrl/⌘ held, as a drop will. `test/timeline-land.test.ts`
+  The Studio's clip drag overwrote by default until TB29 (see there); it inserts with Ctrl/⌘ held. `test/timeline-land.test.ts`
   checks that an overwrite leaves every frame outside the span it lands on as it was. The monkey's move entry stays in
   layer compositions, which have no tracks.
 - **Then (TB26).** A clip on a track is drawn in its own colour with its kind's icon ([§7.4](#clips)), not its track's:
@@ -327,6 +327,16 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   `add_track { at, name? }` (at counted from the bottom; default on top), `move_track { track, to }` (what is on it goes
   with it, and draws in its new place), `delete_track { track }` (with what is on it; refuses a locked track and the
   last one). The ops live in `ops/registry/timeline-tracks-edit.ts` with `set_track`.
+- **Then (TB29).** Copies (`ops/registry/timeline-paste.ts`, `studio/features/timeline-paste.ts`): ⌘D duplicates what is
+  picked right after itself, ⌘C keeps it (or the picked keyframes) and ⌘V pastes it at the playhead, also into another
+  composition: `paste_elements { elements, from?, at?, track?, free? | overwrite? }`. Copies keep their ids when the
+  target has none such, else take the next part id (title → title-2), keep their keyframes and their times to each
+  other, and reference media and nested compositions. In a track composition a copy goes on its own track; the Studio
+  pastes with `free`: a copy that would land on a clip goes up to the nearest track free at its time, onto a new track
+  on top when none is, so nothing is covered. A copy whose track the target lacks needs `track`. The same TB took the
+  overwrite out of the Studio's clip drag ([§7.3](#drop), _decided 2026-12-12_): a dragged clip stops against the clip it
+  runs into (`stopAtNeighbours` in `studio/features/timeline-snap.ts`) and stays where no gap near enough holds it.
+  ⌘C passes the keys through, so text selected on the page still copies. Insert on paste is left for later.
 
 ## 7. Interactions
 
@@ -363,7 +373,10 @@ seconds; a vertical line shows where.
 - **Several at once.** Track composition: end to end on the target track, in the order they were picked; with Alt, all
   at the drop time on the tracks above, one each. Layer composition: all at the drop time, each a new row on top, in
   order.
-- **Landing on clips (tracks).** Overwrite by default; with Ctrl/⌘, insert and ripple the sync tracks. The magnetic main
+- **Landing on clips (tracks).** Never covered by default (_decided 2026-12-12_: a drag that runs on too far would cover
+  part of a clip unseen): a dropped or dragged clip stops against the clip it runs into, and does not land where no gap
+  near enough holds it; to make room, cut, ripple delete or trim the other first. With Ctrl/⌘, insert and ripple the sync
+  tracks. Overwrite stays an operation option (`overwrite`, for agents and scripts), not a gesture. The magnetic main
   track always inserts.
 - **Lengths.** Video and sound: the whole file; a composition: its own length; picture, component, text: 3 s (a project
   setting).
