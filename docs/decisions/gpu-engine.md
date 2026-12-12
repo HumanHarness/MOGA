@@ -515,5 +515,37 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
     (banding); on tile GPUs, MSAA resolved before tonemapping; embedding vello_gpu as is (it panics, has no masks and
     no strip cache across frames).
 
-12. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
+12. **Lessons from EffectCraft and FilmCraft** (ArtCraft's open-source Rust + wgpu compositor and editor: video tools,
+    closer to MOGA than the renderers in item 11). Candidates under the same rule as item 11: each is A/B tested on
+    MOGA's own scenes first and adopted only for a clear gain; none of this has been run here, and the figures are
+    their own. Lines up with the live-or-bake work. Their shared ground: a CPU reference renderer checks the GPU's
+    output (to about 1/255), time is in whole ticks, every cache is named by a content hash.
+    1. **Baked results named by stable segments plus a relative-time content hash.** Segments cut where an element
+       appears or goes, or at a transition; only properties that change pixels are hashed, with times relative to the
+       segment's start; undo and moving everything in time keep the cache. Decided by: cache hit rate after an edit,
+       share of baked frames reused after an undo, frames rebaked per edit.
+    2. **Bake by each segment's estimated cost**, calibrated per device: bake past k × the frame time (FilmCraft uses
+       k = 1.5). Decided by: dropped frames, bake time and disk used, precision and recall of the estimate against
+       measured drops.
+    3. **Static analysis of the TSX sorts each element as static, moving only in its place, or changing in content.**
+       EffectCraft keeps a hand-written TIME_DEPENDENT list; ours comes from the AST (the `uses_t` flags already
+       exist), with a test that every built-in reading time is marked. Decided by: GPU time per frame, offscreen
+       passes, cache memory; the whole film's per-frame difference must be 0.
+    4. **A cheap reference renderer and GPU comparison tests guard export**: lavapipe or WARP running the same wgpu
+       path first; thresholds like p99 ≤ 6/255 and mean < 1.5/255, tighter for 16-bit; scratch textures filled with
+       NaN under test. Decided by: PSNR, p99 and maximum difference against the reference on Mac, iOS, Android and
+       Wasm; bugs caught.
+    5. **Export takes one fixed render path and is byte-for-byte reproducible**: no per-frame choice of path; batch
+       splits and interleaving fixed; hardware encoding an explicit option. For bit-identical results across platforms,
+       a deterministic libm on the CPU side (inferred), otherwise a table per platform. Decided by: equal hashes of two
+       exports, pixel difference across devices, export time and peak memory with overlap on.
+    6. **Preview stand-ins**: only an older result of the same time and the same options stands in, never another
+       time; while a parameter is dragged the latest finished result shows, and results arriving out of order never
+       step the picture back. Decided by: input-to-pixel latency, time stalled, visibly wrong frames (must be 0).
+    7. **Playback scheduling**: start only frames that can still make it, cancel those the playhead has passed, draft
+       quality only while playing. Decided by: dropped frames, time to first frame, time from pause to the exact
+       picture, power and heat on phones.
+    8. **Wasm**: content-keyed delayed readback, multi-pass convergence (only where the web needs a readback within a
+       frame). Decided by: passes per frame, time per frame, difference from native.
+13. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
     music).
