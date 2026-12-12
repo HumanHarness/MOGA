@@ -64,6 +64,23 @@ impl Ffmpeg {
         // them again to meet the output's tags (8 dB lost on engine/fixture/source/film.tsx with ffmpeg 9.1)
         args.extend([format!("{w}x{h}"), "-r".into(), fps.clone()]);
         args.extend(["-colorspace", "bt709", "-color_range", "tv", "-i", "-"].map(String::from));
+        if let Some(sound) = &s.sound {
+            args.extend(["-i".into(), sound.to_string_lossy().into_owned()]);
+            args.extend(
+                [
+                    "-map",
+                    "0:v",
+                    "-map",
+                    "1:a:0",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-shortest",
+                ]
+                .map(String::from),
+            );
+        }
         let (lib, preset) = match s.codec {
             Codec::H264 => ("libx264", "veryfast"),
             Codec::Hevc => ("libx265", "veryfast"),
