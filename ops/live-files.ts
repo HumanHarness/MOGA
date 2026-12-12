@@ -2,6 +2,7 @@
 // changed here).
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Files } from '../core/sync-patch.ts';
 import { LIVE_ROOTS } from './sync-kinds.ts';
 
 /** Every file under the project's live roots that `carries` takes (documents always, media when the copy moves bytes). */
@@ -18,5 +19,12 @@ export function livePaths(dir: string, carries: (rel: string) => boolean): strin
     else if (carries(rel)) out.push(rel);
   };
   for (const f of LIVE_ROOTS) walk(f);
+  return out;
+}
+
+/** A copy of these paths' files from a set of files (the room's, as a copy last heard them). */
+export function pickFiles(from: Files, files: Iterable<string>): Files {
+  const out: Files = {};
+  for (const f of files) if (from[f] !== undefined) out[f] = structuredClone(from[f]);
   return out;
 }

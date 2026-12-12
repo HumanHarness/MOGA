@@ -39,17 +39,10 @@
 \* FALSE is the code before: it said the room's fence (Seen.seq), which the hello before raised to a number never
 \* applied, so a copy whose hello's answer was lost and that said hello again took its change as applied, and never
 \* sent it (two drops in a row, or a drop after "retry", breaks Kept).
-\* Lossy = TRUE: the copy may never hear of an edit: a write outside any operation (an editor, git), or a folder
-\* watcher's event lost (a Mac's FSEvents drops some of a burst's, the code before 2026-12-12). The copy sends only what
-\* it heard was written (dirty, ops/live-copy.ts noteWrite), and drops it from that once it is what the room has.
-\* Stamps = TRUE is the code: when an operation in any process says it wrote (ops/write-signal.ts), and every few
-\* seconds on its own, the copy looks at every file's stamp and takes one that changed as written (ops/live-stamps.ts).
-\* Stamps = FALSE is the code before: an edit never heard of stayed on that copy, every copy "live" and different.
-\* Heard: a copy with an edit the room does not have, and nothing on its way, knows of it or finds it.
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids, MaxDevices, Limit, Away, Filter, Fail, MaxFails, Rollback,
-          Silent, Watchdog, SaysApplied, Quits, Keeps, Lossy, Stamps
+          Silent, Watchdog, SaysApplied, Quits, Keeps, Deaf, Rescan
 
 VARIABLES
   files,    \* the room's value (RoomCore.files)
@@ -77,11 +70,10 @@ VARIABLES
   edits, drops,
   fails,    \* how many times the room failed while handling a change
   fresh,    \* per copy: restarted under a new id it has not said hello with yet (Quits without Keeps)
-  dirty     \* per copy: it heard its project was written since the room last agreed (LiveSync.dirty)
+  dirty     \* per copy: it knows it wrote the project since the room last agreed (LiveSync.dirty)
 
 vars == <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
-          took, gwait, kept, once, reader, clean, edits, drops, fails, fresh>>
-all == <<vars, dirty>>
+          took, gwait, kept, once, reader, clean, edits, drops, fails, fresh, dirty>>
 
 Max(a, b) == IF a > b THEN a ELSE b
 
@@ -93,8 +85,7 @@ Init ==
   /\ seqn = [c \in Copies |-> 0] /\ waiting = [c \in Copies |-> 0] /\ sent = [c \in Copies |-> 0]
   /\ took = [c \in Copies |-> 0] /\ gwait = [c \in Copies |-> 0] /\ kept = TRUE /\ once = TRUE
   /\ reader = [c \in Copies |-> FALSE] /\ clean = TRUE
-  /\ edits = 0 /\ drops = 0 /\ fails = 0 /\ fresh = [c \in Copies |-> FALSE]
-  /\ dirty = [c \in Copies |-> FALSE]
+  /\ edits = 0 /\ drops = 0 /\ fails = 0 /\ fresh = [c \in Copies |-> FALSE] /\ dirty = [c \in Copies |-> FALSE]
 
 \* every message the room sends has the same fields (TLC compares them); last/took: the hello's answer's
 Msg(t, r, v, by, s, e, l, k) == [t |-> t, rev |-> r, v |-> v, by |-> by, seq |-> s, ep |-> e, last |-> l, took |-> k]
@@ -103,22 +94,47 @@ Applied(r, v, by, s, e) == Msg("applied", r, v, by, s, e, 0, 0)
 \* sends m to every copy that joined (Room.handle, to 'all')
 Broadcast(m) == [c \in Copies |-> IF joined[c] THEN Append(down[c], m) ELSE down[c]]
 
-\* an operation writes the project on one copy (an undo is one too: it sets the value back)
+\* an operation writes the project on one copy (an undo is one too: it sets the value back). How the copy hears it:
+\* "file", its file's write is reported (LiveSync.noteWrite); Deaf: the folder's watcher may drop that event ("other":
+\* only another of the operation's writes is heard, its lock or commit; "none": not one, a Mac's FSEvents in a burst,
+\* or an edit outside MOGA). Rescan "none" is the code before: only the file's own event marks it changed. "send"
+\* (#1058): anything heard looks at every file's stamp before the next send. "full" is the code: that (since #1067 an
+\* operation in any process says it wrote, ops/write-signal.ts, in place of a folder watcher: "other"), a look at the
+\* stamps every few seconds on its own (Look, LOOK_MS) and one before what the room sends is measured against what
+\* changed here (Hear). An edit outside MOGA (an editor, git) is "none".
 Edit(c, v) ==
   /\ edits < MaxEdits /\ v # local[c] /\ (~Filter \/ ~reader[c])
   /\ local' = [local EXCEPT ![c] = v] /\ edits' = edits + 1
+  /\ \E h \in IF Deaf THEN {"file", "other", "none"} ELSE {"file"} :
+       dirty' = [dirty EXCEPT ![c] = @ \/ h = "file" \/ (h = "other" /\ Rescan # "none")]
   /\ UNCHANGED <<reader, clean, files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, seqn, waiting, sent,
                  took, gwait, kept, once, drops, fails, fresh>>
 
+\* Rescan "full": the copy looks at every file's stamp (FileStamps, every LOOK_MS); a write nothing reported differs
+\* from what the room last agreed while the copy does not know it changed anything
+Unheard(c) == ~dirty[c] /\ local[c] # shadow[c]
+Look(c) ==
+  /\ Rescan = "full" /\ Unheard(c)
+  /\ dirty' = [dirty EXCEPT ![c] = TRUE]
+  /\ UNCHANGED <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
+                 took, gwait, kept, once, reader, clean, edits, drops, fails, fresh>>
+
+\* flush with nothing changed here after all (the file is as the room has it): no longer dirty
+Settle(c) ==
+  /\ dirty[c] /\ local[c] = shadow[c] /\ waiting[c] = 0
+  /\ dirty' = [dirty EXCEPT ![c] = FALSE]
+  /\ UNCHANGED <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
+                 took, gwait, kept, once, reader, clean, edits, drops, fails, fresh>>
+
 \* LiveSync.flush: what differs from the shadow, one change at a time (Link idle -> sending)
 Flush(c) ==
-  /\ joined[c] /\ live[c] /\ waiting[c] = 0 /\ local[c] # shadow[c] /\ (~Filter \/ ~reader[c])
+  /\ joined[c] /\ live[c] /\ waiting[c] = 0 /\ dirty[c] /\ local[c] # shadow[c] /\ (~Filter \/ ~reader[c])
   /\ seqn' = [seqn EXCEPT ![c] = @ + 1]
   /\ up' = [up EXCEPT ![c] = Append(@, [v |-> local[c], seq |-> seqn[c] + 1, ep |-> ep[c]])]
   /\ waiting' = [waiting EXCEPT ![c] = seqn[c] + 1] /\ sent' = [sent EXCEPT ![c] = local[c]]
   /\ gwait' = [gwait EXCEPT ![c] = seqn[c] + 1]
   /\ UNCHANGED <<reader, clean, files, rev, log, last, waits, late, down, joined, ep, live, shadow, crev, local, took, kept, once,
-                 edits, drops, fails, fresh>>
+                 edits, drops, fails, fresh, dirty>>
 
 \* RoomCore "change", start to end, from the copy's socket or one it gave up (q); Ids: a number it applied or fenced
 \* already is ignored
@@ -128,7 +144,7 @@ Take(c, q) ==
        /\ IF q = "up" THEN up' = [up EXCEPT ![c] = Tail(@)] /\ UNCHANGED late
                     ELSE late' = [late EXCEPT ![c] = Tail(@)] /\ UNCHANGED up
        /\ IF (Ids /\ m.seq <= last[c]) \/ (Filter /\ q = "up" /\ reader[c])
-            THEN UNCHANGED <<files, rev, log, last, down, took, once, clean, fails, fresh>>
+            THEN UNCHANGED <<files, rev, log, last, down, took, once, clean, fails, fresh, dirty>>
             ELSE /\ files' = m.v
                  /\ rev' = rev + 1
                  /\ log' = Append(log, Applied(rev + 1, m.v, c, m.seq, m.ep))
@@ -137,7 +153,7 @@ Take(c, q) ==
                  /\ took' = [took EXCEPT ![c] = Max(@, m.seq)]
                  /\ once' = (once /\ m.seq = gwait[c])
                  /\ clean' = (clean /\ ~(q = "up" /\ reader[c]))
-  /\ UNCHANGED <<waits, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, reader, edits, drops, fails, fresh>>
+  /\ UNCHANGED <<waits, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, reader, edits, drops, fails, fresh, dirty>>
 
 \* RoomCore "change" with media, before: the files change, then bytes() is awaited
 TakeMedia(c) ==
@@ -150,7 +166,7 @@ TakeMedia(c) ==
        /\ took' = [took EXCEPT ![c] = Max(@, m.seq)]
        /\ once' = (once /\ m.seq = gwait[c])
   /\ UNCHANGED <<reader, clean, rev, log, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent, gwait, kept, edits,
-                 drops, fails, fresh>>
+                 drops, fails, fresh, dirty>>
 
 \* ... and bytes() answers: the revision, the broadcast
 Number(i) ==
@@ -161,7 +177,7 @@ Number(i) ==
        /\ down' = Broadcast(Applied(rev + 1, w.v, w.by, w.seq, w.ep))
        /\ waits' = [j \in 1..Len(waits) - 1 |-> IF j < i THEN waits[j] ELSE waits[j + 1]]
   /\ UNCHANGED <<reader, clean, files, last, up, late, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
-                 once, edits, drops, fails, fresh>>
+                 once, edits, drops, fails, fresh, dirty>>
 
 \* an all-knowing copy's change on its way: the room applied it, or it is on the copy's socket still
 \* (or the room's "retry" for it is still on its way to the copy: until the copy hears it, it cannot know, as with a
@@ -176,10 +192,14 @@ Hear(c) ==
   /\ down[c] # <<>> /\ Head(down[c]).t # "retry"
   /\ LET m == Head(down[c])
          g == gwait[c]
+         \* what changed here is measured on the files the copy knows it wrote (dirty) and its change on its way: a
+         \* write nothing reported is written over with the room's. Rescan "full": the stamps are looked at first
+         d == dirty[c] \/ (Rescan = "full" /\ local[c] # shadow[c])
+         here == d \/ waiting[c] # 0
      IN
        /\ down' = [down EXCEPT ![c] = Tail(@)]
        /\ CASE m.t = "applied" /\ m.rev <= crev[c] ->
-                 UNCHANGED <<live, shadow, crev, local, waiting, gwait, kept, fails, fresh>>
+                 UNCHANGED <<live, shadow, crev, local, waiting, gwait, kept, fails, fresh, dirty>>
             [] m.t = "applied" ->
                  \* the copy's own change answered: Ids names a copy by its id, before by its socket
                  LET own == IF Ids THEN m.by = c ELSE m.by = c /\ m.ep = ep[c]
@@ -188,7 +208,7 @@ Hear(c) ==
                      base == IF waiting[c] # 0 THEN sent[c] ELSE shadow[c]
                      \* until the room answers that change, it stays on top of another copy's
                      pending == waiting[c] # 0 /\ ~answered
-                     next == IF local[c] # base \/ pending THEN local[c] ELSE m.v
+                     next == IF here /\ (local[c] # base \/ pending) THEN local[c] ELSE m.v
                      mine == m.by = c /\ g # 0 /\ m.seq = g
                      want == IF local[c] # IBase(c) THEN local[c] ELSE IF ~mine /\ Alive(c, g) THEN sent[c] ELSE m.v
                  IN /\ local' = [local EXCEPT ![c] = next]
@@ -196,11 +216,14 @@ Hear(c) ==
                     /\ waiting' = [waiting EXCEPT ![c] = IF answered THEN 0 ELSE @]
                     /\ gwait' = [gwait EXCEPT ![c] = IF mine THEN 0 ELSE @]
                     /\ kept' = (kept /\ next = want)
+                    \* no longer changed here once it is as the room has it, unless changed again since the change on its
+                    \* way (that change may yet land over it: the code before dropped it, and the edit was never sent)
+                    /\ dirty' = [dirty EXCEPT ![c] = (d /\ next # m.v) \/ (here /\ local[c] # base)]
                     /\ UNCHANGED live
             [] m.t = "state" ->
                  \* Ids: the hello's answer says whether the room applied the change on its way (Link unsure)
                  LET base == IF Ids /\ waiting[c] # 0 /\ waiting[c] <= m.last THEN sent[c] ELSE shadow[c]
-                     next == IF local[c] # base THEN local[c] ELSE m.v
+                     next == IF here /\ local[c] # base THEN local[c] ELSE m.v
                      later == g # 0 /\ m.took < g /\ Alive(c, g)
                      want == IF local[c] # IBase(c) THEN local[c] ELSE IF later THEN sent[c] ELSE m.v
                  IN /\ local' = [local EXCEPT ![c] = next]
@@ -208,15 +231,19 @@ Hear(c) ==
                     /\ waiting' = [waiting EXCEPT ![c] = 0]
                     /\ gwait' = [gwait EXCEPT ![c] = IF later THEN g ELSE 0]
                     /\ kept' = (kept /\ next = want)
+                    \* a change on its way the room never applied is measured again from disk: its file is changed here
+                    /\ dirty' = [dirty EXCEPT ![c] = d \/ (waiting[c] # 0 /\ ~(Ids /\ waiting[c] <= m.last))]
                     /\ live' = [live EXCEPT ![c] = TRUE]
             [] m.t = "catchup" ->
                  \* Ids: the change on its way, applied, is among the changes that follow, and answered there
                  /\ waiting' = [waiting EXCEPT ![c] = IF Ids /\ @ # 0 /\ @ <= m.last THEN @ ELSE 0]
                  /\ gwait' = [gwait EXCEPT ![c] = IF g # 0 /\ (m.took >= g \/ took[c] >= g) THEN g ELSE 0]
+                 \* ... else measured again from disk: its file is changed here
+                 /\ dirty' = [dirty EXCEPT ![c] = @ \/ (waiting[c] # 0 /\ ~(Ids /\ waiting[c] <= m.last))]
                  /\ UNCHANGED <<live, shadow, crev, local, kept, fails, fresh>>
             [] m.t = "live" ->
                  /\ live' = [live EXCEPT ![c] = TRUE]
-                 /\ UNCHANGED <<shadow, crev, local, waiting, gwait, kept, fails, fresh>>
+                 /\ UNCHANGED <<shadow, crev, local, waiting, gwait, kept, fails, fresh, dirty>>
   /\ UNCHANGED <<files, rev, log, last, waits, up, late, joined, ep, seqn, sent, took, once, reader, clean, edits, drops, fails, fresh>>
 
 \* the network drops a copy's socket: what the room sends it is lost; what it sent may still arrive (late)
@@ -227,7 +254,7 @@ Drop(c) ==
   /\ up' = [up EXCEPT ![c] = <<>>] /\ down' = [down EXCEPT ![c] = <<>>]
   /\ drops' = drops + 1 /\ reader' = [reader EXCEPT ![c] = FALSE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, shadow, crev, local, seqn, waiting, sent, took, gwait, kept, once,
-                 clean, edits, fails, fresh>>
+                 clean, edits, fails, fresh, dirty>>
 
 \* Limit = TRUE is the code: a copy edits only while fewer than MaxDevices edit (hub/room.ts deviceRoom, the owner's
 \* plan); one more joins as a reader: it hears every change, writes nothing (notes neither) and changes
@@ -255,14 +282,14 @@ Back(c) ==
   /\ last' = IF Ids /\ ~fresh[c] THEN [last EXCEPT ![c] = Max(@, seqn[c])] ELSE last
   /\ fresh' = [fresh EXCEPT ![c] = FALSE]
   /\ UNCHANGED <<files, rev, log, waits, up, late, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
-                 once, clean, edits, drops, fails>>
+                 once, clean, edits, drops, fails, dirty>>
 
 \* an editor's socket closed and its place is free: a reader edits now (Room.promote, the room says 'read' null)
 Promote(c) ==
   /\ joined[c] /\ reader[c] /\ ~Room_full
   /\ reader' = [reader EXCEPT ![c] = FALSE]
   /\ UNCHANGED <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting,
-                 sent, took, gwait, kept, once, clean, edits, drops, fails, fresh>>
+                 sent, took, gwait, kept, once, clean, edits, drops, fails, fresh, dirty>>
 
 \* the room fails while handling a copy's change (bytes() or its write threw), from its socket or one it gave up (q).
 \* Rollback: its files are as before, and it answers "retry" on the copy's socket (Silent: or nothing at all). Before: the files
@@ -282,7 +309,7 @@ TakeFail(c, q) ==
             ELSE /\ files' = m.v /\ UNCHANGED down
   /\ fails' = fails + 1
   /\ UNCHANGED <<rev, log, last, waits, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took, gwait, kept,
-                 once, reader, clean, edits, drops, fresh>>
+                 once, reader, clean, edits, drops, fresh, dirty>>
 
 \* the room restarts (Cloudflare evicts the Durable Object): what it holds in memory is read again from its storage,
 \* which is the files as of its last revision
@@ -291,7 +318,7 @@ Restart ==
   /\ waits = <<>> /\ files # Stored
   /\ files' = Stored
   /\ UNCHANGED <<rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent, took,
-                 gwait, kept, once, reader, clean, edits, drops, fails, fresh>>
+                 gwait, kept, once, reader, clean, edits, drops, fails, fresh, dirty>>
 
 \* the copy hears "retry": the room did not apply its change. It closes its socket and says hello again, as when the
 \* socket drops (LiveSync.receive, error with code 'retry')
@@ -302,7 +329,7 @@ HearRetry(c) ==
   /\ up' = [up EXCEPT ![c] = <<>>] /\ down' = [down EXCEPT ![c] = <<>>]
   /\ reader' = [reader EXCEPT ![c] = FALSE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, shadow, crev, local, seqn, waiting, sent, took, gwait, kept, once,
-                 clean, edits, drops, fails, fresh>>
+                 clean, edits, drops, fails, fresh, dirty>>
 
 \* a copy waits on its change's answer, on a socket that is still open, and none will come: the room neither applied
 \* the change nor has it on its way, nor any answer to it
@@ -319,7 +346,7 @@ Timeout(c) ==
   /\ up' = [up EXCEPT ![c] = <<>>] /\ down' = [down EXCEPT ![c] = <<>>]
   /\ reader' = [reader EXCEPT ![c] = FALSE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, shadow, crev, local, seqn, waiting, sent, took, gwait, kept, once,
-                 clean, edits, drops, fails, fresh>>
+                 clean, edits, drops, fails, fresh, dirty>>
 
 \* Quits: the copy's process ends (the phone's system kills the app in the background, the app quits) with whatever
 \* was on its way, and starts again from what it kept on its disk. Its socket is gone as in Drop. What it agreed with the
@@ -337,36 +364,24 @@ Quit(c) ==
                           /\ shadow' = [shadow EXCEPT ![c] = IF r = 0 THEN 0 ELSE log[r].v]
   /\ IF Keeps THEN UNCHANGED <<waiting, fresh>>
               ELSE waiting' = [waiting EXCEPT ![c] = 0] /\ fresh' = [fresh EXCEPT ![c] = TRUE]
+  \* on start every file is compared with what it agreed (ops/live-copy.ts constructor)
+  /\ dirty' = [dirty EXCEPT ![c] = TRUE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, local, seqn, sent, took, gwait, kept, once, clean, edits, fails>>
 
-\* an operation's signal: the copy hears of an edit's write, or (Lossy) never does
-Wrote(c, v) ==
-  /\ Edit(c, v)
-  /\ \/ dirty' = [dirty EXCEPT ![c] = TRUE]
-     \/ Lossy /\ UNCHANGED dirty
-\* flush sends only what it heard was written
-Send(c) == dirty[c] /\ Flush(c) /\ UNCHANGED dirty
-\* ... and what it heard of, once it is what the room has, it forgets (flush, nothing to send)
-Settle(c) ==
-  /\ dirty[c] /\ joined[c] /\ live[c] /\ waiting[c] = 0 /\ local[c] = shadow[c]
-  /\ dirty' = [dirty EXCEPT ![c] = FALSE] /\ UNCHANGED vars
-\* Stamps: a file whose stamp changed since the copy last looked is taken as written
-Look(c) ==
-  /\ Stamps /\ ~dirty[c] /\ local[c] # shadow[c]
-  /\ dirty' = [dirty EXCEPT ![c] = TRUE] /\ UNCHANGED vars
-\* a copy that starts again takes every file as written (ops/live-copy.ts constructor)
-Restarted(c) == Quit(c) /\ dirty' = [dirty EXCEPT ![c] = TRUE]
-
 Next ==
-  \/ \E c \in Copies, v \in Values : Wrote(c, v)
-  \/ \E c \in Copies : Send(c) \/ Settle(c) \/ Look(c) \/ Restarted(c)
-  \/ /\ \/ \E c \in Copies : Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
-                          \/ Promote(c) \/ TakeFail(c, "up") \/ TakeFail(c, "late") \/ HearRetry(c) \/ Timeout(c)
-        \/ Restart
-        \/ \E i \in 1..Len(waits) : Number(i)
-     /\ UNCHANGED dirty
+  \/ \E c \in Copies, v \in Values : Edit(c, v)
+  \/ \E c \in Copies : Flush(c) \/ Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
+                    \/ Promote(c) \/ TakeFail(c, "up") \/ TakeFail(c, "late") \/ HearRetry(c) \/ Timeout(c)
+                    \/ Quit(c) \/ Look(c) \/ Settle(c)
+  \/ Restart
+  \/ \E i \in 1..Len(waits) : Number(i)
 
-Spec == Init /\ [][Next]_all
+Spec == Init /\ [][Next]_vars
+\* every step that is due happens: a copy sends, the room takes, a copy hears, comes back, looks at its stamps
+Fair == \A c \in Copies : WF_vars(Flush(c)) /\ WF_vars(Take(c, "up")) /\ WF_vars(Take(c, "late")) /\ WF_vars(Hear(c))
+                          /\ WF_vars(Back(c)) /\ WF_vars(Look(c)) /\ WF_vars(Settle(c)) /\ WF_vars(HearRetry(c))
+                          /\ WF_vars(Timeout(c))
+FairSpec == Spec /\ Fair
 
 \* nothing on its way, every copy joined and live, nothing left to send
 Quiet ==
@@ -375,6 +390,12 @@ Quiet ==
                        /\ local[c] = shadow[c]
 
 Agree == Quiet => \A c \in Copies : local[c] = files
+\* whatever the folder's watcher drops, every edit reaches every copy in the end (FairSpec)
+Converge == <>[](\A c \in Copies : local[c] = files)
+\* with every write heard, a copy with nothing on its way knows what it changed: the dirty set covers what differs from
+\* the room (the code before dropped a file changed again since its change on its way, when another copy's change
+\* made it the room's for a moment: that change landed last, and the edit was never sent)
+Noticed == Deaf \/ \A c \in Copies : (waiting[c] = 0 /\ local[c] # shadow[c]) => dirty[c]
 Kept == kept
 Once == once
 Knows == \A c \in Copies : waiting[c] = gwait[c]
@@ -384,7 +405,4 @@ ReadersChangeNothing == clean
 Answered == Watchdog \/ \A c \in Copies : ~Hung(c)
 \* what the room holds in memory is what its storage holds, whenever nothing waits on bytes()
 InStorage == waits = <<>> => files = Stored
-\* an edit the room does not have, with nothing of this copy on its way: the copy heard of it, or looks and finds it
-Heard == \A c \in Copies :
-           (joined[c] /\ live[c] /\ waiting[c] = 0 /\ up[c] = <<>> /\ local[c] # shadow[c]) => dirty[c] \/ ENABLED Look(c)
 =============================================================================
