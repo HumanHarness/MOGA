@@ -161,6 +161,8 @@ impl App {
                 matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,
+                blend: Default::default(),
+                mask: None,
             },
         );
         frame.items.push(moga_gpu::scene::Item::Pop);

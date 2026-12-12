@@ -29,7 +29,7 @@ use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
-use crate::scene::{Frame, Item, Place};
+use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what compiles
@@ -442,6 +442,8 @@ pub enum Type {
     Bool,
     Shape,
     Align,
+    Blend,
+    Mask,
 }
 
 #[derive(Clone, Copy)]
@@ -560,6 +562,18 @@ const COMP: &[Spec] = &[
 ];
 const EASES: &[&str] = &["linear", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
+const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
+const MASKS: &[&str] = &["alpha", "luma", "inverse"];
+/// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
+/// time), a blend mode, and a mask (its first child)
+const GROUP: &[Spec] = &[
+    p("start", Type::Number, false, None),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
+    p("speed", Type::Number, false, Some((-100.0, 100.0))),
+    p("offset", Type::Number, false, None),
+    p("blend", Type::Blend, false, None),
+    p("mask", Type::Mask, false, None),
+];
 
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     let own: &[Spec] = match kind {
@@ -572,7 +586,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Star) => STAR,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Text) => TEXT,
-        Some(Kind::Group) => &[],
+        Some(Kind::Group) => GROUP,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     place.iter().chain(own.iter()).collect()
@@ -888,6 +902,16 @@ impl Compiler<'_> {
                         }
                         vec![]
                     };
+                    if props.contains_key("mask") && children.len() < 2 {
+                        self.error(
+                            "mask-needs-content",
+                            "a masked group's first child is the mask; what it shows comes after it",
+                            el.opening_element.span,
+                            Some(&id),
+                            Some("mask"),
+                            Some("put the mask shape first, then what it reveals".into()),
+                        );
+                    }
                     nodes.push(Node {
                         id,
                         kind,
@@ -1087,6 +1111,26 @@ impl Compiler<'_> {
                 self.error(
                     "unknown-shape",
                     &format!("there is no shape \"{v}\""),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+                None
+            }
+            Type::Blend | Type::Mask => {
+                let (names, what) = if spec.ty == Type::Blend {
+                    (BLENDS, "blend is normal, multiply, screen or add")
+                } else {
+                    (MASKS, "mask is alpha, luma or inverse")
+                };
+                if names.contains(&v) {
+                    return Some(Param::Fixed(Value::Str(v.to_owned())));
+                }
+                let suggestion = closest(v, names).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "bad-value",
+                    &format!("{what}, not \"{v}\""),
                     span,
                     Some(el),
                     Some(spec.name),
@@ -1661,6 +1705,8 @@ fn type_name(t: Type) -> &'static str {
         Type::Bool => "true or false",
         Type::Shape => "shape name",
         Type::Align => "alignment",
+        Type::Blend => "blend mode",
+        Type::Mask => "mask mode",
     }
 }
 
@@ -1912,21 +1958,47 @@ impl Node {
                     .map(|_| self.num("letterSpacing", t, 0.0)),
             }),
             Kind::Group => {
+                // a group's own time: nothing outside [start, start + duration), its children at
+                // (t − start) · speed + offset
+                let start = self.num("start", t, 0.0);
+                if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
+                    return;
+                }
+                let inner_t =
+                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0);
                 // a group places its children: T(x, y) · R · S, its opacity over all of them as one
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let k = place.scale;
+                let blend = match self.str("blend").as_deref() {
+                    Some("multiply") => LayerBlend::Multiply,
+                    Some("screen") => LayerBlend::Screen,
+                    Some("add") => LayerBlend::Add,
+                    _ => LayerBlend::Normal,
+                };
+                let mask = match self.str("mask").as_deref() {
+                    Some("alpha") => Some(MaskMode::Alpha),
+                    Some("luma") => Some(MaskMode::Luma),
+                    Some("inverse") => Some(MaskMode::Inverse),
+                    _ => None,
+                };
                 items.push(Item::Push {
                     matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
                     opacity: place.opacity,
                     clip: None,
+                    blend,
+                    mask,
                 });
                 let inner = At {
+                    t: inner_t,
                     dx: 0.0,
                     dy: 0.0,
                     ..t
                 };
-                for ch in &self.children {
+                for (n, ch) in self.children.iter().enumerate() {
                     ch.paint(inner, paths, items);
+                    if n == 0 && mask.is_some() {
+                        items.push(Item::MaskEnd);
+                    }
                 }
                 items.push(Item::Pop);
             }
@@ -1938,6 +2010,8 @@ impl Node {
                     matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
                     opacity: place.opacity,
                     clip: None,
+                    blend: Default::default(),
+                    mask: None,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -2243,5 +2317,62 @@ export default (
         assert_eq!(stars[5].0.rotate, 5.0 * 30.0 + 45.0);
         assert!(Arc::ptr_eq(stars[0].1, stars[11].1));
         assert_ne!(stars[1].0.opacity, stars[2].0.opacity);
+    }
+
+    #[test]
+    fn groups_are_containers_with_time_blend_and_mask() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Group id="late" start={1} duration={2} speed={2} offset={0.5} blend="screen">
+      <Rect id="bar" w={t => t * 10} h={10} fill="#000" />
+    </Group>
+    <Group id="masked" mask="luma">
+      <Ellipse id="hole" w={50} h={50} fill="#fff" />
+      <Rect id="under" w={100} h={100} fill="#f00" />
+    </Group>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        // before its start, only the masked group draws: push, mask, end, content, pop
+        let f = comp.frame(0.5);
+        let kinds: Vec<_> = f
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Push { mask, blend, .. } => format!("push {mask:?} {blend:?}"),
+                Item::MaskEnd => "end".into(),
+                Item::Pop => "pop".into(),
+                _ => "draw".into(),
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            ["push Some(Luma) Normal", "draw", "end", "draw", "pop"]
+        );
+        // at 1.5 s the late group is half a second in, at double speed, from 0.5: its children see 1.5
+        let f = comp.frame(1.5);
+        let Item::Geometry { path, .. } = &f.items[1] else {
+            panic!("{:?}", f.items[1])
+        };
+        let b = kurbo::Shape::bounding_box(path.as_ref());
+        assert!((b.width() - 15.0).abs() < 1e-6, "{b:?}");
+        assert!(comp.frame(3.0).items.len() == 5);
+
+        let codes = |src: &str| -> Vec<_> {
+            compile(src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code, d.suggestion.clone()))
+                .collect()
+        };
+        let typo = codes(&src.replace("mask=\"luma\"", "mask=\"lumma\""));
+        assert!(
+            typo.contains(&("bad-value", Some("did you mean \"luma\"?".into()))),
+            "{typo:?}"
+        );
+        let empty = codes(&src.replace("<Rect id=\"under\" w={100} h={100} fill=\"#f00\" />", ""));
+        assert_eq!(empty[0].0, "mask-needs-content", "{empty:?}");
     }
 }

@@ -192,7 +192,11 @@ nodes laid over it.
      each copy by its matrix (`engine/fixture/source/field.tsx`: 3,520 stars; on the Mac mini (M2 Pro, Metal) 455 fps on screen with 1.8 ms
      of CPU per frame, and 6.8 ms to draw and read back a 1920 × 1080 frame).
    - **Containers** are built in: a group or a nested composition, with a time range (start, trim, speed), a blend
-     mode, a mask (by alpha or luma, from any path or layer) and a transform.
+     mode, a mask (by alpha or luma, from any path or layer) and a transform. In the prototype `<Group>` takes `start`, `duration`,
+     `speed` and `offset` (its children see `(t − start) · speed + offset`, and nothing draws outside its range),
+     `blend` (normal, multiply, screen, add, as fixed-function GPU blend states; multiply is exact over an opaque
+     backdrop) and `mask` (alpha, luma, inverse: its first child is the mask, drawn into a layer of its own, and the
+     rest is drawn into the next and laid over through it) (`engine/fixture/source/containers.tsx`).
 2. **Performance.** When one shape is drawn many times, the engine instances it on the GPU on its own. A path built
    procedurally every frame costs CPU to flatten, which the engine must keep in view (caching by shape, flattening on
    the GPU). A standard library element written in code is cached by the values of its parameters, not by

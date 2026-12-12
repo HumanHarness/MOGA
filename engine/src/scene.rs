@@ -139,8 +139,38 @@ pub enum Item {
         opacity: f64,
         #[serde(default)]
         clip: Option<[f64; 2]>,
+        /// how the layer is laid over what is under it
+        #[serde(default)]
+        blend: LayerBlend,
+        /// when set, the items up to the matching `MaskEnd` are the mask, and only what follows it is shown, through
+        /// that mask
+        #[serde(default)]
+        mask: Option<MaskMode>,
     },
+    /// ends a masked push's mask; its content follows
+    MaskEnd,
     Pop,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerBlend {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Add,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MaskMode {
+    /// shown where the mask is opaque
+    Alpha,
+    /// shown where the mask is bright
+    Luma,
+    /// shown where the mask is not
+    Inverse,
 }
 
 fn weight() -> f64 {
