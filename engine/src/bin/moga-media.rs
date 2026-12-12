@@ -118,7 +118,7 @@ fn run() -> Result<(), String> {
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "clip": clip,
-            "backend": m.backend(),
+            "backend": m.clip_backend(&src).map_err(|e| e.to_string())?,
             "fps": fps,
             "size": [w, h],
             "frames": timing.times.len(),

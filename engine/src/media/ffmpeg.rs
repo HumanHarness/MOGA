@@ -176,6 +176,10 @@ impl Decoder for Clip {
         &self.timing
     }
 
+    fn backend(&self) -> Option<&'static str> {
+        Some("ffmpeg")
+    }
+
     fn frame(&mut self, index: usize) -> Result<Picture, Error> {
         let index = index.min(self.timing.times.len() - 1);
         let reuse = self

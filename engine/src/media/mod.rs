@@ -117,6 +117,11 @@ pub struct Timing {
 /// One open video clip, decoded by a platform's own decoder.
 pub trait Decoder {
     fn timing(&self) -> &Timing;
+    /// The backend decoding it, when not the one it was opened with (a codec Media Foundation has no decoder for
+    /// goes to ffmpeg).
+    fn backend(&self) -> Option<&'static str> {
+        None
+    }
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
@@ -280,6 +285,12 @@ impl Media {
             self.pictures.insert(src.to_owned(), got);
         }
         self.pictures[src].clone()
+    }
+
+    /// The backend that decodes a clip: this one's name, or the one it handed the clip to.
+    pub fn clip_backend(&mut self, src: &str) -> Result<&'static str, Error> {
+        let own = self.backend.name();
+        self.clip(src).map(|c| c.decoder.backend().unwrap_or(own))
     }
 
     /// The clip's size and timing, opening it if it is not open.
