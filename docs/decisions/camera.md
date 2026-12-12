@@ -95,17 +95,19 @@ As in After Effects and as render-graph.md proposed:
 
 ### 2. One-node and two-node cameras
 
-- **Position.** The eye is at `(x, y, z + lens)`: as today, `x`, `y` is the world point at the frame's centre when the
-  camera is not turned, and `z` pushes in (lower) or pulls back. A document that does not turn its camera keeps every
-  pixel.
+- **Position is the eye**, as in After Effects (revised 2026-12-12: the camera's values are After Effects' own, with
+  MOGA's axes: z higher is nearer, so the default camera stands at `z = lens` in front of the plane drawn at life
+  size). `position={[x, y, z]}` or `x`, `y`, `z`. Changing `lens` then zooms from where the camera stands, as After
+  Effects' Zoom does, instead of moving it. The converter writes an old camera's `x`, `y`, `z` as the eye
+  `(x, y, z + lens)` with the same keys, so no frame changes.
 - **One-node** (the default): it looks where it is turned. `rotateX` (tilt, up and down), `rotateY` (pan, left and
   right) and `roll` (about the view axis), degrees, applied in After Effects' order (Y, then X, then Z). After Effects
   also has `Orientation` (an X/Y/Z triple that turns the shortest way); MOGA leaves it out, since two rotations that
   mean nearly the same thing are the camera's most common confusion. Spins of several turns are keyframed on the
   rotations.
-- **Two-node:** `target={[x, y, z]}` (After Effects' point of interest) makes it look at that point at every frame;
-  `rotateX`/`rotateY` then add to the aim, and `roll` still turns about the view axis. `target="@id"` aims at an
-  element's centre and follows it.
+- **Two-node:** `target={[x, y, z]}` (After Effects' point of interest) is a point, keyframed as a 3D position; the
+  camera looks at it at every frame, `rotateX`/`rotateY` then add to the aim, and `roll` still turns about the view
+  axis. Following an element is a live value (section 4a): `target={positionOf("hero")}`.
 - **Auto-orient along its path:** `orient="path"` turns a one-node camera along its position's motion path (After
   Effects' Orient Along Path). Lint refuses `orient="path"` together with `target`.
 
@@ -122,16 +124,52 @@ As in After Effects and as render-graph.md proposed:
 
 ### 4. Depth of field
 
-- **`aperture`** (px, After Effects' Aperture) and **`focusDistance`** (px from the eye along the view axis, After
-  Effects' Focus Distance) are the camera's own. The Studio also shows the f-stop (`lens / aperture`) and takes
-  either. After Effects' `Blur Level` is left out: it only scales `aperture`.
-- **`focus` stays the short way to write it**: a world `z` (in focus is the plane at that z, valid only while the
-  camera is not turned; lint says to write `focusDistance` once it is) or `"@id"`, which follows that element's depth
-  in view (as After Effects users do with `length(position, pointOfInterest)` or "Link Focus to Layer"). A pull is
-  keyframes from `"@title"` to `"@hero"`, as today. Writing both `focus` and `focusDistance` is a lint error.
-- **The blur** is today's thin-lens circle of confusion, now from each element's depth along the view axis (not its
-  z), averaged in linear light, still capped. A bokeh shape (After Effects' iris shape, rotation, roundness, highlight
+- **`focusDistance` is a number** (px from the eye along the view axis), as After Effects' Focus Distance, and
+  **`aperture`** (px) as its Aperture; the Studio also shows the f-stop (`lens / aperture`) and takes either. Both
+  are keyframed like any number. With no `focusDistance` the camera is focused on the plane drawn at life size
+  (`focusDistance = lens`, After Effects' Lock to Zoom). After Effects' `Blur Level` is left out: it only scales
+  `aperture`.
+- **No `focus` attribute.** The earlier short form (a world z, or `"@id"`) is gone (revised 2026-12-12: a camera's
+  focus is a distance, and a string on a number track hides that it is one). Following an element and switching
+  between elements are live values (section 4a). The converter writes an old `focus` as `focusDistance` with live
+  keys.
+- **The blur** is today's thin-lens circle of confusion, from each element's depth along the view axis (not its z),
+  averaged in linear light, still capped. A bokeh shape (After Effects' iris shape, rotation, roundness, highlight
   gain) is later and passes an A/B first.
+
+### 4a. Following an element, and switching what is followed (MOGA's improvement on After Effects)
+
+In After Effects one links focus to a layer with an expression (`length(position, thisComp.layer("Hero").position)`,
+or Link Focus Distance to Layer, which writes that expression), and switching from one layer to another over time
+means writing `linear(time, 3, 3.6, a, b)` by hand. MOGA keeps the expression and makes the switch a keyframe:
+
+- **Measures as expression functions** (tier 2 of [tsx-expressions](tsx-expressions.md), read through the same
+  dependency graph as `prop`): `depthOf("hero")` is that element's distance from the active camera's eye along its
+  view axis (what focus needs), `positionOf("hero")` its anchor in the world (what a target needs). Both read the
+  element at the time asked, so they follow it as it moves.
+- **An expression follows one element:** `focusDistance={depthOf("hero")}`. Shown, not dragged, as any expression.
+- **A live key switches smoothly.** A key's value may be such a measure instead of a number:
+
+  ```tsx
+  focusDistance={[
+    { at: 0, value: depthOf("title") },
+    { at: 3, value: depthOf("title") },
+    { at: 3.6, value: depthOf("hero"), ease: "inOut" },
+  ]}
+  ```
+
+  Each key is worked out at every frame (the element's distance now, not where it was at the key's time), and the
+  segment eases between the two live values: before 3 s focus stays on the title as it moves, from 3 to 3.6 s it
+  pulls to the hero, then stays on the hero. A key's value may also be a plain number, so a pull can end on a
+  distance. The same works for `target={[{ at: 0, value: positionOf("a") }, { at: 2, value: positionOf("b") }]}`, a
+  camera that turns from one element to another, and for any number or point.
+
+- **In the timeline** the track is a number track like any other: each key shows the number it has now and a link
+  badge naming what it measures; dragging a key moves it in time; dragging its value turns it into a plain number
+  (undoable). A key can be linked from the Studio by dragging an element onto it (`link_value`, section 6a).
+- **For the keyframe model** (`eval::keys`): a key's value is either a constant or a small expression evaluated at
+  the frame's time; timing, eases and handles are unchanged. A live value reading its own camera through another
+  element is a cycle and refused, as any.
 
 ### 5. In depth or flat: the 3D switch
 
@@ -233,8 +271,9 @@ three handle modes, named curves and springs as presets, and the source writes t
   `position` together with `x`, `y` or `z` is a lint error (`position-and-xy`), as for elements; separate `x`, `y`,
   `z` keyframes are After Effects' Separate Dimensions.
 - **Rotations** are plain numbers per axis (no orientation, so no quaternion interpolation).
-- **The converter** stops baking a key per frame: a camera's authored keys and eases carry over, and a followed focus
-  is written as `focus="@id"`.
+- **The converter** stops baking a key per frame: a camera's authored keys and eases carry over, and an old `focus`
+  is written as `focusDistance` with live keys (`depthOf("id")`, section 4a), and an old camera's `x`, `y`, `z` as
+  the eye `(x, y, z + lens)`.
 
 ### 8. The TSX format
 
@@ -243,9 +282,10 @@ three handle modes, named curves and springs as presets, and the source writes t
 <Null id="rig" x={960} y={540} rotateY={[{ at: 0, value: -20 }, { at: 4, value: 20, ease: "inOut" }]} />
 <Camera id="wide" parent="rig" lens="35mm"
   position={[{ at: 0, value: [0, 0, 400] }, { at: 4, value: [0, -40, 0], path: { in: [0, 0, 120] } }]}
-  target="@title" aperture={40} focus={[{ at: 0, value: "@title" }, { at: 3, value: "@hero" }]}
+  target={positionOf("title")} aperture={40}
+  focusDistance={[{ at: 0, value: depthOf("title") }, { at: 3, value: depthOf("hero"), ease: "inOut" }]}
   shutter={180} />
-<Camera id="close" start="4s" lens="85mm" x={1200} y={520} z={-300} />
+<Camera id="close" start="4s" lens="85mm" position={[1200, 520, 1600]} focusDistance={1900} />
 <Rect id="hero" z={-200} rotateY={30} … />
 <Text id="caption" fixed … />
 ```
@@ -321,18 +361,18 @@ Each task names who builds it and what it waits on. Tasks 1, 3 and 4 change no p
 changes pixels only where a camera turns (which no existing document does) or a flat layer sits between layers in
 depth (lint first, then `meta.render`).
 
-| #   | Task                                                                                                                                                                                    | Who (thread)      | Waits on       |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------- |
-| 1   | Camera time ranges: `start`/`duration` on `<Camera>`, the topmost live camera per container, `cam_prev` from the same camera across a cut; engine tests at a cut                        | wgpu engine       | none           |
-| 2   | Camera rotation and `target` (point and `"@id"`), `orient="path"`; layers in depth as planes through one view-projection (the warp groups use today); depth runs; the A/Bs of rows 1–4  | wgpu engine       | 1              |
-| 3   | Format: `<Null>`, `parent` (chains, cycle errors), `lens="…mm"`, `focusDistance`, `orient`, `controls` (declared as a component's params), lint for each                                | wgpu engine       | none           |
-| 4   | 3D spatial paths: `eval::path` generic over 2 or 3 components, `position`/`target` `[x, y, z]`, `position-and-xy` extended to z                                                         | time evaluation   | none           |
-| 5   | Converter: a camera's authored keys and eases instead of a key per frame; `focus="@id"` kept; old `camera` fields as one camera layer                                                   | time evaluation   | 4              |
-| 6   | `prop()` reads of controls (tier 2 of tsx-expressions) with cache keys that carry them                                                                                                  | wgpu engine       | tier 2 of 1085 |
-| 7   | Operations: `add_camera`, `move_camera` (orbit, pan, dolly), `look_at`, `parent` as an element field, `add_null`, `link_value`; the monkey test adds, moves and parents them            | camera (this one) | 1, 3           |
-| 8   | Studio timeline: camera and null rows, dimmed bars where a camera is not filming, the in-depth, motion blur and parent columns, 变换 / 镜头 / 控件 groups                               | timeline          | 7              |
-| 9   | Studio preview: orbit, pan and dolly through the held value (TB35), boxes from the camera active at t, the free view with the frustum and the 3D path (TB36), point controls as handles | timeline          | 2, 4, 7        |
-| 10  | Shutter on the camera or the composition: the A/B (row 5), then the move if B wins                                                                                                      | wgpu engine       | 1              |
+| #   | Task                                                                                                                                                                                         | Who (thread)      | Waits on       |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------- |
+| 1   | Camera time ranges: `start`/`duration` on `<Camera>`, the topmost live camera per container, `cam_prev` from the same camera across a cut; engine tests at a cut                             | wgpu engine       | none           |
+| 2   | Camera rotation and `target` (point and `"@id"`), `orient="path"`; layers in depth as planes through one view-projection (the warp groups use today); depth runs; the A/Bs of rows 1–4       | wgpu engine       | 1              |
+| 3   | Format: `<Null>`, `parent` (chains, cycle errors), `lens="…mm"`, `focusDistance`, `orient`, `controls` (declared as a component's params), lint for each                                     | wgpu engine       | none           |
+| 4   | 3D spatial paths: `eval::path` generic over 2 or 3 components, `position`/`target` `[x, y, z]`, `position-and-xy` extended to z                                                              | time evaluation   | none           |
+| 5   | Converter: a camera's authored keys and eases instead of a key per frame; old `focus` as `focusDistance` with live keys, old `x`/`y`/`z` as the eye; old `camera` fields as one camera layer | time evaluation   | 4              |
+| 6   | `prop()` reads of controls, `depthOf`/`positionOf`, and live keys (a key whose value is a measure), with cache keys that carry them                                                          | wgpu engine       | tier 2 of 1085 |
+| 7   | Operations: `add_camera`, `move_camera` (orbit, pan, dolly), `look_at`, `parent` as an element field, `add_null`, `link_value`; the monkey test adds, moves and parents them                 | camera (this one) | 1, 3           |
+| 8   | Studio timeline: camera and null rows, dimmed bars where a camera is not filming, the in-depth, motion blur and parent columns, 变换 / 镜头 / 控件 groups                                    | timeline          | 7              |
+| 9   | Studio preview: orbit, pan and dolly through the held value (TB35), boxes from the camera active at t, the free view with the frustum and the 3D path (TB36), point controls as handles      | timeline          | 2, 4, 7        |
+| 10  | Shutter on the camera or the composition: the A/B (row 5), then the move if B wins                                                                                                           | wgpu engine       | 1              |
 
 ## Sources
 
