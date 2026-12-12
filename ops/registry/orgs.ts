@@ -5,16 +5,12 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import * as orgs from '../hub-orgs.ts';
 import * as hub from '../hub.ts';
 import { cloudMove } from '../cloud.ts';
-import { ORG_BUY, ORG_ID } from '../../core/org-rpc.ts';
 
-const ID = ORG_ID;
-const BUY = ORG_BUY;
 const buy = (i: Record<string, any>) => {
   const o: Record<string, unknown> = {};
   for (const k of ['pay', 'interval', 'months', 'seats', 'success_url'] as const) if (i[k] !== undefined) o[k] = i[k];
   return o;
 };
-const id = (): Operation['input'] => ({ type: 'object', required: ['id'], properties: { id: ID } });
 
 export const ORG_OPERATIONS: Operation[] = [
   rpcOperation('hub_orgs', {
@@ -24,16 +20,14 @@ export const ORG_OPERATIONS: Operation[] = [
       'The MOGA Hub organizations you belong to: each { id, name, role (owner, admin or member), state, seats, members, used, quota }. An organization is a space several people share: the cloud projects and packages it owns are counted against its quota (Team: 100 GB a seat, pooled; members and open invitations take seats) and every member works on them (cloud_projects { space }, cloud_save { space }, hub_publish { space }). None is free: it opens once its owner pays for its seats (hub_org_checkout). state: pending (unpaid), active, canceling (ends with its period), past_due (a charge failed: usable, no new invitations), suspended (readable only), deleted. Needs hub_sign_in.',
     run: () => orgs.orgs(),
   }),
-  {
-    name: 'hub_org',
+  rpcOperation('hub_org', {
     openWorld: true,
     fr: 'FR1',
     description:
       'One of your organizations: its name, owner, state, how it pays (billing: subscription or prepaid, seats, period_end), seats and how many are taken, used and quota, members (name, email, role) and open invitations.',
-    input: id(),
     positional: ['id'],
     run: (_ctx, i) => orgs.org(i.id),
-  },
+  }),
   rpcOperation('hub_org_create', {
     writes: true,
     openWorld: true,
@@ -43,28 +37,24 @@ export const ORG_OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (_ctx, i) => orgs.createOrg(i.name, buy(i)),
   }),
-  {
-    name: 'hub_org_checkout',
+  rpcOperation('hub_org_checkout', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       'Pay for an organization (its owner only): opens a checkout and answers its checkout_url. Unpaid or suspended: a subscription { pay: subscription, interval, seats } or a prepaid period { pay: prepaid, months, seats }. Paid by subscription: { seats } changes them (more now, the difference for the days left; fewer from the next period). Prepaid: { months } buys the next period, { seats } more seats for the days left. One way at a time: no prepaid period beside a renewing subscription.',
-    input: { type: 'object', required: ['id'], properties: { id: ID, ...BUY } },
     positional: ['id'],
     run: (_ctx, i) => orgs.orgCheckout(i.id, buy(i)),
-  },
-  {
-    name: 'hub_org_cancel',
+  }),
+  rpcOperation('hub_org_cancel', {
     writes: true,
     openWorld: true,
     destructive: true,
     fr: 'FR1',
     description:
       "Stop an organization's subscription renewing (its owner only): it works until its paid period ends, then is suspended (readable, nothing new kept) until paid again. No refund.",
-    input: id(),
     run: (_ctx, i) => orgs.orgCancel(i.id),
-  },
+  }),
   rpcOperation('hub_org_rename', {
     writes: true,
     openWorld: true,

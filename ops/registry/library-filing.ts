@@ -194,19 +194,11 @@ export function aboutImported<R extends { kind: string | null; path: string; src
 }
 
 /** The Marketplace's hot tags, from MOGA Hub. */
-export const HOT_TAGS_OPERATION: Operation = {
-  name: 'hub_hot_tags',
+export const HOT_TAGS_OPERATION: Operation = rpcOperation('hub_hot_tags', {
   openWorld: true,
   idempotent: true,
   fr: 'FR1',
   description:
     "MOGA Hub's hot tags (no sign-in): the tags the most listed packages carry, lifted by their downloads in the last 30 days, each carried by at least 2 packages, with how many (packages) and their downloads. kind as hub_search (none: components and bundles; all: every kind). Narrow a search to one with hub_search { tag }.",
-  input: {
-    type: 'object',
-    properties: {
-      kind: { type: 'string', enum: ['component', 'bundle', 'project', 'media', 'all'] },
-      limit: { type: 'integer', minimum: 1, maximum: 50, default: 12 },
-    },
-  },
   run: (_ctx, i) => hub.hotTags(i.limit ?? 12, i.kind),
-};
+});

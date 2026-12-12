@@ -7,23 +7,14 @@
 import { signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
 import { cached } from '../query';
 import { info, launching } from '../store';
 import { here, scopes } from '../scope';
 import { count } from './usage';
 
-type Day = { date: string; edit: number; chat: number; tokens: number };
-type Week = { edit: number; chat: number; tokens: number; days: number };
-export type ActivityReport = {
-  days: Day[];
-  week: Week;
-  lastWeek: Week;
-  streak: number;
-  topProject: string | null;
-  lastActive: string | null;
-  greeting: { key: 'first' | 'away' | 'late' | 'tokens' | 'busy' | 'streak' | 'quiet' | 'morning' | 'afternoon' | 'evening'; n?: number };
-};
+import type { ActivityDay as Day, ActivityReport } from '../../core/settings-rpc.ts';
+export type { ActivityReport };
 
 // ---------------------------------------------------------------- counting the editing
 
@@ -44,7 +35,7 @@ setInterval(() => {
     const p = pending.get(s.key);
     if (p && p.project === name) p.seconds += TICK / 1000;
     else {
-      if (p) void op('record_activity', p, s).catch(() => {});
+      if (p) void rpc('record_activity', p, s).catch(() => {});
       pending.set(s.key, { project: name, seconds: TICK / 1000 });
     }
   }
@@ -53,13 +44,13 @@ setInterval(() => {
     const p = pending.get(s.key);
     if (!p) continue;
     pending.delete(s.key);
-    void op('record_activity', p, s).catch(() => {});
+    void rpc('record_activity', p, s).catch(() => {});
   }
 }, TICK);
 
 // ---------------------------------------------------------------- the start screen's card
 
-const activity = cached<ActivityReport | null>(['activity', 26], () => op<ActivityReport>('activity', { weeks: WEEKS }).then(null, () => null));
+const activity = cached<ActivityReport | null>(['activity', 26], () => rpc('activity', { weeks: WEEKS }).then(null, () => null));
 const report = () => activity.data() ?? null;
 /** Asked when the start screen shows, unless it was asked in the last minute (query.ts). */
 export const loadActivity = () => activity.fresh();

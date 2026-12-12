@@ -43,6 +43,7 @@ keymap.bind(
   {
     f5: () => editor.run(() => void openTeamFlow()),
     f6: () => focusScope(other),
+    f7: () => editor.run(() => void openTeamFlow({ org: 'org_1' })),
     f8: () => held.shift()?.(),
   },
   { when: 'always' },

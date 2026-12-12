@@ -13,6 +13,7 @@ import type { Compiled } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { clearMemos } from '../ops/memo.ts';
+import { registry } from '../ops/registry.ts';
 import { DOMAIN, KINDS, OPERATIONS } from './monkey/catalogue.ts';
 import { monkeyProject, random } from './monkey/project.ts';
 
@@ -53,8 +54,22 @@ for (const seed of SEEDS) {
         return { bake: ns.map(bakeFrameKeyer(c, 'light')), render: frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir }) };
       };
       const seen = new Map<string, string>();
+      // The tracked files (compositions, assets, moga.json and its tokens) at each version, by commit (row 11).
+      const at = new Map<string, string>();
+      const head = async () => ((await registry.run('history', { limit: 1 }, p.ctx)) as { id: string; parent: string | null }[])[0]!;
+      at.set((await head()).id, p.tracked());
       for (let i = 0; i < 400; i++) {
-        const { operation, label } = await p.step(r, i);
+        const { operation, label, step } = await p.step(r, i);
+        // a restore makes the files what they were at that version (or just before it)
+        const asked = step.input as { commit?: string; before?: boolean; element?: string };
+        if (step.op === 'restore' && !asked.element) {
+          const c = (await registry.run('history', {}, p.ctx)) as { id: string; parent: string | null }[];
+          const version = asked.before ? c.find((x) => x.id === asked.commit)!.parent! : asked.commit!;
+          if (at.has(version)) assert.equal(p.tracked(), at.get(version), `${label}: the files are not what they were at ${version}`);
+        }
+        // the files a version made, as it made them (a file saved by hand afterwards is not that version's)
+        const now = (await head()).id;
+        if (!at.has(now)) at.set(now, p.tracked());
         tally[`${operation.category}.${operation.name}`] = (tally[`${operation.category}.${operation.name}`] ?? 0) + 1;
         const warm = JSON.stringify(keysOf(p.ctx.project.compiled({ composition: 'film' })));
         // Cold: no frame key, compiled composition or other kept value of this process (ops/memo.ts) is reused.

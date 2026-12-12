@@ -12,6 +12,7 @@ import * as fixture from './fixture.ts';
 import { ASSET } from './asset-ops.ts';
 import { CODE } from './code-ops.ts';
 import { MORE } from './more-ops.ts';
+import { PAST } from './past-ops.ts';
 
 export { DOMAIN };
 
@@ -29,6 +30,7 @@ export type Category =
   | 'code'
   | 'more'
   | 'asset'
+  | 'past'
   | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
@@ -45,11 +47,17 @@ export type State = {
   bundles: { composition: string; asset: string };
   /** The text of the other files a token can be used in (assets, templates): delete_token refuses one used there. */
   held: string;
+  /** The last few changes since the project was made, newest first, with the elements each changed (history changes). */
+  past: Past[];
   /** The files elements name that are gone (missing_media), as "media:<id>", or by a path where no file is. */
   missing: string[];
   variants: Record<FileKind, string[]>;
   undoable: number;
   redoable: number;
+};
+export type Past = {
+  id: string;
+  units: { id: string; composition?: string; layer?: string; fields: { path: string; before?: unknown; after?: unknown }[] }[];
 };
 /** One composition the monkey acts in: its name and document. */
 export type Scope = State & { name: string; doc: Doc };
@@ -65,6 +73,8 @@ export type Operation = {
   on?: readonly PropType[];
   enabled: (s: Scope, e?: Layer) => boolean;
   make: (s: Scope, e: Layer | undefined, r: Rand) => Step;
+  /** A refusal it may meet and must, changing nothing (revert when a field it touched changed again since). */
+  refused?: RegExp;
 };
 
 export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
@@ -703,6 +713,7 @@ export const OPERATIONS: readonly Operation[] = [
   ...CODE,
   ...MORE,
   ...ASSET,
+  ...PAST,
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];

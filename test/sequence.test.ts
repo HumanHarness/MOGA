@@ -260,3 +260,51 @@ test('an element moved into a sequence takes its dur in the same edit', async ()
   // out of the sequence again, dur would change nothing
   await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', into: '', dur: 1 }] }), /not in a sequence/);
 });
+
+test('restoring an element, or taking back a change, that would leave a part without dur is refused, and writes nothing', async () => {
+  // A history step writes the files as they are now: what it would write must still compile, as an edit must (found
+  // by the monkey: an element brought back as it was before its group became a sequence).
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const last = () => history.head(ctx.project)!.id;
+  const group = (sequence: boolean, x: Layer): Layer =>
+    ({ id: 'g', type: 'composition', ...(sequence ? { sequence } : {}), elements: [x, shot('y', 1)] }) as Layer;
+  const film = (sequence: boolean, x: Layer) => ({ version: 2, meta: { width: 64, height: 48, fps: 30, duration: 3 }, elements: [group(sequence, x)] });
+  await run('put_composition', { name: 's', composition: film(false, { id: 'x', type: 'shape', props: {} } as Layer) });
+  // x gets its dur, then the group becomes a sequence
+  await run('patch_composition', { name: 's', patch: [{ op: 'add', path: '/elements/x/dur', value: 1 }] });
+  const timed = last();
+  await run('patch_composition', { name: 's', patch: [{ op: 'add', path: '/elements/g/sequence', value: true }] });
+  const file = () => JSON.stringify(ctx.project.get('compositions', 's'));
+  const now = file();
+  await assert.rejects(run('restore', { commit: timed, composition: 's', element: 'x', before: true }), /give it dur/);
+  assert.equal(file(), now);
+  await assert.rejects(run('revert', { commit: timed }), /give it dur/);
+  assert.equal(file(), now);
+});
+
+test('putting an element back where it was, while one of its id stands elsewhere now, is refused and writes nothing', async () => {
+  // edit_change and review_change's rollback write a removed element back into the group it was in; its id taken since
+  // by an element outside that group would be two elements with one id (found by the monkey).
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const last = () => history.head(ctx.project)!.id;
+  const x = { id: 'x', type: 'shape', props: { fill: '#ff0000' } };
+  await run('put_composition', {
+    name: 's',
+    composition: { version: 2, meta: { width: 64, height: 48, fps: 30, duration: 3 }, elements: [{ id: 'g', type: 'composition', elements: [x] }] },
+  });
+  await run('patch_composition', { name: 's', patch: [{ op: 'remove', path: '/elements/g/elements/x' }] });
+  const removed = last();
+  await run('patch_composition', { name: 's', patch: [{ op: 'add', path: '/elements/-', value: { ...x, props: { fill: '#00ff00' } } }] });
+  const file = () => JSON.stringify(ctx.project.get('compositions', 's'));
+  const now = file();
+  const unit = (await run('changes', { commit: removed })).units[0];
+  await assert.rejects(
+    run('edit_change', { commit: removed, values: [{ unit: unit.id, path: unit.fields[0].path, value: x }] }),
+    /two elements have the id "x"/,
+  );
+  assert.equal(file(), now);
+  await assert.rejects(run('review_change', { commit: removed, units: [unit.id], decision: 'rollback', force: true }), /two elements have the id "x"/);
+  assert.equal(file(), now);
+});

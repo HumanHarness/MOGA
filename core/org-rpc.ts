@@ -1,6 +1,8 @@
 // Organizations on MOGA Hub (docs/decisions/hub.md#organizations) as Settings › 组织, the team flow and every list of
 // one's organizations use them: the list, making, renaming and deleting one, its invitations, roles and members, and
-// leaving it. The inputs the operation registry and the Studio's Hono client share, and what each answers.
+// leaving it, and paying for it. The inputs the operation registry and the Studio's Hono client share, and what each answers.
+
+import type { Checkout } from './billing-rpc.ts';
 
 /** An organization's id, as every organization operation names it. */
 export const ORG_ID = { type: 'string', description: 'The organization (org_…), from hub_orgs' } as const;
@@ -16,9 +18,11 @@ export const ORG_BUY = {
   seats: { type: 'number', description: 'How many seats: at least 1 (yours) and those taken (members and open invitations)' },
   success_url: { type: 'string', description: 'Optional absolute https:// page to return to after paying' },
 } as const;
-
 export const orgInputs = {
   hub_orgs: { type: 'object', properties: {} },
+  hub_org: { type: 'object', required: ['id'], properties: { id: ORG_ID } },
+  hub_org_checkout: { type: 'object', required: ['id'], properties: { id: ORG_ID, ...ORG_BUY } },
+  hub_org_cancel: { type: 'object', required: ['id'], properties: { id: ORG_ID } },
   hub_org_create: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: '1 to 80 characters' }, ...ORG_BUY } },
   hub_org_rename: { type: 'object', required: ['id', 'name'], properties: { id: ORG_ID, name: { type: 'string' } } },
   hub_org_delete: { type: 'object', required: ['id'], properties: { id: ORG_ID } },
@@ -76,6 +80,9 @@ export type Org = {
 
 export type OrgResults = {
   hub_orgs: { orgs: OrgCard[] };
+  hub_org: Org;
+  hub_org_checkout: Checkout;
+  hub_org_cancel: { id: string; canceling: true; until: string | null };
   hub_org_create: Org & { checkout: unknown; note?: string };
   hub_org_rename: Org;
   hub_org_delete: { id: string; deleted: true };

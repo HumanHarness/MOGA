@@ -153,32 +153,18 @@ export const CHAT_OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => ctx.chats.sendToAssignment(orch(ctx, i), i.chat, i.text),
   },
-  {
-    name: 'orchestration',
+  rpcOperation('orchestration', {
     fr: 'FR8',
     description:
       "Whether the Studio offers orchestrators (on: an experimental mode, off by default), and the model an orchestrator's assignments answer with and how much it thinks (Settings): none is the orchestrator's own model.",
-    input: { type: 'object', properties: {} },
     run: () => readOrchestration(),
-  },
-  {
-    name: 'set_orchestration',
+  }),
+  rpcOperation('set_orchestration', {
     fr: 'FR8',
     writes: true,
     idempotent: true,
     description:
       "Turn orchestrators on or off in the Studio (on; an experimental mode, off by default: a conversation is one chat), and set the model new assignments answer with (engine deepseek, api, claude or codex; model; provider for api) and how much it thinks (off, low, medium, high); same: true goes back to the orchestrator's own model. Kept in the MOGA home, not the project.",
-    input: {
-      type: 'object',
-      properties: {
-        on: { type: 'boolean' },
-        same: { type: 'boolean' },
-        engine: { enum: ['deepseek', 'api', 'claude', 'codex'] },
-        model: { type: 'string' },
-        provider: { type: 'string' },
-        thinking: { enum: ['default', 'off', 'low', 'medium', 'high'] },
-      },
-    },
     run: (_ctx, i) => {
       const kept = readOrchestration();
       const offered = (i.on ?? kept.on) ? { on: true } : {};
@@ -190,7 +176,7 @@ export const CHAT_OPERATIONS: Operation[] = [
       writeOrchestration({ ...offered, ...(Object.keys(assignments).length ? { assignments } : {}) });
       return readOrchestration();
     },
-  },
+  }),
   {
     name: 'list_assignments',
     fr: 'FR8',

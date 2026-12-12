@@ -12,7 +12,7 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { here, type Win } from '../scope';
 import { tell, tellError } from '../store';
 import { size } from './imports';
@@ -43,7 +43,7 @@ async function act<T>(key: string, run: (w: Win) => Promise<T>, done?: (r: T) =>
 }
 
 const openOrg = async (id: string) => {
-  const o = await act(`open-${id}`, (w) => op<Org>('hub_org', { id }, w));
+  const o = await act(`open-${id}`, (w) => rpc('hub_org', { id }, w));
   if (o) shown.set(o);
 };
 const refresh = (o: Org | { left: string } | { deleted: true } | undefined) => {

@@ -12,7 +12,7 @@ import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { CircularProgress } from '../ui/progress';
 import { radius } from '../ui/shape';
-import { op } from '../api';
+import { rpc } from '../api';
 import { ask as cachedAsk, kept as keptAnswer } from '../query';
 import { uiLocale } from '../store';
 import { here } from '../scope';
@@ -35,10 +35,10 @@ export const dayOf = (iso: string | undefined) => {
 
 /** What favorites one keeps: asked once, kept as one presses ♡. null until it is known (or signed out). */
 const kept = signal<Set<string> | null>(null);
-async function loadKept() {
+async function loadKept(w = here()) {
   if (!account()) return kept.set(null);
   try {
-    const r = await cachedAsk(['hub_favorites'], () => op<{ favorites: { name: string }[] }>('hub_favorites'));
+    const r = await cachedAsk(['hub_favorites'], () => rpc('hub_favorites', {}, w));
     kept.set(new Set(r.favorites.map((f) => f.name)));
   } catch {
     kept.set(null);
@@ -55,7 +55,7 @@ export function FavoriteButton(props: { c: HubCard; onCount: (n: number) => void
       const w = here();
       const was = on();
       busy.set(true);
-      void op<{ favorites?: number }>(was ? 'hub_unfavorite' : 'hub_favorite', { name: props.c.name })
+      void (was ? rpc('hub_unfavorite', { name: props.c.name }, w) : rpc('hub_favorite', { name: props.c.name }, w))
         .then((r) =>
           w.run(() => {
             const next = new Set(kept() ?? []);
@@ -152,7 +152,7 @@ export function MarketDetail(props: { o: Online; open: Signal<HubCard | null>; o
       // a package's page opened again shows its items at once (query.ts)
       const known = keptAnswer<{ items?: Omit<HubItem, 'package'>[] }>(['hub_info', name]);
       if (known) items.set((known.items ?? []).map((i) => ({ ...i, package: c() }) as HubItem));
-      void cachedAsk(['hub_info', name], () => op<{ items?: Omit<HubItem, 'package'>[] }>('hub_info', { name })).then(
+      void cachedAsk(['hub_info', name], () => rpc('hub_info', { name }, w)).then(
         (r) => w.run(() => props.open()?.name === name && items.set((r.items ?? []).map((i) => ({ ...i, package: c() }) as HubItem))),
         () => w.run(() => known || items.set([])),
       );
