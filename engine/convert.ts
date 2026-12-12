@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
-import { cameraProps } from '../core/depth.ts';
+import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
@@ -141,11 +141,12 @@ function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: n
     return `${name}={${val(first)}}`;
   }
   // the keys as the author wrote them, when they draw every frame as core does (opacity is drawn clamped)
-  if (authored) {
+  const keys = simplify(ts, vs, tolerance(name));
+  // (unless they are only straight lines, already baked, and fewer keys draw the same)
+  if (authored && !(authored.every((k) => !k.written || k.written === 'ease: "hold"') && authored.length > keys.length)) {
     const drawn = name === 'opacity' ? (v: number) => Math.max(0, Math.min(1, v)) : (v: number) => v;
     if (ts.every((t, i) => Math.abs(drawn(sampleKeys(authored, t)) - vs[i]!) <= tolerance(name))) return `${name}={${writeKeys(authored)}}`;
   }
-  const keys = simplify(ts, vs, tolerance(name));
   return `${name}={[${keys.map(([t, v]) => `{ at: ${sec(Math.max(0, t))}, value: ${val(v)} }`).join(', ')}]}`;
 }
 
@@ -264,15 +265,32 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
   if (g.camera) {
     const cam = g.camera;
     const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
+    // a focus that follows an element ("@hero") is that element's depth when it starts there (checked on every frame
+    // below, as all authored keys are), until the engine reads focus="@id"
+    const zOf = (v: unknown, at: number) => {
+      const id = typeof v === 'string' ? FOCUS_REF.exec(v)?.[1] : undefined;
+      return id === undefined ? v : (zAt(c, id, at) ?? 0);
+    };
+    const keyed: CompiledLayer = focusRefs(cam).length
+      ? {
+          ...cam,
+          props: { ...cam.props, focus: zOf(cam.props.focus, g.start) as CompiledLayer['props'][string] },
+          anim: cam.anim.map((s) =>
+            s.prop === 'focus' ? { ...s, from: zOf(s.from, g.start + s.at) as typeof s.from, to: zOf(s.to, g.start + s.at + (s.dur ?? 0)) as typeof s.to } : s,
+          ),
+        }
+      : cam;
+    // its keys as the author wrote them, when they draw every frame as core does
+    const C = (k: string, d: number, f: Track) => attr(k, f, n0, n1, fps, g.start, d, authoredKeys(keyed, k, c, theme, g.start));
     const a = [
-      attr('x', (n) => Number(p(n).x) || 0, n0, n1, fps, g.start, 0),
-      attr('y', (n) => Number(p(n).y) || 0, n0, n1, fps, g.start, 0),
-      attr('z', (n) => Number(p(n).z) || 0, n0, n1, fps, g.start, 0),
-      attr('lens', (n) => Number(p(n).lens) || 0, n0, n1, fps, g.start, 0),
-      attr('zoom', (n) => (p(n).zoom === undefined ? 1 : Number(p(n).zoom)), n0, n1, fps, g.start, 1),
-      attr('roll', (n) => Number(p(n).roll) || 0, n0, n1, fps, g.start, 0),
-      attr('aperture', (n) => Number(p(n).aperture) || 0, n0, n1, fps, g.start, 0),
-      attr('focus', (n) => Number(p(n).focus) || 0, n0, n1, fps, g.start, 0),
+      C('x', 0, (n) => Number(p(n).x) || 0),
+      C('y', 0, (n) => Number(p(n).y) || 0),
+      C('z', 0, (n) => Number(p(n).z) || 0),
+      C('lens', 0, (n) => Number(p(n).lens) || 0),
+      C('zoom', 1, (n) => (p(n).zoom === undefined ? 1 : Number(p(n).zoom))),
+      C('roll', 0, (n) => Number(p(n).roll) || 0),
+      C('aperture', 0, (n) => Number(p(n).aperture) || 0),
+      C('focus', 0, (n) => Number(p(n).focus) || 0),
     ].filter(Boolean);
     const shutter = Number(p(n0).motionBlur) || 0;
     if (shutter) a.push(`shutter={${num(shutter)}}`);
