@@ -94,6 +94,19 @@ jobs:
         with:
           path: ~/.cache/moga-tla
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
+      # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
+      - if: ${{ matrix.model == 'bake-cache' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - if: ${{ matrix.model == 'bake-cache' }}
+        id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - if: ${{ matrix.model == 'bake-cache' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: ${{ matrix.model == 'bake-cache' }}
+        run: pnpm exec playwright install --only-shell chromium
       - run: node formal/${{ matrix.model }}/check.mjs
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
