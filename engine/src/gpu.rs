@@ -93,6 +93,10 @@ struct LayerData {
     lut: [f32; 4],
     lut_min: [f32; 4],
     lut_max: [f32; 4],
+    /// turned in depth: from frame pixels to the flat layer's (3 × 3, row by row; w of the last row 1 when set)
+    warp0: [f32; 4],
+    warp1: [f32; 4],
+    warp2: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -113,6 +117,8 @@ struct Open {
     blur: f32,
     /// what has been drawn into it so far, in frame px (empty until something is)
     area: [f32; 4],
+    /// turned in depth: from the flat layer's frame px to where it is seen
+    warp: Option<[f64; 9]>,
 }
 
 const EMPTY: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -625,6 +631,7 @@ impl Renderer {
                     mask,
                     streak,
                     blur,
+                    warp,
                 } => {
                     let l = match clip {
                         Some((m, [cw, ch], radii)) => {
@@ -696,7 +703,16 @@ impl Renderer {
                         Some(MaskMode::Luma) => 2.0,
                         Some(MaskMode::Inverse) => 3.0,
                     };
+                    if let Some(inv) = warp.and_then(|w| crate::inv3(&w)) {
+                        let f = inv.map(|v| v as f32);
+                        l.warp0 = [f[0], f[1], f[2], 0.0];
+                        l.warp1 = [f[3], f[4], f[5], 0.0];
+                        l.warp2 = [f[6], f[7], f[8], 1.0];
+                        // laid down anywhere it lands: its bounds are worked out from what is drawn into it
+                        l.bounds = full;
+                    }
                     open.push(Open {
+                        warp: *warp,
                         layer: l,
                         blur: *blur,
                         area: EMPTY,
@@ -750,6 +766,29 @@ impl Renderer {
                         reach + l.streak[1].abs() / 2.0 + 1.0,
                     );
                     l.bounds = meet(l.bounds, spread);
+                    if let Some(w) = o.warp {
+                        // where the flat drawing's corners are seen (all of the frame if one is behind the eye)
+                        let mut seen = EMPTY;
+                        for (x, y) in [
+                            (spread[0], spread[1]),
+                            (spread[2], spread[1]),
+                            (spread[0], spread[3]),
+                            (spread[2], spread[3]),
+                        ] {
+                            let (x, y) = (x as f64, y as f64);
+                            let z = w[6] * x + w[7] * y + w[8];
+                            if z <= 1e-6 {
+                                seen = full;
+                                break;
+                            }
+                            let p = [
+                                ((w[0] * x + w[1] * y + w[2]) / z) as f32,
+                                ((w[3] * x + w[4] * y + w[5]) / z) as f32,
+                            ];
+                            seen = union(seen, [p[0], p[1], p[0], p[1]]);
+                        }
+                        l.bounds = clamp_bounds(inflate(seen, 1.0, 1.0), full);
+                    }
                     let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
                     if shows && o.blur > 0.0 {
                         // separable: across into the free texture one deeper, then down back into its own

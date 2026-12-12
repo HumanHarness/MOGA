@@ -224,6 +224,10 @@ pub enum Item {
         /// Gaussian blur, standard deviation in its own units (CSS `filter: blur()`)
         #[serde(default)]
         blur: f64,
+        /// turned in depth and seen in perspective: the layer, drawn flat, is laid down through this projective map
+        /// (3 × 3, row by row) of its own units (after `matrix`), as CSS's rotateX/rotateY with perspective() draws it
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warp: Option<[f64; 9]>,
     },
     /// ends a masked push's mask; its content follows
     MaskEnd,

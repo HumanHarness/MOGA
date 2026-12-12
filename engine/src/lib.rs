@@ -140,6 +140,8 @@ pub enum Op {
         streak: Option<[f32; 2]>,
         /// Gaussian blur, standard deviation in screen pixels (0 none)
         blur: f32,
+        /// turned in depth: from the flat layer's frame pixels to where it is seen (3 × 3, row by row)
+        warp: Option<[f64; 9]>,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -303,8 +305,17 @@ impl Painter {
                     mask,
                     streak,
                     blur,
+                    warp,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // the turn, from the flat layer's frame pixels to where it is seen: m · H · m⁻¹
+                    let warp = warp.map(|h| {
+                        let a = m.as_coeffs();
+                        let am = [a[0], a[2], a[4], a[1], a[3], a[5], 0.0, 0.0, 1.0];
+                        let i = m.inverse().as_coeffs();
+                        let ai = [i[0], i[2], i[4], i[1], i[3], i[5], 0.0, 0.0, 1.0];
+                        mul3(&mul3(&am, &h), &ai)
+                    });
                     // a grade's table, read once and kept in the frame's list
                     let grade = grade.as_ref().map(|g| {
                         let lut = g.lut.as_deref().and_then(|src| {
@@ -352,7 +363,8 @@ impl Painter {
                         || mask.is_some()
                         || streak.is_some()
                         || blur > 0.0
-                        || grade.is_some();
+                        || grade.is_some()
+                        || warp.is_some();
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
@@ -370,6 +382,7 @@ impl Painter {
                             mask: *mask,
                             streak,
                             blur,
+                            warp,
                         });
                     }
                     stack.push((m, opens));
@@ -1037,6 +1050,7 @@ impl Painter {
                                 mask: None,
                                 streak: None,
                                 blur,
+                                warp: None,
                             });
                         }
                         soft = blur;
@@ -1113,6 +1127,38 @@ impl Prims {
         self.gradients.push(g.lay(w, h, to_px));
         Some(self.gradients.len() as u32 - 1)
     }
+}
+
+fn mul3(a: &[f64; 9], b: &[f64; 9]) -> [f64; 9] {
+    let mut o = [0.0; 9];
+    for r in 0..3 {
+        for c in 0..3 {
+            o[r * 3 + c] = (0..3).map(|k| a[r * 3 + k] * b[k * 3 + c]).sum();
+        }
+    }
+    o
+}
+
+/// The inverse of a 3 × 3 map (None when it has none).
+pub fn inv3(m: &[f64; 9]) -> Option<[f64; 9]> {
+    let [a, b, c, d, e, f, g, h, i] = *m;
+    let (ca, cb, cc) = (e * i - f * h, f * g - d * i, d * h - e * g);
+    let det = a * ca + b * cb + c * cc;
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let k = 1.0 / det;
+    Some([
+        ca * k,
+        (c * h - b * i) * k,
+        (b * f - c * e) * k,
+        cb * k,
+        (a * i - c * g) * k,
+        (c * d - a * f) * k,
+        cc * k,
+        (b * g - a * h) * k,
+        (a * e - b * d) * k,
+    ])
 }
 
 fn is_svg(src: &str) -> bool {
@@ -1200,6 +1246,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 mask: None,
                 streak: None,
                 blur: 0.0,
+                warp: None,
             });
         }
         let opacity = if layer { 1.0 } else { b.opacity };

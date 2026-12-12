@@ -47,6 +47,9 @@ struct LayerPrim {
   lut: vec4<f32>,     // where the LUT's entries start in segs (after the segments), its size (0: none)
   lut_min: vec4<f32>,
   lut_max: vec4<f32>,
+  warp0: vec4<f32>,   // turned in depth: frame pixels to the flat layer's, row by row (warp2.w 1 when set)
+  warp1: vec4<f32>,
+  warp2: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -247,6 +250,9 @@ fn layer_fs(in: Out) -> @location(0) vec4<f32> {
 
 fn layer_color(in: Out) -> vec4<f32> {
   let l = layers[in.index];
+  if (l.warp2.w > 0.5) {
+    return warped(l, in.pos.xy);
+  }
   var k = l.inv_t.w;
   if (l.clip.z > 0.0) {
     k = k * coverage(rounded4(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, l.corners), l.inv_t.z);
@@ -271,6 +277,35 @@ fn layer_color(in: Out) -> vec4<f32> {
 // A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
 // light, contrast about 18 % grey, saturation against Rec. 709 luma, back to display values, then the LUT, and the
 // graded picture mixed over the untouched one.
+// A layer turned in depth: each pixel where it is seen reads the flat layer where that point was drawn, between
+// its four nearest pixels
+fn warped(l: LayerPrim, px: vec2<f32>) -> vec4<f32> {
+  let h = vec3(px, 1.0);
+  let z = dot(l.warp2.xyz, h);
+  if (z <= 0.0) {
+    return vec4(0.0);
+  }
+  let p = vec2(dot(l.warp0.xyz, h), dot(l.warp1.xyz, h)) / z;
+  var k = l.inv_t.w;
+  if (l.clip.z > 0.0) {
+    k = k * coverage(rounded4(to_local(l.inv, l.inv_t, p), l.clip.xy, l.corners), l.inv_t.z);
+  }
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let q = p - 0.5;
+  let i0 = vec2<i32>(floor(q));
+  let f = q - floor(q);
+  var c = vec4(0.0);
+  for (var j = 0; j < 4; j++) {
+    let o = vec2<i32>(j & 1, j >> 1);
+    let at = i0 + o;
+    let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+    if (all(at >= vec2(0)) && all(at < size)) {
+      c += textureLoad(layer_tex, at, 0) * w;
+    }
+  }
+  return graded(l, c) * k;
+}
+
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
   return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
 }
