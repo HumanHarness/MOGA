@@ -1,0 +1,13 @@
+//! The value of anything at time `t`: MOGA's time evaluation in Rust, the same on the desktop, in the browser (Wasm)
+//! and on phones, where the preview runs in the app's own process. What the TypeScript core (`core/`) works out per
+//! frame moves here, one part at a time, each checked against the TypeScript's numbers
+//! (`engine/eval-golden.ts` writes them, the tests read them back).
+//!
+//! - [`ease`]: springs, CSS cubic beziers, the named curves
+//! - [`keys`]: a keyframed number at `t` (hold, linear, smooth, bezier; handles; the presets)
+
+pub mod ease;
+pub mod keys;
+
+#[cfg(test)]
+mod golden;

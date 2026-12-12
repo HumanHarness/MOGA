@@ -3,6 +3,7 @@
   "singleQuote": true,
   "ignorePatterns": [
     "examples/**/golden/**",
+    "engine/fixture/eval/**",
     "skills/extract-taste/measure.mjs",
     "skills/extract-taste/canvas/**",
     "examples/**/media/**",
