@@ -383,6 +383,12 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   the wgpu engine's next), the gestures are pure (`core/transform-gesture.ts`), and the drag is a held value
   (`studio/features/held-transform.ts`). A motion path drawn on the frame is TB36; `studio/test/transform-box.test.tsx`
   moves the headline of `intro` on the frame and undoes it.
+- **Then (TB36).** The motion path on the frame ([§7.20](#motion-path)): the one picked element whose x or y has
+  keyframes shows the line its anchor travels, a dot per frame and a square per keyframe; a square dragged writes one
+  `transform_elements` at that keyframe's time (its last moment, the element's end, counts as drawn so its last
+  keyframe can move). `studio/features/motion-path.tsx`; `studio/test/motion-path.test.tsx` drags `intro-glow`'s second
+  square and undoes it. Curved paths with their own handles wait for the wgpu position model.
+- **Then.** Keyframe rows a little taller (34, from 28) so the number field has room above and below.
 - **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
   each keyframe by its ease; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
   scale beside its linear X.
@@ -798,6 +804,23 @@ the frame), and `hit(t, x, y)` the elements under a point as drawn. The WebView 
 (`runtime/box-frame.ts`, read from its layout and checked against the browser's own box); the wgpu engine answers the
 same (`Comp::boxes`, `Comp::hit`), so the gestures (`core/transform-gesture.ts`) and the box
 (`studio/features/transform-box.tsx`) do not change when the preview does.
+
+### 7.20 The motion path on the frame
+
+<a id="motion-path"></a>
+
+As in After Effects: for the one picked element whose `x` or `y` has keyframes, the frame shows the path its anchor
+travels from its first keyframe to its last, a dot at every frame (close together where it moves slowly, apart where
+fast) and a square at each keyframe, filled when the playhead is on it. A square pressed (before the transform box takes
+the press) and dragged moves that keyframe's place: the path bends to it while dragged, and letting go writes one
+`transform_elements` at the keyframe's time, one undo. A value with keyframes gets its keyframe there moved; one without
+(only `x` keyed, say) moves where it rests, so the whole path shifts on that axis.
+
+The path is worked out from the element's values over time, mapped into the frame by the renderer's box at the playhead
+(its parent space and where its anchor is drawn): a parent or camera that moves over time is taken as it is at the
+playhead. Not yet: a path for a value moved by a preset, several picked elements at once, and curved paths with their
+own handles (spatial tangents, [§7.18](#interpolation)), which come with the wgpu position model (`position` keys with
+`path: { in, out }`).
 
 ## 8. Checking it
 

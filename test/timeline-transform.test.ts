@@ -26,6 +26,14 @@ test('transform_elements: move, scale and turn around a pivot; keyframed values 
         { id: 'a', type: 'shape', props: { x: 50, y: 50, w: 20, h: 20 } },
         { id: 'b', type: 'shape', props: { x: 150, y: 50, w: 20, h: 20 } },
         { id: 'k', type: 'shape', start: 1, props: { x: 0, y: 50, w: 10, h: 10 }, anim: [{ prop: 'x', from: 0, to: 100, at: 0, dur: 4, ease: 'linear' }] },
+        {
+          id: 'e',
+          type: 'shape',
+          start: 0,
+          end: 2,
+          props: { x: 0, y: 0, w: 10, h: 10 },
+          anim: [{ prop: 'x', from: 0, to: 100, at: 0, dur: 2, ease: 'linear' }],
+        },
         { id: 'g', type: 'composition', elements: [{ id: 'inner', type: 'shape', props: { x: 1, y: 1, w: 2, h: 2 } }] },
       ],
     },
@@ -52,6 +60,15 @@ test('transform_elements: move, scale and turn around a pivot; keyframed values 
     ],
   );
   assert.equal(el('k').props!.y, 55);
+  // at e's very end, where its last keyframe is: that keyframe moves
+  await run('transform_elements', { composition: 'tf', elements: ['e'], at: 2, move: { x: 10, y: 0 } });
+  assert.deepEqual(
+    el('e')
+      .anim!.filter((s) => s.prop === 'x')
+      .map((s) => [s.at, s.from, s.to]),
+    [[0, 0, 110]],
+  );
+  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['e'], at: 2.5, move: { x: 1, y: 0 } }), /not drawn at 2.5s/);
   await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['k'], at: 0.5, move: { x: 1, y: 0 } }), /not drawn at 0.5s/);
   await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['inner'], at: 0, move: { x: 1, y: 0 } }), /inside a group/);
   await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['a'], at: 0 }), /takes move, scale, rotate or anchor/);

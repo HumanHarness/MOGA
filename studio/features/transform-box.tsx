@@ -16,6 +16,7 @@ import { cancelTransform, dropTransform, holdTransform, transformShown, type Tra
 import { DRAG_SLOP } from './double-press';
 import { drawn, followed, pickAt } from './preview-stage';
 import { rows } from './timeline-rows';
+import { pathCancel, pathMove, pathPress, pathRelease } from './motion-path';
 
 /** A handle's size and its reach (screen points). */
 const HANDLE = 8;
@@ -40,6 +41,8 @@ const frameSize = () => ({ w: untracked(timeline)?.width ?? 1920, h: untracked(t
 
 /** A press on the frame (k: screen points per frame pixel): whether the transform box takes it. */
 export function transformPress(e: Point, k: number): boolean {
+  // a keyframe's square on the motion path is pressed before the box (motion-path.tsx)
+  if (pathPress(e, k)) return true;
   const boxes = untracked(pickedBoxes);
   const name = untracked(composition);
   const g = name ? grab(boxes, [e.locationX / k, e.locationY / k], REACH / k, !!(e.modifiers?.platform || e.modifiers?.control)) : null;
@@ -70,6 +73,7 @@ export function transformPress(e: Point, k: number): boolean {
 
 /** The pointer moved: once past the slop the drag is the box's, held (held-transform.ts). Whether it is. */
 export function transformMove(e: Point, k: number): boolean {
+  if (pathMove(e, k)) return true;
   const d = untracked(dragging);
   if (!d) return false;
   const to: Pt = [e.locationX / k, e.locationY / k];
@@ -82,6 +86,7 @@ export function transformMove(e: Point, k: number): boolean {
 
 /** The pointer let go: a drag is written, one change. Whether there was one (else the press was a click). */
 export function transformRelease(): boolean {
+  if (pathRelease()) return true;
   const d = untracked(dragging);
   dragging.set(null);
   if (!d?.moved) return false;
@@ -90,6 +95,7 @@ export function transformRelease(): boolean {
 }
 
 export function transformCancel() {
+  pathCancel();
   const d = untracked(dragging);
   dragging.set(null);
   if (d?.moved) cancelTransform(d.held);
