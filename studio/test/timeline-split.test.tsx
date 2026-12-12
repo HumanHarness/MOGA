@@ -1,6 +1,6 @@
 // B on the web target: the intro clip picked on the timeline, the playhead dragged into its middle, B splits it in two
 // at the playhead (split_element): the second part shows as its own row right above, starting where the first ends,
-// and one undo puts it back; Delete then takes the picked clip out and undo brings it back. Pictures land in out/studio-nsh/timeline-split-*.png.
+// and one undo puts it back; Alt+] trims its tail to the playhead; Delete then takes the picked clip out and undo brings it back. Pictures land in out/studio-nsh/timeline-split-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open: nsh test --target web test/timeline-split.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -50,6 +50,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('mod+z');
     await app.wait(2000);
     expect(app.layout('id:timeline-clip-intro-2')).toBeNull();
+    expect(Math.abs(app.layout('id:timeline-clip-intro')!.width - clip.width)).toBeLessThan(2);
+
+    // Alt+] trims the picked clip's tail to the playhead (trim_elements to); one undo puts it back
+    await app.drag('id:timeline-clip-intro', { x: 0, y: 0 });
+    await app.wait(400);
+    await app.keyboard.press('alt+]');
+    await app.wait(2000);
+    const cut = app.layout('id:timeline-clip-intro')!;
+    expect(Math.abs(cut.x + cut.width - mid)).toBeLessThan(12);
+    expect(Math.abs(cut.x - clip.x)).toBeLessThan(2);
+    await app.press('id:toolbar-close');
+    await app.wait(400);
+    await app.screenshot(out(`timeline-trim-playhead-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.wait(2000);
     expect(Math.abs(app.layout('id:timeline-clip-intro')!.width - clip.width)).toBeLessThan(2);
 
     // Delete takes the picked clip out (delete_elements), its row with it; one undo brings it back

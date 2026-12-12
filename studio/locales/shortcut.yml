@@ -421,3 +421,23 @@ shortcut.ripple_delete:
   de: 'Auswahl löschen und Lücke schließen'
   fr: 'Supprimer la sélection et refermer le vide'
   pt: 'Excluir o escolhido e fechar o espaço'
+shortcut.trim_head:
+  en: 'Trim the picked element to start at the playhead'
+  zh: '把选中元素的开头裁到播放头'
+  zh-Hant: '把選取元素的開頭裁到播放頭'
+  ja: '選択した要素の先頭を再生ヘッドまでトリム'
+  ko: '선택한 요소의 시작을 재생 헤드까지 자르기'
+  es: 'Recortar el inicio del elemento elegido hasta el cabezal'
+  de: 'Anfang des gewählten Elements bis zum Abspielkopf trimmen'
+  fr: "Rogner le début de l'élément choisi à la tête de lecture"
+  pt: 'Aparar o início do elemento escolhido até o cursor'
+shortcut.trim_tail:
+  en: 'Trim the picked element to end at the playhead'
+  zh: '把选中元素的结尾裁到播放头'
+  zh-Hant: '把選取元素的結尾裁到播放頭'
+  ja: '選択した要素の末尾を再生ヘッドまでトリム'
+  ko: '선택한 요소의 끝을 재생 헤드까지 자르기'
+  es: 'Recortar el final del elemento elegido hasta el cabezal'
+  de: 'Ende des gewählten Elements bis zum Abspielkopf trimmen'
+  fr: "Rogner la fin de l'élément choisi à la tête de lecture"
+  pt: 'Aparar o fim do elemento escolhido até o cursor'

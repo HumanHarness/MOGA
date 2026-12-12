@@ -299,6 +299,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   a locked track or element, a part of a sequence, and a move that would run it into another on its track; dragging
   onto another track in the Studio, and overwrite or insert, are still to come. The monkey's move entry moves by
   frames this way half the time in a layer composition.
+- **Then (TB23).** Alt+[ and Alt+] trim the picked element's head or tail to the playhead's frame
+  (`trim_elements { edge, to }`, `studio/features/timeline-split.ts`), against the rows' version; a playhead past the
+  other edge, or a locked element, is refused with the operation's words.
 
 ## 7. Interactions
 
