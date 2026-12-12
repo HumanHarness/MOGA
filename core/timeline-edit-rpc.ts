@@ -77,6 +77,10 @@ export const timelineEditInputs = {
       ...editFields,
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
       track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
+      row: {
+        type: 'string',
+        description: 'Layer compositions, one element: the element whose row it goes into (drawn above it when moved up, below it when moved down)',
+      },
       overwrite: { type: 'boolean', description: 'Track compositions, one element: take out what it lands on (trim what it covers in part)' },
       insert: {
         type: 'boolean',

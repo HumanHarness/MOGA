@@ -67,3 +67,28 @@ test('move_elements in a track composition: onto another track; refused into ano
   await assert.rejects(run('move_elements', { composition: 'reel', elements: ['b'], by: 5, base }), /changed since/);
   assert.equal((await run('move_elements', { composition: 'reel', elements: ['c'], by: 5, base })).elements[0].start, 0.5);
 });
+
+test('move_elements row in a layer composition: into the row of another, above it moved up, below it moved down; one undo', async () => {
+  await put('rows', {
+    version: 2,
+    meta,
+    elements: [shape('a', undefined, 0, 2), shape('b', undefined, 0, 2), shape('c', undefined, 0, 2), shape('d', undefined, 0, 2)],
+  });
+  const order = () =>
+    doc('rows')
+      .elements!.map((e) => e.id)
+      .join('');
+  // d is the top row: a moved up into it is drawn over d, and by a frame later too
+  await run('move_elements', { composition: 'rows', elements: ['a'], by: 1, row: 'd' });
+  assert.equal(order(), 'bcda');
+  assert.equal(el('rows', 'a').start, 0.1);
+  // moved down into b's row: under b
+  await run('move_elements', { composition: 'rows', elements: ['d'], by: 0, row: 'b' });
+  assert.equal(order(), 'dbca');
+  await run('undo', {});
+  assert.equal(order(), 'bcda');
+  await run('undo', {});
+  assert.equal(order(), 'abcd');
+  await assert.rejects(run('move_elements', { composition: 'rows', elements: ['a', 'b'], by: 0, row: 'd' }), /row moves one element/);
+  await assert.rejects(run('move_elements', { composition: 'rows', elements: ['a'], by: 0, row: 'nope' }), /nope/);
+});

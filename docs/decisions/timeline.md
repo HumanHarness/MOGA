@@ -352,6 +352,12 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   its own elements), at rate 1, not keyframed in its `in`. The menu is one per lane, for the clip under the pointer, so
   a clip redrawn while dragged keeps its view. The seed gains `street`, a track composition with one video, for
   `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot is still to come.
+- **Then (TB32).** A layer moved to another row: `move_elements { row }` (layer compositions, one element) puts it in the
+  row of that element in draw order, drawn over it when moved up and under it when moved down, with `by` in the same
+  change; refused with several elements, in a track composition, or inside a group. In the Studio a clip's body dragged
+  up or down in a layer composition goes into the row under the hand (the same `trackAt` as tracks; a locked layer's
+  row is passed, since it is not changed), one write when let go; `studio/test/timeline-move-row.test.tsx` drags the
+  intro's kicker two rows up. Members of group layers (`I9`) are left to the group TB.
 
 ## 7. Interactions
 
