@@ -1,7 +1,7 @@
 // Live sync of compositions in TSX under random edits (docs/decisions/tsx-format.md#recommend): every TSX file of the
 // engine's format in the repository, synced between several copies while each changes it at random and at once:
-// attributes set, elements added (several copies under one id, under one parent or another), elements removed and
-// reordered, comments, the whole file written in another layout (as an agent or a person does), the file left not
+// attributes set, elements added (several copies under one id, under one parent or another), elements removed (by
+// another copy too) and made again under their id, reordered, comments, the whole file written in another layout (as an agent or a person does), the file left not
 // parsing for a while and edited meanwhile, then fixed; sockets dropping. At the end every copy has the same bytes,
 // each file in its canonical layout, nothing held back, every element added and kept is there, and the last value its
 // copy gave it is too. Seeded, so a failing seed replays (SEED=7 runs that one alone): SEEDS=60 COPIES=4 STEPS=60 DROPS=1 for a longer run; FILES=3
@@ -132,7 +132,10 @@ for (let seed = 1; seed <= SEEDS; seed++) {
           kept.get(e.attrs.k!.slice(1, -1))!.v = v;
         }
       } else if (op < 0.58) {
-        const mine = all.filter((e) => kept.get(e.attrs.k?.slice(1, -1) ?? '')?.copy === k);
+        // an element added removed, often by its own copy, else by another (which then often makes another under its
+        // id: a removal that reaches the room late must not take the new one)
+        const anyone = r() < 0.4;
+        const mine = all.filter((e) => e.attrs.k && (anyone || kept.get(e.attrs.k.slice(1, -1))?.copy === k));
         if (mine.length) {
           const e = pick(mine);
           for (const x of all) x.children = x.children.filter((y) => y !== e);
@@ -197,3 +200,49 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     for (const c of copies) c.stop();
   });
 }
+
+test('an element removed and made again under its id stays, though another copy removed the first one while its file did not parse', async () => {
+  const room = memoryRoom();
+  const start = `export default (\n  <Composition id="c" width={100} height={100} fps={30} duration={1}>\n    <Text id="title" text="old" />\n  </Composition>\n);\n`;
+  const f = 'compositions/c.tsx';
+  const copies: LiveSync[] = [];
+  for (let i = 0; i < 2; i++) {
+    const c = new LiveSync(project(i === 0 ? { 'moga.json': { name: 'P' }, [f]: start } : { 'moga.json': { name: 'empty' } }), 'room-born', {
+      token: () => 'good',
+      connect: () => room.connect('good'),
+      gather: 0,
+    });
+    c.start();
+    await settle();
+    copies.push(c);
+  }
+  const [a, b] = copies as [LiveSync, LiveSync];
+  const put = (c: LiveSync, text: string) => {
+    fs.writeFileSync(path.join(c.dir, f), text);
+    c.noteWrite(path.join(c.dir, f));
+  };
+  const tree = (c: LiveSync) => parseTsx(fs.readFileSync(path.join(c.dir, f), 'utf8'));
+  // b starts typing, and removes the title in what it types
+  const typing = tree(b);
+  typing.root[0]!.children = [];
+  put(b, `${printTree(typing)}\n<Text id="half`);
+  await settle();
+  // meanwhile a removes the title, and makes a new one under its id
+  const t = tree(a);
+  t.root[0]!.children = [];
+  put(a, printTree(t));
+  await settle();
+  t.root[0]!.children = [{ id: 'title', tag: 'Text', attrs: { text: '"new"' }, children: [] }];
+  put(a, printTree(t));
+  await settle();
+  // b's file parses again: its removal was of the old title, not of the new one
+  put(b, printTree(typing));
+  for (let i = 0; i < 4; i++) await settle();
+  for (const c of copies) assert.deepEqual(c.status().held ?? [], []);
+  assert.equal(fs.readFileSync(path.join(a.dir, f), 'utf8'), fs.readFileSync(path.join(b.dir, f), 'utf8'), 'copies differ');
+  assert.deepEqual(
+    tree(a).root[0]!.children.map((e) => e.attrs.text),
+    ['"new"'],
+  );
+  for (const c of copies) c.stop();
+});

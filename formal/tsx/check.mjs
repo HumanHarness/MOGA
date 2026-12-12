@@ -20,6 +20,9 @@ const EXPECT = {
   // an element this copy added went in under another id, and the copy goes on measuring its edits by the old id: its
   // edit to the element it added after adding it is lost
   NoMove: 'NoLostEdit violated',
+  // a change says nothing of which element it was made to, only its id: an element removed and made again under its id
+  // is removed again by a copy that removed the old one and had not yet heard so
+  NoBorn: 'NoLostAdd violated',
 };
 
 check(here, 'Tsx', EXPECT);

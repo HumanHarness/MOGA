@@ -49,6 +49,7 @@ export type { Agreed, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running'; later?: 'queued'; [k: string]: unknown };
 
+const READS = { keys: true, born: true } as const; // its hello: it reads `@<prop>` keyframes, birth stamps (BORN)
 export class LiveSync {
   readonly dir: string;
   readonly room: string;
@@ -61,8 +62,7 @@ export class LiveSync {
   /** This copy's id while it runs, said on hello: the room names it by it and keeps the last of its numbers applied. */
   private readonly id = crypto.randomUUID();
   /** The last number this copy gave a change. */ private seq = 0;
-  /** The link to the room: one change on its way at a time, so a change never lands after another copy's later one. */
-  private link: Link = { s: 'connecting' };
+  /** the link to the room: one change on its way at a time (never after another copy's later one) */ private link: Link = { s: 'connecting' };
   /** This copy's name in the room. */ private you = '';
   /** The room takes keyframes per prop (`@<prop>`, sync.md#keyframes), as its hello's answer said. */ private keys = false;
   /** Files written here since the room last agreed with them. */ private dirty = new Set<string>();
@@ -382,7 +382,7 @@ export class LiveSync {
       // a copy that has the project says which revision, and catches up from it; a new one gets the whole project. Its
       // id and last number: the answer says whether the change on its way when the socket dropped was applied
       const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}), ...(this.o.fp ? { fp: this.o.fp } : {}) };
-      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, keys: true, ...has });
+      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, ...READS, ...has });
     };
     s.onmessage = (e) => {
       let m: FromRoom;

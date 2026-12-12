@@ -338,9 +338,11 @@ merges: children are an id-keyed array (`#<id>`, order a change of its own), att
   edits between too, so an edit it made to its element after adding it lands on it and not on the other (also while
   the file is held). Ids are unique among an element's children (the parser refuses two), which is where the free id
   is taken. References to the renamed id elsewhere in the file are not renamed: none exist in 1.0's format.
-- **An id given again after its element was removed** is that element to sync, as in any JSON file: a copy that
-  removed the old one and had not yet heard so removes the new one too (a removal wins over a concurrent edit,
-  [offline](sync.md#offline)).
+- **An id given again after its element was removed** names another element (_decided 2026-12-13 by VeReach_): the
+  room stamps every item of an id-keyed array with the revision it was made at (`$born`, kept in the room and the
+  copies' trees, never in a file on disk), and a change to an item or its removal says the stamp it saw. One made to
+  the item before is dropped instead of reaching the new one, and counted as dropped
+  ([offline](sync.md#offline)). JSON files get the same. A copy from before gets the project without stamps.
 - **What the Hub serves from the room** (a cloud project's view, its public link, `read_file` on the remote MCP
   server, the remote MCP engine's file system) prints the tree with the engine's Wasm in the Worker, once per read.
 
@@ -387,9 +389,10 @@ model, [below](#checked).
   every agent picks first, values set, removals, a file breaking and parsing again, every order of sends, answers and
   hearings. Invariants: every copy ends with the room's tree; no element added and kept is lost; a copy never sends a
   change to an element it did not touch; an edit is never written over before it was sent, while held too. The
-  correct design passes (50,299 states); four configs each take one piece out and fail as they should: no holding
-  (`NoLostEdit`), no putting back on top (`Meant`), an add over the other (`Meant`), no moving an added element in
-  what the copy measures from (`NoLostEdit`). The model found four bugs in the first version of the code, each now
+  correct design passes (48,668 states, ids given again after a removal included); five configs each take one piece
+  out and fail as they should: no holding (`NoLostEdit`), no putting back on top (`Meant`), an add over the other
+  (`Meant`), no moving an added element in what the copy measures from (`NoLostEdit`), no birth stamps
+  (`NoLostAdd`: a late removal of the old element takes the new one). The model found four bugs in the first version of the code, each now
   fixed: an edit made after adding an element that went in beside another landed on the other; an element at the old
   id that was not this copy's was moved; a held file's edit was put back on the wrong element after a move; an added
   element moved twice (beside another, then back when that one was removed) lost the edit made in between.
@@ -397,7 +400,9 @@ model, [below](#checked).
   random combinations of edits on all of them at once: attributes set, elements added (often under `title`, under the
   root or another element), values of one's own elements changed, removed, children reordered, comments added, the
   whole file written in another layout, the file left not parsing while edits go on in it and then fixed, sockets
-  dropped. At the end every copy has the same bytes, each file in its canonical layout, nothing held, every element
+  dropped, elements removed by another copy and made again under their id. A fixed case removes an element on one
+  copy while the file does not parse there, while another removes it and makes a new one under its id: the new one
+  stays (and is lost with the stamp check taken out). At the end every copy has the same bytes, each file in its canonical layout, nothing held, every element
   added and kept is there with the last value its copy gave it. Seeded (`SEED`, `SEEDS`, `COPIES`, `STEPS`, `DROPS`).
   It found a fifth bug the model's abstraction hid: an element added while the file was held, under an id another
   copy took meanwhile, replaced that copy's element when the file parsed again; it now goes in beside it.

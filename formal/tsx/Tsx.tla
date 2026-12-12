@@ -12,6 +12,9 @@
 \*     (`add`), and where the id is taken it goes in beside the other under a free id (AddFree). The copy that added it
 \*     gives it that id in what it measures its own changes between too, so an edit it made to it after adding it goes
 \*     to it and not to the other element (Move, LiveSync.measure).
+\*   - An element removed and made again under its id is another element: the room stamps each element it adds with
+\*     when it was born, and a change to an element, or its removal, says the stamp it saw; one made to the element
+\*     before is dropped (Born, core/sync-patch.ts BORN).
 \*
 \* The tree is a function from ids to an element or Absent; an element has the tag of the edit that made it (its
 \* identity, which the model's checks follow across a change of id) and one value. Socket drops and restarts are
@@ -25,9 +28,11 @@
 \*   NoLostEdit an edit made in a copy's file is never written over before it was sent (while it did not parse too)
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Copies, Ids, Values, MaxEdits, MaxAdds, Hold, Rebase, AddFree, Move
+CONSTANTS Copies, Ids, Values, MaxEdits, MaxAdds, Hold, Rebase, AddFree, Move, Born
 
-Absent == [tag |-> 0, v |-> 0]
+Absent == [tag |-> 0, v |-> 0, born |-> 0]
+\* the same element with the same value (its birth stamp aside: a copy's own add has none until the room's answer)
+Eq(x, y) == x.tag = y.tag /\ x.v = y.v
 None == [i \in {} |-> Absent]
 Empty == [i \in Ids |-> Absent]
 
@@ -44,12 +49,11 @@ VARIABLES
   touched,  \* ghost, per copy: tags it edited since its last change was sent
   unsent,   \* ghost, per copy: tag |-> the value an edit here gave it, not yet sent
   adds, dels, \* ghost: tags added, tags deleted
-  gone,     \* ghost: ids an element was removed from
   meant,    \* ghost: FALSE once a copy sent a change to an element it did not touch
   lost,     \* ghost: TRUE once an edit not yet sent was written over
   tags, edits
 
-vars == <<room, up, down, shadow, local, broken, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, gone, meant, lost, tags, edits>>
+vars == <<room, up, down, shadow, local, broken, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, meant, lost, tags, edits>>
 
 Present(t, i) == t[i] # Absent
 TagAt(t, i) == t[i].tag
@@ -57,21 +61,24 @@ TagAt(t, i) == t[i].tag
 \* core/sync-patch.ts diff: per id, a whole element (made or removed; `add` when new), its value, or (another element
 \* made under the id of one removed, which diff says as every attribute set) all of it where it still is
 Diff(a, b) ==
-  [i \in {j \in Ids : a[j] # b[j]} |->
-     IF Present(a, i) /\ Present(b, i) /\ a[i].tag # b[i].tag THEN [k |-> "put", e |-> b[i]]
-     ELSE IF Present(a, i) /\ Present(b, i) THEN [k |-> "set", v |-> b[i].v]
-     ELSE IF Present(b, i) THEN [k |-> "add", e |-> b[i]]
-     ELSE [k |-> "del"]]
+  [i \in {j \in Ids : ~Eq(a[j], b[j])} |->
+     IF Present(a, i) /\ Present(b, i) /\ a[i].tag # b[i].tag THEN [k |-> "put", e |-> b[i], b |-> a[i].born]
+     ELSE IF Present(a, i) /\ Present(b, i) THEN [k |-> "set", v |-> b[i].v, b |-> a[i].born]
+     ELSE IF Present(b, i) THEN [k |-> "add", e |-> b[i], b |-> 0]
+     ELSE [k |-> "del", b |-> a[i].born]]
 
 Free(t) == {j \in Ids : ~Present(t, j)}
 \* core/sync-patch.ts apply of one id's change: a value set on a removed element is dropped; an add where the id holds
 \* another element goes to the first free id (AddFree) or over it (before)
 ApplyOne(t, i, c) ==
-  IF c.k = "del" THEN [t EXCEPT ![i] = Absent]
+  \* a change to the element born at another revision than the one there now (removed and made again under its id
+  \* meanwhile) is dropped (Born); 0: the change's copy had not yet heard the room's stamp
+  IF Born /\ c.k \in {"del", "set", "put"} /\ c.b # 0 /\ Present(t, i) /\ t[i].born # 0 /\ t[i].born # c.b THEN t
+  ELSE IF c.k = "del" THEN [t EXCEPT ![i] = Absent]
   ELSE IF c.k = "set" THEN IF Present(t, i) THEN [t EXCEPT ![i].v = c.v] ELSE t
-  ELSE IF c.k = "put" THEN IF Present(t, i) THEN [t EXCEPT ![i] = c.e] ELSE t
-  ELSE IF ~Present(t, i) \/ t[i] = c.e \/ ~AddFree THEN [t EXCEPT ![i] = c.e]
-  ELSE IF \E j \in Ids : t[j] = c.e THEN t
+  ELSE IF c.k = "put" THEN IF Present(t, i) THEN [t EXCEPT ![i] = [c.e EXCEPT !.born = t[i].born]] ELSE t
+  ELSE IF ~Present(t, i) \/ Eq(t[i], c.e) \/ ~AddFree THEN [t EXCEPT ![i] = c.e]
+  ELSE IF \E j \in Ids : Eq(t[j], c.e) THEN t
   ELSE IF Free(t) = {} THEN t
   ELSE LET j == CHOOSE j \in Free(t) : \A k \in Free(t) : j <= k IN [t EXCEPT ![j] = c.e]
 
@@ -87,7 +94,7 @@ Apply(t, d) == ApplyIds(t, d, DOMAIN d)
 \* another of these). ms is a set of <<from, to, element>>, applied to t where t still has the element at `from`
 \* the same, keeping the element as it is in t (edited since it was sent) and judging only by `ref`
 RelabelBy(ref, t, ms) ==
-  LET ok == IF Move THEN {m \in ms : ref[m[1]] = m[3]} ELSE {} IN
+  LET ok == IF Move THEN {m \in ms : Eq(ref[m[1]], m[3])} ELSE {} IN
   [i \in Ids |-> IF \E m \in ok : m[2] = i THEN t[(CHOOSE m \in ok : m[2] = i)[1]]
                 ELSE IF \E m \in ok : m[1] = i THEN Absent ELSE t[i]]
 \* a held file's moves, in the order they came: the tree its edit started from and the file, moved alike
@@ -111,39 +118,37 @@ Init ==
   /\ broken = [c \in Copies |-> FALSE] /\ from = [c \in Copies |-> None] /\ hmoves = [c \in Copies |-> <<>>]
   /\ waiting = [c \in Copies |-> FALSE] /\ sent = [c \in Copies |-> None]
   /\ touched = [c \in Copies |-> {}] /\ unsent = [c \in Copies |-> [t \in {} |-> 0]]
-  /\ adds = {} /\ dels = {} /\ gone = {} /\ meant = TRUE /\ lost = FALSE /\ tags = 0 /\ edits = 0
+  /\ adds = {} /\ dels = {} /\ meant = TRUE /\ lost = FALSE /\ tags = 0 /\ edits = 0
 
 Edited(c, tag, v) ==
   /\ touched' = [touched EXCEPT ![c] = @ \cup {tag}]
   /\ unsent' = [unsent EXCEPT ![c] = [t \in DOMAIN @ \cup {tag} |-> IF t = tag THEN v ELSE @[t]]]
   /\ edits' = edits + 1
 
-\* an element added in the file, under the id every agent picks first (the smallest free here). Not under the id of an
-\* element removed: an element made under the id of one removed is that element to sync, as in any JSON file, so a
-\* copy that removed the old one and had not yet heard so removes the new one too (a removal wins over a concurrent
-\* edit, sync.md#offline); what is checked here is what TSX adds
+\* an element added in the file, under the id every agent picks first (the smallest free here; an id an element was
+\* removed from too, once the room has it removed: one removed and made again before this copy sent that is, to sync,
+\* that element changed, keeping its birth, as in a JSON file)
 Add(c) ==
-  /\ edits < MaxEdits /\ tags < MaxAdds /\ Free(local[c]) \ gone # {}
-  /\ LET ok == Free(local[c]) \ gone
+  /\ edits < MaxEdits /\ tags < MaxAdds /\ Free(local[c]) \cap Free(last[c]) \cap Free(shadow[c]) # {}
+  /\ LET ok == Free(local[c]) \cap Free(last[c]) \cap Free(shadow[c])
          i == CHOOSE i \in ok : \A k \in ok : i <= k
          tag == tags + 1
-     IN /\ local' = [local EXCEPT ![c][i] = [tag |-> tag, v |-> CHOOSE v \in Values : TRUE]]
+     IN /\ local' = [local EXCEPT ![c][i] = [tag |-> tag, v |-> CHOOSE v \in Values : TRUE, born |-> 0]]
         /\ tags' = tag /\ adds' = adds \cup {tag}
         /\ Edited(c, tag, CHOOSE v \in Values : TRUE)
-  /\ UNCHANGED <<room, up, down, shadow, broken, last, from, hmoves, waiting, sent, dels, gone, meant, lost>>
+  /\ UNCHANGED <<room, up, down, shadow, broken, last, from, hmoves, waiting, sent, dels, meant, lost>>
 
 Set(c, i, v) ==
   /\ edits < MaxEdits /\ Present(local[c], i) /\ local[c][i].v # v
   /\ local' = [local EXCEPT ![c][i].v = v]
   /\ Edited(c, local[c][i].tag, v)
-  /\ UNCHANGED <<room, up, down, shadow, broken, last, from, hmoves, waiting, sent, adds, dels, gone, meant, lost, tags>>
+  /\ UNCHANGED <<room, up, down, shadow, broken, last, from, hmoves, waiting, sent, adds, dels, meant, lost, tags>>
 
 \* a copy deletes an element it added (so an element added and not deleted is one someone keeps)
 Del(c, i) ==
   /\ edits < MaxEdits /\ Present(local[c], i)
   /\ local' = [local EXCEPT ![c][i] = Absent]
   /\ dels' = dels \cup {local[c][i].tag}
-  /\ gone' = gone \cup {i}
   /\ touched' = [touched EXCEPT ![c] = @ \cup {local[c][i].tag}]
   /\ unsent' = [unsent EXCEPT ![c] = [t \in DOMAIN @ \ {local[c][i].tag} |-> @[t]]]
   /\ edits' = edits + 1
@@ -151,9 +156,9 @@ Del(c, i) ==
 
 \* the file stops parsing (a person starts typing), and parses again
 Break(c) == /\ ~broken[c] /\ edits < MaxEdits /\ broken' = [broken EXCEPT ![c] = TRUE] /\ edits' = edits + 1
-            /\ UNCHANGED <<room, up, down, shadow, local, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, gone, meant, lost, tags>>
+            /\ UNCHANGED <<room, up, down, shadow, local, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, meant, lost, tags>>
 Fix(c) == /\ broken[c] /\ broken' = [broken EXCEPT ![c] = FALSE]
-          /\ UNCHANGED <<room, up, down, shadow, local, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, gone, meant, lost, tags, edits>>
+          /\ UNCHANGED <<room, up, down, shadow, local, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, meant, lost, tags, edits>>
 
 \* the tag a change at id i is about: the element it sets or adds, else the one it removes
 About(d, i, before, after) == IF d[i].k = "del" THEN before[i].tag ELSE IF d[i].k \in {"add", "put"} THEN d[i].e.tag ELSE after[i].tag
@@ -173,16 +178,19 @@ Flush(c) ==
   /\ waiting' = [waiting EXCEPT ![c] = TRUE]
   /\ touched' = [touched EXCEPT ![c] = IF broken[c] THEN @ ELSE {}]
   /\ unsent' = [unsent EXCEPT ![c] = IF broken[c] THEN @ ELSE [t \in {} |-> 0]]
-  /\ UNCHANGED <<room, down, shadow, broken, adds, dels, gone, lost, tags, edits>>
+  /\ UNCHANGED <<room, down, shadow, broken, adds, dels, lost, tags, edits>>
 
-\* RoomCore "change": applied, sent to every copy
+\* RoomCore "change": stamped, applied, sent to every copy
 Take(c) ==
   /\ up[c] # <<>>
-  /\ LET m == Head(up[c]) IN
-       /\ room' = Apply(room, m.d)
+  /\ LET m == Head(up[c])
+         \* each element added stamped with when it was born (the room's revision; here its tag, as unique)
+         d == [i \in DOMAIN m.d |-> IF m.d[i].k = "add" THEN [m.d[i] EXCEPT !.e.born = m.d[i].e.tag] ELSE m.d[i]]
+     IN
+       /\ room' = Apply(room, d)
        /\ up' = [up EXCEPT ![c] = Tail(@)]
-       /\ down' = [k \in Copies |-> Append(down[k], m)]
-  /\ UNCHANGED <<shadow, local, broken, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, gone, meant, lost, tags, edits>>
+       /\ down' = [k \in Copies |-> Append(down[k], [m EXCEPT !.d = d])]
+  /\ UNCHANGED <<shadow, local, broken, last, from, hmoves, waiting, sent, touched, unsent, adds, dels, meant, lost, tags, edits>>
 
 \* LiveSync.applyRemote: what changed here measured from the shadow with this copy's change on its way; the room's
 \* change on the shadow; this copy's change on its way (unless this is its answer) and what changed here on top; the
@@ -197,7 +205,7 @@ Hear(c) ==
          before == Apply(shadow[c], sent[c])
          \* where each element this copy's change on its way added was, and is now (whereAdded)
          moves == {<<p, q, e>> \in Ids \X Ids \X {sent[c][i].e : i \in {k \in DOMAIN sent[c] : sent[c][k].k = "add"}} :
-                     p # q /\ before[p] = e /\ landed[q] = e}
+                     p # q /\ Eq(before[p], e) /\ Eq(landed[q], e)}
          base == RelabelBy(before, before, moves)
          mine == Diff(base, RelabelBy(before, v, moves))
          next == Apply(landed, mine)
@@ -218,7 +226,7 @@ Hear(c) ==
                       /\ ~\E i \in Ids : Present(disk, i) /\ disk[i].tag = t /\ disk[i].v = unsent[c][t])
         /\ waiting' = [waiting EXCEPT ![c] = IF answered THEN FALSE ELSE @]
         /\ sent' = [sent EXCEPT ![c] = IF answered THEN None ELSE @]
-  /\ UNCHANGED <<room, up, touched, unsent, adds, dels, gone, meant, tags, edits>>
+  /\ UNCHANGED <<room, up, touched, unsent, adds, dels, meant, tags, edits>>
 
 \* a file parsing again is read with nothing to send (its edits undone): written canonically, no longer held
 Read(c) ==
@@ -227,7 +235,7 @@ Read(c) ==
   /\ local' = [local EXCEPT ![c] = View(c)]
   /\ from' = [from EXCEPT ![c] = None]
   /\ hmoves' = [hmoves EXCEPT ![c] = <<>>]
-  /\ UNCHANGED <<room, up, down, shadow, broken, waiting, sent, touched, unsent, adds, dels, gone, meant, lost, tags, edits>>
+  /\ UNCHANGED <<room, up, down, shadow, broken, waiting, sent, touched, unsent, adds, dels, meant, lost, tags, edits>>
 
 Next ==
   \/ \E c \in Copies : Add(c) \/ Break(c) \/ Fix(c) \/ Flush(c) \/ Read(c) \/ Take(c) \/ Hear(c)

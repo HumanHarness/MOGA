@@ -52,7 +52,22 @@
 // (`legacy` beside the message), and a catch-up holding one as the whole project.
 //
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import { applyAll, byProp, chunksOf, isBytes, presenceList, type Applied, type Ask, type Files, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
+import {
+  applyAll,
+  byProp,
+  chunksOf,
+  isBytes,
+  presenceList,
+  readOnly,
+  stamp,
+  unborn,
+  unbornFor,
+  type Applied,
+  type Ask,
+  type Files,
+  type FromRoom,
+  type ToRoom,
+} from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { type Env, type Who } from './base.ts';
@@ -61,7 +76,6 @@ import { keepRoomBytes } from './space.ts';
 import { DELETED } from './project-life.ts';
 import { alive, devicesOf } from './plans.ts';
 import { fits, forReader, netOf, recheck, seatFor, takenOver } from './room-seat.ts';
-import { readOnly } from '../core/sync-patch.ts';
 import { publicChanges, publicFiles, viewerMay } from './shares.ts';
 import { ShareCore, type ShareAsk, type ShareRec } from './room-share.ts';
 import { MetaCore, type MetaAsk } from './room-meta.ts';
@@ -268,7 +282,8 @@ export class RoomCore {
     const chunks = media ? chunksOf(this.files) : null;
     let counted: [string[], string[]] | null = null;
     try {
-      const applied = applyAll(this.files, m.changes);
+      // items it makes stamped with this revision (BORN): a later change to one removed and made again since is dropped
+      const applied = applyAll(this.files, stamp(m.changes, rev + 1));
       if (chunks) {
         const has = chunksOf(this.files);
         const added = [...has].filter((c) => !chunks.has(c));
@@ -383,6 +398,7 @@ type Attachment = {
   fp?: string;
   copy?: string | null;
   keys?: boolean;
+  /** reads birth stamps (BORN); a copy from before gets none */ born?: boolean;
   view?: Viewer;
   joined?: number;
   seen?: number;
@@ -608,7 +624,7 @@ export class Room {
       a.view = { token, include, checked: Date.now() };
       ws.serializeAttachment(a);
       const v = await this.core.view();
-      return ws.send(JSON.stringify({ t: 'state', you: a.id, rev: v.rev, files: publicFiles(v.files, include), keys: true } satisfies FromRoom));
+      return ws.send(JSON.stringify({ t: 'state', you: a.id, rev: v.rev, files: unborn(publicFiles(v.files, include)), keys: true } satisfies FromRoom));
     }
     if (a.view) return ws.send(JSON.stringify({ t: 'error', error: 'a public link only views this project' } satisfies FromRoom));
     if (m.t === 'hello') {
@@ -625,6 +641,7 @@ export class Room {
         this.demote(other, x, (await this.limit()) ?? 0, true);
       a.moved = false;
       a.keys = m.keys === true;
+      a.born = m.born === true;
       // how many devices edit the project at once is the owner's plan's (plans.ts); one more is turned away. A copy gone
       // silent is closed and counts no more
       const limit = a.who ? await this.limit() : null;
@@ -679,18 +696,16 @@ export class Room {
     }
     for (const o of out) {
       if (o.to === 'all') await this.fanOut([o]);
-      else ws.send(a.keys ? JSON.stringify(o.msg) : JSON.stringify(o.legacy ?? o.msg));
+      else ws.send(JSON.stringify(unbornFor(a.keys ? o.msg : (o.legacy ?? o.msg), a.born)));
     }
   }
 
   /** Sends what the room decided to every copy that joined (a copy from before, what it can apply) and every viewer. */
   private async fanOut(out: Out[]) {
     for (const { msg, legacy } of out) {
-      const text = JSON.stringify(msg);
-      const old = legacy ? JSON.stringify(legacy) : text;
       for (const s of this.state.getWebSockets()) {
-        const x = s.deserializeAttachment() as { who: Who | null; keys?: boolean; view?: Viewer };
-        if (x.who) s.send(x.keys ? text : old);
+        const x = s.deserializeAttachment() as { who: Who | null; keys?: boolean; born?: boolean; view?: Viewer };
+        if (x.who) s.send(JSON.stringify(unbornFor(x.keys ? msg : (legacy ?? msg), x.born)));
         else if (x.view && msg.t === 'applied') await this.toViewer(s, x as { view: Viewer }, msg);
       }
     }
