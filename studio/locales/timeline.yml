@@ -881,3 +881,13 @@ timeline.pasted:
   de: '%{count} Kopien hinzugefügt'
   fr: '%{count} copies ajoutées'
   pt: '%{count} cópias adicionadas'
+timeline.slip_by:
+  en: 'Slip %{by} s'
+  zh: '滑动 %{by} 秒'
+  zh-Hant: '滑動 %{by} 秒'
+  ja: 'スリップ %{by} 秒'
+  ko: '슬립 %{by}초'
+  es: 'Deslizar %{by} s'
+  de: 'Verschieben %{by} s'
+  fr: 'Glisser %{by} s'
+  pt: 'Deslizar %{by} s'

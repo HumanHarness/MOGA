@@ -31,7 +31,24 @@ import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
-import { cancelEdge, cancelMove, dropEdge, dropMove, edgeDraft, holdEdge, holdMove, moveDraft, type EdgeDrag, type MoveDrag, type MoveTo } from './held-timing';
+import {
+  cancelEdge,
+  cancelMove,
+  cancelSlip,
+  dropEdge,
+  dropMove,
+  dropSlip,
+  edgeDraft,
+  holdEdge,
+  holdMove,
+  holdSlip,
+  moveDraft,
+  slipDraft,
+  type EdgeDrag,
+  type MoveDrag,
+  type MoveTo,
+  type SlipDrag,
+} from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
 import { KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import { keyBox } from './held-picked';
@@ -239,6 +256,9 @@ function HeaderGap() {
 }
 
 type Switch = 'off' | 'solo' | 'locked' | 'muted' | 'sync';
+
+/** The kinds of clip that play a source, so Alt-drag slips them. */
+const SOURCES = new Set(['video', 'audio', 'composition']);
 
 /** A row's timeline row header: a layer's type icon in its layer label colour (pressed, the eight labels to pick from)
  * or a track's number, its name cut in the middle (pressed twice, renamed in place), and its row switches (a track's
@@ -544,13 +564,25 @@ function Clip(props: {
   let x0 = 0;
   let y0 = 0;
   let drag: MoveDrag | null = null;
+  let slip: SlipDrag | null = null;
   let moving = false;
   let moments: number[] = [];
+  const slipped = () => {
+    const s = slipDraft();
+    return s?.element === c.element ? s.by : null;
+  };
   const grant = (e: GestureResponderEvent) => {
     const r = rows();
     x0 = inContent(e).pageX;
     y0 = inContent(e).pageY;
     moving = false;
+    // Alt on a clip that plays a source slips it: it stays, its source moves under it
+    slip =
+      r && !props.locked && e.modifiers?.alt && SOURCES.has(c.type) ? { composition: composition(), element: c.element, fps: r.fps, version: r.version } : null;
+    if (slip) {
+      drag = null;
+      return;
+    }
     drag =
       r && !props.locked
         ? { composition: composition(), element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' }
@@ -558,6 +590,13 @@ function Clip(props: {
     moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
   };
   const move = (e: GestureResponderEvent) => {
+    if (slip) {
+      const sx = inContent(e).pageX - x0;
+      if (!moving && Math.abs(sx) < DRAG_PX) return;
+      moving = true;
+      // dragged right, the clip shows its source from later on, as in Premiere
+      return holdSlip(slip, Math.round(sx * props.per() * slip.fps) / slip.fps);
+    }
     if (!drag) return;
     const dx = inContent(e).pageX - x0;
     const dy = inContent(e).pageY - y0;
@@ -584,13 +623,17 @@ function Clip(props: {
     holdMove(drag, { by: at - c.start, ...to, insert });
   };
   const release = () => {
-    if (drag && moving) void dropMove(drag);
+    if (slip && moving) void dropSlip(slip);
+    else if (drag && moving) void dropMove(drag);
     else pickLayer('', c.element);
+    slip = null;
     drag = null;
     moving = false;
     snapLine.set(null);
   };
   const terminate = () => {
+    if (slip && moving) cancelSlip(slip);
+    slip = null;
     if (drag && moving) cancelMove(drag);
     drag = null;
     moving = false;
@@ -615,6 +658,15 @@ function Clip(props: {
         </View>
       </If>
       <MiddleText text={c.name ?? c.element} class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`} />
+      {/* while slipped: how far its source moved, in seconds */}
+      <If when={slipped() !== null}>
+        <Text
+          class={`pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums ${look().on}`}
+          testID={`timeline-slip-${c.element}`}
+        >
+          {tr('timeline.slip_by', { by: `${slipped()! > 0 ? '+' : ''}${slipped()!.toFixed(2)}` })}
+        </Text>
+      </If>
       {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>
         <If when={!props.inline}>
