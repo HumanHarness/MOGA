@@ -72,7 +72,7 @@ hands it in order and taking up a newer list at once. `Pace::Every` (`moga-gpu`'
 the stills will show while one is drawn and encoded, and waits for the one it draws. `Pace::Live` (`moga-play`) follows
 the stage's rule (`runtime/preview-frames.ts`): a moving average of decode time (0.8 old, 0.2 new) sets how far ahead
 reading starts, `ceil(read_ms × fps / 1000)` stills; a frame not back in time is skipped and the last one shown held,
-and the held frame is asked for last, so a paused preview catches up. A jump (a cut, a seek, going back) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). `Pace::Asked` (the default, `moga-media`) decodes
+and the held frame is asked for last, so a paused preview catches up. A jump within a clip that stays in view (a seek, a scrub) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). A clip coming back into view after a cut (not asked for on the frame drawn before, `Media::next_frame`) waits for its own frame instead: the one it showed last time is from elsewhere in it and flashed up wrong for 2 to 7 frames on BEAR-PC. That wait (one seek, up to about 250 ms with Media Foundation) goes once the preview reads the next cut's first frames before the cut comes (backlog). `Pace::Asked` (the default, `moga-media`) decodes
 on the caller's thread as before. On the web the page decodes, so there is no thread.
 
 The same reader plays the Studio's baked preview frames (`media/baked.rs`): a clip the host names with
@@ -178,9 +178,10 @@ The proposal:
    is the encoder, not the mapping. Oddities seen: the slideshow at Quality 0.33 to 0.35 writes a file larger than at
    0.75, and its PSNR sticks near 55 dB from 0.55 to 0.65 (a few poorly coded frames) while VMAF stays smooth.
 4. ~~**Decode ahead**~~ (section 3): exports draw the same frames, byte for byte, as before.
-5. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
+5. **Pre-roll cuts**: the preview asks for a clip's first frames a second before it comes into view, so a cut never waits on a seek.
+6. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
    tested on BEAR-PC; one interop for both directions (section 2).
-6. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
+7. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
    first, software only for what the hardware cannot do. Linux keeps the ffmpeg backend and asks it for hardware,
    frames copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
@@ -190,14 +191,14 @@ The proposal:
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
    engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
    with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
-7. **Integer ticks and fractional frame rates** (section 5): done but for a timecode track on the AVAssetWriter path
+8. **Integer ticks and fractional frame rates** (section 5): done but for a timecode track on the AVAssetWriter path
    and evaluation taking (frame, rate), which is the time evaluation work's.
-8. **Smaller fixes**: Media Foundation's
+9. **Smaller fixes**: Media Foundation's
    slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
    ffmpeg (26–30 dB apart in the worst frames).
-9. **The engine's own working colour space.** The engine writes BT.709 at TV range, tagged in full; the Chromium route
-   (full-range BT.601, untagged) is left as it is, since export leaves Chromium. Beyond Chromium's 8-bit sRGB capture,
-   the engine can blend in linear light (gradients, transparency and blur without the grey dip), draw in Display P3,
-   and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
-   how films look, so preview and export switch together on the wgpu line.
-10. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
+10. **The engine's own working colour space.** The engine writes BT.709 at TV range, tagged in full; the Chromium route
+    (full-range BT.601, untagged) is left as it is, since export leaves Chromium. Beyond Chromium's 8-bit sRGB capture,
+    the engine can blend in linear light (gradients, transparency and blur without the grey dip), draw in Display P3,
+    and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
+    how films look, so preview and export switch together on the wgpu line.
+11. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.

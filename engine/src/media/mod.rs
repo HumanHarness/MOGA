@@ -368,6 +368,8 @@ struct Clip {
     plans: HashMap<Rate, Vec<usize>>,
     /// the frame decoded last, kept: a paused clip, or one slower than the film, asks for it again
     last: Option<(usize, Arc<Picture>)>,
+    /// the drawn frame ([`Media::next_frame`]) it was last asked for in
+    drawn: u64,
 }
 
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
@@ -380,6 +382,8 @@ pub struct Media {
     /// clips the host made of frames it named (baked preview frames), by src
     frames: HashMap<String, Arc<dyn Frames>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
+    /// frames drawn so far, counted by [`Media::next_frame`]
+    frame: u64,
     /// pictures a host handed in (the web's page decodes with WebCodecs): by src and still
     given: HashMap<(String, i64), Arc<Picture>>,
 }
@@ -392,6 +396,7 @@ impl Media {
             root: root.into(),
             clips: HashMap::new(),
             frames: HashMap::new(),
+            frame: 0,
             pictures: HashMap::new(),
             given: HashMap::new(),
         }
@@ -429,6 +434,12 @@ impl Media {
     pub fn insert_frames(&mut self, src: &str, frames: Arc<dyn Frames>) {
         self.clips.remove(src);
         self.frames.insert(src.to_owned(), frames);
+    }
+
+    /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
+    /// than playing on.
+    pub fn next_frame(&mut self) {
+        self.frame += 1;
     }
 
     /// How long a frame of the clip takes to decode, in milliseconds (a moving average), and how many decode at once;
@@ -492,6 +503,7 @@ impl Media {
                 _ => unreachable!(),
             }
             .map(|decoder| Clip {
+                drawn: 0,
                 decoder,
                 plans: HashMap::new(),
                 last: None,
@@ -513,8 +525,11 @@ impl Media {
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok(p.clone());
         }
-        let pace = self.pace;
+        let (pace, frame) = (self.pace, self.frame);
         let clip = self.clip(src)?;
+        // in view on the frame drawn before this one (or this one): playing on, not coming back after a cut
+        let in_view = clip.drawn + 1 >= frame && clip.last.is_some();
+        clip.drawn = frame;
         let plan = clip
             .plans
             .entry(rate)
@@ -545,7 +560,9 @@ impl Media {
                 // as many ahead as decode at once, and never fewer than the stage reads ahead
                 let depth = AHEAD.max(r.workers);
                 match (pace, &clip.last) {
-                    (Pace::Live, Some((last, held))) => {
+                    // a clip coming back into view waits for its frame: the one it showed last time is from
+                    // somewhere else in it, and would flash up wrong
+                    (Pace::Live, Some((last, held))) if in_view => {
                         let lead = (r.read_ms * rate.num as f64 / rate.den as f64 / 1000.0).ceil()
                             as usize;
                         // playing on: read from as far ahead as a decode takes, and this one last, which a paused
@@ -687,6 +704,26 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         panic!("never reached frame 300");
+    }
+
+    #[test]
+    fn a_clip_back_in_view_after_a_cut_shows_its_own_frame_not_the_last_one() {
+        let (mut m, _) = counted(400, 30, Pace::Live);
+        for k in 0..5 {
+            m.next_frame();
+            shown(&mut m, k, 30.0);
+        }
+        // a cut away from it for a few frames, then back to another place in it
+        for _ in 0..3 {
+            m.next_frame();
+        }
+        m.next_frame();
+        assert_eq!(shown(&mut m, 200, 30.0), 200);
+        // while it stays in view, a jump holds the frame shown instead of waiting
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(shown(&mut m, 350, 30.0), 200);
+        assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
     }
 
     #[test]
