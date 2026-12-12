@@ -379,3 +379,32 @@ Each step has a caption ("motion 100"). Nothing in the film is random. `live.mjs
 - **On this Mac only the motion ladder is heavy.** The time per frame grows in step with the number of shapes: about 1 ms per shape. The two passes agree to within a frame or two per second, and fast and full motion blur cost the same (every shape is small, and small layers get the multi-tap streak in both). Second 12 drops frames because the 400 shapes of the last step are taken down there. Even 16 full-frame blurred layers or 128 cards in depth of field do not drop frames here. The iPad's depth-of-field seconds are a cost this Mac's WebKit does not have.
 - **Against this known truth, the skip rule misses the four heaviest seconds.** Seconds 2–12 drop more than 10 %. The rule (`record` from studio/features/pace-book.ts, both passes) marks 2–7 and 12 as heavy and misses 8–11. Those seconds painted 2–7 frames. `pacer` in runtime/frame-pace.ts reports a second only if it painted at least `MIN_FRAMES` = 10 frames, which is meant to leave out a second that was jumped into or paused. A second that plays at under 10 fps is therefore never reported, and it is the second that most needs to be baked. The fix belongs in product code, not here: count the frames the clock passed through (`frames + skipped >= MIN_FRAMES`) instead of the frames painted.
 - **As load material:** the motion ladder gives a known, repeatable frame cost from 0 to about 400 ms, in 2-second steps. That makes it a stress film for any device, such as iPad QA, and an answer key for the rule. On a slower device the blur and depth ladders show where its own steps begin.
+
+## H. MOG2, measured: eight chunks behind an XXH3-128 (PRs 1102, 1104)
+
+This measures section F's winner as built: MOG2 = eight independently predicted zstd chunks with an XXH3-128 checksum. Node is PR 1104 (0b59682e, hash-wasm) and the engine is PR 1102 (3e09d36e, which reads both formats). The same films were baked twice: once with PR 1104's `encodeFrame` (MOG2) and once with feature/live-or-bake's (the format before: MUP1, SHA-256, one zstd frame). The two sets are the same size: 4K 14.25 against 14.21 MB a frame, 1080p 3.88 against 3.85. Raw data: [mog2.json](mog2.json); Node timing: [read-frame-time.mjs](read-frame-time.mjs).
+
+| Medians, ms per frame (p95)                         |     1080p before |      1080p MOG2 |      4K before |          4K MOG2 |
+| --------------------------------------------------- | ---------------: | --------------: | -------------: | ---------------: |
+| Engine decode, one thread                           |    7.5–7.8 (8.5) |       5.9 (7.3) |    34.0 (36.8) |      28.2 (32.0) |
+| — checksum                                          |              1.7 |             0.1 |            6.2 |              0.5 |
+| — zstd / unfilter                                   |        5.0 / 0.7 |       5.0 / 0.7 |     24.2 / 3.5 |       24.3 / 3.3 |
+| Engine decode, `--chunk-threads 8` (one frame back) |                — |   **1.6** (1.8) |              — |    **6.0** (6.6) |
+| Node `readFrame`, worker                            | 10.9–12.2 (18.3) | 9.6–11.0 (11.2) |    45.3 (58.4) |      40.5 (43.6) |
+| Node `readFrame`, inline                            |      10.7 (17.9) |      9.8 (11.0) | 45.2–47.5 (56) | 39.6–40.0 (43.0) |
+
+Engine figures are 3 rounds alternating (rounds agree within 0.3 ms). Node figures are 3 rounds, one frame awaited at a time.
+
+- **Engine:** the checksum drops from 6.2 to 0.5 ms (4K) and from 1.7 to 0.1 (1080p), so one-thread decode is 17 % (4K) and 21 % (1080p) faster. zstd and unfilter are unchanged. With 8 chunk threads, one frame is back in 6.0 ms (4K) and 1.6 ms (1080p) instead of 34 and 7.5, which matches section F's 6.4 and 1.6. Spreading the chunks costs some CPU in total (4K zstd summed over chunks 28.4 against 24.3), as expected from 8 threads starting at once.
+- **Node:** about 11 % faster per frame at 4K (40 against 45 ms) and 10 % at 1080p, and the p95 is much tighter (43 against 56–58 ms at 4K). Whether the worker or inline decodes makes no difference to one frame at a time. Node still decodes chunks one after another on one thread, so it does not get the chunk latency the engine gets.
+- **4K window, 8 threads, `--loops 2`:**
+
+|                                                 |        before |          MOG2 |
+| ----------------------------------------------- | ------------: | ------------: |
+| 60 fps, shown / 600                             |      591, 592 |      593, 592 |
+| 120 fps, quiet (load < 4), 3 rounds alternating | 562, 581, 565 | 578, 566, 574 |
+| decode median in the window, 120 fps            |     40.5–41.4 |     34.6–35.3 |
+
+At 60 fps both formats show 591–593 of 600, the same as section E's 592–593. At 120 fps MOG2 averages 573 against 569: within the spread between rounds (562–581). The misses are still mostly frames decoded but passed over (12–30 per run against 6–8 in flight), which is the presenting limit of section E. A faster decode cannot remove that. One earlier 120 fps round ran while another job loaded the Mac (1-minute load 5–6). In it both formats fell apart (before 359, MOG2 233), so it is kept in the JSON but left out of the table.
+
+Result: MOG2 makes every decode cheaper (−17 % engine, −11 % Node at 4K) at the same size, and in the engine one frame comes back 5–6 times sooner. Window playback at 60 fps was already at its limit and stays there.
