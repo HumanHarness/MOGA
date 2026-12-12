@@ -566,6 +566,9 @@ pub enum Expr {
     /// `sum(items, (item, j) => …)`: over a list parameter (by its index), the body once for each item, its item and
     /// index in the two places from `slot`; added up when an instance fills the list in
     Sum(usize, usize, Box<Expr>),
+    /// `num(values[j])`: a number from a list parameter's item (by the list's index and the item's), worked out when
+    /// an instance fills the list in and the index is known
+    TextAt(TextFn, usize, Box<Expr>),
 }
 
 /// Where a component's own `duration` and `start` are among an instance's values: its last two, after its parameters
@@ -575,6 +578,43 @@ const ARG_START: usize = usize::MAX;
 
 /// The id of what holds a `map`'s template until an instance copies it (`Node::filled`).
 const EACH: &str = "\u{0}each";
+
+/// The numbers written in a text, in order: `-12.5` in "x -12.5px" (a sign only right before the digits).
+fn numbers_in(s: &str) -> impl Iterator<Item = f64> + '_ {
+    let b = s.as_bytes();
+    let mut i = 0;
+    std::iter::from_fn(move || {
+        while i < b.len() {
+            let start = i;
+            let neg = b[i] == b'-'
+                && b.get(i + 1)
+                    .is_some_and(|c| c.is_ascii_digit() || *c == b'.');
+            let mut j = i + neg as usize;
+            let digits = |j: &mut usize| {
+                let from = *j;
+                while *j < b.len() && b[*j].is_ascii_digit() {
+                    *j += 1;
+                }
+                *j > from
+            };
+            let whole = digits(&mut j);
+            let frac = j < b.len() && b[j] == b'.' && {
+                let mut k = j + 1;
+                let f = digits(&mut k);
+                if f {
+                    j = k;
+                }
+                f
+            };
+            if whole || frac {
+                i = j;
+                return s[start..j].parse().ok();
+            }
+            i += 1;
+        }
+        None
+    })
+}
 
 /// A list parameter's items, as an instance holds them: joined by the unit separator.
 const LIST_SEP: char = '\u{1f}';
@@ -843,6 +883,10 @@ pub enum TextFn {
     Is(Arc<str>),
     /// `items.length`: a list parameter's items
     Count,
+    /// `num(s, k)`: the k-th number written in it (from 0), 0 when it has none
+    Num(usize),
+    /// `has(s, "click")`: 1 when it holds this text
+    Has(Arc<str>),
 }
 
 impl TextFn {
@@ -869,6 +913,8 @@ impl TextFn {
             }
             TextFn::Is(v) => yes(s == &**v),
             TextFn::Count => list_items(s).len() as f64,
+            TextFn::Num(k) => numbers_in(s).nth(*k).unwrap_or(0.0),
+            TextFn::Has(v) => yes(s.contains(&**v)),
         }
     }
 }
@@ -1005,7 +1051,9 @@ impl Program {
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
                 // unfilled: the parameter's place holds nothing
-                Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => code.push(Inst::Num(0.0)),
+                Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) | Expr::TextAt(..) => {
+                    code.push(Inst::Num(0.0))
+                }
                 Expr::Keys(k) => {
                     code.push(Inst::Keys(tb.keys.len()));
                     tb.keys.push(k.clone());
@@ -1042,7 +1090,12 @@ impl Program {
         emit(&e, &mut code, &mut tb);
         let Tables { keys, names, eases } = tb;
         Program {
-            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..))),
+            uses_arg: e.has(&|x| {
+                matches!(
+                    x,
+                    Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) | Expr::TextAt(..)
+                )
+            }),
             expr: written,
             keys,
             names,
@@ -1240,7 +1293,10 @@ impl Expr {
                 Expr::Bin(_, a, b) => a.has(f) || b.has(f),
                 Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
                 Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
-                Expr::KeysAt(_, a) | Expr::Ease(_, a) | Expr::Sum(_, _, a) => a.has(f),
+                Expr::KeysAt(_, a)
+                | Expr::Ease(_, a)
+                | Expr::Sum(_, _, a)
+                | Expr::TextAt(_, _, a) => a.has(f),
                 _ => false,
             }
     }
@@ -1268,6 +1324,16 @@ impl Expr {
                     .unwrap_or(Expr::Num(0.0))
             }
             Expr::Text(f, k) => Expr::Num(f.of(texts.get(*k).map_or("", String::as_str))),
+            Expr::TextAt(f, k, at) => {
+                let list = texts.get(*k).map_or("", String::as_str);
+                let item = match at.fill(args, texts, prefix).fold() {
+                    Expr::Num(n) if n >= 0.0 => {
+                        list_items(list).get(n as usize).copied().unwrap_or("")
+                    }
+                    _ => "",
+                };
+                Expr::Num(f.of(item))
+            }
             Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args, texts, prefix))),
             Expr::Bin(op, a, b) => Expr::Bin(
                 *op,
@@ -1304,6 +1370,7 @@ impl Expr {
             Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
+            Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, go(a)),
             // a sum's own sizes are of its items' copies, which it names as it adds them up
             e => e.clone(),
         }
@@ -1323,6 +1390,7 @@ impl Expr {
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fold())),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fold())),
             Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, Box::new(a.fold())),
+            Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, Box::new(a.fold())),
             e => e.clone(),
         };
         let constant = match &e {
@@ -1339,7 +1407,13 @@ impl Expr {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
-            Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => 0.0,
+            Expr::I
+            | Expr::U
+            | Expr::Units
+            | Expr::Arg(_)
+            | Expr::Text(..)
+            | Expr::Sum(..)
+            | Expr::TextAt(..) => 0.0,
             Expr::Keys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
@@ -1598,7 +1672,7 @@ const TEXT: &[Spec] = &[
     p("letterSpacing", Type::Number, true, Some((-1.0, 1.0))),
     // a counter: `value` written where the text says `{}`, rounded to `digits` places
     p("value", Type::Number, true, None),
-    p("digits", Type::Number, false, Some((0.0, 6.0))),
+    p("digits", Type::Number, true, Some((0.0, 6.0))),
     // typed out: how many of its characters show (a fraction: the last one fading in), the rest taking no room unless
     // `hold`; and a caret after the last one shown, at this opacity
     p("typed", Type::Number, true, Some((0.0, 1e6))),
@@ -4466,12 +4540,40 @@ impl Compiler<'_, '_> {
                         None,
                     );
                 }
-                let text = match name {
-                    "len" => Some(TextFn::Len),
-                    "empty" => Some(TextFn::Empty),
-                    "cjk" => Some(TextFn::Cjk),
-                    "words" => Some(TextFn::Words),
-                    "unitsOf" => Some(TextFn::Units),
+                let second = c
+                    .arguments
+                    .get(1)
+                    .and_then(|a| a.as_expression())
+                    .map(unparen);
+                let text = match (name, second) {
+                    ("len", None) => Some(TextFn::Len),
+                    ("empty", None) => Some(TextFn::Empty),
+                    ("cjk", None) => Some(TextFn::Cjk),
+                    ("words", None) => Some(TextFn::Words),
+                    ("unitsOf", None) => Some(TextFn::Units),
+                    ("num", None) => Some(TextFn::Num(0)),
+                    ("num", Some(k)) => match number(k) {
+                        Some(k) if k >= 0.0 && k.fract() == 0.0 => Some(TextFn::Num(k as usize)),
+                        _ => {
+                            return bad(
+                                self,
+                                "`num(s, k)` reads the k-th number in s: k is a whole number, as `num(pos, 1)`",
+                                k.span(),
+                                None,
+                            );
+                        }
+                    },
+                    ("has", Some(Expression::StringLiteral(v))) => {
+                        Some(TextFn::Has(Arc::from(v.value.as_str().unwrap_or(""))))
+                    }
+                    ("has", _) => {
+                        return bad(
+                            self,
+                            "`has(s, \"text\")` asks whether s holds a text written out",
+                            c.span,
+                            None,
+                        );
+                    }
                     _ => None,
                 };
                 if let Some(f) = text {
@@ -4481,12 +4583,23 @@ impl Compiler<'_, '_> {
                         .and_then(|a| a.as_expression())
                         .map(unparen);
                     let k = match arg {
-                        Some(Expression::Identifier(a)) if c.arguments.len() == 1 => self
+                        Some(Expression::Identifier(a)) => self
                             .scope
                             .iter()
                             .position(|d| d.name == a.name.as_str() && d.ty == Type::String),
                         _ => None,
                     };
+                    // an item of a list: `num(values[j])`
+                    if let Some(Expression::ComputedMemberExpression(m)) = arg
+                        && let Expression::Identifier(list) = &m.object
+                        && let Some(k) = self
+                            .scope
+                            .iter()
+                            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+                    {
+                        let at = self.lower(&m.expression, spec, el)?;
+                        return Some(Expr::TextAt(f, k, Box::new(at)));
+                    }
                     return match k {
                         Some(k) => Some(Expr::Text(f, k)),
                         None => bad(
@@ -9093,6 +9206,49 @@ export default (
             other => panic!("path data, not {other:?}"),
         };
         assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn a_list_reads_numbers_from_its_items_and_another_lists_item_by_index() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "chart.tsx",
+                r##"export const params = { labels: { type: "list", default: [] }, values: { type: "list", default: [] }, stops: { type: "list", default: [] } };
+export default () => (
+  <Column id="bars">
+    {labels.map((label, i) => (
+      <Rect id="bar" w={num(values[i]) * 10} h={has(label, "!") ? 30 : 20} x={num(stops[i + 1], 1) - num(stops[i], 1)} fill="#000" />
+    ))}
+  </Column>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Chart from "./chart.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Chart id="c" labels={["Search", "Social!"]} values={["42", "31.5"]} stops={["0 0", "10 -5 click", "20 7.5"]} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let num = |id: &str, k: &str| find(&comp.nodes, id).unwrap().num(k, At::default(), -1.0);
+        assert_eq!((num("c/bar-0", "w"), num("c/bar-1", "w")), (420.0, 315.0));
+        assert_eq!((num("c/bar-0", "h"), num("c/bar-1", "h")), (20.0, 30.0));
+        assert_eq!((num("c/bar-0", "x"), num("c/bar-1", "x")), (-5.0, 12.5));
     }
 
     #[test]
