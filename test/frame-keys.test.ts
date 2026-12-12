@@ -174,7 +174,7 @@ test('an edited nested composition renders again where it shows, and nowhere els
   assert.ok(deep.length > 0 && deep.every((n) => n >= 120), `${deep.length} frames, from ${deep[0]}`);
 });
 
-test("a composition's colour label and icon render nothing again: the film's, a nested one's, an inline group's", async () => {
+test("a composition's colour label and icon, and its sounds, render nothing again: the film's, a nested one's, an inline group's", async () => {
   const dir = tmpProject();
   const ctx = createContext(dir);
   const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx);
@@ -199,6 +199,12 @@ test("a composition's colour label and icon render nothing again: the film's, a 
   await run('set_label', { composition: 'film', label: 'red', icon: 'star' });
   await run('set_label', { composition: 'inner', label: 'teal', icon: 'zap' });
   await run('set_label', { composition: 'film', element: 'box', label: 'amber', icon: 'gift' });
+  assert.deepEqual(keys(), before);
+  // a sound is heard, not drawn: under the film, or under the composition it shows
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media', 'beat.mp3'), 'not really a sound');
+  await run('add_sound', { composition: 'inner', src: '/media/beat.mp3', at: 0.5 });
+  await run('add_sound', { composition: 'film', src: '/media/beat.mp3' });
   assert.deepEqual(keys(), before);
 });
 

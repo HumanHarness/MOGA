@@ -107,5 +107,6 @@ for (const seed of SEEDS) {
 }
 
 test('every operation of the catalogue ran in some seed', () => {
+  if (process.env.MONKEY_TRACE) console.log('TALLY', JSON.stringify(tally));
   for (const o of OPERATIONS) assert.ok(tally[`${o.category}.${o.name}`], `${o.category}.${o.name} never ran`);
 });

@@ -418,7 +418,7 @@ function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['co
     if (id === undefined) return n;
     // (a version 1 scene that is now the composition itself has no nested composition of its own: the top one's clock)
     const whole = id === '' || id === 'main' || (!n.layer && !MG.groupOf(c, id));
-    const s = whole ? c.groups[0] : (MG.groupOf(c, id) ?? MG.layerOf(c, id));
+    const s = whole ? c.groups[0] : MG.timedOf(c, id);
     const at = whole ? { key: '' } : MG.findElement(c.doc, id);
     if (!s || !at) return { ...n, lost: true };
     const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
@@ -687,7 +687,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['tag'],
     run: (ctx, i) => {
       const f = componentFiles(ctx.project.dir, i.tag);
-      if (fs.existsSync(f.dir)) throw new Error(`component "${i.tag}" exists already (put_component changes it)`);
+      if (fs.existsSync(f.dir) && fs.readdirSync(f.dir).length) throw new Error(`component "${i.tag}" exists already (put_component changes it)`);
       const { code, schema } = scaffoldComponent(i.tag, i.description);
       const { $id: _id, ...plain } = schema;
       writeComponent(ctx.project.dir, i.tag, { name: 'component.js', code, schema: plain });

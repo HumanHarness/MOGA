@@ -173,15 +173,15 @@ nesting, media, or the order of adjustments and the camera.
 
 | #   | What                                                                                                                                                                                           | Operations                                                                                                                                         | Covered                                                  | Oracle                            |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------- |
-| 1   | Switching which composition is nested; the nested composition's size, fps, duration and ground; renaming or deleting it                                                                        | `edit_elements` (`composition`), `set_format`, `patch_composition` on `/meta`, `rename`, `nest_composition`, `nest_elements`, `delete_composition` | yes, but `nest_elements`                                 | keys + pixels, files              |
+| 1   | Switching which composition is nested; the nested composition's size, fps, duration and ground; renaming or deleting it                                                                        | `edit_elements` (`composition`), `set_format`, `patch_composition` on `/meta`, `rename`, `nest_composition`, `nest_elements`, `delete_composition` | yes                                                      | keys + pixels, files              |
 | 2   | Media replaced in place, relinked, moved or switched (`src`); image elements                                                                                                                   | `import_file`, `relink_media`, `move_media`, `edit_elements` (`src`)                                                                               | yes                                                      | keys + pixels, files              |
 | 3   | Adjustment and camera: grades, curve and LUT, the camera's props and keyframes, lens and depth, the adjustment's place among the elements                                                      | `add_adjustment`, `edit_elements` (`@camera`, adjustment props, `order`), `move_element`                                                           | yes                                                      | keys + pixels                     |
-| 4   | Tokens and theme: a colour or size the elements name                                                                                                                                           | `put_token`, `delete_token`, `import_tokens`                                                                                                       | yes, but `import_tokens`                                 | keys + pixels, files              |
+| 4   | Tokens and theme: a colour or size the elements name                                                                                                                                           | `put_token`, `delete_token`, `import_tokens`                                                                                                       | yes                                                      | keys + pixels, files              |
 | 5   | The film's own meta: size, fps, duration, ground                                                                                                                                               | `set_format`, `patch_composition`                                                                                                                  | yes                                                      | keys + pixels                     |
 | 6   | Inline groups, sequences (`dur`, `attach`), transitions and presentation, cards, `space: shared`                                                                                               | `edit_elements`, `patch_composition`, `stagger_layers`                                                                                             | yes, but `stagger_layers` (row 8)                        | keys + pixels                     |
-| 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | yes, but `new_component`, `import_package`, `hub_import` | keys + pixels                     |
+| 7   | Code, HTML and component elements: params, the page, a project component's source                                                                                                              | `add_code`, `edit_elements` (`param:`), `put_component`, `new_component`, `import_package`, `hub_import`                                           | yes                                                      | keys + pixels                     |
 | 8   | Props the catalogue lists as later: crop, clip and masks, path `d`, polygon and star kinds, split text, text hold and wrap; motion presets, path stops, motion blur, `fixed`                   | `edit_elements`, `set_motion`, `set_keyframe`, `set_param`                                                                                         | yes, but masks (none exist: `clipX`…`clipR` is the clip) | keys + pixels                     |
-| 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | yes, but `update_original`, `pick_variant` (row 13)      | keys + pixels, files              |
+| 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | yes, but `pick_variant` (row 13)                         | keys + pixels, files              |
 | 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | yes, but `set_keyframe` (no `dur`: another motion)       | files: equal to `edit_elements`'s |
 | 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | yes                                                      | files                             |
 | 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | yes                                                      | other                             |
@@ -259,6 +259,20 @@ translations. Two kept sites with design values come with the fixture, and the f
 holds every token. Not in the monkey: `chat_send` (it runs an agent), `add_site` (it opens a web page),
 `link_reference` (a real video), `delete_reference` (deletes a video under media/: a media step), `guard_example`
 and `delete_lint_rule` (lint rules).
+
+Added on 2026-12-12 (`test/monkey/build-ops.ts`, a category of its own, `build`): what makes compositions and
+components or brings them from elsewhere. The monkey moves one or two of a composition's own elements into a
+composition of their own (`nest_elements`, a group among them; one pinned to another, one fixed on the frame of a
+moving camera, or a part of a sequence is refused, whole), makes every inline group a file (`separate_compositions`,
+late in a run so the steps on groups have their share first), makes an empty composition (`new_composition`), starts a
+project component (`new_component`, which the tag step can then pick), brings the chip in from a package
+(`import_package`, under another tag or over the project's own) and from MOGA Hub (`hub_import`, two versions: one
+that draws otherwise, one that draws as the project's chip does; the Hub's Worker runs in the process,
+`test/monkey/hub.ts`), writes a keyframe segment (`set_keyframe`), and works with a second project (the fixture's
+`upstream`, with tokens and a card of its own): imports its tokens (`import_tokens`, replace or copy), copies its card in
+(`import_item`), changes the card or a token there, and writes a copy back over its original (`update_original`,
+silent here). Two more silent steps: a sound under a composition (`add_sound`) and the feedback clips' height
+(`clip_height`).
 
 What the first runs found:
 
@@ -388,7 +402,7 @@ What the first runs found:
 - **Taking back a change, or setting a field back, could leave two elements with one id** in a composition, when an
   element of that id stood elsewhere by then. It is refused now (`test/sequence.test.ts`; seed 19, step 319).
 - **Mutant:** a restore that leaves in place a file the version did not hold is caught by the files oracle (seed 1,
-  step 398). `update_original` and `pick_variant` are not in the monkey (row 9).
+  step 398). `pick_variant` only marks examples (row 13).
 - **A file the media table names where it is not was found again by the next read, but a kept composition missed
   it.** The compiled composition was kept while the media table and the files it names stayed the same, but a file
   not where the table says is looked for under media/ (`pathOf`), and a file put there, or written over one there, did
@@ -418,6 +432,26 @@ What the first runs found:
   oracle at the first label (seed 1, step 40).
 - **Mutants:** dropping what the search reads from the inputs is caught by the sync monkey (seed 1, step 19; seed 2,
   step 17); a pull that counts every change here as a conflict, by the cloud monkey.
+- **Mutants:** a nested composition's key holding its sounds is caught by the silent oracle at a sound put under it
+  (seed 3, step 62); holding where a copy came from, at an `update_original` (seed 6, step 203).
+- **A sound put under a composition nested in the film, or a copy written back over its original, rendered the film
+  again.** A nested composition's meta holds the sounds under it and where a copy came from (`from`, with the
+  original's version, which `update_original` moves on); neither draws. `drawnMeta` leaves them out too
+  (`test/frame-keys.test.ts`, `test/exchange.test.ts`; found by the silent oracle).
+- **A project component started and undone could not be started again, and was listed as a broken one**: undo took
+  its files away and left its folder empty. An empty folder is no component now, and `new_component` takes it
+  (`test/components.test.ts`; found by the key monkey).
+- **`nest_elements` threw on an inline group or a sound** ("Cannot read properties of undefined"): it read the
+  elements' times as painted layers, and a group is compiled as a group, a sound as neither (`test/nest-elements.test.ts`;
+  seed 1, step 277; seed 18, step 338).
+- **A note on a sound, or a sound judged as an example, was refused** ("element is not in the composition"): notes
+  and examples looked for painted layers and groups only. They find a sound under the composition too (`timedOf` in
+  `core/compiled-layers.ts`, `elementOf` in `ops/library.ts`; `test/notes.test.ts`, `test/library.test.ts`; found by
+  the quiet steps, seed 18, step 121).
+- **`add_sound` at 0 s (or anywhere) in a composition whose parts play one after another was refused**, asking for the
+  `dur` it had been given (it wrote `end` and no `start`); given a start, the sound would have taken a turn as a
+  part and moved every later part. It sits over the part playing at that moment now (`attach`), for `dur` or to that
+  part's end (`test/ops.test.ts`; seed 7, step 293).
 
 ## Steps
 

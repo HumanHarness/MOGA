@@ -14,6 +14,7 @@ import { CODE } from './code-ops.ts';
 import { MORE } from './more-ops.ts';
 import { PAST } from './past-ops.ts';
 import { QUIET } from './quiet-ops.ts';
+import { BUILD } from './build-ops.ts';
 
 export { DOMAIN };
 
@@ -33,6 +34,7 @@ export type Category =
   | 'asset'
   | 'past'
   | 'quiet'
+  | 'build'
   | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
@@ -56,6 +58,8 @@ export type State = {
   variants: Record<FileKind, string[]>;
   undoable: number;
   redoable: number;
+  /** Which step of the run this is (from 0). */
+  step: number;
   /** What the library holds besides documents (row 13): notes (where each is), examples, conversations, folders,
    * linked codebases, documents and kept sites by id or name; the texts the compositions show, and the ones
    * locales/fr.json translates. */
@@ -69,7 +73,12 @@ export type State = {
     sites: string[];
     texts: string[];
     strings: string[];
+    /** The project's components, by tag (components/<tag>/). */
+    components: string[];
   };
+  /** Made with the project, outside it: another project (its id) to copy from and write back to, and a package of
+   * the chip (pack_component). */
+  elsewhere: { upstream: string; package: string; hub: string[] };
 };
 export type Past = {
   id: string;
@@ -81,6 +90,8 @@ export type Step = { op: string; input: Record<string, unknown> };
 /** A step done to the files outside MOGA (op OUTSIDE): a file under media/ moved (`to`) or deleted (`to: null`), or a
  * file written again under its name (`write`, its bytes in base64), as an editor saves it. */
 export const OUTSIDE = 'outside';
+/** A step run in the other project (State.elsewhere.upstream): input is { op, input }. */
+export const UPSTREAM = 'upstream';
 export type Outside = { from: string; to: string | null } | { write: string; data: string };
 export type Operation = {
   category: Category;
@@ -104,7 +115,8 @@ export const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
 
 /** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
 export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group', 'code', 'html', 'component'];
-const OWN_KINDS: readonly string[] = ['composition', 'text', 'video', 'image', 'adjustment', 'code', 'html', 'component'];
+// audio (add_sound) is its own kind, which no operation draws: it has no picture to change
+const OWN_KINDS: readonly string[] = ['composition', 'text', 'video', 'image', 'adjustment', 'code', 'html', 'component', 'audio'];
 export const kindOf = (e: Layer): PropType =>
   e.type === 'composition' && Array.isArray(e.elements) ? 'group' : OWN_KINDS.includes(e.type ?? '') ? (e.type as PropType) : 'shape';
 /** Every element of a document, those inside its inline groups too (edit_elements finds one by id at any depth). */
@@ -325,7 +337,7 @@ export const OPERATIONS: readonly Operation[] = [
     // as much.
     make: (s, e, r) => {
       const end = endOf(s, e!);
-      const start = Math.min(end - 0.25, Math.max(0, sec(s, e!.start) + pick(r, [-0.25, 0.25, 0.5])));
+      const start = Math.max(0, Math.min(end - 0.25, sec(s, e!.start) + pick(r, [-0.25, 0.25, 0.5])));
       const change: Record<string, unknown> = { start };
       if (kindOf(e!) === 'composition' || e!.type === 'video') {
         const rate = Number(e!.props?.rate ?? 1);
@@ -528,7 +540,8 @@ export const OPERATIONS: readonly Operation[] = [
   {
     category: 'order',
     name: 'grade',
-    enabled: (s) => (s.doc.elements ?? []).filter((e) => e.type === 'adjustment').length < 2,
+    // not in a composition that is a sequence itself (separate_compositions makes one): a part takes a dur
+    enabled: (s) => !(s.doc as { sequence?: unknown }).sequence && (s.doc.elements ?? []).filter((e) => e.type === 'adjustment').length < 2,
     // An adjustment grades what is drawn before it: put among the elements, so some are graded and some not.
     make: (s, _, r) => {
       const look = s.files.filter((f) => kindOfFile(f) === 'lut');
@@ -733,6 +746,7 @@ export const OPERATIONS: readonly Operation[] = [
   ...ASSET,
   ...PAST,
   ...QUIET,
+  ...BUILD,
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];
@@ -741,10 +755,13 @@ const CATEGORIES = [...new Set(OPERATIONS.map((o) => o.category))];
 
 /** One random enabled operation on a random element of a random composition. */
 export function nextStep(state: State, r: Rand): { operation: Operation; element?: Layer; step: Step } {
+  const scope = (name: string): Scope => ({ ...state, name, doc: state.docs[name]! });
+  // Redo is there only right after an undo, and any other step takes it away: it gets a share of its own then.
+  if (state.redoable && r() < 0.25) {
+    const redo = OPERATIONS.find((o) => o.name === 'redo')!;
+    return { operation: redo, step: redo.make(scope(ROOT), undefined, r) };
+  }
   for (;;) {
-    const name = pick(r, Object.keys(state.docs));
-    const s: Scope = { ...state, name, doc: state.docs[name]! };
-    const elements = flat(s.doc.elements as Layer[]);
     // A category first, then one of its operations: a category with many operations (media, composition) does not
     // crowd out one with few (token), so each gets its share of a short run.
     const category = pick(r, CATEGORIES);
@@ -752,14 +769,20 @@ export function nextStep(state: State, r: Rand): { operation: Operation; element
       r,
       OPERATIONS.filter((o) => o.category === category),
     );
-    // an element it can work on: one it is never enabled for (a part of a sequence, of a few) is not drawn and refused
-    const element = operation.on
-      ? pick(
-          r,
-          elements.filter((e) => operation.on!.includes(kindOf(e)) && operation.enabled(s, e)),
-        )
-      : undefined;
-    if ((operation.on && !element) || !operation.enabled(s, element)) continue;
+    // A composition among those it can act on (with an element it can work on, then one of those elements): one that
+    // a single composition or element takes (stagger, a code element's param) is not crowded out as compositions come
+    // and go. An element it is never enabled for (a part of a sequence, of a few) is not drawn and refused.
+    if (!operation.on) {
+      const names = Object.keys(state.docs).filter((n) => operation.enabled(scope(n)));
+      if (!names.length) continue;
+      const s = scope(pick(r, names));
+      return { operation, step: operation.make(s, undefined, r) };
+    }
+    const can = (s: Scope) => flat(s.doc.elements as Layer[]).filter((e) => operation.on!.includes(kindOf(e)) && operation.enabled(s, e));
+    const names = Object.keys(state.docs).filter((n) => can(scope(n)).length);
+    if (!names.length) continue;
+    const s = scope(pick(r, names));
+    const element = pick(r, can(s));
     return { operation, element, step: operation.make(s, element, r) };
   }
 }
