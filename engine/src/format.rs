@@ -901,7 +901,7 @@ const GROUP: &[Spec] = &[
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
 /// `gap` between them (a child as long as zero takes its gap with it), `padding` around them, `justify` along the line
 /// and `align` across it ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
-/// `stroke` and `radius` behind them. Each child keeps its own x and y as a nudge from where it is laid.
+/// `stroke` and `radius` behind them, and `clip` keeps them inside its box. Each child keeps its own x and y as a nudge from where it is laid.
 const ROW: &[Spec] = &[
     p("gap", Type::Number, true, Some((-1e5, 1e5))),
     p("padding", Type::Number, true, Some((0.0, 1e5))),
@@ -912,6 +912,7 @@ const ROW: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("clip", Type::Bool, false, None),
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -3817,10 +3818,19 @@ impl Node {
                 let (slots, [w, h]) = self.laid(t, cx);
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden)
+                let (a, b) = (-w / 2.0, -h / 2.0);
                 items.push(Item::Push {
-                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
+                    matrix: [
+                        c * kx,
+                        s * kx,
+                        -s * ky,
+                        c * ky,
+                        place.x + c * kx * a - s * ky * b,
+                        place.y + s * kx * a + c * ky * b,
+                    ],
                     opacity: place.opacity,
-                    clip: None,
+                    clip: self.bool("clip").then_some([w, h]),
                     blend: Default::default(),
                     mask: None,
                     streak: None,
@@ -3830,8 +3840,8 @@ impl Node {
                 if fill.is_some() || stroke.is_some() {
                     items.push(Item::Box {
                         place: crate::scene::Place {
-                            x: 0.0,
-                            y: 0.0,
+                            x: w / 2.0,
+                            y: h / 2.0,
                             rotate: 0.0,
                             scale: 1.0,
                             scale_x: 1.0,
@@ -3850,8 +3860,8 @@ impl Node {
                 }
                 for (ch, [dx, dy]) in slots {
                     let at = At {
-                        dx,
-                        dy,
+                        dx: dx + w / 2.0,
+                        dy: dy + h / 2.0,
                         cam: None,
                         cam_prev: None,
                         ..t
@@ -4484,15 +4494,13 @@ export default (
         // hug: 100 + 10 + 50 + 4·(4/10) gap + 4 + 2·5 padding; the gap before a 4 px child shrinks to 4
         let w = 100.0 + 10.0 + 50.0 + 4.0 + 4.0 + 10.0;
         assert!((boxes[0].2 - w).abs() < 1e-9, "{boxes:?}");
+        assert!((boxes[1].0 - (5.0 + 50.0)).abs() < 1e-9, "{boxes:?}");
         assert!(
-            (boxes[1].0 - (-w / 2.0 + 5.0 + 50.0)).abs() < 1e-9,
+            (boxes[2].0 - (5.0 + 110.0 + 25.0)).abs() < 1e-9,
             "{boxes:?}"
         );
-        assert!(
-            (boxes[2].0 - (-w / 2.0 + 5.0 + 110.0 + 25.0)).abs() < 1e-9,
-            "{boxes:?}"
-        );
-        assert_eq!(boxes[1].1, 0.0);
+        // placed in the row's box from (0, 0)
+        assert_eq!(boxes[1].1, 25.0);
     }
 
     #[test]

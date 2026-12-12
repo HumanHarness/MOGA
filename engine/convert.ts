@@ -466,6 +466,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -595,6 +596,87 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
     w.line(depth + 1, '</Group>');
   }
   w.line(depth, '</Group>');
+}
+
+/**
+ * A <pill-headline> from basics: a Row of its words (each rising in as `reveal` counts up and lifting away as `hide`
+ * does, as its component.js draws them), parted by the pill: a Row with the accent behind it and the dots popping in
+ * inside it, as wide as its full width × `open`, with a margin either side.
+ */
+function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const color = (v: unknown, d: string) => String(resolve(v ?? d, c.tokens, theme) ?? d);
+  if (a(n0, 'anchor') === 'slot') why('pill-headline anchor slot');
+  const fs = Number(a(n0, 'fontSize')) || 100;
+  const weight = Number(a(n0, 'weight')) || 600;
+  const tracking = a(n0, 'tracking') ?? -0.03;
+  const ink = color(a(n0, 'color'), '#08090a');
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const out = (x: number) => 1 - Math.pow(1 - clamp(x), 3);
+  const reveal = (n: number) => (a(n, 'reveal') == null ? 1e9 : Number(a(n, 'reveal')));
+  const hide = (n: number) => Number(a(n, 'hide')) || 0;
+  const open = (n: number) => Math.max(0, Number(a(n, 'open')) || 0);
+  const colors = (Array.isArray(a(n0, 'colors')) && (a(n0, 'colors') as string[]).length ? (a(n0, 'colors') as string[]) : ['#ffffff']).map((x) =>
+    color(x, '#fff'),
+  );
+  const dot = fs * 0.3,
+    gap = fs * 0.14;
+  const full = Number(a(n0, 'gap')) > 0 ? Number(a(n0, 'gap')) : colors.length * dot + (colors.length - 1) * gap + fs * 0.7;
+  // words and the white space before each, as the component splits them (a zero-width space breaks without a space)
+  const words = (s: unknown) => {
+    const out: string[] = [];
+    let pad = '';
+    for (const t of String(s ?? '').split(/(\s+|​)/)) {
+      if (!t.length || t === '​') continue;
+      if (/^\s+$/.test(t)) pad += t;
+      else {
+        out.push(pad + t);
+        pad = '';
+      }
+    }
+    return out;
+  };
+  let i = 0;
+  const text = (word: string) => {
+    const k = i++;
+    const inn = (n: number) => out((reveal(n) - k) / 2),
+      gone = (n: number) => out((hide(n) - k) / 2);
+    const at = [
+      attr('opacity', (n) => inn(n) * (1 - gone(n)), n0, n1, fps, t0, 1),
+      attr('y', (n) => ((1 - inn(n)) * 0.32 - gone(n) * 0.22) * fs, n0, n1, fps, t0, 0),
+      attr('blur', (n) => (gone(n) > 0.01 ? gone(n) * fs * 0.05 : 0), n0, n1, fps, t0, 0),
+    ].filter(Boolean);
+    w.line(
+      depth + 1,
+      `<Text id=${str(`w${k}`)} text=${str(word)} font="Inter" size={${num(fs)}} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${str(ink)} ${at.join(' ')} />`,
+    );
+  };
+  // the pill's margin either side, kept even when it is closed
+  const margin = attr('w', (n) => fs * (0.1 + 0.16 * clamp(open(n))), n0, n1, fps, t0);
+  w.line(depth, `<Row id=${str(l.id)} ${place.join(' ')}>`);
+  for (const word of words(a(n0, 'before'))) text(word);
+  w.line(depth + 1, `<Rect id="m0" ${margin} h={0} />`);
+  const accent = color(a(n0, 'accent'), '#0f9d63');
+  const pillW = attr('w', (n) => full * open(n), n0, n1, fps, t0);
+  const k = (n: number) => clamp(Number(a(n, 'dots')) || 0) * (colors.length + 1);
+  const shows = accent !== 'transparent' || colors.length > 1;
+  w.line(
+    depth + 1,
+    `<Row id="pill" ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${str(accent)}` : ''}>`,
+  );
+  if (shows)
+    colors.forEach((col, j) => {
+      const s = (n: number) => clamp(k(n) - j);
+      const sc = attr('scale', (n) => (s(n) < 1 ? s(n) * (1 + 0.35 * Math.sin(s(n) * Math.PI)) : 1), n0, n1, fps, t0, 1);
+      w.line(depth + 2, `<Ellipse id=${str(`d${j}`)} w={${num(dot)}} h={${num(dot)}} fill=${str(col)} ${sc ?? ''} />`);
+    });
+  w.line(depth + 1, '</Row>');
+  w.line(depth + 1, `<Rect id="m1" ${margin} h={0} />`);
+  for (const word of words(a(n0, 'after'))) text(word);
+  w.line(depth, '</Row>');
 }
 
 /** Points along a Catmull-Rom curve through pts, SPAN per span, as core/depth.ts smooth draws a line in depth. */
