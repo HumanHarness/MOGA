@@ -68,7 +68,7 @@ struct Shared {
 }
 
 impl Shared {
-    /// The next frame worth reading: past the playhead by at least `late`, at most `threads` past it in all.
+    /// The next frame worth reading: past the playhead by at least `late`, and within `threads * 2` of the first such.
     fn take(&self) -> Option<usize> {
         let mut next = self.next.lock().unwrap();
         loop {
@@ -80,8 +80,12 @@ impl Shared {
             if *next < first {
                 *next = first;
             }
-            // past the last frame a worker waits: the next loop starts reading from the first again
-            if *next < self.files.len() as i64 && *next <= at.max(0) + self.threads as i64 * 2 {
+            // At most `threads * 2` frames from the first still in time. Counted from that frame, not the playhead:
+            // once a read took longer than that many frames, a window counted from the playhead lay wholly before
+            // the first frame worth starting, nothing started, no read finished to bring `late` down, and playing
+            // stalled (bench/live-or-bake section E: 7 of 600 frames shown, once in ten runs at 4K 120 fps).
+            // Past the last frame a worker waits: the next loop starts reading from the first again.
+            if *next < self.files.len() as i64 && *next < first.max(0) + self.threads as i64 * 2 {
                 let n = *next as usize;
                 *next += 1;
                 self.started.lock().unwrap().insert(n);
