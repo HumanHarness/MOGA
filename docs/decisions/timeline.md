@@ -405,6 +405,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   layers picked, feedback names exactly those (`@` an element or a layer in the words, as precise as the pick), and
   the quote, reference or note a person attaches is designed down to the text the agent receives (which elements,
   layers, keyframes, times and values it carries, and how).
+- **Later (with TB35): the preview as a canvas.** The person wants the frame's surroundings to work as in AE or Figma.
+  The preview zooms out below 100% (today 100% is the least), so an element can be dragged off the frame and back
+  while the frame is small. Two areas: (a) above the play bar, all canvas: zoom about the pointer, pan, and an element
+  picked and dragged goes past the frame's edge without the drag turning into scrubbing; (b) the panel body's empty
+  space keeps scrubbing (the hand, dragged left or right) when nothing is picked or held. The states to keep apart:
+  dragging an element (never scrubs, may leave the frame) and grabbing empty space (scrubs in (b), pans in (a)). The
+  canvas itself (zoom, pan, drawing outside the frame) is the wgpu preview's.
 
 ## 7. Interactions
 
@@ -471,6 +478,13 @@ seconds; a vertical line shows where.
 - **Colour and icon.** A layer's bar is its row's layer label colour, its type icon on the row header. A clip on a
   track is its own: its `label`, else its kind's (or the composition it shows), with its kind's icon before its name,
   whatever track it is on, since any kind goes on any track; the track's header has no type icon.
+- **Shades (the person chose D, no borders).** The lanes and the keyframe rows have no colour behind them; colour is on
+  the bars and the picked row's name only, in four shades of the label: the part of a nested composition it does not
+  show palest (container at 30%), a bar at rest (container at 70%), under the pointer (its container), picked (the
+  label's own solid colour, its words in the background colour, which reads on it in light and dark). A row header's
+  name has no colour at rest, its container at 70% under the pointer and its container when picked. Never an outline
+  or border for a pick. The row headers sit on a panel of their own colour (`surface-container`), apart from the
+  lanes.
 - **Keyframes.** A row (layer) or a track's picked clip (tracks) opens with its chevron to one row per value ([§7.13](#keyframe-rows)). Keyframes
   belong to the clip and travel with it. Closed, a clip shows small diamonds along its foot. Keyframes left outside a
   trimmed clip are drawn faded outside it.

@@ -388,6 +388,24 @@ test('timeline_rows: a layer with keyframes says how many of its values have the
   assert.equal(of('a'), undefined);
 });
 
+test('timeline_rows: a nested composition gives its whole length where it would play (source), unless it loops', async () => {
+  await put('inner', { version: 2, meta, elements: [shape('i', 0, 10)] });
+  const nest = (id: string, props: Record<string, unknown>): Layer => ({
+    id,
+    type: 'composition',
+    start: 3,
+    end: 5,
+    props: { composition: 'inner', ...props },
+  });
+  await put('outer', { version: 2, meta, elements: [nest('n', { in: 4 }), nest('fast', { in: 4, rate: 2 }), nest('loops', { loop: true })] });
+  const rows = await run('timeline_rows', { composition: 'outer' });
+  const of = (id: string) => rows.rows.find((r: any) => r.id === id).clips[0].source;
+  // 10 s shown from 4 s, placed at 3 s: its own 0 s falls at -1 s and its end at 9 s
+  assert.deepEqual(of('n'), { start: -1, end: 9 });
+  assert.deepEqual(of('fast'), { start: 1, end: 6 });
+  assert.equal(of('loops'), undefined);
+});
+
 test('move_keyframes and delete_keyframes: picked keyframes across values move (or are copied) by frames or go, one change each; refused onto another, before the start, on a locked element, or on a stale base', async () => {
   await put('keys', {
     version: 2,

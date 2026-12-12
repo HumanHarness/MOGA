@@ -2,7 +2,9 @@
 // (ops/registry/timeline-edit.ts), the CLI, MCP and the Studio's typed Hono client (core/operation-rpc.ts rpcInputs).
 // Every one takes the composition and base, the version the gesture started from (timeline.md §6): when another device
 // or an agent changed what it reads since, it is refused instead of writing over that.
+import { isGroup } from './core.ts';
 import { LABELS } from './labels.ts';
+import type { Compiled, Layer } from './types.ts';
 import { timeFields } from './timeline-rpc.ts';
 
 /** A signed amount of time: seconds (-0.5), frames ("-12f") or beats ("2b"). */
@@ -394,6 +396,17 @@ export type RowClip = {
   muted?: boolean;
   start: number;
   end: number;
+  /** A nested composition's whole length where it would play, in seconds of this one: the part it shows is start to
+   * end, the rest is drawn paler (docs/decisions/timeline.md#clips). Not when it loops. */
+  source?: { start: number; end: number };
+};
+/** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
+export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {
+  const n = typeof el.props?.composition === 'string' && !el.props?.loop ? nested?.[el.props.composition] : undefined;
+  if (!n || isGroup(el)) return {};
+  const rate = Number(el.props?.rate ?? 1);
+  const start = at - Number(el.props?.in ?? 0) / rate;
+  return { source: { start, end: start + n.frames / n.meta.fps / rate } };
 };
 /** A layer's switches and colour as the timeline row header draws them (docs/decisions/timeline.md#row-header). */
 export type LayerSwitches = {

@@ -1,5 +1,4 @@
-// The timeline's operations (docs/decisions/timeline.md §5): each writes the times a gesture on the timeline means,
-// in one commit, and keeps the invariants of §3. Part of the operation registry (DP6); inputs in core/timeline-edit-rpc.ts.
+// The timeline's operations (docs/decisions/timeline.md §5), each one commit keeping §3; inputs: core/timeline-edit-rpc.ts.
 import { elementOf, mutateComposition, paramTarget } from './editing.ts';
 import { elementParams, paramSegments, splitStop, type ElementParams, type Stop } from '../../core/params.ts';
 import { mixValue } from '../../core/core.ts';
@@ -8,7 +7,7 @@ import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { isTrackComposition, trackIssues, trackLabels } from '../../core/tracks.ts';
-import type { TimedElement, TimelineRow } from '../../core/timeline-edit-rpc.ts';
+import { sourceOf, type TimedElement, type TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
 
 /** What a refusal says when another device or an agent changed what the operation reads since `base`. */
@@ -196,6 +195,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           ...(el.muted ? { muted: true } : {}),
           start: p.from / fps,
           end: p.to / fps,
+          ...sourceOf(el, p.from / fps, c.nested),
         };
       };
       const rows: TimelineRow[] = isTrackComposition(d)
