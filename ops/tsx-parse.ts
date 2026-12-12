@@ -65,7 +65,8 @@ export function parseTsx(text: string): TsxTree {
     if (m.object.type !== 'Identifier' || m.property.name !== 'map' || x.arguments.length !== 1) return null;
     let body = f.expression ? f.body : null;
     while (body?.type === 'ParenthesizedExpression') body = body.expression;
-    if (body?.type !== 'JSXElement' || f.params.some((p: Node) => p.type !== 'Identifier')) return null;
+    // one element; or, where two copies' merge left the template two, a fragment of them (printed so by printEl)
+    if ((body?.type !== 'JSXElement' && body?.type !== 'JSXFragment') || f.params.some((p: Node) => p.type !== 'Identifier')) return null;
     return { list: m.object.name, params: f.params.map((p: Node) => p.name as string).join(', '), body };
   };
 
@@ -108,7 +109,10 @@ export function parseTsx(text: string): TsxTree {
         // `{items.map((item, i) => <… />)}`: its one element, under a `{map}` node that names the list and the function's
         // parameters
         const lead = [...pending, ...before(c.start)];
-        const body = el(map.body, before(map.body.start));
+        const body =
+          map.body.type === 'JSXFragment'
+            ? (map.body.children as Node[]).filter((x) => x.type === 'JSXElement').map((x) => el(x, before(x.start)))
+            : [el(map.body, before(map.body.start))];
         inside(map.body.end, c.end);
         pending = [];
         children.push({
@@ -116,7 +120,7 @@ export function parseTsx(text: string): TsxTree {
           tag: '{map}',
           attrs: { list: map.list, params: map.params },
           ...(lead.length ? { lead } : {}),
-          children: [body],
+          children: body,
         });
         continue;
       }
