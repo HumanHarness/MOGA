@@ -106,8 +106,9 @@ isolation's cost written next to it.
 ## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
 
 <a id="tsx"></a>
-_Proposed. Replaces PR 1085's stand-in (`oxc-parser` from npm, and `web/src/node/no-oxc.ts` leaving TSX out of sync on
-the web)._
+_Proposed. Matches tsx-format.md's layers (text → tree, the versioned contract → `Comp`, private to the engine).
+Replaces PR 1085's oxc build (oxc's `wasm32-wasip1` in the web, `web/src/node/oxc.ts`, loaded when a project's sync
+starts); that seam, `TsxFiles.ready` / `tsxReady` in `core/sync-patch.ts`, is where `moga-format` plugs in._
 
 Split `engine/` into two crates:
 
@@ -123,9 +124,14 @@ it is handed without asking the kernel.
 
 Why Wasm in Node rather than a native addon: one artefact for Node, browsers and Cloudflare, no per-OS build of an
 addon, and the same bytes everywhere. To A/B before adopting: parse plus print of the 60 fixture files and of the
-largest converted example, Wasm in Node against `oxc-parser`'s native binding (time and resident memory; PR 1085 saw a
-Wasm build hold 256 MB and slow a frame from 145 to 234 ms, so it loads lazily and its memory is measured on its own).
-`test/tsx-tree.test.ts` is the contract its printer must pass.
+largest converted example, Wasm in Node against `oxc-parser`'s native binding (time and resident memory), and the tab's
+`pnpm ui:heavy` with the module loaded (oxc's build reserved 256 MB and slowed `frame.middleMs` from 145 to 234 ms, so
+the crate's Wasm starts with a small initial memory and loads lazily).
+
+The contract: its tree is exactly `TsxTree` (`core/tsx-tree.ts`) and passes `test/tsx-tree.test.ts` and
+`test/web-tsx-parse.test.ts`; its printer gives the same bytes as `printTree`, or both change together; it ignores keys
+it does not know on a tree, such as the room's `$born` on id-array items. In the Hub's Worker it serves views and MCP
+reads; the room keeps merging trees as JSON and never parses on the change path.
 
 ## 4. Video decoding: WebCodecs in the engine worker, behind an asking seam
 
@@ -294,7 +300,7 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 13  | `media::decode_picture` (`image`, no ICC)                                                                                                                                                       | phone pictures in Display P3 drawn as sRGB                            | colour transform on decode (candidate `qcms`, A/B)                           | 3 d                               |
 | 14  | `Painter::new(true)` (device fonts at draw time)                                                                                                                                                | draws differently on the web and other computers                      | project fonts; "add to project" on the desktop; shipped emoji face           | 1 wk                              |
 | 15  | `ops/media-info.ts`, `references.ts`, `thumb.ts`, `placeholder.ts`, `registry/look.ts`, `registry/new-project.ts`, `registry/clip-timeline.ts`, `library-sort.ts`, `proxy.ts` (ffmpeg, ffprobe) | each spawns ffmpeg or ffprobe; the web stubs them                     | probe and stills through mediabunny or the engine; proxies through WebCodecs | 2 wk                              |
-| 16  | `web/src/node/no-oxc.ts`, `ops/tsx-parse.ts` (`oxc-parser`)                                                                                                                                     | the web copy leaves TSX out of sync                                   | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk                            |
+| 16  | `web/src/node/oxc.ts`, `ops/tsx-parse.ts` (oxc's own builds)                                                                                                                                    | two parsers and printers, the engine's and oxc's                      | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk                            |
 | 17  | `web/src/stage-*.ts`, `chromium.ts`, `export.ts`, `export-frames.ts`, `inline.ts`, `sheet.ts`                                                                                                   | the stage iframe, snapdom capture and its media bridge                | deleted once the preview, stills and export are the engine's                 | 3 d _(1.0)_                       |
 | 18  | Studio preview (`studio/features/preview-stage.ts`, `stage-view.tsx`)                                                                                                                           | draws the stage page                                                  | an engine view: NSH device natively, the worker's canvas on the web          | 3–4 wk _(1.0)_                    |
 | 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
