@@ -65,6 +65,7 @@ import { AddButton } from './timeline-add';
 import { laneDrop } from './timeline-drop';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
+import { SourceSpans } from './timeline-source';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -195,6 +196,7 @@ function TimelinePane() {
           <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} />
         </View>
         <View class="flex-1">
+          <View class="absolute top-0 bottom-0 left-0 rounded-(--radius-sm) bg-surface-container" style={{ width: headWidth(), pointerEvents: 'none' }} />
           <Scroll class="flex-1" testID="timeline-scroll">
             <View class="flex-row">
               <View style={{ width: headWidth() }}>
@@ -292,6 +294,8 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   const track = !r.layer;
   const w = here();
   const look = () => LOOK[labelOfRow(r)];
+  // picked: its name on its label's container; under the pointer, paler; else no colour behind it
+  const picked = () => !track && selection()?.layer === r.id;
   const write = (op: string, input: Record<string, unknown>) => {
     const v = rows()?.version;
     return rpc(op, { composition: composition(), ...input, ...(v ? { base: v } : {}) }, w).then(
@@ -417,7 +421,7 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   return (
     <RightMenu items={menu}>
       <View
-        class={`flex-row items-center gap-(--space-1) ${r.layer?.group ? 'pl-(--space-5)' : 'pl-(--space-1)'} ${r.layer?.off || r.off ? 'opacity-60' : ''}`}
+        class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${r.layer?.group ? 'pl-(--space-5)' : 'pl-(--space-1)'} ${r.layer?.off || r.off ? 'opacity-60' : ''} ${picked() ? look().fill : track ? '' : look().hover}`}
         style={{ height: LANE }}
         testID={`timeline-head-row-${r.id}`}
       >
@@ -464,7 +468,13 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
                 >
                   <MiddleText
                     text={track ? (r.name ?? tr('timeline.track_untitled')) : nameOf(r)}
-                    class={track && !r.name ? nameClass.replace('text-foreground', 'text-muted-foreground') : nameClass}
+                    class={
+                      track && !r.name
+                        ? nameClass.replace('text-foreground', 'text-muted-foreground')
+                        : picked()
+                          ? nameClass.replace('text-foreground', look().on)
+                          : nameClass
+                    }
                   />
                 </Press>
               }
@@ -548,6 +558,7 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
   return (
     <RightMenu items={menu} onOpenChange={(open) => open && menuClip.set(pointed())}>
       <View class={`relative ${dim() ? 'opacity-50' : ''}`} style={{ height: LANE, zIndex: lifted() ? 10 : 0 }} testID={`timeline-row-${props.row.id}`}>
+        <SourceSpans row={props.row} x={props.x} label={(c) => (props.row.layer ? labelOfRow(props.row) : labelOfClip(c))} />
         {props.row.clips.map((c) => (
           <Clip
             clip={c}
@@ -685,7 +696,7 @@ function Clip(props: {
   const look = () => LOOK[props.label];
   return (
     <View
-      class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().fill : look().fillSoft}`}
+      class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().solid : pointed() === c.element ? look().fill : look().fillSoft}`}
       style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())), transform: [{ translateY: held()?.dy ?? 0 }] }}
       onMouseEnter={() => pointed.set(c.element)}
       onMouseLeave={() => pointed() === c.element && pointed.set(null)}
@@ -698,10 +709,13 @@ function Clip(props: {
     >
       <If when={props.icon}>
         <View class="pr-(--space-1)">
-          <Icon name={props.icon!} size={12} tone={look().onTone} />
+          <Icon name={props.icon!} size={12} tone={picked() ? 'background' : look().onTone} />
         </View>
       </If>
-      <MiddleText text={c.name ?? c.element} class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`} />
+      <MiddleText
+        text={c.name ?? c.element}
+        class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${picked() ? 'font-semibold text-background' : look().on}`}
+      />
       {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
       <If when={c.muted}>
         <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>
