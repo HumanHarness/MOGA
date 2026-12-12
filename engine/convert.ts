@@ -787,6 +787,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'm3e-text-field') textField(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-chip') chip(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-button') button(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'expressive-shape') expressiveShape(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
@@ -1311,6 +1312,38 @@ function button(w: Writer, l: CompiledLayer, depth: number, place: string[], P: 
       `<Text id="label" text=${str(label)} font="flex" weight={${weight}} size={${px}} lineHeight={${num(line / px)}} ${colorAttr('color', solid('fg'), n0, n1, fps, t0) ?? ''} />`,
     );
   w.line(depth, '</Row>');
+}
+
+/** An <expressive-shape> as the <m3e-shape> it draws at each frame: the pair of its `shapes` that `step` falls
+ * between, morphed `step`'s fraction of the way, turned `turn` degrees a step, `scale` of its box. */
+function expressiveShape(
+  w: Writer,
+  l: CompiledLayer,
+  depth: number,
+  place: string[],
+  P: (n: number) => Record<string, any>,
+  n0: number,
+  n1: number,
+  t0: number,
+) {
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const shapes = (Array.isArray(a(n0, 'shapes')) ? (a(n0, 'shapes') as unknown[]) : ['circle']).map(String);
+  const as = (n: number) => {
+    const last = Math.max(0, shapes.length - 1);
+    const step = Number(a(n, 'step')) || 0;
+    const i = Math.max(0, Math.min(last - 1, Math.floor(step)));
+    const k = a(n, 'scale') === undefined ? 1 : Number(a(n, 'scale'));
+    return {
+      from: shapes[i] ?? 'circle',
+      to: shapes[Math.min(last, i + 1)] ?? shapes[i] ?? 'circle',
+      morph: step - i,
+      rotation: (Number(a(n, 'turn')) || 0) * step,
+      width: (Number(P(n).w) || 0) * k,
+      height: (Number(P(n).h) || 0) * k,
+      color: a(n, 'color') ?? '{md.sys.color.primary}',
+    };
+  };
+  m3eShape(w, l, depth, place, (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
 }
 
 /**
