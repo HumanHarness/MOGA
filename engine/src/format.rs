@@ -345,6 +345,8 @@ pub enum Kind {
     Path,
     Morph,
     Camera,
+    /// never drawn: a transform (and a time range) other layers follow through `parent`
+    Null,
     Audio,
     Union,
     Intersect,
@@ -366,6 +368,8 @@ pub struct Node {
     pub kind: Kind,
     pub props: Props,
     pub children: Vec<Node>,
+    /// the layer it follows (`parent`), with the one that follows in turn: resolved once the composition is read
+    pub parent: Option<Arc<Node>>,
     /// its outline, kept when nothing under it moves (see `still`)
     pub memo: Memo,
 }
@@ -1004,6 +1008,9 @@ const PLACE: &[Spec] = &[
     p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
     // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
     p("blur", Type::Number, true, Some((0.0, 1e3))),
+    // follows another layer of its container (by id), as After Effects' parenting: placed in its space, turned and
+    // scaled with it; never its opacity, time or effects (docs/decisions/camera.md, point 6)
+    p("parent", Type::String, false, None),
 ];
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
@@ -1234,8 +1241,16 @@ const CAMERA: &[Spec] = &[
     p("roll", Type::Number, true, None),
     p("aperture", Type::Number, true, Some((0.0, 1e3))),
     p("focus", Type::Number, true, None),
+    // the distance in focus, px from the eye along the view axis (After Effects' Focus Distance), in place of `focus`
+    p("focusDistance", Type::Number, true, Some((0.0, 1e7))),
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
+];
+/// a null (After Effects' null object): never drawn, a transform other layers follow through `parent`, live from
+/// `start` for `duration`
+const NULL: &[Spec] = &[
+    p("start", Type::Number, false, None),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
 ];
 /// an adjustment (After Effects' adjustment layer): grades everything drawn before it in its container, as
 /// core/grade.ts does: `exposure` (stops), `contrast` (-1 to 1), `saturation` (0 to 2), `temperature` and `tint` (-1 to
@@ -1273,6 +1288,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Path) => PATH,
         Some(Kind::Morph) => MORPH,
         Some(Kind::Camera) => CAMERA,
+        Some(Kind::Null) => NULL,
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Image) => IMAGE,
@@ -1296,6 +1312,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Path" => Some(Kind::Path),
         "Morph" => Some(Kind::Morph),
         "Camera" => Some(Kind::Camera),
+        "Null" => Some(Kind::Null),
         "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
         "Image" => Some(Kind::Image),
@@ -1321,6 +1338,7 @@ const TAGS: &[&str] = &[
     "Path",
     "Morph",
     "Camera",
+    "Null",
     "Audio",
     "Repeat",
     "Image",
@@ -1489,6 +1507,7 @@ fn compile_file(
         components: HashMap::new(),
         scope: vec![],
         locals: vec![],
+        parents: HashMap::new(),
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -1622,6 +1641,8 @@ struct Compiler<'s, 'r> {
     scope: Vec<ParamDecl>,
     /// an expression's own `const` names, innermost last, each as what it computes
     locals: Vec<(String, Expr)>,
+    /// where each element's `parent` is written, by element id, for what `settle` finds wrong with it
+    parents: HashMap<String, Span>,
 }
 
 impl Compiler<'_, '_> {
@@ -1966,7 +1987,8 @@ impl Compiler<'_, '_> {
         };
         let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
-        let nodes = self.children(e, id.as_deref().unwrap_or("composition"));
+        let mut nodes = self.children(e, id.as_deref().unwrap_or("composition"));
+        self.settle(&mut nodes, num("width", 1920.0));
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -1980,6 +2002,87 @@ impl Compiler<'_, '_> {
             nodes,
             paths: PathCache::default(),
         })
+    }
+
+    /// What can be known only once the whole composition is read, in every container: a lens written in mm in px of
+    /// its width, and each layer's `parent` found among its container's layers (a chain followed, a cycle refused).
+    fn settle(&mut self, nodes: &mut [Node], width: f64) {
+        for n in nodes.iter_mut() {
+            if let Some(Param::Fixed(Value::Str(mm))) = n.props.get("lens")
+                && let Ok(mm) = mm.trim_end_matches("mm").parse::<f64>()
+            {
+                n.props
+                    .insert("lens", Param::Fixed(Value::Num(width * mm / 36.0)));
+            }
+            self.settle(&mut n.children, width);
+        }
+        let named = |n: &Node| match n.props.get("parent") {
+            Some(Param::Fixed(Value::Str(p))) => Some(p.clone()),
+            _ => None,
+        };
+        // each layer's parent, nearest first, resolved after its own parent so the chain is whole
+        let mut done: Vec<Option<Option<Arc<Node>>>> = vec![None; nodes.len()];
+        for start in 0..nodes.len() {
+            let mut chain = vec![start];
+            loop {
+                let at = *chain.last().unwrap();
+                if done[at].is_some() {
+                    break;
+                }
+                let Some(want) = named(&nodes[at]) else {
+                    done[at] = Some(None);
+                    break;
+                };
+                let Some(p) = nodes.iter().position(|n| n.id == want) else {
+                    let ids: Vec<&str> = nodes
+                        .iter()
+                        .map(|n| n.id.as_str())
+                        .filter(|i| !i.is_empty())
+                        .collect();
+                    let span = self.parents.get(&nodes[at].id).copied().unwrap_or_default();
+                    let sug = closest(&want, &ids).map(|s| format!("did you mean \"{s}\"?"));
+                    let el = nodes[at].id.clone();
+                    self.error("unknown-parent", &format!("`parent` \"{want}\" is no layer of this container; a parent is a sibling"), span, Some(&el), Some("parent"), sug);
+                    done[at] = Some(None);
+                    break;
+                };
+                if let Some(k) = chain.iter().position(|&c| c == p) {
+                    let ids: Vec<&str> = chain[k..]
+                        .iter()
+                        .chain([&p])
+                        .map(|&c| nodes[c].id.as_str())
+                        .collect();
+                    let span = self.parents.get(&nodes[at].id).copied().unwrap_or_default();
+                    let el = nodes[at].id.clone();
+                    self.error(
+                        "parent-cycle",
+                        &format!("these layers follow each other round: {}", ids.join(" → ")),
+                        span,
+                        Some(&el),
+                        Some("parent"),
+                        Some("take `parent` off one of them".into()),
+                    );
+                    for &c in &chain[k..] {
+                        done[c] = Some(None);
+                    }
+                    break;
+                }
+                chain.push(p);
+            }
+            // the chain's top is resolved; each below it follows the one above
+            for w in chain.windows(2).rev() {
+                let (child, p) = (w[0], w[1]);
+                if done[child].is_none() {
+                    let mut up = nodes[p].clone();
+                    up.children.clear();
+                    up.parent = done[p].clone().flatten();
+                    done[child] = Some(Some(Arc::new(up)));
+                }
+            }
+        }
+        for (n, d) in nodes.iter_mut().zip(done) {
+            n.parent = d.flatten();
+        }
     }
 
     fn children(&mut self, e: &JSXElement, parent: &str) -> Vec<Node> {
@@ -2085,6 +2188,7 @@ impl Compiler<'_, '_> {
             kind,
             props,
             children,
+            parent: None,
             memo: Memo::default(),
         })
     }
@@ -2136,6 +2240,7 @@ impl Compiler<'_, '_> {
             id,
             kind: Kind::Group,
             props: own,
+            parent: None,
             memo: Memo::default(),
         })
     }
@@ -2290,6 +2395,16 @@ impl Compiler<'_, '_> {
                 }
             }
         }
+        if props.contains_key("parent") {
+            let span = e.opening_element.attributes.iter().find_map(|a| match a {
+                JSXAttributeItem::Attribute(a) if attr_name(a) == "parent" => Some(a.span),
+                _ => None,
+            });
+            self.parents.insert(
+                id.clone().unwrap_or_default(),
+                span.unwrap_or(e.opening_element.span),
+            );
+        }
         (id, props)
     }
 
@@ -2297,6 +2412,18 @@ impl Compiler<'_, '_> {
     /// `"12px"` and `"12"` to `{12}`).
     fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         match spec.ty {
+            // a focal length on 36 mm film, turned into px by the composition's width once it is known (`settle`)
+            Type::Number if spec.name == "lens" && v.trim().ends_with("mm") => {
+                match v.trim().trim_end_matches("mm").trim().parse::<f64>() {
+                    Ok(mm) if mm > 0.0 && mm <= 2000.0 => {
+                        Some(Param::Fixed(Value::Str(format!("{mm}mm"))))
+                    }
+                    _ => {
+                        self.error("bad-lens", &format!("`lens` \"{v}\": a focal length is written as \"50mm\" (above 0 to 2000 mm), or as px, {{1600}}"), span, Some(el), Some("lens"), None);
+                        None
+                    }
+                }
+            }
             Type::Number => {
                 let n = v.trim().trim_end_matches("px").trim().parse::<f64>();
                 match n {
@@ -4109,6 +4236,7 @@ impl Comp {
         let mut children = vec![];
         if let Some(bg) = self.background.filter(|b| b != "transparent") {
             children.push(Node {
+                parent: None,
                 memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
@@ -4126,6 +4254,7 @@ impl Comp {
         Component {
             params: vec![],
             body: vec![Node {
+                parent: None,
                 memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
@@ -4146,6 +4275,7 @@ impl Node {
     /// This element in an instance: its id under the instance's, each parameter it names given the instance's value.
     fn filled(&self, prefix: &str, nums: &[Expr], texts: &[String]) -> Node {
         Node {
+            parent: None,
             memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
@@ -4234,7 +4364,10 @@ impl Node {
     /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
     /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
     fn streak(&self, t: At) -> Option<[f64; 2]> {
-        if matches!(self.kind, Kind::Camera | Kind::Audio | Kind::Grade) {
+        if matches!(
+            self.kind,
+            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade
+        ) {
             return None;
         }
         let own = self.num("motionBlur", t, 0.0);
@@ -4271,7 +4404,10 @@ impl Node {
     /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
     /// that sees it (core/depth.ts lensBlur; a flat camera blurs `aperture` px for each unit of z away from focus).
     fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
-        if matches!(self.kind, Kind::Camera | Kind::Audio | Kind::Grade) {
+        if matches!(
+            self.kind,
+            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade
+        ) {
             return 0.0;
         }
         let own = self.num("blur", t, 0.0);
@@ -4283,7 +4419,7 @@ impl Node {
         let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
         // a line in depth is blurred piece by piece, each at its own distance
         let seen = seen && !(self.points().is_some() && t.cam.is_some());
-        let z = self.num("z", t, 0.0);
+        let z = self.world_z(t);
         let lens = match (t.cam, flat) {
             (Some(cam), _) if seen && cam.aperture > 0.0 => cam.lens_blur(z),
             (None, Some(cam)) if seen && cam.aperture > 0.0 => {
@@ -4506,8 +4642,8 @@ impl Node {
             let mean = pts.iter().map(|q| q[2]).sum::<f64>() / pts.len() as f64;
             return Some(self.num("z", t, 0.0) + mean * k);
         }
-        if self.props.contains_key("z") {
-            return Some(self.num("z", t, 0.0));
+        if self.props.contains_key("z") || self.parent.is_some() {
+            return Some(self.world_z(t));
         }
         if self.kind == Kind::Group && !self.placed() {
             let inner = self.group_time(t);
@@ -4616,6 +4752,42 @@ impl Node {
         matches!(self.props.get(k), Some(Param::Fixed(Value::Bool(true))))
     }
 
+    /// A place in this layer's space (x, y, z, its turn and scale) carried into its container's, through each layer it
+    /// follows in turn.
+    fn carry(
+        &self,
+        t: At,
+        x: f64,
+        y: f64,
+        z: f64,
+        rotate: f64,
+        scale: f64,
+    ) -> (f64, f64, f64, f64, f64) {
+        let (r, s) = (self.num("rotate", t, 0.0), self.num("scale", t, 1.0));
+        let (sn, cs) = r.to_radians().sin_cos();
+        let (x, y) = (x * s, y * s);
+        let out = (
+            self.num("x", t, 0.0) + x * cs - y * sn,
+            self.num("y", t, 0.0) + x * sn + y * cs,
+            self.num("z", t, 0.0) + z * s,
+            rotate + r,
+            scale * s,
+        );
+        match &self.parent {
+            Some(up) => up.carry(t, out.0, out.1, out.2, out.3, out.4),
+            None => out,
+        }
+    }
+
+    /// Its depth in its container: its own z, carried by the layers it follows.
+    fn world_z(&self, t: At) -> f64 {
+        let z = self.num("z", t, 0.0);
+        match &self.parent {
+            Some(up) => up.carry(t, 0.0, 0.0, z, 0.0, 1.0).2,
+            None => z,
+        }
+    }
+
     fn place(&self, t: At) -> Place {
         let mut p = Place {
             x: self.num("x", t, 0.0) + t.dx,
@@ -4628,10 +4800,14 @@ impl Node {
             anchor_y: None,
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
         };
+        let mut z = self.num("z", t, 0.0);
+        if let Some(up) = &self.parent {
+            (p.x, p.y, z, p.rotate, p.scale) = up.carry(t, p.x, p.y, z, p.rotate, p.scale);
+        }
         if let Some(cam) = t.cam
             && !self.bool("fixed")
         {
-            let (x, y, s, seen) = cam.project(p.x, p.y, self.num("z", t, 0.0), t.size);
+            let (x, y, s, seen) = cam.project(p.x, p.y, z, t.size);
             p = Place {
                 x,
                 y,
@@ -4934,7 +5110,12 @@ impl Node {
         let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
             .children
             .iter()
-            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio | Kind::Grade) && c.drawn(t))
+            .filter(|c| {
+                !matches!(
+                    c.kind,
+                    Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade
+                ) && c.drawn(t)
+            })
             .map(|c| {
                 let (size, centre) = c.extent(t, cx);
                 (c, size, centre)
@@ -5111,7 +5292,7 @@ impl Node {
                 })
             }
             // seen through, or heard: nothing to draw
-            Kind::Camera | Kind::Audio | Kind::Grade => {}
+            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
@@ -5603,18 +5784,33 @@ fn filming(children: &[Node], t: At) -> Option<&Node> {
     })
 }
 
-/// a camera at `t` (its container's own time)
+/// a camera at `t` (its container's own time), carried by the layers it follows
 fn camera(c: &Node, t: At) -> Cam {
+    let (mut x, mut y, mut z, mut roll) = (
+        c.num("x", t, 0.0),
+        c.num("y", t, 0.0),
+        c.num("z", t, 0.0),
+        c.num("roll", t, 0.0),
+    );
+    if let Some(up) = &c.parent {
+        (x, y, z, roll, _) = up.carry(t, x, y, z, roll, 1.0);
+    }
+    let lens = c.num("lens", t, 0.0);
+    // a distance in focus from the eye is the depth `lens + z - distance` while the camera is not turned
+    let focus = match c.props.contains_key("focusDistance") {
+        true => lens + z - c.num("focusDistance", t, 0.0),
+        false => c.num("focus", t, 0.0),
+    };
     Cam {
-        x: c.num("x", t, 0.0),
-        y: c.num("y", t, 0.0),
-        z: c.num("z", t, 0.0),
-        lens: c.num("lens", t, 0.0),
+        x,
+        y,
+        z,
+        lens,
         zoom: c.num("zoom", t, 1.0),
-        roll: c.num("roll", t, 0.0),
+        roll,
         shutter: c.num("shutter", t, 0.0),
         aperture: c.num("aperture", t, 0.0),
-        focus: c.num("focus", t, 0.0),
+        focus,
     }
 }
 
@@ -6388,6 +6584,85 @@ export default (
         let after_a_move =
             shot(r#"<Camera id="a" duration={5} x={t => t * 2000} y={100} lens={800} />"#);
         assert_eq!(after_a_move, shot(""));
+    }
+
+    #[test]
+    fn a_layer_follows_its_parent_and_a_camera_its_rig() {
+        let src = r##"export default (
+  <Composition id="c" width={720} height={400} fps={30} duration={4}>
+    <Null id="rig" x={100} y={50} rotate={t => t * 90} />
+    <Null id="arm" parent="rig" x={10} scale={2} />
+    <Rect id="r" parent="arm" x={5} y={0} w={10} h={10} rotate={10} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let place = |t: f64| {
+            let f = comp.frame(t);
+            let (Some(Item::Box { place, .. }), 1) = (f.items.first(), f.items.len()) else {
+                panic!("{:?}", f.items)
+            };
+            place.clone()
+        };
+        let p = place(0.0);
+        assert_eq!((p.x, p.y, p.rotate, p.scale), (120.0, 50.0, 10.0, 2.0));
+        // a quarter turn of the rig swings the arm and the box round it
+        let p = place(1.0);
+        assert!(
+            (p.x - 100.0).abs() < 1e-9 && (p.y - 70.0).abs() < 1e-9 && p.rotate == 100.0,
+            "{p:?}"
+        );
+    }
+
+    #[test]
+    fn a_camera_on_a_rig_orbits_with_it_and_reads_its_lens_in_mm() {
+        let src = r##"export default (
+  <Composition id="c" width={720} height={400} fps={30} duration={4}>
+    <Null id="rig" x={360} y={200} />
+    <Camera id="cam" parent="rig" lens="50mm" aperture={10} focusDistance={1000} />
+    <Rect id="near" z={0} w={10} h={10} fill="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = At {
+            fps: 30.0,
+            size: [720.0, 400.0],
+            ..0.0.into()
+        };
+        let cam = super::camera(&comp.nodes[1], at);
+        assert_eq!((cam.x, cam.y, cam.lens), (360.0, 200.0, 1000.0));
+        // 50 mm on 36 mm film over 720 px is 1000 px; in focus 1000 px from the eye is the plane at z 0
+        assert_eq!(cam.focus, 0.0);
+        assert_eq!(cam.lens_blur(0.0), 0.0);
+    }
+
+    #[test]
+    fn a_parent_must_be_a_sibling_and_never_round() {
+        let codes = |body: &str| {
+            let src = format!(
+                "export default (\n  <Composition id=\"c\" width={{400}} height={{400}}>\n{body}\n  </Composition>\n);"
+            );
+            compile(&src)
+                .diagnostics
+                .into_iter()
+                .map(|d| (d.code, d.message, d.suggestion))
+                .collect::<Vec<_>>()
+        };
+        let got =
+            codes(r##"<Null id="rig" /><Rect id="r" parent="rgi" w={1} h={1} fill="#000" />"##);
+        assert_eq!(got[0].0, "unknown-parent");
+        assert_eq!(got[0].2.as_deref(), Some("did you mean \"rig\"?"));
+        let got = codes(
+            r##"<Null id="a" parent="c" /><Null id="b" parent="a" /><Null id="c" parent="b" /><Rect id="r" parent="a" w={1} h={1} fill="#000" />"##,
+        );
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, "parent-cycle");
+        assert!(got[0].1.contains("a → c → b → a"), "{}", got[0].1);
+        let got = codes(r##"<Camera id="cam" lens="0mm" />"##);
+        assert_eq!(got[0].0, "bad-lens");
     }
 
     /// The colours of the boxes and lines a frame draws, in the order it draws them.
