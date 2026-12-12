@@ -384,7 +384,7 @@ clip, compositions as components, audio, the old-project converter (`engine/conv
 (`engine/compare.ts --source`), motion blur, Gaussian blur, depth of field and per-unit text blur, nested compositions
 keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 
-1. **moga-promo gaps the converter still reports:** `m3e-icon-button` (like/dislike) as a component from basics;
+1. **moga-promo gaps the converter still reports:** ~~`m3e-icon-button` (like/dislike) from basics~~ (done);
    typing and caret; per-unit font weight.
 2. **Morph cost:** cache each Morph's children by their parameters (the poster lost 22% on the Mac: 313 → 244 fps).
 3. **extract taste (`kiko-promo-film` on the Hub, kept unmodified on the Mac at

@@ -29,28 +29,13 @@
     },
     {
       "composition": "el-panel-circle",
-      "id": "fb-up",
-      "why": "component <m3e-icon-button>"
-    },
-    {
-      "composition": "el-panel-circle",
-      "id": "fb-down",
-      "why": "component <m3e-icon-button>"
-    },
-    {
-      "composition": "el-panel-circle",
       "id": "fb-fn",
       "why": "typing (drawn whole)"
     },
     {
       "composition": "el-panel-taste",
-      "id": "fb-up",
-      "why": "component <m3e-icon-button>"
-    },
-    {
-      "composition": "el-panel-taste",
       "id": "fb-down",
-      "why": "component <m3e-icon-button>"
+      "why": "m3e-icon-button pressed state layer (corner only)"
     },
     {
       "composition": "el-panel-taste",
