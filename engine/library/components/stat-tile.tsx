@@ -31,7 +31,7 @@ export default () => (
     opacity={(t) => clamp(ease('{md.sys.motion.spring.expressive.effects.default}', t - delay, 1), 0, 1)}
   >
     <Row id="num" align="end">
-    <Text
+      <Text
         id="d6"
         text="{}"
         when={(t) => {
@@ -51,7 +51,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="comma6"
         text=","
         when={(t) => {
@@ -66,7 +66,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="d5"
         text="{}"
         when={(t) => {
@@ -86,7 +86,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="d4"
         text="{}"
         when={(t) => {
@@ -106,7 +106,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="d3"
         text="{}"
         when={(t) => {
@@ -126,7 +126,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="comma3"
         text=","
         when={(t) => {
@@ -141,7 +141,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="d2"
         text="{}"
         when={(t) => {
@@ -161,7 +161,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="d1"
         text="{}"
         when={(t) => {
@@ -181,7 +181,7 @@ export default () => (
         letterSpacing={-0.02}
         color="{md.sys.color.primary}"
       />
-    <Text
+      <Text
         id="d0"
         text="{}"
         value={(t) => {
@@ -236,7 +236,7 @@ export default () => (
         radius={9999}
         fill="{md.sys.color.primary}"
         scaleX={(t) => clamp(ease('outQuart', t - delay - 0.2, 1.8), 0, 1)}
-        x={(t) => -(1 - clamp(ease('outQuart', t - delay - 0.2, 1.8), 0, 1)) * (boxW - 112 * max(0.3, min(boxW, boxH) / 560)) / 2}
+        x={(t) => (-(1 - clamp(ease('outQuart', t - delay - 0.2, 1.8), 0, 1)) * (boxW - 112 * max(0.3, min(boxW, boxH) / 560))) / 2}
       />
     </Row>
   </Column>

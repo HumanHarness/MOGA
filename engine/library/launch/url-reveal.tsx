@@ -81,7 +81,7 @@ export default () => (
       }}
       x={(t) => -size('kick').w / 2}
       w={(t) => size('kick').w}
-      h={(t) => max(30, (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.5) * 1.27}
+      h={(t) => max(30, 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.5) * 1.27}
       clip
     >
       <Text
@@ -106,7 +106,7 @@ export default () => (
           return kpx * 0.635 + (1 - k) * 1.1 * kpx * 1.27;
         }}
         font="flex"
-        size={(t) => max(30, (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.5)}
+        size={(t) => max(30, 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.5)}
         weight={700}
         letterSpacing={0.08}
         color="{md.sys.color.primary}"
@@ -129,7 +129,7 @@ export default () => (
     </Group>
     <Row
       id="bar"
-      y={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.5}
+      y={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.5}
       w={(t) => {
         const px = 120 * min(1, 1190.4 / max(1, size('measure').w));
         const barH = px * 1.9;
@@ -160,11 +160,11 @@ export default () => (
         const bh = barH * clamp(g, 0, 1.2);
         return bh;
       }}
-      radius={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.95}
+      radius={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.95}
       fill="{md.sys.color.surface-container-high}"
       stroke="{md.sys.color.outline-variant}"
-      strokeWidth={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.03}
-      paddingLeft={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 1.9 * 0.42}
+      strokeWidth={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.03}
+      paddingLeft={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 1.9 * 0.42}
       justify="start"
       align="center"
       clip
@@ -172,16 +172,26 @@ export default () => (
     >
       <Group
         id="lock"
-        w={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.8}
-        h={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.8}
+        w={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.8}
+        h={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.8}
         opacity={(t) => clamp(ease('out(2)', t - delay - 0.85 + 0.3, 0.4), 0, 1)}
       >
-        <Group id="lock-art" scale={(t) => ((120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.8) / 24}>
+        <Group id="lock-art" scale={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.8) / 24}>
           <Path id="shackle" d="M7 11V8a5 5 0 0 1 10 0v3" stroke="{md.sys.color.on-surface-variant}" strokeWidth={2.2} />
-          <Rect id="body" x={12} y={16} w={14} h={10} radius={2.5} fill="{md.sys.color.on-surface-variant}" stroke="{md.sys.color.on-surface-variant}" strokeWidth={2.2} />
+          <Rect
+            id="body"
+            x={12}
+            y={16}
+            w={14}
+            h={10}
+            radius={2.5}
+            fill="{md.sys.color.on-surface-variant}"
+            stroke="{md.sys.color.on-surface-variant}"
+            strokeWidth={2.2}
+          />
         </Group>
       </Group>
-      <Rect id="lock-gap" w={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.35} h={0} />
+      <Rect id="lock-gap" w={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.35} h={0} />
       <Text
         id="url"
         text={url}
@@ -221,12 +231,12 @@ export default () => (
           return open > 0.6 ? 1 : 0;
         }}
       />
-      <Rect id="caret-gap" w={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.04} h={0} />
+      <Rect id="caret-gap" w={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.04} h={0} />
       <Rect
         id="caret"
-        w={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.06}
-        h={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 1.05}
-        radius={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.03}
+        w={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.06}
+        h={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 1.05}
+        radius={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.03}
         fill="{md.sys.color.primary}"
         opacity={(t) => {
           const px = 120 * min(1, 1190.4 / max(1, size('measure').w));
@@ -247,8 +257,10 @@ export default () => (
         }}
       />
     </Row>
-    <Group id="ripple-mask" y={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.5} mask="alpha">
-      <Rect id="ripple-box" w={(t) => {
+    <Group id="ripple-mask" y={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.5} mask="alpha">
+      <Rect
+        id="ripple-box"
+        w={(t) => {
           const px = 120 * min(1, 1190.4 / max(1, size('measure').w));
           const barH = px * 1.9;
           const pad = barH * 0.42;
@@ -262,7 +274,8 @@ export default () => (
           const bw = (barH + (barW - barH) * open) * clamp(g, 0, 1.2);
           const bh = barH * clamp(g, 0, 1.2);
           return bw;
-        }} h={(t) => {
+        }}
+        h={(t) => {
           const px = 120 * min(1, 1190.4 / max(1, size('measure').w));
           const barH = px * 1.9;
           const pad = barH * 0.42;
@@ -276,7 +289,10 @@ export default () => (
           const bw = (barH + (barW - barH) * open) * clamp(g, 0, 1.2);
           const bh = barH * clamp(g, 0, 1.2);
           return bh;
-        }} radius={(t) => (120 * min(1, 1190.4 / max(1, size('measure').w))) * 0.95} fill="#fff" />
+        }}
+        radius={(t) => 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.95}
+        fill="#fff"
+      />
       <Ellipse
         id="ripple"
         x={(t) => {

@@ -19,7 +19,6 @@ export default () => (
   <Group
     id="stage"
     scale={(t) => {
-      
       const zeroAt = delay + max(1, min(99, floor(from + 0.5))) * max(0.4, each);
       const landed = zeroAt + 0.6;
       const out = hold > 0 ? landed + hold : duration > 0 ? max(landed + 1.5, duration - 0.4) : landed + 2.5;
@@ -28,7 +27,6 @@ export default () => (
       return (1 + 0.02 * (0.5 - cos(PI * drift) / 2)) * (0.94 + 0.06 * clamp(focus, 0, 1)) * (1 - l * 0.05);
     }}
     opacity={(t) => {
-      
       const zeroAt = delay + max(1, min(99, floor(from + 0.5))) * max(0.4, each);
       const landed = zeroAt + 0.6;
       const out = hold > 0 ? landed + hold : duration > 0 ? max(landed + 1.5, duration - 0.4) : landed + 2.5;
@@ -76,16 +74,24 @@ export default () => (
     >
       <Ellipse
         id="track"
-        w={(t) => 0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)}
-        h={(t) => 0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)}
+        w={(t) =>
+          0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)
+        }
+        h={(t) =>
+          0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)
+        }
         stroke="{md.sys.color.surface-container-high}"
         strokeWidth={9.4}
       />
       <Ellipse
         id="arc"
         rotate={-90}
-        w={(t) => 0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)}
-        h={(t) => 0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)}
+        w={(t) =>
+          0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)
+        }
+        h={(t) =>
+          0.94 * (sqrt((max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) * (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) + 330 * 330) + 80)
+        }
         stroke="{md.sys.color.primary}"
         strokeWidth={9.4}
         trimEnd={(t) => {
@@ -158,8 +164,24 @@ export default () => (
         return (1 - enter) * 14;
       }}
     >
-      <Group id="top-box" x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={-165} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} clip>
-        <Rect id="top-bg" x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={82.5} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} radiusTopLeft={36} radiusTopRight={36} fill="{md.sys.color.surface-container-highest}" />
+      <Group
+        id="top-box"
+        x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+        y={-165}
+        w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+        h={165}
+        clip
+      >
+        <Rect
+          id="top-bg"
+          x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+          y={82.5}
+          w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+          h={165}
+          radiusTopLeft={36}
+          radiusTopRight={36}
+          fill="{md.sys.color.surface-container-highest}"
+        />
         <Text
           id="top-num"
           text="{}"
@@ -188,8 +210,24 @@ export default () => (
           color="{md.sys.color.on-surface}"
         />
       </Group>
-      <Group id="bottom-box" x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={0} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} clip>
-        <Rect id="bottom-bg" x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={82.5} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} radiusBottomLeft={36} radiusBottomRight={36} fill="{md.sys.color.surface-container-highest}" />
+      <Group
+        id="bottom-box"
+        x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+        y={0}
+        w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+        h={165}
+        clip
+      >
+        <Rect
+          id="bottom-bg"
+          x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+          y={82.5}
+          w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+          h={165}
+          radiusBottomLeft={36}
+          radiusBottomRight={36}
+          fill="{md.sys.color.surface-container-highest}"
+        />
         <Text
           id="bottom-num"
           text="{}"
@@ -254,8 +292,24 @@ export default () => (
           return k < 0.5;
         }}
       >
-        <Group id="flap-top-box" x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={-165} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} clip>
-          <Rect id="flap-top-bg" x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={82.5} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} radiusTopLeft={36} radiusTopRight={36} fill="{md.sys.color.surface-container-highest}" />
+        <Group
+          id="flap-top-box"
+          x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+          y={-165}
+          w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+          h={165}
+          clip
+        >
+          <Rect
+            id="flap-top-bg"
+            x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+            y={82.5}
+            w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+            h={165}
+            radiusTopLeft={36}
+            radiusTopRight={36}
+            fill="{md.sys.color.surface-container-highest}"
+          />
           <Text
             id="flap-top-num"
             text="{}"
@@ -321,8 +375,24 @@ export default () => (
           return k >= 0.5;
         }}
       >
-        <Group id="flap-bottom-box" x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={0} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} clip>
-          <Rect id="flap-bottom-bg" x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2} y={82.5} w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)} h={165} radiusBottomLeft={36} radiusBottomRight={36} fill="{md.sys.color.surface-container-highest}" />
+        <Group
+          id="flap-bottom-box"
+          x={(t) => -(max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+          y={0}
+          w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+          h={165}
+          clip
+        >
+          <Rect
+            id="flap-bottom-bg"
+            x={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255) / 2}
+            y={82.5}
+            w={(t) => (max(1, min(99, floor(from + 0.5))) >= 10 ? 375 : 255)}
+            h={165}
+            radiusBottomLeft={36}
+            radiusBottomRight={36}
+            fill="{md.sys.color.surface-container-highest}"
+          />
           <Text
             id="flap-bottom-num"
             text="{}"

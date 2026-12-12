@@ -794,8 +794,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         const own = (k: string) => P(n0)['attr:' + k] ?? (P(n0).attrs as Record<string, unknown> | undefined)?.[k];
         if (p0.tag === 'logo-draw' && String(own('d') ?? '').trim()) why('logo-draw: a mark of its own (d) waits for path parameters');
         libraryComponent(w, l, depth, place, P, n0, n1, t0);
-      }
-      else why(`component <${p0.tag}>`);
+      } else why(`component <${p0.tag}>`);
       break;
     }
     case 'adjustment': {
@@ -945,7 +944,10 @@ function libraryComponent(
   const end = Number(l.end) - Number(l.start);
   if (Number.isFinite(end) && end > 0) attrs.push(`duration={${sec(end)}}`);
   if (boxed.has(tag))
-    for (const [name, k] of [['boxW', 'w'], ['boxH', 'h']] as const) {
+    for (const [name, k] of [
+      ['boxW', 'w'],
+      ['boxH', 'h'],
+    ] as const) {
       const at = attr(name, (n) => Number(P(n)[k]) || 0, n0, n1, fps, t0);
       if (at) attrs.push(at);
     }

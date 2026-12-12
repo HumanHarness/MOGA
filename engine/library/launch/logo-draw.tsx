@@ -37,7 +37,7 @@ export default () => (
     blur={(t) => (1 - clamp(focus, 0, 1)) * 10}
   >
     <Row id="group" align="center" gap={(size > 0 ? size : 260) * 0.32}>
-      <Group id="mark-box" w={(size > 0 ? size : 260)} h={(size > 0 ? size : 260)}>
+      <Group id="mark-box" w={size > 0 ? size : 260} h={size > 0 ? size : 260}>
         <Group
           id="mark"
           x={(size > 0 ? size : 260) / 2}
@@ -45,7 +45,9 @@ export default () => (
           scale={(t) => {
             const floodAt = delay + 0.88;
             const nameAt = floodAt + 0.15;
-            return ((t > floodAt ? 0.92 + 0.08 * ease('{md.sys.motion.spring.expressive.spatial.fast}', t - floodAt, 1) : 0.92) * (size > 0 ? size : 260)) / 100;
+            return (
+              ((t > floodAt ? 0.92 + 0.08 * ease('{md.sys.motion.spring.expressive.spatial.fast}', t - floodAt, 1) : 0.92) * (size > 0 ? size : 260)) / 100
+            );
           }}
         >
           <Path
@@ -76,7 +78,14 @@ export default () => (
           />
         </Group>
       </Group>
-      <Group id="mask" when={!empty(name)} x={-(empty(name) ? 0 : (size > 0 ? size : 260) * 0.62) * 0.04} w={(t) => size('name').w + (empty(name) ? 0 : (size > 0 ? size : 260) * 0.62) * 0.08} h={(empty(name) ? 0 : (size > 0 ? size : 260) * 0.62) * 1.24} clip>
+      <Group
+        id="mask"
+        when={!empty(name)}
+        x={-(empty(name) ? 0 : (size > 0 ? size : 260) * 0.62) * 0.04}
+        w={(t) => size('name').w + (empty(name) ? 0 : (size > 0 ? size : 260) * 0.62) * 0.08}
+        h={(empty(name) ? 0 : (size > 0 ? size : 260) * 0.62) * 1.24}
+        clip
+      >
         <Text
           id="name"
           text={name}
@@ -88,7 +97,7 @@ export default () => (
             return (empty(name) ? 0 : (size > 0 ? size : 260) * 0.62) * (0.58 + (1 - r) * 1.1);
           }}
           font="flex"
-          size={(empty(name) ? 0 : (size > 0 ? size : 260) * 0.62)}
+          size={empty(name) ? 0 : (size > 0 ? size : 260) * 0.62}
           weight={800}
           lineHeight={1}
           letterSpacing={-0.03}
