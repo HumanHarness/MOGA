@@ -400,5 +400,14 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
    render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
    document and the Rust compile step.
-8. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
-   music).
+8. **Syncing TSX projects in the cloud, edit by edit.** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
+   sends changes by property, the last write winning. A whole TSX file synced as one value would lose one person's
+   edit whenever two people change the same file. To weigh: (a) the room syncs the parsed structure, each element and
+   parameter matched by a stable id, and the compiler writes it back to TSX (the spans write-back already uses); (b)
+   the room merges the text collaboratively. First find out how component source syncs today. An AI's edits go
+   through the same sync as a person's.
+9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
+   (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
+   stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
+10. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
+    music).
