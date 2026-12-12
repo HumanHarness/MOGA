@@ -27,13 +27,13 @@ Two levels, as the [layers and nodes](tsx-expressions.md#layers-and-nodes) decis
 | In the TSX                                                      | In the graph                                                                                  |
 | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | A layer or a node with an id                                    | a box titled by its id, with its kind's icon                                                  |
-| `ref("a")`, `ref("a").out` as an attribute's whole value        | a wire from `a`'s output to that input                                                        |
+| `in={[ref("a"), ref("b")]}`, `ref("a")` as a whole value        | a wire from each output to that input; wires carry no values                                  |
 | `ref`, `prop`, `size` inside an expression                      | a wire marked "through expression"                                                            |
 | A literal                                                       | a value on the input, dragged as in the panel                                                 |
 | Keyframes                                                       | marks on the input; opened, the curve                                                         |
 | An expression                                                   | one line of formula beside the input; it may be opened as a read-only graph of its operations |
 | A region (a layer; inside it a `Repeat`, `Instances`, `Solver`) | a region drawn around them                                                                    |
-| The order of children                                           | the order they are drawn in, shown as one "stacking" lane                                     |
+| The order of nodes no other node takes                          | the order Draw stacks them in, shown as one "stacking" lane                                   |
 | A layer's nodes                                                 | its own graph, opened from its box                                                            |
 | `matte={ref(…)}`, an adjustment's `to`                          | wires, as any reference                                                                       |
 | A `<Group>` (a timeline folder)                                 | nothing: the graph shows data, not folders                                                    |
