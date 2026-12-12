@@ -384,7 +384,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   (`studio/features/held-transform.ts`). A motion path drawn on the frame is TB36; `studio/test/transform-box.test.tsx`
   moves the headline of `intro` on the frame and undoes it.
 - **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
-  each keyframe by its ease, the shapes of the prototype; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
+  each keyframe by its ease; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
   scale beside its linear X.
 - **Then.** Group layers ([§7.15](#group-layer)), `ops/registry/timeline-group.ts`: `group_elements` makes the
   picked layers side by side where the topmost was (each keeps its place in time and on the frame), `ungroup_elements`
@@ -661,10 +661,14 @@ track cannot be deleted.
 - **What they are.** Under an open layer, one row per value it can animate (position, scale, rotation, opacity, its
   params…), in the order of its tab; values with keyframes first when opened by the keyframe chip. The lane draws the
   value's keyframes, and a faint line between two keyframes.
-- **Their shape.** As in After Effects, a keyframe's shape says how the value moves on either side of it, from the ease
-  of the segment that reaches it, or for the first keyframe the segment that leaves it (`core/key-shape.ts`): a sharp
-  diamond for linear, a rounded diamond for an ease (a curve, a cubic Bézier, a spring), a square for hold, a circle for
-  smooth (auto Bézier). The same shapes in the timeline's rows and on the preview panel's keyframe row.
+- **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
+  it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
+  speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the
+  default), a flat side for hold and a round side for smooth (auto Bézier); whether a curve is flat at an end decides,
+  so an ease-in leaves its first keyframe eased and reaches its second at speed. A first or last keyframe, with one
+  curve, has it on both sides. The left half is drawn in full and the right one lighter, every corner a little rounded
+  (M3E), in the timeline's rows and on the preview panel's keyframe row alike; the person picked this from the
+  prototypes.
 - **Their header.** Indented under the layer, the value's name and its current value as a number field, then, instead
   of layer row switches: `‹` (previous keyframe of this value), the **keyframe toggle** (filled when a keyframe sits at
   the playhead, hollow otherwise) and `›` (next). An arrow with nothing that way is dimmed.
