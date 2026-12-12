@@ -209,6 +209,15 @@ impl App {
         frame.width = r.config.width as f64;
         frame.height = r.config.height as f64;
         let (prims, _) = self.painter.paint(&frame);
+        // the clips the film shows half a second on, read ahead so a cut to one does not wait on a seek
+        if self.frame_ms.len() % 2 == 0 {
+            let soon = (t + PREROLL) % self.comp.duration.max(1e-3);
+            let painter = &mut self.painter;
+            let soon = self
+                .comp
+                .frame_with(soon, &mut |item| painter.measure(item, None));
+            self.painter.preroll(&soon);
+        }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
         self.cpu_ms.push(sample_ms);
         let due = (t * self.comp.fps).floor() as usize;
@@ -247,6 +256,10 @@ impl App {
         Ok(())
     }
 }
+
+/// How far ahead, in seconds, the clips a film will show are read: more than a seek takes (up to about 250 ms with
+/// Media Foundation).
+const PREROLL: f64 = 0.5;
 
 /// The src the baked frames are drawn from.
 const BAKED: &str = "baked:frames";
