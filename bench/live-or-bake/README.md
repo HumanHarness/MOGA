@@ -1,0 +1,94 @@
+# Live or bake: measured on the Mac mini
+
+All five runs play live within budget in the desktop stage. In 100 of 100 seconds, the p95 frame time was at most 19 ms, against the light limit of 20 ms (0.6 × 33.3 ms at 30 fps). The design's rule "bake only the heavy seconds" would bake nothing here. Today these films bake 12.6 GiB of lossless frames. Reading one baked frame costs about 18 ms at 1080p and 73 ms at 4K before it reaches the screen. Most of that is zstd and the row restore in the server's one thread, and HTTP carries about a fifth. The 3-frame trial in the bake helper and the `profile` operation both overstate the live cost 4–46×, so neither can classify a second with the live thresholds.
+
+Apple M2 Pro (10 cores, 32 GB), macOS 27.2.1, Node 26.15.0, NSH 0.9.0, 2560 × 1440 display at 1x. The stage's animation frames came every 14 ms. Branch base: `feature/live-or-bake` at e3a3d6d4. Footage: the Jellyfish clip of [compression.md](../preview-frames/compression.md), and the scenario documents of [scenarios.mjs](../preview-frames/scenarios.mjs) unedited (edit 0). Heavy commands ran through `heavy` (niced, one of two machine slots). The 1-minute load was 1–3 during the live runs and 4–10 during the off-screen runs, from other work on this shared machine.
+
+## A. Live frame time per second (frame preview and baking off)
+
+Each class uses the p95 frame time of its second over two recorded passes, after one warm-up pass. Light is at most 0.6 B, edge is 0.6–1 B and heavy is above B, where B = 1000 / fps = 33.3 ms.
+
+| Run (bake scale)       | Seconds | Light | Edge | Heavy | p95 per second, median / max (ms) | Frames drawn per pass | Late video frames / 600 | Full bake today (MiB) | Heavy seconds only (MiB) |
+| ---------------------- | ------: | ----: | ---: | ----: | --------------------------------: | --------------------: | ----------------------: | --------------------: | -----------------------: |
+| 4k-three-clips (0.5)   |      10 |    10 |    0 |     0 |                            9 / 10 |             300 / 300 |                      13 |                1102.7 |                        0 |
+| 4k-three-clips (1)     |      10 |    10 |    0 |     0 |                            9 / 19 |             300 / 300 |                      13 |                4065.6 |                        0 |
+| 1080-grid (1)          |      10 |    10 |    0 |     0 |                           10 / 12 |           299.5 / 300 |                       2 |                1089.6 |                        0 |
+| code-nested-camera (1) |      10 |    10 |    0 |     0 |                            8 / 10 |             300 / 300 |                       2 |                 472.8 |                        0 |
+| long-groups (1)        |      60 |    60 |    0 |     0 |                            3 / 10 |           1800 / 1800 |               12 / 3600 |                6166.1 |                        0 |
+
+Variants of the rule save the same: heavy plus a one-second gap between heavy stretches is 0 MiB. Heavy plus edge is also 0 MiB. The full bake is the bytes of every second's lossless frames, with frame preview on at the run's scale, fast motion and a 16 GiB budget. The bake times were 20.7, 109.6, 23.5, 13.7 and 132.9 s. Both passes gave the same class in 99 of 100 seconds. Single frames reached 49 ms (1080-grid) and 35 ms (4k-three-clips at 1). The run 4k-three-clips (1) used the largest window this display allows (2560 × 1440; the WebView was 2207 × 1361). Studio would bake that window at 0.75: no screen here shows a 4K film whole.
+
+**What a frame time is.** The stage is the Studio's own page: `runtime/stage.html` with `runtime/host.ts`, in NSH's macOS WKWebView, in a visible window. It is driven with the Studio's messages (`load` with `motion: fast`, `bakeScale`, then `play` from 0). The Studio's sidebars and UI are not drawn around it. For each frame the clock draws, the time starts at that animation frame. It ends when a task posted from the frame runs, after its style, layout and paint. If the frame held the thread past the next display frame, that wait less one display frame counts instead. WKWebView reports time in whole milliseconds. GPU compositing after the commit is not included. Video layers that showed an older decoded frame are counted as late. They are 0.3–2.2 % of frames, all in the second where a clip starts.
+
+### `profile` against the live stage
+
+Each second was profiled whole (`from s to s + 1`, every frame), as the MCP operation runs.
+
+| Run                    | profile p95 / live p95 per second, median [min–max] | Seconds profile calls slow |
+| ---------------------- | --------------------------------------------------: | -------------------------: |
+| 4k-three-clips (0.5)   |                                    13.4 [8.5–359.2] |                    10 / 10 |
+| 4k-three-clips (1)     |                                    13.4 [5.2–389.1] |                    10 / 10 |
+| 1080-grid (1)          |                                      7.8 [6.3–10.6] |                    10 / 10 |
+| code-nested-camera (1) |                                       4.3 [3.4–4.9] |                    10 / 10 |
+| long-groups (1)        |                                     16.5 [4.5–61.0] |                    44 / 60 |
+
+The ratio is not stable across scenarios or seconds, so `profile` cannot be scaled into the live classes. Its `screenMs` waits for each frame's ffmpeg stills (`renderFrameIndex`) and then two animation frames in headless Chromium. On the light code scene its median is 32.6 ms, which is the 30 fps budget. Its seconds of 3.1–3.2 s are still extractions. As written, `profile` reports `slow.seconds` for nearly every second of a 30 fps film. Separately, `profile` overflows its stack on any composition with a nested composition (code-nested-camera). `typesOf` in `ops/registry/profile.ts` recurses through `nested`, which each nested composition shares with its parent. That run used the same timing taken outside the operation (marked `replica`).
+
+### Can 3 trial frames in the bake helper predict the class?
+
+The bake helper (moga-capture, one view) painted each second's first, middle and last frame, then the whole second, then the three again. The time per frame runs 36–90 ms at 1080p and 90–400 ms at 4K, with spikes of about 240 ms and of 1–5 s. That is the snapshot readback of a full picture plus still extraction, not drawing. It is 13.5× the live p95 at the median, and 2.5–466× across runs and seconds.
+
+- With the live thresholds, the trial classed 0 of 100 seconds right. It called 56 heavy and 44 edge, all light live.
+- Scaled by the median ratio (13.5), it called 90 light, 5 edge and 5 heavy. That scale was fitted on these same seconds, and no second here is heavy live. This data cannot show whether the trial finds a heavy second.
+
+So the trial needs its own calibration per backend and size, or the classes must come from the live stage (`frame-owed.ts` timing extended to playback), as the design's first source says.
+
+## B. Showing one baked lossless frame
+
+The frames are real bakes: second 6 of 4k-three-clips at scale 0.5 (1920 × 1080) and 1 (3840 × 2160), and second 4 of 1080-grid (1920 × 1080). There were 30 frames each, all row-predicted (MUP1). The Node steps follow `readFrame` with the file in the page cache; a cold SSD read needs root to purge, so it was not measured. The page steps follow `runtime/preview-frames.ts` in NSH's WebView. Medians, ms:
+
+| Step                                   | 1080p footage | 1080p grid |  4K footage |
+| -------------------------------------- | ------------: | ---------: | ----------: |
+| File (MiB)                             |          3.08 |       3.64 |       11.63 |
+| Open, stat, read                       |          0.58 |       0.71 |        2.14 |
+| SHA-256                                |          1.28 |       1.50 |        4.77 |
+| zstd decompress                        |          6.65 |       6.50 |       28.79 |
+| Restore rows (p95)                     |    2.12 (4.9) | 2.09 (9.8) | 9.77 (39.9) |
+| Rest of the server request             |           2.1 |        2.4 |         9.7 |
+| Fetch until headers (= the four above) |            12 |         13 |          49 |
+| HTTP body into the page                |             4 |          4 |          15 |
+| `new ImageData` (no copy)              |             0 |          0 |           0 |
+| `putImageData`                         |             1 |          1 |           3 |
+| Rendering after it                     |           0–1 |        0–1 |         0–1 |
+| **Sum**                                |      **≈ 18** |   **≈ 18** |    **≈ 73** |
+| Page → app → page message              |             0 |          0 |           0 |
+
+Shares of the 1080p sum: zstd 37 %, HTTP 22 %, restore 12 %, the rest of the server request 11 %, SHA-256 7 %, `putImageData` 6 %, and file read 3 %. At 4K: zstd 39 %, HTTP 20 %, restore 13 %, the rest of the request 13 %, SHA-256 6 %, `putImageData` 4 %, and read 3 %. The earlier 32 ms scrub (bench/preview-frames) adds about 14 ms beyond this sum. That fits waiting for the stage's next animation frame (14 ms apart here) and the driver. It was not split further.
+
+Throughput, frames a second:
+
+| Path                                                     |         1080p footage |         4K footage |
+| -------------------------------------------------------- | --------------------: | -----------------: |
+| From memory, one `putImageData` per animation frame      |        72 (2 ms each) |     72 (4 ms each) |
+| HTTP from disk in the page, 1 / 2 / 4 / 8 at a time      |   58 / 93 / 140 / 144 |  15 / 22 / 27 / 35 |
+| HTTP from server memory, 1 / 2 / 4 / 8 at a time         | 215 / 283 / 331 / 382 |  67 / 84 / 88 / 90 |
+| Node `readFrame`, one thread, 1 / 2 / 4 / 8 at a time    |  87 / 129 / 170 / 205 |  20 / 28 / 28 / 48 |
+| Node `readFrame`, 1 / 2 / 4 / 8 worker threads           |  86 / 172 / 322 / 560 | 21 / 43 / 81 / 137 |
+| Metal texture upload, ms (replace / blit / no-copy blit) |    0.43 / 0.46 / 0.32 | 2.77 / 1.17 / 0.85 |
+
+The 1080p grid matches 1080p footage within 10 %. Its numbers are in [read-split.json](read-split.json).
+
+**The bottleneck is decoding in the server's one thread.** SHA-256 and the row restore run in Node's main thread, and zstd runs on the libuv pool. So one thread tops out at 48 4K frames a second however many reads are in flight, while worker threads scale nearly linearly (137 at 8). The stage asks for 2 frames at a time, which gives 22 4K frames a second from disk, below 30 fps. That explains why 4K baked whole mostly played live in bench/preview-frames. HTTP alone carries 84–90 4K frames a second, and the page paints a frame from memory in 2–4 ms. A Metal upload of the same RGBA takes 0.3–0.5 ms at 1080p and 0.9–2.8 ms at 4K, against 5 and 18 ms for HTTP plus `putImageData`.
+
+## Reproduce
+
+```sh
+mkdir -p out/bench   # put Jellyfish_1080_10s_5MB.mp4 here (compression.md gives the URL and SHA-256)
+heavy node bench/live-or-bake/live.mjs --runs 4k-three-clips@0.5,1080-grid@1,code-nested-camera@1,long-groups@1 > bench/live-or-bake/live-1920.json
+heavy node bench/live-or-bake/live.mjs --window 2560x1440 --runs 4k-three-clips@1 > bench/live-or-bake/live-2560.json
+heavy node bench/live-or-bake/headless.mjs            # writes headless-<run>.json
+UV_THREADPOOL_SIZE=8 heavy node bench/live-or-bake/read-split.mjs > bench/live-or-bake/read-split.json
+node bench/live-or-bake/report.mjs                    # summary.json: per second, live, profile, trial, bytes
+```
+
+The live and read-split scripts open a visible NSH window. Raw data: [live-1920.json](live-1920.json) and [live-2560.json](live-2560.json) give every frame drawn, as `[frame, ms to done, ms of script, ms to the next animation frame, late video layers]`. The `headless-*.json` files hold the profile, trial, whole-second capture and baked bytes per second. [read-split.json](read-split.json) and [summary.json](summary.json) are also here.
