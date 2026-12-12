@@ -448,23 +448,15 @@ function path(cx: CanvasRenderingContext2D, x: number, r: number, shape: KeyShap
     return cx.rect(x - h, y - h, 2 * h, 2 * h);
   }
   if (shape === 'eased') {
-    // each point cut back and rounded through, as key-eased.svg
-    const c = r * 0.4;
+    // a diamond whose corners are rounded through 3/8 of its side, as key-eased.svg and the prototype's eased keyframe
     const pts: [number, number][] = [
       [x, y - r],
       [x + r, y],
       [x, y + r],
       [x - r, y],
     ];
-    const at = (a: [number, number], b: [number, number], k: number): [number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-    const k = c / r;
-    cx.moveTo(...at(pts[0]!, pts[3]!, k));
-    for (let i = 0; i < 4; i++) {
-      const p = pts[i]!,
-        next = pts[(i + 1) % 4]!;
-      cx.quadraticCurveTo(p[0], p[1], ...at(p, next, k));
-      cx.lineTo(...at(next, p, k));
-    }
+    cx.moveTo(x - r / 2, y - r / 2);
+    for (let i = 0; i < 4; i++) cx.arcTo(...pts[i]!, ...pts[(i + 1) % 4]!, r * Math.SQRT2 * 0.375);
     return cx.closePath();
   }
   cx.moveTo(x, y - r);

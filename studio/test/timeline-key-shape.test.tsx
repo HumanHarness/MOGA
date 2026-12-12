@@ -39,6 +39,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.layout('id:timeline-key-intro-glow-x-1')).not.toBeNull();
     await app.wait(800);
     await app.screenshot(out(`timeline-key-shape-${colorScheme}`));
+    // the glow's values unfolded: the keyframe row over the play bar draws its keyframes in the same shapes
+    await app.press('id:element-adjust-intro-glow');
+    await app.wait(1200);
+    await app.screenshot(out(`timeline-key-shape-playbar-${colorScheme}`));
+    await app.press('id:element-adjust-intro-glow');
+    await app.wait(600);
     await app.keyboard.press('mod+z');
     await app.wait(600);
     await app.keyboard.press('mod+z');
