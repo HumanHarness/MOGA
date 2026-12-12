@@ -2,7 +2,9 @@
 
 Each official component the engine draws itself is a TSX component here, `<pack>/<tag>.tsx`, written in the format
 `engine/src/format.rs` compiles ([tsx-expressions](../../docs/decisions/tsx-expressions.md)). `m3e/` holds M3
-Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`examples/motion/components`).
+Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`examples/motion/components`); `callouts/` and
+`data-motion/` port `@moga/callouts` and `@moga/data-motion` as far as the format allows (what waits for what is listed
+in each pack's section below).
 
 ## Porting a component
 
@@ -10,7 +12,9 @@ Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`example
    boolean is a number, 1 or 0. A prop whose name a group already takes (`start`) is renamed (`delay`), and
    `renamed` in `engine/convert.ts` says so. A prop named by a role (`accent: "primary"`) is passed as what it means
    (`valued` there: `{md.sys.color.primary}`).
-2. Lay it out with `<Column>`, `<Row>` and `<Group>`, at 1080p (1em = 1px), centred where the instance is placed. CSS
+2. Lay it out with `<Column>`, `<Row>` and `<Group>`, at 1080p (1em = 1px), centred where the instance is placed. A
+   component the stage lays out in its element's box (a chart sized by `ctx.width` and `ctx.height`) declares `width`
+   and `height` parameters: the converter passes the element's box and does not scale it. CSS
    margins are spacer `<Rect w={0} h={…}>`s; `when={!empty(kicker)}` drops a part and its gap. A plate behind a row
    reads the row's size with `size("row").w`, drawn before it.
 3. Time it as `renderAt` does: `ease("out(4)", t - at, 0.8)` is `ctx.ease(REVEAL, t - at)`, a spring token as long as
@@ -33,3 +37,13 @@ A component made of a list becomes several elements, each on screen for its own 
 `subtitle-line.tsx` instance a line, written by the converter (`subtitleTrack`). Props that are lists of what one
 element draws (`list-reveal`'s `items`) wait for array parameters in the format. A colour that differs by theme is
 written `light-dark(a, b)`.
+
+## What waits
+
+- `callouts/`: `chapter-card`. `marker-text` waits for a text's marked runs to be measured (several marks, and where
+  each falls once the line wraps); `arrow-note` for a path drawn from expressions (a curve between two points that
+  move); `step-flow` and `hub-spokes` for list parameters.
+- `data-motion/`: `ring-stat`, `unit-grid`, `count-up` (numbers to two places: `digits` is a literal). `bar-chart`,
+  `line-chart` and `dumbbell-chart` wait for list parameters.
+- Every pack's stage CSS sets `font-variant-numeric: tabular-nums`, which in Google Sans Flex changes letters' widths
+  too; until `<Text>` takes it, text set in these packs reads a little narrower than the stage's.
