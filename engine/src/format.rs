@@ -534,6 +534,9 @@ pub enum Expr {
     /// `size("id").w` (h, x, y): an element's size as laid out this frame, and where its row or column lays it (from
     /// the row's centre); 0 until it has been laid out this frame
     Size(Arc<str>, usize),
+    /// `positionOf("id").x` (y, z: 0, 1, 2) or `depthOf("id")` (3): where an element is this frame, its centre in its
+    /// container, or its distance ahead of the eye of the camera filming there, along its view axis
+    Measure(Arc<str>, usize),
     /// `valueAt(t')`: the value's own keyframes at another time (never its expression: that would be state)
     KeysAt(Arc<Vec<Key>>, Box<Expr>),
     /// `loopOut(mode, n)` (true) or `loopIn(mode, n)`: the value's own keyframes repeated past their ends, at `t`
@@ -549,6 +552,11 @@ thread_local! {
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
     /// while the preview asks where elements are drawn: each element's run of items, as it draws it
     static MARKS: std::cell::RefCell<Option<Vec<crate::boxes::Mark>>> = const { std::cell::RefCell::new(None) };
+    /// the containers being drawn, innermost last, with the time each is at: where `positionOf` and `depthOf` find
+    /// the element they name (see `Scope`)
+    static SCOPE: std::cell::RefCell<Vec<(*const Node, usize, At)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// how many measures are being worked out inside one another: a guard against a loop the compiler missed
+    static MEASURING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// the one piece of a line in depth being drawn, when its pieces are ordered among the other elements one by one
     static PIECE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
@@ -556,6 +564,63 @@ thread_local! {
 /// An element's place and size as laid out so far this frame (`size("id")`).
 fn laid_of(id: &str, field: usize) -> f64 {
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+}
+
+/// A container being drawn, on `SCOPE` while it is: popped when dropped, so the slice it points at outlives its entry.
+struct Scope;
+
+impl Scope {
+    fn enter(children: &[Node], at: At) -> Scope {
+        SCOPE.with(|s| s.borrow_mut().push((children.as_ptr(), children.len(), at)));
+        Scope
+    }
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        SCOPE.with(|s| s.borrow_mut().pop());
+    }
+}
+
+/// `positionOf("id").x` (field 0, 1, 2 for x, y, z) or `depthOf("id")` (3) this frame: the element found in the
+/// nearest container being drawn that holds it, at that container's time; 0 when none does.
+fn measure_of(id: &str, field: usize) -> f64 {
+    let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
+    let found = scopes.iter().rev().find_map(|&(ptr, len, at)| {
+        // SAFETY: a `Scope` holds this entry only while `contents` borrows the slice it points at (it is dropped
+        // before that borrow ends), and nothing changes the nodes while a frame is drawn
+        let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let n = siblings.iter().find(|n| n.id == id)?;
+        Some((n, siblings, at))
+    });
+    let Some((n, siblings, at)) = found else {
+        return 0.0;
+    };
+    let depth = MEASURING.get();
+    if depth > 16 {
+        return 0.0;
+    }
+    MEASURING.set(depth + 1);
+    let at = At {
+        dx: 0.0,
+        dy: 0.0,
+        cam: None,
+        cam_prev: None,
+        ..at
+    };
+    let [x, y, z] = n.world(at);
+    let v = match field {
+        0 => x,
+        1 => y,
+        2 => z,
+        _ => filming(siblings, at).map_or(0.0, |c| {
+            let (eye, axes) = pose(c, siblings, at);
+            let f = axes[2];
+            f[0] * (x - eye[0]) + f[1] * (y - eye[1]) + f[2] * (z - eye[2])
+        }),
+    };
+    MEASURING.set(depth);
+    v
 }
 
 fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
@@ -691,6 +756,8 @@ enum Inst {
     Select,
     /// a laid-out size from the program's table of names, and which of x, y, w, h
     Size(usize, usize),
+    /// where an element is this frame (`Expr::Measure`), from the program's table of names
+    Measure(usize, usize),
     /// pops a time: a keyframe list from the table at it
     KeysAt(usize),
     /// a keyframe list from the table, looped: how, past its end (true) or before its start, over how many segments
@@ -724,6 +791,10 @@ impl Program {
                 }
                 Expr::Size(id, f) => {
                     code.push(Inst::Size(tb.names.len(), *f));
+                    tb.names.push(id.clone());
+                }
+                Expr::Measure(id, f) => {
+                    code.push(Inst::Measure(tb.names.len(), *f));
                     tb.names.push(id.clone());
                 }
                 Expr::Num(n) => code.push(Inst::Num(*n)),
@@ -779,7 +850,11 @@ impl Program {
                 || code.iter().any(|i| {
                     matches!(
                         i,
-                        Inst::Keys(_) | Inst::Size(..) | Inst::KeysAt(_) | Inst::Loop(..)
+                        Inst::Keys(_)
+                            | Inst::Size(..)
+                            | Inst::Measure(..)
+                            | Inst::KeysAt(_)
+                            | Inst::Loop(..)
                     )
                 }),
             uses_i: code.contains(&Inst::I),
@@ -804,6 +879,7 @@ impl Program {
                 Inst::Units => st.push(unit[1]),
                 Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
+                Inst::Measure(k, f) => st.push(measure_of(&self.names[k], f)),
                 Inst::KeysAt(k) => {
                     let at = st.pop().unwrap_or(0.0);
                     st.push(value_at(&self.keys[k], at));
@@ -994,6 +1070,7 @@ impl Expr {
             Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) => 0.0,
             Expr::Keys(k) => sample(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
+            Expr::Measure(id, f) => measure_of(id, *f),
             Expr::KeysAt(k, a) => value_at(k, a.eval(t)),
             Expr::Loop(k, how, true, n) => loop_out(k, *how, *n, t),
             Expr::Loop(k, how, false, n) => loop_in(k, *how, *n, t),
@@ -1341,8 +1418,7 @@ const CAMERA: &[Spec] = &[
     p("zoom", Type::Number, true, Some((0.0, 1e3))),
     p("roll", Type::Number, true, None),
     p("aperture", Type::Number, true, Some((0.0, 1e3))),
-    p("focus", Type::Number, true, None),
-    // the distance in focus, px from the eye along the view axis (After Effects' Focus Distance), in place of `focus`
+    // the distance in focus, px from the eye along the view axis (After Effects' Focus Distance; default `lens`)
     p("focusDistance", Type::Number, true, Some((0.0, 1e7))),
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
@@ -1611,6 +1687,7 @@ fn compile_file(
         own: None,
         clip: vec![],
         parents: HashMap::new(),
+        measures: vec![],
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -1752,6 +1829,17 @@ struct Compiler<'s, 'r> {
     clip: Vec<(f64, f64)>,
     /// where each element's `parent` is written, by element id, for what `settle` finds wrong with it
     parents: HashMap<String, Span>,
+    /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
+    measures: Vec<Measured>,
+}
+
+/// A measure an expression reads: in element `el`'s `param`, where element `id` is (its depth, when `depth`).
+struct Measured {
+    el: String,
+    param: &'static str,
+    id: Arc<str>,
+    depth: bool,
+    span: Span,
 }
 
 impl Compiler<'_, '_> {
@@ -2100,6 +2188,7 @@ impl Compiler<'_, '_> {
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         let mut nodes = self.children(e, id.as_deref().unwrap_or("composition"));
         self.settle(&mut nodes, num("width", 1920.0));
+        self.check_measures(&nodes);
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -2117,6 +2206,126 @@ impl Compiler<'_, '_> {
 
     /// What can be known only once the whole composition is read, in every container: a lens written in mm in px of
     /// its width, and each layer's `parent` found among its container's layers (a chain followed, a cycle refused).
+    /// Each `depthOf` and `positionOf` names an element of the composition, and none reads, through others, where its
+    /// own element is (an element placed by where it is placed, or a camera aimed by depths it gives itself).
+    fn check_measures(&mut self, nodes: &[Node]) {
+        let measures = std::mem::take(&mut self.measures);
+        if measures.is_empty() {
+            return;
+        }
+        fn walk<'n>(nodes: &'n [Node], out: &mut Vec<&'n Node>) {
+            for n in nodes {
+                out.push(n);
+                walk(&n.children, out);
+            }
+        }
+        let mut all = vec![];
+        walk(nodes, &mut all);
+        let ids: Vec<&str> = all
+            .iter()
+            .map(|n| n.id.as_str())
+            .filter(|i| !i.is_empty())
+            .collect();
+        let cameras: Vec<&str> = all
+            .iter()
+            .filter(|n| n.kind == Kind::Camera)
+            .map(|n| n.id.as_str())
+            .collect();
+        // where a camera is and looks; its other parameters (focus, zoom, blur) move nothing a measure reads
+        const POSE: [&str; 8] = [
+            "x", "y", "z", "lens", "target", "rotateX", "rotateY", "parent",
+        ];
+        let is_camera = |id: &str| cameras.contains(&id);
+        // what each element's place depends on: the elements its measures read, and the layer it follows
+        let mut edges: HashMap<String, Vec<(String, usize)>> = HashMap::new();
+        for (k, m) in measures.iter().enumerate() {
+            if !ids.contains(&&*m.id) {
+                let sug = closest(&m.id, &ids).map(|s| format!("did you mean \"{s}\"?"));
+                self.error(
+                    "unknown-ref",
+                    &format!("\"{}\" is no element of this composition", m.id),
+                    m.span,
+                    Some(&m.el),
+                    Some(m.param),
+                    sug,
+                );
+                continue;
+            }
+            if m.el.is_empty() || (is_camera(&m.el) && !POSE.contains(&m.param)) {
+                continue;
+            }
+            let e = edges.entry(m.el.clone()).or_default();
+            e.push((m.id.to_string(), k));
+            if m.depth {
+                e.extend(cameras.iter().map(|c| (c.to_string(), k)));
+            }
+        }
+        for n in &all {
+            if let Some(up) = &n.parent {
+                edges
+                    .entry(n.id.clone())
+                    .or_default()
+                    .push((up.id.clone(), usize::MAX));
+            }
+        }
+        // a loop: from each element, follow what it reads until it comes back
+        let mut done: Vec<String> = vec![];
+        for start in edges.keys().cloned().collect::<Vec<_>>() {
+            let mut path: Vec<(String, usize)> = vec![(start.clone(), usize::MAX)];
+            let mut stack = vec![(start.clone(), 0usize)];
+            while let Some((at, next)) = stack.pop() {
+                let outs = edges.get(&at).map(Vec::as_slice).unwrap_or(&[]);
+                let Some((to, k)) = outs.get(next).cloned() else {
+                    path.pop();
+                    continue;
+                };
+                stack.push((at, next + 1));
+                if let Some(i) = path.iter().position(|(p, _)| *p == to) {
+                    let names: Vec<&str> = path[i..]
+                        .iter()
+                        .map(|(p, _)| p.as_str())
+                        .chain([to.as_str()])
+                        .collect();
+                    let key = names[..names.len() - 1]
+                        .iter()
+                        .min()
+                        .map(|s| s.to_string())
+                        .unwrap_or_default();
+                    // a loop of parents alone is `settle`'s to name
+                    let measured =
+                        k != usize::MAX || path[i + 1..].iter().any(|(_, k)| *k != usize::MAX);
+                    if measured && !done.contains(&key) {
+                        done.push(key);
+                        let m = measures
+                            .get(k)
+                            .or_else(|| path[i + 1..].iter().find_map(|(_, k)| measures.get(*k)));
+                        let (span, el, param) = m
+                            .map_or((Span::default(), names[0].to_owned(), "parent"), |m| {
+                                (m.span, m.el.clone(), m.param)
+                            });
+                        self.error(
+                            "measure-cycle",
+                            &format!(
+                                "where these are placed depends on itself: {}",
+                                names.join(" → ")
+                            ),
+                            span,
+                            Some(&el),
+                            Some(param),
+                            Some("read where another element is, or key this one".into()),
+                        );
+                    }
+                    continue;
+                }
+                if path.len() > all.len() + 1 {
+                    continue;
+                }
+                path.push((to.clone(), k));
+                stack.push((to, 0));
+            }
+        }
+    }
+
     fn settle(&mut self, nodes: &mut [Node], width: f64) {
         for n in nodes.iter_mut() {
             if let Some(Param::Fixed(Value::Str(mm))) = n.props.get("lens")
@@ -2126,38 +2335,6 @@ impl Compiler<'_, '_> {
                     .insert("lens", Param::Fixed(Value::Num(width * mm / 36.0)));
             }
             self.settle(&mut n.children, width);
-        }
-        // a camera's target and focus that follow an element name one of its siblings
-        for n in nodes.iter() {
-            for name in ["target", "focus"] {
-                let Some(Param::Fixed(Value::Str(r))) = n.props.get(name) else {
-                    continue;
-                };
-                let want = r.trim_start_matches('@');
-                if nodes.iter().any(|m| m.id == want) {
-                    continue;
-                }
-                let ids: Vec<&str> = nodes
-                    .iter()
-                    .map(|n| n.id.as_str())
-                    .filter(|i| !i.is_empty())
-                    .collect();
-                let span = self
-                    .parents
-                    .get(&format!("{}/{name}", n.id))
-                    .copied()
-                    .unwrap_or_default();
-                let sug = closest(want, &ids).map(|s| format!("did you mean \"@{s}\"?"));
-                let el = n.id.clone();
-                self.error(
-                    "unknown-ref",
-                    &format!("`{name}` \"{r}\" is no element beside this camera"),
-                    span,
-                    Some(&el),
-                    Some(name),
-                    sug,
-                );
-            }
         }
         let named = |n: &Node| match n.props.get("parent") {
             Some(Param::Fixed(Value::Str(p))) => Some(p.clone()),
@@ -2479,8 +2656,9 @@ impl Compiler<'_, '_> {
             }
             let Some(spec) = specs.iter().find(|s| s.name == name) else {
                 let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
-                let suggestion = closest(&name, &names)
-                    .map(|n| format!("did you mean `{n}`?"))
+                let suggestion = (name == "focus" && names.contains(&"focusDistance"))
+                    .then(|| "a camera focuses `focusDistance` px ahead of its eye (After Effects' Focus Distance); to follow an element, key it to `depthOf(\"id\")`".to_owned())
+                    .or_else(|| closest(&name, &names).map(|n| format!("did you mean `{n}`?")))
                     .or_else(|| Some(format!("<{tag}> takes {}", names.join(", "))));
                 self.error(
                     "unknown-prop",
@@ -2567,7 +2745,7 @@ impl Compiler<'_, '_> {
             }
         }
         // where a reference to a sibling is written, for what `settle` finds wrong with it
-        for name in ["parent", "target", "focus"] {
+        for name in ["parent"] {
             if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
                 let span = e.opening_element.attributes.iter().find_map(|a| match a {
                     JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
@@ -2587,11 +2765,11 @@ impl Compiler<'_, '_> {
     /// `"12px"` and `"12"` to `{12}`).
     fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         match spec.ty {
-            // an element followed (`target="@title"`, `focus="@hero"`): its centre, found among the camera's siblings
-            Type::Number | Type::Motion
-                if matches!(spec.name, "target" | "focus") && v.trim().starts_with('@') =>
-            {
-                Some(Param::Fixed(Value::Str(v.trim().to_owned())))
+            // an element followed is a measure now (docs/decisions/camera.md, point 4a)
+            Type::Number | Type::Motion if spec.name == "target" && v.trim().starts_with('@') => {
+                let id = v.trim().trim_start_matches('@');
+                self.error("bad-target", &format!("`target` is a point, as {{[x, y, z]}}; to follow \"{id}\", key it to `positionOf(\"{id}\")`"), span, Some(el), Some("target"), None);
+                None
             }
             // a focal length on 36 mm film, turned into px by the composition's width once it is known (`settle`)
             Type::Number if spec.name == "lens" && v.trim().ends_with("mm") => {
@@ -3393,6 +3571,26 @@ impl Compiler<'_, '_> {
                 }
                 Some(Expr::Arg(k))
             }
+            // positionOf("id").x: where an element is this frame
+            Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "positionOf")) =>
+            {
+                let Expression::CallExpression(c) = &m.object else {
+                    unreachable!()
+                };
+                let id = self.measured(c, "positionOf", spec, el)?;
+                let Some(f) = ["x", "y", "z"]
+                    .iter()
+                    .position(|k| *k == m.property.name.as_str())
+                else {
+                    return bad(
+                        self,
+                        "`positionOf(…)` has x, y and z",
+                        m.property.span,
+                        None,
+                    );
+                };
+                Some(Expr::Measure(id, f))
+            }
             // size("id").w: an element's laid-out size (w, h) or where its row lays it (x, y)
             Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "size")) =>
             {
@@ -3545,6 +3743,18 @@ impl Compiler<'_, '_> {
                 if name == "token" {
                     return self.token(c, spec, el);
                 }
+                if name == "depthOf" {
+                    let id = self.measured(c, name, spec, el)?;
+                    return Some(Expr::Measure(id, 3));
+                }
+                if name == "positionOf" {
+                    return bad(
+                        self,
+                        "`positionOf(\"id\")` is a point: read one of its x, y and z, as `positionOf(\"hero\").x`",
+                        c.span,
+                        None,
+                    );
+                }
                 let text = match name {
                     "len" => Some(TextFn::Len),
                     "empty" => Some(TextFn::Empty),
@@ -3613,7 +3823,7 @@ impl Compiler<'_, '_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, noise, wiggle, ease(name, s), `token(\"shape.corner.large\")`, `start` and `duration`, under keyframes `value`, valueAt, loopOut and loopIn, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
+                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, noise, wiggle, ease(name, s), `token(\"shape.corner.large\")`, `start` and `duration`, under keyframes `value`, valueAt, loopOut and loopIn, keyframes (`[{ at, value }, …]`) `size(\"id\").x` (y, w, h): where a row lays an element and how big it is, and `positionOf(\"id\").x` (y, z) and `depthOf(\"id\")`: where an element is and how far ahead of the camera",
                 other.span(),
                 None,
             ),
@@ -3621,6 +3831,41 @@ impl Compiler<'_, '_> {
     }
 
     /// `token("shape.corner.large")`: a token that is one number (px, seconds, a number), read when compiling.
+    /// The element a measure (`depthOf`, `positionOf`) names, noted for `settle` to check once every id is known.
+    fn measured(
+        &mut self,
+        c: &CallExpression,
+        name: &str,
+        spec: &Spec,
+        el: &str,
+    ) -> Option<Arc<str>> {
+        let arg = c
+            .arguments
+            .first()
+            .and_then(|a| a.as_expression())
+            .map(unparen);
+        let Some(Expression::StringLiteral(lit)) = arg.filter(|_| c.arguments.len() == 1) else {
+            self.error(
+                "bad-expression",
+                &format!("`{name}` takes an element's id in quotes, as `{name}(\"hero\")`"),
+                c.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        let id: Arc<str> = Arc::from(lit.value.as_str().unwrap_or(""));
+        self.measures.push(Measured {
+            el: el.to_owned(),
+            param: spec.name,
+            id: id.clone(),
+            depth: name == "depthOf",
+            span: c.span,
+        });
+        Some(id)
+    }
+
     fn token(&mut self, c: &CallExpression, spec: &Spec, el: &str) -> Option<Expr> {
         let arg = c
             .arguments
@@ -6128,6 +6373,7 @@ impl Node {
 /// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
 /// when it is masked.
 fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut Vec<Item>) {
+    let _scope = Scope::enter(children, inner);
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
     let flat = filming(children, inner).and_then(|c| {
@@ -6481,33 +6727,17 @@ fn filming(children: &[Node], t: At) -> Option<&Node> {
 }
 
 /// The centre of the element `"@id"` names among `siblings`, in their container, carried by what it follows.
-fn followed(siblings: &[Node], name: &str, t: At) -> Option<[f64; 3]> {
-    let n = siblings
-        .iter()
-        .find(|n| n.id == name.trim_start_matches('@'))?;
-    let (mut x, mut y, mut z) = (n.num("x", t, 0.0), n.num("y", t, 0.0), n.num("z", t, 0.0));
-    if let Some(up) = &n.parent {
+/// Where a camera is at `t` (its container's own time): its eye, carried by the layers it follows (`z` defaults to
+/// `lens`, life size at z 0), and where it looks (right, down, forward), aimed at its target and turned by rotateX/Y.
+fn pose(c: &Node, _siblings: &[Node], t: At) -> ([f64; 3], [[f64; 3]; 3]) {
+    let lens = c.num("lens", t, 0.0);
+    let (mut x, mut y, mut z) = (c.num("x", t, 0.0), c.num("y", t, 0.0), c.num("z", t, lens));
+    if let Some(up) = &c.parent {
         (x, y, z, _, _) = up.carry(t, x, y, z, 0.0, 1.0);
     }
-    Some([x, y, z])
-}
-
-/// a camera at `t` (its container's own time), carried by the layers it follows, aimed at its target
-fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
-    let (mut x, mut y, mut z, mut roll) = (
-        c.num("x", t, 0.0),
-        c.num("y", t, 0.0),
-        c.num("z", t, 0.0),
-        c.num("roll", t, 0.0),
-    );
-    if let Some(up) = &c.parent {
-        (x, y, z, roll, _) = up.carry(t, x, y, z, roll, 1.0);
-    }
-    let lens = c.num("lens", t, 0.0);
-    let eye = [x, y, z + lens];
+    let eye = [x, y, z];
     let target = match c.props.get("target") {
         Some(Param::Path(m)) => Some(sample_path(&m.keys, t.t)),
-        Some(Param::Fixed(Value::Str(name))) => followed(siblings, name, t),
         _ => None,
     };
     let (pan, tilt) = (c.num("rotateY", t, 0.0), c.num("rotateX", t, 0.0));
@@ -6516,27 +6746,31 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         None if pan == 0.0 && tilt == 0.0 => AHEAD,
         None => aim([0.0, 0.0, -1.0], pan, tilt),
     };
-    let mut cam = Cam {
-        x,
-        y,
-        z,
+    (eye, axes)
+}
+
+/// a camera at `t` (its container's own time), carried by the layers it follows, aimed at its target
+fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
+    let (eye, axes) = pose(c, siblings, t);
+    let mut roll = c.num("roll", t, 0.0);
+    if let Some(up) = &c.parent {
+        roll = up.carry(t, 0.0, 0.0, 0.0, roll, 1.0).3;
+    }
+    let lens = c.num("lens", t, 0.0);
+    Cam {
+        x: eye[0],
+        y: eye[1],
+        // the depth that is life size, `lens` ahead of the eye
+        z: eye[2] - lens,
         lens,
         zoom: c.num("zoom", t, 1.0),
         roll,
         shutter: c.num("shutter", t, 0.0),
         aperture: c.num("aperture", t, 0.0),
-        focus: 0.0,
+        // in focus: `focusDistance` ahead of the eye along its view axis (default `lens`: life size), as a depth
+        focus: eye[2] - c.num("focusDistance", t, lens),
         axes,
-    };
-    // in focus: a depth, a distance from the eye along the view axis, or an element's depth in view
-    cam.focus = if c.props.contains_key("focusDistance") {
-        lens + z - c.num("focusDistance", t, 0.0)
-    } else if let Some(Param::Fixed(Value::Str(name))) = c.props.get("focus") {
-        followed(siblings, name, t).map_or(0.0, |[x, y, z]| cam.depth_z(x, y, z))
-    } else {
-        c.num("focus", t, 0.0)
-    };
-    cam
+    }
 }
 
 /// The stage's font families, as display-list.ts names them.
@@ -7526,7 +7760,7 @@ export default (
     fn a_camera_aims_at_its_target_and_pulls_focus_to_an_element() {
         let src = r##"export default (
   <Composition id="c" width={1280} height={720} fps={30} duration={4}>
-    <Camera id="cam" x={640} y={360} lens={1000} aperture={20} target="@hero" focus="@hero" />
+    <Camera id="cam" x={640} y={360} lens={1000} aperture={20} target={[1400, 360, -300]} focusDistance={(t) => depthOf("hero")} />
     <Rect id="hero" x={1400} y={360} z={-300} w={200} h={200} fill="#e33" />
     <Rect id="side" x={640} y={360} z={-300} w={200} h={200} fill="#33e" />
   </Composition>
@@ -7539,7 +7773,10 @@ export default (
             size: [1280.0, 720.0],
             ..0.0.into()
         };
+        // as a frame reads it: while its container is drawn, so `depthOf` finds the hero
+        let scope = Scope::enter(&comp.nodes, at);
         let cam = super::camera(&comp.nodes[0], &comp.nodes, at);
+        drop(scope);
         assert!(cam.turned());
         // what it aims at is at the frame's centre, and in focus
         let (x, y, _, seen) = cam.project(1400.0, 360.0, -300.0, [1280.0, 720.0]);
@@ -7628,11 +7865,57 @@ export default (
             a,
             format!("{:?}", compile(&ahead).comp.unwrap().frame(0.0).items)
         );
-        let bad = plain.replace("lens={1000} />", r#"lens={1000} target="@hreo" />"#);
-        let d = &compile(&bad).diagnostics[0];
+        let first = |edit: &str| {
+            let d = compile(&plain.replace("lens={1000} />", edit)).diagnostics;
+            (d[0].code, d[0].suggestion.clone().unwrap_or_default())
+        };
         assert_eq!(
-            (d.code, d.suggestion.as_deref()),
-            ("unknown-ref", Some("did you mean \"@hero\"?"))
+            first(r#"lens={1000} focusDistance={(t) => depthOf("hreo")} />"#),
+            ("unknown-ref", "did you mean \"hero\"?".into())
+        );
+        // what followed an element before is a measure now
+        assert_eq!(first(r#"lens={1000} target="@hero" />"#).0, "bad-target");
+        let (code, hint) = first(r#"lens={1000} focus={0} />"#);
+        assert!(
+            code == "unknown-prop" && hint.contains("focusDistance"),
+            "{hint}"
+        );
+    }
+
+    #[test]
+    fn an_element_reads_where_another_is_and_a_loop_of_them_is_named() {
+        let src = r##"export default (
+  <Composition id="c" width={1280} height={720} fps={30} duration={4}>
+    <Camera id="cam" x={640} y={360} lens={1000} z={1500} />
+    <Rect id="hero" x={t => 100 + 100 * t} y={360} z={-500} w={20} h={20} fill="#e33" />
+    <Rect id="tag" x={(t) => positionOf("hero").x + 50} y={(t) => positionOf("hero").y} z={(t) => depthOf("hero") - 2000} w={10} h={10} fill="#33e" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = |t: f64| At {
+            fps: 30.0,
+            size: [1280.0, 720.0],
+            ..t.into()
+        };
+        // read while its container is drawn: the hero's centre at that time, and its depth from the eye (1500 + 500)
+        let _scope = Scope::enter(&comp.nodes, at(2.0));
+        assert_eq!(comp.nodes[2].world(at(2.0)), [350.0, 360.0, 0.0]);
+        drop(_scope);
+        // outside a frame nothing is being drawn, so a measure reads 0
+        assert_eq!(measure_of("hero", 0), 0.0);
+        // an element placed by where it is itself, through another
+        let looped = src.replace(
+            r#"x={t => 100 + 100 * t}"#,
+            r#"x={(t) => positionOf("tag").x}"#,
+        );
+        let d = compile(&looped).diagnostics;
+        assert!(
+            d.iter().any(|d| d.code == "measure-cycle"
+                && d.message.contains("hero")
+                && d.message.contains("tag")),
+            "{d:#?}"
         );
     }
 
@@ -7652,7 +7935,7 @@ export default (
     fn an_element_in_front_is_drawn_over_nearer_ones_and_under_fixed_ones() {
         let src = r##"export default (
   <Composition id="c" width={400} height={200}>
-    <Camera id="cam" lens={1000} z={0} />
+    <Camera id="cam" lens={1000} z={1000} />
     <Rect id="fixed" fixed w={10} h={10} fill="#00f" />
     <Group id="window" start={0} duration={10}>
       <Rect id="carrier" z={-500} front={[{ at: 0, value: 0 }, { at: 1, value: 0 }, { at: 1.01, value: 1 }]} w={10} h={10} fill="#f00" />
@@ -7669,7 +7952,7 @@ export default (
     fn a_line_in_depth_passes_behind_one_card_and_in_front_of_another() {
         let src = r##"export default (
   <Composition id="c" width={400} height={200}>
-    <Camera id="cam" lens={1000} z={0} />
+    <Camera id="cam" lens={1000} z={1000} />
     <Rect id="near" z={0} w={10} h={10} fill="#0f0" />
     <Path id="line" points={[[0, 0, -300], [600, 0, 300]]} stroke="#f00" strokeWidth={4} />
   </Composition>
@@ -7961,7 +8244,7 @@ export default (
     <Group id="cut" time={t => max(0, t - 1) * 2}>
       <Shot id="s" />
     </Group>
-    <Camera id="cam" lens={1000} z={0} />
+    <Camera id="cam" lens={1000} z={1000} />
     <Rect id="far" x={0} y={0} z={-1000} w={50} h={50} fill="#f00" />
     <Rect id="near" x={0} y={0} z={500} w={60} h={60} fill="#00f" />
   </Composition>

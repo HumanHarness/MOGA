@@ -55,6 +55,12 @@ keeps that rule, so any frame can be drawn alone, preview and export agree, and 
 - **Another element's parameter**: `prop("card", "x")`, `prop("card", "opacity", t - 0.1)` (its value, at another time
   too). `size("id")` joins the same graph, and stops being "0 until laid out this frame": the graph says what is laid
   out first.
+  - **Where an element is** is built first, for cameras ([camera](camera.md), point 4a): `positionOf("id").x` (y, z), its
+    centre in its container carried by its parents, and `depthOf("id")`, its distance ahead of the eye of the camera
+    filming there along its view axis, both this frame. They are found in the nearest container being drawn that holds
+    the id; an unknown id is `unknown-ref`, and an element placed through measures by where it is itself is
+    `measure-cycle`, naming the loop (a camera's focus, zoom and blur may read depths; where it stands and looks may
+    not read a depth).
   - **Cycles** are compile errors that name the path (`card.x → title.y → card.x`). A parameter reading itself at
     another time through another element is a cycle too.
   - **Cache keys** carry the dependencies: a segment's hash includes the content of every node it reads, or a change
