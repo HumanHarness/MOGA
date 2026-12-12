@@ -380,6 +380,37 @@ Each category is mapped in the prototype's notes page (link above). Roughly:
 - **A third: built into the engine, done properly first.** Multi-pass blur, glow, lens blur, motion blur, colour
   management, video decode and encode, particle simulation, tracking, optical flow.
 
+## Layout: a row that hugs what it holds (accepted, being built)
+
+Seven of extract taste's components (pill headline, chat bubble, studio window, …) let the browser measure text and
+set things side by side. The format had no layout: every place was a fixed number. Two references:
+
+- **Figma auto layout**: a frame lays its children along one axis with a gap and padding; each axis of the frame is
+  _hug_ (as small as its children plus padding), _fixed_ or _fill_ (a child takes the space left); min and max bound
+  it. The frame itself draws a fill and corners, so a bubble is just a frame around a text.
+- **Caddis**: the Text node outputs its measured `width`, `height` and `lineCount`, which drive other nodes (its own
+  example: a rectangle sized to the text behind it). Its Layout node is a grid of tracks (shares, pixels, or driven by
+  a measured size) whose gutters _collapse_ with a track that animates to zero, so neighbours slide over without a gap
+  snapping shut. ([Text](https://caddis-docs.pages.dev/nodes/text), [Layout](https://caddis-docs.pages.dev/nodes/layout))
+
+What MOGA takes, as basic building blocks:
+
+1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`),
+   `justify` along the axis (start, center, end; start by default) and `align` across it (center by default). The
+   container hugs its children unless given `w`/`h`, and can draw `fill`, `stroke` and `radius` behind them, so a bubble
+   is a Row around a Text. Each child is laid by its box before its own scale and turn (as CSS lays out before
+   transforms), and keeps its `x`/`y` as a nudge from where it is laid. A child that takes the space left (Figma's
+   fill) comes later, with a scene that needs it.
+2. **Sizes are measured when the frame is drawn**: a Text's size comes from its laid-out glyphs at that frame, so a
+   translated or edited text still fits, and a child whose width or opacity animates moves its neighbours every frame.
+3. **Gaps collapse** (Caddis): a child as wide as zero takes its gap with it, so a pill growing from nothing parts the
+   words smoothly.
+4. **Bind to a measured size** (next): an expression can read an element's measured size, `size("title").w`, so anything
+   (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
+   an element reads sizes measured before it.
+
+Not taken: grids with spanning cells, constraints solving, wrapping rows (later, if a scene needs them).
+
 ## Backlog (in order; this list is the record of what is left)
 
 Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and
@@ -486,5 +517,37 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
     (banding); on tile GPUs, MSAA resolved before tonemapping; embedding vello_gpu as is (it panics, has no masks and
     no strip cache across frames).
 
-12. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
+12. **Lessons from EffectCraft and FilmCraft** (ArtCraft's open-source Rust + wgpu compositor and editor: video tools,
+    closer to MOGA than the renderers in item 11). Candidates under the same rule as item 11: each is A/B tested on
+    MOGA's own scenes first and adopted only for a clear gain; none of this has been run here, and the figures are
+    their own. Lines up with the live-or-bake work. Their shared ground: a CPU reference renderer checks the GPU's
+    output (to about 1/255), time is in whole ticks, every cache is named by a content hash.
+    1. **Baked results named by stable segments plus a relative-time content hash.** Segments cut where an element
+       appears or goes, or at a transition; only properties that change pixels are hashed, with times relative to the
+       segment's start; undo and moving everything in time keep the cache. Decided by: cache hit rate after an edit,
+       share of baked frames reused after an undo, frames rebaked per edit.
+    2. **Bake by each segment's estimated cost**, calibrated per device: bake past k × the frame time (FilmCraft uses
+       k = 1.5). Decided by: dropped frames, bake time and disk used, precision and recall of the estimate against
+       measured drops.
+    3. **Static analysis of the TSX sorts each element as static, moving only in its place, or changing in content.**
+       EffectCraft keeps a hand-written TIME_DEPENDENT list; ours comes from the AST (the `uses_t` flags already
+       exist), with a test that every built-in reading time is marked. Decided by: GPU time per frame, offscreen
+       passes, cache memory; the whole film's per-frame difference must be 0.
+    4. **A cheap reference renderer and GPU comparison tests guard export**: lavapipe or WARP running the same wgpu
+       path first; thresholds like p99 ≤ 6/255 and mean < 1.5/255, tighter for 16-bit; scratch textures filled with
+       NaN under test. Decided by: PSNR, p99 and maximum difference against the reference on Mac, iOS, Android and
+       Wasm; bugs caught.
+    5. **Export takes one fixed render path and is byte-for-byte reproducible**: no per-frame choice of path; batch
+       splits and interleaving fixed; hardware encoding an explicit option. For bit-identical results across platforms,
+       a deterministic libm on the CPU side (inferred), otherwise a table per platform. Decided by: equal hashes of two
+       exports, pixel difference across devices, export time and peak memory with overlap on.
+    6. **Preview stand-ins**: only an older result of the same time and the same options stands in, never another
+       time; while a parameter is dragged the latest finished result shows, and results arriving out of order never
+       step the picture back. Decided by: input-to-pixel latency, time stalled, visibly wrong frames (must be 0).
+    7. **Playback scheduling**: start only frames that can still make it, cancel those the playhead has passed, draft
+       quality only while playing. Decided by: dropped frames, time to first frame, time from pause to the exact
+       picture, power and heat on phones.
+    8. **Wasm**: content-keyed delayed readback, multi-pass convergence (only where the web needs a readback within a
+       frame). Decided by: passes per frame, time per frame, difference from native.
+13. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
     music).

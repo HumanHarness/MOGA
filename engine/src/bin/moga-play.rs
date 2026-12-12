@@ -152,7 +152,10 @@ impl App {
         self.last = Some(now);
         // real time, looping over the composition
         let t = (now - start).as_secs_f64() % self.comp.duration.max(1e-3);
-        let mut frame = self.comp.frame(t);
+        let painter = &mut self.painter;
+        let mut frame = self
+            .comp
+            .frame_with(t, &mut |item| painter.measure(item, None));
         // drawn at the window's size: the composition scaled to fit
         let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
         frame.items.insert(

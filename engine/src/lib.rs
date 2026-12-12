@@ -286,7 +286,10 @@ impl Painter {
                         fill.as_deref().and_then(color),
                         stroke.as_deref().and_then(color),
                     );
-                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                    if (fill.is_none() && stroke.is_none())
+                        || place.opacity <= 0.0
+                        || (stroke.is_none() && (*w <= 0.0 || *h <= 0.0))
+                    {
                         continue;
                     }
                     out.ops.push(Op::Box(BoxPrim {
@@ -591,6 +594,121 @@ impl Painter {
         (out, tally)
     }
 
+    /// A text laid out as the stage lays it out: its layout, box width and height, and alignment.
+    fn lay_out(
+        &mut self,
+        s: &TextStyle,
+        text: &str,
+        unit_of: &[Option<usize>],
+    ) -> (parley::Layout<Rgba>, f64, f64, Alignment) {
+        let mut b = self.layout.ranged_builder(&mut self.fonts, text, 1.0, true);
+        b.push_default(StyleProperty::FontFamily(FontFamily::Source(
+            s.family.into(),
+        )));
+        b.push_default(StyleProperty::FontSize(s.size));
+        b.push_default(StyleProperty::FontWeight(FontWeight::new(s.weight)));
+        b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
+            1.15,
+        )));
+        // the stage's .layer.text: -0.01em unless the element sets its own (em)
+        b.push_default(StyleProperty::LetterSpacing(
+            s.letter_spacing.unwrap_or(-0.01) as f32 * s.size,
+        ));
+        b.push_default(StyleProperty::Brush(s.brush));
+        if let Some(lang) = s.locale.and_then(|l| parley::Language::parse(l).ok()) {
+            // which face a character falls back to, and its forms (简体, 繁體, 日本語), follow the project's language
+            b.push_default(StyleProperty::Locale(Some(lang)));
+        }
+        if !s.wrap {
+            b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
+        }
+        // a weight wave: each unit laid out at its own weight, as a span of its own is in the browser
+        let mut i = 0;
+        while i < text.len() {
+            let w = unit_of
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|u| s.units.get(u)?.weight);
+            let start = i;
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+            if let Some(w) = w {
+                while i < text.len() && unit_of[i].and_then(|u| s.units.get(u)?.weight) == Some(w) {
+                    i += text[i..].chars().next().map_or(1, char::len_utf8);
+                }
+                b.push(
+                    StyleProperty::FontWeight(FontWeight::new(w as f32)),
+                    start..i,
+                );
+            }
+        }
+        let mut layout = b.build(text);
+        layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
+        let alignment = match s.align {
+            Some("left") | Some("start") => Alignment::Left,
+            Some("right") | Some("end") => Alignment::Right,
+            _ => Alignment::Center,
+        };
+        // a text with a width is a box of that width with its lines aligned in it; one without is as wide as its
+        // longest line
+        let box_w = s.w.unwrap_or(layout.width() as f64);
+        layout.set_alignment(alignment, AlignmentOptions::default());
+        layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
+        let box_h = layout.height() as f64;
+        (layout, box_w, box_h, alignment)
+    }
+
+    /// A text's size as [`Painter::paint`] would lay it out: what a `<Row>` and `size()` place by
+    /// ([`crate::format::Comp::frame_with`]). Zero for anything else.
+    pub fn measure(&mut self, item: &Item, locale: Option<&str>) -> [f64; 2] {
+        let Item::Text {
+            text,
+            family,
+            size,
+            weight,
+            align,
+            w,
+            wrap,
+            letter_spacing,
+            units,
+            split,
+            typed,
+            hold,
+            ..
+        } = item
+        else {
+            return [0.0, 0.0];
+        };
+        let s = TextStyle {
+            text,
+            family,
+            size: *size as f32,
+            weight: *weight as f32,
+            brush: [0.0; 4],
+            align: align.as_deref(),
+            w: *w,
+            wrap: *wrap,
+            letter_spacing: *letter_spacing,
+            locale,
+            units,
+            words: split.as_deref() == Some("words"),
+            typed: *typed,
+            hold: *hold,
+            caret: 0.0,
+        };
+        let shown = match typed.map(|n| n.max(0.0)) {
+            Some(n) if !hold => {
+                &text[..text
+                    .char_indices()
+                    .nth(n.ceil() as usize)
+                    .map_or(text.len(), |(i, _)| i)]
+            }
+            _ => text.as_str(),
+        };
+        let (_, w, h, _) = self.lay_out(&s, shown, &[]);
+        [w, h]
+    }
+
     /// Lays out a text as the stage's `.layer.text` lays it out and adds each glyph as a filled outline.
     fn text(
         &mut self,
@@ -652,60 +770,7 @@ impl Painter {
             }
             out
         };
-        let mut b = self.layout.ranged_builder(&mut self.fonts, text, 1.0, true);
-        b.push_default(StyleProperty::FontFamily(FontFamily::Source(
-            s.family.into(),
-        )));
-        b.push_default(StyleProperty::FontSize(s.size));
-        b.push_default(StyleProperty::FontWeight(FontWeight::new(s.weight)));
-        b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
-            1.15,
-        )));
-        // the stage's .layer.text: -0.01em unless the element sets its own (em)
-        b.push_default(StyleProperty::LetterSpacing(
-            s.letter_spacing.unwrap_or(-0.01) as f32 * s.size,
-        ));
-        b.push_default(StyleProperty::Brush(s.brush));
-        if let Some(lang) = s.locale.and_then(|l| parley::Language::parse(l).ok()) {
-            // which face a character falls back to, and its forms (简体, 繁體, 日本語), follow the project's language
-            b.push_default(StyleProperty::Locale(Some(lang)));
-        }
-        if !s.wrap {
-            b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
-        }
-        // a weight wave: each unit laid out at its own weight, as a span of its own is in the browser
-        let mut i = 0;
-        while i < text.len() {
-            let w = unit_of
-                .get(i)
-                .copied()
-                .flatten()
-                .and_then(|u| s.units.get(u)?.weight);
-            let start = i;
-            i += text[i..].chars().next().map_or(1, char::len_utf8);
-            if let Some(w) = w {
-                while i < text.len() && unit_of[i].and_then(|u| s.units.get(u)?.weight) == Some(w) {
-                    i += text[i..].chars().next().map_or(1, char::len_utf8);
-                }
-                b.push(
-                    StyleProperty::FontWeight(FontWeight::new(w as f32)),
-                    start..i,
-                );
-            }
-        }
-        let mut layout = b.build(text);
-        layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
-        let alignment = match s.align {
-            Some("left") | Some("start") => Alignment::Left,
-            Some("right") | Some("end") => Alignment::Right,
-            _ => Alignment::Center,
-        };
-        // a text with a width is a box of that width with its lines aligned in it; one without is as wide as its
-        // longest line
-        let box_w = s.w.unwrap_or(layout.width() as f64);
-        layout.set_alignment(alignment, AlignmentOptions::default());
-        layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
-        let box_h = layout.height() as f64;
+        let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &unit_of);
         let m = parent * placed(place, box_w, box_h);
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
