@@ -8,7 +8,8 @@
 //! | platform        | video                                  | frames reach the GPU as                       |
 //! | --------------- | -------------------------------------- | --------------------------------------------- |
 //! | macOS, iOS      | AVFoundation (`apple.rs`)              | BGRA from a CVPixelBuffer (IOSurface-backed)  |
-//! | Linux, Windows  | an ffmpeg process (`ffmpeg.rs`)        | RGBA bytes                                    |
+//! | Windows         | Media Foundation (`windows.rs`)        | BGRA bytes                                    |
+//! | Linux           | an ffmpeg process (`ffmpeg.rs`)        | RGBA bytes                                    |
 //! | Android         | MediaCodec (`android.rs`, not yet)     | to be decided: Vulkan import or a copy        |
 //! | the web (Wasm)  | WebCodecs in the page (`web.rs`)       | pictures the page hands in ([`Media::insert`])|
 //!
@@ -33,6 +34,8 @@ pub mod apple;
 pub mod ffmpeg;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(windows)]
+pub mod windows;
 
 #[derive(Debug, Clone)]
 pub struct Error(pub String);
@@ -136,15 +139,18 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
     Ok(Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0))
 }
 
-/// This platform's own decoders: AVFoundation on macOS and iOS, ffmpeg on other desktops; on Android and the web
+/// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; on Android and the web
 /// pictures only, until their video backends are written (the web's frames are handed in by the page).
 pub fn native() -> Box<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::AvFoundation);
+    #[cfg(windows)]
+    return Box::new(windows::MediaFoundation);
     #[cfg(all(
         not(target_vendor = "apple"),
         not(target_arch = "wasm32"),
-        not(target_os = "android")
+        not(target_os = "android"),
+        not(windows)
     ))]
     return Box::new(ffmpeg::Ffmpeg::default());
     #[cfg(target_os = "android")]
@@ -165,6 +171,8 @@ pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
         "ffmpeg" => Ok(Box::new(ffmpeg::Ffmpeg::default())),
         #[cfg(target_vendor = "apple")]
         "avfoundation" => Ok(Box::new(apple::AvFoundation)),
+        #[cfg(windows)]
+        "mediafoundation" => Ok(Box::new(windows::MediaFoundation)),
         _ => Err(err(format!("no media backend {name:?} on this platform"))),
     }
 }

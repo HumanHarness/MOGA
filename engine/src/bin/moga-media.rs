@@ -1,7 +1,7 @@
 //! Checks a media backend against what renders show: for each still of a clip at a frame rate, the frame the backend
 //! decodes (engine/src/media) beside the still ffmpeg's fps filter makes (what `moga still` and renders paint).
 //!
-//!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation] [--stills N] [--shuffle] [--out dir]
+//!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation|mediafoundation] [--stills N] [--shuffle] [--out dir]
 //!
 //! For each still it finds which of the reference stills around it the decoded frame looks most like: that must be
 //! the still itself, or the backend shows the wrong frame. PSNR says how alike they are (a backend that converts
