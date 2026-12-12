@@ -179,8 +179,14 @@ The proposal:
    0.75, and its PSNR sticks near 55 dB from 0.55 to 0.65 (a few poorly coded frames) while VMAF stays smooth.
 4. ~~**Decode ahead**~~ (section 3): exports draw the same frames, byte for byte, as before.
 5. ~~**Pre-roll cuts**~~ (section 3): the preview asks for a clip's first frames a second before it comes into view, so a cut never waits on a seek.
-6. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
-   tested on BEAR-PC; one interop for both directions (section 2).
+6. **Windows hardware encode** (export done, zero-copy to come): `encode/windows.rs` writes H.264 or HEVC (Main, Main 10
+   for HDR10) through Media Foundation's sink writer and the GPU's own MFT (NVIDIA's on BEAR-PC), with the sound as AAC;
+   a computer with only Microsoft's software encoder is left to ffmpeg. The CRF maps to the MFT's quality (0 to 100) by
+   q = 128 − 3.4·CRF, fitted on BEAR-PC against libx264 by VMAF (within 0.9 VMAF and 8 % of its bytes, CRF 14 to 28);
+   VideoToolbox's line spent 1.9× the bytes there. The sink writer's own index-first option fails the file, so the index
+   is moved in front afterwards (`encode/faststart.rs`). Still to do: the planes are read back to memory as ffmpeg's are
+   (a D3D12 texture shared with wgpu would skip that), HDR10's mastering metadata is not written, and NVENC's speed on a
+   film of cuts swings run to run (27 to 77 fps) where libx264's holds at 64 to 68.
 7. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
    first, software only for what the hardware cannot do. Linux keeps the ffmpeg backend and asks it for hardware,
    frames copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them

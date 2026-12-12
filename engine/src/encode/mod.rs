@@ -24,6 +24,8 @@ use crate::colour::Output;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod faststart;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;

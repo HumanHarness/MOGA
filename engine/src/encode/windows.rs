@@ -14,12 +14,12 @@ use std::path::Path;
 use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonQuality, CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVGOPSize,
     IMFAttributes, IMFMediaType, IMFSample, IMFSinkWriter, IMFSourceReader, IMFTransform,
-    MF_MPEG4SINK_MOOV_BEFORE_MDAT, MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
-    MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS,
-    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-    MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO,
-    MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES,
-    MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_DISABLE_THROTTLING,
+    MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
+    MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
+    MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
+    MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION,
+    MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_PRIMARIES, MF_MT_YUV_MATRIX,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SINK_WRITER_DISABLE_THROTTLING,
     MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MFAudioFormat_AAC,
     MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
     MFCreateSinkWriterFromURL, MFCreateSourceReaderFromURL, MFMediaType_Audio, MFMediaType_Video,
@@ -43,10 +43,13 @@ const AUDIO_CHANNELS: u32 = 2;
 /// AAC at 192 kbps, as the ffmpeg path writes it (bytes a second)
 const AAC_BYTES: u32 = 24_000;
 
-/// The encoder's quality (0 to 100) for an x264 CRF. A first guess, the line VideoToolbox's VMAF fit gave
-/// ([`super::apple::quality_for_crf`] on a Mac); to be fitted the same way on BEAR-PC.
+/// The encoder's quality (0 to 100) for an x264 CRF: the one whose VMAF equals libx264's at that CRF. Fitted on
+/// BEAR-PC (RTX 3090, NVIDIA's H.264 MFT) over engine/fixture/source/film.tsx and a film of cuts, each against its own
+/// lossless reference, CRF 14 to 28: within 0.9 VMAF and 8 % of libx264's bytes at every point. NVENC's scale is flatter
+/// than VideoToolbox's (that line, 107.7 − 2.1·CRF, spent 1.9× the bytes at CRF 28), and coarse: 78 and 80 write the
+/// same file.
 pub fn quality_for_crf(crf: f32) -> u32 {
-    ((1.077 - 0.021 * crf).clamp(0.0, 1.0) * 100.0).round() as u32
+    ((1.28 - 0.034 * crf).clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
 fn mf(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
@@ -70,6 +73,8 @@ pub struct MediaFoundation {
 struct Sound {
     reader: IMFSourceReader,
     stream: u32,
+    /// a sample read that starts after the frame written last: written with the next
+    held: Option<IMFSample>,
     done: bool,
 }
 
@@ -138,10 +143,9 @@ impl MediaFoundation {
             attrs
                 .SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)
                 .map_err(mf("attributes"))?;
-            // the index first, as ffmpeg's +faststart: a film that plays as it downloads
-            attrs
-                .SetUINT32(&MF_MPEG4SINK_MOOV_BEFORE_MDAT, 1)
-                .map_err(mf("attributes"))?;
+            // (MF_MPEG4SINK_MOOV_BEFORE_MDAT fails the file at Finalize, 0x80070005: the sink writer's own byte stream
+            // is write-only, and one opened for reading and writing ends corrupt. The index is moved after, by
+            // `super::faststart`.)
             let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path.as_os_str()), None, &attrs)
                 .map_err(mf("the file"))?;
             let video = |t: &IMFMediaType, subtype: &GUID| -> windows::core::Result<()> {
@@ -324,59 +328,61 @@ impl Sound {
             Ok(Self {
                 reader,
                 stream,
+                held: None,
                 done: false,
             })
         }
     }
 
-    /// Writes the sound up to `until` (ticks), cutting its last sample there.
-    fn write(&mut self, writer: &IMFSinkWriter, until: i64) -> Result<(), String> {
+    /// Writes the samples that start before `until` (ticks); the film ends at `end`, where the sound is cut.
+    fn write(&mut self, writer: &IMFSinkWriter, until: i64, end: i64) -> Result<(), String> {
         let first = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
         let bytes_per_tick = (AUDIO_RATE * 2 * AUDIO_CHANNELS) as f64 / TICKS as f64;
         while !self.done {
             unsafe {
-                let mut flags = 0u32;
-                let mut at = 0i64;
-                let mut sample: Option<IMFSample> = None;
-                self.reader
-                    .ReadSample(
-                        first,
-                        0,
-                        None,
-                        Some(&mut flags),
-                        Some(&mut at),
-                        Some(&mut sample),
-                    )
-                    .map_err(mf("reading the sound"))?;
-                if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                    self.done = true;
-                }
-                let Some(sample) = sample else { continue };
+                let sample = match self.held.take() {
+                    Some(s) => s,
+                    None => {
+                        let mut flags = 0u32;
+                        let mut sample: Option<IMFSample> = None;
+                        self.reader
+                            .ReadSample(first, 0, None, Some(&mut flags), None, Some(&mut sample))
+                            .map_err(mf("reading the sound"))?;
+                        if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                            self.done = true;
+                        }
+                        match sample {
+                            Some(s) => s,
+                            None => continue,
+                        }
+                    }
+                };
+                let at = sample.GetSampleTime().unwrap_or(0);
                 let length = sample.GetSampleDuration().unwrap_or(0);
-                if at >= until {
+                if at >= end {
                     self.done = true;
                     break;
                 }
-                if at + length > until {
+                if at >= until {
+                    self.held = Some(sample);
+                    break;
+                }
+                if at + length > end {
                     // the film ends inside this sample: only what comes before its end
-                    let keep = (((until - at) as f64 * bytes_per_tick) as u32)
-                        / (2 * AUDIO_CHANNELS)
-                        * (2 * AUDIO_CHANNELS);
+                    let block = 2 * AUDIO_CHANNELS;
+                    let keep = (((end - at) as f64 * bytes_per_tick) as u32) / block * block;
                     let buffer = sample
                         .ConvertToContiguousBuffer()
                         .map_err(mf("the sound"))?;
                     buffer.SetCurrentLength(keep).map_err(mf("the sound"))?;
                     sample
-                        .SetSampleDuration(until - at)
+                        .SetSampleDuration(end - at)
                         .map_err(mf("the sound"))?;
                     self.done = true;
                 }
                 writer
                     .WriteSample(self.stream, &sample)
                     .map_err(mf("writing the sound"))?;
-                if at + length >= until {
-                    break;
-                }
             }
         }
         Ok(())
@@ -420,17 +426,22 @@ impl Backend for MediaFoundation {
                 .map_err(|e| format!("Media Foundation: frame {n}: {e}"))?;
         }
         if let Some(sound) = &mut self.sound {
-            sound.write(&self.writer, next)?;
+            sound.write(&self.writer, next, i64::MAX)?;
         }
         self.frames += 1;
         Ok(())
     }
 
-    fn finish(self: Box<Self>) -> Result<Summary, String> {
+    fn finish(mut self: Box<Self>) -> Result<Summary, String> {
         let name = self.name();
+        let end = self.at(self.frames);
+        if let Some(sound) = &mut self.sound {
+            sound.write(&self.writer, end, end)?;
+        }
         unsafe {
             self.writer.Finalize().map_err(mf("finishing the file"))?;
         }
+        super::faststart::faststart(&self.s.path)?;
         let bytes = std::fs::metadata(&self.s.path)
             .map(|m| m.len())
             .unwrap_or(0);
