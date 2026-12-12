@@ -144,7 +144,6 @@ test/live-sync-fail.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
-test/live-sync-watch.test.ts
 test/live-sync.test.ts
 test/live-view.test.ts
 test/locales.test.ts
@@ -268,3 +267,4 @@ test/web-crypto.test.ts
 test/web-handles.test.ts
 test/web.test.ts
 test/wheel-scrub.test.ts
+test/write-signal.test.ts

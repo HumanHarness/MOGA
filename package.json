@@ -97,7 +97,7 @@
     "@jsquash/webp": "1.5.0",
     "@modelcontextprotocol/sdk": "latest",
     "@tanstack/query-core": "5.108.7",
-    "ai": "^5.0.295",
+    "ai": "^7.1.5",
     "ajv": "^8.20.0",
     "altcha-lib": "2.10.0",
     "effect": "4.2.1",
@@ -114,8 +114,8 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@ai-sdk/anthropic": "4.0.113",
-    "@ai-sdk/openai": "4.0.127",
+    "@ai-sdk/anthropic": "4.0.120",
+    "@ai-sdk/openai": "4.0.134",
     "@cloudflare/puppeteer": "2.0.1",
     "@material/material-color-utilities": "0.4.0",
     "@noble/ciphers": "2.5.0",

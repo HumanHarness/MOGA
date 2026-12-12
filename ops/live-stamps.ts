@@ -1,31 +1,49 @@
-// What each synced file of a copy was when live sync last looked (ops/live-copy.ts): size, time and inode. On a Mac
-// the folder's recursive watcher (FSEvents) drops some of a burst's events, more so with several watchers in one
-// process, so a write it never reported is found by its stamp the next time anything in the folder is heard from, or
-// at the latest a few seconds later, when the copy looks again on its own (a burst whose every event was dropped).
+// What each synced file of a copy was when live sync last looked (ops/live-copy.ts): size, time and inode. This, not a
+// folder watcher, is how a copy knows what was written: it looks whenever an operation says it wrote the project
+// (ops/write-signal.ts), and every few seconds on its own, for what anything else wrote (an editor, git, Finder). A look
+// is one stat per synced file, never a read: what differs is read only where a stamp changed, and what is sent only
+// where the content differs from what the room agreed. A project so large that a look takes long is looked at less
+// often (at most a minute apart), so looking costs at most about 3 % of one core.
 import path from 'node:path';
 import { stamp } from './memo.ts';
 
-/** How often a copy looks at its files' stamps when nothing was heard (ms). */
+/** How often a copy looks at its files' stamps when nothing was heard (ms), at the most and the least. */
 export const LOOK_MS = 3000;
+export const LOOK_MAX_MS = 60_000;
+/** The pause after a look, as a multiple of how long it took. */
+const SPACE = 30;
 
 export class FileStamps {
   private was: Map<string, string> | null = null;
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** How long the last look took (ms). */
+  private took = 0;
   private look: () => readonly [string, string[]];
   /** `look`: the copy's folder and its synced files there now. */
   constructor(look: () => readonly [string, string[]]) {
     this.look = look;
   }
-  /** Looks at every file now, from here on the stamps compared with, and calls `look` every LOOK_MS to look again. */
+  /** Looks at every file now, from here on the stamps compared with, and calls `look` every few seconds (`every`) to
+   * look again. */
   start(look: () => void) {
     this.stop();
     this.was = this.now();
-    this.timer = setInterval(look, LOOK_MS);
-    this.timer.unref?.();
+    const next = () => {
+      this.timer = setTimeout(() => {
+        look();
+        next();
+      }, this.every());
+      this.timer.unref?.();
+    };
+    next();
   }
   stop() {
-    clearInterval(this.timer);
+    clearTimeout(this.timer);
     this.timer = undefined;
+  }
+  /** The pause before the next look on its own (ms). */
+  every() {
+    return Math.min(LOOK_MAX_MS, Math.max(LOOK_MS, Math.round(this.took * SPACE)));
   }
   /** The files changed, come or gone since they were last looked at (none before the first look); `skip`: not here by
    * design (a lazy copy's file left in the cloud, one still on its way). */
@@ -36,7 +54,10 @@ export class FileStamps {
     return [...[...now].filter(([f, s]) => was.get(f) !== s).map(([f]) => f), ...[...was.keys()].filter((f) => !now.has(f) && !skip(f))];
   }
   private now() {
+    const t = performance.now();
     const [dir, files] = this.look();
-    return new Map(files.map((f) => [f, stamp(path.join(dir, f))]));
+    const m = new Map(files.map((f) => [f, stamp(path.join(dir, f))]));
+    this.took = performance.now() - t;
+    return m;
   }
 }
