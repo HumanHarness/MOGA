@@ -42,6 +42,12 @@ the encoder): no copy to the CPU and none back. The renderer's texture keeps the
 go back to the decoder's pool while the GPU may read it. `Picture::packed` copies the rows out only for what needs bytes
 (`moga-media`'s comparison, a device that is not Metal).
 
+Measured on a Mac mini M2 Pro (macOS 27.2), 300 consecutive frames of one full-frame H.264 clip drawn with no read
+back, against copying each frame out and uploading it: 1080p 575 frames/s against 318 (1.8×), peak resident memory
+54 MB against 153 MB; 4K 288 frames/s against 105 (2.7×), 108–129 MB against 504 MB. The pixels drawn are the same,
+bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
+next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
+
 Windows is next: Media Foundation's DXGI device manager decodes into D3D11 textures, shared into wgpu's D3D12 device;
 the same interop serves the encoder (section 4). Android needs an `AHardwareBuffer` imported into Vulkan through
 wgpu-hal, which wgpu 29 has no API for.
