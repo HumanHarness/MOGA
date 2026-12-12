@@ -910,7 +910,8 @@ const GROUP: &[Spec] = &[
     p("clip", Type::Bool, false, None),
 ];
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
-/// `gap` between them (a child as long as zero takes its gap with it), `padding` around them, `justify` along the line
+/// `gap` between them (a child as long as zero takes its gap with it), `padding` around them (or `paddingX`, `paddingY`,
+/// or each side's: `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom`), `justify` along the line
 /// ("start", "center", "end" or "between", which parts them evenly across the room left) and `align` across it
 /// ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
 /// `stroke` and `radius` behind them, and `clip` keeps them inside its box; it turns and scales about `originX`, `originY` (shares of its box, ½ by
@@ -920,6 +921,10 @@ const ROW: &[Spec] = &[
     p("padding", Type::Number, true, Some((0.0, 1e5))),
     p("paddingX", Type::Number, true, Some((0.0, 1e5))),
     p("paddingY", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingLeft", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingRight", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingTop", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingBottom", Type::Number, true, Some((0.0, 1e5))),
     p("justify", Type::String, false, None),
     p("align", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -3664,15 +3669,26 @@ impl Node {
         };
         let main = if self.kind == Kind::Column { 1 } else { 0 };
         let cross = 1 - main;
+        // each side's padding: its own (paddingLeft …) over its axis's (paddingX, paddingY) over `padding`
         let pad = self.num("padding", t, 0.0);
-        let pads = [
-            self.props
-                .get("paddingX")
-                .map_or(pad, |_| self.num("paddingX", t, 0.0)),
-            self.props
-                .get("paddingY")
-                .map_or(pad, |_| self.num("paddingY", t, 0.0)),
+        let side = |own: &str, axis: &str| {
+            let k = if self.props.contains_key(own) {
+                own
+            } else {
+                axis
+            };
+            self.props.get(k).map_or(pad, |_| self.num(k, t, 0.0))
+        };
+        // before (left, top) and after (right, bottom) on each axis
+        let lead = [
+            side("paddingLeft", "paddingX"),
+            side("paddingTop", "paddingY"),
         ];
+        let trail = [
+            side("paddingRight", "paddingX"),
+            side("paddingBottom", "paddingY"),
+        ];
+        let pads = [lead[0] + trail[0], lead[1] + trail[1]];
         let gap = self.num("gap", t, 0.0);
         let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
             .children
@@ -3703,8 +3719,8 @@ impl Node {
         };
         let thick = kids.iter().map(|k| k.1[cross]).fold(0.0, f64::max);
         let mut size = [0.0; 2];
-        size[main] = fixed(main).unwrap_or(content + 2.0 * pads[main]);
-        size[cross] = fixed(cross).unwrap_or(thick + 2.0 * pads[cross]);
+        size[main] = fixed(main).unwrap_or(content + pads[main]);
+        size[cross] = fixed(cross).unwrap_or(thick + pads[cross]);
         let at = |k: &str, d: &str| match self.str(k).as_deref().unwrap_or(d) {
             "start" => 0.0,
             "end" => 1.0,
@@ -3712,13 +3728,13 @@ impl Node {
         };
         let (mut justify, align) = (at("justify", "start"), at("align", "center"));
         // between: the room left over parts the children evenly, the first at the start and the last at the end
-        let free = size[main] - 2.0 * pads[main] - content;
+        let free = size[main] - pads[main] - content;
         if self.str("justify").as_deref() == Some("between") && kids.len() > 1 && free > 0.0 {
             let share = free / (kids.len() - 1) as f64;
             gaps.iter_mut().skip(1).for_each(|g| *g += share);
             justify = 0.0;
         }
-        let mut pos = -size[main] / 2.0 + pads[main] + free * justify;
+        let mut pos = -size[main] / 2.0 + lead[main] + free * justify;
         let slots = kids
             .iter()
             .zip(&gaps)
@@ -3727,8 +3743,8 @@ impl Node {
                 let mut o = [0.0; 2];
                 o[main] = pos + sz[main] / 2.0 - centre[main];
                 o[cross] = -size[cross] / 2.0
-                    + pads[cross]
-                    + (size[cross] - 2.0 * pads[cross] - sz[cross]) * align
+                    + lead[cross]
+                    + (size[cross] - pads[cross] - sz[cross]) * align
                     + sz[cross] / 2.0
                     - centre[cross];
                 pos += sz[main];
@@ -4563,16 +4579,20 @@ export default (
     </Row>
   </Composition>
 );"##;
-        let f = compile(src).comp.unwrap().frame(0.0);
-        let xs: Vec<f64> = f
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                Item::Box { place, .. } => Some(place.x),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(xs, vec![25.0, 150.0, 275.0]);
+        let xs = |src: &str| -> Vec<f64> {
+            let f = compile(src).comp.unwrap().frame(0.0);
+            f.items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Box { place, .. } => Some(place.x),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(xs(src), vec![25.0, 150.0, 275.0]);
+        // each side padded on its own: 300 − 20 − 10 − 150 leaves 120, 60 in each gap
+        let padded = src.replace("w={300}", "w={300} paddingLeft={20} paddingRight={10}");
+        assert_eq!(xs(&padded), vec![45.0, 155.0, 265.0]);
     }
 
     #[test]

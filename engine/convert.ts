@@ -483,6 +483,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -873,6 +874,210 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   w.line(depth + 2, '</Group>');
   w.line(depth + 1, '</Row>');
   w.line(depth, '</Column>');
+}
+
+/** How wide a line of text is, guessed as the engine guesses before its fonts load: CJK 1em, the rest 0.55em. */
+const guessWidth = (text: string, size: number) => Array.from(text).reduce((sum, c) => sum + (c.codePointAt(0)! >= 0x2e80 ? 1 : 0.55), 0) * size;
+
+/**
+ * A <web-preview> from basics, as its component.js draws it, laid out for a 1620-wide window and scaled to its box: a
+ * browser window (traffic lights, the link), the film's still on the left with a box dragged out on it (`mark`) and its
+ * pin, a play bar, and the conversation on the right: Kiko's message, the viewer's (landing as `sent` goes 0 → 1, with
+ * the mark's chip), Kiko's reply (`reply`: dots to ½, then its words), and the composer the chip drops into (`chipIn`)
+ * and the note is typed into (`typed`). The pointer follows `curX`, `curY` and presses with `press`.
+ */
+function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const s = (k: string) => String(a(n0, k) ?? '');
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const back = (x: number) => {
+    x = clamp(x);
+    return 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2;
+  };
+  const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, t0, fallback) ?? '';
+  const MARK = '#ff5a36';
+  const W = Number(P(n0).w) || 1620,
+    u = W / 1620,
+    H = (Number(P(n0).h) || 1000) / u;
+  const L = (d: number, line: string) => w.line(depth + d, line);
+  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num((-H * u) / 2)}} scale={${num(u)}}>`);
+  // the window: its shadow, then the page clipped to its corners, then its hairline
+  L(2, `<Rect id="shadow" x={810} y={${num(H / 2 + 30)}} w={1620} h={${num(H)}} radius={22} fill="rgba(20, 24, 40, 0.16)" blur={40} />`);
+  L(2, `<Row id="window" x={810} y={${num(H / 2)}} w={1620} h={${num(H)}} radius={22} fill="#fff" clip>`);
+  L(3, `<Group id="page" w={1620} h={${num(H)}}>`);
+  // the bar: traffic lights, the link in its field, a line under it
+  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => L(4, `<Ellipse id=${str(`light${i}`)} x={${33 + 23 * i}} y={32} w={14} h={14} fill=${str(c)} />`));
+  L(4, `<Rect id="bar-line" x={810} y={64.5} w={1620} h={1} fill="#eceef2" />`);
+  L(4, `<Row id="url" x={810} y={32} h={38} paddingX={18} gap={8} radius={12} fill="#f1f2f5">`);
+  L(5, `<Group id="lock" w={18} h={18}>`);
+  L(6, `<Path id="lock-body" scale={0.75} d="M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z" stroke="#8e8e93" strokeWidth={2.2} />`);
+  L(6, `<Path id="lock-arc" scale={0.75} d="M8 11V8a4 4 0 0 1 8 0v3" stroke="#8e8e93" strokeWidth={2.2} />`);
+  L(5, '</Group>');
+  L(5, `<Text id="link" text=${str(s('url'))} font="Inter" size={19} color="#5b6170" />`);
+  L(4, '</Row>');
+  // the film's still, 16:9, and the mark dragged out on it from its top left
+  const SX = 24,
+    SY = 86,
+    SW = 1016,
+    SH = (SW * 9) / 16;
+  L(4, `<Rect id="stage" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} fill="#f7f8fd" />`);
+  if (s('still'))
+    L(4, `<Image id="still" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} src=${str(media(s('still')))} fit="cover" />`);
+  const num0 = (k: string, d: number) => Number(a(n0, k) ?? d);
+  const left = SX + num0('boxX', 0.43) * SW,
+    top = SY + num0('boxY', 0.45) * SH;
+  const m = (n: number) => clamp(Number(a(n, 'mark')) || 0);
+  const bw = (n: number) => num0('boxW', 0.21) * SW * m(n),
+    bh = (n: number) => num0('boxH', 0.21) * SH * m(n);
+  L(
+    4,
+    `<Rect id="mark" ${A('x', (n) => left + bw(n) / 2)} ${A('y', (n) => top + bh(n) / 2)} ${A('w', bw)} ${A('h', bh)} radius={10} fill="rgba(255, 90, 54, 0.08)" stroke=${str(MARK)} strokeWidth={3.5} ${A('opacity', (n) => (m(n) > 0 ? 1 : 0), 1)} />`,
+  );
+  const pin = (d: number, id: string, size: number, font: number, more = '') => {
+    L(d, `<Row id=${str(id)} w={${size}} h={${size}} radius={${size / 2}} fill=${str(MARK)} justify="center"${more}>`);
+    L(d + 1, `<Text id="n" text="1" font="Inter" size={${font}} weight={700} color="#fff" />`);
+    L(d, '</Row>');
+  };
+  pin(4, 'pin', 34, 20, ` x={${num(left + 3)}} y={${num(top + 3)}} ${A('scale', (n) => Math.max(0, back((m(n) - 0.9) / 0.1)), 1)}`);
+  // the play bar: its button, the track (13% played) and the time
+  const time = s('time');
+  const track = SW - 24 - 32 - guessWidth(time, 17);
+  L(4, `<Row id="play" x={${SX + SW / 2}} y={${num(SY + SH + 18 + 15)}} w={${SW}} h={30} gap={16}>`);
+  L(5, `<Group id="button" w={24} h={24}>`);
+  L(6, `<Path id="triangle" d="M7 5v14l12-7z" fill="#1b1d1f" />`);
+  L(5, '</Group>');
+  L(5, `<Group id="track" w={${num(track)}} h={6}>`);
+  L(6, `<Rect id="rail" x={${num(track / 2)}} y={3} w={${num(track)}} h={6} radius={3} fill="#e6e8ee" />`);
+  L(6, `<Rect id="played" x={${num(track * 0.065)}} y={3} w={${num(track * 0.13)}} h={6} radius={3} fill="#1b1d1f" />`);
+  L(5, '</Group>');
+  L(5, `<Text id="time" text=${str(time)} font="Inter" size={17} color="#8e8e93" />`);
+  L(4, '</Row>');
+  // the conversation's side: its ground and line, Kiko's name over the thread
+  const SIDE = 1620 - 1064,
+    CX = 1064 + SIDE / 2;
+  L(4, `<Rect id="side" x={${CX}} y={${num(H / 2)}} w={${SIDE}} h={${num(H)}} fill="#fbfbfd" />`);
+  L(4, `<Rect id="side-line" x={1064.5} y={${num(H / 2)}} w={1} h={${num(H)}} fill="#eceef2" />`);
+  L(4, `<Row id="head" x={${CX}} y={108} gap={10}>`);
+  L(5, `<Group id="avatar" w={34} h={34}>`);
+  L(6, `<Group id="kiko" scale={0.34}>`);
+  L(7, `<Ellipse id="face" x={50} y={54} w={80} h={80} fill="#000" />`);
+  L(7, `<Rect id="eye0" x={41} y={56} w={8} h={18} radius={4} fill="#fff" />`);
+  L(7, `<Rect id="eye1" x={59} y={56} w={8} h={18} radius={4} fill="#fff" />`);
+  L(7, `<Rect id="lens0" x={38.5} y={56} w={26.6} h={32.6} radius={9.3} stroke="#3ddc84" strokeWidth={3.6} />`);
+  L(7, `<Rect id="lens1" x={61.5} y={56} w={26.6} h={32.6} radius={9.3} stroke="#3ddc84" strokeWidth={3.6} />`);
+  L(7, `<Path id="arms" d="M27 49 L16 47 M73 49 L84 47" stroke="#3ddc84" strokeWidth={3.6} />`);
+  L(6, '</Group>');
+  L(5, '</Group>');
+  L(5, `<Text id="who" text=${str(s('who'))} font="Inter" size={20} weight={600} color="#1b1d1f" />`);
+  L(4, '</Row>');
+  // the thread, from 150 down to the composer
+  const INNER = SIDE - 52;
+  const words = (id: string, text: string, color: string) => {
+    const wide = guessWidth(text, 22) > 420 - 36;
+    return `<Text id=${str(id)} text=${str(text)} font="Inter" size={22} color=${str(color)}${wide ? ' w={384} wrap align="left"' : ''} />`;
+  };
+  const sent = (n: number) => clamp(Number(a(n, 'sent')) || 0);
+  const chip = (d: number, id: string, mine: boolean, more = '') => {
+    L(
+      d,
+      `<Row id=${str(id)} h={36} radius={18} paddingLeft={4} paddingRight={12} gap={6} fill=${str(mine ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 90, 54, 0.12)')}${more}>`,
+    );
+    pin(d + 1, 'pin', 30, 19);
+    L(d + 1, `<Text id="label" text=${str(s('chip'))} font="Inter" size={18} weight={600} color=${str(mine ? '#fff' : MARK)} />`);
+    L(d, '</Row>');
+  };
+  L(4, `<Column id="thread" x={${CX}} y={${150 + (500 - 16 - 150) / 2}} w={${SIDE}} h={${500 - 16 - 150}} paddingX={26} gap={16} align="start">`);
+  L(5, `<Row id="kiko-says" paddingX={18} paddingY={12} radius={20} fill="#eef0f4">`);
+  L(6, words('words', s('kiko'), '#1b1d1f'));
+  L(5, '</Row>');
+  L(5, `<Row id="mine" w={${INNER}} justify="end">`);
+  L(
+    6,
+    `<Column id="bubble" paddingX={18} paddingY={12} gap={6} radius={20} fill="#1b1d1f" align="start" originX={1} originY={0} ${A('scale', (n) => Math.max(0, back(sent(n))), 1)} ${A('opacity', (n) => clamp(sent(n) * 2), 1)}>`,
+  );
+  chip(7, 'chip', true);
+  L(7, words('note', s('note'), '#fff'));
+  L(6, '</Column>');
+  L(5, '</Row>');
+  const r = (n: number) => clamp(Number(a(n, 'reply')) || 0);
+  const RH = 22 * 1.15 + 24;
+  L(5, `<Group id="reply" w={${INNER}} h={${num(RH)}}>`);
+  L(6, `<Row id="dots-line" x={${INNER / 2}} y={${num(RH / 2)}} w={${INNER}} h={${num(RH)}}>`);
+  L(
+    7,
+    `<Row id="dots" paddingX={18} paddingY={12} radius={20} fill="#eef0f4" originX={0} originY={0} ${A('scale', (n) => (r(n) < 0.5 ? Math.max(0, back(r(n) * 2)) : 1), 1)} ${A('opacity', (n) => (r(n) < 0.5 && r(n) > 0.001 ? clamp(r(n) * 4) : 0), 1)}>`,
+  );
+  L(
+    8,
+    `<Text id="dots" text="●●●" font="Inter" size={22} letterSpacing={0.18} color="#8e8e93" ${A('typed', (n) => 1 + Math.floor(((n / fps - t0) * 6) % 3), 3)} />`,
+  );
+  L(7, '</Row>');
+  L(6, '</Row>');
+  L(6, `<Row id="answer-line" x={${INNER / 2}} y={${num(RH / 2)}} w={${INNER}} h={${num(RH)}}>`);
+  L(7, `<Row id="answer" paddingX={18} paddingY={12} radius={20} fill="#eef0f4" ${A('opacity', (n) => (r(n) >= 0.5 ? 1 : 0), 1)}>`);
+  L(8, words('words', s('replyText'), '#1b1d1f'));
+  L(7, '</Row>');
+  L(6, '</Row>');
+  L(5, '</Group>');
+  L(4, '</Column>');
+  // the composer: the chip dropped in, the note typed (or the placeholder), the send button
+  const gone = (n: number) => (sent(n) > 0.05 ? 0 : 1);
+  const ch = (n: number) => clamp(Number(a(n, 'chip_in') ?? a(n, 'chipIn')) || 0) * gone(n);
+  const ty = (n: number) => clamp(Number(a(n, 'typed')) || 0) * gone(n);
+  const chipW = 4 + 30 + 6 + guessWidth(s('chip'), 18) + 12;
+  const CW = SIDE - 44;
+  const room = CW - 24 - 50 - 10 - 10 - chipW;
+  const note = Array.from(s('note'));
+  L(
+    4,
+    `<Row id="composer" x={${CX}} y={536} w={${CW}} h={72} radius={36} paddingLeft={14} paddingRight={10} justify="between" fill="#fff" stroke="#e3e5ea" strokeWidth={1}>`,
+  );
+  L(5, `<Row id="draft" gap={10}>`);
+  L(6, `<Group id="chip-slot" ${A('w', (n) => (ch(n) > 0.01 ? chipW : 0))} h={36}>`);
+  chip(
+    7,
+    'chip',
+    false,
+    ` x={${num(chipW / 2)}} y={18} originX={0} ${A('scale', (n) => Math.max(0, back(ch(n))), 1)} ${A('opacity', (n) => (ch(n) > 0.01 ? 1 : 0), 1)}`,
+  );
+  L(6, '</Group>');
+  L(6, `<Group id="field" w={${num(room)}} h={30}>`);
+  for (const [id, text, color, shown] of [
+    ['placeholder', s('placeholder'), '#a0a4ad', (n: number) => (ty(n) > 0 ? 0 : 1)],
+    ['typing', note.join(''), '#1b1d1f', (n: number) => (ty(n) > 0 ? 1 : 0)],
+  ] as const) {
+    L(7, `<Row id=${str(id)} x={${num(room / 2)}} y={15} w={${num(room)}} h={30} clip ${A('opacity', shown, 1)}>`);
+    const typed = id === 'typing' ? ` ${A('typed', (n) => Math.round(note.length * ty(n)), note.length)}` : '';
+    L(8, `<Text id="words" text=${str(text)} font="Inter" size={21} color=${str(color)}${typed} />`);
+    L(7, '</Row>');
+  }
+  L(6, '</Group>');
+  L(5, '</Row>');
+  L(5, `<Row id="send" w={50} h={50} radius={25} fill="#1b1d1f" justify="center" ${A('opacity', (n) => (ty(n) > 0 ? 1 : 0.35), 1)}>`);
+  L(6, `<Text id="arrow" text="↑" font="Inter" size={24} weight={700} color="#fff" />`);
+  L(5, '</Row>');
+  L(4, '</Row>');
+  L(3, '</Group>');
+  L(2, '</Row>');
+  L(2, `<Rect id="hairline" x={810} y={${num(H / 2)}} w={1622} h={${num(H + 2)}} radius={23} stroke="rgba(20, 24, 40, 0.07)" strokeWidth={1} />`);
+  // the pointer, its tip at (curX, curY) of the window, pressing in about 15% 10% of its 46 px
+  const pr = (n: number) => clamp(Number(a(n, 'press')) || 0);
+  const cx = (n: number) => Number(a(n, 'curX') ?? -1);
+  L(
+    2,
+    `<Group id="pointer" ${A('x', (n) => cx(n) * 1620)} ${A('y', (n) => Number(a(n, 'curY') ?? 0) * H)} ${A('opacity', (n) => (a(n, 'curX') == null || cx(n) < 0 ? 0 : 1), 1)}>`,
+  );
+  L(3, `<Group id="press" x={6.9} y={4.6} ${A('scale', (n) => ((1 - 0.18 * pr(n)) * 46) / 24)}>`);
+  L(
+    4,
+    `<Path id="arrow" x={-3.6} y={-2.4} d="M4 2.5 L4 19 L8.6 14.8 L11.6 21.4 L14.4 20.2 L11.5 13.7 L17.6 13.4 Z" fill="#000" stroke="#fff" strokeWidth={1.6} />`,
+  );
+  L(3, '</Group>');
+  L(2, '</Group>');
+  L(1, '</Group>');
+  L(0, '</Group>');
 }
 
 /** Points along a Catmull-Rom curve through pts, SPAN per span, as core/depth.ts smooth draws a line in depth. */
