@@ -214,12 +214,14 @@ impl App {
         // the clips the film shows half a second on, read ahead so a cut to one does not wait on a seek
         // (a film with no clips skips this: sampling a second frame would double the CPU of every other one)
         if self.clips && self.frame_ms.len() % 2 == 0 {
-            let soon = (t + PREROLL) % self.comp.duration.max(1e-3);
+            let at = (t + PREROLL) % self.comp.duration.max(1e-3);
+            let comp = &self.comp;
             let painter = &mut self.painter;
-            let soon = self
-                .comp
-                .frame_with(soon, &mut |item| painter.measure(item, None));
-            self.painter.preroll(&soon);
+            let soon = comp.frame_with(at, &mut |item| painter.measure(item, None));
+            // from each cut's first frame, though the sample may land well past it
+            painter.preroll_from(t, at, &soon, |p, s| {
+                comp.frame_with(s, &mut |item| p.measure(item, None))
+            });
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;
         self.cpu_ms.push(sample_ms);

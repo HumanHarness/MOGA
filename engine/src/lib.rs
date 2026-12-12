@@ -233,6 +233,9 @@ pub struct Painter {
     pub media: Option<media::Media>,
     /// how many ops and segments the last frame had: the next is made that roomy, not grown as it goes
     room: (usize, usize),
+    /// the first still of each cut found ahead, by clip and the still the cut would show at time 0
+    /// ([`Painter::preroll_from`])
+    cuts: HashMap<(String, i64), i64>,
 }
 
 impl Painter {
@@ -251,6 +254,7 @@ impl Painter {
             outlines: HashMap::new(),
             media: None,
             room: (0, 0),
+            cuts: HashMap::new(),
         }
     }
 
@@ -299,6 +303,83 @@ impl Painter {
             } = item
             {
                 m.preroll(src, *still, *fps);
+            }
+        }
+    }
+
+    /// Reads ahead the clips the frame at `soon` seconds shows, as [`Painter::preroll`] does, from the first frame of
+    /// each cut to them: a cut that falls between `now` and `soon` is found by sampling the time between (`sample`
+    /// gives the frame at a time), so its first frame is read, not the one the sample happened to land on. A preview
+    /// samples ahead once every few drawn frames, and late after a stall: the frame sampled can be far past the cut,
+    /// and a cut waits on a seek back to its first (about 130 ms with Media Foundation and a 2 s GOP).
+    /// A clip whose stills don't step one a frame (a speed other than 1) is read from the frame sampled.
+    pub fn preroll_from(
+        &mut self,
+        now: f64,
+        soon: f64,
+        frame: &Frame,
+        mut sample: impl FnMut(&mut Painter, f64) -> Frame,
+    ) {
+        if self.media.is_none() {
+            return;
+        }
+        let videos = |f: &Frame| -> Vec<(String, i64, f64)> {
+            f.items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Video {
+                        src, still, fps, ..
+                    } => Some((src.clone(), *still, *fps)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // the still a cut to src would show at time 0, so any of its frames name it
+        let base = |still: i64, t: f64, fps: f64| still - (t * fps).floor() as i64;
+        let shows = |f: &Frame, src: &str, b: i64, t: f64| {
+            videos(f)
+                .iter()
+                .any(|(s, k, fps)| s == src && (base(*k, t, *fps) - b).abs() <= 1)
+        };
+        for (src, still, fps) in videos(frame) {
+            let b = base(still, soon, fps);
+            let key = (src.clone(), b);
+            let first = match self.cuts.get(&key) {
+                Some(&k) => k,
+                None => {
+                    // a cut found in the frames between: the earliest time it shows, to within a few milliseconds
+                    let (mut lo, mut hi) = (if soon < now { 0.0 } else { now }, soon);
+                    let mut at = sample(self, lo);
+                    if shows(&at, &src, b, lo) {
+                        hi = lo;
+                    } else {
+                        while hi - lo > 0.25 / fps.max(1.0) {
+                            let mid = (lo + hi) / 2.0;
+                            at = sample(self, mid);
+                            if shows(&at, &src, b, mid) {
+                                hi = mid;
+                            } else {
+                                lo = mid;
+                            }
+                        }
+                    }
+                    let first = if hi == soon {
+                        still
+                    } else {
+                        videos(&sample(self, hi))
+                            .into_iter()
+                            .find(|(s, k, f)| *s == src && (base(*k, hi, *f) - b).abs() <= 1)
+                            .map_or(still, |(_, k, _)| k)
+                    };
+                    if self.cuts.len() > 256 {
+                        self.cuts.clear();
+                    }
+                    self.cuts.insert(key, first);
+                    first
+                }
+            };
+            if let Some(m) = &mut self.media {
+                m.preroll(&src, first, fps);
             }
         }
     }
