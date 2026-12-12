@@ -45,6 +45,7 @@ import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-opti
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
 import { livePaths } from './live-files.ts';
+import { FileStamps } from './live-stamps.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -72,6 +73,8 @@ export class LiveSync {
   private chain: Promise<void> = Promise.resolve();
   private socket: Socket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** a write the folder's watcher never reported, found by its stamp (live-stamps.ts) */
+  private stamps = new FileStamps(() => [this.dir, this.localPaths()]);
   private retry = 0;
   /** the room's `retry` answers in a row */ private refusals = 0;
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
@@ -133,6 +136,7 @@ export class LiveSync {
 
   start() {
     this.stopped = false;
+    this.stamps.start(() => this.schedule());
     this.open();
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
@@ -140,6 +144,7 @@ export class LiveSync {
   }
   stop() {
     this.stopped = true;
+    this.stamps.stop();
     this.watch.clear();
     this.turns.stop();
     const s = this.socket;
@@ -183,15 +188,10 @@ export class LiveSync {
     if (this.writing || this.o.share) return;
     const rel = path.relative(this.dir, abs).split(path.sep).join('/');
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
+    this.schedule(); // anything heard (a lock, a commit): every file's stamp is looked at again before the next send
     // a folder written or removed whole stands for every file known under it
     const under = [...this.localPaths(), ...Object.keys(this.shadow ?? {})].filter((p) => rel === '' || p.startsWith(rel + '/'));
-    let any = false;
-    for (const f of [rel, ...under])
-      if (this.carries(f)) {
-        this.dirty.add(f);
-        any = true;
-      }
-    if (any) this.schedule();
+    for (const f of [rel, ...under]) if (this.carries(f)) this.dirty.add(f);
     // a conversation whose turn runs here: the turn so far goes to the other copies as it grows (live-turn.ts)
     const chat = /^chats\/([^/]+)\.json$/.exec(rel)?.[1];
     const held = () => !!this.o.holds?.(rel);
@@ -278,6 +278,7 @@ export class LiveSync {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
+      if (!this.writing && !this.o.share) for (const f of this.stamps.changed((f) => this.away.has(f) || this.fetching.has(f))) this.dirty.add(f);
       this.queue(() => this.flush());
     }, this.o.gather ?? 30);
   }

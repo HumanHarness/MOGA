@@ -532,6 +532,7 @@
         "ops/live-link.ts",
         "ops/live-answer.ts",
         "ops/live-files.ts",
+        "ops/live-stamps.ts",
         "ops/live-options.ts",
         "ops/live-over.ts",
         "ops/live-keep.ts",

@@ -25,6 +25,25 @@ import { monkeyProject, random } from './monkey/project.ts';
 
 const STEPS = Number(process.env.MONKEY_STEPS ?? 150);
 const SEEDS = process.env.MONKEY_SEEDS ? process.env.MONKEY_SEEDS.split(',').map(Number) : [1, 2];
+/** The share of the folder watcher's events lost (MONKEY_DROP, 0 for a watcher that hears everything). */
+const DROP = Number(process.env.MONKEY_DROP ?? 0.3);
+
+/** The folder's watcher as a Mac's can be, on every system (FSEvents drops some of a burst's events, more so with
+ * several watchers in one process; Linux's never does, so CI never saw it): an event is lost (DROP), or comes up to
+ * 150 ms late, or twice. Live sync must still send every write, by its files' stamps (ops/live-stamps.ts). */
+function unreliable(heard: (abs: string) => void, r: () => number) {
+  return (abs: string) => {
+    if (r() < DROP) return;
+    const twice = r() < 0.1;
+    setTimeout(
+      () => {
+        heard(abs);
+        if (twice) heard(abs);
+      },
+      Math.floor(r() * 150),
+    );
+  };
+}
 
 async function until(ok: () => boolean, what: () => string, ms = 20_000) {
   for (const end = Date.now() + ms; !ok() && Date.now() < end;) await tick();
@@ -65,7 +84,7 @@ function memoryMedia(): MediaMover {
 
 /** One copy of the project in the room, wired as ops/live-sync.ts begin wires one: the project's lock, its history,
  * and a watcher on its folder. */
-function join(dir: string, room: ReturnType<typeof memoryRoom>, media: MediaMover, agreed: Agreed | null, heard?: () => void) {
+function join(dir: string, room: ReturnType<typeof memoryRoom>, media: MediaMover, agreed: Agreed | null, watcher: () => number, heard?: () => void) {
   const kept = { agreed };
   const sync = new LiveSync(dir, 'room-monkey', {
     token: () => 'good',
@@ -82,7 +101,10 @@ function join(dir: string, room: ReturnType<typeof memoryRoom>, media: MediaMove
     onAgreed: (a) => void (kept.agreed = structuredClone(a)),
     onRemote: () => heard?.(),
   });
-  const unwatch = writes.watch(dir, (abs) => sync.noteWrite(abs));
+  const unwatch = writes.watch(
+    dir,
+    unreliable((abs) => sync.noteWrite(abs), watcher),
+  );
   sync.start();
   return {
     sync,
@@ -105,7 +127,9 @@ for (const seed of SEEDS) {
     const bDir = project({});
     const room = memoryRoom();
     const media = memoryMedia();
-    const one = join(a.dir, room, media, null);
+    // the watchers' losses, by the seed (their timing is the system's)
+    const watcher = random(seed + 1000);
+    const one = join(a.dir, room, media, null, watcher);
     await until(
       () => one.sync.state === 'live' && room.saved.rev > 0,
       () => `the first copy never uploaded: ${JSON.stringify(one.sync.status())}`,
@@ -134,7 +158,7 @@ for (const seed of SEEDS) {
       const c = film();
       if (c) keysOf(c, bDir);
     };
-    let two = join(bDir, room, media, null, heard);
+    let two = join(bDir, room, media, null, watcher, heard);
     await until(
       () => !differ(synced(a.dir), synced(bDir)).length && two.sync.state === 'live',
       () => `the second copy never took the project in: ${differ(synced(a.dir), synced(bDir)).join(', ')}`,
@@ -175,7 +199,7 @@ for (const seed of SEEDS) {
         }
         if (away) {
           away = 0;
-          two = join(bDir, room, media, two.kept.agreed, heard);
+          two = join(bDir, room, media, two.kept.agreed, watcher, heard);
         }
         await until(
           () => !differ(synced(a.dir), synced(bDir)).length && one.sync.state === 'live' && two.sync.state === 'live',

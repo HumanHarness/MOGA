@@ -39,10 +39,17 @@
 \* FALSE is the code before: it said the room's fence (Seen.seq), which the hello before raised to a number never
 \* applied, so a copy whose hello's answer was lost and that said hello again took its change as applied, and never
 \* sent it (two drops in a row, or a drop after "retry", breaks Kept).
+\* Lossy = TRUE: the copy hears of its own writes from the folder's watcher, which may miss an edit (a Mac's FSEvents
+\* drops some of a burst's events, more so with several watchers in one process): the copy sends only what it heard
+\* was written (dirty, ops/live-copy.ts noteWrite), and drops it from that once it is what the room has (flush).
+\* Stamps = TRUE is the code: anything heard in the folder, and every few seconds when nothing is, the copy looks at
+\* every file's stamp and takes one that changed as written (ops/live-stamps.ts). Stamps = FALSE is the code before: an
+\* edit the watcher missed stayed on that copy, every copy "live" at the same revision and never agreeing.
+\* Heard: a copy with an edit the room does not have, and nothing on its way, knows of it or finds it.
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS Copies, Values, MaxEdits, MaxDrops, Interleave, Ids, MaxDevices, Limit, Away, Filter, Fail, MaxFails, Rollback,
-          Silent, Watchdog, SaysApplied, Quits, Keeps
+          Silent, Watchdog, SaysApplied, Quits, Keeps, Lossy, Stamps
 
 VARIABLES
   files,    \* the room's value (RoomCore.files)
@@ -69,10 +76,12 @@ VARIABLES
   clean,    \* ghost: the room never applied a change a reader made to the project
   edits, drops,
   fails,    \* how many times the room failed while handling a change
-  fresh     \* per copy: restarted under a new id it has not said hello with yet (Quits without Keeps)
+  fresh,    \* per copy: restarted under a new id it has not said hello with yet (Quits without Keeps)
+  dirty     \* per copy: it heard its project was written since the room last agreed (LiveSync.dirty)
 
 vars == <<files, rev, log, last, waits, up, late, down, joined, ep, live, shadow, crev, local, seqn, waiting, sent,
           took, gwait, kept, once, reader, clean, edits, drops, fails, fresh>>
+all == <<vars, dirty>>
 
 Max(a, b) == IF a > b THEN a ELSE b
 
@@ -85,6 +94,7 @@ Init ==
   /\ took = [c \in Copies |-> 0] /\ gwait = [c \in Copies |-> 0] /\ kept = TRUE /\ once = TRUE
   /\ reader = [c \in Copies |-> FALSE] /\ clean = TRUE
   /\ edits = 0 /\ drops = 0 /\ fails = 0 /\ fresh = [c \in Copies |-> FALSE]
+  /\ dirty = [c \in Copies |-> FALSE]
 
 \* every message the room sends has the same fields (TLC compares them); last/took: the hello's answer's
 Msg(t, r, v, by, s, e, l, k) == [t |-> t, rev |-> r, v |-> v, by |-> by, seq |-> s, ep |-> e, last |-> l, took |-> k]
@@ -329,15 +339,34 @@ Quit(c) ==
               ELSE waiting' = [waiting EXCEPT ![c] = 0] /\ fresh' = [fresh EXCEPT ![c] = TRUE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, local, seqn, sent, took, gwait, kept, once, clean, edits, fails>>
 
-Next ==
-  \/ \E c \in Copies, v \in Values : Edit(c, v)
-  \/ \E c \in Copies : Flush(c) \/ Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
-                    \/ Promote(c) \/ TakeFail(c, "up") \/ TakeFail(c, "late") \/ HearRetry(c) \/ Timeout(c)
-                    \/ Quit(c)
-  \/ Restart
-  \/ \E i \in 1..Len(waits) : Number(i)
+\* the folder's watcher: the copy hears of an edit's write, or (Lossy) misses it
+Wrote(c, v) ==
+  /\ Edit(c, v)
+  /\ \/ dirty' = [dirty EXCEPT ![c] = TRUE]
+     \/ Lossy /\ UNCHANGED dirty
+\* flush sends only what it heard was written
+Send(c) == dirty[c] /\ Flush(c) /\ UNCHANGED dirty
+\* ... and what it heard of, once it is what the room has, it forgets (flush, nothing to send)
+Settle(c) ==
+  /\ dirty[c] /\ joined[c] /\ live[c] /\ waiting[c] = 0 /\ local[c] = shadow[c]
+  /\ dirty' = [dirty EXCEPT ![c] = FALSE] /\ UNCHANGED vars
+\* Stamps: a file whose stamp changed since the copy last looked is taken as written
+Look(c) ==
+  /\ Stamps /\ ~dirty[c] /\ local[c] # shadow[c]
+  /\ dirty' = [dirty EXCEPT ![c] = TRUE] /\ UNCHANGED vars
+\* a copy that starts again takes every file as written (ops/live-copy.ts constructor)
+Restarted(c) == Quit(c) /\ dirty' = [dirty EXCEPT ![c] = TRUE]
 
-Spec == Init /\ [][Next]_vars
+Next ==
+  \/ \E c \in Copies, v \in Values : Wrote(c, v)
+  \/ \E c \in Copies : Send(c) \/ Settle(c) \/ Look(c) \/ Restarted(c)
+  \/ /\ \/ \E c \in Copies : Take(c, "up") \/ Take(c, "late") \/ TakeMedia(c) \/ Hear(c) \/ Drop(c) \/ Back(c)
+                          \/ Promote(c) \/ TakeFail(c, "up") \/ TakeFail(c, "late") \/ HearRetry(c) \/ Timeout(c)
+        \/ Restart
+        \/ \E i \in 1..Len(waits) : Number(i)
+     /\ UNCHANGED dirty
+
+Spec == Init /\ [][Next]_all
 
 \* nothing on its way, every copy joined and live, nothing left to send
 Quiet ==
@@ -355,4 +384,7 @@ ReadersChangeNothing == clean
 Answered == Watchdog \/ \A c \in Copies : ~Hung(c)
 \* what the room holds in memory is what its storage holds, whenever nothing waits on bytes()
 InStorage == waits = <<>> => files = Stored
+\* an edit the room does not have, with nothing of this copy on its way: the copy heard of it, or looks and finds it
+Heard == \A c \in Copies :
+           (joined[c] /\ live[c] /\ waiting[c] = 0 /\ up[c] = <<>> /\ local[c] # shadow[c]) => dirty[c] \/ ENABLED Look(c)
 =============================================================================

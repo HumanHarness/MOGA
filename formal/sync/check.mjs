@@ -51,6 +51,13 @@ const EXPECT = {
   // before: it came back under a new id with nothing on its way, so the room never fenced the old id's numbers and the
   // change still on the wire landed after the copy had measured it again (Knows is left out: it breaks at once)
   Forget: 'Once or Kept violated',
+  // the folder's watcher misses an edit (a Mac's FSEvents drops some of a burst's events): the copy finds it by its
+  // files' stamps, when anything else is heard in the folder or every few seconds, and every rule still holds
+  Watcher: 'pass',
+  // ...and with a quit: the copy that starts again takes every file as written
+  WatcherQuit: 'pass',
+  // before: only what the watcher reported was sent, so a missed edit stayed on its copy for good, every copy "live"
+  Deaf: 'Heard violated',
 };
 
 check(here, 'Room', EXPECT);
