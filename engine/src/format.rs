@@ -769,6 +769,18 @@ impl Compiler<'_, '_> {
     }
 }
 
+/// Takes the layers with an error out of what is drawn, wherever a folder holds them: each draws nothing, and the
+/// rest draws as it would without it.
+fn drop_broken(nodes: &mut Vec<Node>, broken: &std::collections::HashSet<String>) {
+    if broken.is_empty() {
+        return;
+    }
+    nodes.retain(|n| !(n.kind == Kind::Group && n.children.is_empty() && broken.contains(&n.id)));
+    for n in nodes.iter_mut().filter(|n| n.kind == Kind::Group) {
+        drop_broken(&mut n.children, broken);
+    }
+}
+
 /// Whether an element of this kind takes its inputs as references, `in={[ref("a"), ref("b")]}`.
 fn takes_in(kind: Kind) -> bool {
     matches!(
@@ -2594,6 +2606,8 @@ fn compile_file(
         read: vec![],
         pending: vec![],
         elsewhere: HashMap::new(),
+        contained: 0,
+        broken: Default::default(),
         parents: HashMap::new(),
         measures: vec![],
     };
@@ -2681,7 +2695,7 @@ fn compile_file(
     if !c.fixes.is_empty() {
         c.out.fixed = Some(apply(source, &c.fixes));
     }
-    if c.out.errors() > 0 {
+    if c.out.errors() > c.contained {
         c.out.comp = None;
         c.out.component = None;
     }
@@ -2752,6 +2766,10 @@ struct Compiler<'s, 'r> {
     pending: Vec<(String, String, Span)>,
     /// every node of a layer read so far, with its layer: a reference to one from another layer is `node-cross-layer`
     elsewhere: HashMap<String, String>,
+    /// errors found inside a `<Layer>`: each stops only its layer from drawing, never the file (`contained`)
+    contained: usize,
+    /// the layers with an error: read, so what follows them still resolves, then left out of the picture
+    broken: std::collections::HashSet<String>,
 }
 
 /// A `<Draw>` or an `<Output>` in a layer: its id, where it is, and the nodes its `in` names.
@@ -3221,6 +3239,7 @@ impl Compiler<'_, '_> {
         let mut nodes = self.children(e, id.as_deref().unwrap_or("composition"));
         self.settle(&mut nodes, num("width", 1920.0));
         self.check_measures(&nodes);
+        drop_broken(&mut nodes, &self.broken);
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
@@ -3618,6 +3637,7 @@ impl Compiler<'_, '_> {
             } else {
                 (vec![], vec![])
             };
+            let errors_before = self.out.errors();
             let written = self.children(el, &id);
             let mut children = match self.inputs(el, kind, &tag, &id) {
                 Some(taken) => {
@@ -3637,6 +3657,15 @@ impl Compiler<'_, '_> {
             };
             if tag == "Layer" {
                 children = self.drawn(el, &id, children);
+                // an error in a layer stops that layer, and only that layer, from drawing (nodes.md, lint)
+                let found = self.out.errors() - errors_before;
+                if found > 0 {
+                    if self.layer.as_deref() == Some(id.as_str()) && outer_layer.is_none() {
+                        self.contained += found;
+                    }
+                    children.clear();
+                    self.broken.insert(id.clone());
+                }
             }
             self.wires = outer_wires;
             if tag == "Layer" {
@@ -8641,6 +8670,37 @@ mod tests {
         ));
         assert_eq!(codes(&out), ["draws-nothing"]);
         assert_eq!(out.diagnostics[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn an_error_in_a_layer_stops_only_that_layer() {
+        let fixture = include_str!("../fixture/source/layers.tsx");
+        let broken = fixture.replace(
+            "in={[ref('ring'), ref('hole')]}",
+            "in={[ref('rnig'), ref('hole')]}",
+        );
+        assert_ne!(broken, fixture);
+        let out = compile(&broken);
+        assert_eq!(out.errors(), 1, "{:?}", out.diagnostics);
+        let comp = out.comp.expect("the rest still draws");
+        assert_eq!(comp.nodes.len(), 1, "the broken layer is left out");
+        // the other layer draws as it does with the broken one gone
+        let start = fixture.find("    <Layer id=\"badge\"").unwrap();
+        let end = start + fixture[start..].find("</Layer>\n").unwrap() + "</Layer>\n".len();
+        let alone = compile(&format!("{}{}", &fixture[..start], &fixture[end..]));
+        assert!(alone.diagnostics.is_empty(), "{:?}", alone.diagnostics);
+        for t in [0.0, 0.5, 1.5] {
+            assert_eq!(
+                format!("{:?}", comp.frame(t).items),
+                format!("{:?}", alone.comp.as_ref().unwrap().frame(t).items)
+            );
+        }
+        // an error outside any layer still stops the file
+        let outside = compile(&fixture.replace(
+            "<Composition id=\"layers\"",
+            "<Composition id=\"layers\" bogus={1}",
+        ));
+        assert!(outside.comp.is_none());
     }
 
     #[test]
