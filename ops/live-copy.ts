@@ -38,13 +38,15 @@ import { keepView, syncedBytes, syncedNow } from './sync-kinds.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
-import { flightOf, move, stateOf, unsureOf, type Flight, type Link } from './live-link.ts';
+import { flightOf, move, stateOf, unsureOf, type Link } from './live-link.ts';
+import { CopyKeep } from './live-keep.ts';
+import { TurnStream } from './live-turn.ts';
 import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-options.ts';
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
 import { livePaths } from './live-files.ts';
 
-export type { Agreed, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
+export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running'; later?: 'queued'; [k: string]: unknown };
@@ -58,9 +60,8 @@ export class LiveSync {
   /** The documents as this copy started, until it agreed on a project with the room: kept under what changes here. */
   private base: Files | null = null;
   private rev = 0;
-  /** This copy's id while it runs, said on hello: the room names it by it and keeps the last of its numbers applied. */
-  private readonly id = crypto.randomUUID();
-  /** The last number this copy gave a change. */ private seq = 0;
+  /** This copy's id and numbers, kept across a restart where the host keeps them (live-keep.ts). */
+  private readonly kept: CopyKeep;
   /** The link to the room: one change on its way at a time, so a change never lands after another copy's later one. */
   private link: Link = { s: 'connecting' };
   /** This copy's name in the room. */ private you = '';
@@ -101,10 +102,9 @@ export class LiveSync {
   /** Asks this copy runs, as their chat's home, one after another. */
   private runs: Promise<void> = Promise.resolve();
   private ran = new Set<string>();
-  /** Each chat's turn as it grows on the copy running it; when it last went out from here. */
+  /** Each chat's turn as it grows on the copy running it, heard from the room. */
   private streams = new Map<string, unknown>();
-  private streamed = new Map<string, number>();
-  private streaming = new Map<string, ReturnType<typeof setTimeout>>();
+  private turns = new TurnStream();
   error?: string;
 
   get state(): SyncState {
@@ -115,6 +115,7 @@ export class LiveSync {
     this.dir = dir;
     this.room = room;
     this.o = o;
+    this.kept = new CopyKeep(o.copy, o.keep);
     if (o.agreed && !o.agreed.rev && !Object.keys(o.agreed.files).length) this.base = o.agreed.base ?? null;
     else if (o.agreed) {
       this.shadow = o.agreed.files;
@@ -126,6 +127,8 @@ export class LiveSync {
       for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
     }
     if (!this.shadow) this.base ??= this.read(this.localPaths().filter((f) => !syncedBytes(f)));
+    // the change on its way when this copy last stopped (killed, or quit): unsure, as after a dropped socket
+    if (this.kept.restored && this.shadow) this.link = { s: 'connecting', unsure: this.kept.restored };
   }
 
   start() {
@@ -138,8 +141,7 @@ export class LiveSync {
   stop() {
     this.stopped = true;
     this.watch.clear();
-    for (const t of this.streaming.values()) clearTimeout(t);
-    this.streaming.clear();
+    this.turns.stop();
     const s = this.socket;
     this.socket = null;
     this.gone();
@@ -190,26 +192,10 @@ export class LiveSync {
         any = true;
       }
     if (any) this.schedule();
-    // a conversation whose turn runs here: the turn (the person's message and the reply, with its thinking and tool
-    // calls) goes to the other copies as it grows, at most once a second, and the last write of a second always goes
+    // a conversation whose turn runs here: the turn so far goes to the other copies as it grows (live-turn.ts)
     const chat = /^chats\/([^/]+)\.json$/.exec(rel)?.[1];
-    if (chat && this.o.holds?.(rel) && !this.streaming.has(chat)) {
-      const wait = Math.max(0, 1000 - (Date.now() - (this.streamed.get(chat) ?? 0)));
-      this.streaming.set(
-        chat,
-        setTimeout(() => {
-          this.streaming.delete(chat);
-          if (!this.o.holds?.(rel)) return;
-          this.streamed.set(chat, Date.now());
-          try {
-            const messages = (JSON.parse(fs.readFileSync(abs, 'utf8')) as { messages?: { role?: string }[] }).messages ?? [];
-            const from = messages.findLastIndex((x) => x.role === 'user');
-            const turn = messages.slice(Math.max(0, from));
-            if (turn.at(-1)?.role === 'agent') this.send({ t: 'turn', chat, messages: turn });
-          } catch {}
-        }, wait),
-      );
-    }
+    const held = () => !!this.o.holds?.(rel);
+    if (chat && held()) this.turns.wrote(chat, abs, held, (messages) => this.send({ t: 'turn', chat, messages }));
   }
 
   /** Sends a message to a chat whose home is another device (sync.md#chats): the room keeps it until that device ran
@@ -326,7 +312,9 @@ export class LiveSync {
       return { changes, from };
     });
     if (!out.changes.length || this.link.s !== 'idle') return;
-    const flight: Flight = { seq: ++this.seq, changes: out.changes };
+    const flight = await this.kept.next(out.changes);
+    // the socket dropped meanwhile: never sent (the kept record says so: the room never applied that number)
+    if (this.link.s !== 'idle' || !this.socket) return;
     const send = () => {
       const sending: Link = { s: 'sending', flight };
       this.link = move(this.link, sending);
@@ -380,7 +368,8 @@ export class LiveSync {
       // a copy that has the project says which revision, and catches up from it; a new one gets the whole project. Its
       // id and last number: the answer says whether the change on its way when the socket dropped was applied
       const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}), ...(this.o.fp ? { fp: this.o.fp } : {}) };
-      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, keys: true, ...has });
+      const { id: copy, seq } = this.kept;
+      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy, seq, keys: true, ...has });
     };
     s.onmessage = (e) => {
       let m: FromRoom;
@@ -501,6 +490,8 @@ export class LiveSync {
         if (!onWay) this.link = move(this.link, { s: 'idle' });
       });
       if (!took) return;
+      this.kept.heard(m.last);
+      await this.kept.settle(this.link);
       this.error = undefined;
       this.emit();
       this.agreed();
@@ -553,7 +544,12 @@ export class LiveSync {
       // the change on its way when the socket dropped, applied, is answered among these; else measured again from disk
       const applied = !!l.unsure && typeof m.last === 'number' && m.last >= l.unsure.seq;
       this.link = move(this.link, { s: 'catching', ...(applied ? { flight: l.unsure } : {}) });
-      for (const a of m.applied) if (!(await this.applyRemote(a))) return;
+      this.kept.heard(m.last);
+      await this.kept.settle(this.link);
+      for (const a of m.applied) {
+        if (!(await this.applyRemote(a))) return;
+        await this.kept.settle(this.link);
+      }
       if (this.link.s !== 'catching') return;
       if (this.rev !== m.rev) {
         this.send({ t: 'resync' });
@@ -570,6 +566,7 @@ export class LiveSync {
     if (m.t === 'applied') {
       if (m.by === this.you) this.refusals = 0;
       if (!(await this.applyRemote(m))) return;
+      await this.kept.settle(this.link);
       this.emit();
       this.agreed();
       await this.flush();

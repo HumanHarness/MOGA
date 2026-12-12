@@ -45,7 +45,7 @@ me.addEventListener('message', (e: MessageEvent) => {
 async function boot(d: Start) {
   try {
     setSettings(d.settings);
-    const r = await start(() => {}, { search: d.search });
+    const r = await start(() => {}, { search: d.search, app: d.app });
     // the phone app's engine page (engine.ts) logs as the app, which sends its own analytics
     setSource(d.app ? 'app' : 'web');
     if (d.app) {

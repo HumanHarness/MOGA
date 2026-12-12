@@ -1,0 +1,158 @@
+// A copy whose process ends with its change on its way (the phone's system ends the app in the background, the app
+// quits) and starts again from what it kept (docs/decisions/sync.md#reconnect): with its id, last number and that
+// change kept (LiveSyncOptions.keep), it says hello as the same copy, so the room's answer says whether the change
+// landed and a message still on its way under that id is never applied. formal/sync/Room.tla Quit.cfg; Forget.cfg is
+// the code before, a new id each start.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { LiveSync, type Agreed, type CopyRecord, type Socket } from '../ops/live-sync.ts';
+import { F, memoryRoom, project, settle, write } from './live-room.ts';
+
+const start = { meta: { title: 'Launch' }, scenes: [{ id: 's1', layers: [] as unknown[] }] };
+type Comp = typeof start;
+type Room = ReturnType<typeof memoryRoom>;
+
+const read = (c: LiveSync) => JSON.parse(fs.readFileSync(path.join(c.dir, F), 'utf8')) as Comp;
+const title = (c: LiveSync, t: string) => write(c, F, { ...read(c), meta: { title: t } });
+/** How many changes the room applied that set the title to t. */
+const applications = (room: Room, t: string) =>
+  room.applied.filter((a) => a.changes.some((c) => 'value' in c && JSON.stringify(c.value ?? null).includes(`"${t}"`))).length;
+async function idle(...cs: LiveSync[]) {
+  for (let i = 0; i < 3; i++) {
+    await settle();
+    for (const c of cs) await c.idle();
+  }
+}
+
+/** One device's copy of the project in `dir`, and what it keeps across its process ending (its MOGA home): what it
+ * agreed with the room and, when `keeps`, who it is. Each `run` is the process starting again. What it sends can be
+ * held (`hold`): held messages never reach the room until `release` sends them on the socket they were said on, which
+ * stays open after the process ends, as a message already on the wire does. */
+function device(room: Room, dir: string, name: string, keeps: boolean) {
+  const kept: { agreed: Agreed | null; copy: CopyRecord | null } = { agreed: null, copy: null };
+  const held: { socket: Socket; text: string }[] = [];
+  let holding = false;
+  const run = () => {
+    const sync = new LiveSync(dir, name, {
+      token: () => 'good',
+      connect: () => {
+        const inner = room.connect('good');
+        const outer: Socket = {
+          send: (t) => (holding && JSON.parse(t).t === 'change' ? held.push({ socket: inner, text: t }) : inner.send(t)),
+          // the process ending leaves what it sent on the wire: the room may still get it
+          close: () => {},
+          onopen: null,
+          onmessage: null,
+          onclose: null,
+          onerror: null,
+        };
+        inner.onopen = () => outer.onopen?.();
+        inner.onclose = () => outer.onclose?.();
+        inner.onmessage = (e) => outer.onmessage?.(e);
+        return outer;
+      },
+      gather: 0,
+      agreed: structuredClone(kept.agreed),
+      onAgreed: (a) => (kept.agreed = structuredClone(a)),
+      ...(keeps ? { copy: structuredClone(kept.copy), keep: async (c: CopyRecord) => void (kept.copy = structuredClone(c)) } : {}),
+    });
+    return sync.start();
+  };
+  return {
+    run,
+    hold: (on: boolean) => (holding = on),
+    kept,
+    release: () => {
+      for (const h of held.splice(0)) h.socket.send(h.text);
+    },
+  };
+}
+
+async function setup(room: Room, name: string, keeps: boolean) {
+  const one = new LiveSync(project({ 'moga.json': { name: 'P' }, [F]: start }), name, { token: () => 'good', connect: () => room.connect('good'), gather: 0 });
+  one.start();
+  await settle();
+  const b = device(room, project({ 'moga.json': { name: 'empty' } }), name, keeps);
+  const two = b.run();
+  await idle(one, two);
+  assert.equal(read(two).meta.title, 'Launch');
+  return { one, b, two };
+}
+
+for (const keeps of [true, false])
+  test(`killed after the room applied its change but before the answer came, then another copy changed it: ${keeps ? 'the change is not sent again' : 'before: sent again, over the later one'}`, async () => {
+    // the room keeps too few changes to catch B up, so it sends the whole project (state), whose answer alone says
+    // whether B's change landed
+    const room = memoryRoom('u1', 1);
+    const { one, b, two } = await setup(room, `restart-a-${keeps}`, keeps);
+    // B's change reaches the room only as B's process ends, so B never hears it was applied
+    b.hold(true);
+    title(two, 'Mine');
+    await idle(two);
+    const dirB = two.dir;
+    two.stop();
+    b.release();
+    await idle(one);
+    assert.equal(read(one).meta.title, 'Mine', 'the room applied it');
+    title(one, 'Theirs'); // later, in the room's order
+    await idle(one);
+    b.hold(false);
+    const again = b.run();
+    await idle(one, again);
+    assert.equal(again.dir, dirB);
+    if (keeps) {
+      assert.equal(read(again).meta.title, 'Theirs', 'B takes the later change');
+      assert.equal(read(one).meta.title, 'Theirs', 'A keeps its later change');
+      assert.equal(applications(room, 'Mine'), 1, 'applied once, never again over the later one');
+    } else assert.equal(applications(room, 'Mine'), 2, 'the code before sends it again under its new id');
+    one.stop();
+    again.stop();
+  });
+
+for (const keeps of [true, false])
+  test(`killed with its change still on the wire, and undone before it starts again: ${keeps ? 'the late change is never applied' : 'before: it lands after the undo'}`, async () => {
+    const room = memoryRoom();
+    const { one, b, two } = await setup(room, `restart-b-${keeps}`, keeps);
+    b.hold(true);
+    title(two, 'Lost');
+    await idle(two);
+    assert.equal(read(one).meta.title, 'Launch', 'the room has not had it yet');
+    two.stop();
+    // while the app is not running, the person (or an agent) takes it back on this device
+    fs.writeFileSync(path.join(two.dir, F), JSON.stringify(start, null, 2) + '\n');
+    b.hold(false);
+    const again = b.run();
+    await idle(one, again);
+    // ...and only now does the change said before the process ended reach the room
+    b.release();
+    await idle(one, again);
+    if (keeps) {
+      assert.equal(applications(room, 'Lost'), 0, 'fenced by the hello of the same copy');
+      assert.equal(read(one).meta.title, 'Launch');
+      assert.equal(read(again).meta.title, 'Launch');
+    } else assert.equal(applications(room, 'Lost'), 1, 'the code before: its old id was never fenced');
+    one.stop();
+    again.stop();
+  });
+
+test('a kept record older than what the room applied from that id: the copy numbers on from the room’s', async () => {
+  const room = memoryRoom();
+  const { one, b, two } = await setup(room, 'restart-c', true);
+  title(two, 'One');
+  await idle(one, two);
+  const old = structuredClone(b.kept.copy!);
+  title(two, 'Two');
+  await idle(one, two);
+  two.stop();
+  // the next start reads a record written before its last change (the writes after it were lost)
+  b.kept.copy = old;
+  const again = b.run();
+  await idle(one, again);
+  title(again, 'Three');
+  await idle(one, again);
+  assert.equal(read(one).meta.title, 'Three', 'its next change lands, not fenced as an old number');
+  one.stop();
+  again.stop();
+});
