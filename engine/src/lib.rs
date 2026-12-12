@@ -85,6 +85,8 @@ pub struct BoxPrim {
     pub transform: Affine,
     pub size: [f32; 2],
     pub radius: f32,
+    /// each corner's own radius (top left, top right, bottom right, bottom left), in place of `radius`
+    pub corners: Option<[f32; 4]>,
     pub border: f32,
     pub fill: Rgba,
     pub stroke: Rgba,
@@ -277,6 +279,7 @@ impl Painter {
                     w,
                     h,
                     radius,
+                    corners,
                     fill,
                     stroke,
                     stroke_width,
@@ -292,10 +295,12 @@ impl Painter {
                     {
                         continue;
                     }
+                    let most = |r: f64| r.max(0.0).min(w / 2.0).min(h / 2.0) as f32;
                     out.ops.push(Op::Box(BoxPrim {
                         transform: parent * placed(place, *w, *h),
                         size: [*w as f32, *h as f32],
-                        radius: radius.max(0.0).min(w / 2.0).min(h / 2.0) as f32,
+                        radius: most(*radius),
+                        corners: corners.map(|c| c.map(most)),
                         border: if stroke.is_some() {
                             stroke_width.max(0.0) as f32
                         } else {
@@ -510,6 +515,7 @@ impl Painter {
                                     transform,
                                     size: [*w as f32, *h as f32],
                                     radius,
+                                    corners: None,
                                     border: border as f32,
                                     fill: fill.unwrap_or([0.0; 4]),
                                     stroke: stroke.unwrap_or([0.0; 4]),

@@ -746,10 +746,21 @@ const DRAW: [Spec; 6] = [
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
     p("offset", Type::Number, true, Some((-1e4, 1e4))),
 ];
+/// one corner's own radius, in place of `radius` there (CSS border-radius): a chat bubble's tail corner is square
+const CORNERS: [Spec; 4] = [
+    p("radiusTopLeft", Type::Number, true, Some((0.0, 1e5))),
+    p("radiusTopRight", Type::Number, true, Some((0.0, 1e5))),
+    p("radiusBottomRight", Type::Number, true, Some((0.0, 1e5))),
+    p("radiusBottomLeft", Type::Number, true, Some((0.0, 1e5))),
+];
 const RECT: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    CORNERS[0],
+    CORNERS[1],
+    CORNERS[2],
+    CORNERS[3],
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -901,7 +912,8 @@ const GROUP: &[Spec] = &[
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
 /// `gap` between them (a child as long as zero takes its gap with it), `padding` around them, `justify` along the line
 /// and `align` across it ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
-/// `stroke` and `radius` behind them, and `clip` keeps them inside its box. Each child keeps its own x and y as a nudge from where it is laid.
+/// `stroke` and `radius` behind them, and `clip` keeps them inside its box; it turns and scales about `originX`, `originY` (shares of its box, ½ by
+/// default). Each child keeps its own x and y as a nudge from where it is laid.
 const ROW: &[Spec] = &[
     p("gap", Type::Number, true, Some((-1e5, 1e5))),
     p("padding", Type::Number, true, Some((0.0, 1e5))),
@@ -912,7 +924,13 @@ const ROW: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    CORNERS[0],
+    CORNERS[1],
+    CORNERS[2],
+    CORNERS[3],
     p("clip", Type::Bool, false, None),
+    p("originX", Type::Number, true, Some((-1e3, 1e3))),
+    p("originY", Type::Number, true, Some((-1e3, 1e3))),
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -3570,6 +3588,16 @@ impl Node {
         )
     }
 
+    /// Each corner's radius when any is set on its own (top left, top right, bottom right, bottom left).
+    fn corners(&self, t: At) -> Option<[f64; 4]> {
+        let names = CORNERS.map(|c| c.name);
+        if !names.iter().any(|k| self.props.contains_key(k)) {
+            return None;
+        }
+        let r = self.num("radius", t, 0.0);
+        Some(names.map(|k| self.num(k, t, r)))
+    }
+
     /// A text as drawn at `t`, at `place`.
     fn text_item(&self, place: Place, t: At) -> Item {
         Item::Text {
@@ -3718,6 +3746,7 @@ impl Node {
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),
                     radius: self.num("radius", t, 0.0),
+                    corners: self.corners(t),
                     fill: self.color("fill", t),
                     stroke: None,
                     stroke_width: 0.0,
@@ -3818,16 +3847,20 @@ impl Node {
                 let (slots, [w, h]) = self.laid(t, cx);
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden)
-                let (a, b) = (-w / 2.0, -h / 2.0);
+                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden), turned and scaled
+                // about its origin (a share of its box: CSS transform-origin), its centre where it is placed
+                let (ox, oy) = (
+                    self.num("originX", t, 0.5) * w,
+                    self.num("originY", t, 0.5) * h,
+                );
                 items.push(Item::Push {
                     matrix: [
                         c * kx,
                         s * kx,
                         -s * ky,
                         c * ky,
-                        place.x + c * kx * a - s * ky * b,
-                        place.y + s * kx * a + c * ky * b,
+                        place.x + ox - w / 2.0 - (c * kx * ox - s * ky * oy),
+                        place.y + oy - h / 2.0 - (s * kx * ox + c * ky * oy),
                     ],
                     opacity: place.opacity,
                     clip: self.bool("clip").then_some([w, h]),
@@ -3853,6 +3886,7 @@ impl Node {
                         w,
                         h,
                         radius: self.num("radius", t, 0.0),
+                        corners: self.corners(t),
                         fill,
                         stroke,
                         stroke_width: self.num("strokeWidth", t, 0.0),

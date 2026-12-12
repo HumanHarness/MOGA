@@ -467,6 +467,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -676,6 +677,69 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   w.line(depth + 1, '</Row>');
   w.line(depth + 1, `<Rect id="m1" ${margin} h={0} />`);
   for (const word of words(a(n0, 'after'))) text(word);
+  w.line(depth, '</Row>');
+}
+
+/**
+ * A <chat-bubble> from basics, as its component.js draws it: a Row the size of its box puts the bubble left or right;
+ * the bubble is a Row in the tone's colour around the words (typed in) or three typing dots, its tail corner square,
+ * growing from that corner as `in` goes 0 → 1.
+ */
+function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const TONES: Record<string, [string, string]> = { green: ['#0f9d63', '#ffffff'], grey: ['#ececee', '#08090a'], black: ['#000000', '#ffffff'] };
+  const tone = String(a(n0, 'tone') ?? 'grey');
+  const [bg, ink] = TONES[tone] ?? TONES.grey!;
+  const fs = Number(a(n0, 'fontSize')) || 44;
+  const right = a(n0, 'align') === 'right';
+  const tail = !!a(n0, 'tail');
+  const width = Number(a(n0, 'width')) || 0;
+  const box = P(n0);
+  // one line: as tall as a line (1.36) and its padding, so round at the ends
+  const h = fs * 1.36 + fs * 0.84;
+  const v = (n: number) => Math.max(0, Number(a(n, 'in') ?? 1));
+  const look = [
+    attr('scale', v, n0, n1, fps, t0, 1),
+    attr('opacity', (n) => clamp(v(n) * 2), n0, n1, fps, t0, 1),
+    `originX={${right ? 1 : 0}} originY={1}`,
+    tail ? `${right ? 'radiusBottomRight' : 'radiusBottomLeft'}={0}` : '',
+    width > 0 ? `w={${num(width)}}` : '',
+  ].filter(Boolean);
+  w.line(
+    depth,
+    `<Row id=${str(l.id)} ${place.join(' ')} w={${num(Number(box.w) || 0)}} h={${num(Number(box.h) || 0)}} justify=${str(right ? 'end' : 'start')}>`,
+  );
+  w.line(
+    depth + 1,
+    `<Row id="bubble" h={${num(h)}} radius={${num(h / 2)}} paddingX={${num(fs * 0.62)}} gap={${num(fs * 0.22)}} fill=${str(bg)} clip ${look.join(' ')}>`,
+  );
+  if (a(n0, 'typing')) {
+    for (let i = 0; i < 3; i++) {
+      const k = (n: number) => clamp((a(n, 'dots') == null ? 3 : Number(a(n, 'dots'))) - i);
+      const at = [
+        attr('w', (n) => fs * 0.28 * k(n), n0, n1, fps, t0),
+        attr('h', (n) => fs * 0.28 * k(n), n0, n1, fps, t0),
+        attr('opacity', (n) => 0.35 + 0.65 * Math.max(0, Math.sin((n / fps - t0) * 6 - i * 0.9)), n0, n1, fps, t0, 1),
+      ];
+      w.line(depth + 2, `<Ellipse id=${str(`dot${i}`)} ${at.join(' ')} fill=${str(ink)} />`);
+    }
+  } else {
+    const all = Array.from(String(a(n0, 'text') ?? ''));
+    const shown = (n: number) => {
+      const chars = a(n, 'chars');
+      const k = chars != null && Number(chars) >= 0 ? Number(chars) : (a(n, 'typed') == null ? 1 : Number(a(n, 'typed'))) * all.length;
+      return Math.max(0, Math.min(all.length, Math.ceil(k - 1e-6)));
+    };
+    const typed = attr('typed', shown, n0, n1, fps, t0, all.length);
+    w.line(
+      depth + 2,
+      `<Text id="words" text=${str(all.join(''))} font="Inter" size={${num(fs)}} weight={${tone === 'green' ? 500 : 400}} letterSpacing={-0.01} color=${str(ink)}${typed ? ` ${typed}` : ''} />`,
+    );
+  }
+  w.line(depth + 1, '</Row>');
   w.line(depth, '</Row>');
 }
 

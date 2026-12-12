@@ -20,7 +20,7 @@ struct BoxPrim {
   size: vec4<f32>,    // w h radius border
   fill: vec4<f32>,
   stroke: vec4<f32>,
-  uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d
+  uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
 };
@@ -74,6 +74,14 @@ fn rounded(p: vec2<f32>, size: vec2<f32>, r: f32) -> f32 {
   return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// the same with each corner its own radius: top left, top right, bottom right, bottom left (y down)
+fn rounded4(p: vec2<f32>, size: vec2<f32>, radii: vec4<f32>) -> f32 {
+  let half = size * 0.5;
+  let right = p.x > half.x;
+  let r = select(select(radii.x, radii.y, right), select(radii.w, radii.z, right), p.y > half.y);
+  return rounded(p, size, r);
+}
+
 fn coverage(sd: f32, aa: f32) -> f32 {
   return clamp(0.5 - sd / aa, 0.0, 1.0);
 }
@@ -88,7 +96,7 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
   let b = boxes[in.index];
   let p = to_local(b.inv, b.inv_t, in.pos.xy);
   let aa = b.inv_t.z;
-  let outer = coverage(rounded(p, b.size.xy, b.size.z), aa);
+  let outer = coverage(rounded4(p, b.size.xy, b.uv), aa);
   var color = b.fill * outer;
   let border = b.size.w;
   if (border > 0.0) {
@@ -96,7 +104,7 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
     let inner_size = b.size.xy - vec2(2.0 * border);
     var inner = 0.0;
     if (inner_size.x > 0.0 && inner_size.y > 0.0) {
-      inner = coverage(rounded(p - vec2(border), inner_size, max(b.size.z - border, 0.0)), aa);
+      inner = coverage(rounded4(p - vec2(border), inner_size, max(b.uv - vec4(border), vec4(0.0))), aa);
     }
     let ring = max(outer - inner, 0.0);
     color = b.fill * inner + (b.stroke + b.fill * (1.0 - b.stroke.a)) * ring;

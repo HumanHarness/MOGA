@@ -497,7 +497,8 @@ impl Renderer {
                         size: [b.size[0], b.size[1], b.radius, b.border],
                         fill: space(b.fill, blend),
                         stroke: space(b.stroke, blend),
-                        uv: [0.0; 4],
+                        // a box draws no picture: its uv holds each corner's radius
+                        uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: [0.0; 4],
                         dest: [0.0; 4],
                     });

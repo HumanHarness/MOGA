@@ -60,6 +60,9 @@ pub enum Item {
         h: f64,
         #[serde(default)]
         radius: f64,
+        /// each corner's own radius (top left, top right, bottom right, bottom left), in place of `radius`
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corners: Option<[f64; 4]>,
         #[serde(default)]
         fill: Option<String>,
         #[serde(default)]
