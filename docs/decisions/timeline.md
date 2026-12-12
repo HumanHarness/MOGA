@@ -244,9 +244,12 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then (TB11).** A drag down a switch column (claimed once the pointer has moved a few points up or down; a press
   still sets one row) sets that switch as the first row's press would on every layer row it passes, the keyframe rows
   skipped (`studio/features/switch-sweep.ts`, tested alone), drawn so while held and written once, `set_layers` on
-  them all: one undo. S turns the magnet off and on. Still to come: the toolbar's curve area and copy, the box pick,
-  Alt+drag copy of keyframes, the popover, the head drawn as a pentagon, the cache bar's hatching and hover, and
-  `locked` refused by the timeline operations still to come.
+  them all: one undo. S turns the magnet off and on.
+- **Then (TB12).** The playhead's head is drawn as a short cap and a pentagon pointing down at its line (a canvas, in
+  the primary colour); the cache bar hatches stale stretches with thin diagonal strokes in their old colour, and a
+  stretch hovered says what it is and how many frames (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效). Still to come: the
+  toolbar's curve area and copy, the box pick, Alt+drag copy of keyframes, the popover, and `locked` refused by the
+  timeline operations still to come.
 
 ## 7. Interactions
 

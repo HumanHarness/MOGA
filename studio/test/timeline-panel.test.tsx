@@ -119,6 +119,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     const line = app.layout('id:timeline-playhead')!;
     expect(Math.abs(line.x - (ruler.x + ruler.width / 2))).toBeLessThan(ruler.width / 50);
     expect(app.layout('id:timeline-cache-bar')).not.toBeNull();
+    // its head, a cap and a pentagon, centred on the line
+    const head = app.layout('id:timeline-playhead-head')!;
+    expect(Math.abs(head.x + head.width / 2 - line.x)).toBeLessThan(2);
     await app.screenshot(out(`timeline-panel-ruler-${colorScheme}`));
 
     // with the magnet on, the playhead dragged a few points past 0:02 is caught there; off, it stays where let go
