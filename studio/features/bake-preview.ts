@@ -32,7 +32,7 @@ import { looking } from './feedback';
 import { post } from './preview-stage';
 import { playingBaked, resume, waiting } from './bake-buffer';
 import { benchBaked, benchFresh, benchPhase, benchRun } from './bake-bench';
-import { dropsFrames, paceView } from './live-pace';
+import { dropsFrames, paceView, playsInTime } from './live-pace';
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 let generation = 0;
@@ -217,6 +217,7 @@ export function bakeAsShown() {
                 keep: bakeCache(),
                 seconds: [s],
                 playhead: w.run(() => Math.max(0, playhead())),
+                live: w.run(playsInTime),
                 ...(views ? { views } : {}),
                 ...(fresh ? { fresh } : {}),
               },
