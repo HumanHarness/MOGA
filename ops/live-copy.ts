@@ -45,6 +45,7 @@ import type { LiveSyncOptions, Socket, SyncState, SyncStatus } from './live-opti
 import { overlap, Overs } from './live-over.ts';
 import { ANSWER_MS, AnswerWatch, helloWait } from './live-answer.ts';
 import { livePaths } from './live-files.ts';
+import { stamp } from './memo.ts';
 
 export type { Agreed, CopyRecord, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus } from './live-options.ts';
 
@@ -72,6 +73,10 @@ export class LiveSync {
   private chain: Promise<void> = Promise.resolve();
   private socket: Socket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** What each synced file here was when last looked at (size, time, inode): a write the folder's watcher never
+   * reported (macOS drops some of a burst's events, more so with several watchers in one process) is found by its
+   * stamp the next time the folder is heard from. */
+  private stamps: Map<string, string> | null = null;
   private retry = 0;
   /** the room's `retry` answers in a row */ private refusals = 0;
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
@@ -133,6 +138,7 @@ export class LiveSync {
 
   start() {
     this.stopped = false;
+    this.stamps = this.stampsNow();
     this.open();
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
@@ -183,6 +189,8 @@ export class LiveSync {
     if (this.writing || this.o.share) return;
     const rel = path.relative(this.dir, abs).split(path.sep).join('/');
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
+    // anything heard in the folder (a lock, a commit) looks again at every file's stamp before the next send
+    this.schedule();
     // a folder written or removed whole stands for every file known under it
     const under = [...this.localPaths(), ...Object.keys(this.shadow ?? {})].filter((p) => rel === '' || p.startsWith(rel + '/'));
     let any = false;
@@ -278,6 +286,7 @@ export class LiveSync {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
+      this.missed();
       this.queue(() => this.flush());
     }, this.o.gather ?? 30);
   }
@@ -790,6 +799,21 @@ export class LiveSync {
       this.writing = false;
     }
     if (wrote.length) this.o.onRemote?.(wrote);
+  }
+
+  /** Each synced file on disk now, by its stamp. */
+  private stampsNow(): Map<string, string> {
+    return new Map(this.localPaths().map((f) => [f, stamp(path.join(this.dir, f))]));
+  }
+  /** The files changed or gone since they were last looked at, whether the watcher said so or not: written here. */
+  private missed() {
+    if (this.writing || this.o.share) return;
+    const was = this.stamps;
+    const now = this.stampsNow();
+    this.stamps = now;
+    if (!was) return;
+    for (const [f, st] of now) if (was.get(f) !== st) this.dirty.add(f);
+    for (const f of was.keys()) if (!now.has(f) && !this.away.has(f) && !this.fetching.has(f)) this.dirty.add(f);
   }
 
   /** Every synced file of the project on disk. */

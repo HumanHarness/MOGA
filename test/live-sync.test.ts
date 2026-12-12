@@ -178,6 +178,26 @@ test('a change in one copy shows in the other, and back', async () => {
   two.stop();
 });
 
+test('a write the watcher never reported goes with the next thing heard in the folder', async () => {
+  const { one, two } = await pair();
+  // a burst of writes on a Mac: the watcher reports the operation's lock, not the files it wrote or removed
+  const c = structuredClone(comp);
+  c.scenes[0]!.layers[0]!.props.x = 70;
+  fs.writeFileSync(path.join(one.dir, 'compositions/main.json'), JSON.stringify(c, null, 2) + '\n');
+  fs.mkdirSync(path.join(one.dir, 'locales'), { recursive: true });
+  fs.writeFileSync(path.join(one.dir, 'locales/en.json'), JSON.stringify({ Launch: 'Go' }) + '\n');
+  one.noteWrite(path.join(one.dir, 'history', 'lock'));
+  await settle();
+  assert.equal(read(two.dir, 'compositions/main.json').scenes[0].layers[0].props.x, 70);
+  assert.deepEqual(read(two.dir, 'locales/en.json'), { Launch: 'Go' });
+  fs.rmSync(path.join(one.dir, 'locales/en.json'));
+  one.noteWrite(path.join(one.dir, 'history', 'lock'));
+  await settle();
+  assert.equal(fs.existsSync(path.join(two.dir, 'locales/en.json')), false);
+  one.stop();
+  two.stop();
+});
+
 test('two copies editing different elements at once both keep their edit', async () => {
   const { one, two } = await pair();
   const a = structuredClone(comp);
