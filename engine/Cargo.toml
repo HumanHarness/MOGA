@@ -38,9 +38,27 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 objc2 = "0.6"
 # export (src/encode/apple.rs) and the IOSurface interop (src/apple_surface.rs): VideoToolbox, AVAssetWriter, Metal
 block2 = "0.6"
-objc2-metal = { version = "0.3", default-features = false, features = ["std", "objc2-io-surface", "MTLDevice", "MTLTexture", "MTLPixelFormat", "MTLResource", "MTLTypes"] }
+objc2-metal = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-io-surface",
+  "MTLDevice",
+  "MTLTexture",
+  "MTLPixelFormat",
+  "MTLResource",
+  "MTLTypes",
+] }
 objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-foundation", "IOSurfaceRef", "IOSurfaceTypes"] }
-objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "VTBase", "VTCompressionProperties", "VTCompressionSession", "VTErrors", "VTSession", "VTVideoEncoderList"] }
+objc2-video-toolbox = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-core-media",
+  "objc2-core-video",
+  "VTBase",
+  "VTCompressionProperties",
+  "VTCompressionSession",
+  "VTErrors",
+  "VTSession",
+  "VTVideoEncoderList",
+] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "NSArray",
