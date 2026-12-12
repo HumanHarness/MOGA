@@ -138,6 +138,7 @@ test/lint-later.test.ts
 test/listen-volume.test.ts
 test/live-delete-tabs.test.ts
 test/live-first-join.test.ts
+test/live-pace.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
@@ -196,6 +197,7 @@ test/preview-framing.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
+test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
 test/project-delete.test.ts

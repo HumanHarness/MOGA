@@ -241,6 +241,7 @@
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/frame-pace.ts",
         "runtime/host-view.ts",
         "runtime/pick-box.ts",
         "runtime/reference.ts",

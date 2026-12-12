@@ -17,10 +17,13 @@ const LISTED = 15;
 const RENDER_QUALITY = 95;
 
 /** Every element of a composition and the compositions nested in it, by id, with its type. */
-function typesOf(c: Compiled, out = new Map<string, string>()): Map<string, string> {
+export function typesOf(c: Compiled, out = new Map<string, string>(), seen = new Set<Compiled>()): Map<string, string> {
+  // a nested composition carries the same `nested` as the one it is in: each is walked once
+  if (seen.has(c)) return out;
+  seen.add(c);
   const add = (ls: CompiledLayer[]) => ls.forEach((l) => out.has(l.id) || out.set(l.id, l.type));
   c.groups.forEach((g) => add(g.layers));
-  for (const n of Object.values(c.nested ?? {})) typesOf(n, out);
+  for (const n of Object.values(c.nested ?? {})) typesOf(n, out, seen);
   return out;
 }
 /** n frames spread over from..to (to left out), every frame when n covers them. */

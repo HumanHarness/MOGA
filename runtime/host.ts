@@ -12,6 +12,8 @@
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
+//                                                            ← { type: "pace", second, frames, p95Ms, fps } as each second
+//                                                            of film played live is left (frame-pace.ts)
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "volume", volume }                             how loud its sounds are heard, 0–1 (0: muted), at once;
 //                                                            the app's listening volume, never in a render
@@ -63,6 +65,7 @@ import type { PreviewCamera } from './protocol.ts';
 import { setMotionLevel } from './depth.ts';
 import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
+import { pacer } from './frame-pace.ts';
 
 type Msg = {
   group?: string;
@@ -409,6 +412,8 @@ function sendBoxes() {
 /** The boxes last sent, and whether the stage is playing (each "time" carries them then). */
 let sent = '';
 let running = false;
+/** Times the frames painted live while playing, second by second (frame-pace.ts), sent as "pace". */
+let pace: ReturnType<typeof pacer> | null = null;
 /** When play was asked for, and when the playing clock last drew a frame (ms; the heartbeat below). */
 let playAskedAt = 0,
   drewAt = 0;
@@ -609,6 +614,7 @@ async function handle(m: Msg) {
     frameRequest = m.request;
     t = m.t;
     running = false;
+    pace?.stop();
     window.MOGA.pause();
     drawSoon();
   } else if (m.type === 'play' && typeof m.t === 'number') {
@@ -617,13 +623,18 @@ async function handle(m: Msg) {
     t = m.t;
     running = true;
     playAskedAt = performance.now();
-    window.MOGA.play(t, (at) => {
+    pace?.stop();
+    const fps = window.MOGA.compiled.meta.fps;
+    const timed = (pace = pacer(fps, (p) => reply({ type: 'pace', ...p, fps })));
+    window.MOGA.play(t, (at, live) => {
       if (at === null) {
         running = false;
+        timed.stop();
         return reply({ type: 'ended' });
       }
       t = at;
       drewAt = performance.now();
+      timed.frame(at, live ?? true, drewAt);
       diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
@@ -637,6 +648,7 @@ async function handle(m: Msg) {
     });
   } else if (m.type === 'pause') {
     running = false;
+    pace?.stop();
     t = window.MOGA.pause();
     reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) {
