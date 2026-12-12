@@ -897,7 +897,8 @@ const renamed: Record<string, Record<string, string>> = {
   'list-reveal': { start: 'delay' },
   // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
   'section-head': { scale: 'zoom' },
-  'spec-table': { scale: 'zoom' },
+  'spec-table': { scale: 'zoom', step: 'pace' },
+  'record-list': { scale: 'zoom', step: 'pace' },
   'ticker-band': { speed: 'pace' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
@@ -973,6 +974,13 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
     const t = specTable(a);
     const pick = (kind: string) => t.body.flatMap((r) => t.cols.map((_, j) => (t.kind(r[j] ?? '') === kind ? (r[j] ?? '') : '')));
     return { head: t.head, cn: pick('cn'), en: pick('en'), v: pick('v'), tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')) };
+  }
+  // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
+  if (tag === 'record-list') {
+    const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
+    const ts = rows(String(a('totals') ?? schemaDefault(tag, 'totals') ?? ''));
+    const col = (x: string[][], j: number) => x.map((c) => c[j] ?? '');
+    return { tags: col(r, 0), dates: col(r, 1), names: col(r, 2), counts: col(r, 3), tfinal: col(ts, 0), tunits: col(ts, 1), tlabels: col(ts, 2) };
   }
   return {};
 }
@@ -1069,6 +1077,17 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     for (let j = 0; j < 6; j++) {
       words[`x${j}`] = String(cols[j]?.x ?? 0);
       words[`w${j}`] = String(cols[j]?.w ?? 0);
+    }
+  }
+  if (tag === 'record-list') {
+    // the counter padded to its digits, and the first four totals' values (and their decimals) to count up to
+    const ends = [a('from') ?? 2600, a('to') ?? 2780].map((x) => String(Math.round(Math.abs(Number(x) || 0))).length);
+    words.counterText = '0'.repeat(Math.max(0, Math.round(Number(a('digits') ?? 6)) - Math.max(...ends))) + '{}';
+    const ts = rows(String(a('totals') ?? schemaDefault(tag, 'totals') ?? ''));
+    for (let j = 0; j < 4; j++) {
+      const raw = (/[\d,]*\.?\d+/.exec(ts[j]?.[0] ?? '')?.[0] ?? '0').replace(/,/g, '');
+      words[`tv${j}`] = String(Number(raw) || 0);
+      words[`td${j}`] = String(raw.includes('.') ? Math.min(2, raw.split('.')[1]!.length) : 0);
     }
   }
   if (tag === 'section-head') {
