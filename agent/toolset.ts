@@ -127,6 +127,7 @@ export const AREAS: [string, string[]][] = [
       'nest_elements',
       'trim_elements',
       'set_layers',
+      'set_track',
       'split_element',
       'delete_elements',
       'move_elements',

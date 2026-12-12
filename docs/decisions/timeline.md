@@ -63,8 +63,9 @@ offsets on the element (`audioIn`, `audioOut`), still one element.
 **In the document** (every field here is written only by the operations in [§5](#operations)):
 
 - `timeline: "tracks"` on a track composition.
-- `tracks: [{ id, name?, off?, muted?, locked?, sync? }]`, bottom first ([any track](#any-track)). Numbers are worked
-  out from the order and never stored. `off` leaves the track's pictures out of renders and exports, `muted` its sound
+- `tracks: [{ id, name?, off?, solo?, muted?, locked?, sync? }]`, bottom first ([any track](#any-track)). Numbers are
+  worked out from the order and never stored. `off` leaves the track's pictures and sound out of renders and exports
+  (`solo`: while any track is solo, only the solo tracks are drawn and heard), `muted` its sound
   (a video's own sound too, [own sound](#own-sound)); `locked` refuses every edit to its elements; `sync` (default
   true) says whether a ripple moves it.
 - On an element: `track` (a track's id, track compositions only), `start`, `end`, `in`, keyframes counted from `start`;
@@ -163,7 +164,7 @@ and why, in words the Studio shows as they are.
 | `split_element`                           | `element`, `at`                                                                                                                                | `start`, `end`, `in`, keyframes                                  | the element's `end`; a new element (id `<id>-2`), on the same track (T) or a new row right above (L), its `in` moved on, keyframes divided with a keyframe at the cut on each side for every keyed value                                      | `at` not strictly inside                                               |
 | `paste_elements`                          | `elements` (from any composition), `at`, `track?` / `row?`, `overwrite \| insert` (T)                                                          | the target span                                                  | new elements (new ids), nested compositions and media referenced, never copied                                                                                                                                                                | as `add_elements`                                                      |
 | `add_track`, `move_track`, `delete_track` | `at`, `name?`; `track`, `to`; `track`                                                                                                          | the track list; delete: its elements                             | `tracks`; delete removes its elements                                                                                                                                                                                                         | deleting the last track                                                |
-| `set_track`                               | `track`, `name?`, `off?` / `muted?`, `locked?`, `sync?`                                                                                        | the track                                                        | the track                                                                                                                                                                                                                                     |                                                                        |
+| `set_track`                               | `tracks`, `name?` (one track), `off?`, `solo?`, `muted?`, `locked?`, `sync?`                                                                   | the track                                                        | the track                                                                                                                                                                                                                                     |                                                                        |
 | `separate_audio`                          | `elements`, `track?`                                                                                                                           | each element's `start`, `end`, `in`, `rate`, sound               | a new audio element per element (id `<id>-audio`) on the given track, or the first track below its own free over its time (a new one under it when none is) (T), or a row right below (L), same times, `in` and `rate`; the element's `muted` | no sound; already muted                                                |
 | `move_keyframes`                          | `keys: [{ element, value, t }]`, `by`                                                                                                          | those keyframes                                                  | their `t`                                                                                                                                                                                                                                     | two keyframes of one value at one time; earlier than the start; locked |
 | `delete_keyframes`                        | `keys`                                                                                                                                         | those keyframes                                                  | removes them                                                                                                                                                                                                                                  |                                                                        |
@@ -318,6 +319,10 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then (TB26).** A clip on a track is drawn in its own colour with its kind's icon ([§7.4](#clips)), not its track's:
   `timeline_rows` gives each clip its `label` and the composition it shows. The track header's look is being chosen
   between the [E prototypes](https://claude.ai/artifact/6ghqdAobFnamyWCgmaTb3p).
+- **Then (TB27).** The track header as E1 ([§7.12](#row-header)): number, name and five switches, written by
+  `set_track { tracks, name?, off?, solo?, muted?, locked?, sync? }`; a track gains `solo`. Compile reads a track's
+  switches onto what is on it (`withTrackSwitches` in `core/tracks.ts`: off or not solo, it is off; muted, it is muted),
+  so the preview, renders and exports leave them out alike, while the document keeps each element's own switches.
 
 ## 7. Interactions
 
@@ -555,8 +560,12 @@ One per row, left of the lanes, from left to right:
   - `muted`: its sound is not heard ([own sound](#own-sound)).
   - A drag down one column sets the same switch on every row it passes, as in After Effects.
 
-A track's header (track compositions) has the same chevron, name and switch columns with the track's own fields
-(`off`, `muted`, `locked`, `sync`) and no type icon.
+A track's header (track compositions) has no type icon, since a track holds anything (_decided 2026-12-12 from the
+[E prototypes](https://claude.ai/artifact/6ghqdAobFnamyWCgmaTb3p): E1_): its **number** (from the bottom) in a chip,
+its **name** (untitled: 轨道, dimmed; renamed in place by a double press, `set_track { name }`), and five switch columns
+with the track's own fields: visible (`off`), solo, lock, sound (`muted`, every track has it: any track may hold sound),
+and **sync** (link / unlink: whether ripples and inserts move it). A drag down a column sets every track it passes in one
+`set_track`.
 
 ### 7.13 Keyframe rows
 

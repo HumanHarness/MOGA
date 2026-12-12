@@ -153,7 +153,7 @@ across devices. The export is available in the CLI and in Web Studio.
 _Proposed 2026-12-11 with the Studio's [timeline](studio.md#timeline)._
 
 A composition laid out in tracks says so (`timeline: "tracks"`) and keeps its tracks (`tracks: [{ id, name?, off?,
-muted?, locked?, sync? }]`, bottom up); each of its elements names one by id (`track`). A track has no type: any
+solo?, muted?, locked?, sync? }]`, bottom up; compile reads a track's switches onto what is on it, `core/tracks.ts`); each of its elements names one by id (`track`). A track has no type: any
 element goes on any track ([timeline](timeline.md#any-track)). A higher track draws on top, before the element order;
 numbers (track 1, 2) are worked out from the order, never stored ([timeline](timeline.md#state)). A video keeps its own
 sound in its element; separating it makes an audio element of its own ([timeline](timeline.md#own-sound)). Times stay

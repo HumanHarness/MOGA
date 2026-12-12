@@ -4,12 +4,12 @@
 // collapsed 3D layers: the outer camera sees them, and an outer element can pass between them.
 import { migrate } from './migrate.ts';
 import { resolveSequences } from './sequence.ts';
-import { inTrackOrder } from './tracks.ts';
+import { inTrackOrder, withTrackSwitches } from './tracks.ts';
 import type { Doc, DocV1, Layer } from './types.ts';
 
 /** A document as compile reads it: the current version, a track composition's elements in the order its tracks draw
  * them, sequences written out, shared compositions collapsed. */
-export const readDoc = (input: DocV1): Doc => collapseShared(resolveSequences(inTrackOrder(migrate(input))));
+export const readDoc = (input: DocV1): Doc => collapseShared(resolveSequences(withTrackSwitches(inTrackOrder(migrate(input)))));
 
 /** Why a shared composition element cannot collapse, or null when it can. */
 export function cannotCollapse(l: Layer, precomps: Doc['precomps']): string | null {
