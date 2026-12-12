@@ -421,8 +421,10 @@ test('search finds Chinese names by pinyin, media files, and keeps a list of kin
   fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
   fs.writeFileSync(path.join(ctx.project.dir, 'media', '背景音乐.mp3'), Buffer.alloc(16));
   const ids = async (q: string, kind?: unknown) => (await run('search', { q, ...(kind ? { kind } : {}) })).map((h: any) => `${h.kind}:${h.id}`);
-  // as written, by whole pinyin, by initials, two characters (no trigram) and three or more (the index)
-  for (const q of ['卡片', 'kapian', 'kp', 'shouye kapian', 'syk']) assert.ok((await ids(q)).includes('asset:heroCard'), q);
+  // as written, by whole pinyin, by initials, two characters (no trigram) and three or more (the index). Asked among
+  // assets: earlier tests leave feedback and history whose ids are the time in base 36, and a two-letter word is inside
+  // them for minutes at a time ("kp" from 17:32 to 18:00 UTC on 12 Dec 2026), enough to push heroCard off the page
+  for (const q of ['卡片', 'kapian', 'kp', 'shouye kapian', 'syk']) assert.ok((await ids(q, 'asset')).includes('asset:heroCard'), q);
   assert.ok((await ids('beijing')).includes('media:media/背景音乐.mp3'));
   assert.ok((await ids('bjyy', 'media')).includes('media:media/背景音乐.mp3'));
   const mixed = await ids('teaser', ['composition', 'asset']);
