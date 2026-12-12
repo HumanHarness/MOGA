@@ -2069,6 +2069,15 @@ impl Compiler<'_, '_> {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
+            Type::Color if spec.name == "fill" && crate::paint::Gradient::is_gradient(v) => {
+                match crate::paint::Gradient::parse(v) {
+                    Ok(_) => Some(Param::Fixed(Value::Str(v.to_owned()))),
+                    Err(e) => {
+                        self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
+                        None
+                    }
+                }
+            }
             Type::Color
                 if crate::color(v).is_none()
                     && ::color::parse_color(v.trim()).is_err()

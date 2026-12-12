@@ -452,10 +452,11 @@ impl Renderer {
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
         // the frame's colour tables go after its path segments, in the same buffer (a stage has only four storage
         // buffers everywhere), one after another (rgb, red fastest); each starts where its entries do
-        let mut table: Vec<[f32; 4]> = if prims.luts.is_empty() {
-            vec![]
-        } else {
+        let tables = !prims.luts.is_empty() || !prims.gradients.is_empty();
+        let mut table: Vec<[f32; 4]> = if tables {
             prims.segments.clone()
+        } else {
+            vec![]
         };
         let luts: Vec<(usize, &crate::media::Cube)> = prims
             .luts
@@ -466,6 +467,25 @@ impl Renderer {
                 (at, &**c)
             })
             .collect();
+        // and the gradients: kind and stop count, frame pixels to the gradient's space (a b c d, e f), then each stop's
+        // colour (sRGB, straight) and place; a box or path names one by where it starts, plus 1 (0: none)
+        let gradients: Vec<f32> = prims
+            .gradients
+            .iter()
+            .map(|g| {
+                let at = table.len();
+                let k = g.from_px.as_coeffs().map(|v| v as f32);
+                table.push([g.radial as u32 as f32, g.stops.len() as f32, 0.0, 0.0]);
+                table.push([k[0], k[1], k[2], k[3]]);
+                table.push([k[4], k[5], 0.0, 0.0]);
+                for (place, c) in &g.stops {
+                    table.push(*c);
+                    table.push([*place, 0.0, 0.0, 0.0]);
+                }
+                (at + 1) as f32
+            })
+            .collect();
+        let paint = |i: Option<u32>| i.map_or(0.0, |i| gradients[i as usize]);
         self.frame += 1;
         self.upload(prims);
         let blend = self.blend;
@@ -526,10 +546,10 @@ impl Renderer {
                         size: [b.size[0], b.size[1], b.radius, b.border],
                         fill: space(b.fill, blend),
                         stroke: space(b.stroke, blend),
-                        // a box draws no picture: its uv holds each corner's radius
+                        // a box draws no picture: its uv holds each corner's radius, its dest a gradient fill
                         uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: [0.0; 4],
-                        dest: [0.0; 4],
+                        dest: [paint(b.paint), 0.0, 0.0, 0.0],
                     });
                 }
                 Op::Picture(b) => {
@@ -592,7 +612,7 @@ impl Renderer {
                         ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
                         fill: space(p.fill_color, blend),
                         stroke: space(p.stroke_color, blend),
-                        extra: [p.opacity, 0.0, 0.0, 0.0],
+                        extra: [p.opacity, paint(p.paint), 0.0, 0.0],
                         m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
                         mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
                     });
@@ -790,11 +810,7 @@ impl Renderer {
             bytemuck::cast_slice(&view_size),
             bytemuck::cast_slice(&boxes),
             bytemuck::cast_slice(&paths),
-            bytemuck::cast_slice(if prims.luts.is_empty() {
-                &prims.segments
-            } else {
-                &table
-            }),
+            bytemuck::cast_slice(if tables { &table } else { &prims.segments }),
             bytemuck::cast_slice(&layers),
         ];
         let mut grown = self.group.is_none();

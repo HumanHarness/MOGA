@@ -797,9 +797,9 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
 }
 
 /**
- * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Its
- * radial gradients (full at the corner, clear at 70% of their radii) are drawn as blurred ellipses, which fall off
- * alike; its 6%-white dot grid (a dot every W/480 px) is left out.
+ * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Each
+ * glow is its radial gradient on a box twice the ground's size centred on its corner, so breathing is a scale about
+ * the corner; its 6%-white dot grid (a dot every W/480 px) is left out.
  */
 function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
   const fps = w.c.meta.fps;
@@ -815,14 +815,11 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
     ['glow-a', -W / 2, H / 2, 0.4, 0.55, 0.8],
     ['glow-b', W / 2, -H / 2, 0.34, 0.46, 0.6],
   ] as const) {
-    // the gradient's radii; an ellipse 0.7 of them across, blurred by a fifth of them, fades as it does
-    const at = [
-      attr('w', (n) => rx * W * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
-      attr('h', (n) => ry * H * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
-      attr('blur', (n) => Math.min(rx * W, ry * H) * b(n) * 0.22, n0, n1, fps, t0),
-      attr('opacity', (n) => Math.min(1, g(n)), n0, n1, fps, t0, 1),
-    ];
-    w.line(depth + 1, `<Ellipse id=${str(id)} x={${num(cx)}} y={${num(cy)}} ${at.join(' ')} fill=${str(`rgba(11, 90, 56, ${alpha})`)} />`);
+    // radial-gradient(rx·b ry·b at the corner, green, transparent 70%): on a box twice as big its radii are half the
+    // shares, and the breathing b scales it about its centre, the corner
+    const at = [attr('scale', b, n0, n1, fps, t0, 1), attr('opacity', (n) => Math.min(1, g(n)), n0, n1, fps, t0, 1)];
+    const fill = `radial-gradient(${num((rx * 100) / 2)}% ${num((ry * 100) / 2)}% at 50% 50%, rgba(11, 90, 56, ${alpha}), transparent 70%)`;
+    w.line(depth + 1, `<Rect id=${str(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${str(fill)} />`);
   }
   w.line(depth, '</Group>');
 }
@@ -864,8 +861,6 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     );
     w.line(depth + 2, '</Group>');
   } else {
-    // its gradient (slate → green → slate) is drawn in the green it passes through
-    w.missing.push({ id: l.id, why: 'taste-card top gradient' });
     const colors: string[] = Array.isArray(a(n0, 'colors')) && (a(n0, 'colors') as string[]).length ? (a(n0, 'colors') as string[]) : ['#0f9d63'];
     const px = W * 0.09,
       py = top * 0.05;
@@ -878,7 +873,7 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     const gap = inner[1]! * 0.05;
     const bh = (inner[1]! - gap * (colors.length - 1)) / colors.length;
     const f = (n: number) => clamp(Number(a(n, 'fill') ?? 1)) * (colors.length + 0.5);
-    w.line(depth + 2, `<Rect id="ground" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} fill="#19815c" />`);
+    w.line(depth + 2, `<Rect id="ground" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} fill="linear-gradient(120deg, #1f2a3a, #19815c 72%, #1f2a3a)" />`);
     w.line(
       depth + 2,
       `<Row id="paper" x={${num(W / 2)}} y={${num(py + ph / 2)}} w={${num(pw)}} h={${num(ph)}} paddingX={${num(pad[0]!)}} paddingY={${num(pad[1]!)}} gap={${num(pw * 0.06)}} fill="#fff" radius={10} radiusBottomLeft={0} radiusBottomRight={0}>`,
@@ -1126,7 +1121,6 @@ const circlePath = (cx: number, cy: number, r: number) => `M${cx} ${cy - r}a${r}
  * brackets and chips of the colours and the design token found. The black island on top opens (`open`); with `call`
  * 1 it shows a film arriving (avatar, dismiss, accept), at work Kiko (who lands in it as `kiko` goes 0 → 1, `dent`
  * squashing the island) reads behind its glasses, with a label, the colours found so far and a progress ring.
- * The screen's linear gradient and the last picture's radial one are drawn as blurred glows over a flat fill.
  */
 function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
   const fps = w.c.meta.fps;
@@ -1158,7 +1152,6 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   const busy = (n: number) => kv(n) * (1 - call(n)) * (prog(n) < 1 ? 1 : 0);
   const SHOTS = 6;
   const found = (n: number, i: number) => back((prog(n) * SHOTS - i - 0.7) / 0.3);
-  w.missing.push({ id: l.id, why: 'studio-window gradients drawn as glows' });
 
   L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
@@ -1166,10 +1159,8 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   const top = `radiusBottomLeft={0} radiusBottomRight={0}`;
   L(2, `<Rect id="rim" x={${num(W / 2)}} y={${num(H / 2)}} w={${num(W)}} h={${num(H)}} radius={${num(R)}} ${top} fill="#3a3c40" />`);
   L(2, `<Rect id="bezel" x={${num(W / 2)}} y={${num(H / 2 + 1)}} w={${num(W)}} h={${num(H - 2)}} radius={${num(R)}} ${top} fill="#1b1d1f" />`);
-  L(2, `<Row id="screen" x={${num(W / 2)}} y={${num(PAD + SH / 2)}} w={${num(SW)}} h={${num(SH)}} radius={${num(R - PAD)}} ${top} fill="#19815c" clip>`);
+  L(2, `<Row id="screen" x={${num(W / 2)}} y={${num(PAD + SH / 2)}} w={${num(SW)}} h={${num(SH)}} radius={${num(R - PAD)}} ${top} fill="linear-gradient(160deg, #1fa16c, #19815c 55%, #12684a)" clip>`);
   L(3, `<Group id="glass" w={${num(SW)}} h={${num(SH)}}>`);
-  L(4, `<Ellipse id="light" x={0} y={0} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#1fa16c" blur={${num(SW * 0.12)}} />`);
-  L(4, `<Ellipse id="shade" x={${num(SW)}} y={${num(SH)}} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#12684a" blur={${num(SW * 0.12)}} />`);
 
   // the pictures, three across
   const gx = W * 0.06,
@@ -1221,8 +1212,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     );
     L(5, `<Group id="picture" w={${num(cw)}} h={${num(chh)}}>`);
     if (i === 5) {
-      L(6, `<Rect id="night" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} fill="#010d06" />`);
-      L(6, `<Ellipse id="glow" x={0} y={${num(chh)}} w={${num(cw * 0.9)}} h={${num(chh * 1.3)}} fill="#0b5a38" blur={${num(chh * 0.2)}} />`);
+      L(6, `<Rect id="night" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} fill="radial-gradient(60% 80% at 0% 100%, #0b5a38, #010d06 70%)" />`);
     }
     shapes.forEach(([sx, sy, sw, sh, fill, r, ring], j) => {
       const bw = sw * cw,
