@@ -491,6 +491,9 @@ pub enum Expr {
     T,
     /// the index of the copy being drawn, inside `<Repeat>`; 0 elsewhere
     I,
+    /// in a split text's unit look (`unitY` …): the unit's index, and how many units there are
+    U,
+    Units,
     /// a component's declared parameter, by its index; replaced by the value an instance gives it
     Arg(usize),
     /// a keyframed value an instance gave a parameter
@@ -500,6 +503,8 @@ pub enum Expr {
     Call(Func, Vec<Expr>),
     /// `c ? a : b`: a where c is true (not 0), else b
     Cond(Box<Expr>, Box<Expr>, Box<Expr>),
+    /// a number from a component's string parameter (by its index), worked out when an instance fills it in
+    Text(TextFn, usize),
     /// `size("id").w` (h, x, y): an element's size as laid out this frame, and where its row or column lays it (from
     /// the row's centre); 0 until it has been laid out this frame
     Size(Arc<str>, usize),
@@ -551,6 +556,36 @@ pub enum Op {
     Or,
 }
 
+/// What a number from a string parameter says of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TextFn {
+    /// `len(s)`: its characters
+    Len,
+    /// `empty(s)`: 1 when it has none
+    Empty,
+    /// `cjk(s)`: 1 when it has Chinese, Japanese or Korean
+    Cjk,
+}
+
+impl TextFn {
+    fn of(self, s: &str) -> f64 {
+        let yes = |c: bool| if c { 1.0 } else { 0.0 };
+        match self {
+            TextFn::Len => s.chars().count() as f64,
+            TextFn::Empty => yes(s.is_empty()),
+            TextFn::Cjk => yes(s.chars().any(is_cjk)),
+        }
+    }
+}
+
+/// Han, kana, Hangul and their punctuation and full-width forms
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x11ff | 0x2e80..=0x2fdf | 0x3000..=0x30ff | 0x3130..=0x318f | 0x31f0..=0x31ff
+        | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0xff00..=0xffef
+        | 0x20000..=0x2fa1f)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Func {
     Sin,
@@ -565,6 +600,8 @@ pub enum Func {
     Mix,
     /// a number in [0, 1) that depends only on its argument: `rand(i)` scatters copies the same way every frame
     Rand,
+    /// smooth noise in about [-1, 1] along x, the same for the same seed every run (Perlin's, in one dimension)
+    Noise,
 }
 
 /// name, function, how many arguments
@@ -580,6 +617,7 @@ const FUNCS: &[(&str, Func, usize)] = &[
     ("clamp", Func::Clamp, 3),
     ("mix", Func::Mix, 3),
     ("rand", Func::Rand, 1),
+    ("noise", Func::Noise, 2),
 ];
 
 /// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
@@ -598,6 +636,8 @@ pub struct Program {
     pub uses_t: bool,
     /// reads `i`, so each copy in a `<Repeat>` gets its own value
     pub uses_i: bool,
+    /// reads `u` or `units`: a split text's unit look timed by the expression itself, not by `stagger`
+    pub uses_u: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -605,6 +645,8 @@ enum Inst {
     Num(f64),
     T,
     I,
+    U,
+    Units,
     /// a keyframe list from the program's table
     Keys(usize),
     Neg,
@@ -632,8 +674,10 @@ impl Program {
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
                 Expr::I => code.push(Inst::I),
+                Expr::U => code.push(Inst::U),
+                Expr::Units => code.push(Inst::Units),
                 // unfilled: the parameter's place holds nothing
-                Expr::Arg(_) => code.push(Inst::Num(0.0)),
+                Expr::Arg(_) | Expr::Text(..) => code.push(Inst::Num(0.0)),
                 Expr::Keys(k) => {
                     code.push(Inst::Keys(keys.len()));
                     keys.push(k.clone());
@@ -664,7 +708,7 @@ impl Program {
         let (mut code, mut keys, mut names) = (vec![], vec![], vec![]);
         emit(&e, &mut code, &mut keys, &mut names);
         Program {
-            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_))),
+            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..))),
             expr: written,
             keys,
             names,
@@ -674,17 +718,25 @@ impl Program {
                     .iter()
                     .any(|i| matches!(i, Inst::Keys(_) | Inst::Size(..))),
             uses_i: code.contains(&Inst::I),
+            uses_u: code.iter().any(|c| matches!(c, Inst::U | Inst::Units)),
             code,
         }
     }
 
     pub fn run(&self, t: f64, i: f64) -> f64 {
+        self.run_unit(t, i, [0.0, 0.0])
+    }
+
+    /// as `run`, for unit `unit[0]` of `unit[1]` of a split text
+    pub fn run_unit(&self, t: f64, i: f64, unit: [f64; 2]) -> f64 {
         let mut st: Vec<f64> = Vec::with_capacity(8);
         for inst in &self.code {
             match *inst {
                 Inst::Num(n) => st.push(n),
                 Inst::T => st.push(t),
                 Inst::I => st.push(i),
+                Inst::U => st.push(unit[0]),
+                Inst::Units => st.push(unit[1]),
                 Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Neg => {
@@ -754,6 +806,15 @@ fn bin(op: Op, a: f64, b: f64) -> f64 {
     }
 }
 
+/// splitmix64 of z, as a number in [0, 1)
+fn mix64(z: u64) -> f64 {
+    let mut z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64
+}
+
 fn call(f: Func, a: &[f64]) -> f64 {
     match f {
         Func::Sin => a[0].sin(),
@@ -766,13 +827,23 @@ fn call(f: Func, a: &[f64]) -> f64 {
         Func::Sqrt => a[0].sqrt(),
         Func::Clamp => a[0].clamp(a[1].min(a[2]), a[2].max(a[1])),
         Func::Mix => a[0] + (a[1] - a[0]) * a[2],
-        Func::Rand => {
-            // splitmix64 of the argument at a thousandth's resolution
-            let mut z = ((a[0] * 1000.0).round() as i64 as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            z ^= z >> 31;
-            (z >> 11) as f64 / (1u64 << 53) as f64
+        Func::Rand => mix64((a[0] * 1000.0).round() as i64 as u64),
+        Func::Noise => {
+            // a gradient at each whole x, from x and the seed; between them, the two slopes blended by a quintic
+            let (x, seed) = (a[0], (a[1] * 1000.0).round() as i64 as u64);
+            let x0 = x.floor();
+            let f = x - x0;
+            let slope = |k: f64| {
+                let h = mix64(
+                    (k as i64 as u64).wrapping_mul(0x2545_f491_4f6c_dd1d)
+                        ^ seed.wrapping_mul(0x9e37_79b9),
+                );
+                h * 2.0 - 1.0
+            };
+            let fade = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+            let v = slope(x0) * f + (slope(x0 + 1.0) * (f - 1.0) - slope(x0) * f) * fade;
+            // a one-dimensional gradient noise reaches ±0.5: doubled, it spans about [-1, 1]
+            (2.0 * v).clamp(-1.0, 1.0)
         }
     }
 }
@@ -790,16 +861,21 @@ impl Expr {
     }
 
     /// with each parameter replaced by the value an instance gave it
-    fn fill(&self, args: &[Expr]) -> Expr {
+    fn fill(&self, args: &[Expr], texts: &[String]) -> Expr {
         match self {
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
-            Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args))),
-            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.fill(args)), Box::new(b.fill(args))),
-            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.fill(args)).collect()),
+            Expr::Text(f, k) => Expr::Num(f.of(texts.get(*k).map_or("", String::as_str))),
+            Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args, texts))),
+            Expr::Bin(op, a, b) => Expr::Bin(
+                *op,
+                Box::new(a.fill(args, texts)),
+                Box::new(b.fill(args, texts)),
+            ),
+            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.fill(args, texts)).collect()),
             Expr::Cond(c, a, b) => Expr::Cond(
-                Box::new(c.fill(args)),
-                Box::new(a.fill(args)),
-                Box::new(b.fill(args)),
+                Box::new(c.fill(args, texts)),
+                Box::new(a.fill(args, texts)),
+                Box::new(b.fill(args, texts)),
             ),
             e => e.clone(),
         }
@@ -831,7 +907,7 @@ impl Expr {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
-            Expr::I | Expr::Arg(_) => 0.0,
+            Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) => 0.0,
             Expr::Keys(k) => sample(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Neg(a) => -a.eval(t),
@@ -922,6 +998,8 @@ const PLACE: &[Spec] = &[
     // above 0: drawn over everything else under its container's camera wherever its depth puts it (a carrier that must
     // never go behind a card it flies past), still placed, sized and blurred by its depth, and under what is fixed
     p("front", Type::Number, true, Some((0.0, 1.0))),
+    // drawn and laid out only while true (not 0): `when={!empty(kicker)}`; false takes its gap in a row with it
+    p("when", Type::Number, true, None),
     // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
     p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
     // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
@@ -1086,7 +1164,7 @@ const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inO
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
-const SPLITS: &[&str] = &["chars", "words"];
+const SPLITS: &[&str] = &["chars", "words", "auto"];
 /// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
 /// time), a blend mode, and a mask (its first child)
 const GROUP: &[Spec] = &[
@@ -1406,6 +1484,7 @@ fn compile_file(
         project,
         components: HashMap::new(),
         scope: vec![],
+        locals: vec![],
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -1537,6 +1616,8 @@ struct Compiler<'s, 'r> {
     components: HashMap<String, Arc<Component>>,
     /// inside a component: the parameters it declares, which its elements' values may name
     scope: Vec<ParamDecl>,
+    /// an expression's own `const` names, innermost last, each as what it computes
+    locals: Vec<(String, Expr)>,
 }
 
 impl Compiler<'_, '_> {
@@ -2561,17 +2642,24 @@ impl Compiler<'_, '_> {
     ) -> Option<Param> {
         let params = &f.params.items;
         let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+        let unit = spec.name.starts_with("unit");
         let ok = match params.len() {
             1 => named(0, "t"),
-            2 => named(0, "t") && named(1, "i"),
+            2 => named(0, "t") && (named(1, "i") || (unit && named(1, "u"))),
+            3 => unit && named(0, "t") && named(1, "u") && named(2, "units"),
             _ => false,
         };
         if !ok || f.params.rest.is_some() {
             self.error(
                 "bad-expression",
                 &format!(
-                    "`{}` takes `t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index)",
-                    spec.name
+                    "`{}` takes `t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index){}",
+                    spec.name,
+                    if unit {
+                        ", or `(t, u, units) => …` (`u` the unit's index, `units` how many)"
+                    } else {
+                        ""
+                    }
                 ),
                 f.params.span,
                 Some(el),
@@ -2580,22 +2668,12 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
-        let body = match f.body.as_expression() {
-            Some(x) => x,
-            None => {
-                self.error(
-                    "bad-expression",
-                    "write the expression itself after `=>`, without braces or `return`",
-                    f.body.span(),
-                    Some(el),
-                    Some(spec.name),
-                    None,
-                );
-                return None;
-            }
+        let lowered = match f.body.as_expression() {
+            Some(x) => self.lower(x, spec, el),
+            None => self.block(f.body.as_function_body()?, spec, el),
         };
-        let program = Program::new(&self.lower(body, spec, el)?);
-        if !program.uses_t && !program.uses_i && !program.uses_arg {
+        let program = Program::new(&lowered?);
+        if !program.uses_t && !program.uses_i && !program.uses_arg && !program.uses_u {
             let mut d = self.diag(
                 Severity::Warning,
                 "constant-expression",
@@ -2619,6 +2697,139 @@ impl Compiler<'_, '_> {
         Some(Param::Expr(program))
     }
 
+    /// `{ const k = …; const m = …; return …; }`: each name stands for what it computes (no reassignment), in order
+    fn block(&mut self, body: &FunctionBody, spec: &Spec, el: &str) -> Option<Expr> {
+        let shape = "a block takes `const` names, then one `return`: `{ const k = clamp(t / 0.4, 0, 1); return k * k; }`";
+        let before = self.locals.len();
+        let mut out = None;
+        let mut ok = true;
+        for (n, st) in body.statements.iter().enumerate() {
+            let last = n + 1 == body.statements.len();
+            match st {
+                Statement::VariableDeclaration(v)
+                    if v.kind == VariableDeclarationKind::Const && !last =>
+                {
+                    for d in &v.declarations {
+                        let (BindingPattern::BindingIdentifier(name), Some(init)) =
+                            (&d.id, &d.init)
+                        else {
+                            self.error(
+                                "bad-expression",
+                                shape,
+                                d.span,
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                            continue;
+                        };
+                        let taken = ["t", "i", "u", "units", "PI", "duration", "start"]
+                            .contains(&name.name.as_str())
+                            || self.scope.iter().any(|p| p.name == name.name.as_str());
+                        if taken {
+                            self.error(
+                                "bad-expression",
+                                &format!(
+                                    "`{}` is already a name here; give the `const` another",
+                                    name.name
+                                ),
+                                name.span,
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                            continue;
+                        }
+                        match self.lower(init, spec, el) {
+                            Some(e) => self.locals.push((name.name.to_string(), e)),
+                            None => ok = false,
+                        }
+                    }
+                }
+                Statement::ReturnStatement(r) if last => match &r.argument {
+                    Some(a) => out = self.lower(a, spec, el),
+                    None => {
+                        self.error(
+                            "bad-expression",
+                            shape,
+                            r.span,
+                            Some(el),
+                            Some(spec.name),
+                            None,
+                        );
+                    }
+                },
+                other => {
+                    self.error(
+                        "bad-expression",
+                        shape,
+                        other.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    ok = false;
+                }
+            }
+        }
+        if body.statements.is_empty() {
+            self.error(
+                "bad-expression",
+                shape,
+                body.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+        }
+        self.locals.truncate(before);
+        out.filter(|_| ok)
+    }
+
+    /// `wiggle(freq, amp, seed?)`: noise `freq` times a second, `amp` either way; without a seed, one from the element
+    /// and the parameter, so two wiggles differ and each is the same every run
+    fn wiggle(&mut self, c: &CallExpression, spec: &Spec, el: &str) -> Option<Expr> {
+        if !(2..=3).contains(&c.arguments.len()) {
+            self.error(
+                "bad-expression",
+                &format!(
+                    "`wiggle` takes 2 or 3 arguments (freq, amp, seed), not {}",
+                    c.arguments.len()
+                ),
+                c.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        let mut args = vec![];
+        for a in &c.arguments {
+            args.push(a.as_expression().and_then(|a| self.lower(a, spec, el)));
+        }
+        let mut args = args.into_iter().collect::<Option<Vec<Expr>>>()?;
+        let seed = if args.len() == 3 {
+            args.pop()?
+        } else {
+            // FNV-1a of "element/parameter", kept to a whole number a float holds exactly
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in format!("{el}/{}", spec.name).bytes() {
+                h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+            }
+            Expr::Num((h % 1_000_000) as f64)
+        };
+        let amp = args.pop()?;
+        let freq = args.pop()?;
+        let at = Expr::Bin(Op::Mul, Box::new(Expr::T), Box::new(freq));
+        Some(Expr::Bin(
+            Op::Mul,
+            Box::new(amp),
+            Box::new(Expr::Call(Func::Noise, vec![at, seed])),
+        ))
+    }
+
     fn lower(&mut self, x: &Expression, spec: &Spec, el: &str) -> Option<Expr> {
         let bad = |c: &mut Self, msg: &str, span: Span, sug: Option<String>| {
             c.error("bad-expression", msg, span, Some(el), Some(spec.name), sug);
@@ -2627,8 +2838,21 @@ impl Compiler<'_, '_> {
         match x {
             Expression::NumericLiteral(n) => Some(Expr::Num(n.value)),
             Expression::ParenthesizedExpression(p) => self.lower(&p.expression, spec, el),
+            Expression::Identifier(i) if self.locals.iter().any(|(n, _)| n == i.name.as_str()) => {
+                self.locals
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == i.name.as_str())
+                    .map(|(_, e)| e.clone())
+            }
             Expression::Identifier(i) if i.name == "t" => Some(Expr::T),
             Expression::Identifier(i) if i.name == "i" => Some(Expr::I),
+            Expression::Identifier(i) if i.name == "u" && spec.name.starts_with("unit") => {
+                Some(Expr::U)
+            }
+            Expression::Identifier(i) if i.name == "units" && spec.name.starts_with("unit") => {
+                Some(Expr::Units)
+            }
             Expression::Identifier(i) if i.name == "PI" => Some(Expr::Num(std::f64::consts::PI)),
             Expression::Identifier(i) if self.scope.iter().any(|d| d.name == i.name.as_str()) => {
                 let k = self
@@ -2790,6 +3014,40 @@ impl Compiler<'_, '_> {
                         None,
                     );
                 };
+                if name == "wiggle" {
+                    return self.wiggle(c, spec, el);
+                }
+                let text = match name {
+                    "len" => Some(TextFn::Len),
+                    "empty" => Some(TextFn::Empty),
+                    "cjk" => Some(TextFn::Cjk),
+                    _ => None,
+                };
+                if let Some(f) = text {
+                    let arg = c
+                        .arguments
+                        .first()
+                        .and_then(|a| a.as_expression())
+                        .map(unparen);
+                    let k = match arg {
+                        Some(Expression::Identifier(a)) if c.arguments.len() == 1 => self
+                            .scope
+                            .iter()
+                            .position(|d| d.name == a.name.as_str() && d.ty == Type::String),
+                        _ => None,
+                    };
+                    return match k {
+                        Some(k) => Some(Expr::Text(f, k)),
+                        None => bad(
+                            self,
+                            &format!(
+                                "`{name}` takes one string parameter of the component, as `{name}(title)`"
+                            ),
+                            c.span,
+                            None,
+                        ),
+                    };
+                }
                 let Some(&(_, f, n)) = FUNCS.iter().find(|(k, ..)| *k == name) else {
                     let names: Vec<&str> = FUNCS.iter().map(|(k, ..)| *k).collect();
                     let sug = closest(name, &names).map(|s| format!("did you mean `{s}`?"));
@@ -2827,7 +3085,7 @@ impl Compiler<'_, '_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
+                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, noise, wiggle, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
                 other.span(),
                 None,
             ),
@@ -3689,6 +3947,8 @@ impl Cx<'_> {
 pub struct At {
     pub t: f64,
     pub i: f64,
+    /// in a split text's unit look: the unit's index and how many there are
+    pub unit: [f64; 2],
     pub dx: f64,
     pub dy: f64,
     /// the composition's frame rate, which picks a video's still
@@ -3829,7 +4089,7 @@ impl Node {
                 .map(|(k, v)| {
                     let v = match v {
                         Param::Expr(p) if p.uses_arg => {
-                            Param::Expr(Program::new(&p.expr.fill(nums)))
+                            Param::Expr(Program::new(&p.expr.fill(nums, texts)))
                         }
                         Param::Arg(i) => {
                             Param::Fixed(Value::Str(texts.get(*i).cloned().unwrap_or_default()))
@@ -3848,8 +4108,23 @@ impl Node {
     }
 
     /// a split text's units, each at its own time
+    /// how its text splits into units: "chars" or "words", with "auto" by character where it has Chinese, Japanese or
+    /// Korean and by word elsewhere
+    fn split(&self, t: At) -> Option<String> {
+        let split = self.str("split")?;
+        Some(if split == "auto" {
+            if self.text(t).chars().any(is_cjk) {
+                "chars".into()
+            } else {
+                "words".into()
+            }
+        } else {
+            split
+        })
+    }
+
     fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
-        let Some(split) = self.str("split") else {
+        let Some(split) = self.split(t) else {
             return vec![];
         };
         let text = self.text(t);
@@ -3859,10 +4134,21 @@ impl Node {
             text.chars().filter(|c| !c.is_whitespace()).count()
         };
         let each = self.num("stagger", t, 1.0 / 30.0);
+        // a look written `(t, u, units) => …` times each unit itself; otherwise unit u is the look `stagger` later
+        let own = [
+            "unitY",
+            "unitScale",
+            "unitOpacity",
+            "unitBlur",
+            "unitWeight",
+        ]
+        .iter()
+        .any(|k| matches!(self.props.get(k), Some(Param::Expr(p)) if p.uses_u));
         (0..n)
             .map(|i| {
                 let at = At {
-                    t: t.t - i as f64 * each,
+                    t: if own { t.t } else { t.t - i as f64 * each },
+                    unit: [i as f64, n as f64],
                     ..t
                 };
                 crate::scene::UnitLook {
@@ -4040,6 +4326,11 @@ impl Node {
         out
     }
 
+    /// whether it is drawn and laid out now: `when` true (not 0), or no `when`
+    fn drawn(&self, t: At) -> bool {
+        !self.props.contains_key("when") || truthy(self.num("when", t, 1.0))
+    }
+
     /// a group's time for its children, as it draws them
     fn group_time(&self, t: At) -> At {
         let start = self.num("start", t, 0.0);
@@ -4210,7 +4501,7 @@ impl Node {
         match self.props.get(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
             Some(Param::Keys(keys)) => sample(keys, at.t),
-            Some(Param::Expr(p)) => p.run(at.t, at.i),
+            Some(Param::Expr(p)) => p.run_unit(at.t, at.i, at.unit),
             _ => d,
         }
     }
@@ -4302,7 +4593,7 @@ impl Node {
         fn fixed(p: &Param) -> bool {
             match p {
                 Param::Fixed(_) | Param::Colors(_) => true,
-                Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg,
+                Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u,
                 Param::Keys(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
@@ -4505,7 +4796,7 @@ impl Node {
                 .get("letterSpacing")
                 .map(|_| self.num("letterSpacing", t, 0.0)),
             units: self.units(t),
-            split: self.str("split"),
+            split: self.split(t),
             typed: self.props.get("typed").map(|_| self.num("typed", t, 0.0)),
             hold: self.bool("hold"),
             caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
@@ -4577,7 +4868,7 @@ impl Node {
         let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
             .children
             .iter()
-            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio | Kind::Grade))
+            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio | Kind::Grade) && c.drawn(t))
             .map(|c| {
                 let (size, centre) = c.extent(t, cx);
                 (c, size, centre)
@@ -4999,6 +5290,9 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
     let mut any = false;
     for (n, c) in children.iter().enumerate() {
+        if !c.drawn(inner) {
+            continue;
+        }
         let class = if !deep {
             0
         } else if c.bool("fixed") {
@@ -6119,6 +6413,85 @@ export default (
             "{:#?}",
             out.diagnostics
         );
+    }
+
+    #[test]
+    fn a_component_reads_its_strings_names_its_steps_and_times_each_unit() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "card.tsx",
+                r##"export const params = {
+  title: { type: "string", default: "Make it move" },
+  kicker: { type: "string", default: "" },
+};
+export default () => (
+  <Column id="block" gap={10}>
+    <Text id="kicker" text={kicker} size={20} when={!empty(kicker)} />
+    <Rect id="long" w={len(title) > 14 ? 80 : 128} h={10} fill="#000" />
+    <Rect id="cjk" w={cjk(title) ? 1 : 2} h={10} fill="#000" />
+    <Rect id="eased" w={t => { const k = clamp(t, 0, 1); const k2 = k * k; return k2 * 100; }} h={10} fill="#000" />
+    <Rect id="wig" w={t => 100 + wiggle(2, 10)} h={10} fill="#000" />
+    <Text id="title" text={title} size={40} split="auto" unitOpacity={(t, u, units) => u / units} />
+  </Column>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Card from "./card.tsx";
+export default (
+  <Composition id="c" width={400} height={400}>
+    <Card id="en" x={100} y={200} title="A rather long title here" />
+    <Card id="zh" x={300} y={200} title="让它动起来" kicker="第一章" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let node = |id: &str| find(&comp.nodes, id).unwrap_or_else(|| panic!("no {id}"));
+        let at = |t: f64| At {
+            t,
+            ..Default::default()
+        };
+        // the string parameters, read when an instance fills them in
+        assert_eq!(node("en/long").num("w", at(0.0), 0.0), 80.0);
+        assert_eq!(node("zh/long").num("w", at(0.0), 0.0), 128.0);
+        assert_eq!(node("en/cjk").num("w", at(0.0), 0.0), 2.0);
+        assert_eq!(node("zh/cjk").num("w", at(0.0), 0.0), 1.0);
+        assert!(!node("en/kicker").drawn(at(0.0)) && node("zh/kicker").drawn(at(0.0)));
+        // named steps
+        assert!((node("en/eased").num("w", at(0.5), 0.0) - 25.0).abs() < 1e-9);
+        // a wiggle stays within its amplitude, moves, and is the same every run
+        let w: Vec<f64> = (0..40)
+            .map(|k| node("en/wig").num("w", at(k as f64 * 0.1), 0.0))
+            .collect();
+        assert!(w.iter().all(|v| (90.0..=110.0).contains(v)));
+        assert!(w.iter().any(|v| (v - w[0]).abs() > 1.0));
+        assert_eq!(w[7], node("en/wig").num("w", at(0.7), 0.0));
+        // "auto" splits English by word and Chinese by character; each unit timed by its own index
+        let units = |id: &str| node(id).units(at(1.0));
+        assert_eq!(units("en/title").len(), 5);
+        assert_eq!(units("zh/title").len(), 5);
+        assert_eq!(units("en/title")[2].opacity, 0.4);
+        // the English card draws no kicker: three texts in all (its title, and the Chinese kicker and title)
+        let texts = comp
+            .frame(0.0)
+            .items
+            .iter()
+            .filter(|i| matches!(i, Item::Text { .. }))
+            .count();
+        assert_eq!(texts, 3);
     }
 
     #[test]
