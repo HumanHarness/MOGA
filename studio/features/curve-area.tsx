@@ -428,7 +428,7 @@ export function CurvePanel(props: { src: CurveSource }) {
       {/* one row of fixed height: nothing in it grows, wraps or comes and goes */}
       <View class="h-11 flex-row items-center gap-(--space-2) px-(--space-3)">
         <If when={src.title}>
-          <Text class="shrink text-label-medium text-on-surface-variant" numberOfLines={1}>
+          <Text class="shrink text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" numberOfLines={1}>
             {src.title?.()}
           </Text>
         </If>
