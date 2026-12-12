@@ -77,8 +77,9 @@ export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
  * stopped against its neighbours, so it covers nothing). */
 export type MoveDrag = { composition: string; element: string; start: number; fps: number; version: string | null; tracks: boolean };
 
-/** Where a clip is held: `by` seconds along, and in a track composition onto `track` (null: its own), drawn `dy` points
- * down to that track's lane, pushing what it lands on later (insert, Ctrl/⌘ held). */
+/** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
+ * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
+ * that element, which it takes in draw order (move_elements row). */
 export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean };
 
 /** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
@@ -106,7 +107,7 @@ export function moveHeld(d: MoveDrag): Adapter {
           composition: d.composition,
           elements: [d.element],
           by: frames,
-          ...(track ? { track } : {}),
+          ...(track ? (d.tracks ? { track } : { row: track }) : {}),
           ...(d.tracks && insert ? { insert: true } : {}),
           ...(d.version ? { base: d.version } : {}),
         },

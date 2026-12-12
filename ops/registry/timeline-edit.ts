@@ -363,7 +363,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('move_elements', {
     fr: 'FR1',
     description:
-      "Move elements along the timeline as a drag does: all by the same number of frames (by, signed), their keyframes with them; track (track compositions): onto that track too. One change. Where one element lands on others of its track (track compositions): overwrite takes out what it covers (trimming what it covers in part, cutting in two what it covers in the middle); insert pushes what is at or after where it lands, on its track and the tracks that sync, later by its length (cutting in two what it lands inside). Refused before the composition's start, on or onto a locked track, on a locked element (or one overwrite or insert would change), for a part of a sequence, or when it would run an element into another on its track. base: the version it was worked out on. Answers each element's new window (and what overwrite or insert changed: taken out, moved).",
+      "Move elements along the timeline as a drag does: all by the same number of frames (by, signed), their keyframes with them; track (track compositions): onto that track too; row (layer compositions, one element): into the row of that element, above it when moved up, below when moved down (draw order). One change. Where one element lands on others of its track (track compositions): overwrite takes out what it covers (trimming what it covers in part, cutting in two what it covers in the middle); insert pushes what is at or after where it lands, on its track and the tracks that sync, later by its length (cutting in two what it lands inside). Refused before the composition's start, on or onto a locked track, on a locked element (or one overwrite or insert would change), for a part of a sequence, or when it would run an element into another on its track. base: the version it was worked out on. Answers each element's new window (and what overwrite or insert changed: taken out, moved).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -383,6 +383,9 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const placed = placeAll(raw, fps, bpm, length);
       const ids = [...new Set(i.elements.map((ref) => find(placed, ref).el.id))];
       if (land && ids.length !== 1) throw new Error(`${land} moves one element at a time`);
+      const row = i.row === undefined ? null : find(placed, i.row).el.id;
+      if (row !== null && (tracks || ids.length !== 1 || placed.get(row)!.list !== raw.elements || placed.get(ids[0]!)!.list !== raw.elements))
+        throw new Error('row moves one element of a layer composition into the row of another, neither inside a group');
       for (const id of ids) {
         const t = placed.get(id)!;
         if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: change its dur (edit_elements)`);
@@ -411,6 +414,12 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
             if (t.el.end !== undefined) t.el.end = timeOf(t.to + i.by - t.offset, fps);
           }
           if (i.track !== undefined) t.el.track = i.track;
+          // the row it takes: where that element is in draw order, which moves one over (removing this one first does that)
+          if (row !== null) {
+            const at = d.elements!.findIndex((x) => x.id === row);
+            d.elements!.splice(d.elements!.indexOf(t.el), 1);
+            d.elements!.splice(at, 0, t.el);
+          }
           answer.push({ element: id, start: (t.from + i.by) / fps, end: (t.to + i.by) / fps });
         }
         if (land) {

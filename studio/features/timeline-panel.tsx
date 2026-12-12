@@ -130,7 +130,8 @@ function TimelinePane() {
   const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.id, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
-  // a clip dragged up or down in a track composition: the track under the hand, and how far down its lane is
+  // a clip dragged up or down: the track (track composition) or layer row (layer composition, the row it takes in draw
+  // order) under the hand, and how far down its lane is
   const trackAt = (from: string, dy: number): Pick<MoveTo, 'track' | 'dy'> => {
     let y = 0;
     const tops = shown().map((r) => {
@@ -139,10 +140,10 @@ function TimelinePane() {
       return { id: r.id, top, locked: !!r.locked };
     });
     const me = tops.find((t) => t.id === from);
-    if (rows()?.layout !== 'tracks' || !me) return { track: null, dy: 0 };
+    if (!me) return { track: null, dy: 0 };
     const at = me.top + LANE / 2 + dy;
     const to = tops.findLast((t) => t.top <= at) ?? tops[0]!;
-    // a locked track takes nothing: the clip stays on its own
+    // a locked track takes nothing: the clip stays on its own (a locked layer's row is still passed: it is not changed)
     return to.id === from || to.locked ? { track: null, dy: 0 } : { track: to.id, dy: to.top - me.top };
   };
   const box = () => {
