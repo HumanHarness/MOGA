@@ -1,6 +1,6 @@
 # The web in MOGA 1.0
 
-Date: 2026-12-12 · Status: proposed (design and gap list; nothing here is built yet except the prototypes it cites)
+Date: 2026-12-12 · Status: accepted by the owner on 2026-12-12 (design and gap list; nothing here is built yet except the prototypes it cites; each A/B in section 11 still decides its own point)
 
 MOGA 1.0 runs on the desktop and in the browser, with the same engine, the same project and the same pictures. Phones
 come later. This document is how the parts fit so that the browser is not a port done afterwards: which seams the
@@ -73,7 +73,7 @@ Three rules make the two columns one design:
 ## 2. The engine in the browser: WebGPU only, in a worker
 
 <a id="webgpu"></a>
-_Proposed._
+_Accepted._
 
 The engine runs as Wasm on WebGPU in a dedicated worker, drawing into an `OffscreenCanvas` the page transfers to it
 (wgpu 29 has `SurfaceTarget::OffscreenCanvas`). The page's thread only lays out the Studio, so a heavy frame never
@@ -106,7 +106,7 @@ isolation's cost written next to it.
 ## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
 
 <a id="tsx"></a>
-_Proposed. Matches tsx-format.md's layers (text → tree, the versioned contract → `Comp`, private to the engine).
+_Accepted. Matches tsx-format.md's layers (text → tree, the versioned contract → `Comp`, private to the engine).
 Replaces PR 1085's oxc build (oxc's `wasm32-wasip1` in the web, `web/src/node/oxc.ts`, loaded when a project's sync
 starts); that seam, `TsxFiles.ready` / `tsxReady` in `core/sync-patch.ts`, is where `moga-format` plugs in._
 
@@ -136,7 +136,7 @@ reads; the room keeps merging trees as JSON and never parses on the change path.
 ## 4. Video decoding: WebCodecs in the engine worker, behind an asking seam
 
 <a id="decode"></a>
-_Proposed._
+_Accepted._
 
 Today `media::Decoder::frame(i)` returns a frame or blocks, and `media/web.rs` is a stub that says the page hands
 frames in. That cannot run on the web: WebCodecs answers later, on the event loop. The seam becomes what
@@ -159,7 +159,7 @@ sync.md already keeps for other devices), and the media list says so; export on 
 ## 5. Export: the engine's NV12, WebCodecs, mediabunny
 
 <a id="export"></a>
-_Proposed._
+_Accepted._
 
 The same route as natively (media.md section 4): the engine draws, `encode/nv12.wgsl` writes BT.709 limited-range NV12,
 and a web `encode::Backend` reads the two planes back (`map_async`) into a `VideoFrame` of format `NV12` tagged BT.709,
@@ -178,7 +178,7 @@ asynchronous on every platform (rule 3): the encoder's queue (`encodeQueueSize`)
 ## 6. Files: OPFS is the store, picked files are copied in
 
 <a id="files"></a>
-_Proposed; the store is built (0009-web-trial.md)._
+_Accepted; the store is built (0009-web-trial.md)._
 
 A project on the web lives in OPFS, as today. Opening a folder of the person's (`showDirectoryPicker`) exists only in
 Chromium, so it is a way to bring files in, not where a project lives: a picked or dropped file is copied into the
@@ -193,7 +193,7 @@ at a time; the kernel only tells it which files. This is the web side of the fil
 ## 7. Baked frames on the web: the same lossless file, decoded in Wasm workers
 
 <a id="baked-frames"></a>
-_Proposed; prototype measured._
+_Accepted; prototype measured._
 
 Today the web version bakes a second of preview into an H.264 MP4 (`web/src/store.ts` `BAKED`, `ops/registry/bake.ts`,
 `web/src/serve-baked.ts`). That is lossy, which 1.0 does not accept, and it goes. The web bakes the same frames into
@@ -229,7 +229,7 @@ budget is a share of `storage.estimate()`'s quota, and the oldest baked stretche
 
 ### Fonts: a project draws only with faces it carries
 
-_Proposed._
+_Accepted._
 
 The browser cannot list the device's fonts (Local Font Access is Chromium only, behind a permission), and a device font
 makes a project draw differently on another computer, in the cloud and on the web. So in 1.0 the engine draws with the
@@ -243,7 +243,7 @@ need a shipped colour font (COLRv1), since every system's differs; gpu-engine.md
 
 ### Colour: linear light, one pipeline to screen and to file
 
-_Proposed._
+_Accepted._
 
 - **Working space:** linear light with Rec. 709 primaries in the RGBA16F working texture; `Blend::Srgb` and its default
   go (`engine/src/gpu.rs`), and goldens are made again from the engine. Wide gamut (Display P3) and HDR are after 1.0
@@ -259,7 +259,7 @@ _Proposed._
 ## 9. The seams: what each platform puts behind them
 
 <a id="seams"></a>
-_Proposed._ Everything not in this table is the same code everywhere, with no `cfg(target_arch)`.
+_Accepted._ Everything not in this table is the same code everywhere, with no `cfg(target_arch)`.
 
 | Seam (Rust)            | Desktop                                          | Web                                               | Today                                                             |
 | ---------------------- | ------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------- |
