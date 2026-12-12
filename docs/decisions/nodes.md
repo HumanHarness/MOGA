@@ -178,6 +178,14 @@ change only the Studio's state.
 
 <a id="states"></a>
 
+**The preview's tab column (layout A).** As it is now: the composition's layer list is a fold, and a press on a layer
+opens its values right under its row, scrolling with the list (`ElementValues` in `param-rows.tsx`), never a page of
+its own; several layers may be open at once, and a second press folds it. Opened, a layer shows a chip for the values
+with keyframes and one for all, its time, then its sections and nodes, each a fold, with the same rows as the timeline
+(one value, one ◇). Over the play bar, the keyframe row (`param-keys.tsx`) has a chip for all and one per value with
+keyframes, nodes' values included: with one picked its keyframes are drawn in its colour and can be dragged; a press
+on any takes the playhead there. So keyframes can be set, moved and eased with the timeline closed.
+
 Selection is one of: nothing, one layer, several layers, one node, one value (row), keyframes, one wire. The
 [mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23)'s 看面板标题 buttons show each.
 
