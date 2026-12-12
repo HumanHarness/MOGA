@@ -4,21 +4,23 @@
 // <Morph> between the M3 shapes of engine/library/m3e.
 //
 // Time is read through core (compile, layerProps), so presets, springs and tokens come out exactly as the stage draws
-// them: each value that moves is sampled on every frame and written as linear keys, as few as keep it within a
-// small tolerance of every frame. (Recovering the authored eases instead of frames comes with the engine's own key
-// model, engine/src/eval.) What the engine does not draw yet is listed, element by element, in convert.json.
+// them. A layer's own keyed value is written with the eases its author gave it (convert-keys.ts), when those keys
+// draw every frame within a small tolerance of core; anything else that moves is sampled on every frame and written
+// as linear keys, as few as keep it within that tolerance. What the engine does not draw yet is listed, element by
+// element, in convert.json.
 //
 //   node engine/convert.ts <project> <composition> [--out dir] [--theme light]
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { duration, groupsAt, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
+import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
+import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -29,6 +31,33 @@ if (!dir || !composition) throw new Error('usage: node engine/convert.ts <projec
 const project = new Project(dir);
 const top = project.compiled({ composition });
 const theme = values.theme ?? top.meta.theme ?? 'light';
+// the colour tokens the engine knows (M3 Expressive's, engine/src/eval/tokens.rs), in this film's scheme
+const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
+  seed: top.meta.seed,
+  variant: top.meta.variant,
+});
+/** A colour token written as it is, so the engine reads it in light and dark: one the project leaves as M3 Expressive has it. */
+const engineToken = (v: unknown, c: Compiled): string | null => {
+  if (typeof v !== 'string' || !isRef(v)) return null;
+  const name = v.slice(1, -1),
+    ours = c.tokens[name],
+    theirs = m3e[name];
+  return theirs?.type === 'color' && ours && ours.value === theirs.value && ours.dark === theirs.dark ? v : null;
+};
+/** A layer's colour as a token, when it is one the engine knows and nothing animates it. */
+const layerToken = (l: CompiledLayer, k: string, c: Compiled): { ref: string; value: string } | null => {
+  const ref = l.anim.some((s) => s.prop === k) ? null : engineToken(l.props[k], c);
+  return ref ? { ref, value: String(resolve(ref, c.tokens, theme)) } : null;
+};
+/** The Composition's scheme and theme, when they are not the defaults. */
+const look = [
+  theme !== 'light' ? `theme=${JSON.stringify(theme)}` : '',
+  top.meta.seed ? `seed=${JSON.stringify(top.meta.seed)}` : '',
+  top.meta.variant ? `variant=${JSON.stringify(top.meta.variant)}` : '',
+]
+  .filter(Boolean)
+  .map((a) => ' ' + a)
+  .join('');
 const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
 fs.mkdirSync(out, { recursive: true });
 const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3e'));
@@ -51,12 +80,15 @@ const TOLERANCE: Record<string, number> = {
   trimStart: 0.001,
   trimEnd: 0.001,
   volume: 0.002,
-  time: 0.0005,
+  // the engine floors a composition's own time onto its frames: a line a millionth off lands on another frame
+  time: 0.000001,
   typed: 0.005,
   caret: 0.01,
 };
 const tolerance = (prop: string) => TOLERANCE[prop] ?? 0.05;
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
+/** a time in seconds, to the microsecond: a frame's start at any rate (29.97 included) is read back as that frame */
+const sec = (v: number) => String(+v.toFixed(6));
 const str = (s: string) => JSON.stringify(s);
 const tagOf = (name: string) => name.replace(/(^|[-_ ])(\w)/g, (_, _d, c: string) => c.toUpperCase()).replace(/\W/g, '');
 
@@ -94,7 +126,7 @@ function simplify(ts: number[], vs: number[], tol: number): [number, number][] {
 }
 
 /** A number attribute over frames n0..n1 (inclusive) of a composition at fps, read at local times. */
-function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: number, fallback?: number): string | null {
+function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: number, fallback?: number, authored?: Key[] | null): string | null {
   const ts: number[] = [],
     vs: number[] = [];
   for (let n = n0; n <= n1; n++) {
@@ -102,12 +134,19 @@ function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: n
     vs.push(f(n));
   }
   const first = vs[0]!;
+  // a composition's own time is a time, written to the microsecond like one
+  const val = name === 'time' ? sec : num;
   if (vs.every((v) => Math.abs(v - first) <= tolerance(name) / 4)) {
     if (fallback !== undefined && Math.abs(first - fallback) < 1e-9) return null;
-    return `${name}={${num(first)}}`;
+    return `${name}={${val(first)}}`;
+  }
+  // the keys as the author wrote them, when they draw every frame as core does (opacity is drawn clamped)
+  if (authored) {
+    const drawn = name === 'opacity' ? (v: number) => Math.max(0, Math.min(1, v)) : (v: number) => v;
+    if (ts.every((t, i) => Math.abs(drawn(sampleKeys(authored, t)) - vs[i]!) <= tolerance(name))) return `${name}={${writeKeys(authored)}}`;
   }
   const keys = simplify(ts, vs, tolerance(name));
-  return `${name}={[${keys.map(([t, v]) => `{ at: ${num(Math.max(0, t))}, value: ${num(v)} }`).join(', ')}]}`;
+  return `${name}={[${keys.map(([t, v]) => `{ at: ${sec(Math.max(0, t))}, value: ${val(v)} }`).join(', ')}]}`;
 }
 
 /** A CSS colour as [r, g, b, a] (0–255, alpha 0–1); null for one this cannot read. */
@@ -128,7 +167,21 @@ function rgba(c: string): [number, number, number, number] | null {
 }
 
 /** A colour attribute over frames: one value, or colour keys where it changes (null when it never shows). */
-function colorAttr(name: string, f: (n: number) => string | undefined, n0: number, n1: number, fps: number, t0: number): string | null {
+function colorAttr(
+  name: string,
+  f: (n: number) => string | undefined,
+  n0: number,
+  n1: number,
+  fps: number,
+  t0: number,
+  token?: { ref: string; value: string } | null,
+): string | null {
+  // a colour token drawn the whole time is written as the token, which the engine reads in light and dark
+  if (token) {
+    let same = true;
+    for (let n = n0; n <= n1 && same; n++) same = f(n) === token.value;
+    if (same) return `${name}=${str(token.ref)}`;
+  }
   const vs: (string | undefined)[] = [];
   for (let n = n0; n <= n1; n++) vs.push(f(n));
   const first = vs[0];
@@ -149,7 +202,7 @@ function colorAttr(name: string, f: (n: number) => string | undefined, n0: numbe
     .sort((a, b) => a - b)
     .map((i) => {
       const [r, g, b, a] = cs[i]!;
-      return `{ at: ${num(Math.max(0, ts[i]!))}, value: "rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${+a.toFixed(3)})" }`;
+      return `{ at: ${sec(Math.max(0, ts[i]!))}, value: "rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${+a.toFixed(3)})" }`;
     });
   return `${name}={[${keys.join(', ')}]}`;
 }
@@ -180,11 +233,11 @@ function convert(name: string, c: Compiled): string {
   written.set(name, tagOf(name));
   const w = new Writer(c);
   const g0 = c.groups.find((g) => g.parent === null)!;
-  const bg = resolve(c.meta.background, c.tokens, theme);
+  const bg = engineToken(c.meta.background, c) ?? resolve(c.meta.background, c.tokens, theme);
   const fps = c.meta.fps;
   w.line(
     1,
-    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${num(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}>`,
+    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}${look}>`,
   );
   group(w, g0, 2);
   w.line(1, '</Composition>');
@@ -423,11 +476,11 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const v = P(n)[k];
       return v === undefined || v === null || v === '' ? d : Number(v);
     };
-  const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d);
+  const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d, authoredKeys(l, k, c, theme, t0));
   if (windowed) {
     w.line(
       depth,
-      `<Group id=${str(l.id + '@time')} start={${num(n0 / fps - g.start)}} duration={${num((n1 + 1 - n0) / fps)}} offset={${num(n0 / fps - l.start)}}>`,
+      `<Group id=${str(l.id + '@time')} start={${sec(n0 / fps - g.start)}} duration={${sec((n1 + 1 - n0) / fps)}} offset={${sec(n0 / fps - l.start)}}>`,
     );
     depth++;
   }
@@ -479,8 +532,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         const v = P(n)[k];
         return v === undefined || v === null ? undefined : String(resolve(v, c.tokens, theme) ?? v);
       };
-      const fillA = colorAttr('fill', colour('fill'), n0, n1, fps, t0),
-        strokeA = colorAttr('stroke', colour('stroke'), n0, n1, fps, t0);
+      const fillA = colorAttr('fill', colour('fill'), n0, n1, fps, t0, layerToken(l, 'fill', c)),
+        strokeA = colorAttr('stroke', colour('stroke'), n0, n1, fps, t0, layerToken(l, 'stroke', c));
       const fill = fillA ? ' ' + fillA : '',
         stroke = strokeA ? ' ' + strokeA : '';
       const draw = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1)].filter(Boolean);
@@ -580,7 +633,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const a = [
         A('fontSize', 'size', 16),
         `weight={${Number(p0.fontWeight) || 700}}`,
-        colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0) ?? 'color="transparent"',
+        colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0, layerToken(l, 'color', c)) ??
+          'color="transparent"',
         `align=${str(String(p0.align || 'center'))}`,
         p0.w ? `w={${num(Number(p0.w))}}` : '',
         p0.wrap ? 'wrap' : '',
@@ -602,7 +656,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         p0.fit ? `fit=${str(String(p0.fit))}` : '',
       ];
       if (l.type === 'video')
-        a.push(`start={${num(Number(p0.start) || 0)}}`, `offset={${num(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
+        a.push(`start={${sec(Number(p0.start) || 0)}}`, `offset={${sec(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
       w.line(depth, `<${l.type === 'image' ? 'Image' : 'Video'} id=${id} ${[...place, ...a].filter(Boolean).join(' ')} />`);
       break;
     }
@@ -639,7 +693,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       while (last >= n0 && tf(last) === null) last--;
       if (last < n0) break;
       const time = attr('time', (n) => tf(n) ?? 0, n0, last, fps, t0);
-      w.line(depth, `<Group id=${id} ${place.join(' ')} ${last < n1 ? `duration={${num((last + 1) / fps - t0)}} ` : ''}${time}>`);
+      w.line(depth, `<Group id=${id} ${place.join(' ')} ${last < n1 ? `duration={${sec((last + 1) / fps - t0)}} ` : ''}${time}>`);
       w.line(depth + 1, `<${tag} id="c" x={${num(-cw / 2)}} y={${num(-ch / 2)}} />`);
       w.line(depth, '</Group>');
       break;

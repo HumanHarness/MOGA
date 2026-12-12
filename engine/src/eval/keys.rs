@@ -52,6 +52,64 @@ impl Ease {
     }
 }
 
+impl Ease {
+    /// An M3 Expressive motion token, written as a document writes it: `{md.sys.motion.spring.expressive.spatial.fast}`
+    /// (a spring: stiffness and damping ratio) or `{md.sys.motion.easing.emphasized}` (a cubic bezier). The values
+    /// are `tokens/m3e.json`'s; a test checks them against it.
+    pub fn token(name: &str) -> Option<Ease> {
+        let name = name.strip_prefix('{')?.strip_suffix('}')?;
+        Some(match name {
+            "md.sys.motion.spring.expressive.spatial.fast" => Ease::Spring { k: 800.0, z: 0.6 },
+            "md.sys.motion.spring.expressive.spatial.default" => Ease::Spring { k: 380.0, z: 0.8 },
+            "md.sys.motion.spring.expressive.spatial.slow" => Ease::Spring { k: 200.0, z: 0.8 },
+            "md.sys.motion.spring.expressive.effects.fast" => Ease::Spring { k: 3800.0, z: 1.0 },
+            "md.sys.motion.spring.expressive.effects.default" => Ease::Spring { k: 1600.0, z: 1.0 },
+            "md.sys.motion.spring.expressive.effects.slow" => Ease::Spring { k: 800.0, z: 1.0 },
+            "md.sys.motion.spring.standard.spatial.fast" => Ease::Spring { k: 1400.0, z: 0.9 },
+            "md.sys.motion.spring.standard.spatial.default" => Ease::Spring { k: 700.0, z: 0.9 },
+            "md.sys.motion.spring.standard.spatial.slow" => Ease::Spring { k: 300.0, z: 0.9 },
+            "md.sys.motion.spring.standard.effects.fast" => Ease::Spring { k: 3800.0, z: 1.0 },
+            "md.sys.motion.spring.standard.effects.default" => Ease::Spring { k: 1600.0, z: 1.0 },
+            "md.sys.motion.spring.standard.effects.slow" => Ease::Spring { k: 800.0, z: 1.0 },
+            "md.sys.motion.easing.emphasized" => Ease::CubicBezier([0.2, 0.0, 0.0, 1.0]),
+            "md.sys.motion.easing.emphasized-decelerate" => {
+                Ease::CubicBezier([0.05, 0.7, 0.1, 1.0])
+            }
+            "md.sys.motion.easing.emphasized-accelerate" => {
+                Ease::CubicBezier([0.3, 0.0, 0.8, 0.15])
+            }
+            "md.sys.motion.easing.standard" => Ease::CubicBezier([0.2, 0.0, 0.0, 1.0]),
+            "md.sys.motion.easing.standard-decelerate" => Ease::CubicBezier([0.0, 0.0, 0.0, 1.0]),
+            "md.sys.motion.easing.standard-accelerate" => Ease::CubicBezier([0.3, 0.0, 1.0, 1.0]),
+            "md.sys.motion.easing.linear" => Ease::CubicBezier([0.0, 0.0, 1.0, 1.0]),
+            _ => return None,
+        })
+    }
+
+    /// Every motion token [`Ease::token`] knows, for lint's "did you mean".
+    pub const TOKENS: &[&str] = &[
+        "{md.sys.motion.spring.expressive.spatial.fast}",
+        "{md.sys.motion.spring.expressive.spatial.default}",
+        "{md.sys.motion.spring.expressive.spatial.slow}",
+        "{md.sys.motion.spring.expressive.effects.fast}",
+        "{md.sys.motion.spring.expressive.effects.default}",
+        "{md.sys.motion.spring.expressive.effects.slow}",
+        "{md.sys.motion.spring.standard.spatial.fast}",
+        "{md.sys.motion.spring.standard.spatial.default}",
+        "{md.sys.motion.spring.standard.spatial.slow}",
+        "{md.sys.motion.spring.standard.effects.fast}",
+        "{md.sys.motion.spring.standard.effects.default}",
+        "{md.sys.motion.spring.standard.effects.slow}",
+        "{md.sys.motion.easing.emphasized}",
+        "{md.sys.motion.easing.emphasized-decelerate}",
+        "{md.sys.motion.easing.emphasized-accelerate}",
+        "{md.sys.motion.easing.standard}",
+        "{md.sys.motion.easing.standard-decelerate}",
+        "{md.sys.motion.easing.standard-accelerate}",
+        "{md.sys.motion.easing.linear}",
+    ];
+}
+
 /// How a key's two handles move together when one is edited. Only `Auto` changes what is drawn: its handles are
 /// worked out from the neighbouring keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

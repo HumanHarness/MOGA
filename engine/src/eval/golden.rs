@@ -118,10 +118,71 @@ fn named_curves_match_the_typescript_core() {
     }
 }
 
-/// `format.rs`'s keys sampled by its own `sample()` and by [`sample`]: the switch-over changes no frame.
+/// The source format's sampling as it was before it moved here (format.rs until #1042's follow-up), kept as the
+/// reference: every ease it had samples the same through [`sample`], so the switch-over changed no frame.
+mod before {
+    #[derive(Clone, Copy, Debug)]
+    pub enum Ease {
+        Linear,
+        In,
+        Out,
+        InOut,
+        Spring { bounce: f64, duration: f64 },
+    }
+    pub struct Key {
+        pub at: f64,
+        pub value: f64,
+        pub ease: Ease,
+    }
+    pub fn sample(keys: &[Key], t: f64) -> f64 {
+        let Some(first) = keys.first() else {
+            return 0.0;
+        };
+        if t <= first.at {
+            return first.value;
+        }
+        let i = keys.iter().rposition(|k| k.at <= t).unwrap_or(0);
+        let (a, b) = match keys.get(i + 1) {
+            Some(b) => (&keys[i], b),
+            None if i > 0 && matches!(keys[i].ease, Ease::Spring { .. }) => {
+                (&keys[i - 1], &keys[i])
+            }
+            None => return keys[i].value,
+        };
+        let span = (b.at - a.at).max(1e-9);
+        let u = ((t - a.at) / span).clamp(0.0, 1.0);
+        let k = match b.ease {
+            Ease::Linear => u,
+            Ease::In => u.powi(3),
+            Ease::Out => 1.0 - (1.0 - u).powi(3),
+            Ease::InOut => {
+                if u < 0.5 {
+                    4.0 * u * u * u
+                } else {
+                    1.0 - (-2.0 * u + 2.0).powi(3) / 2.0
+                }
+            }
+            Ease::Spring { bounce, duration } => spring(t - a.at, bounce, duration),
+        };
+        a.value + (b.value - a.value) * k
+    }
+    fn spring(t: f64, bounce: f64, duration: f64) -> f64 {
+        if t <= 0.0 {
+            return 0.0;
+        }
+        let w = std::f64::consts::TAU / duration;
+        let z = (1.0 - bounce).clamp(0.0, 1.0);
+        if z >= 1.0 {
+            return 1.0 - (-w * t).exp() * (1.0 + w * t);
+        }
+        let wd = w * (1.0 - z * z).sqrt();
+        1.0 - (-z * w * t).exp() * ((wd * t).cos() + (z * w / wd) * (wd * t).sin())
+    }
+}
+
 #[test]
-fn the_source_formats_keys_sample_the_same() {
-    use crate::format::{self, Ease as F};
+fn the_source_formats_keys_sample_as_they_did() {
+    use before::Ease as F;
     let eases = [
         (F::Linear, Ease::Linear),
         (F::In, Ease::named("in").unwrap()),
@@ -145,17 +206,17 @@ fn the_source_formats_keys_sample_the_same() {
     for (fa, ea) in &eases {
         for (fb, eb) in &eases {
             let old = [
-                format::Key {
+                before::Key {
                     at: 0.2,
                     value: -3.0,
                     ease: F::Linear,
                 },
-                format::Key {
+                before::Key {
                     at: 0.9,
                     value: 40.0,
                     ease: *fa,
                 },
-                format::Key {
+                before::Key {
                     at: 1.6,
                     value: 12.5,
                     ease: *fb,
@@ -171,9 +232,97 @@ fn the_source_formats_keys_sample_the_same() {
                 close(
                     &format!("{fa:?} then {fb:?} at {t}"),
                     sample(&new, t),
-                    format::sample(&old, t),
+                    before::sample(&old, t),
                 );
             }
         }
     }
+}
+
+#[test]
+fn motion_tokens_are_m3es() {
+    let g = golden();
+    for s in &g.springs {
+        let token = format!("{{{}}}", s.name);
+        assert_eq!(
+            Ease::token(&token),
+            Some(Ease::Spring { k: s.k, z: s.z }),
+            "{token}"
+        );
+    }
+    for b in g.beziers.iter().filter(|b| b.name.starts_with("md.")) {
+        let token = format!("{{{}}}", b.name);
+        assert_eq!(Ease::token(&token), Some(Ease::CubicBezier(b.p)), "{token}");
+    }
+    assert_eq!(
+        Ease::TOKENS.len(),
+        g.springs.len()
+            + g.beziers
+                .iter()
+                .filter(|b| b.name.starts_with("md."))
+                .count()
+    );
+}
+
+/// The colour table is tokens/m3e.json read again: every colour token, in every scheme, light and dark.
+#[test]
+fn colour_tokens_are_m3es() {
+    use super::tokens::{SEEDS, Scheme, Theme, VARIANTS, color, names};
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../tokens/m3e.json");
+    let tree: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut found = vec![];
+    fn walk(v: &serde_json::Value, at: String, out: &mut Vec<(String, serde_json::Value)>) {
+        let Some(o) = v.as_object() else { return };
+        if o.contains_key("$value") {
+            if o["$type"] == "color" {
+                out.push((at, v.clone()));
+            }
+            return;
+        }
+        for (k, v) in o.iter().filter(|(k, _)| !k.starts_with('$')) {
+            walk(
+                v,
+                if at.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{at}.{k}")
+                },
+                out,
+            );
+        }
+    }
+    walk(&tree, String::new(), &mut found);
+    let hex = |v: &serde_json::Value| {
+        u32::from_str_radix(v.as_str().unwrap().trim_start_matches('#'), 16).unwrap()
+    };
+    for (name, t) in &found {
+        let modes = &t["$extensions"]["m3e.modes"];
+        for (s, seed) in SEEDS.iter().enumerate() {
+            for (v, variant) in VARIANTS.iter().enumerate() {
+                let scheme = Scheme {
+                    seed: s,
+                    variant: v,
+                };
+                let light = modes
+                    .get(format!("{seed}/{variant}/light"))
+                    .unwrap_or(&t["$value"]);
+                let dark = modes
+                    .get(format!("{seed}/{variant}/dark"))
+                    .or(t["$extensions"].get("dark"))
+                    .unwrap_or(light);
+                assert_eq!(
+                    color(name, scheme, Theme::Light),
+                    Some(hex(light)),
+                    "{name} {seed}/{variant}/light"
+                );
+                assert_eq!(
+                    color(name, scheme, Theme::Dark),
+                    Some(hex(dark)),
+                    "{name} {seed}/{variant}/dark"
+                );
+            }
+        }
+    }
+    assert_eq!(names().count(), found.len());
 }

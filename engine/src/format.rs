@@ -18,9 +18,24 @@
 //! ```
 //!
 //! A value takes one of three forms: a literal (a number, a string, `true`/`false`), a keyframe list
-//! `[{ at, value, ease?, spring? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
+//! `[{ at, value, ease?, spring?, in?, out?, handles? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
 //! (arithmetic, `PI` and a few pure functions; shown in the timeline but not draggable). Anything else (a variable, a
 //! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
+//!
+//! A key pins its value at its time; the segment into it eases as the key says (`crate::eval::keys`):
+//! `ease: "hold" | "linear" | "smooth" | "bezier" | "in" | "out" | "inOut"`, a curve (`"outBack(1.4)"`,
+//! `"inOutSine"`, `"steps(8)"`), an M3 token (`"{md.sys.motion.easing.emphasized}"`) or a CSS cubic bezier
+//! (`[0.2, 0, 0, 1]`); `spring: { bounce, duration }`, `{ stiffness, damping }` or `"{md.sys.motion.spring.…}"`.
+//! A `"bezier"` segment goes through the handles `out: [seconds, value]` of the key before and `in: [-seconds,
+//! value]` of its own; `handles: "auto" | "linked" | "broken"` (written handles are broken unless it says linked).
+//! `position` keys a point moving along a path (`crate::eval::path`): `{ at, value: [x, y], path: { in: [dx, dy],
+//! out: [dx, dy] } }`, the tangents in px from the key (smooth through the points when left out); its ease, spring
+//! and `in`/`out` handles time the travel along the curve, `[seconds, fraction of the segment]`.
+//!
+//! A colour may be an M3 Expressive token, `fill="{md.sys.color.primary}"` (in colour keys too), read in the
+//! composition's scheme and theme (`crate::eval::tokens`): `<Composition theme="dark" seed="forest-green"
+//! variant="vibrant">`, light, classic-blue and tonal-spot when left out. A host flips [`Comp::theme`] to show the
+//! other theme without compiling again.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,10 +47,25 @@ use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
+use crate::eval::tokens::{self, Scheme, Theme};
 use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
+use crate::time::{Rate, TICKS, ticks};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what compiles
+
+/// The start of the frame that holds `t`, at `rate`: counted in whole ticks, so 29.97 never drifts and a time a
+/// frame starts at is that frame's (a hair below it, from arithmetic in seconds, still is).
+fn on_frame(rate: Rate, t: f64) -> f64 {
+    let f = rate.frame_at(ticks(t));
+    // a time within a millionth of a second of the next frame's start is that frame (seconds summed in f64)
+    let f = if rate.tick_of(f + 1) - ticks(t) <= TICKS / 1_000_000 {
+        f + 1
+    } else {
+        f
+    };
+    rate.seconds(f)
+}
 
 /// A composition, compiled: the engine's own representation, evaluated at any time by [`Comp::frame`].
 #[derive(Debug, Clone)]
@@ -43,8 +73,14 @@ pub struct Comp {
     pub id: String,
     pub width: f64,
     pub height: f64,
+    /// frames per second, exactly (`rate.fps()`): 29.97 is written and read as 30000/1001
     pub fps: f64,
+    pub rate: Rate,
     pub duration: f64,
+    /// the colour scheme its tokens are read in (`seed`, `variant`)
+    pub scheme: Scheme,
+    /// light or dark (`theme`): what a host flips to show the other one, with no compiling again
+    pub theme: Theme,
     pub background: Option<String>,
     pub nodes: Vec<Node>,
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
@@ -368,12 +404,41 @@ pub enum Value {
 pub enum Param {
     Fixed(Value),
     Keys(Vec<Key>),
+    /// a position's keys along a motion path (`position`), read as `x` and `y`
+    Path(Arc<Vec<PathKey>>),
     /// `t => 540 + 40 * sin(t * 2)`: drawn every frame, shown in the timeline, not draggable
     Expr(Program),
     /// inside a component: a string or colour parameter, by its index, filled in by each instance
     Arg(usize),
     /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
-    Colors(Vec<(f64, [f32; 4])>),
+    Colors(Vec<(f64, KeyColor)>),
+}
+
+/// A colour keyframe's value: premultiplied sRGB, or a colour token, read in the scheme and theme it is shown in.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeyColor {
+    Rgba([f32; 4]),
+    Token(Arc<str>),
+}
+
+impl KeyColor {
+    fn rgba(&self) -> [f32; 4] {
+        match self {
+            Self::Rgba(c) => *c,
+            Self::Token(name) => {
+                let (scheme, theme) = LOOK.get();
+                let v = tokens::color(name, scheme, theme).unwrap_or(0);
+                let c = |shift: u32| ((v >> shift) & 0xff) as f32 / 255.0;
+                [c(16), c(8), c(0), 1.0]
+            }
+        }
+    }
+}
+
+/// A colour as written, with a colour token read in the scheme and theme being drawn.
+fn shown(css: &str) -> String {
+    let (scheme, theme) = LOOK.get();
+    tokens::resolve(css, scheme, theme).unwrap_or_else(|| css.to_owned())
 }
 
 /// A parameter a component declares (`export const params = { size: { type: "number", default: 80, … } }`), as a
@@ -441,6 +506,8 @@ pub enum Expr {
 }
 
 thread_local! {
+    /// the scheme and theme of the composition being drawn: what its colour tokens read as
+    static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
     /// the one piece of a line in depth being drawn, when its pieces are ordered among the other elements one by one
@@ -784,22 +851,13 @@ impl Expr {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Key {
-    pub at: f64,
-    pub value: f64,
-    pub ease: Ease,
-}
+/// Keys and how a segment eases into its key are the engine's one key model (`crate::eval::keys`): what the source
+/// writes compiles to it, and the timeline edits it.
+pub use crate::eval::keys::{Ease, Handle, HandleMode, Key};
+pub use crate::eval::path::{PathKey, sample_path};
 
-/// How a segment arrives at its key. A spring is solved in closed form, so any time can be drawn on its own.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Ease {
-    Linear,
-    In,
-    Out,
-    InOut,
-    Spring { bounce: f64, duration: f64 },
-}
+/// A position key's point and its spatial tangents (in, out), parsed beside its timing.
+type PathPoint = ([f64; 2], Option<[f64; 2]>, Option<[f64; 2]>);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what each element takes
@@ -808,6 +866,8 @@ pub enum Ease {
 #[serde(rename_all = "lowercase")]
 pub enum Type {
     Number,
+    /// a position moving along a motion path: keys of points, see `crate::eval::path`
+    Motion,
     String,
     Color,
     Bool,
@@ -818,6 +878,12 @@ pub enum Type {
     Blend,
     Mask,
     Fit,
+    /// light or dark
+    Theme,
+    /// a scheme's seed colour, one of `eval::tokens::SEEDS`
+    Seed,
+    /// how a scheme spreads from its seed, one of `eval::tokens::VARIANTS`
+    Variant,
 }
 
 #[derive(Clone, Copy)]
@@ -841,6 +907,8 @@ const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) 
 const PLACE: &[Spec] = &[
     p("x", Type::Number, true, None),
     p("y", Type::Number, true, None),
+    // x and y together, moving along a path with its own tangents (keys only; a still position is x and y)
+    p("position", Type::Motion, true, None),
     p("rotate", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
     // a stretch along its own x or y, on top of scale
@@ -1010,8 +1078,11 @@ const COMP: &[Spec] = &[
     p("fps", Type::Number, false, Some((1.0, 240.0))),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("background", Type::Color, false, None),
+    p("theme", Type::Theme, false, None),
+    p("seed", Type::Seed, false, None),
+    p("variant", Type::Variant, false, None),
 ];
-const EASES: &[&str] = &["linear", "in", "out", "inOut"];
+const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
@@ -1804,14 +1875,23 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
         };
+        let word = |k: &str| match props.get(k) {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.as_str()),
+            _ => None,
+        };
+        let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
+        let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         let nodes = self.children(e, id.as_deref().unwrap_or("composition"));
         Some(Comp {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
             height: num("height", 1080.0),
-            fps: num("fps", 30.0),
+            fps: Rate::from_f64(num("fps", 30.0)).fps(),
+            rate: Rate::from_f64(num("fps", 30.0)),
             duration: num("duration", 5.0),
             background,
+            scheme,
+            theme,
             nodes,
             paths: PathCache::default(),
         })
@@ -2105,6 +2185,26 @@ impl Compiler<'_, '_> {
                 props.insert(spec.name, param);
             }
         }
+        // a position and its own x or y would say two things about one place
+        if props.contains_key("position") {
+            for side in ["x", "y"] {
+                if props.contains_key(side) {
+                    let span = e.opening_element.attributes.iter().find_map(|a| match a {
+                        JSXAttributeItem::Attribute(a) if attr_name(a) == side => Some(a.span),
+                        _ => None,
+                    });
+                    let el = id.clone().unwrap_or_default();
+                    self.error(
+                        "position-and-xy",
+                        &format!("`{side}` and `position` both place this element; a position moving along a path holds x and y"),
+                        span.unwrap_or(e.opening_element.span),
+                        Some(&el),
+                        Some(side),
+                        Some(format!("remove `{side}`, or key it inside `position` as value: [x, y]")),
+                    );
+                }
+            }
+        }
         (id, props)
     }
 
@@ -2160,6 +2260,9 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
+            Type::Color if tokens::reference(v).is_some() => self
+                .color_token(v, span, spec, el)
+                .map(|_| Param::Fixed(Value::Str(v.trim().to_owned()))),
             Type::Color
                 if crate::color(v).is_none()
                     && ::color::parse_color(v.trim()).is_err()
@@ -2182,9 +2285,24 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::Blend | Type::Mask | Type::Fit | Type::Split => {
-                let (names, what) = match spec.ty {
+            Type::Blend
+            | Type::Mask
+            | Type::Fit
+            | Type::Split
+            | Type::Theme
+            | Type::Seed
+            | Type::Variant => {
+                let (names, what): (&[&str], _) = match spec.ty {
                     Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
+                    Type::Theme => (&["light", "dark"], "theme is light or dark"),
+                    Type::Seed => (
+                        &tokens::SEEDS,
+                        "seed is classic-blue, forest-green, mist-purple or warm-amber",
+                    ),
+                    Type::Variant => (
+                        &tokens::VARIANTS,
+                        "variant is tonal-spot, vibrant, expressive or fidelity",
+                    ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
                     Type::Split => (SPLITS, "split is chars or words"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
@@ -2217,6 +2335,33 @@ impl Compiler<'_, '_> {
             }
             _ => Some(Param::Fixed(Value::Str(v.to_owned()))),
         }
+    }
+
+    /// A colour token (`"{md.sys.color.primary}"`), checked: Some(its name) when it is one of M3 Expressive's colours.
+    fn color_token<'s>(
+        &mut self,
+        v: &'s str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+    ) -> Option<&'s str> {
+        let name = tokens::reference(v)?;
+        if tokens::color(name, Scheme::default(), Theme::Light).is_some() {
+            return Some(name);
+        }
+        let names: Vec<&str> = tokens::names().collect();
+        let hint = closest(name, &names)
+            .map(|n| format!("did you mean \"{{{n}}}\"?"))
+            .unwrap_or_else(|| "a colour token such as \"{md.sys.color.primary}\"".into());
+        self.error(
+            "unknown-token",
+            &format!("`{v}` is not a colour token"),
+            span,
+            Some(el),
+            Some(spec.name),
+            Some(hint),
+        );
+        None
     }
 
     fn type_error(&mut self, span: Span, spec: &Spec, el: &str, got: &str) {
@@ -2279,6 +2424,9 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
                 self.color_keys(arr, spec, el)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Motion => {
+                self.keys(arr, spec, el, path)
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Points => {
                 let mut out = vec![];
@@ -2687,7 +2835,7 @@ impl Compiler<'_, '_> {
     }
 
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
-    /// `[{ at: 0, value: "#fff" }, { at: 1, value: "rgba(0, 0, 0, 0.5)" }]`
+    /// `[{ at: 0, value: "#fff" }, { at: 1, value: "{md.sys.color.primary}" }]`
     fn color_keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str) -> Option<Param> {
         let mut out = vec![];
         for item in &arr.elements {
@@ -2703,7 +2851,13 @@ impl Compiler<'_, '_> {
                         "value" => {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
-                                value = Some(crate::color(css).unwrap_or([0.0; 4]));
+                                if tokens::reference(css).is_some() {
+                                    value = self
+                                        .color_token(css, s.span, spec, el)
+                                        .map(|n| KeyColor::Token(n.into()));
+                                    continue;
+                                }
+                                value = Some(KeyColor::Rgba(crate::color(css).unwrap_or([0.0; 4])));
                                 if crate::color(css).is_none()
                                     && ::color::parse_color(css.trim()).is_err()
                                     && css != "none"
@@ -2744,6 +2898,9 @@ impl Compiler<'_, '_> {
 
     fn keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         let mut keys = vec![];
+        // a position's keys: each one's point and spatial tangents, beside its timing in `keys`
+        let motion = spec.ty == Type::Motion;
+        let mut points: Vec<PathPoint> = vec![];
         let mut ok = true;
         for (i, item) in arr.elements.iter().enumerate() {
             let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) else {
@@ -2759,6 +2916,8 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let (mut at, mut value, mut ease) = (None, None, Ease::Linear);
+            let (mut input, mut out, mut mode) = (None, None, None);
+            let (mut point, mut path_in, mut path_out) = (None, None, None);
             for prop in &o.properties {
                 let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                     self.error(
@@ -2776,6 +2935,65 @@ impl Compiler<'_, '_> {
                 let v = unparen(&prop.value);
                 let kp = format!("{path}/keys/{i}/{key}");
                 match key.as_str() {
+                    "value" if motion => match self.pair(v, &kp) {
+                        Some(xy) => {
+                            point = Some(xy);
+                            value = Some(0.0);
+                        }
+                        None => {
+                            self.error(
+                                "not-literal",
+                                "a position key's `value` is a point: [x, y]",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                        }
+                    },
+                    "path" if motion => {
+                        let Expression::ObjectExpression(po) = v else {
+                            self.error(
+                                "not-literal",
+                                "a key's path is its tangents: { in: [dx, dy], out: [dx, dy] }",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                            continue;
+                        };
+                        for pp in &po.properties {
+                            let ObjectPropertyKind::ObjectProperty(pp) = pp else {
+                                continue;
+                            };
+                            let side = key_name(&pp.key);
+                            let pv = unparen(&pp.value);
+                            match (side.as_str(), self.pair(pv, &format!("{kp}/{side}"))) {
+                                ("in", Some(xy)) => path_in = Some(xy),
+                                ("out", Some(xy)) => path_out = Some(xy),
+                                ("in" | "out", None) => {
+                                    self.error("not-literal", &format!("a path's `{side}` tangent is [dx, dy] in px from the key"), pv.span(), Some(el), Some(spec.name), None);
+                                    ok = false;
+                                }
+                                (other, _) => {
+                                    let suggestion = closest(other, &["in", "out"])
+                                        .map(|n| format!("did you mean `{n}`?"));
+                                    self.error(
+                                        "unknown-prop",
+                                        &format!("a key's path has no `{other}`"),
+                                        pp.key.span(),
+                                        Some(el),
+                                        Some(spec.name),
+                                        suggestion,
+                                    );
+                                    ok = false;
+                                }
+                            }
+                        }
+                    }
                     "at" | "value" => match number(v) {
                         Some(n) => {
                             self.out.editable.push(Editable {
@@ -2803,34 +3021,40 @@ impl Compiler<'_, '_> {
                             ok = false;
                         }
                     },
-                    "ease" => match v {
-                        Expression::StringLiteral(s) => {
-                            let name = s.value.as_str().unwrap_or("");
-                            ease = match name {
-                                "linear" => Ease::Linear,
-                                "in" => Ease::In,
-                                "out" => Ease::Out,
-                                "inOut" => Ease::InOut,
-                                _ => {
-                                    // never silently linear
-                                    let suggestion = closest(name, EASES).map(|n| format!("did you mean \"{n}\"?")).or_else(|| Some("linear, in, out, inOut, or spring: { bounce, duration }".into()));
-                                    self.error(
-                                        "unknown-ease",
-                                        &format!("there is no ease \"{name}\""),
-                                        s.span,
-                                        Some(el),
-                                        Some(spec.name),
-                                        suggestion,
-                                    );
-                                    ok = false;
-                                    Ease::Linear
-                                }
-                            };
+                    "ease" => match self.ease(v, el, spec, &kp) {
+                        Some(e) => ease = e,
+                        None => ok = false,
+                    },
+                    "spring" => match self.spring(v, el, spec, &kp) {
+                        Some(e) => ease = e,
+                        None => ok = false,
+                    },
+                    "in" | "out" => match self.handle(v, el, spec, &kp, key == "out") {
+                        Some(h) => {
+                            if key == "out" {
+                                out = Some(h)
+                            } else {
+                                input = Some(h)
+                            }
                         }
+                        None => ok = false,
+                    },
+                    "handles" => match v {
+                        Expression::StringLiteral(s) => match s.value.as_str().unwrap_or("") {
+                            "auto" => mode = Some(HandleMode::Auto),
+                            "linked" => mode = Some(HandleMode::Linked),
+                            "broken" => mode = Some(HandleMode::Broken),
+                            other => {
+                                let suggestion = closest(other, &["auto", "linked", "broken"])
+                                    .map(|n| format!("did you mean \"{n}\"?"));
+                                self.error("unknown-handles", &format!("handles are \"auto\", \"linked\" or \"broken\", not \"{other}\""), s.span, Some(el), Some(spec.name), suggestion);
+                                ok = false;
+                            }
+                        },
                         _ => {
                             self.error(
                                 "not-literal",
-                                "an ease is a name: \"out\"",
+                                "handles are a name: \"linked\"",
                                 v.span(),
                                 Some(el),
                                 Some(spec.name),
@@ -2839,13 +3063,12 @@ impl Compiler<'_, '_> {
                             ok = false;
                         }
                     },
-                    "spring" => match self.spring(v, el, spec) {
-                        Some(s) => ease = s,
-                        None => ok = false,
-                    },
                     other => {
-                        let suggestion = closest(other, &["at", "value", "ease", "spring"])
-                            .map(|n| format!("did you mean `{n}`?"));
+                        let suggestion = closest(
+                            other,
+                            &["at", "value", "ease", "spring", "in", "out", "handles"],
+                        )
+                        .map(|n| format!("did you mean `{n}`?"));
                         self.error(
                             "unknown-prop",
                             &format!("a keyframe has no `{other}`"),
@@ -2859,7 +3082,19 @@ impl Compiler<'_, '_> {
                 }
             }
             match (at, value) {
-                (Some(at), Some(value)) => keys.push(Key { at, value, ease }),
+                (Some(at), Some(value)) => {
+                    let mut key = Key::new(at, value, ease);
+                    // a key whose handles are written keeps them as written, unless it says they are linked
+                    key.mode = mode.unwrap_or(if input.is_some() || out.is_some() {
+                        HandleMode::Broken
+                    } else {
+                        HandleMode::Auto
+                    });
+                    key.input = input.unwrap_or_default();
+                    key.out = out.unwrap_or_default();
+                    keys.push(key);
+                    points.push((point.unwrap_or_default(), path_in, path_out));
+                }
                 _ => {
                     // no start read from "wherever it was": every key says where and what
                     let missing = if at.is_none() { "at" } else { "value" };
@@ -2897,10 +3132,241 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
+        if motion {
+            let path = keys
+                .into_iter()
+                .zip(points)
+                .map(|(k, (value, path_in, path_out))| PathKey {
+                    at: k.at,
+                    value,
+                    ease: k.ease,
+                    mode: k.mode,
+                    input: k.input,
+                    out: k.out,
+                    path_in,
+                    path_out,
+                })
+                .collect();
+            return ok.then(|| Param::Path(Arc::new(path)));
+        }
         ok.then_some(Param::Keys(keys))
     }
 
-    fn spring(&mut self, v: &Expression, el: &str, spec: &Spec) -> Option<Ease> {
+    /// `[a, b]` of number literals, each editable at `{path}/0` and `{path}/1`.
+    fn pair(&mut self, x: &Expression, path: &str) -> Option<[f64; 2]> {
+        let Expression::ArrayExpression(a) = x else {
+            return None;
+        };
+        let items: Vec<&Expression> = a
+            .elements
+            .iter()
+            .filter_map(|e| e.as_expression())
+            .collect();
+        if items.len() != 2
+            || a.elements.len() != 2
+            || !items.iter().all(|e| number(unparen(e)).is_some())
+        {
+            return None;
+        }
+        let x0 = self.editable_number(unparen(items[0]), format!("{path}/0"))?;
+        let x1 = self.editable_number(unparen(items[1]), format!("{path}/1"))?;
+        Some([x0, x1])
+    }
+
+    /// A number literal written where the timeline may drag it: recorded with its path so write-back finds it.
+    fn editable_number(&mut self, x: &Expression, path: String) -> Option<f64> {
+        let n = number(x)?;
+        self.out.editable.push(Editable {
+            path,
+            start: x.span().start,
+            end: x.span().end,
+            computed: false,
+        });
+        Some(n)
+    }
+
+    /// How a segment eases into its key: a name (`"out"`, `"smooth"`, `"outBack(1.4)"`), an M3 motion token
+    /// (`"{md.sys.motion.easing.emphasized}"`), or a CSS cubic bezier (`[0.2, 0, 0, 1]`).
+    fn ease(&mut self, v: &Expression, el: &str, spec: &Spec, path: &str) -> Option<Ease> {
+        match v {
+            Expression::StringLiteral(s) => {
+                let name = s.value.as_str().unwrap_or("");
+                let found = if name.starts_with('{') {
+                    Ease::token(name)
+                } else {
+                    Ease::named(name)
+                };
+                if found.is_none() {
+                    // never silently linear
+                    let suggestion = if name.starts_with('{') {
+                        closest(name, Ease::TOKENS).map(|n| format!("did you mean \"{n}\"?"))
+                    } else {
+                        closest(name, EASES).map(|n| format!("did you mean \"{n}\"?"))
+                    }
+                    .or_else(|| Some("hold, linear, smooth, bezier, in, out, inOut, a curve such as \"outBack(1.4)\", a motion token, [x1, y1, x2, y2], or spring: { bounce, duration }".into()));
+                    self.error(
+                        "unknown-ease",
+                        &format!("there is no ease \"{name}\""),
+                        s.span,
+                        Some(el),
+                        Some(spec.name),
+                        suggestion,
+                    );
+                }
+                found
+            }
+            Expression::ArrayExpression(a) => {
+                let mut p = [0.0; 4];
+                let items: Vec<&Expression> = a
+                    .elements
+                    .iter()
+                    .filter_map(|e| e.as_expression())
+                    .collect();
+                if items.len() != 4 || a.elements.len() != 4 {
+                    self.error(
+                        "bad-ease",
+                        "a cubic bezier is four numbers: [x1, y1, x2, y2]",
+                        v.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                for (i, x) in items.into_iter().enumerate() {
+                    let x = unparen(x);
+                    let Some(n) = self.editable_number(x, format!("{path}/{i}")) else {
+                        self.error(
+                            "not-literal",
+                            "a cubic bezier's points are number literals",
+                            x.span(),
+                            Some(el),
+                            Some(spec.name),
+                            None,
+                        );
+                        return None;
+                    };
+                    if i % 2 == 0 && !(0.0..=1.0).contains(&n) {
+                        self.error("out-of-range", &format!("a cubic bezier's x{} is {}; it goes from 0 to 1, or time would run backwards", i / 2 + 1, fmt_num(n)), x.span(), Some(el), Some(spec.name), None);
+                        return None;
+                    }
+                    p[i] = n;
+                }
+                Some(Ease::CubicBezier(p))
+            }
+            _ => {
+                self.error(
+                    "not-literal",
+                    "an ease is a name: \"out\", or [x1, y1, x2, y2]",
+                    v.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                None
+            }
+        }
+    }
+
+    /// A key's handle: `[dt, dv]`, seconds and the value's own units from the key (the outgoing one forwards in
+    /// time, the incoming one backwards).
+    fn handle(
+        &mut self,
+        v: &Expression,
+        el: &str,
+        spec: &Spec,
+        path: &str,
+        outgoing: bool,
+    ) -> Option<Handle> {
+        let side = if outgoing { "out" } else { "in" };
+        let Expression::ArrayExpression(a) = v else {
+            self.error(
+                "not-literal",
+                &format!(
+                    "a handle is [seconds, value]: {side}: [{}0.2, 0]",
+                    if outgoing { "" } else { "-" }
+                ),
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        let items: Vec<&Expression> = a
+            .elements
+            .iter()
+            .filter_map(|e| e.as_expression())
+            .collect();
+        if items.len() != 2 || a.elements.len() != 2 {
+            self.error(
+                "bad-handle",
+                "a handle is two numbers: [seconds, value]",
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        let (dt_x, dv_x) = (unparen(items[0]), unparen(items[1]));
+        let (Some(dt), Some(dv)) = (
+            self.editable_number(dt_x, format!("{path}/0")),
+            self.editable_number(dv_x, format!("{path}/1")),
+        ) else {
+            self.error(
+                "not-literal",
+                "a handle's seconds and value are number literals",
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        if (outgoing && dt < 0.0) || (!outgoing && dt > 0.0) {
+            let want = if outgoing { "0 or more" } else { "0 or less" };
+            self.error(
+                "out-of-range",
+                &format!(
+                    "the {side} handle's seconds are {}; they are {want}, pointing {} in time",
+                    fmt_num(dt),
+                    if outgoing { "forwards" } else { "backwards" }
+                ),
+                dt_x.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        Some(Handle { dt, dv })
+    }
+
+    /// A spring: by feel (`{ bounce: 0.3, duration: 0.8 }`), by its physics (`{ stiffness: 800, damping: 0.6 }`, the
+    /// damping ratio), or an M3 spring token (`"{md.sys.motion.spring.expressive.spatial.fast}"`).
+    fn spring(&mut self, v: &Expression, el: &str, spec: &Spec, path: &str) -> Option<Ease> {
+        if let Expression::StringLiteral(s) = v {
+            let name = s.value.as_str().unwrap_or("");
+            let found = Ease::token(name).filter(|e| matches!(e, Ease::Spring { .. }));
+            if found.is_none() {
+                let springs: Vec<&str> = Ease::TOKENS
+                    .iter()
+                    .copied()
+                    .filter(|t| t.contains(".spring."))
+                    .collect();
+                let suggestion = closest(name, &springs).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "unknown-ease",
+                    &format!("there is no spring token \"{name}\""),
+                    s.span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+            }
+            return found;
+        }
         let Expression::ObjectExpression(o) = v else {
             self.error(
                 "not-literal",
@@ -2912,13 +3378,14 @@ impl Compiler<'_, '_> {
             );
             return None;
         };
-        let (mut bounce, mut duration) = (0.0, 0.5);
+        let (mut bounce, mut duration, mut stiffness, mut damping) = (None, None, None, None);
         for prop in &o.properties {
             let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                 continue;
             };
             let key = key_name(&prop.key);
-            let Some(n) = number(unparen(&prop.value)) else {
+            let x = unparen(&prop.value);
+            let Some(n) = self.editable_number(x, format!("{path}/{key}")) else {
                 self.error(
                     "not-literal",
                     &format!("a spring's `{key}` is a number literal"),
@@ -2929,29 +3396,24 @@ impl Compiler<'_, '_> {
                 );
                 return None;
             };
-            match key.as_str() {
-                "bounce" if (0.0..1.0).contains(&n) => bounce = n,
-                "duration" if n > 0.0 && n <= 60.0 => duration = n,
-                "bounce" | "duration" => {
-                    let range = if key == "bounce" {
-                        "0 to below 1"
-                    } else {
-                        "above 0 to 60 s"
-                    };
-                    self.error(
-                        "out-of-range",
-                        &format!("a spring's {key} is {}; it goes from {range}", fmt_num(n)),
-                        prop.value.span(),
-                        Some(el),
-                        Some(spec.name),
-                        None,
-                    );
-                    return None;
-                }
+            let (ok, range) = match key.as_str() {
+                "bounce" => ((0.0..1.0).contains(&n), "0 to below 1"),
+                "duration" => (n > 0.0 && n <= 60.0, "above 0 to 60 s"),
+                "stiffness" => (n > 0.0 && n <= 100_000.0, "above 0 to 100000"),
+                "damping" => (
+                    n > 0.0 && n <= 10.0,
+                    "above 0 to 10 (the damping ratio; 1 settles without swinging past)",
+                ),
                 other => {
-                    let suggestion = closest(other, &["bounce", "duration"])
-                        .map(|n| format!("did you mean `{n}`?"))
-                        .or_else(|| Some("a spring takes only bounce and duration".into()));
+                    let suggestion =
+                        closest(other, &["bounce", "duration", "stiffness", "damping"])
+                            .map(|n| format!("did you mean `{n}`?"))
+                            .or_else(|| {
+                                Some(
+                                    "a spring takes bounce and duration, or stiffness and damping"
+                                        .into(),
+                                )
+                            });
                     self.error(
                         "unknown-prop",
                         &format!("a spring has no `{other}`"),
@@ -2962,9 +3424,36 @@ impl Compiler<'_, '_> {
                     );
                     return None;
                 }
+            };
+            if !ok {
+                self.error(
+                    "out-of-range",
+                    &format!("a spring's {key} is {}; it goes from {range}", fmt_num(n)),
+                    prop.value.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            }
+            match key.as_str() {
+                "bounce" => bounce = Some(n),
+                "duration" => duration = Some(n),
+                "stiffness" => stiffness = Some(n),
+                _ => damping = Some(n),
             }
         }
-        Some(Ease::Spring { bounce, duration })
+        if (bounce.is_some() || duration.is_some()) && (stiffness.is_some() || damping.is_some()) {
+            self.error("bad-ease", "a spring is written by feel (bounce, duration) or by its physics (stiffness, damping), not both", v.span(), Some(el), Some(spec.name), None);
+            return None;
+        }
+        if stiffness.is_some() || damping.is_some() {
+            return Some(Ease::Spring {
+                k: stiffness.unwrap_or(380.0),
+                z: damping.unwrap_or(1.0),
+            });
+        }
+        Some(Ease::felt(bounce.unwrap_or(0.0), duration.unwrap_or(0.5)))
     }
 }
 
@@ -3010,11 +3499,15 @@ fn type_name(t: Type) -> &'static str {
         Type::Bool => "true or false",
         Type::PathData => "SVG path data",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
+        Type::Motion => "position keys: [{ at, value: [x, y] }]",
         Type::Align => "alignment",
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
         Type::Split => "split",
+        Type::Theme => "theme",
+        Type::Seed => "seed colour",
+        Type::Variant => "scheme variant",
     }
 }
 
@@ -3135,6 +3628,8 @@ impl Comp {
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
         // nothing is laid out yet this frame: size("id") reads 0 until its row lays it
         LAID.with(|m| m.borrow_mut().clear());
+        // its colour tokens, and those of every composition inside it, read in its scheme and theme
+        LOOK.set((self.scheme, self.theme));
         let mut items = vec![];
         let at = At {
             fps: self.fps,
@@ -3149,7 +3644,7 @@ impl Comp {
         Frame {
             width: self.width,
             height: self.height,
-            ground: self.background.clone(),
+            ground: self.background.as_deref().map(shown),
             lang: None,
             items,
         }
@@ -3261,6 +3756,23 @@ impl From<f64> for At {
             t,
             fps: 30.0,
             ..At::default()
+        }
+    }
+}
+
+impl Comp {
+    /// When frame `n` starts, in seconds: from the exact rate, so frame 1798 of a 29.97 film is where it should be.
+    pub fn time_of(&self, n: i64) -> f64 {
+        self.rate.seconds(n)
+    }
+
+    /// How many frames the composition has: every frame that starts before its end.
+    pub fn frames(&self) -> i64 {
+        let end = ticks(self.duration);
+        if end <= 0 {
+            0
+        } else {
+            self.rate.frame_at(end - 1) + 1
         }
     }
 }
@@ -3538,9 +4050,10 @@ impl Node {
         };
         let fps = self.num("fps", t, 0.0);
         if fps > 0.0 {
+            let rate = Rate::from_f64(fps);
             At {
-                t: (inner_t * fps + 1e-6).floor() / fps,
-                fps,
+                t: on_frame(rate, inner_t),
+                fps: rate.fps(),
                 ..t
             }
         } else {
@@ -3691,6 +4204,9 @@ impl Node {
 
     fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
         let at = at.into();
+        if let ("x" | "y", Some(Param::Path(keys))) = (k, self.props.get("position")) {
+            return sample_path(keys, at.t)[(k == "y") as usize];
+        }
         match self.props.get(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
             Some(Param::Keys(keys)) => sample(keys, at.t),
@@ -3705,13 +4221,14 @@ impl Node {
             Some(Param::Colors(keys)) => {
                 let i = keys.iter().rposition(|(at, _)| *at <= t.t);
                 let c = match i {
-                    None => keys.first()?.1,
+                    None => keys.first()?.1.rgba(),
                     Some(i) => match keys.get(i + 1) {
-                        None => keys[i].1,
+                        None => keys[i].1.rgba(),
                         Some(b) => {
                             let a = &keys[i];
+                            let (ca, cb) = (a.1.rgba(), b.1.rgba());
                             let u = ((t.t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0) as f32;
-                            std::array::from_fn(|n| a.1[n] + (b.1[n] - a.1[n]) * u)
+                            std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * u)
                         }
                     },
                 };
@@ -3727,7 +4244,7 @@ impl Node {
                     c[3]
                 ))
             }
-            _ => self.str(k),
+            _ => self.str(k).map(|s| shown(&s)),
         }
     }
 
@@ -3786,7 +4303,7 @@ impl Node {
             match p {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg,
-                Param::Keys(_) | Param::Arg(_) => false,
+                Param::Keys(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
         *self.memo.0.get_or_init(|| {
@@ -4319,7 +4836,8 @@ impl Node {
                 };
                 let fps = self.num("fps", t, 0.0);
                 let (inner_t, inner_fps) = if fps > 0.0 {
-                    ((inner_t * fps + 1e-6).floor() / fps, fps)
+                    let rate = Rate::from_f64(fps);
+                    (on_frame(rate, inner_t), rate.fps())
                 } else {
                     (inner_t, t.fps)
                 };
@@ -4745,53 +5263,7 @@ fn family(font: &str) -> String {
 }
 
 /// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
-pub fn sample(keys: &[Key], t: f64) -> f64 {
-    let Some(first) = keys.first() else {
-        return 0.0;
-    };
-    if t <= first.at {
-        return first.value;
-    }
-    // the segment that is running: the last key whose start has passed
-    let i = keys.iter().rposition(|k| k.at <= t).unwrap_or(0);
-    let (a, b) = match keys.get(i + 1) {
-        Some(b) => (&keys[i], b),
-        // past the last key: a spring may still be settling into it
-        None if i > 0 && matches!(keys[i].ease, Ease::Spring { .. }) => (&keys[i - 1], &keys[i]),
-        None => return keys[i].value,
-    };
-    let span = (b.at - a.at).max(1e-9);
-    let k = match b.ease {
-        Ease::Linear => ((t - a.at) / span).clamp(0.0, 1.0),
-        Ease::In => ((t - a.at) / span).clamp(0.0, 1.0).powi(3),
-        Ease::Out => 1.0 - (1.0 - ((t - a.at) / span).clamp(0.0, 1.0)).powi(3),
-        Ease::InOut => {
-            let u = ((t - a.at) / span).clamp(0.0, 1.0);
-            if u < 0.5 {
-                4.0 * u * u * u
-            } else {
-                1.0 - (-2.0 * u + 2.0).powi(3) / 2.0
-            }
-        }
-        Ease::Spring { bounce, duration } => spring(t - a.at, bounce, duration),
-    };
-    a.value + (b.value - a.value) * k
-}
-
-/// A spring from 0 to 1 at rest, `t` seconds in: closed form, so no frame depends on the one before. `duration` is
-/// the period of its swing, `bounce` how much of it is left undamped (0 none, towards 1 more).
-pub fn spring(t: f64, bounce: f64, duration: f64) -> f64 {
-    if t <= 0.0 {
-        return 0.0;
-    }
-    let w = std::f64::consts::TAU / duration;
-    let z = (1.0 - bounce).clamp(0.0, 1.0);
-    if z >= 1.0 {
-        return 1.0 - (-w * t).exp() * (1.0 + w * t);
-    }
-    let wd = w * (1.0 - z * z).sqrt();
-    1.0 - (-z * w * t).exp() * ((wd * t).cos() + (z * w / wd) * (wd * t).sin())
-}
+pub use crate::eval::keys::sample;
 
 #[cfg(test)]
 mod tests {
@@ -4962,8 +5434,265 @@ export default (
         assert!(write_back(FILM, "card/fill", 1.0).is_err());
     }
 
+    /// The keys of `card`'s `x` in a source whose card is keyed as `keys` says.
+    fn card_x(keys: &str) -> (Output, Option<Vec<Key>>) {
+        let src = FILM.replace("x={960}", &format!("x={{{keys}}}"));
+        let out = compile(&src);
+        let keys = out.comp.as_ref().and_then(|c| {
+            match c.nodes.iter().find(|n| n.id == "card")?.props.get("x")? {
+                Param::Keys(k) => Some(k.clone()),
+                _ => None,
+            }
+        });
+        (out, keys)
+    }
+
+    #[test]
+    fn keys_take_every_ease_the_key_model_has() {
+        let (out, keys) = card_x(
+            r#"[
+              { at: 0, value: 0 },
+              { at: 0.5, value: 100, ease: "outBack(1.4)" },
+              { at: 1, value: 200, ease: [0.2, 0, 0, 1] },
+              { at: 1.5, value: 300, ease: "{md.sys.motion.easing.emphasized}" },
+              { at: 2, value: 400, spring: "{md.sys.motion.spring.expressive.spatial.fast}" },
+              { at: 2.5, value: 500, spring: { stiffness: 800, damping: 0.6 } },
+              { at: 3, value: 600, ease: "hold" },
+              { at: 3.5, value: 700, ease: "smooth" },
+            ]"#,
+        );
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let keys = keys.unwrap();
+        let eases: Vec<&Ease> = keys.iter().map(|k| &k.ease).collect();
+        assert!(matches!(eases[1], Ease::Curve(_)));
+        assert_eq!(eases[2], &Ease::CubicBezier([0.2, 0.0, 0.0, 1.0]));
+        assert_eq!(eases[3], eases[2], "the emphasized token is that bezier");
+        assert_eq!(eases[4], &Ease::Spring { k: 800.0, z: 0.6 });
+        assert_eq!(eases[5], eases[4], "the same spring by its physics");
+        assert_eq!(eases[6], &Ease::Hold);
+        assert!(
+            sample(&keys, 2.99) < 550.0,
+            "held at the spring's value until the hold key"
+        );
+        assert!((sample(&keys, 3.0) - 600.0).abs() < 1e-9);
+        // the bezier's numbers are editable from the timeline, as the key's own are
+        let paths: Vec<&str> = out.editable.iter().map(|e| e.path.as_str()).collect();
+        assert!(paths.contains(&"card/x/keys/2/ease/1"), "{paths:?}");
+        assert!(paths.contains(&"card/x/keys/5/spring/damping"), "{paths:?}");
+    }
+
+    #[test]
+    fn handles_are_written_dragged_and_checked() {
+        let src = r#"[
+              { at: 0, value: 0, out: [0.3, 0] },
+              { at: 1, value: 100, ease: "bezier", in: [-0.3, 0], handles: "linked" },
+            ]"#;
+        let (out, keys) = card_x(src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let keys = keys.unwrap();
+        assert_eq!(
+            keys[0].mode,
+            HandleMode::Broken,
+            "a key whose handles are written keeps them"
+        );
+        assert_eq!(keys[0].out, Handle { dt: 0.3, dv: 0.0 });
+        assert_eq!(keys[1].mode, HandleMode::Linked);
+        assert!((sample(&keys, 0.5) - 50.0).abs() < 1e-9);
+        assert!(sample(&keys, 0.2) < 20.0, "flat handles ease in");
+
+        let full = FILM.replace("x={960}", &format!("x={{{src}}}"));
+        let edited = write_back(&full, "card/x/keys/0/out/0", 0.5).unwrap();
+        assert!(edited.contains("out: [0.5, 0]"));
+
+        let (out, _) = card_x(
+            "[{ at: 0, value: 0, out: [-0.3, 0] }, { at: 1, value: 1, ease: \"bezier\", handles: \"linkd\" }]",
+        );
+        let codes: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(codes.iter().any(|c| c.0 == "out-of-range"), "{codes:?}");
+        assert!(
+            codes.contains(&("unknown-handles", Some("did you mean \"linked\"?".into()))),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn a_wrong_ease_says_what_to_write() {
+        let (out, _) = card_x(
+            "[{ at: 0, value: 0 }, { at: 1, value: 1, ease: \"{md.sys.motion.easing.emphasised}\" }, { at: 2, value: 0, ease: [1.5, 0, 0, 1] }, { at: 3, value: 1, spring: { bounce: 0.2, stiffness: 300 } }]",
+        );
+        let codes: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(
+            codes.contains(&(
+                "unknown-ease",
+                Some("did you mean \"{md.sys.motion.easing.emphasized}\"?".into())
+            )),
+            "{codes:?}"
+        );
+        assert!(codes.iter().any(|c| c.0 == "out-of-range"), "{codes:?}");
+        assert!(codes.iter().any(|c| c.0 == "bad-ease"), "{codes:?}");
+    }
+
+    #[test]
+    fn a_position_moves_along_its_path() {
+        let keys = r#"[
+              { at: 0, value: [200, 540] },
+              { at: 1, value: [960, 300], ease: "outCubic", path: { in: [-200, 200] } },
+            ]"#;
+        let src = FILM.replace("x={960} y={540}", &format!("position={{{keys}}}"));
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.as_ref().unwrap();
+        let card = comp.nodes.iter().find(|n| n.id == "card").unwrap();
+        let Some(Param::Path(path)) = card.props.get("position") else {
+            panic!("no path")
+        };
+        assert_eq!(path[1].path_in, Some([-200.0, 200.0]));
+        assert_eq!(
+            (card.num("x", 0.0, 0.0), card.num("y", 0.0, 0.0)),
+            (200.0, 540.0)
+        );
+        assert!(
+            (card.num("x", 1.0, 0.0) - 960.0).abs() < 1e-6
+                && (card.num("y", 1.0, 0.0) - 300.0).abs() < 1e-6
+        );
+        // off the straight line, on the side its tangent pulls it
+        let (x, y) = (
+            card.num("x", 0.5, 0.0) - 200.0,
+            card.num("y", 0.5, 0.0) - 540.0,
+        );
+        let off = (760.0 * y - -240.0 * x) / 760f64.hypot(240.0);
+        assert!(off > 1.0, "{off}");
+
+        let paths: Vec<&str> = out.editable.iter().map(|e| e.path.as_str()).collect();
+        for p in [
+            "card/position/keys/1/value/0",
+            "card/position/keys/1/path/in/1",
+            "card/position/keys/1/at",
+        ] {
+            assert!(paths.contains(&p), "{p} in {paths:?}");
+        }
+        let edited = write_back(&src, "card/position/keys/1/path/in/1", 80.0).unwrap();
+        assert!(edited.contains("path: { in: [-200, 80] }"));
+    }
+
+    #[test]
+    fn a_position_and_its_own_x_is_an_error() {
+        let src = FILM.replace(
+            "x={960} y={540}",
+            "x={960} position={[{ at: 0, value: [0, 0] }, { at: 1, value: [10, 0] }]}",
+        );
+        let out = compile(&src);
+        let codes: Vec<_> = out.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, ["position-and-xy"]);
+        let src = FILM.replace(
+            "x={960} y={540}",
+            "position={[{ at: 0, value: [0, 0], path: { up: [1, 2] } }, { at: 1, value: 4 }]}",
+        );
+        let codes: Vec<_> = compile(&src).diagnostics.iter().map(|d| d.code).collect();
+        assert!(
+            codes.contains(&"unknown-prop") && codes.contains(&"not-literal"),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn colour_tokens_read_in_the_scheme_and_theme() {
+        let src = FILM
+            .replace(r##"background="#f8f6fc""##, r##"background="{md.sys.color.surface}""##)
+            .replace(r##"fill="#b0bff4""##, r##"fill="{md.sys.color.primary}""##)
+            .replace(
+                r##"color="#2a3a6a""##,
+                r##"color={[{ at: 0, value: "#000000" }, { at: 1, value: "{md.sys.color.on-surface}" }]}"##,
+            );
+        let mut comp = compile(&src).comp.unwrap();
+        let shown = |c: &Comp| format!("{:?}", c.frame(2.0));
+        assert_eq!(comp.frame(0.0).ground.as_deref(), Some("#faf8fe"));
+        let light = shown(&comp);
+        assert!(
+            light.contains("#4e5e8c") && light.contains("rgba(48, 50, 59, 1)"),
+            "{light}"
+        );
+        // a host flips the theme with no compiling again
+        comp.theme = Theme::Dark;
+        assert_eq!(comp.frame(0.0).ground.as_deref(), Some("#0d0e12"));
+        let dark = shown(&comp);
+        assert!(
+            dark.contains("#bac5ee") && dark.contains("rgba(228, 228, 240, 1)"),
+            "{dark}"
+        );
+        // the composition picks its theme and scheme
+        let src = src.replace(
+            "duration={4}",
+            r#"duration={4} theme="dark" seed="forest-green" variant="vibrant""#,
+        );
+        let comp = compile(&src).comp.unwrap();
+        assert_eq!(comp.theme, Theme::Dark);
+        assert_eq!(
+            comp.scheme,
+            Scheme {
+                seed: 1,
+                variant: 1
+            }
+        );
+    }
+
+    #[test]
+    fn a_wrong_token_or_theme_says_what_to_write() {
+        let src = FILM.replace(r##"fill="#b0bff4""##, r##"fill="{md.sys.color.primry}""##);
+        let out = compile(&src);
+        let d = out
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "unknown-token")
+            .expect("unknown-token");
+        assert_eq!(
+            d.suggestion.as_deref(),
+            Some(r#"did you mean "{md.sys.color.primary}"?"#)
+        );
+        let src = FILM.replace("duration={4}", r#"duration={4} theme="night" seed="teal""#);
+        let codes: Vec<_> = compile(&src).diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, ["bad-value", "bad-value"]);
+    }
+
+    #[test]
+    fn a_2997_film_counts_its_frames_exactly() {
+        let src = FILM.replace("fps={30} duration={4}", "fps={29.97} duration={60.06}");
+        let comp = compile(&src).comp.unwrap();
+        assert_eq!(comp.rate, Rate::new(30000, 1001));
+        assert_eq!(comp.frames(), 1800, "60.06 s at 30000/1001");
+        assert_eq!(comp.time_of(1798), 1798.0 * 1001.0 / 30000.0);
+        // summing a frame's length in f64 lands a hair off its start; it is still that frame
+        let mut t = 0.0;
+        for _ in 0..1798 {
+            t += 1001.0 / 30000.0;
+        }
+        assert_eq!(on_frame(comp.rate, t), comp.time_of(1798));
+        assert_eq!(
+            on_frame(comp.rate, comp.time_of(1798) + 0.01),
+            comp.time_of(1798)
+        );
+        assert_eq!(on_frame(Rate::new(24, 1), 0.5), 0.5);
+    }
+
     #[test]
     fn springs_settle_and_overshoot() {
+        let spring = |t: f64, bounce: f64, duration: f64| {
+            sample(
+                &[
+                    Key::new(0.0, 0.0, Ease::Linear),
+                    Key::new(0.0, 1.0, Ease::felt(bounce, duration)),
+                ],
+                t,
+            )
+        };
         assert_eq!(spring(0.0, 0.3, 0.8), 0.0);
         assert!((spring(10.0, 0.3, 0.8) - 1.0).abs() < 1e-6);
         assert!((0..60).any(|i| spring(i as f64 * 0.05, 0.3, 0.8) > 1.0));
