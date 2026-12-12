@@ -61,6 +61,9 @@ test(`monkey pixels: over ${STEPS} random operations, no frame key shows two dif
         fs.rmSync(path.join(coldDir, d), { recursive: true, force: true });
         fs.cpSync(path.join(p.dir, d), path.join(coldDir, d), { recursive: true, preserveTimestamps: true });
       }
+      // the taste, whose colours and motion presets a frame reads (a rule accepted into it, row 13)
+      fs.rmSync(path.join(coldDir, 'TASTE.md'), { force: true });
+      if (fs.existsSync(path.join(p.dir, 'TASTE.md'))) fs.copyFileSync(path.join(p.dir, 'TASTE.md'), path.join(coldDir, 'TASTE.md'));
       fs.mkdirSync(path.join(coldDir, 'library'), { recursive: true });
       fs.copyFileSync(path.join(p.dir, 'library', 'media.json'), path.join(coldDir, 'library', 'media.json'));
       // A preview frame's key names no file stamp (core/bake-key.ts: a file changed in place is baked again by hand),

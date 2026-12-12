@@ -374,6 +374,18 @@ export function settle(p: Project, author: Author): Commit | null {
   return head(p) ? record(p, outsideOf(author)) : null;
 }
 
+/** What undo would take back and redo put back now. Files changed since the last commit without an operation (by
+ * hand, or an agent's own tools) are recorded first by either (checkpoint), so undo takes that change back and there
+ * is nothing to redo. */
+export function undoState(p: Project) {
+  const last = head(p);
+  if (last && diffTrees(last.tree, treeNow(p).tree).length)
+    return { undo: { id: null, message: '在 MOGA 之外改的', op: 'outside', author: 'person' }, redo: null };
+  const { done, undone } = stacks(p);
+  const brief = (c?: Commit) => (c ? { id: c.id, message: c.message, op: c.op, author: c.author.kind } : null);
+  return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
+}
+
 /** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts.
  * Outside an operation, call it as `checkpointLocked`. */
 export function checkpoint(p: Project): string {

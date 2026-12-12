@@ -456,7 +456,7 @@ test('set_param takes a colour look by its media id, as edit_elements and the do
   await run('add_adjustment', { composition: 'c', id: 'grade', saturation: 0.4 });
   const cube = 'LUT_3D_SIZE 2\n' + [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r} ${g} ${b}`))).join('\n') + '\n';
   const looks = [];
-  for (const n of ['warm', 'indigo']) looks.push(await run('import_file', { name: `${n}.cube`, data: Buffer.from(cube).toString('base64') }));
+  for (const n of ['warm', 'indigo']) looks.push(await run('import_file', { name: `${n}.cube`, data: Buffer.from(`# ${n}\n${cube}`).toString('base64') }));
   const [warm, indigo] = looks.map((l: { src: string }) => l.src);
   await run('edit_elements', { composition: 'c', elements: [{ element: 'grade', props: { lut: warm } }] });
   // the other look, by its id: as a document names it once the file is in the media table
@@ -468,6 +468,14 @@ test('set_param takes a colour look by its media id, as edit_elements and the do
   await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: warm });
   await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/looks/warm.cube' });
   await assert.rejects(run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '/media/looks/nope.cube' }), /is one of/);
+  // by its id when it was moved by hand, or is gone for now (missing_media lists it), as edit_elements takes it
+  fs.renameSync(path.join(ctx.project.dir, 'media/looks/warm.cube'), path.join(ctx.project.dir, 'media/warm-moved.cube'));
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: indigo });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: warm });
+  fs.rmSync(path.join(ctx.project.dir, 'media/warm-moved.cube'));
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: '' });
+  await run('set_param', { composition: 'c', element: 'grade', name: 'lut', value: warm });
+  assert.equal(ctx.project.get('compositions', 'c').elements!.find((e) => e.id === 'grade')!.props?.lut, warm);
 });
 
 test("an adjustment element's grade is its values: tuned where it rests and keyframed like any other", async () => {
