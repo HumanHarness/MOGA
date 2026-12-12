@@ -991,3 +991,13 @@ timeline.new_text:
   de: 'Text'
   fr: 'Texte'
   pt: 'Texto'
+timeline.drop_nothing:
+  en: 'Only videos, pictures, sounds and other compositions go on the timeline'
+  zh: '只有视频、图片、声音和其他合成能放到时间线上'
+  zh-Hant: '只有影片、圖片、聲音和其他合成能放到時間軸上'
+  ja: 'タイムラインに置けるのは動画、画像、サウンド、他のコンポジションだけです'
+  ko: '타임라인에는 동영상, 이미지, 사운드, 다른 컴포지션만 놓을 수 있습니다'
+  es: 'Solo los vídeos, imágenes, sonidos y otras composiciones van en la línea de tiempo'
+  de: 'Nur Videos, Bilder, Töne und andere Kompositionen kommen auf die Zeitleiste'
+  fr: 'Seuls les vidéos, images, sons et autres compositions vont sur la timeline'
+  pt: 'Só vídeos, imagens, sons e outras composições vão para a linha do tempo'

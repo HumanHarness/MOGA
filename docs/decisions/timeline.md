@@ -367,6 +367,15 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   kinds, adds at the playhead on the picked clip's track or above the picked layer, and picks it. Media and compositions
   dropped from the library (`items` with `media` / `composition`) are still to come. A picked clip's note card covers
   the panel's header, so with a clip picked the ＋ is under it: the web test adds with nothing picked.
+- **Then (TB34).** Library items dropped in: `add_elements` items also take `media` (a video or picture fitted in the
+  frame and centred, or a sound; a video or sound its whole file, measured, a picture 3 s) and `composition` (nested, its
+  own length; not itself), end to end from `start` (`layout: "after"`) or all at it (`"stack"`), each landing as a new
+  element does (up to a free track, never covering). In the Studio a library row or card carried and let go over the
+  timeline's lanes goes in at the time under the hand (whole frames) on the track under it, or above the layer under it
+  (`studio/features/timeline-drop.ts`, beside the library's filing into folders); what the timeline cannot hold (a skill,
+  a rule, a document) is said instead. The marker that shows the frame and track while carrying, Alt for `stack`, files
+  from the computer and the drop on the frame are still to come; `studio/test/timeline-drop.test.tsx` drops the action
+  composition on track 3 of `cut`.
 
 ## 7. Interactions
 
