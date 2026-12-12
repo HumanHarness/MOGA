@@ -1,0 +1,178 @@
+//! IOSurface-backed `CVPixelBuffer`s as wgpu textures on the engine's Metal device, so frames pass between the engine
+//! and Apple's media frameworks (VideoToolbox, AVFoundation) with nothing copied: the encoder reads what the engine
+//! drew, the engine samples what the decoder wrote. Shared by `encode::apple` and the decode seam (`media::apple`).
+//!
+//! A texture made here aliases the pixel buffer's memory: keep the pixel buffer alive as long as the texture, and do
+//! not hand the buffer to a framework while the GPU may still be writing to it (wait for the submission first).
+
+use std::ptr::NonNull;
+
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_video::{
+    CVPixelBuffer, CVPixelBufferCreate, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
+    CVPixelBufferGetIOSurface, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth,
+    CVPixelBufferGetWidthOfPlane, CVPixelBufferIsPlanar, kCVPixelBufferIOSurfacePropertiesKey,
+    kCVPixelBufferMetalCompatibilityKey, kCVPixelFormatType_32BGRA,
+    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVReturnSuccess,
+};
+use objc2_metal::{
+    MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType,
+    MTLTextureUsage,
+};
+use wgpu::hal::api::Metal;
+
+/// The wgpu format of a plane of a pixel buffer this module can share: NV12's Y (R8) and CbCr (RG8), or BGRA.
+pub fn plane_format(pb: &CVPixelBuffer, plane: usize) -> Option<wgpu::TextureFormat> {
+    let f = CVPixelBufferGetPixelFormatType(pb);
+    if f == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        || f == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+    {
+        match plane {
+            0 => Some(wgpu::TextureFormat::R8Unorm),
+            1 => Some(wgpu::TextureFormat::Rg8Unorm),
+            _ => None,
+        }
+    } else if f == kCVPixelFormatType_32BGRA && plane == 0 {
+        Some(wgpu::TextureFormat::Bgra8Unorm)
+    } else {
+        None
+    }
+}
+
+/// A plane of an IOSurface-backed pixel buffer as a wgpu texture on `device` (which must be wgpu's Metal backend), usable
+/// as a render attachment and for sampling. `None` when the buffer has no IOSurface, its format is not one
+/// [`plane_format`] knows, or the device is not Metal.
+pub fn texture_from_pixel_buffer(
+    device: &wgpu::Device,
+    pb: &CVPixelBuffer,
+    plane: usize,
+) -> Option<wgpu::Texture> {
+    let format = plane_format(pb, plane)?;
+    let (w, h) = if CVPixelBufferIsPlanar(pb) {
+        (
+            CVPixelBufferGetWidthOfPlane(pb, plane),
+            CVPixelBufferGetHeightOfPlane(pb, plane),
+        )
+    } else {
+        (CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb))
+    };
+    let surface = CVPixelBufferGetIOSurface(Some(pb))?;
+    let mtl_format = match format {
+        wgpu::TextureFormat::R8Unorm => MTLPixelFormat::R8Unorm,
+        wgpu::TextureFormat::Rg8Unorm => MTLPixelFormat::RG8Unorm,
+        _ => MTLPixelFormat::BGRA8Unorm,
+    };
+    // SAFETY: the hal device is only read for its MTLDevice; the texture made from the IOSurface is described exactly as
+    // the wgpu texture below, and is initialised (the surface's memory is whatever the buffer holds)
+    unsafe {
+        let hal = device.as_hal::<Metal>()?;
+        let raw = hal.raw_device();
+        let desc = MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            mtl_format, w, h, false,
+        );
+        desc.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
+        desc.setStorageMode(MTLStorageMode::Shared);
+        let mtl = raw.newTextureWithDescriptor_iosurface_plane(&desc, &surface, plane)?;
+        let hal_texture = wgpu::hal::metal::Device::texture_from_raw(
+            mtl,
+            format,
+            MTLTextureType::Type2D,
+            1,
+            1,
+            wgpu::hal::CopyExtent {
+                width: w as u32,
+                height: h as u32,
+                depth: 1,
+            },
+        );
+        drop(hal);
+        Some(device.create_texture_from_hal::<Metal>(
+            hal_texture,
+            &wgpu::TextureDescriptor {
+                label: Some("moga-gpu iosurface"),
+                size: wgpu::Extent3d {
+                    width: w as u32,
+                    height: h as u32,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+        ))
+    }
+}
+
+/// The attributes of a pixel buffer this module can share: IOSurface-backed and Metal-compatible, of `format`
+/// (a `kCVPixelFormatType_*`), sized `width`×`height`. Also what an encoder session or pixel buffer pool is asked for.
+pub fn shareable_attributes(
+    format: u32,
+    width: usize,
+    height: usize,
+) -> CFRetained<CFDictionary<CFString, CFType>> {
+    use objc2_core_video::{
+        kCVPixelBufferHeightKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
+    };
+    let none = CFDictionary::<CFString, CFType>::empty();
+    // SAFETY: Core Video's keys are immutable statics
+    let keys: [&CFString; 5] = unsafe {
+        [
+            kCVPixelBufferPixelFormatTypeKey,
+            kCVPixelBufferWidthKey,
+            kCVPixelBufferHeightKey,
+            kCVPixelBufferIOSurfacePropertiesKey,
+            kCVPixelBufferMetalCompatibilityKey,
+        ]
+    };
+    let (f, w, h) = (
+        CFNumber::new_i64(format as i64),
+        CFNumber::new_i64(width as i64),
+        CFNumber::new_i64(height as i64),
+    );
+    CFDictionary::from_slices(
+        &keys,
+        &[
+            f.as_ref(),
+            w.as_ref(),
+            h.as_ref(),
+            none.as_ref(),
+            CFBoolean::new(true).as_ref(),
+        ],
+    )
+}
+
+/// A new IOSurface-backed pixel buffer of `format` with a texture for each of its planes.
+pub fn pixel_buffer_for(
+    device: &wgpu::Device,
+    width: usize,
+    height: usize,
+    format: u32,
+) -> Option<(CFRetained<CVPixelBuffer>, Vec<wgpu::Texture>)> {
+    let attrs = shareable_attributes(format, width, height);
+    let mut out: *mut CVPixelBuffer = std::ptr::null_mut();
+    // SAFETY: a valid attributes dictionary and out pointer; the buffer comes back +1 and is owned below
+    let pb = unsafe {
+        let r = CVPixelBufferCreate(
+            None,
+            width,
+            height,
+            format,
+            Some(attrs.as_opaque()),
+            NonNull::from(&mut out),
+        );
+        if r != kCVReturnSuccess {
+            return None;
+        }
+        CFRetained::from_raw(NonNull::new(out)?)
+    };
+    let planes = if CVPixelBufferIsPlanar(&pb) { 2 } else { 1 };
+    let textures = (0..planes)
+        .map(|p| texture_from_pixel_buffer(device, &pb, p))
+        .collect::<Option<Vec<_>>>()?;
+    Some((pb, textures))
+}

@@ -239,6 +239,16 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
       // a group's start is in its container's time, which a group starts at its own start
       w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(sub.end - sub.start)}}>`);
       if (sub.transform) w.missing.push({ id: sub.id, why: 'group placement' });
+      if (sub.transition) w.missing.push({ id: sub.id, why: 'transition' });
+      // a scene's own ground, as core paints it under its elements; the engine has no transitions yet
+      const bg = sub.background === undefined ? undefined : resolve(sub.background, c.tokens, theme);
+      if (sub.camera && bg !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background behind a camera' });
+      else if (typeof bg === 'string' && bg !== 'transparent')
+        w.line(
+          depth + 1,
+          `<Rect id=${str(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(bg)} />`,
+        );
+      else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
       group(w, sub, depth + 1);
       w.line(depth, '</Group>');
     } else if (ch.layer) layer(w, layers.get(ch.layer)!, g, depth);

@@ -1,6 +1,11 @@
 // How a render's frames become a video file (FR4): the codecs (H.264 and H.265 in MP4, VP9 in WebM, ProRes in .mov),
 // what final and draft encode with, ffmpeg's arguments for each, and the part of the frame a render of one element
 // keeps. ops/render.ts runs the encoder; the web version's export (web/src/export.ts) reads the same settings.
+// The frame rate goes to ffmpeg as a fraction (rateArg: 29.97 is 30000/1001); 29.97 and 59.94 carry drop-frame timecode.
+import { dropFrame, rateArg } from '../core/rate.ts';
+export { rateArg };
+/** A timecode track for MP4 and .mov at 29.97 and 59.94, marked drop-frame (the `;`), as editors expect of NTSC. */
+const timecodeArgs = (fps: number) => (dropFrame(fps) ? ['-timecode', '00:00:00;00'] : []);
 /** How a video is encoded, beyond final or draft: the codec, quality (CRF) or a target bitrate, the encoder's speed, the
  * keyframe interval and the sound's bitrate. Each one left out takes final's (or draft's) value. */
 export type Encode = {
@@ -51,7 +56,7 @@ export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = f
     // ffmpeg's prores_aw, not prores_ks: on the example films it encodes 4-6x faster with frame threads, writes smaller
     // files, and is as close to the frames (HQ and LT a little closer; 4444 above 67 dB PSNR, alpha exact at 8 bits).
     // It takes its profiles as numbers: 1 LT, 3 HQ, 4 4444.
-    return ['-c:v', 'prores_aw', '-profile:v', alpha ? '4' : fast ? '1' : '3', '-vendor', 'apl0'];
+    return ['-c:v', 'prores_aw', '-profile:v', alpha ? '4' : fast ? '1' : '3', '-vendor', 'apl0', ...timecodeArgs(fps)];
   const rate = e.bitrate
     ? ['-b:v', `${Math.round(e.bitrate)}k`, '-maxrate', `${Math.round(e.bitrate * 1.5)}k`, '-bufsize', `${Math.round(e.bitrate * 2)}k`]
     : ['-crf', String(e.crf ?? d.crf)];
@@ -82,6 +87,7 @@ export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = f
     ...rate,
     ...g,
     ...(h265 ? ['-tag:v', 'hvc1', '-x265-params', 'log-level=error'] : []),
+    ...timecodeArgs(fps),
   ];
 }
 /** The pixel format a codec is written in: 4:2:0 for delivery, ProRes' own, and each with alpha when it keeps it. */

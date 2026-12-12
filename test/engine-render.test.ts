@@ -1,0 +1,81 @@
+// Which renders may go through the engine (ops/engine-render.ts, docs/decisions/media.md#export): the rest keep Chromium.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { engineRefusal, type EngineAsk } from '../ops/engine-render.ts';
+
+const bin = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-gpu-')), 'moga-gpu');
+fs.writeFileSync(bin, '');
+const ask = (o: Partial<EngineAsk> = {}): EngineAsk =>
+  ({ dir: '/p', target: { composition: 'film' }, compiled: {}, range: {}, out: '/p/out/film.mp4', ...o }) as EngineAsk;
+const withEnv = (env: Record<string, string | undefined>, f: () => void) => {
+  const old = { MOGA_ENGINE_RENDER: process.env.MOGA_ENGINE_RENDER, MOGA_GPU: process.env.MOGA_GPU };
+  Object.assign(process.env, env);
+  for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k];
+  try {
+    f();
+  } finally {
+    for (const [k, v] of Object.entries(old))
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+  }
+};
+
+test('the engine route is opt-in and needs the binary', () => {
+  withEnv({ MOGA_ENGINE_RENDER: undefined, MOGA_GPU: bin }, () => assert.match(engineRefusal(ask())!, /MOGA_ENGINE_RENDER/));
+  withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin + '-gone' }, () => assert.match(engineRefusal(ask())!, /no moga-gpu/));
+  withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin }, () => assert.equal(engineRefusal(ask()), undefined));
+});
+
+test('only an H.264 or H.265 MP4 of a whole composition goes through the engine', () => {
+  withEnv({ MOGA_ENGINE_RENDER: '1', MOGA_GPU: bin }, () => {
+    assert.equal(engineRefusal(ask({ encode: { codec: 'h265' } })), undefined);
+    assert.ok(engineRefusal(ask({ target: { asset: 'a.png' } })));
+    assert.ok(engineRefusal(ask({ target: { composition: 'film', lang: 'ja' } })));
+    assert.ok(engineRefusal(ask({ alpha: true })));
+    assert.ok(engineRefusal(ask({ crop: { x: 0, y: 0, w: 10, h: 10 } })));
+    assert.ok(engineRefusal(ask({ scale: 0.5 })));
+    assert.ok(engineRefusal(ask({ encode: { codec: 'prores' } })));
+    assert.ok(engineRefusal(ask({ out: '/p/out/film.mov' })));
+  });
+});
+
+test("a scene's own background is drawn, and a transition the engine lacks sends the film to Chromium", async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-convert-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const scene = (id: string, start: number, extra: object) => ({
+    id,
+    type: 'composition',
+    start,
+    end: start + 1,
+    background: '#123456',
+    elements: [{ id: `${id}-t`, type: 'text', props: { text: 'hi', x: 50, y: 50, color: '#fff' } }],
+    ...extra,
+  });
+  const film = (second: object) => ({
+    version: 2,
+    meta: { width: 100, height: 100, fps: 30, background: '#000000' },
+    elements: [scene('a', 0, {}), scene('b', 1, second)],
+  });
+  const run = (doc: object) => {
+    fs.writeFileSync(path.join(dir, 'compositions', 'f.json'), JSON.stringify(doc));
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-converted-'));
+    const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return {
+      tsx: fs.readFileSync(path.join(out, 'f.tsx'), 'utf8'),
+      missing: (JSON.parse(fs.readFileSync(path.join(out, 'convert.json'), 'utf8')) as { missing: { why: string }[] }).missing,
+    };
+  };
+  const plain = run(film({}));
+  assert.deepEqual(plain.missing, []);
+  assert.match(plain.tsx, /<Rect id="a-ground" x=\{50\} y=\{50\} w=\{100\} h=\{100\} fill="#123456" \/>/);
+  assert.deepEqual(
+    run(film({ transition: { type: 'fade', dur: 0.5 } })).missing.map((m) => m.why),
+    ['transition'],
+  );
+});
