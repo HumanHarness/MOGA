@@ -481,6 +481,9 @@ owner:
   does not pass the compile and lint check is refused at import with the line, the column and the supported way to
   write it. The converter turns old components into the subset where it can and names what it cannot.
 
+The web's part of 1.0 (the engine in a worker, the seams each platform fills, and what blocks the browser today)
+is [web.md](web.md).
+
 Required for 1.0, roughly in order (estimates are rough):
 
 1. The project format switches to TSX: `ops/`, MCP, CLI and the timeline read the source and write it back through

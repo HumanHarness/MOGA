@@ -1,0 +1,332 @@
+# The web in MOGA 1.0
+
+Date: 2026-12-12 · Status: accepted by the owner on 2026-12-12 (design and gap list; nothing here is built yet except the prototypes it cites; each A/B in section 11 still decides its own point)
+
+MOGA 1.0 runs on the desktop and in the browser, with the same engine, the same project and the same pictures. Phones
+come later. This document is how the parts fit so that the browser is not a port done afterwards: which seams the
+engine and the kernel have, what each platform puts behind them, and every place in today's code that stops the web,
+with the change and a rough estimate.
+
+The engine itself is [gpu-engine.md](gpu-engine.md); decoding and export are [media.md](media.md); live sync is
+[sync.md](sync.md) and the TSX format and its sync are `tsx-format.md` (PR 1085). This document only adds what the web
+needs on top of them.
+
+## Context
+
+Decided by the owner before this document:
+
+- **Desktop and web first**, phones after 1.0.
+- **No Chromium stage in 1.0.** Every frame, preview and export alike, is drawn by the wgpu engine.
+- **The engine draws in linear light only.**
+- **Sync stays in TypeScript** (the kernel, Hono RPC, Effect). TSX syncs by way E: the room keeps each composition's
+  tree, and each device writes the TSX back with the canonical printer.
+- **Anything borrowed is A/B tested first** on MOGA's own scenes, as gpu-engine.md items 10 to 12 already say.
+- **No lossy baking.** Baked preview frames are exact.
+
+What already runs in a browser today:
+
+- The engine compiles to `wasm32-unknown-unknown` and draws over WebGPU (`engine/src/web.rs`, `engine/web/check.ts`:
+  70–74 dB against native). Checked again for this document on `feature/wgpu` at fbc806e: it builds with Rust 1.100
+  (oxc 0.162 needs 1.98 or later; the container's 1.97 refused it), 6.5 MB before wasm-bindgen, 1.9 MB gzipped.
+- The kernel (the operation registry, `server/http.ts`, live sync) runs in a worker of the tab, its files in memfs
+  mirrored to OPFS, media read by range (0009-web-trial.md, `web/src/engine-worker.ts`, `web/src/node/handles.ts`).
+- mediabunny demuxes and probes media, and WebCodecs decodes it (`web/src/media.ts`).
+- The TSX tree and printer run in the browser through `oxc-parser`'s Wasm build (PR 1085's thread: 0.6 MB compressed,
+  the same trees as Node on all 60 fixture files), loaded only while a project syncs.
+
+## 1. The shape: the same three parts on both platforms
+
+```
+              Desktop                                    Web (one tab)
+  ┌────────────────────────────────┐       ┌────────────────────────────────────────┐
+  │ Studio (NSH, native)           │       │ Studio (NSH web target), the page      │
+  │  preview: engine view on the   │       │  preview: a canvas handed to the       │
+  │  Studio's own wgpu device      │       │  engine worker (OffscreenCanvas)       │
+  └──────────┬─────────────────────┘       └──────────┬─────────────────────────────┘
+             │ HTTP / Hono RPC                         │ service worker → postMessage
+  ┌──────────▼─────────────────────┐       ┌──────────▼─────────────────────────────┐
+  │ Kernel: Node (`moga serve`)    │       │ Kernel worker: same TS, memfs + OPFS   │
+  │ registry, sync, Effect         │       │ registry, sync, Effect                 │
+  │ moga-format (Wasm in Node)     │       │ moga-format (Wasm)                     │
+  └──────────┬─────────────────────┘       └──────────┬─────────────────────────────┘
+             │ engine protocol                         │ engine protocol (postMessage)
+  ┌──────────▼─────────────────────┐       ┌──────────▼─────────────────────────────┐
+  │ Engine: native process on      │       │ Engine worker: Wasm on WebGPU,         │
+  │ Metal, D3D12, Vulkan, lavapipe │       │ WebCodecs decode and encode            │
+  │ threads for decode and bake    │       │ + decode workers for baked frames      │
+  └────────────────────────────────┘       └────────────────────────────────────────┘
+```
+
+Three rules make the two columns one design:
+
+1. **One engine protocol.** The kernel talks to the engine with the same messages on both platforms: load a project's
+   files, check, draw frame _n_ to a surface or to pixels, export, hand in media, report. Natively it is a long-lived
+   `moga-gpu` process (the Studio's own preview shares the NSH device in-process); on the web it is `postMessage` to
+   the engine worker. `ops/engine-render.ts` spawning one process per render goes.
+2. **The engine does no I/O of its own.** Every byte it reads (sources, pictures, video, fonts, baked frames) comes
+   through a seam the host fills (section 9). Only the seams have `cfg(target_arch)`; the painter, renderer and format
+   compiler have none.
+3. **Nothing waits on a thread that the web does not have.** Anything that blocks natively (a decoder's next frame, an
+   encoder's free buffer, a read back) is asked for and delivered later, on every platform, so the same Rust runs
+   where the only thread is the worker's event loop.
+
+## 2. The engine in the browser: WebGPU only, in a worker
+
+<a id="webgpu"></a>
+_Accepted._
+
+The engine runs as Wasm on WebGPU in a dedicated worker, drawing into an `OffscreenCanvas` the page transfers to it
+(wgpu 29 has `SurfaceTarget::OffscreenCanvas`). The page's thread only lays out the Studio, so a heavy frame never
+stalls a click, and the worker also has WebCodecs and OPFS's synchronous handles, which the page lacks.
+
+Where WebGPU ships (gpuweb's implementation status, read 2026-12-12):
+
+| Browser      | Windows    | macOS                                                               | Linux                                                             | Android                               | iOS / iPadOS |
+| ------------ | ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------- | ------------ |
+| Chrome, Edge | 113+ (x64) | 113+                                                                | Intel Gen12+ (144), NVIDIA on Wayland (147), others behind a flag | Android 12+, ARM/Qualcomm/Intel (121) | (WebKit)     |
+| Safari       |            | 26                                                                  |                                                                   |                                       | 26           |
+| Firefox      | 141        | 145 on macOS 26 Apple silicon, 147 all Apple silicon; Intel Nightly | Nightly only                                                      | behind a pref                         | (WebKit)     |
+
+**No WebGL2 path in 1.0.** The pipelines read storage buffers in fragment shaders, which WebGL2 does not have; a
+WebGL2 path is gpu-engine.md item 11.1 (records in an `Rgba32Uint` texture), 1–2 weeks, adopted only after its A/B
+(runs at all, then frame time against storage buffers, pixels unchanged). Who that leaves out today: Firefox on Linux
+and Android, Chrome on Linux GPUs other than recent Intel and NVIDIA, Windows on ARM, and Apple devices that cannot
+update to 26. They get a clear page: which browsers work, and the desktop app. The desktop has the same rule in reverse:
+no Vulkan/Metal/D3D12, no engine, and lavapipe keeps the headless rule.
+
+**No Wasm threads in 1.0.** Wasm threads need `SharedArrayBuffer`, which needs the page cross-origin isolated
+(COOP/COEP). That blocks pictures, fonts and frames from origins that do not opt in (the Hub's files, a website taken
+as a reference, a provider's relay) unless each sends CORP headers or the page uses `credentialless` COEP (not in
+Safari). wgpu's web objects are also not `Send`. So the engine is single-threaded per worker, and work that wants
+several cores runs in more workers, each with its own small Wasm, handing buffers over by transfer (no copy). The
+engine's own CPU per frame on the 1,331-shape poster is about 5 ms in Chromium (gpu-engine.md); if a scene needs more,
+Wasm threads are a candidate with an A/B (frame time on the poster and moga-promo against the single thread), with
+isolation's cost written next to it.
+
+## 3. TSX in the browser: one Rust format crate, Wasm everywhere TypeScript runs
+
+<a id="tsx"></a>
+_Accepted. Matches tsx-format.md's layers (text → tree, the versioned contract → `Comp`, private to the engine).
+Replaces PR 1085's oxc build (oxc's `wasm32-wasip1` in the web, `web/src/node/oxc.ts`, loaded when a project's sync
+starts); that seam, `TsxFiles.ready` / `tsxReady` in `core/sync-patch.ts`, is where `moga-format` plugs in._
+
+Split `engine/` into two crates:
+
+- **`moga-format`**: oxc parsing, the tree (way E's, `core/tsx-tree.ts`'s contract), the canonical printer, compile to
+  `Comp`, lint and diagnostics. No GPU, no fonts, no files.
+- **`moga-gpu`**: painter, renderer, media and encode seams; it depends on `moga-format`.
+
+`moga-format` builds to one small Wasm module that every TypeScript host loads: Node for the desktop kernel, the CLI and
+MCP; the kernel worker on the web; and the Hub's Worker, where the remote MCP server edits cloud projects (`hub/engine/`).
+So there is exactly one parser and one printer, the engine's, and a tree printed on the web is byte for byte the tree
+printed on a Mac. The engine links the same crate natively and in its own Wasm, so the engine worker compiles the files
+it is handed without asking the kernel.
+
+Why Wasm in Node rather than a native addon: one artefact for Node, browsers and Cloudflare, no per-OS build of an
+addon, and the same bytes everywhere. To A/B before adopting: parse plus print of the 60 fixture files and of the
+largest converted example, Wasm in Node against `oxc-parser`'s native binding (time and resident memory), and the tab's
+`pnpm ui:heavy` with the module loaded (oxc's build reserved 256 MB and slowed `frame.middleMs` from 145 to 234 ms, so
+the crate's Wasm starts with a small initial memory and loads lazily).
+
+The contract: its tree is exactly `TsxTree` (`core/tsx-tree.ts`) and passes `test/tsx-tree.test.ts` and
+`test/web-tsx-parse.test.ts`; its printer gives the same bytes as `printTree`, or both change together; it ignores keys
+it does not know on a tree, such as the room's `$born` on id-array items. In the Hub's Worker it serves views and MCP
+reads; the room keeps merging trees as JSON and never parses on the change path.
+
+## 4. Video decoding: WebCodecs in the engine worker, behind an asking seam
+
+<a id="decode"></a>
+_Accepted._
+
+Today `media::Decoder::frame(i)` returns a frame or blocks, and `media/web.rs` is a stub that says the page hands
+frames in. That cannot run on the web: WebCodecs answers later, on the event loop. The seam becomes what
+`media/ahead.rs` already is natively: the engine **asks for a list of frames** and **takes what has arrived**; a frame
+not back is held by the last one shown (preview) or awaited (export). Natively the reader threads stay behind it; on
+the web a small TypeScript driver in the engine worker demuxes with mediabunny and decodes with `VideoDecoder`, and
+hands each `VideoFrame` in. Only a clip's first frame (or one back in view after a cut) and exports block today; with cut pre-roll (PR 1098) the web preview never blocks, and a web export is an async loop awaiting each frame. `Media::insert` stays the web's way in until the driver lands. AVFoundation, Media Foundation and ffmpeg open a clip by path, so natively the files seam hands them a path. Which frame a still shows stays `still_frames` in Rust, so the web shows the frame a render
+shows, and `moga-media`'s forward and shuffled check gets a web runner (`engine/web/check.ts`).
+
+Into the GPU: `copyExternalImageToTexture` from the `VideoFrame`, with nothing through Wasm memory. For colour, the
+browser's own YUV to RGB conversion differs by browser and GPU, as AVFoundation and ffmpeg already differ (26–30 dB,
+media.md item 9). Candidate: copy the frame's planes (`VideoFrame.copyTo`, NV12 or I420) and convert in our shader from
+the frame's own `colorSpace`, as export already writes NV12 itself. Decided by: PSNR of the same clip's frames on Chrome,
+Safari and native against one reference, and decode-to-texture time at 1080p and 4K.
+
+Codecs: H.264 everywhere; HEVC where the system has a decoder (probed with `VideoDecoder.isConfigSupported` when the
+video is added); ProRes in no browser. A video a browser cannot decode is shown through its proxy (the 720p H.264 copy
+sync.md already keeps for other devices), and the media list says so; export on that device names it.
+
+## 5. Export: the engine's NV12, WebCodecs, mediabunny
+
+<a id="export"></a>
+_Accepted._
+
+The same route as natively (media.md section 4): the engine draws, `encode/nv12.wgsl` writes BT.709 limited-range NV12,
+and a web `encode::Backend` reads the two planes back (`map_async`) into a `VideoFrame` of format `NV12` tagged BT.709,
+encodes it with `VideoEncoder` (`hardwareAcceleration: 'prefer-hardware'`) and muxes MP4 with mediabunny (already a
+dependency). Colour conversion is ours, so a file exported in Safari matches one from a Mac. `submit` becomes
+asynchronous on every platform (rule 3): the encoder's queue (`encodeQueueSize`) is the web's ring of buffers.
+
+- **Rate:** `render`'s CRF maps to `bitrateMode: 'quantizer'` where the browser has it, else to a bitrate from the
+  frame size; fitted against VMAF with `engine/encode-compare.ts` as VideoToolbox's Quality was.
+- **Sound:** mixed in Rust (shared later with iOS, which cannot run ffmpeg either) instead of ffmpeg on the desktop and
+  Web Audio on the web, so both mix the same samples; encoded as AAC by `AudioEncoder` where `isConfigSupported` says
+  so (Chrome on Windows and macOS, Safari 26), Opus otherwise (AAC is optional in WebCodecs; Linux and Firefox are not
+  confirmed).
+- **Alpha:** VP9 with alpha in WebM where the encoder keeps alpha; ProRes stays desktop only.
+
+## 6. Files: OPFS is the store, picked files are copied in
+
+<a id="files"></a>
+_Accepted; the store is built (0009-web-trial.md)._
+
+A project on the web lives in OPFS, as today. Opening a folder of the person's (`showDirectoryPicker`) exists only in
+Chromium, so it is a way to bring files in, not where a project lives: a picked or dropped file is copied into the
+project's `media/`, and a cloud project's bytes arrive through sync. The tab asks `navigator.storage.persist()` when the
+first project is made and shows `storage.estimate()` beside the space used, since a browser may clear an origin that is
+not persisted.
+
+The engine worker reads what it draws straight from OPFS through its own synchronous handles, opened read-only
+(`createSyncAccessHandle({ mode: 'read-only' })`, so several workers and the kernel's mirror can hold one file), a range
+at a time; the kernel only tells it which files. This is the web side of the files seam (section 9).
+
+## 7. Baked frames on the web: the same lossless file, decoded in Wasm workers
+
+<a id="baked-frames"></a>
+_Accepted; prototype measured._
+
+Today the web version bakes a second of preview into an H.264 MP4 (`web/src/store.ts` `BAKED`, `ops/registry/bake.ts`,
+`web/src/serve-baked.ts`). That is lossy, which 1.0 does not accept, and it goes. The web bakes the same frames into
+the same file as the desktop, the live-or-bake work's MOG2 `.rgba.z` (8 bands, each Zstandard over rows predicted from
+the row above, xxh3 checksum), kept in OPFS under the project's `out/baked/`.
+
+Browsers' `DecompressionStream` has no `zstd` (Chrome and Safari: none; Firefox: behind a pref), so the decoder is Wasm.
+Measured in this container (`bench/web-zstd`, 4 cores, Node 26's V8, which Chrome runs; one 3840 × 2160 RGBA frame from
+two Studio screenshots scaled up, zstd level 3):
+
+| Frame                    | Compressed | zstd (C, Wasm) | ruzstd (Rust, Wasm) | Node's native zstd | xxh3 (Wasm) |
+| ------------------------ | ---------- | -------------- | ------------------- | ------------------ | ----------- |
+| dense UI, raw rows       | 4.56 MB    | 31–36 ms       | 95–102 ms           | 48–54 ms           | 5 ms        |
+| dense UI, predicted rows | 2.72 MB    | 31–32 ms       | 127–143 ms          | 33–36 ms           | 4–8 ms      |
+| light UI, raw rows       | 1.62 MB    | 15–17 ms       | 49–53 ms            | 19–21 ms           | 4 ms        |
+| light UI, predicted rows | 1.32 MB    | 16–18 ms       | 98–115 ms           | 25–26 ms           | 5–9 ms      |
+
+So zstd's own C library, compiled to Wasm with clang (`zstd-sys` builds for `wasm32-unknown-unknown` as it is), decodes
+a 4K frame in one thread about as fast as Node's native binding, and 3 to 7 times faster than the pure-Rust decoder.
+Reading 4K at 60 frames a second needs about 2 workers' worth of that; the frame's 8 bands split over a pool of decode
+workers (one fewer than `navigator.hardwareConcurrency`, at most 8, as natively) for the frame the playhead waits on, one
+frame per worker otherwise, as the media thread plans natively. Each worker's decoded bands are transferred to the
+engine worker and written to a texture (`queue.writeTexture`). Still to measure on real machines: the same table in
+Chrome and Safari on the Mac mini, and the whole path to the screen.
+
+Space: a 4K frame is 1.3–2.7 MB here, so a minute of 4K at 60 fps is 5–10 GB. The web bakes at the size the preview
+draws (the canvas's device pixels), which is exact for what is shown; export never reads baked frames. The bake
+budget is a share of `storage.estimate()`'s quota, and the oldest baked stretches go first.
+
+## 8. Fonts and colour
+
+<a id="fonts"></a>
+
+### Fonts: a project draws only with faces it carries
+
+_Accepted._
+
+The browser cannot list the device's fonts (Local Font Access is Chromium only, behind a permission), and a device font
+makes a project draw differently on another computer, in the cloud and on the web. So in 1.0 the engine draws with the
+shipped faces (Roboto, Noto Sans SC, Noto Serif, JetBrains Mono, Google Sans Flex), the project's own fonts (font files
+in the project, synced like media) and fonts from the Hub, and nothing else. The desktop's device lookup (Fontique's
+system collection, `Painter::new(true)`) becomes an action, "add this font to the project", which copies the file
+(saying so when its licence forbids it), never a lookup at draw time. Glyphs stay unhinted everywhere, as now. Emoji
+need a shipped colour font (COLRv1), since every system's differs; gpu-engine.md already lists colour glyphs as textures.
+
+<a id="colour"></a>
+
+### Colour: linear light, one pipeline to screen and to file
+
+_Accepted._
+
+- **Working space:** linear light with Rec. 709 primaries in the RGBA16F working texture; `Blend::Srgb` and its default
+  go (`engine/src/gpu.rs`), and goldens are made again from the engine. Wide gamut (Display P3) and HDR are after 1.0
+  (media.md item 10).
+- **Into it:** pictures are converted from their own profile (a phone's JPEG or PNG is often Display P3); the `image`
+  crate ignores ICC, so a colour transform (`qcms`, pure Rust, Firefox's) is a candidate, A/B on PSNR against a
+  reference conversion and decode time. Video from its own `colorSpace` (section 4).
+- **Out of it:** the present pass encodes once to sRGB for the screen and NV12 BT.709 for files, on both platforms.
+  wgpu 29's web backend sets neither the canvas's `colorSpace` nor its `toneMapping` (read in
+  `wgpu-29.0.4/src/backend/webgpu.rs`, `configure`), so the canvas is sRGB by default, which is what 1.0 needs; wide
+  gamut on the web will need a wgpu change or a configure from TypeScript.
+
+## 9. The seams: what each platform puts behind them
+
+<a id="seams"></a>
+_Accepted._ Everything not in this table is the same code everywhere, with no `cfg(target_arch)`.
+
+| Seam (Rust)            | Desktop                                          | Web                                               | Today                                                             |
+| ---------------------- | ------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------- |
+| Surface                | NSH's device and view; a texture headless        | `OffscreenCanvas` in the engine worker; a texture | `HtmlCanvasElement` only (`web.rs`)                               |
+| Decode (`media`)       | AVFoundation, Media Foundation, ffmpeg, threads  | WebCodecs driver, frames handed in                | blocking `Decoder::frame`; web stub                               |
+| Encode (`encode`)      | VideoToolbox, ffmpeg; NVENC/MF next              | `VideoEncoder` + mediabunny                       | none on wasm                                                      |
+| Files (new)            | a path for decoders that open by path; `std::fs` | OPFS read-only sync handles                       | `std::fs` in `media`, `fonts.rs`, `media/baked.rs`                |
+| Fonts                  | bytes from the project and the shipped faces     | the same bytes                                    | stylesheet paths read from disk (`fonts.rs`); `addFont` on web    |
+| Work in parallel (new) | `std::thread`                                    | a pool of workers, buffers transferred            | `std::thread` in `media/ahead.rs`, `Frames::workers`              |
+| Clock (new)            | `Instant`                                        | `performance.now()` (`web-time`)                  | `std::time::Instant` (panics on wasm32) in `baked.rs`, `ahead.rs` |
+| Read back              | `map_async` + poll                               | `map_async`, awaited                              | both, separately                                                  |
+| Baked frames           | `zstd` crate, threads                            | `zstd-sys` in Wasm, decode workers                | native only                                                       |
+| Sound mix              | Rust mixer                                       | the same Rust                                     | ffmpeg (`ops/sound-mix.ts`), Web Audio on web                     |
+
+CI builds the engine for `wasm32-unknown-unknown` on every PR and runs `engine/web/check.ts` (Wasm against native),
+so a native-only call breaks the build where it is added, not months later. The toolchain is pinned in
+`rust-toolchain.toml` (oxc 0.162 needs Rust 1.98 or later).
+
+## 10. What blocks the web today, and the change
+
+Estimates are one person's working time, rough, and do not count review. Items marked _(1.0)_ are already in
+gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
+
+| #   | Where                                                                                                                                                                                           | What blocks the web                                                   | Change                                                                       | Estimate                          |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------- |
+| 1   | `engine/Cargo.toml` (oxc 0.162)                                                                                                                                                                 | needs Rust 1.98+; nothing pins it, an older toolchain fails           | `rust-toolchain.toml`; wasm32 build and `engine/web/check.ts` in CI          | 1 d                               |
+| 2   | `engine/src/web.rs` `create_engine`                                                                                                                                                             | takes an `HtmlCanvasElement`, so the engine runs on the page's thread | `OffscreenCanvas` and a headless target; the engine worker                   | 3 d                               |
+| 3   | `engine/src/web.rs` API (`load`, `drawAt(seconds)`)                                                                                                                                             | a second API beside the native binaries; seconds, not frames          | the engine protocol (rule 1), frames as (index, rate) with the time work     | 1 wk                              |
+| 4   | `ops/engine-render.ts` (`spawn` of `moga-gpu` per render)                                                                                                                                       | a process per call; nothing like it on the web                        | `EngineHost` in TS: a long-lived process natively, the worker on the web     | 1 wk _(1.0)_                      |
+| 5   | `engine/src/media/mod.rs` `Decoder::frame`, `media/web.rs` stub                                                                                                                                 | decoding blocks; the web cannot                                       | ask-and-take seam (section 4); WebCodecs driver; web runner of `moga-media`  | 2 wk                              |
+| 6   | `media::Backend::open_picture(&Path)`, `fonts.rs` (`std::fs`), `media/baked.rs` (`std::fs::read`)                                                                                               | the engine reads files itself                                         | the files seam: natives keep a path, the web gets OPFS read-only handles     | 4 d                               |
+| 7   | `media/baked.rs`, `media/ahead.rs` (`Instant`, `std::thread`), `Frames::workers`                                                                                                                | compiled out on wasm32, and `Instant` panics there                    | clock and work-in-parallel seams                                             | 2 d                               |
+| 8   | `engine/src/encode/mod.rs` (nothing on wasm32)                                                                                                                                                  | no export in the browser                                              | WebCodecs backend + mediabunny, asynchronous `submit` everywhere             | 2 wk                              |
+| 9   | `ops/sound-mix.ts`, `ops/sound-conform.ts` (ffmpeg), `web/src/audio-mix.ts` (Web Audio)                                                                                                         | two mixers, neither in the engine                                     | a Rust mixer; `AudioEncoder` AAC or Opus                                     | 1.5 wk                            |
+| 10  | `ops/registry/bake.ts` (MP4 seconds), `web/src/store.ts` `BAKED`, `web/src/serve-baked.ts`, `web/src/render.ts`                                                                                 | lossy baked seconds                                                   | MOG2 in OPFS; zstd-sys Wasm decode workers (section 7)                       | 1.5 wk (after live-or-bake lands) |
+| 11  | `Cargo.toml` (`zstd`, `sha2` native only)                                                                                                                                                       | the baked reader is not built for wasm32                              | `zstd-sys` for wasm32 (works, `bench/web-zstd`); xxh3 is pure Rust           | 1 d                               |
+| 12  | `engine/src/gpu.rs` `Blend::Srgb` default                                                                                                                                                       | not linear light                                                      | linear only; goldens again                                                   | 3 d                               |
+| 13  | `media::decode_picture` (`image`, no ICC)                                                                                                                                                       | phone pictures in Display P3 drawn as sRGB                            | colour transform on decode (candidate `qcms`, A/B)                           | 3 d                               |
+| 14  | `Painter::new(true)` (device fonts at draw time)                                                                                                                                                | draws differently on the web and other computers                      | project fonts; "add to project" on the desktop; shipped emoji face           | 1 wk                              |
+| 15  | `ops/media-info.ts`, `references.ts`, `thumb.ts`, `placeholder.ts`, `registry/look.ts`, `registry/new-project.ts`, `registry/clip-timeline.ts`, `library-sort.ts`, `proxy.ts` (ffmpeg, ffprobe) | each spawns ffmpeg or ffprobe; the web stubs them                     | probe and stills through mediabunny or the engine; proxies through WebCodecs | 2 wk                              |
+| 16  | `web/src/node/oxc.ts`, `ops/tsx-parse.ts` (oxc's own builds)                                                                                                                                    | two parsers and printers, the engine's and oxc's                      | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk                            |
+| 17  | `web/src/stage-*.ts`, `chromium.ts`, `export.ts`, `export-frames.ts`, `inline.ts`, `sheet.ts`                                                                                                   | the stage iframe, snapdom capture and its media bridge                | deleted once the preview, stills and export are the engine's                 | 3 d _(1.0)_                       |
+| 18  | Studio preview (`studio/features/preview-stage.ts`, `stage-view.tsx`)                                                                                                                           | draws the stage page                                                  | an engine view: NSH device natively, the worker's canvas on the web          | 3–4 wk _(1.0)_                    |
+| 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
+
+The web's own part (rows 1–3, 5–11, 13–16, 19, without the shared 1.0 items) is about 14 weeks of one person's work.
+Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
+through the worker.
+
+## 11. A/B tests before adopting
+
+Each is measured on the poster, moga-promo and extract taste, on the Mac mini (Chrome, Safari) and BEAR-PC (Chrome),
+and written into the section it decides:
+
+1. `moga-format` as Wasm in Node against `oxc-parser`'s native binding: time and memory (section 3).
+2. Our YUV to RGB from planes against the browser's conversion: PSNR across browsers, time per frame (section 4).
+3. Baked frames: the table in section 7 in Chrome and Safari, then frames shown per second at 4K and 1080p.
+4. `VideoEncoder` quantizer or bitrate against VMAF, as VideoToolbox was fitted (section 5).
+5. `qcms` against a reference conversion for Display P3 pictures (section 8).
+6. Later, if a scene needs it: Wasm threads with isolation against workers (section 2); WebGL2 data textures
+   (gpu-engine.md 11.1).
+
+## Open questions
+
+- **Safari's OPFS limits.** How much an origin may keep before Safari asks or clears it, and whether `persist()` is
+  honoured; to measure on the Mac before baked frames are budgeted there.
+- **Hub previews.** The Hub draws package previews and covers with the stage (`/v1/stage/<hash>`); with the stage gone,
+  they are drawn by the engine in the browser or by a headless engine in the cloud. Not a web blocker, but the same
+  switch.
+- **AAC on Linux and Firefox.** WebCodecs leaves AAC optional; if a browser has none, MP4 with Opus or a WebM file.
