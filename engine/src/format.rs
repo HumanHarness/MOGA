@@ -823,6 +823,8 @@ const GROUP: &[Spec] = &[
     p("mask", Type::Mask, false, None),
     // its children's time as a value of its own (a time remap), in place of speed and offset
     p("time", Type::Number, true, None),
+    // its children seen only on frames of this rate, as a composition keeps its own frames inside another
+    p("fps", Type::Number, false, Some((0.0, 1000.0))),
     // a w × h box from (0, 0), which `clip` keeps its children inside
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
@@ -2836,6 +2838,7 @@ impl Comp {
                     ("h", num(self.height)),
                     ("clip", Param::Fixed(Value::Bool(true))),
                     ("duration", num(self.duration)),
+                    ("fps", num(self.fps)),
                 ]),
                 children,
             }],
@@ -3319,6 +3322,12 @@ impl Node {
                 } else {
                     (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
                 };
+                let fps = self.num("fps", t, 0.0);
+                let (inner_t, inner_fps) = if fps > 0.0 {
+                    ((inner_t * fps + 1e-6).floor() / fps, fps)
+                } else {
+                    (inner_t, t.fps)
+                };
                 // a group places its children: T(x, y) · R · S, its opacity over all of them as one
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let k = place.scale;
@@ -3360,6 +3369,7 @@ impl Node {
                 });
                 let inner = At {
                     t: inner_t,
+                    fps: inner_fps,
                     dx: 0.0,
                     dy: 0.0,
                     cam: through,

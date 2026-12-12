@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { layerProps, nestedTime, resolve } from '../core/core.ts';
+import { duration, layerProps, nestedTime, resolve } from '../core/core.ts';
 import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
@@ -33,7 +33,7 @@ const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3
 const media = (src: string) => path.relative(out, path.resolve(dir, src.replace(/^\.?\//, '')));
 
 /** how far a written value may stray from the frame it stands for */
-const TOLERANCE: Record<string, number> = { opacity: 0.002, scale: 0.0005, progress: 0.002, trimStart: 0.001, trimEnd: 0.001, volume: 0.002 };
+const TOLERANCE: Record<string, number> = { opacity: 0.002, scale: 0.0005, progress: 0.002, trimStart: 0.001, trimEnd: 0.001, volume: 0.002, time: 0.0005 };
 const tolerance = (prop: string) => TOLERANCE[prop] ?? 0.05;
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
 const str = (s: string) => JSON.stringify(s);
@@ -382,8 +382,18 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const cw = child.meta.width,
         ch = child.meta.height;
       if (Number(p0.w) && (Number(p0.w) !== cw || Number(p0.h) !== ch)) why('nested composition shown at another size');
-      // its own time, frame by frame, as core reads it (held on its first frame before it starts); past its end it is gone
-      const tf = (n: number) => nestedTime(P(n), n / fps - l.start, child);
+      // its own time, as core reads it (held on its first frame before it starts); past its end it is gone. Core
+      // floors it onto the child's frames, a stair no line follows: the line is written, and the engine floors it the
+      // same way (a composition used as a component keeps its own frames)
+      const end = duration(child) - 1 / child.meta.fps;
+      const tf = (n: number) => {
+        const on = nestedTime(P(n), n / fps - l.start, child);
+        if (on === null) return null;
+        const q = P(n);
+        const t = (Number(q.in) || 0) + Math.max(0, n / fps - l.start - (Number(q.start) || 0)) * (q.rate === undefined ? 1 : Number(q.rate));
+        if (q.loop) return on;
+        return Math.max(0, q.hold ? Math.min(t, end) : t);
+      };
       let last = n1;
       while (last >= n0 && tf(last) === null) last--;
       if (last < n0) break;
