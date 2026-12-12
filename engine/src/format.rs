@@ -382,6 +382,343 @@ pub struct Node {
     pub memo: Memo,
 }
 
+impl Compiler<'_, '_> {
+    /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
+    fn wire(&mut self, el: &JSXElement, output: bool) {
+        let tag = if output { "Output" } else { "Draw" };
+        let layer = self.layer.clone().unwrap_or_default();
+        let mut id = None;
+        let mut refs = None;
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                self.error(
+                    "not-literal",
+                    &format!("<{tag}> takes `id` and `in`, written out"),
+                    a.span(),
+                    Some(&layer),
+                    None,
+                    None,
+                );
+                continue;
+            };
+            match (attr_name(a).as_str(), &a.value) {
+                ("id", Some(JSXAttributeValue::StringLiteral(s)))
+                    if !s.value.as_str().unwrap_or("").is_empty() =>
+                {
+                    id = s.value.as_str().map(str::to_owned)
+                }
+                ("in", Some(JSXAttributeValue::ExpressionContainer(c))) => {
+                    refs = c
+                        .expression
+                        .as_expression()
+                        .map(|x| self.refs(unparen(x), tag, &layer, output));
+                }
+                (name, _) => self.error(
+                    "unknown-prop",
+                    &format!("<{tag}> takes `id` and `in`, not `{name}`"),
+                    a.span,
+                    Some(&layer),
+                    Some(&name.to_owned()),
+                    Some(if output {
+                        "a layer's transform, matte and blend are written on its <Layer> tag".into()
+                    } else {
+                        "Draw only lists what it stacks: in={[ref(\"a\"), ref(\"b\")]}".into()
+                    }),
+                ),
+            }
+        }
+        let Some(id) = id else {
+            let mut d = self.diag(
+                Severity::Error,
+                "missing-id",
+                format!("<{tag}> has no id; every element needs one, so edits and references can find it"),
+                el.opening_element.span,
+            );
+            d.suggestion = Some(format!(
+                "add id=\"{}\"",
+                if output { "out" } else { "draw" }
+            ));
+            self.out.diagnostics.push(d);
+            return;
+        };
+        let refs = refs.unwrap_or_else(|| {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` names nothing; write what it takes in `in`"),
+                el.opening_element.span,
+                Some(&layer),
+                Some("in"),
+                Some(if output {
+                    "in={ref(\"draw\")}".into()
+                } else {
+                    "in={[ref(\"a\"), ref(\"b\")]}".into()
+                }),
+            );
+            vec![]
+        });
+        self.wires.push(Wire {
+            output,
+            id,
+            span: el.span,
+            refs,
+        });
+    }
+
+    /// `ref("a")`, or `[ref("a"), ref("b")]` where a list is taken: the ids named, each with where it is written.
+    fn refs(&mut self, x: &Expression, tag: &str, layer: &str, one: bool) -> Vec<(String, Span)> {
+        let one_ref = |x: &Expression| -> Option<(String, Span)> {
+            let Expression::CallExpression(c) = x else {
+                return None;
+            };
+            let Expression::Identifier(f) = &c.callee else {
+                return None;
+            };
+            if f.name != "ref" || c.arguments.len() != 1 {
+                return None;
+            }
+            match c.arguments[0].as_expression().map(unparen) {
+                Some(Expression::StringLiteral(s)) => {
+                    Some((s.value.as_str().unwrap_or("").to_owned(), c.span))
+                }
+                _ => None,
+            }
+        };
+        let shape = if one {
+            "in={ref(\"draw\")}"
+        } else {
+            "in={[ref(\"a\"), ref(\"b\")]}"
+        };
+        let items: Vec<&Expression> = match x {
+            Expression::ArrayExpression(a) if !one => a
+                .elements
+                .iter()
+                .filter_map(|e| e.as_expression())
+                .collect(),
+            other => vec![other],
+        };
+        let mut out = vec![];
+        for it in items {
+            match one_ref(unparen(it)) {
+                Some(r) => out.push(r),
+                None => self.error(
+                    "bad-ref",
+                    &format!("<{tag}>'s `in` names nodes as {shape}"),
+                    it.span(),
+                    Some(layer),
+                    Some("in"),
+                    None,
+                ),
+            }
+        }
+        out
+    }
+
+    /// What a `<Layer>` draws: the nodes its `<Draw>` lists, in that order, when its `<Output>` shows that Draw.
+    /// Nothing else is drawn, and each node left out, each name that is not a node above, and a missing Draw or
+    /// Output is said where it is written.
+    fn drawn(&mut self, el: &JSXElement, layer: &str, nodes: Vec<Node>) -> Vec<Node> {
+        let wires = std::mem::take(&mut self.wires);
+        let (outs, draws): (Vec<&Wire>, Vec<&Wire>) = wires.iter().partition(|w| w.output);
+        // where each node is written, for what comes below what
+        let mut at: HashMap<String, u32> = HashMap::new();
+        for ch in &el.children {
+            if let JSXChild::Element(e) = ch
+                && let Some(id) = literal_id(e)
+            {
+                at.entry(id).or_insert(e.span.start);
+            }
+        }
+        let close = el
+            .closing_element
+            .as_ref()
+            .map(|c| c.span.start)
+            .unwrap_or(el.span.end);
+        let indent = {
+            let line = self.src[..close as usize]
+                .rfind('\n')
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let pad: String = self.src[line..close as usize]
+                .chars()
+                .take_while(|c| *c == ' ')
+                .collect();
+            format!("{pad}  ")
+        };
+        if draws.len() != 1 || outs.len() != 1 {
+            let listed: Vec<String> = nodes.iter().map(|n| format!("ref(\"{}\")", n.id)).collect();
+            let mut text = String::new();
+            if draws.is_empty() {
+                text += &format!(
+                    "{indent}<Draw id=\"draw\" in={{[{}]}} />\n",
+                    listed.join(", ")
+                );
+            }
+            if outs.is_empty() {
+                let d = draws.first().map(|w| w.id.as_str()).unwrap_or("draw");
+                text += &format!("{indent}<Output id=\"out\" in={{ref(\"{d}\")}} />\n");
+            }
+            let line_start = self.src[..close as usize]
+                .rfind('\n')
+                .map(|i| i as u32 + 1)
+                .unwrap_or(close);
+            let fix = (!text.is_empty()).then(|| Splice {
+                start: line_start,
+                end: line_start,
+                text,
+            });
+            for (code, n, what) in [
+                (
+                    "draw-missing",
+                    draws.len(),
+                    "a <Draw> listing the nodes it stacks",
+                ),
+                (
+                    "output-missing",
+                    outs.len(),
+                    "an <Output> naming the picture it shows",
+                ),
+            ] {
+                if n == 1 {
+                    continue;
+                }
+                let mut d = self.diag(
+                    Severity::Error,
+                    code,
+                    if n == 0 {
+                        format!("<Layer> `{layer}` draws nothing: it has no {}", &what[2..])
+                    } else {
+                        format!("<Layer> `{layer}` has {n}; it takes exactly one: {what}")
+                    },
+                    el.opening_element.span,
+                );
+                d.element = Some(layer.to_owned());
+                if n == 0 {
+                    d.suggestion = Some(format!("write {what} before </Layer>"));
+                    // one splice writes both; it is applied once
+                    d.fix = fix.clone();
+                    if let Some(f) = fix.clone()
+                        && !self.fixes.contains(&f)
+                    {
+                        self.fixes.push(f);
+                    }
+                }
+                self.out.diagnostics.push(d);
+            }
+            return vec![];
+        }
+        let (draw, out) = (draws[0], outs[0]);
+        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        let mut drawn = vec![];
+        let mut ok = true;
+        for (r, span) in &draw.refs {
+            match nodes.iter().find(|n| n.id == *r) {
+                Some(n) if at.get(r).is_some_and(|a| *a > draw.span.start) => {
+                    let _ = n;
+                    ok = false;
+                    self.error(
+                        "node-order",
+                        &format!("`{r}` is written below the <Draw> that takes it; an input is written above"),
+                        *span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("move `{r}` above <Draw>")),
+                    );
+                }
+                Some(n) => drawn.push(n.clone()),
+                None => {
+                    ok = false;
+                    self.error(
+                        "node-missing",
+                        &format!("<Draw> names `{r}`, which is not a node of layer `{layer}`"),
+                        *span,
+                        Some(layer),
+                        Some("in"),
+                        closest(r, &ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                    );
+                }
+            }
+        }
+        if draw.refs.is_empty() {
+            ok = false;
+        }
+        match out.refs.as_slice() {
+            [(r, _)] if *r == draw.id => {}
+            [(r, span)] => {
+                ok = false;
+                self.error(
+                    "node-type",
+                    &format!("<Output> takes a picture; `{r}` is not one (in this layer only <Draw> `{}` makes one)", draw.id),
+                    *span,
+                    Some(layer),
+                    Some("in"),
+                    Some(format!("in={{ref(\"{}\")}}", draw.id)),
+                );
+            }
+            _ => ok = false,
+        }
+        if out.span.start < draw.span.start {
+            ok = false;
+            self.error(
+                "node-order",
+                &format!(
+                    "<Output> `{}` is written above the <Draw> it shows; an input is written above",
+                    out.id
+                ),
+                out.span,
+                Some(layer),
+                None,
+                Some("move <Output> to the end of the layer".into()),
+            );
+        }
+        for n in &nodes {
+            if !draw.refs.iter().any(|(r, _)| *r == n.id) {
+                let mut d = self.diag(
+                    Severity::Warning,
+                    "unused",
+                    format!(
+                        "`{}` is not drawn: <Draw> `{}` does not list it and no node takes it",
+                        n.id, draw.id
+                    ),
+                    at.get(&n.id)
+                        .map(|a| Span::new(*a, *a))
+                        .unwrap_or(draw.span),
+                );
+                d.element = Some(layer.to_owned());
+                d.suggestion = Some(format!(
+                    "add ref(\"{}\") to <Draw>'s in, connect it, or delete it",
+                    n.id
+                ));
+                self.out.diagnostics.push(d);
+            }
+        }
+        if ok { drawn } else { vec![] }
+    }
+}
+
+/// An element's `id="…"`, as written.
+fn literal_id(e: &JSXElement) -> Option<String> {
+    e.opening_element.attributes.iter().find_map(|a| match a {
+        JSXAttributeItem::Attribute(a) if attr_name(a) == "id" => match &a.value {
+            Some(JSXAttributeValue::StringLiteral(s)) => s.value.as_str().map(str::to_owned),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Why a `<Layer>` cannot hold an element with this tag, if it cannot: a layer holds nodes (shapes, text, path
+/// operations, copies and layout), never a picture, a sound, a control or another layer.
+fn layer_refuses(tag: &str) -> Option<&'static str> {
+    match tag {
+        "Layer" => Some("a layer is never inside a layer"),
+        "Video" | "Image" => Some("a picture is a layer of its own"),
+        "Audio" => Some("a sound is a layer of its own"),
+        "Camera" | "Null" => Some("a control is a layer of its own"),
+        "Composition" => Some("a composition is a file of its own, imported as a layer"),
+        _ => None,
+    }
+}
+
 /// An element's outline, worked out once when neither it nor anything under it changes with time. A copy starts empty.
 #[derive(Default)]
 pub struct Memo(
@@ -1752,6 +2089,9 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Xor" => Some(Kind::Xor),
         "Text" => Some(Kind::Text),
         "Group" => Some(Kind::Group),
+        // After Effects' shape layer: shapes and text that move together, drawn as a group is (tsx-expressions.md,
+        // layers and nodes); `layer-holds` keeps pictures and other layers out of it
+        "Layer" => Some(Kind::Group),
         "Row" => Some(Kind::Row),
         "Column" => Some(Kind::Column),
         "Grade" => Some(Kind::Grade),
@@ -1778,6 +2118,7 @@ const TAGS: &[&str] = &[
     "Xor",
     "Text",
     "Group",
+    "Layer",
     "Row",
     "Column",
 ];
@@ -1939,6 +2280,8 @@ fn compile_file(
         locals: vec![],
         own: None,
         clip: vec![],
+        layer: None,
+        wires: vec![],
         parents: HashMap::new(),
         measures: vec![],
     };
@@ -2087,6 +2430,18 @@ struct Compiler<'s, 'r> {
     parents: HashMap<String, Span>,
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
+    /// the `<Layer>` being read, when inside one: what a layer may hold is checked against it (`layer-holds`)
+    layer: Option<String>,
+    /// the `<Draw>` and `<Output>` read in the layer being read, in source order
+    wires: Vec<Wire>,
+}
+
+/// A `<Draw>` or an `<Output>` in a layer: its id, where it is, and the nodes its `in` names.
+struct Wire {
+    output: bool,
+    id: String,
+    span: Span,
+    refs: Vec<(String, Span)>,
 }
 
 /// A measure an expression reads: in element `el`'s `param`, where element `id` is (its depth, when `depth`).
@@ -2856,6 +3211,27 @@ impl Compiler<'_, '_> {
     /// One element and what it holds.
     fn element(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
         let tag = tag_name(el);
+        if let Some(layer) = self.layer.clone() {
+            if let Some(why) = layer_refuses(&tag) {
+                self.error(
+                    "layer-holds",
+                    &format!("<Layer> `{layer}` holds <{tag}>: {why}"),
+                    el.opening_element.name.span(),
+                    Some(&layer),
+                    None,
+                    Some(if tag == "Layer" {
+                        "put it beside this layer, in the composition".into()
+                    } else {
+                        "make it a layer of its own, beside this one; several pictures together are a composition".into()
+                    }),
+                );
+                return None;
+            }
+            if tag == "Draw" || tag == "Output" {
+                self.wire(el, tag == "Output");
+                return None;
+            }
+        }
         if let Some(c) = self.components.get(&tag).cloned() {
             return self.instance(el, &tag, &c);
         }
@@ -2902,7 +3278,18 @@ impl Compiler<'_, '_> {
             if timed {
                 self.clip.push(clip);
             }
-            let children = self.children(el, &id);
+            let outer_layer = if tag == "Layer" {
+                self.layer.replace(id.clone())
+            } else {
+                self.layer.clone()
+            };
+            let outer_wires = std::mem::take(&mut self.wires);
+            let mut children = self.children(el, &id);
+            if tag == "Layer" {
+                children = self.drawn(el, &id, children);
+            }
+            self.wires = outer_wires;
+            self.layer = outer_layer;
             if timed {
                 self.clip.pop();
             }
@@ -2932,7 +3319,7 @@ impl Compiler<'_, '_> {
             {
                 self.error(
                         "unexpected-children",
-                        &format!("<{tag}> takes no children; only <Group>, <Row>, <Column>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
+                        &format!("<{tag}> takes no children; only <Layer>, <Group>, <Row>, <Column>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
                         el.span,
                         Some(&id),
                         None,
@@ -7487,6 +7874,150 @@ pub use crate::eval::keys::sample;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A composition holding one `<Layer>` whose body is `body`.
+    fn layer(body: &str) -> String {
+        format!(
+            r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Layer id="card" x={{320}} y={{180}}>
+{body}
+    </Layer>
+  </Composition>
+);"##
+        )
+    }
+
+    const SHAPES: &str = r##"      <Ellipse id="ring" w={64} h={64} fill="#f5a524" />
+      <Rect id="bar" w={30} h={90} fill="#2a3a6a" />"##;
+
+    fn codes(out: &Output) -> Vec<&'static str> {
+        out.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn a_layer_draws_what_its_draw_lists_as_a_group_would() {
+        let src = layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        ));
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let group = compile(&format!(
+            r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Group id="card" x={{320}} y={{180}}>
+{SHAPES}
+    </Group>
+  </Composition>
+);"##
+        ));
+        assert!(group.diagnostics.is_empty(), "{:?}", group.diagnostics);
+        let (a, b) = (out.comp.unwrap(), group.comp.unwrap());
+        assert_eq!(
+            format!("{:?}", a.frame(0.5).items),
+            format!("{:?}", b.frame(0.5).items)
+        );
+    }
+
+    #[test]
+    fn draw_order_is_the_stacking_and_what_it_leaves_out_is_not_drawn() {
+        let both = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"bar\"), ref(\"ring\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        let one = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert_eq!(codes(&both), Vec::<&str>::new());
+        let ids = |o: &Output| -> Vec<String> {
+            o.comp.as_ref().unwrap().nodes[0]
+                .children
+                .iter()
+                .map(|n| n.id.clone())
+                .collect()
+        };
+        assert_eq!(ids(&both), ["bar", "ring"]);
+        assert_eq!(ids(&one), ["bar"]);
+        let unused: Vec<&Diagnostic> = one
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "unused")
+            .collect();
+        assert_eq!(unused.len(), 1);
+        assert_eq!(unused[0].severity, Severity::Warning);
+        assert!(unused[0].message.contains("`ring` is not drawn"));
+    }
+
+    #[test]
+    fn a_layer_without_draw_or_output_draws_nothing_and_the_fix_writes_them() {
+        let src = layer(SHAPES);
+        let out = compile(&src);
+        assert_eq!(codes(&out), ["draw-missing", "output-missing"]);
+        let fixed = out.fixed.expect("a fix");
+        assert!(
+            fixed.contains("<Draw id=\"draw\" in={[ref(\"ring\"), ref(\"bar\")]} />"),
+            "{fixed}"
+        );
+        assert!(
+            fixed.contains("<Output id=\"out\" in={ref(\"draw\")} />"),
+            "{fixed}"
+        );
+        let again = compile(&fixed);
+        assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+        assert_eq!(again.comp.unwrap().nodes[0].children.len(), 2);
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_node_above_is_said_where_it_is_written() {
+        let missing = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"rnig\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        let d = missing
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "node-missing")
+            .expect("node-missing");
+        assert_eq!(d.suggestion.as_deref(), Some("did you mean ref(\"ring\")?"));
+        let below = compile(&layer(
+            "      <Draw id=\"draw\" in={[ref(\"ring\")]} />\n      <Ellipse id=\"ring\" w={64} h={64} fill=\"#f5a524\" />\n      <Output id=\"out\" in={ref(\"draw\")} />",
+        ));
+        assert!(
+            codes(&below).contains(&"node-order"),
+            "{:?}",
+            below.diagnostics
+        );
+        let wrong = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\")]}} />\n      <Output id=\"out\" in={{ref(\"ring\")}} />"
+        )));
+        assert!(
+            codes(&wrong).contains(&"node-type"),
+            "{:?}",
+            wrong.diagnostics
+        );
+    }
+
+    #[test]
+    fn the_layers_fixture_compiles_clean() {
+        let out = compile(include_str!("../fixture/source/layers.tsx"));
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        let drawn: Vec<usize> = c.nodes.iter().map(|n| n.children.len()).collect();
+        assert_eq!(drawn, [3, 2]);
+    }
+
+    #[test]
+    fn a_layer_holds_nodes_never_pictures_or_layers() {
+        let out = compile(&layer(
+            "      <Layer id=\"inner\" />\n      <Video id=\"v\" src=\"a.mp4\" />\n      <Draw id=\"draw\" in={[]} />\n      <Output id=\"out\" in={ref(\"draw\")} />",
+        ));
+        let holds: Vec<&str> = out
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "layer-holds")
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(holds.len(), 2, "{:?}", out.diagnostics);
+        assert!(holds[0].contains("never inside a layer") && holds[1].contains("picture"));
+    }
 
     #[test]
     fn a_grade_holding_shapes_changes_only_what_is_behind_them() {
