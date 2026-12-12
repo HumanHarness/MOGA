@@ -562,6 +562,11 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     );
     depth++;
   }
+  // an idle element bobs, as the stage's paintLayer bobs it: 6 px, 0.3 times a second, phased by its id's length
+  if (l.idle) {
+    w.line(depth, `<Group id=${str(l.id + '@idle')} y={(t) => sin((t + ${sec(t0 - l.start)}) * ${sec(Math.PI * 2 * 0.3)} + ${l.id.length}) * 6}>`);
+    depth++;
+  }
   const p0 = P(n0);
   const place = some([
     A('x'),
@@ -576,7 +581,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   if (l.fixed) place.push('fixed');
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
   if (l.motionBlur) place.push(`motionBlur={${l.motionBlur === true ? 180 : Number(l.motionBlur) || 180}}`);
-  if (l.idle) why('idle bob');
   const varies = (k: string) => {
     const v = P(n0)[k];
     for (let n = n0; n <= n1; n++) if (P(n)[k] !== v) return true;
@@ -824,6 +828,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     w.lines.length = before;
     depth--;
   } else if (clip) w.line(--depth, '</Group>');
+  if (l.idle) w.line(--depth, '</Group>');
   if (windowed) w.line(depth - 1, '</Group>');
 }
 
