@@ -1214,6 +1214,25 @@ impl Painter {
                     );
                 }
             }
+            // each unit's extent along this line, so a unit scales and turns about its own middle (a word as one
+            // inline-block, as the stage's spans are)
+            let mut spans: HashMap<usize, (f64, f64)> = HashMap::new();
+            if !unit_of.is_empty() {
+                for item in line.items() {
+                    let PositionedLayoutItem::GlyphRun(run) = item else {
+                        continue;
+                    };
+                    let mut x = run.offset() as f64;
+                    for c in run.run().visual_clusters() {
+                        let adv = c.advance() as f64;
+                        if let Some(u) = unit_of.get(c.text_range().start).copied().flatten() {
+                            let e = spans.entry(u).or_insert((f64::MAX, f64::MIN));
+                            *e = (e.0.min(x), e.1.max(x + adv));
+                        }
+                        x += adv;
+                    }
+                }
+            }
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(run) = item else {
                     continue;
@@ -1305,11 +1324,8 @@ impl Painter {
                     let mut masked = false;
                     let mut turn: Option<(f64, f64, f64)> = None;
                     if let Some(&(byte, adv)) = starts.get(gi)
-                        && let Some(look) = unit_of
-                            .get(byte)
-                            .copied()
-                            .flatten()
-                            .and_then(|u| s.units.get(u))
+                        && let Some(u) = unit_of.get(byte).copied().flatten()
+                        && let Some(look) = s.units.get(u)
                     {
                         // scaled about the middle of its advance, half way up the em box (or at its origin down the
                         // line's box)
@@ -1322,7 +1338,10 @@ impl Painter {
                             }
                             None => -(s.size as f64) * 0.35,
                         };
-                        let cx = adv as f64 / 2.0;
+                        let cx = match spans.get(&u) {
+                            Some(&(x0, x1)) => (x0 + x1) / 2.0 - g.x as f64,
+                            None => adv as f64 / 2.0,
+                        };
                         if let Some(deg) = look.rotate_x.filter(|d| d.abs() > 1e-6) {
                             turn = Some((cx, cy, deg.to_radians()));
                         }
