@@ -1,0 +1,189 @@
+// The transform box on the frame (docs/decisions/timeline.md §7.19): transform_elements moves, scales and turns elements
+// around a pivot, or moves one's anchor without moving it on the frame; a keyframed value gets a keyframe at the moment
+// shown, one without changes where it rests; one change, one undo. And the box math the Studio and the wgpu engine share.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+import { apply, inQuad, invert, multiply, placementMatrix, quadOf, type PreviewBox } from '../core/preview-boxes.ts';
+import { changed, dragTo, grab, handleBox, handles, placementOf } from '../core/transform-gesture.ts';
+import type { Doc } from '../core/types.ts';
+import { tmpProject } from './helpers.ts';
+
+const ctx = createContext(tmpProject());
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+const meta = { width: 200, height: 100, fps: 10, duration: 10 };
+const el = (id: string) => (ctx.project.get('compositions', 'tf') as Doc).elements!.find((e) => e.id === id)!;
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.02, `${a} ≈ ${b}`);
+
+test('transform_elements: move, scale and turn around a pivot; keyframed values get a keyframe; one undo', async () => {
+  await run('put_composition', {
+    name: 'tf',
+    composition: {
+      version: 2,
+      meta,
+      elements: [
+        { id: 'a', type: 'shape', props: { x: 50, y: 50, w: 20, h: 20 } },
+        { id: 'b', type: 'shape', props: { x: 150, y: 50, w: 20, h: 20 } },
+        { id: 'k', type: 'shape', start: 1, props: { x: 0, y: 50, w: 10, h: 10 }, anim: [{ prop: 'x', from: 0, to: 100, at: 0, dur: 4, ease: 'linear' }] },
+        { id: 'g', type: 'composition', elements: [{ id: 'inner', type: 'shape', props: { x: 1, y: 1, w: 2, h: 2 } }] },
+      ],
+    },
+  });
+  await run('transform_elements', { composition: 'tf', elements: ['a'], at: 0, move: { x: 10, y: -5 } });
+  assert.deepEqual([el('a').props!.x, el('a').props!.y], [60, 45]);
+  // a and b turned a quarter clockwise and doubled around the point between them
+  await run('transform_elements', { composition: 'tf', elements: ['a', 'b'], at: 0, scale: 2, rotate: 90, pivot: { x: 100, y: 50 } });
+  near(el('a').props!.x as number, 110);
+  near(el('a').props!.y as number, -30);
+  near(el('b').props!.x as number, 100);
+  near(el('b').props!.y as number, 150);
+  assert.deepEqual([el('b').props!.scale, el('b').props!.rotate], [2, 90]);
+  await run('undo', {});
+  assert.deepEqual([el('a').props!.x, el('b').props!.x, el('b').props!.scale], [60, 150, undefined]);
+  // k's x is keyframed: at 3 s (2 s into k, x = 50 there) a keyframe goes in with 50 + 20; y rests where it is
+  await run('transform_elements', { composition: 'tf', elements: ['k'], at: 3, move: { x: 20, y: 5 } });
+  const xs = el('k').anim!.filter((s) => s.prop === 'x');
+  assert.deepEqual(
+    xs.map((s) => [s.at, s.from, s.to]),
+    [
+      [0, 0, 70],
+      [2, 70, 100],
+    ],
+  );
+  assert.equal(el('k').props!.y, 55);
+  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['k'], at: 0.5, move: { x: 1, y: 0 } }), /not drawn at 0.5s/);
+  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['inner'], at: 0, move: { x: 1, y: 0 } }), /inside a group/);
+  await assert.rejects(run('transform_elements', { composition: 'tf', elements: ['a'], at: 0 }), /takes move, scale, rotate or anchor/);
+});
+
+test('transform_elements anchor: the anchor moves, the element stays where it is drawn', async () => {
+  await run('put_composition', {
+    name: 'tf',
+    composition: { version: 2, meta, elements: [{ id: 'r', type: 'shape', props: { x: 100, y: 50, w: 40, h: 20, scale: 2, rotate: 90 } }] },
+  });
+  const before = (p: Record<string, number>) => placementMatrix({ anchorX: 20, anchorY: 10, ...p } as never);
+  const m0 = before(el('r').props as never);
+  await run('transform_elements', { composition: 'tf', elements: ['r'], at: 0, anchor: { x: 0, y: 0 } });
+  const p = el('r').props as Record<string, number>;
+  assert.deepEqual([p.anchorX, p.anchorY], [0, 0]);
+  const m1 = placementMatrix(p as never);
+  // every corner is where it was
+  for (const [a, b] of quadOf(m0, 40, 20).map((q, k) => [q, quadOf(m1, 40, 20)[k]!] as const)) {
+    near(a[0], b[0]);
+    near(a[1], b[1]);
+  }
+  await assert.rejects(
+    run('transform_elements', { composition: 'tf', elements: ['r'], at: 0, anchor: { x: 0, y: 0 }, move: { x: 1, y: 1 } }),
+    /anchor goes alone/,
+  );
+});
+
+test('preview box math: placement, inverse, quads', () => {
+  const m = placementMatrix({ x: 100, y: 50, scale: 2, rotate: 90, anchorX: 20, anchorY: 10 });
+  assert.deepEqual(
+    apply(m, [20, 10]).map((v) => Math.round(v)),
+    [100, 50],
+  );
+  // the top-left corner, (−20, −10) from the anchor, scaled 2 and turned clockwise a quarter: (+20, −40)
+  assert.deepEqual(
+    apply(m, [0, 0]).map((v) => Math.round(v)),
+    [120, 10],
+  );
+  const back = multiply(invert(m)!, m);
+  assert.deepEqual(
+    back.map((v) => Math.round(v * 1e6) / 1e6 || 0),
+    [1, 0, 0, 1, 0, 0],
+  );
+  const q = quadOf(m, 40, 20);
+  assert.ok(inQuad(q, [100, 50]));
+  assert.ok(!inQuad(q, [100, 100]));
+});
+
+test('transform box gestures: what a press takes hold of, and what a drag changes', () => {
+  // a 40 × 20 box with its anchor at its centre, drawn at (100, 50), not turned
+  const box = (id: string, x: number, y: number): PreviewBox => {
+    const matrix = placementMatrix({ x, y, scale: 1, rotate: 0, anchorX: 20, anchorY: 10 });
+    return { id, w: 40, h: 20, anchorX: 20, anchorY: 10, matrix, quad: quadOf(matrix, 40, 20), parent: [1, 0, 0, 1, 0, 0], flat: true, visible: true };
+  };
+  const a = box('a', 100, 50);
+  const frame = { w: 200, h: 100 };
+  assert.deepEqual(grab([a], [100, 50], 4, true), { kind: 'anchor' });
+  // without ⌘ or Ctrl, a press on the anchor moves the element, as After Effects' selection tool does
+  assert.deepEqual(grab([a], [100, 50], 4), { kind: 'move' });
+  assert.deepEqual(grab([a], [120, 60], 4), { kind: 'scale', hx: 1, hy: 1 });
+  assert.deepEqual(grab([a], [90, 45], 4), { kind: 'move' });
+  assert.deepEqual(grab([a], [125, 64], 4), { kind: 'rotate' });
+  assert.equal(grab([a], [10, 10], 4), null);
+  // a move snaps its left edge (80) to the frame's centre (100) when it comes within reach
+  const m = dragTo([a], { kind: 'move' }, [100, 50], [117, 50], {}, [], frame, 4);
+  assert.deepEqual(m.change.move, { x: 20, y: 0 });
+  assert.ok(m.guides.some((g) => g.axis === 'x' && g.at === 100));
+  // Shift keeps to the axis moved along more
+  assert.equal(dragTo([a], { kind: 'move' }, [100, 50], [130, 57], { shift: true }, [], frame, 1).change.move!.y, 0);
+  // the bottom-right handle dragged twice as far from the top-left: scale 2 around the top-left (80, 40)
+  const s = dragTo([a], { kind: 'scale', hx: 1, hy: 1 }, [120, 60], [160, 80], {}, [], frame, 4);
+  assert.deepEqual(s.change, { scale: 2, pivot: { x: 80, y: 40 } });
+  const [big] = changed([a], s.change);
+  assert.deepEqual(big!.quad[0], [80, 40]);
+  assert.deepEqual(big!.quad[2], [160, 80]);
+  // Alt scales from the centre
+  assert.deepEqual(dragTo([a], { kind: 'scale', hx: 1, hy: 0 }, [120, 50], [140, 50], { alt: true }, [], frame, 4).change, {
+    scale: 2,
+    pivot: { x: 100, y: 50 },
+  });
+  // turning around the anchor; Shift lands on 15°
+  const r = dragTo([a], { kind: 'rotate' }, [130, 50], [130, 60], { shift: true }, [], frame, 4);
+  assert.equal(r.change.rotate, 15);
+  assert.deepEqual(r.change.pivot, { x: 100, y: 50 });
+  // the anchor dragged onto the top-left corner snaps there, in the element's own pixels
+  assert.deepEqual(dragTo([a], { kind: 'anchor' }, [100, 50], [81, 41], {}, [], frame, 4).change, { anchor: { x: 0, y: 0 } });
+  // two elements: one box around both, turned around its centre
+  const b = box('b', 160, 50);
+  assert.deepEqual(handleBox([a, b]).quad[0], [80, 40]);
+  assert.equal(grab([a, b], [100, 50], 4)!.kind, 'move');
+  assert.deepEqual(dragTo([a, b], { kind: 'rotate' }, [190, 50], [130, 80], {}, [], frame, 4).change.pivot, { x: 130, y: 50 });
+  assert.equal(placementOf(changed([b], { rotate: 90, pivot: { x: 130, y: 50 } })[0]!).y, 80);
+});
+
+test('a thin box keeps its corner and side handles, and a press in its middle moves it', () => {
+  const matrix = placementMatrix({ x: 100, y: 50, scale: 1, rotate: 0, anchorX: 100, anchorY: 3 });
+  const thin: PreviewBox = {
+    id: 't',
+    w: 200,
+    h: 6,
+    anchorX: 100,
+    anchorY: 3,
+    matrix,
+    quad: quadOf(matrix, 200, 6),
+    parent: [1, 0, 0, 1, 0, 0],
+    flat: true,
+    visible: true,
+  };
+  assert.deepEqual(
+    handles(thin, 4).map((h) => [h.hx, h.hy]),
+    [
+      [-1, -1],
+      [1, -1],
+      [-1, 0],
+      [1, 0],
+      [-1, 1],
+      [1, 1],
+    ],
+  );
+  assert.deepEqual(grab([thin], [100, 50], 4), { kind: 'move' });
+});
+
+test('transform_elements under a camera: a move on the frame is worked out in the space x and y are in', async () => {
+  await run('put_composition', {
+    name: 'tf',
+    composition: { version: 2, meta, elements: [{ id: 'c', type: 'shape', props: { x: 100, y: 50, w: 10, h: 10 } }] },
+  });
+  // a camera zoomed 2× about (100, 50): 20 frame pixels right is 10 in its space; a pivot on the frame maps back too
+  const space = [2, 0, 0, 2, -100, -50];
+  await run('transform_elements', { composition: 'tf', elements: ['c'], at: 0, move: { x: 20, y: 0 }, spaces: { c: space } });
+  assert.deepEqual([el('c').props!.x, el('c').props!.y], [110, 50]);
+  await run('transform_elements', { composition: 'tf', elements: ['c'], at: 0, scale: 2, pivot: { x: 100, y: 50 }, spaces: { c: space } });
+  // the pivot (100, 50) on the frame is (100, 50) in the space too: x goes from 10 right of it to 20
+  assert.deepEqual([el('c').props!.x, el('c').props!.scale], [120, 2]);
+});

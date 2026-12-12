@@ -22,10 +22,11 @@
 //                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover?, seq? }                  ← { type: "pick", hover, seq?, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
-//   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box }] } now and
+//   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box, frame? }] } now and
 //                                                            after every frame drawn; while playing, each "time" carries
 //                                                            the boxes too: where each followed layer is drawn (composition
 //                                                            pixels), a layer not on screen left out; [] stops following
+//                                                            (frame: an element's turned box, core/preview-boxes.ts)
 //   → { type: "tune", tune: { <element>: { <prop>: value } } | null }
 //                                                            values tuned and not yet written, drawn in place of the
 //                                                            document's own on the frame shown; kept over later loads
@@ -56,6 +57,8 @@ import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { drawnBox, visible } from './pick-box.ts';
+import { boxFrame } from './box-frame.ts';
+import type { PreviewBox } from '../core/preview-boxes.ts';
 import { fitView, paintedView } from './host-view.ts';
 import type { Doc } from '../core/types.ts';
 import type { PreviewCamera } from './protocol.ts';
@@ -433,7 +436,7 @@ let follow: { scene: string; layer: string }[] = [];
 function followed() {
   if (video) return [];
   const view = paintedView();
-  const out: { scene: string; layer: string; box: Box; el: HTMLElement }[] = [];
+  const out: { scene: string; layer: string; box: Box; el: HTMLElement; frame?: PreviewBox }[] = [];
   const groupBoxes = follow.length ? groupTargets(view) : [];
   for (const p of follow) {
     // element ids are unique in a composition; p.scene (its group) is kept for the caller
@@ -446,10 +449,12 @@ function followed() {
     if (l?.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     if (!l || !visible(l)) continue;
     const box = drawnBox(l, view, selectable);
-    if (box) out.push({ ...p, box, el: l });
+    // the turned box the transform box is drawn from (an element's, not a group's)
+    const frame = box && l.dataset.layer ? boxFrame(l, p.layer, view, true) : null;
+    if (box) out.push({ ...p, box, el: l, ...(frame ? { frame } : {}) });
   }
   // back to front: the outline of an element in front, and its name, are drawn over those behind it
-  return backToFront(out, (o) => o.el).map((o) => ({ scene: o.scene, layer: o.layer, box: o.box }));
+  return backToFront(out, (o) => o.el).map((o) => ({ scene: o.scene, layer: o.layer, box: o.box, ...(o.frame ? { frame: o.frame } : {}) }));
 }
 function drawSoon() {
   if (drawing) return;

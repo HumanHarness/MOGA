@@ -89,12 +89,10 @@ export const st = perScope(() => ({
   /** The stall last noted from the stage's heartbeat (its phase), so one stall is one log entry. */
   stalled: '',
 }));
-
 /** How long the stage may stay starting to play (opening clips, first frame, sounds), and its running clock go without
  * drawing, before the Studio notes it stalled (ms; #679). */
 const START_STALL_MS = 3000;
 const DRAW_STALL_MS = 1500;
-
 /** How often the Studio's playhead follows the playing stage, ms. */
 const HEAD_MS = 1000 / 15;
 
@@ -157,10 +155,13 @@ const untuneNow = (s: ReturnType<typeof tuneOf>) => {
 };
 /** A value of an element drawn on the stage as tuned, before anything is written: once a display frame at most. */
 export function tune(element: string, prop: string, value: unknown) {
+  tuneAll({ [element]: { ...tuneOf().over?.[element], [prop]: value } });
+}
+/** Several elements' values drawn as tuned (the transform box's drag), in place of any tuned before. */
+export function tuneAll(over: Tuned) {
   const s = tuneOf();
   s.ends = false;
-  s.over = { [element]: { ...s.over?.[element], [prop]: value } };
-  s.gate.push(s.over);
+  s.gate.push((s.over = over));
 }
 /** The stage draws the document's own values again: at once, or, with `written` (the write of what was tuned; false
  * when it failed), once the stage has loaded what was written, so the old value never shows in between. */
@@ -416,7 +417,7 @@ export const colorsOf = scoped<Record<string, string[]>>({});
 
 /** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
  * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
-export type FollowedBox = { scene: string; layer: string; box: Region };
+export type FollowedBox = { scene: string; layer: string; box: Region; frame?: import('../../core/preview-boxes.ts').PreviewBox };
 export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
 /** What the stage follows: this window's picks, then the elements others on the composition have picked or are

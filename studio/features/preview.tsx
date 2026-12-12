@@ -54,6 +54,7 @@ import { PresenceStack } from './presence';
 import { FollowChip } from './follow';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
+import { TransformBox, transformCancel, transformMove, transformPress, transformRelease } from './transform-box';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaChip, fileWaiting } from './preview-media';
@@ -240,6 +241,8 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
   };
   // the guide draws a box whichever tool is on, so its demo looks as it says
   let lassoing = false;
+  // a press on the picked elements' transform box is its drag: a move, a scale, a turn, the anchor (transform-box.tsx)
+  let transforming = false;
   const grant = (e: Point, guided = false) => {
     if (!guided) props.onDown?.();
     began = Date.now();
@@ -252,8 +255,10 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
     trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
+    transforming = !guided && transformPress(e, k());
   };
   const move = (e: Point) => {
+    if (transforming && transformMove(e, k())) return;
     to.set({ x: e.locationX, y: e.locationY });
     if (!lassoing) return;
     const p = trail(),
@@ -268,6 +273,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
     from.set(null);
     to.set(null);
     trail.set([]);
+    if (transforming && ((transforming = false), transformRelease())) return;
     if (p.length >= 3) {
       const lb = outlineBox(p);
       if (lb.w >= DRAG_SLOP && lb.h >= DRAG_SLOP) return void marquee(lb, p);
@@ -321,6 +327,8 @@ function Canvas(props: { width: number; height: number; onDown?: () => void; zoo
         onResponderMove={move}
         onResponderRelease={release}
         onResponderTerminate={() => {
+          transforming = false;
+          transformCancel();
           from.set(null);
           to.set(null);
           trail.set([]);
@@ -659,6 +667,7 @@ export function PreviewPane() {
                         <PickedRegion width={shown().image.width} />
                         <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                         <Outlines width={shown().image.width} />
+                        <TransformBox width={shown().image.width} />
                         <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
