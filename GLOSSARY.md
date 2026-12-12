@@ -73,8 +73,8 @@ An element drawn by code: one of the project's components, a sandboxed page, or 
 _Avoid_: component layer, html layer, kit component, effect
 
 **Group**:
-An element that holds others as a folder row in the timeline, with its own transform, opacity and effects but no size or time of its own: its length runs from its earliest child's start to its latest child's end ([decision](docs/decisions/tsx-expressions.md#effects-groups-mattes-and-stacking)).
-_Avoid_: composition, precomp (for a group), layer folder
+A folder of rows in the timeline (`<Group>`), nested as deep as wanted, that draws nothing and takes no place in the stacking order: no transform, effect or time of its own; its bar runs from its earliest child's start to its latest child's end ([decision](docs/decisions/tsx-expressions.md#effects-groups-mattes-and-stacking)).
+_Avoid_: composition, precomp, layer folder; group for what moves its children together (that is a `Transform`)
 
 **Adjustment element**:
 An element that colour-grades everything drawn before it in its composition (exposure, contrast, saturation, white balance, curve, a LUT), mixed in by its opacity; what comes after it is drawn over it ungraded. With `to` it grades only the elements it names, wherever they are; a grade inside an element is that element's effect.

@@ -16,19 +16,20 @@ The timeline owns when (an element's time range and keyframes); the graph owns h
 
 ## What the graph shows
 
-| In the TSX                                                                | In the graph                                                                                  |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| An element with an id                                                     | a box titled by its id, with its kind's icon                                                  |
-| `ref("a")`, `ref("a").out` as an attribute's whole value                  | a wire from `a`'s output to that input                                                        |
-| `ref`, `prop`, `size` inside an expression                                | a wire marked "through expression"                                                            |
-| A literal                                                                 | a value on the input, dragged as in the panel                                                 |
-| Keyframes                                                                 | marks on the input; opened, the curve                                                         |
-| An expression                                                             | one line of formula beside the input; it may be opened as a read-only graph of its operations |
-| A container's children (`Group`, `Repeat`, `Instances`, `Solver`, `Loop`) | a region drawn around them                                                                    |
-| The order of children                                                     | the order they are drawn in, shown as one "stacking" lane                                     |
-| An element's effects (its effect children)                                | a chain inside its box, in the order they apply                                               |
-| `matte={ref(…)}`, an adjustment's `to`                                    | wires, as any reference                                                                       |
-| An instance of a component                                                | a folded box; double-click opens the component's own graph                                    |
+| In the TSX                                                                    | In the graph                                                                                  |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| An element with an id                                                         | a box titled by its id, with its kind's icon                                                  |
+| `ref("a")`, `ref("a").out` as an attribute's whole value                      | a wire from `a`'s output to that input                                                        |
+| `ref`, `prop`, `size` inside an expression                                    | a wire marked "through expression"                                                            |
+| A literal                                                                     | a value on the input, dragged as in the panel                                                 |
+| Keyframes                                                                     | marks on the input; opened, the curve                                                         |
+| An expression                                                                 | one line of formula beside the input; it may be opened as a read-only graph of its operations |
+| A container's children (`Transform`, `Repeat`, `Instances`, `Solver`, `Loop`) | a region drawn around them                                                                    |
+| The order of children                                                         | the order they are drawn in, shown as one "stacking" lane                                     |
+| An element's effects (its effect children)                                    | a chain inside its box, in the order they apply                                               |
+| `matte={ref(…)}`, an adjustment's `to`                                        | wires, as any reference                                                                       |
+| A `<Group>` (a timeline folder)                                               | nothing: the graph shows data, not folders                                                    |
+| An instance of a component                                                    | a folded box; double-click opens the component's own graph                                    |
 
 The rules a file keeps so this is always possible (literal ids, typed outputs, regions, `when` for a switch) are in
 [tsx-expressions](tsx-expressions.md#references-one-way-to-name-another-element).

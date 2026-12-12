@@ -53,7 +53,7 @@ expression are the same thing. Three spellings, each for one kind of thing:
 - **Outputs are typed**: Number, Vec2, Color, Path, Points, Text, Image, Mask, Field. Each kind of element declares its
   outputs in the compiler's table of kinds. A Number goes where a Field is wanted (a constant field); a Field or a Path
   becomes an Image only through an element that draws it. A wrong type is a compile error that names what fits there.
-- **Containers are regions.** The children of a `Group`, `Repeat`, `Instances`, `Solver` or `Loop` are inside it; a
+- **Containers are regions.** The children of a `Transform`, `Repeat`, `Instances`, `Solver` or `Loop` are inside it; a
   reference from outside to an element inside is a compile error, and `ref("sim").prev` (a Solver's last step) is read
   only inside that Solver.
 - **Errors at compile time**: an unknown id (with the nearest ids), a wrong type, a reference into a region, a cycle
@@ -103,20 +103,26 @@ The subset only parses, it never runs, so every element and wire is found static
 Decided 2026-12-13 by VeReach: an effect is written inside what it changes, as After Effects' effect controls hang on
 a layer; a wire (`ref`) is only for what crosses between elements.
 
-- **Three things, kept apart.** A **composition** is its own file with its own size, frame rate and time (After
-  Effects' precomposition), and can be used again elsewhere. A **group** is not one: no size and no time of its own,
-  its children timed in the composition that holds it, and its length worked out from them (from the earliest start to the latest end, never written); in the timeline it is a folder row that folds, holding any
-  number of elements (several videos included), with its own transform, opacity and effects. Dragging its bar in the timeline moves every child (each one's own start and end is written); its ends are not dragged. Trimming it, or needing its own time (speed, a loop, use elsewhere), makes it a composition. An **effect** (`Blur`, `Glow`, `Shader`, `Grade`, `Displace`…) is not a layer.
-- **Effects nest in an element.** The effect children of an element are its effect stack, applied in source order, top
-  first, as the effect controls panel lists them:
-  `<Video id="clip" …><Shader … /><Glow radius={18} /></Video>`. The video is drawn once. Effects inside a group apply
-  to the group put together, so a group with effects is drawn to an offscreen picture first; one without is only a
-  transform for its children and costs nothing more. In the graph an element's effect stack is a chain inside its box.
-- **Where an effect applies, three ways.** Inside an element or a group: that alone. As a layer of its own (an
-  adjustment, as [grading](grading.md) built it): everything under it in its container. As a layer with
-  `to={[ref("a"), ref("b")]}`: only the elements named, wherever they are in the stack, as if each carried it last in
-  its own stack with the same values. The third is freer than After Effects, where an adjustment applies only to what
-  is under it; in the timeline it shows as wires from the adjustment's row.
+- **A group is only a folder.** `<Group>` is how the timeline folds rows: groups nest in groups, hold any number of
+  elements (several videos included), and draw nothing. A group takes no slot in the stacking order: its children
+  stack as if it were not there, in the container that holds it. It has no transform, opacity, effect or time of its
+  own; its bar in the timeline runs from its earliest child's start to its latest child's end (worked out, never
+  written), and dragging it moves every child (each one's own start and end is written). An effect put on a group is a
+  compile error that says to put it in the element it changes.
+- **What does draw as one.** A **composition** is its own file with its own size, frame rate and time (After Effects'
+  precomposition), used again elsewhere; trimming, speed or a loop over several elements makes them one. A
+  **`<Transform>`** moves, scales, fades or masks its children together and may carry effects (applied to them put
+  together, so it is drawn to an offscreen picture first; without effects it costs nothing more). It is the engine's
+  container that was called `Group` until 2026-12-13; the converter renames it.
+- **Effects nest in an element.** An **effect** (`Blur`, `Glow`, `Shader`, `Grade`, `Displace`…) is not a layer. The
+  effect children of an element are its effect stack, applied in source order, top first, as the effect controls panel
+  lists them: `<Video id="clip" …><Shader … /><Glow radius={18} /></Video>`. The video is drawn once. In the graph an
+  element's effect stack is a chain inside its box.
+- **Where an effect applies, three ways.** Inside an element or a `Transform`: that alone. As a layer of its own (an
+  adjustment, as [grading](grading.md) built it): everything under it in its composition or `Transform` (a group does
+  not stop it). As a layer with `to={[ref("a"), ref("b")]}`: only the elements named, wherever they are in the stack,
+  as if each carried it last in its own stack with the same values. The third is freer than After Effects, where an
+  adjustment applies only to what is under it; in the timeline it shows as wires from the adjustment's row.
 - **Mattes and other inputs are wires.** `matte={ref("logo")}` on any element takes any other element in its container
   as its matte, not only the one next to it. Connecting a matte in the Studio writes `show={false}` on its source, as
   After Effects turns off the matte layer's eye: computed, not put in the picture. The eye in the timeline adds or
