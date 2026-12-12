@@ -363,6 +363,28 @@ JSON's are), and the formal models in `formal/sync` and `formal/keys`: their sub
 what a TSX file becomes. What TSX adds (held files put back on top, an added element beside another) has its own
 model, [below](#checked).
 
+<a id="layers"></a>
+
+## Three layers, and which one is the contract
+
+_Decided 2026-12-13 by VeReach._ A project's source has three forms, and each boundary is a rule:
+
+1. **The TSX text** is how people and agents write it. Its layout is the printer's (canonical), so the text carries
+   nothing the tree does not.
+2. **The tree** (`core/tsx-tree.ts`: elements by id, tags, attributes as their source, comment lines, children in
+   order) is the contract. It is lossless (printed, it is the same file), versioned with the file's `"format"`, and the
+   one form that is stable outside the engine: sync, the room, MCP, `@moga/format`'s types, lint and every outside tool
+   read and write it. A change to its shape is a change of format version.
+3. **The engine's `Comp`** (`engine/src/format.rs`) is what the tree compiles to: expressions as stack programs,
+   components placed, defaults filled, runtime caches. It is private to the engine and changes whenever the engine
+   needs it to; nothing outside the engine keeps it, syncs it or depends on its shape. It loses what a person wrote
+   (comments, an expression as written), so nothing is ever printed back from it. A read-only dump of it for debugging
+   is allowed and promised nothing.
+
+**Cache keys come from the compiled side, not the text**: a frame's or a segment's key is a hash of the content of
+the `Comp` segments it draws (the stable segments of [gpu-engine](gpu-engine.md), item 12), so a change of a comment,
+of layout or of anything that compiles the same keeps every cached frame.
+
 <a id="built"></a>
 
 ## What is built
@@ -458,6 +480,10 @@ phone stay under one frame (16 ms) for a 50 KB file.
 ## Open questions
 
 - **Assets folded into components** (one kind of file); the glossary's _Asset_ changes with it.
+- **Sandboxed Wasm components** (after 1.0): logic the subset, Solver nodes and WGSL shader components cannot say.
+  Only once a concrete need is not covered by those. If built: one declared signature, `t` and parameters to values,
+  paths or an image (one of the three, declared), deterministic, with fuel, memory and time limits; the module's hash,
+  its parameters and `t` key its results, shared with the frame service; its source syncs beside it.
 - **Producing a web component** (the [motion spec](../motion-spec.md) contract) from a 1.0 component, so the shadcn
   registry and `@moga/player` keep working: the engine's Wasm drawing into a canvas inside the element is the
   likely way.
