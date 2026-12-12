@@ -11,15 +11,16 @@ import { Button } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { Switch } from '../ui/switch';
 import { dialogBox } from '../ui/dialog';
-import { op, type ProjectEntry, type ShareView } from '../api';
+import { rpc, type ShareView } from '../api';
+import type { CopiedShare, ShareInfo, SharePart } from '../../core/share-rpc.ts';
 import { info, tell, tellError } from '../store';
-import { here } from '../scope';
+import { here, type Win } from '../scope';
 import { requireSignIn } from './account';
 import { size as bytes } from './imports';
 
 /** What a link may show besides the work, in the order the dialog lists them (ops/package-format.ts SHARE_PARTS). */
-export const PARTS = ['chats', 'history', 'documents', 'feedback'] as const;
-type Part = (typeof PARTS)[number];
+export const PARTS = ['chats', 'history', 'documents', 'feedback'] as const satisfies readonly SharePart[];
+type Part = SharePart;
 /** A key built from a part's name. */
 type Key = Parameters<typeof tr>[0];
 const ICON: Record<Part | 'work', IconName> = {
@@ -29,22 +30,10 @@ const ICON: Record<Part | 'work', IconName> = {
   documents: 'file-text',
   feedback: 'thumbs-up',
 };
-type Info = {
-  shared: boolean;
-  url?: string;
-  include: Part[];
-  allow_copy: boolean;
-  allow_download?: boolean;
-  state?: 'live' | 'paused' | 'taken_down';
-  reason?: string | null;
-  views?: number;
-  allowed: boolean;
-  why?: 'plan' | 'policy';
-};
 
 /** The dialog, open: for cloud project `id` (from the start screen's menus), or the open project ({}). */
 export const sharing = signal<{ id?: string } | null>(null);
-const now = signal<Info | null>(null);
+const now = signal<ShareInfo | null>(null);
 const picked = signal<Part[]>([]);
 const allowCopy = signal(true);
 const allowDownload = signal(false);
@@ -53,10 +42,11 @@ const problem = signal('');
 
 /** Opens the dialog for cloud project `id`, or the open project. */
 export function sharePublicly(id?: string) {
+  const w = here();
   now.set(null);
   problem.set('');
   sharing.set(id ? { id } : {});
-  void op<Info>('cloud_share_info', id ? { id } : {}).then(
+  void rpc('cloud_share_info', id ? { id } : {}, w).then(
     (r) => {
       now.set(r);
       picked.set(r.include ?? []);
@@ -71,13 +61,15 @@ export function sharePublicly(id?: string) {
 export const partsLine = (include: readonly string[]) =>
   ['work', ...PARTS.filter((p) => include.includes(p))].map((p) => tr(`public.part.${p}` as Key)).join(tr('common.list_sep'));
 
-async function act(name: string, input: Record<string, unknown> = {}) {
+type Action = 'cloud_share' | 'cloud_unshare' | 'cloud_share_reset';
+
+async function act(name: Action, input: { include?: SharePart[]; allow_copy?: boolean; allow_download?: boolean } = {}) {
   const w = here();
   busy.set(true);
   problem.set('');
   try {
     const id = sharing()?.id;
-    const r = await op<Info>(name, { ...input, ...(id ? { id } : {}) }, w);
+    const r = await rpc(name, { ...input, ...(id ? { id } : {}) }, w);
     w.run(() => {
       now.set(r);
       if (name === 'cloud_unshare') sharing.set(null);
@@ -120,10 +112,11 @@ function PartRow(props: { part: Part | 'work' }) {
   );
 }
 
-/** Why the link does not open now, when it does not. */
-function stateLine(i: Info): string {
-  if (i.state === 'taken_down') return tr('public.taken_down', { reason: i.reason ?? '' });
-  if (i.state === 'paused' || (!i.allowed && !i.shared)) return tr(i.why === 'policy' ? 'public.paused_policy' : 'public.paused_plan');
+/** Why the link does not open now, when it does not: MOGA's reason for taking it down, or the plan or policy that
+ * pauses it. */
+export function stateLine(i: ShareInfo): string {
+  if (i.state === 'taken_down') return tr('public.taken_down', { reason: i.taken_down ?? '' });
+  if (i.state === 'paused' || (!i.allowed && !i.shared)) return tr(i.reason === 'policy' ? 'public.paused_policy' : 'public.paused_plan');
   return '';
 }
 
@@ -234,7 +227,7 @@ const copying = signal<ShareView | null>(null);
 const copyBusy = signal(false);
 
 /** Opens what a link shows (share_open) and returns the project: the same folder again when it was opened before. */
-export const openShare = (link: string) => op<ProjectEntry & { view: ShareView }>('share_open', { link, later: true });
+export const openShare = (link: string, w: Win = here()) => rpc('share_open', { link, later: true }, w);
 
 /** Over a project window opened from a link: whose it is, what the link shows, the latest again, a download and a copy
  * (each when its owner allows it). */
@@ -278,7 +271,7 @@ export function ViewBanner(props: { onRefresh: (link: string) => void; onDownloa
 }
 
 /** Before a copy: what comes along, what it takes of one's space, and that it no longer follows the original. */
-export function CopySharedDialog(props: { onCopied: (p: ProjectEntry) => void }) {
+export function CopySharedDialog(props: { onCopied: (p: CopiedShare) => void }) {
   const go = () => {
     const v = copying();
     if (!v) return;
@@ -286,7 +279,7 @@ export function CopySharedDialog(props: { onCopied: (p: ProjectEntry) => void })
     requireSignIn(async () => {
       copyBusy.set(true);
       try {
-        const p = await op<ProjectEntry>('copy_shared', { link: v.token, later: true }, w);
+        const p = await rpc('copy_shared', { link: v.token, later: true }, w);
         w.run(() => {
           copying.set(null);
           tell(tr('public.copied_done', { name: p.name }));

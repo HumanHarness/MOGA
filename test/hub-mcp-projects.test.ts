@@ -45,7 +45,7 @@ const tool = async (token: string, name: string, args: Record<string, unknown> =
 
 /** The whole sign-in as a client does it, from the 401 on: the token it ends with. */
 async function signIn(clientId?: string): Promise<string> {
-  const first = await rpc(null, 'initialize');
+  const first = await rpc(null, 'tools/call', { name: 'list_projects', arguments: {} });
   assert.equal(first.status, 401);
   const meta = /resource_metadata="([^"]+)"/.exec(first.headers.get('www-authenticate')!)![1]!;
   const resource = (await (await fetch(meta)).json()) as { resource: string; authorization_servers: string[] };
@@ -87,6 +87,23 @@ async function signIn(clientId?: string): Promise<string> {
   assert.equal(t.token_type, 'Bearer');
   return t.access_token;
 }
+
+test('without signing in, an agent sees every tool, runs the Hub tools, and is asked to sign in for a project', async () => {
+  const init = await rpc(null, 'initialize', { protocolVersion: '2025-06-18' });
+  assert.equal(init.status, 200);
+  assert.equal(init.body.result.serverInfo.name, 'moga');
+  const names = (await rpc(null, 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
+  for (const n of ['list_projects', 'create_project', 'search_components', 'get_tokens']) assert.ok(names.includes(n), n);
+  const hub = await rpc(null, 'tools/call', { name: 'search_components', arguments: { query: 'title' } });
+  assert.equal(hub.status, 200);
+  assert.ok(!hub.body.result.isError, JSON.stringify(hub.body));
+  for (const name of ['list_projects', 'create_project', 'run']) {
+    const r = await rpc(null, 'tools/call', { name, arguments: {} });
+    assert.equal(r.status, 401, name);
+    assert.match(r.headers.get('www-authenticate')!, /resource_metadata=/);
+  }
+  assert.equal((await rpc('not-a-token', 'tools/list')).status, 401, 'a token that signs no one in is refused, not ignored');
+});
 
 test('an agent signs in from a 401, registers, goes through WorkOS with PKCE, and reads its cloud projects', async () => {
   const token = await signIn();

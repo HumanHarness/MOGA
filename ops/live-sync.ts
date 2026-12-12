@@ -28,15 +28,31 @@ import { sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
-import { LiveSync, type Agreed, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
+import { onWritten, WRITTEN } from './write-signal.ts';
+import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
 
-export { LiveSync, type Agreed, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
+export { LiveSync, type Agreed, type CopyRecord, type LiveSyncOptions, type MediaMover, type Socket, type SyncState, type SyncStatus } from './live-copy.ts';
 
 const syncDir = () => path.join(home(), 'sync');
 const roomsFile = () => path.join(syncDir(), 'rooms.json');
 const agreedFile = (room: string) => path.join(syncDir(), `${room}.json`);
+/** Who this computer's copy is to the room (live-copy.ts CopyRecord), kept apart from what it agreed: written before each
+ * change goes out, where the agreed files are written a moment after they change. */
+const copyFile = (room: string) => path.join(syncDir(), `${room}.copy.json`);
+function readCopy(room: string): CopyRecord | null {
+  try {
+    const c = JSON.parse(fs.readFileSync(copyFile(room), 'utf8')) as CopyRecord;
+    return typeof c.id === 'string' && typeof c.seq === 'number' ? c : null;
+  } catch {
+    return null;
+  }
+}
+const forgetAgreed = (room: string) => {
+  fs.rmSync(agreedFile(room), { force: true });
+  fs.rmSync(copyFile(room), { force: true });
+};
 /** Each project's room by its id, when it joined a room other than its own cloud project's (false: from before every
  * cloud project was live, when one could be turned off; read as no entry). */
 type Rooms = Record<string, string | false>;
@@ -86,21 +102,24 @@ export function commitOf(from: Origin | undefined): { author: history.Author; op
 export const ROOM = /^[A-Za-z0-9_-]{8,64}$/;
 
 /** How this MOGA hears of the files written in a project: the web version's file system tells every write; on a
- * computer, a watcher on the folder (any process: the app, the CLI, an agent's MCP server, an editor). Answers how to
- * stop listening. */
+ * computer, an operation in any process (the app, the CLI, an agent's MCP server) says it wrote (ops/write-signal.ts),
+ * and what this process writes beside a file and renames over it (a conversation as it is saved) is told at once. No
+ * folder watcher: live sync finds what anything else wrote (an editor, git) by its files' stamps (ops/live-stamps.ts).
+ * Answers how to stop listening. */
 export const writes: { watch: (dir: string, f: (abs: string) => void) => () => void } = {
   watch(dir, f) {
-    const w = fs.watch(dir, { recursive: true }, (_, name) => name && f(path.join(dir, String(name))));
-    // a folder gone by the time it is listed (Linux) is an error event: without a listener it ends the process
-    w.on('error', () => {});
-    // and what this process writes beside a file and renames over it (a conversation as it is saved), which Linux's
-    // watch stops reporting
+    const marker = path.join(path.resolve(dir), WRITTEN);
+    const stop = onWritten(dir, () => f(marker));
     const root = path.resolve(dir) + path.sep;
     const heard = (file: string) => path.resolve(file).startsWith(root) && f(path.resolve(file));
     atomicWrites.add(heard);
-    return () => (w.close(), atomicWrites.delete(heard));
+    return () => {
+      stop();
+      atomicWrites.delete(heard);
+    };
   },
 };
+
 /** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,
  * and pokes live sync when one ends. */
 export const turns = { running: (_dir: string) => false };
@@ -190,7 +209,10 @@ export function hubMedia(
   };
 }
 
-export const host: { on: boolean; media: boolean | 'lazy' } = { on: false, media: true };
+/** keep: how this host keeps a small file where it outlives the process before the promise resolves (sync.md#reconnect):
+ * set where one process is this computer's one copy of a project (`moga serve`, the phone app's engine), never in a
+ * browser tab, whose storage the other tabs share. */
+export const host: { on: boolean; media: boolean | 'lazy'; keep?: (file: string, text: string) => Promise<void> } = { on: false, media: true };
 
 /** Who hears that what a file shows changed in a project (by its resolved folder) without the Studio seeing a write: a
  * chat whose reply another device is making, a media file on its way here or to the Hub. The Studio's event streams. */
@@ -267,6 +289,7 @@ function begin(dir: string, room: string): LiveSync {
   // joining, and sends nothing (live-copy.ts share)
   const view = viewOf(dir);
   const kept = view ? null : readAgreed(room);
+  const keep = view ? undefined : host.keep;
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
   /** Writes why a file is only here on its entry, as an operation would (under the project's lock), and sends it. */
@@ -301,6 +324,7 @@ function begin(dir: string, room: string): LiveSync {
       sent = history.head(project)!.id;
     },
     agreed: kept,
+    ...(keep ? { copy: readCopy(room), keep: (c: CopyRecord) => (fs.mkdirSync(syncDir(), { recursive: true }), keep(copyFile(room), JSON.stringify(c))) } : {}),
     onAgreed: (a) => {
       if (view) return;
       last = a;
@@ -506,7 +530,7 @@ export async function setLiveSync(
   if (roomOf(dir) !== name) {
     // joining another room: what this copy agreed with its old room says nothing about the new one
     const was = roomOf(dir);
-    if (was) fs.rmSync(agreedFile(was), { force: true });
+    if (was) forgetAgreed(was);
     r[id] = name;
     saveRooms(r);
   }
@@ -521,7 +545,7 @@ export function forgetRoom(room: string) {
   const r = rooms();
   const left = Object.entries(r).filter(([, v]) => v !== room);
   if (left.length !== Object.keys(r).length) saveRooms(Object.fromEntries(left));
-  fs.rmSync(agreedFile(room), { force: true });
+  forgetAgreed(room);
 }
 
 /** The room a project syncs with: the one it joined, else its own cloud project's, else the one the public link it was

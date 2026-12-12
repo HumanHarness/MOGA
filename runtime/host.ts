@@ -56,6 +56,7 @@ import { groundsLast, nearestOver } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { drawnBox, visible } from './pick-box.ts';
+import type { HandedKeys } from './baked.ts';
 import { fitView, paintedView } from './host-view.ts';
 import type { Doc } from '../core/types.ts';
 import type { PreviewCamera } from './protocol.ts';
@@ -119,12 +120,18 @@ type Msg = {
   bakeDoc?: Doc;
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
+  /** load and baked: the host's document revision, so baked keys are taken only for the document they were worked out for. */
+  revision?: number;
+  /** baked: each second's key, from bake_status (runtime/baked.ts). */
+  bakeKeys?: HandedKeys;
   tokens?: any;
   /** volume: how loud the sounds are heard, 0–1.5. */
   volume?: number;
   /** tune (and a load): values tuned and not yet written, by element and prop; null: none. */
   tune?: Record<string, Record<string, unknown>> | null;
 };
+let loadedRevision: number | undefined;
+let handedKeys: { revision?: number; keys: HandedKeys } | undefined;
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 /** The name web/src/stage.ts gives the stage frames it makes. */
 const TAB_STAGE = 'moga-tab-stage';
@@ -491,7 +498,12 @@ function playVideo(from: number) {
 async function handle(m: Msg) {
   if (m.type === 'volume' && typeof m.volume === 'number') return setVolume(m.volume);
   if (m.type === 'frame-parts' && m.parts !== undefined) return window.MOGA.frameParts(m.parts, m.replace);
-  if (m.type === 'baked') return window.MOGA.refreshBake();
+  if (m.type === 'baked') {
+    // keys for a revision still on its way wait for its load: a page that took them early would play the last
+    // revision's baked seconds over an edit
+    if (m.bakeKeys) handedKeys = { revision: m.revision, keys: m.bakeKeys };
+    return window.MOGA.refreshBake(m.bakeKeys && m.revision === loadedRevision ? m.bakeKeys : undefined);
+  }
   if (m.type === 'files') return takeFiles(m.files ?? {});
   if (m.type === 'fetched') return answered(m as unknown as { id: number; status: number; data?: string });
   // Accept the scale when its message arrives. A later resize wins while a document is in flight.
@@ -500,6 +512,8 @@ async function handle(m: Msg) {
   if (m.type === 'load' || m.type === 'solo') window.MOGA.viewGroup(m.group ?? '');
   if (m.type === 'load') {
     window.MOGA.setBakeScale(m.bakeScale);
+    loadedRevision = m.revision;
+    window.MOGA.refreshBake(handedKeys && handedKeys.revision === m.revision ? handedKeys.keys : null);
     referenceLoad?.abort();
     if (m.reference) {
       const controller = new AbortController();

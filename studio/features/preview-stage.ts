@@ -624,7 +624,7 @@ export function load() {
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), ...l, seq };
+  const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), revision: previewRevision(), ...l, seq };
   if (!handsDoc()) return send(msg);
   // on the web (a frame of no origin) and in the phone app (no service worker) the stage cannot reach MOGA: the app hands
   // it the document, and its media as files (blob: URLs in the frame, read from the browser's storage as they play, never inlined in a message)

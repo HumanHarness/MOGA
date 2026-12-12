@@ -746,3 +746,25 @@ async function accountPackages(base: string) {
   if (cover.ok) cover.result.cover.trim();
 }
 void accountPackages;
+
+const sameBeta: Same<import('../core/beta-rpc.ts').BetaStatus, import('../ops/beta.ts').BetaStatus> = true;
+const sameInvite: Same<import('../core/beta-rpc.ts').Invite, import('../ops/beta.ts').Invite> = true;
+const sameTag: Same<import('../core/beta-rpc.ts').Tag, import('../ops/beta.ts').Tag> = true;
+void [sameBeta, sameInvite, sameTag];
+
+async function betaLock(base: string) {
+  // @ts-expect-error a code is redeemed with an email
+  void requestOperation(base, 'beta_redeem', { code: 'MOGA-AAAA-BBBB' });
+  // @ts-expect-error where one publishes is one of the site's platforms
+  void requestOperation(base, 'beta_apply', { email: 'a', name: 'b', useCase: 'c', platforms: ['myspace'] });
+  // @ts-expect-error related tags name their tag
+  void requestOperation(base, 'beta_related_tags', { limit: 6 });
+  const status = await (await requestOperation(base, 'beta', {})).json();
+  if (status.ok) void (status.result.unlocked satisfies boolean);
+  const related = await (await requestOperation(base, 'beta_related_tags', { id: 'vtuber' })).json();
+  if (related.ok) related.result.tags.map((t) => t.together.toFixed());
+  const invites = await (await requestOperation(base, 'beta_invites', {})).json();
+  // @ts-expect-error an unused code has no one who used it
+  if (invites.ok) invites.result.codes.map((c) => c.usedBy.trim());
+}
+void betaLock;

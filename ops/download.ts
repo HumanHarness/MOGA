@@ -7,7 +7,8 @@
 //     request (If-Range on the server's validator), in this call or a later one. A server that answers the whole file
 //     again (200) starts it over.
 //   - retries: a network error, a stall (no byte for stallMs), 408/425/429 and 5xx are tried again with growing,
-//     jittered waits (Retry-After when the server sends one); any other answer fails at once with the server's reason.
+//     jittered waits (Retry-After when the server sends one), an Effect Schedule (decision 0011); any other answer
+//     fails at once with the server's reason.
 //   - integrity: the whole file is checked (size, sha256 and/or the caller's check, e.g. a package's own hashes) before
 //     it is handed over; a damaged one is downloaded once more from the start, then fails.
 //   - cancel: cancelDownload(id) or the caller's signal stops it and removes what it had.
@@ -21,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
 import { mogaAgent } from './user-agent.ts';
+import { Duration, Effect, Schedule } from 'effect';
 
 import type { Download } from '../core/library.ts';
 export type { Download, DownloadStatus } from '../core/library.ts';
@@ -209,19 +211,6 @@ function sweep() {
 }
 
 const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    const t = setTimeout(() => {
-      signal.removeEventListener('abort', on);
-      resolve();
-    }, ms);
-    const on = () => {
-      clearTimeout(t);
-      reject(signal.reason);
-    };
-    signal.addEventListener('abort', on, { once: true });
-  });
 const retryAfter = (h: string | null): number | undefined => {
   if (!h) return undefined;
   const s = Number(h);
@@ -231,6 +220,25 @@ const retryAfter = (h: string | null): number | undefined => {
 };
 const hexOf = (h: string) => h.replace(/^sha256-/, '').toLowerCase();
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
+
+/** backoffMs, twice as long each time up to maxBackoffMs, jittered to half or whole; a Retry-After instead. Each wait
+ * says so first: the try it is on, and why it waits. */
+const backoff = (d: Live, o: DownloadOptions) =>
+  Schedule.exponential(tuning.backoffMs).pipe(
+    Schedule.modifyDelay(({ input, duration, attempt }) =>
+      Effect.sync(() => {
+        const e = input as Transient;
+        // asked once more past the last try too (retry's times ends it): no new try to say
+        if (attempt > tuning.retries) return 0;
+        d.attempt++;
+        d.status = 'retrying';
+        d.error = e.message;
+        d.rate = 0;
+        emit(d, o);
+        return e.wait ?? Math.min(tuning.maxBackoffMs, Duration.toMillis(duration)) * (0.5 + Math.random() / 2);
+      }),
+    ),
+  );
 
 /** Downloads url whole and checked (see the top of this file). Two calls for the same key share one download. */
 export function download(url: string, o: DownloadOptions = {}): Promise<Uint8Array> {
@@ -289,24 +297,15 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
   d.total = o.range?.length ?? meta?.total ?? o.size ?? null;
   let fresh = false; // downloaded once more from the start after a failed check
   const pieced = { yes: d.resumedFrom > 0 }; // joined from more than one request
-  let failures = 0;
+  // one whole pass over the file: a Transient failure is tried again (backoff), anything else ends the download
+  const whole = Effect.tryPromise({ try: () => once(d, key, o, validator, (v) => (validator = v), pieced), catch: (e) => e }).pipe(
+    Effect.retry({ schedule: backoff(d, o), times: tuning.retries, while: (e) => e instanceof Transient && !signal.aborted }),
+  );
   try {
     for (;;) {
-      try {
-        await once(d, key, o, validator, (v) => (validator = v), pieced);
-      } catch (e) {
-        if (signal.aborted) throw signal.reason;
-        if (!(e instanceof Transient) || failures >= tuning.retries) throw e;
-        failures++;
-        d.attempt++;
-        d.status = 'retrying';
-        d.error = e.message;
-        d.rate = 0;
-        emit(d, o);
-        const wait = e.wait ?? Math.min(tuning.maxBackoffMs, tuning.backoffMs * 2 ** (failures - 1)) * (0.5 + Math.random() / 2);
-        await sleep(wait, signal);
-        continue;
-      }
+      await Effect.runPromise(whole, { signal }).catch((e) => {
+        throw signal.aborted ? signal.reason : e;
+      });
       d.status = 'checking';
       delete d.error;
       emit(d, o);

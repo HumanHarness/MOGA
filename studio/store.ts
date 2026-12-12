@@ -11,7 +11,6 @@ import {
   rpc,
   projectForOpen,
   stillInProject,
-  op,
   projectId,
   type Chat,
   type Commit,
@@ -332,7 +331,7 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
   void loadVersions();
   // a reference is pixels, a sound sound: nothing to lint
   if (reference() || mediaFile()) return lint.set(null);
-  op<Lint>('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
+  rpc('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
 // each tab keeps where its playhead was and what was selected in it
@@ -511,7 +510,7 @@ export const agentModels = signal<ModelGroup[] | null>(null);
  * old; `force` asks now (a provider just connected). */
 export function loadAgentModels(force = false): Promise<void> {
   if (force) void queries.invalidateQueries({ queryKey: ['list_agent_models'], refetchType: 'none' });
-  return cachedAsk(['list_agent_models'], () => op<{ groups: ModelGroup[] }>('list_agent_models')).then(
+  return cachedAsk(['list_agent_models'], () => rpc('list_agent_models', {})).then(
     (r) => agentModels.set(r.groups),
     () => agentModels.set(agentModels() ?? []),
   );
@@ -519,7 +518,7 @@ export function loadAgentModels(force = false): Promise<void> {
 
 export async function loadChats() {
   const w = here();
-  const [e, sk, c] = await Promise.all([op<Engine[]>('list_engines'), op<Skill[]>('list_skills'), op<ChatSummary[]>('list_chats')]);
+  const [e, sk, c] = await Promise.all([rpc('list_engines', {}, w), rpc('list_skills', {}, w), rpc('list_chats', {}, w)]);
   await w.run(() => {
     batch(() => {
       engines.set(e);
@@ -532,7 +531,7 @@ export async function loadChats() {
 }
 export async function openChat(id: string) {
   const w = here();
-  const c = await op<Chat>('get_chat', { id });
+  const c = await rpc('get_chat', { id }, w);
   w.run(() => {
     batch(() => {
       chat.set(c);
@@ -543,13 +542,17 @@ export async function openChat(id: string) {
 }
 export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false) {
   const w = here();
-  const c = await op<Chat>('new_chat', {
-    engine,
-    ...(orchestrate ? { mode: 'orchestrate' } : {}),
-    ...(pick.model ? { model: pick.model } : {}),
-    ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
-    ...(composition() ? { composition: composition() } : {}),
-  });
+  const c = await rpc(
+    'new_chat',
+    {
+      engine,
+      ...(orchestrate ? { mode: 'orchestrate' as const } : {}),
+      ...(pick.model ? { model: pick.model } : {}),
+      ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
+      ...(composition() ? { composition: composition() } : {}),
+    },
+    w,
+  );
   w.run(() =>
     batch(() => {
       chat.set(c);
@@ -560,19 +563,19 @@ export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate
 }
 export async function renameChat(id: string, title: string) {
   const w = here();
-  await op('rename_chat', { id, title });
+  await rpc('rename_chat', { id, title }, w);
   await reloadChats(w);
   w.run(() => chat()?.id === id && chat.set({ ...chat()!, title }));
 }
 export async function deleteChat(id: string) {
   const w = here();
-  await op('delete_chat', { id });
+  await rpc('delete_chat', { id }, w);
   await reloadChats(w);
   w.run(() => chat()?.id === id && chat.set(null));
 }
 /** The chat list as the server has it now. */
 export async function reloadChats(w = here()) {
-  const list = await op<ChatSummary[]>('list_chats', {}, w);
+  const list = await rpc('list_chats', {}, w);
   w.run(() => chats.set(list));
 }
 // while the list shows a session the agent is still answering, keep the list current
@@ -582,7 +585,7 @@ export function watchSessions() {
   if (watching().on) return;
   watching().on = true;
   const tick = async () => {
-    const list = await op<ChatSummary[]>('list_chats', {}, w).catch(() => chats.of(w)());
+    const list = await rpc('list_chats', {}, w).catch(() => chats.of(w)());
     w.run(() => {
       chats.set(list);
       if (sessionsOpen() && list.some((c) => c.status === 'running')) setTimeout(tick, 1500);
@@ -690,7 +693,7 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   // the saved conversation is the truth: read it back, with the list and what the agent changed; a turn still going
   // there (its stream went silent and was dropped) is followed until it is done
   if (chat.of(w)()?.id === id) {
-    const saved = await op<Chat>('get_chat', { id }, w);
+    const saved = await rpc('get_chat', { id }, w);
     w.run(() => chat.set(keepMessages(chat(), saved)));
     if (working(saved) || saved.orchestrator) return w.run(() => follow(id));
     void turnEnded(saved, Date.now() - started);
@@ -709,7 +712,7 @@ export function follow(id: string) {
   const again = lookAgain();
   const tick = async () => {
     if (chat.of(w)()?.id !== id) return;
-    const c = await op<Chat>('get_chat', { id }, w);
+    const c = await rpc('get_chat', { id }, w);
     w.run(() => chat.set(keepMessages(chat(), c)));
     if (c.messages.at(-1)?.role === 'agent') askedNow(c, c.messages.at(-1)!.asks);
     const busy = working(c) || (await assignmentsWorking(c, w, chats));
@@ -747,7 +750,7 @@ function turnEnded(c: Chat, ms: number) {
 }
 export async function stop() {
   const c = chat();
-  if (c) await op('stop_chat', { id: c.id });
+  if (c) await rpc('stop_chat', { id: c.id }, here());
 }
 
 /** The start screen is showing (null until launch.ts has read whether it may). It shows on every launch, and again from

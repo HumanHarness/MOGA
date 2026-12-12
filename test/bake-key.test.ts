@@ -203,12 +203,14 @@ test('a nested edit changes the parent frames sampling it at their evaluated tim
 
 test('a preview shown smaller bakes at the next size up from it, half halving that; never a size the stage would not know', async () => {
   const { bakeScaleFor, bakeScaleOf, bakeSize, previewScaleOf } = await import('../core/bake-scale.ts');
-  assert.equal(bakeScaleFor(1.4), 1);
+  assert.equal(bakeScaleFor(1.4), 1.5);
+  assert.equal(bakeScaleFor(3), 2);
+  assert.equal(bakeScaleFor(1.1), 1.25);
   assert.equal(bakeScaleFor(1), 1);
   assert.equal(bakeScaleFor(0.71), 0.75);
   assert.equal(bakeScaleFor(0.71, 0.5), 0.375);
-  assert.equal(bakeScaleFor(2.5, 0.5), 0.5);
-  assert.equal(bakeScaleFor(2.5, 0.25), 0.25);
+  assert.equal(bakeScaleFor(2.5, 0.5), 1);
+  assert.equal(bakeScaleFor(2.5, 0.25), 0.5);
   assert.deepEqual(bakeSize(1920, 1080, 0.375), { width: 720, height: 406 });
   assert.deepEqual(bakeSize(8, 12, 0.0625), { width: 2, height: 2 });
   assert.equal(bakeScaleFor(0.05), 0.0625);

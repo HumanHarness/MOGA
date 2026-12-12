@@ -26,15 +26,16 @@ import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
-import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
+import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 import { orEngine } from './engine-render.ts';
+import { frameCache, frameCacheDir } from './cache-store.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
 export type StagePage = Page & { errors: string[] };
-export type Still = { frame: number; t: number; file: string };
+export type Still = { frame: number; t: number; file: string; /** words before its time in a sheet's band */ label?: string };
 export type DocStills = { theme?: Theme; outDir: string; scale?: number /* px a CSS px */; clip?: Crop };
 export type VideoResult = {
   out: string;
@@ -146,7 +147,7 @@ export class Renderer extends JobRunner {
     return this.serving;
   }
   cacheDir(): string {
-    return path.join(this.project.dir, 'out', 'cache', 'frames');
+    return frameCacheDir(this.project.dir);
   }
 
   // Stage pages kept open after use (WARM_PAGES at most, each for WARM_MS): the next still, layers_at or lint of the
@@ -350,20 +351,20 @@ export class Renderer extends JobRunner {
       const c = this.project.compiled(target);
       const frames = Array.from({ length: o.range.toFrame - o.range.fromFrame }, (_, k) => o.range.fromFrame + k);
       const keys = frameKeys(c, frames, { ...o, dir: this.project.dir });
-      const dir = this.cacheDir();
-      fs.mkdirSync(dir, { recursive: true });
-      const file = (k: string) => path.join(dir, k + (o.alpha ? '.png' : '.jpg'));
-      const missing = frames.map((n, k) => ({ n, key: keys[k] })).filter((x) => !fs.existsSync(file(x.key)));
+      // the frame cache (ops/cache-store.ts): what this render uses is touched, so a sweep lets go of the oldest first
+      const cache = frameCache(this.project.dir, o.alpha ? '.png' : '.jpg');
+      const file = cache.file;
+      const kept = new Set([...new Set(keys)].filter((k) => cache.has(k)));
+      const missing = frames.map((n, k) => ({ n, key: keys[k] })).filter((x) => !kept.has(x.key));
       // positions of each key in the range, so a picture is handed on for every frame that shows it
       const at = new Map<string, number[]>();
       keys.forEach((key, k) => (at.get(key) ?? at.set(key, []).get(key)!).push(k));
       const ready = (key: string) => at.get(key)!.forEach((k) => o.onFile?.(k, file(key)));
-      for (const key of at.keys()) if (fs.existsSync(file(key))) ready(key);
+      for (const key of kept) ready(key);
       // the same picture can appear at many frames (a hold); render each key once
       const todo = [...new Map(missing.map((x) => [x.key, x])).values()];
       let done = frames.length - missing.length;
       o.onFrame?.(done, frames.length);
-      const n = Math.max(1, Math.min(o.workers, Math.ceil(todo.length / 10)));
       // workers take the next frame in order, so frames are finished about in order and the encoder can follow them
       let next = 0,
         rendered = 0;
@@ -380,10 +381,7 @@ export class Renderer extends JobRunner {
               if (!fs.existsSync(file(key)))
                 yield* attempt(`frame ${f}`, async () => {
                   const buf = await roomFor(page).then(() => diag.span('render.capture', () => grab(f, o.quality)));
-                  rendered++;
-                  const tmp = `${file(key)}.${process.pid}.${++partials}.tmp`;
-                  fs.writeFileSync(tmp, buf);
-                  fs.renameSync(tmp, file(key));
+                  await cache.put(key, buf, () => rendered++);
                 });
               mine = -1;
               ready(key);
@@ -393,7 +391,9 @@ export class Renderer extends JobRunner {
           }),
         ).pipe(Effect.retry(Schedule.recurs(1))); // a crashed page gets one fresh page
       };
-      if (todo.length) yield* Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
+      const run = (n: number) => Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
+      if (todo.length) yield* Effect.scoped(Effect.flatMap(leasePages('page', Math.min(o.workers, Math.ceil(todo.length / 10))), run));
+      if (rendered) yield* Effect.promise(() => cache.settle().catch(() => undefined));
       o.onFrame?.(frames.length, frames.length);
       return { files: keys.map(file), rendered, cached: frames.length - rendered };
     });
@@ -770,7 +770,7 @@ export async function lookSheet(files: Still[], out: string, o: { cols: number; 
   const inputs = files.flatMap((f) => ['-i', f.file]);
   const filter = (labels: boolean) => {
     const tiles = files.map((f, k) => {
-      const caption = `${f.t.toFixed(2)}s  f${f.frame}`;
+      const caption = `${f.label ? f.label + '  ' : ''}${f.t.toFixed(2)}s  f${f.frame}`;
       return `[${k}:v]scale=${cw}:${ch}${bh ? `,pad=${cw}:${ch + bh}:0:0:color=0x1c1b1f` : ''}${
         bh && labels ? `,drawtext=text='${caption}':x=(w-text_w)/2:y=${ch}+(${bh}-text_h)/2:fontsize=${font}:fontcolor=0xe6e1e5` : ''
       }[v${k}]`;

@@ -145,7 +145,10 @@ export function MarketPane(props: { page?: boolean; head?: JSX.Element; enter?: 
         {/* tags are a package's: not for favorites, one kind of item or media files one by one */}
         {favs() || itemChip() ? null : (
           <HotTags
-            kind={() => (filter() === 'all' || filter() === 'bundle' || filter() === 'project' ? filter() : undefined)}
+            kind={() => {
+              const f = filter();
+              return f === 'all' || f === 'bundle' || f === 'project' ? f : undefined;
+            }}
             picked={tag}
             onPick={tag.set}
             testID="market-tags"

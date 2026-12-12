@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { PROVIDERS } from '../agent/providers.ts';
+import { PROVIDERS, readProviders, writeProviders } from '../agent/providers.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -218,4 +218,71 @@ test("on the web, a listed service's address pasted as a custom one goes through
   // another site is called as it is
   await run('list_models', { provider: 'custom', url: 'https://llm.example/v1', key: 'k' });
   assert.equal(asked.at(-1), 'https://llm.example/v1/models');
+});
+
+test('a custom server at a plain-http address on the local network is ready with no key, and is sent none', async (t) => {
+  const s = readProviders();
+  // what the tests before saved for the custom service
+  delete s.keys.custom;
+  delete s.models.custom;
+  delete s.added?.custom;
+  writeProviders(s);
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'http://192.168.1.20:11434/v1/models');
+    assert.equal(new Headers(init.headers).get('authorization'), null);
+    return Response.json({ data: [{ id: 'qwen3:8b' }] });
+  });
+  const r = await run('set_provider', { provider: 'custom', url: 'http://192.168.1.20:11434/v1' });
+  assert.deepEqual([r.ready, r.model], [true, 'qwen3:8b']);
+  // the key field still shows: a key typed for such a server is kept and sent
+  assert.equal((await run('list_providers', {})).providers.find((p: { id: string }) => p.id === 'custom').hasKey, false);
+  // an https one still needs a key
+  const far = await run('set_provider', { provider: 'custom', url: 'https://llm.example/v1' });
+  assert.deepEqual([far.ready, far.need], [false, 'key']);
+});
+
+test('several custom addresses are kept apart, each with its own key and model, named by its host, and one is forgotten', async (t) => {
+  const s = readProviders();
+  delete s.keys.custom;
+  delete s.models.custom;
+  delete s.added?.custom;
+  writeProviders(s);
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === 'http://192.168.1.20:11434/v1/models') return Response.json({ data: [{ id: 'qwen3:8b' }] });
+    if (url === 'http://192.168.1.30:1234/v1/models') return Response.json({ data: [{ id: 'gemma-3' }] });
+    return new Response('{}', { status: 404 });
+  });
+  await run('set_provider', { provider: 'custom', url: 'http://192.168.1.20:11434/v1' });
+  // the first has an address, so the next is offered, empty, to add another
+  let listed = (await run('list_providers', {})).providers.filter((p: { id: string }) => p.id.startsWith('custom'));
+  assert.deepEqual(
+    listed.map((p: { id: string; label: string; url: string }) => [p.id, p.label, p.url]),
+    [
+      ['custom', '自定义 · 192.168.1.20:11434', 'http://192.168.1.20:11434/v1'],
+      ['custom-2', '自定义（OpenAI 兼容）', ''],
+    ],
+  );
+  const second = await run('set_provider', { provider: 'custom-2', url: 'http://192.168.1.30:1234/v1' });
+  assert.deepEqual([second.ready, second.model], [true, 'gemma-3']);
+  listed = (await run('list_providers', {})).providers.filter((p: { id: string }) => p.id.startsWith('custom'));
+  assert.deepEqual(
+    listed.map((p: { id: string; model: string | null }) => [p.id, p.model]),
+    [
+      ['custom', 'qwen3:8b'],
+      ['custom-2', 'gemma-3'],
+      ['custom-3', null],
+    ],
+  );
+  // both answer in the composer's model menu, each as its own service
+  const groups = (await run('list_agent_models', { engine: 'api' })).groups.map((g: { provider: string; label: string }) => [g.provider, g.label]);
+  assert.ok(groups.some(([p]: string[]) => p === 'custom') && groups.some(([p]: string[]) => p === 'custom-2'));
+  // forgetting the active one leaves the other custom one active
+  const gone = await run('remove_provider', { provider: 'custom-2' });
+  assert.deepEqual(gone, { provider: 'custom-2', active: 'custom' });
+  listed = (await run('list_providers', {})).providers.filter((p: { id: string }) => p.id.startsWith('custom'));
+  assert.deepEqual(
+    listed.map((p: { id: string }) => p.id),
+    ['custom', 'custom-2'],
+  );
+  await assert.rejects(run('remove_provider', { provider: 'deepseek' }), /只能删除自定义服务/);
 });

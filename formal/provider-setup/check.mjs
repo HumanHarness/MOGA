@@ -16,8 +16,8 @@ const EXPECT = {
   NoStamp: 'Moves Truthful violated',
   // a model only from the service's list: a custom service that lists none can never be ready
   NoTyped: 'temporal violated',
-  // the code before: all three at once
-  Before: 'Truthful violated',
+  // the code before: all three at once (which TLC finds first depends on its workers' order)
+  Before: 'Moves Truthful violated',
 };
 
 check(here, 'Setup', EXPECT);

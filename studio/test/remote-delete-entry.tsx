@@ -3,7 +3,7 @@
 // second composition removed and the project's settings written in the same moment, so remote-delete.test.tsx sees its
 // tab close (#600); and F8, which renames it in the same way, so its tab stays under the new name.
 import { keymap } from 'nsh';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { info, loadProject, openTab } from '../store';
 import '../App';
 
@@ -15,9 +15,9 @@ const doc = (text: string) => ({
 });
 
 async function seed() {
-  await op('delete_composition', { name: 'renamed-b' }).catch(() => {});
-  await op('put_composition', { name: 'gone-a', composition: doc('甲') });
-  await op('put_composition', { name: 'gone-b', composition: doc('乙') });
+  await rpc('delete_composition', { name: 'renamed-b' }).catch(() => {});
+  await rpc('put_composition', { name: 'gone-a', composition: doc('甲') });
+  await rpc('put_composition', { name: 'gone-b', composition: doc('乙') });
   await loadProject();
   openTab({ kind: 'composition', name: 'teaser' });
   openTab({ kind: 'composition', name: 'gone-a' });
@@ -27,14 +27,14 @@ async function seed() {
 async function remote() {
   const id = info()!.id;
   // a few milliseconds apart, as live sync writes one revision's files: the delete first, the settings after it
-  const gone = op('delete_composition', { name: 'gone-b' });
+  const gone = rpc('delete_composition', { name: 'gone-b' });
   await new Promise((r) => setTimeout(r, 5));
   await Promise.all([gone, rpc('rename_project', { id, name: '另一台设备改了' })]);
 }
 
 async function renamed() {
   const id = info()!.id;
-  const moved = op('rename', { kind: 'composition', from: 'gone-b', to: 'renamed-b' });
+  const moved = rpc('rename', { kind: 'composition', from: 'gone-b', to: 'renamed-b' });
   await new Promise((r) => setTimeout(r, 5));
   await Promise.all([moved, rpc('rename_project', { id, name: '另一台设备改了' })]);
 }

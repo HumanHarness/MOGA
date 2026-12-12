@@ -44,6 +44,13 @@ test('a preset late in a scene trips motion/unsettled; moving it back clears it'
   assert.equal(r.errors, 0);
 });
 
+test('set_props removes a prop given null, as edit_elements does, and writes no null', async () => {
+  await run('set_props', { composition: 'teaser', element: 'ask', props: { letterSpacing: 2 } });
+  await run('set_props', { composition: 'teaser', element: 'ask', props: { letterSpacing: null } });
+  const ask = MG.findElement(ctx.project.get('compositions', 'teaser'), 'ask')!.el;
+  assert.ok(!('letterSpacing' in (ask.props ?? {})), JSON.stringify(ask.props));
+});
+
 test('set_props with a raw colour is flagged by the data rules, a token is not', async () => {
   await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: '#C9822B' } });
   assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/raw-color'));
@@ -158,6 +165,38 @@ test('a keyframe between frames is reported as timeline/off-frame with the frame
   assert.match(x.fix, /"5f"/);
   await run('set_motion', { composition: 'teaser', layer: 'kicker', motion: [{ use: 'draw', at: '5f' }] });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
+});
+
+test('a sound under a composition whose parts play one after another sits over a part, and moves no part', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/hit.mp3'), '');
+  const part = (id: string, fill: string) => ({ id, type: 'shape', dur: 1, props: { x: 32, y: 24, w: 20, h: 20, fill } });
+  await run('put_composition', {
+    name: 'cuts',
+    composition: {
+      version: 2,
+      meta: { width: 64, height: 48, fps: 10, duration: 2 },
+      sequence: true,
+      elements: [part('one', '#ff0000'), part('two', '#0000ff')],
+    },
+  });
+  const { compile } = await import('../core/core.ts');
+  const before = compile(ctx.project.stageDoc('cuts'), ctx.project.tokens());
+  const first = await run('add_sound', { composition: 'cuts', src: '/media/hit.mp3', dur: 0.5, id: 'hit' });
+  assert.deepEqual(first.element, { id: 'hit', type: 'audio', attach: { to: 'one' }, dur: 0.5, props: { src: 'media:hit' } });
+  const second = await run('add_sound', { composition: 'cuts', src: '/media/hit.mp3', at: 1.2, id: 'tail' });
+  assert.deepEqual(second.element, { id: 'tail', type: 'audio', attach: { to: 'two', at: 0.2 }, props: { src: 'media:hit' } });
+  const c = compile(ctx.project.stageDoc('cuts'), ctx.project.tokens());
+  assert.equal(c.frames, before.frames, 'no part took a turn');
+  assert.deepEqual(
+    c.meta.sounds?.map((x: any) => [x.id, x.at, x.dur]),
+    [
+      ['hit', 0, 0.5],
+      ['tail', 1.2, 0.8],
+    ],
+  );
 });
 
 test('add_sound puts an imported file under the video and refuses one that is not there', async () => {

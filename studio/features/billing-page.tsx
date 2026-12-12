@@ -4,7 +4,8 @@
 // (the Team dialog, team-flow.tsx). Members who do not own an organization see who pays in 组织.
 import { signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
+import { here, type Win } from '../scope';
 import { tell, tellError } from '../store';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -21,30 +22,36 @@ type RowProps = { title: string; body?: string; children?: JSX.Element };
 const owned = signal<Org[]>([]);
 const busy = signal('');
 
-async function act<T>(key: string, run: () => Promise<T>, done?: (r: T) => string) {
+/** Runs one billing action: its notice, or why it failed, goes to the window it was pressed in. */
+async function act<T>(key: string, run: (w: Win) => Promise<T>, done?: (r: T) => string) {
+  const w = here();
   busy.set(key);
   try {
-    const r = await run();
-    if (done) tell(done(r));
+    const r = await run(w);
+    if (done) w.run(() => tell(done(r)));
     return r;
   } catch (e) {
-    tellError((e as Error).message, e);
+    w.run(() => tellError((e as Error).message, e));
   } finally {
     busy.set('');
   }
 }
 
-const readOwned = async () => {
+const readOwned = async (w = here()) => {
   const mine = (myOrgs() ?? []).filter((c) => c.role === 'owner');
-  const read = await Promise.all(mine.map((c) => op<Org>('hub_org', { id: c.id }).catch(() => null)));
+  const read = await Promise.all(mine.map((c) => rpc('hub_org', { id: c.id }, w).catch(() => null)));
   owned.set(read.filter((o): o is Org => !!o));
 };
-const again = () => void loadOrgs().then(readOwned);
+const again = () => {
+  const w = here();
+  void loadOrgs(w).then(() => readOwned(w));
+};
 
 export function BillingPage(props: { Row: (p: RowProps) => JSX.Element }) {
   const Row = props.Row;
   // signed in, what their own organizations pay
-  void (account() === undefined ? loadAccount() : Promise.resolve(account())).then((a) => a && loadOrgs().then(readOwned));
+  const w = here();
+  void (account() === undefined ? loadAccount() : Promise.resolve(account())).then((a) => a && loadOrgs(w).then(() => readOwned(w)));
   const buy = () => requireSignIn(() => void openTeamFlow({ closed: again }));
   return (
     <View class="gap-(--space-4)" testID="billing-page">

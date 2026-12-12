@@ -4,7 +4,7 @@
 // of them; the snack bar's 打开 opens it. Only elements of the composition itself, not inside a group of it.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
 import { here } from '../scope';
 import { composition, info, loadProject, openComposition, refresh, selection, tell, tellError } from '../store';
 import { picksOf } from './feedback';
@@ -39,7 +39,7 @@ export async function precomposePicked() {
   );
   const w = here();
   try {
-    await op('nest_elements', { composition: from, elements: ids, name }, w);
+    await rpc('nest_elements', { composition: from, elements: ids, name }, w);
   } catch (e) {
     return w.run(() => tellError((e as Error).message, e));
   }

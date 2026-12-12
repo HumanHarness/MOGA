@@ -6,7 +6,8 @@ import { ANY_PROJECT, clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
-import { asks, isLive, keepLive } from '../ops/live-sync.ts';
+import { asks, host as liveHost, isLive, keepLive } from '../ops/live-sync.ts';
+import { writeFileAtomic } from '../ops/write-atomic.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
@@ -172,6 +173,8 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && !process.env.NODE_US
     };
     asks.run = async (dir, chat, input) => void (await registry.run('chat_send', { ...input, chat, queue: true }, askerOf(dir)));
     asks.stop = (dir, chat) => void askerOf(dir).chats.stop(chat);
+    // this computer's one copy of each project keeps who it is to its room across a restart (sync.md#reconnect)
+    liveHost.keep = async (file, text) => writeFileAtomic(file, text);
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));

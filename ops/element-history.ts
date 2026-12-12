@@ -6,13 +6,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
-import type { Asset, Doc, Layer } from '../core/types.ts';
+import type { Doc, Layer } from '../core/types.ts';
 import { conflictsIn, type Conflict } from './change-conflicts.ts';
 import { changes, fileAt, record, setAt, type Version } from './review.ts';
 import { valueAt } from './trail.ts';
 import * as history from './history.ts';
 import type { Commit, ListedCommit } from '../core/history.ts';
 import type { Project } from './project.ts';
+import { compiles } from './history-check.ts';
 
 const fileOf = (composition: string) => `compositions/${composition}.json`;
 
@@ -109,6 +110,8 @@ export function restoreElement(p: Project, commit: string, composition: string, 
       list.splice(Math.min(was.index, list.length), 0, structuredClone(then));
     }
     if (JSON.stringify(then ?? null) !== before) {
+      // as it was then, it must fit the composition as it is now (a part of a sequence its group became since needs dur)
+      compiles(p, new Map([[fileOf(composition), doc]]));
       p.put('compositions', composition, doc);
       files.push(fileOf(composition));
     }
@@ -156,17 +159,7 @@ export function rollback(p: Project, from: string, to: Version, ids: string[], o
       else if (next.get(u.file) === undefined || !setAt(next.get(u.file), x.path, valueAt(before, x.path), before)) skipped.push(`${u.id}${x.path}`);
     }
   }
-  // a broken document is never written: every composition must still compile with the assets as they will be
-  const assets = { ...p.assets() };
-  for (const [f, v] of next) {
-    const a = /^assets\/(.+)\.json$/.exec(f)?.[1];
-    if (a) {
-      if (v === undefined) delete assets[a];
-      else assets[a] = v as Asset;
-    }
-  }
-  for (const [f, v] of next)
-    if (f.startsWith('compositions/') && v !== undefined) MG.compile({ ...(v as Doc), assets: { ...assets, ...(v as Doc).assets } }, p.tokens());
+  compiles(p, next);
   for (const [f, v] of next) {
     const abs = path.join(p.dir, f);
     if (v === undefined) fs.rmSync(abs, { force: true });

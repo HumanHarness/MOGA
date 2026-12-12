@@ -1,5 +1,8 @@
 // Bind TLC's observation classes to actual preview, PNG-render and one-second keys.
-// Every oracle image is decoded from a new project with an empty render cache.
+// Every oracle image is decoded from a new project with an empty render cache. The revisions are the monkey's
+// (test/monkey/catalogue.ts: random operations through the real registry, BAKE_MONKEY_STEPS of them, seed
+// BAKE_MONKEY_SEED), plus five hand-made ones the negative controls need: a layer shutter and an ease, each with a
+// mutant key that leaves it out.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -10,6 +13,12 @@ import { bakeFrameKeyer, bakeSegmentKeyer, projectBakeKeys } from '../../core/ba
 import { compile, frameRange } from '../../core/core.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
+import pixelmatch from 'pixelmatch';
+import { frameKeys } from '../../ops/frame-keys.ts';
+import { ROOT } from '../../test/monkey/catalogue.ts';
+import { coldProject } from '../../test/monkey/cold.ts';
+import { monkeyMedia } from '../../test/monkey/media.ts';
+import { monkeyProject, random } from '../../test/monkey/project.ts';
 import { check } from '../tlc.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bake-tlc-'));
@@ -24,20 +33,8 @@ const pulse = (prop, rest, peak) => [
   { prop, at: '2f', from: rest, to: peak, ease: 'linear', dur: 0.25 },
   { prop, at: '3f', from: peak, to: rest, ease: 'linear', dur: 0.25 },
 ];
+// rest: the same frames as an ease's before it starts, so one key is seen with and without its curve distinction
 const revisions = [['rest', scene()]];
-for (const [prop, rest, peak] of [
-  ['x', 32, 52],
-  ['y', 32, 48],
-  ['scale', 1, 1.5],
-  ['anchorX', 0, 7],
-  ['anchorY', 0, 5],
-  ['opacity', 1, 0.25],
-  ['rotate', 0, 45],
-  ['fill', '#ffc600', '#8000ff'],
-])
-  revisions.push([prop, scene({ anim: pulse(prop, rest, peak) })]);
-revisions.push(['xyScale', scene({ anim: [...pulse('x', 32, 52), ...pulse('y', 32, 48), ...pulse('scale', 1, 1.5)] })]);
-revisions.push(['removeReturn', scene({ anim: pulse('x', 32, 52).slice(0, 1) })]);
 for (const ease of ['linear', 'inQuad']) {
   const anim = [
     { prop: 'x', at: '1f', from: 32, to: 64, ease, dur: 0.75 },
@@ -45,25 +42,7 @@ for (const ease of ['linear', 'inQuad']) {
   ];
   revisions.push([ease, scene({ anim })]);
 }
-revisions.push(['trim', scene({ start: '2f', end: '6f' })], ['move', scene({ start: '3f', end: '7f' })], ['order', film([box, plate])]);
-for (const color of ['red', 'blue']) {
-  revisions.push([
-    color,
-    film([
-      plate,
-      { ...box, type: 'code', start: '2f', end: '6f', props: { x: 32, y: 32, w: 20, h: 12, html: '<body style="background:' + color + '"></body>' } },
-    ]),
-  ]);
-}
-for (const peak of [32, 52]) {
-  revisions.push([
-    'nested' + peak,
-    film([{ id: 'inner', type: 'composition', props: { composition: 'child', rate: 0.5, x: 48, y: 32 } }]),
-    scene({ anim: pulse('x', 32, peak) }),
-  ]);
-  revisions.push(['camera' + peak, { ...scene({ anim: pulse('x', 32, peak) }), camera: { props: { lens: 1200, motionBlur: 180 } } }]);
-  revisions.push(['shutter' + peak, scene({ motionBlur: 180, anim: pulse('x', 32, peak) })]);
-}
+for (const peak of [32, 52]) revisions.push(['shutter' + peak, scene({ motionBlur: 180, anim: pulse('x', 32, peak) })]);
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const observations = { frame: [], render: [], segment: [] };
@@ -118,6 +97,61 @@ for (const [name, doc, child] of revisions) {
     await ctx.renderer.close();
   }
 }
+// The monkey's revisions. A key seen again with other pixels is held to its first picture when they differ only in
+// anti-aliased edges (as test/monkey-pixels.test.ts counts them): Chromium may composite an edge otherwise after a
+// restack, which no key is meant to name.
+const STEPS = Number(process.env.BAKE_MONKEY_STEPS ?? 40);
+const { dir: mediaDir, files } = monkeyMedia();
+const p = await monkeyProject(files);
+const oracle = coldProject(p);
+const firstPicture = { frame: new Map(), render: new Map() };
+const same = (kind, key, png, picture) => {
+  const before = firstPicture[kind].get(key);
+  if (!before) return (void firstPicture[kind].set(key, { png, picture }), picture);
+  if (before.picture === picture) return picture;
+  const { width: w, height: h } = png;
+  const edgesOnly = before.png.width === w && before.png.height === h && pixelmatch(before.png.data, png.data, null, w, h, { threshold: 0.1 }) === 0;
+  return edgesOnly ? before.picture : picture;
+};
+let monkeyRevisions = 0;
+try {
+  const r = random(Number(process.env.BAKE_MONKEY_SEED ?? 7));
+  for (let i = 0; i <= STEPS; i++) {
+    const label = i === 0 ? 'the project as made' : (await p.step(r, i)).label;
+    const name = 'monkey' + i;
+    const c = p.ctx.project.compiled({ composition: ROOT });
+    const ns = Array.from({ length: c.frames }, (_, n) => n);
+    const { cached, pngs, pixels, bytes } = await oracle.render(label);
+    assert.equal(cached, 0);
+    assert.equal(pixels.length, ns.length);
+    const theme = c.meta.theme ?? 'light';
+    const { frame, segment } = projectBakeKeys(c, theme);
+    const renderKeys = frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir });
+    const shown = [];
+    for (const n of ns) {
+      // A preview key names no file stamp: it is held to one picture while the media bytes stay the same.
+      const key = frame(n) + ' ' + bytes;
+      const picture = same('frame', key, pngs[n], pixels[n]);
+      shown.push({ picture, key });
+      observations.frame.push({ name, n, key, picture });
+      observations.render.push({ name, n, key: renderKeys[n], picture: same('render', renderKeys[n], pngs[n], pixels[n]) });
+    }
+    const fps = c.meta.fps;
+    for (let s = 0; s * fps < c.frames; s++) {
+      const inSecond = shown.slice(s * fps, s * fps + fps);
+      const key = segment(s) + ' ' + bytes;
+      observations.segment.push({ name, n: s, key, picture: inSecond.map((f) => f.picture).join(',') });
+      seconds.push({ key, frames: inSecond });
+    }
+    monkeyRevisions++;
+  }
+} finally {
+  await p.ctx.renderer.close();
+  await oracle.close();
+  p.remove();
+  fs.rmSync(mediaDir, { recursive: true, force: true });
+}
+
 // Require a visible witness for each named edit. Equal cold frames cannot exercise a false hit.
 function changed(left, right) {
   const before = observations.frame.filter((row) => row.name === left);
@@ -129,17 +163,9 @@ function changed(left, right) {
     left + ' -> ' + right + ' changes no pixels',
   );
 }
-for (const prop of ['x', 'y', 'scale', 'anchorX', 'anchorY', 'opacity', 'rotate', 'fill', 'order']) changed('rest', prop);
-changed('x', 'xyScale');
-changed('x', 'removeReturn');
-for (const [a, b] of [
-  ['linear', 'inQuad'],
-  ['trim', 'move'],
-  ['red', 'blue'],
-  ['nested32', 'nested52'],
-  ['camera32', 'camera52'],
-])
-  changed(a, b);
+changed('rest', 'linear');
+changed('linear', 'inQuad');
+changed('shutter32', 'shutter52');
 const [a, b] = shutter.values();
 assert.equal(a.mutant, b.mutant);
 assert.notEqual(a.picture, b.picture);
@@ -149,8 +175,9 @@ const tuple = (...flags) => '<<' + flags.map((v) => (v ? 'TRUE' : 'FALSE')).join
 const segments = new Set();
 for (const [j, a] of seconds.entries()) {
   for (const b of seconds.slice(j)) {
-    for (let x = 0; x < 4; x++)
-      for (let y = x + 1; y < 4; y++) {
+    const width = Math.min(a.frames.length, b.frames.length);
+    for (let x = 0; x < width; x++)
+      for (let y = x + 1; y < width; y++) {
         segments.add(
           tuple(
             a.key === b.key,
@@ -175,7 +202,15 @@ for (const [kind, rows] of Object.entries(observations)) {
     }
   }
 }
-console.log(revisions.length, 'cold revisions,', pairs, 'address pairs,', observed.size, 'observation classes');
+console.log([...observed].sort().join(' '));
+console.log(
+  revisions.length + monkeyRevisions,
+  `cold revisions (${monkeyRevisions} from the monkey),`,
+  pairs,
+  'address pairs,',
+  observed.size,
+  'observation classes',
+);
 for (const f of ['FrameCache.tla', 'Sound.cfg', 'NoShutter.cfg', 'NoCurve.cfg', 'LateLabel.cfg', 'Segment.tla', 'Pinned.cfg', 'Unpinned.cfg', 'Incomplete.cfg'])
   fs.copyFileSync(path.join(import.meta.dirname, f), path.join(root, f));
 fs.writeFileSync(

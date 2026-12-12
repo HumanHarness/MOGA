@@ -170,6 +170,55 @@ test('a composition element marked shared collapses: the elements of the composi
   await assert.rejects(run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] }), /cannot share/);
 });
 
+test('a shared composition whose sequence has an element attached to a part collapses with the attachment kept', async () => {
+  // Its ids are prefixed in the outer space; the part an element is attached to is renamed with it, or reading the
+  // collapsed document again finds no such part (found by the monkey).
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const part = (id: string) => ({ id, type: 'shape', dur: 1, props: { x: 600, y: 540, w: 300, h: 200, fill: '#1e88e5' } });
+  await run('put_composition', {
+    name: 'story',
+    composition: {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30, duration: 3 },
+      elements: [
+        {
+          id: 'run',
+          type: 'composition',
+          sequence: true,
+          elements: [part('a'), part('b'), { id: 'say', type: 'text', attach: { to: 'b', at: 0.5 }, props: { text: 'Hi', x: 600, y: 300 } }],
+        },
+      ],
+    },
+  });
+  await run('put_composition', {
+    name: 'world',
+    composition: {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30, duration: 5 },
+      camera: { props: { lens: 1200 } },
+      // brought in by a fade, so the transition compositor compiles the collapsed document once more
+      elements: [{ id: 'shot', type: 'composition', transition: { type: 'fade', dur: 0.5 }, props: { composition: 'story', x: 960, y: 540 } }],
+    },
+  });
+  await run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] });
+  const layers = ctx.project.compiled({ composition: 'world' }).groups.flatMap((g) => g.layers);
+  assert.deepEqual(
+    ['shot-a', 'shot-b', 'shot-say'].map((id) => {
+      const l = layers.find((x) => x.id === id)!;
+      return [id, l.start, l.end];
+    }),
+    [
+      ['shot-a', 0, 1],
+      ['shot-b', 1, 2],
+      ['shot-say', 1.5, 2],
+    ],
+  );
+  // the transition compositor reads the collapsed document again (transitionPictures): the same document
+  const world = ctx.project.stageDoc('world');
+  assert.deepEqual(readDoc(readDoc(world)).elements, readDoc(world).elements);
+});
+
 test('a shared composition element stands its shot where it is placed: x and y move its centre there, z sets it back', () => {
   const shot = {
     version: 2,

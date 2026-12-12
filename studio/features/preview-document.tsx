@@ -1,17 +1,19 @@
 import { effect, Scroll, signal, Text, View } from 'nsh';
 import { Editor, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { base, op } from '../api';
-import { perScope } from '../scope';
+import { base, rpc } from '../api';
+import type { RpcInput } from '../../core/operation-rpc.ts';
+import type { ItemText } from '../../core/edit-rpc.ts';
+import { here, perScope } from '../scope';
 import { revision } from '../store';
 import { Empty } from '../ui/surface';
 import { docTitle } from './tabs';
 
-type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
 // Retain just the last composition or element read in this window, including an in-flight read.
-const lastSource = perScope(() => ({ entry: null as { key: string; read: Promise<DocText> } | null }));
+const lastSource = perScope(() => ({ entry: null as { key: string; read: Promise<ItemText> } | null }));
 function readDoc(item: string) {
   const [kind, ...rest] = item.split(':');
-  const read = () => op<DocText>('read_item', { kind, name: rest.join(':') });
+  const w = here();
+  const read = () => rpc('read_item', { kind: kind as RpcInput<'read_item'>['kind'], name: rest.join(':') }, w);
   if (kind !== 'composition' && kind !== 'layer') return read();
   const cache = lastSource();
   const key = JSON.stringify([base(), revision(), item]);
@@ -39,7 +41,7 @@ function wrapCode(b: TextViewBlock): TextViewBlock {
 }
 /** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
 export function DocStage(props: { item: string }) {
-  const doc = signal<DocText | null>(null);
+  const doc = signal<ItemText | null>(null);
   const failed = signal('');
   effect(() => {
     let current = true;
