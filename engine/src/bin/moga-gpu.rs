@@ -176,7 +176,8 @@ fn run() -> Result<(), String> {
             .map(|d| d.join("runtime"))
             .find(|r| r.join("stage.html").exists());
         if let Some(runtime) = runtime {
-            let all = moga_gpu::fonts::stage_faces(&runtime)?;
+            let mut all = moga_gpu::fonts::stage_faces(&runtime)?;
+            all.extend(moga_gpu::fonts::library_faces(&runtime));
             moga_gpu::fonts::add_used(&mut painter, &all, chars)?;
         }
     }

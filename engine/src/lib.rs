@@ -853,9 +853,21 @@ impl Painter {
                     mark,
                     mark_color,
                     mark_progress,
+                    stretch,
+                    tabular,
+                    stroke,
+                    stroke_width,
+                    glyphs,
                 } => {
                     tally.items += 1;
-                    let Some(brush) = color(c) else { continue };
+                    let outlined = stroke
+                        .as_deref()
+                        .and_then(color)
+                        .filter(|_| *stroke_width > 0.0);
+                    // a transparent text with an outline is drawn hollow
+                    let Some(brush) = color(c).or(outlined.map(|_| [0.0; 4])) else {
+                        continue;
+                    };
                     if place.opacity <= 0.0 {
                         continue;
                     }
@@ -887,6 +899,10 @@ impl Painter {
                                 *mark_progress as f32,
                             )
                         }),
+                        stretch: *stretch,
+                        tabular: *tabular,
+                        stroke: outlined.map(|c| (c, *stroke_width)),
+                        glyphs: glyphs.as_deref(),
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -924,6 +940,16 @@ impl Painter {
             s.letter_spacing.unwrap_or(-0.01) as f32 * s.size,
         ));
         b.push_default(StyleProperty::Brush(s.brush));
+        if let Some(p) = s.stretch {
+            b.push_default(StyleProperty::FontWidth(
+                parley::FontWidth::from_percentage(p as f32),
+            ));
+        }
+        if s.tabular {
+            b.push_default(StyleProperty::FontFeatures(parley::FontFeatures::Source(
+                "\"tnum\" 1".into(),
+            )));
+        }
         if let Some(lang) = s.locale.and_then(|l| parley::Language::parse(l).ok()) {
             // which face a character falls back to, and its forms (简体, 繁體, 日本語), follow the project's language
             b.push_default(StyleProperty::Locale(Some(lang)));
@@ -1007,6 +1033,8 @@ impl Painter {
             line_height,
             balance,
             hug,
+            stretch,
+            tabular,
             ..
         } = item
         else {
@@ -1034,6 +1062,10 @@ impl Painter {
             balance: *balance,
             hug: *hug,
             mark: None,
+            stretch: *stretch,
+            tabular: *tabular,
+            stroke: None,
+            glyphs: None,
         };
         let shown = match typed.map(|n| n.max(0.0)) {
             Some(n) if !hold => {
@@ -1197,10 +1229,37 @@ impl Painter {
                     };
                 for (gi, g) in run.positioned_glyphs().enumerate() {
                     tally.glyphs += 1;
+                    // a unit shown as another character (a decode's scramble): it, centred in this one's advance
+                    let mut swap_dx = 0.0;
+                    let mut gid = g.id;
+                    if let Some(&(byte, adv)) = starts.get(gi)
+                        && let Some(k) = unit_of
+                            .get(byte)
+                            .copied()
+                            .flatten()
+                            .and_then(|u| s.units.get(u)?.glyph)
+                    {
+                        if k <= -2 {
+                            continue;
+                        }
+                        let pick = s.glyphs.filter(|_| k >= 0).and_then(|gs| {
+                            let n = gs.chars().count();
+                            gs.chars().nth(k as usize % n.max(1))
+                        });
+                        if let Some(c) = pick {
+                            let Some((other, other_adv)) =
+                                glyph_of(font.data.as_ref(), font.index, c, r.font_size(), &coords)
+                            else {
+                                continue;
+                            };
+                            gid = other;
+                            swap_dx = (adv - other_adv) as f64 / 2.0;
+                        }
+                    }
                     let key = GlyphKey {
                         font: font.data.id(),
                         index: font.index,
-                        glyph: g.id,
+                        glyph: gid,
                         size: r.font_size().to_bits(),
                         coords: coords.clone(),
                     };
@@ -1211,7 +1270,7 @@ impl Painter {
                             Arc::new(outline(
                                 font.data.as_ref(),
                                 font.index,
-                                g.id,
+                                gid,
                                 r.font_size(),
                                 &coords,
                             ))
@@ -1220,7 +1279,7 @@ impl Painter {
                     if outline.elements().is_empty() {
                         continue;
                     }
-                    let mut at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
+                    let mut at = m * Affine::translate((g.x as f64 + dx + swap_dx, g.y as f64));
                     let mut opacity = place.opacity.min(1.0);
                     if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
                         let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
@@ -1285,29 +1344,52 @@ impl Painter {
                         }
                         _ => run_brush,
                     };
-                    let mut f = flatten(&(at * (*outline).clone()), &mut out.segments);
+                    let hollow = brush[3] <= 0.0;
+                    let mut f = if hollow {
+                        (0, 0)
+                    } else {
+                        flatten(&(at * (*outline).clone()), &mut out.segments)
+                    };
+                    // its outline, centred on the glyph's edges as -webkit-text-stroke draws it
+                    let mut sk = match s.stroke {
+                        Some((_, width)) => {
+                            let style = Stroke::new(width)
+                                .with_join(kurbo::Join::Miter)
+                                .with_miter_limit(4.0);
+                            let edge =
+                                kurbo::stroke(outline.iter(), &style, &Default::default(), 0.05);
+                            flatten(&(at * edge), &mut out.segments)
+                        }
+                        None => (0, 0),
+                    };
                     if masked {
                         // the stage's `.m`: the line's box, padded 0.06em above and 0.14em below
                         let em = s.size as f64;
                         let lm = line.metrics();
-                        f = clip_band(
-                            &mut out.segments,
-                            f,
-                            m,
+                        let (top, bottom) = (
                             lm.block_min_coord as f64 - 0.06 * em,
                             lm.block_max_coord as f64 + 0.14 * em,
                         );
-                        if f.1 == 0 {
+                        if f.1 > 0 {
+                            f = clip_band(&mut out.segments, f, m, top, bottom);
+                        }
+                        if sk.1 > 0 {
+                            sk = clip_band(&mut out.segments, sk, m, top, bottom);
+                        }
+                        if f.1 == 0 && sk.1 == 0 {
                             continue;
                         }
                     }
+                    if f.1 == 0 && sk.1 == 0 {
+                        continue;
+                    }
                     out.ops.push(Op::Path(PathPrim {
                         paint: None,
-                        bounds: bounds_of(&out.segments, &[f]),
+                        bounds: bounds_of(&out.segments, &[f, sk]),
                         fill: f,
-                        stroke: (0, 0),
+                        stroke: sk,
                         fill_color: brush,
-                        stroke_color: [0.0; 4],
+                        stroke_color: s.stroke.map_or([0.0; 4], |(c, _)| c),
                         opacity: opacity as f32,
                         text: true,
                         matrix: IDENTITY,
@@ -1611,6 +1693,26 @@ struct TextStyle<'a> {
     hug: bool,
     /// a run marked: its bytes, its colour, how far it has turned to it and its underline has run (0–1)
     mark: Option<(std::ops::Range<usize>, Rgba, f32)>,
+    stretch: Option<f64>,
+    tabular: bool,
+    /// its outline's colour and width
+    stroke: Option<(Rgba, f64)>,
+    /// what a unit's `glyph` picks from
+    glyphs: Option<&'a str>,
+}
+
+/// A character's glyph in a face, and its advance at `size` px: none when the face has no glyph for it.
+fn glyph_of(data: &[u8], index: u32, c: char, size: f32, coords: &[i16]) -> Option<(u32, f32)> {
+    let font = skrifa::FontRef::from_index(data, index).ok()?;
+    let gid = font.charmap().map(c)?;
+    let coords: Vec<NormalizedCoord> = coords
+        .iter()
+        .map(|&c| NormalizedCoord::from_bits(c))
+        .collect();
+    let adv = font
+        .glyph_metrics(Size::new(size), LocationRef::new(&coords))
+        .advance_width(gid)?;
+    Some((gid.to_u32(), adv))
 }
 
 /// A glyph's outline at `size` px, y down, its origin on the baseline.

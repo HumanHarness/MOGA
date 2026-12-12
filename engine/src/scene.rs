@@ -171,6 +171,21 @@ pub enum Item {
         mark_color: Option<String>,
         #[serde(default)]
         mark_progress: f64,
+        /// its width on the face's wdth axis, in % (CSS font-stretch; 100 unless set)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stretch: Option<f64>,
+        /// figures all one width (OpenType tnum, CSS font-variant-numeric: tabular-nums)
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tabular: bool,
+        /// its glyphs outlined `stroke_width` px wide, centred on their edges (CSS -webkit-text-stroke); hollow when its
+        /// colour is transparent
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke: Option<String>,
+        #[serde(default)]
+        stroke_width: f64,
+        /// the characters a unit's `glyph` picks from
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        glyphs: Option<String>,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
@@ -320,4 +335,8 @@ pub struct UnitLook {
     /// its own font weight (a variable face moves smoothly), laid out with it; none: the text's
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<f64>,
+    /// what it shows in its character's place: the text's `glyphs` at this index (centred in the character's advance),
+    /// -1 its own character, -2 nothing; none: its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<i32>,
 }
