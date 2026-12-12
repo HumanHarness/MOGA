@@ -35,7 +35,9 @@ const listed = JSON.parse(
 ) as { list: string; faces: string; unsupported: string[] };
 const bin = path.join(repo, 'engine/target/release/moga-gpu');
 const timing = JSON.parse(
-  execFileSync(bin, ['--frames', listed.list, '--faces', listed.faces, '--out', path.join(out, 'gpu'), '--json'], { encoding: 'utf8' }),
+  execFileSync(bin, ['--frames', listed.list, '--faces', listed.faces, '--media', path.resolve(dir), '--out', path.join(out, 'gpu'), '--json'], {
+    encoding: 'utf8',
+  }),
 );
 
 // the stage's frames, from a project of its own so its out/ stays apart

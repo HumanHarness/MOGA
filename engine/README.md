@@ -13,6 +13,10 @@ decision](../docs/decisions/gpu-engine.md).
 | `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives            |
 | `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present         |
 | `src/shaders.wgsl`    | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers        |
+| `src/pictures.wgsl`   | Pictures and video frames: a box with a picture fitted and clipped inside its border   |
+| `src/media/`          | The media seam: pictures, and video by each platform's decoder (AVFoundation, ffmpeg)  |
+| `src/bin/moga-media`  | A media backend against the stills renders paint: the right frame for every still      |
+| `media-check.ts`      | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`     |
 | `src/bin/moga-gpu.rs` | Native, no window: display lists to PNG, with timings                                  |
 | `src/web.rs`          | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`              |
 | `display-list.ts`     | A composition at a frame as a display list (and what it leaves out, and why)           |
@@ -52,6 +56,15 @@ node engine/web/serve.ts --out engine/out           # then open http://localhost
 # a source compiled and sampled in Wasm, against the native build's PNGs in engine/out/gpu
 node engine/web/check.ts --source stdlib.tsx --out engine/out --frames 0,45 --play 5
 #   then http://localhost:5190/?source=field.tsx&play
+```
+
+Pictures and video: `moga-gpu --media <project>` reads `image` and `video` items' files from the project's folder,
+decoded by this platform's own decoder (AVFoundation on macOS and iOS, ffmpeg elsewhere; `--media-backend ffmpeg` to
+compare). Whether a backend shows the frame a render shows, for every still, forward and seeking:
+
+```sh
+node engine/media-check.ts                    # this platform's own backend
+node engine/media-check.ts --backend ffmpeg   # the fallback
 ```
 
 With no GPU, wgpu needs a software Vulkan driver (`apt install mesa-vulkan-drivers`, lavapipe); headless Chromium

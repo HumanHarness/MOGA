@@ -20,6 +20,9 @@ struct BoxPrim {
   size: vec4<f32>,    // w h radius border
   fill: vec4<f32>,
   stroke: vec4<f32>,
+  uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d
+  uv_t: vec4<f32>,    // e f
+  dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
 };
 
 struct PathPrim {

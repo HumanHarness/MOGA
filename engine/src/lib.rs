@@ -11,6 +11,7 @@
 pub mod fonts;
 pub mod format;
 pub mod gpu;
+pub mod media;
 pub mod scene;
 pub mod shapes;
 #[cfg(target_arch = "wasm32")]
@@ -48,6 +49,10 @@ pub struct Prims {
     pub ops: Vec<Op>,
     /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
     pub segments: Vec<[f32; 4]>,
+    /// The pictures and video frames the frame draws, each once ([`PicturePrim::picture`] indexes it).
+    pub pictures: Vec<Arc<media::Picture>>,
+    /// Pictures and clips it could not draw, and why: their box is drawn without them.
+    pub missing: Vec<String>,
 }
 
 pub enum Op {
@@ -55,6 +60,8 @@ pub enum Op {
     Box(BoxPrim),
     /// A filled region (and a stroke over it): ranges of `segments`, both filled nonzero.
     Path(PathPrim),
+    /// A box showing a picture or a video frame.
+    Picture(PicturePrim),
     /// Everything up to the matching `Pop` is drawn into a layer of its own, then laid over what is under it at
     /// `opacity`, inside `clip` (a w × h box placed by the affine) when there is one.
     Push {
@@ -77,6 +84,23 @@ pub struct BoxPrim {
     pub fill: Rgba,
     pub stroke: Rgba,
     pub opacity: f32,
+}
+
+/// A box as [`BoxPrim`] draws it, with a picture inside its border, fitted and clipped to its rounded corners.
+pub struct PicturePrim {
+    pub transform: Affine,
+    pub size: [f32; 2],
+    pub radius: f32,
+    pub border: f32,
+    pub fill: Rgba,
+    pub stroke: Rgba,
+    pub opacity: f32,
+    /// Index into [`Prims::pictures`].
+    pub picture: u32,
+    /// The box's own space to the picture's texture coordinates (a b c d e f): its fit, and its turn.
+    pub uv: [f32; 6],
+    /// Where in the box the picture lies (x0, y0, x1, y1), before the border clips it.
+    pub dest: [f32; 4],
 }
 
 pub struct PathPrim {
@@ -118,6 +142,8 @@ pub struct Painter {
     fonts: FontContext,
     layout: LayoutContext<Rgba>,
     outlines: HashMap<GlyphKey, Arc<BezPath>>,
+    /// Where pictures and video frames come from; none draws their boxes only.
+    pub media: Option<media::Media>,
 }
 
 impl Painter {
@@ -134,6 +160,7 @@ impl Painter {
             },
             layout: LayoutContext::new(),
             outlines: HashMap::new(),
+            media: None,
         }
     }
 
@@ -399,6 +426,90 @@ impl Painter {
                         *stroke_width,
                         place.opacity.min(1.0) as f32,
                     );
+                }
+                Item::Image {
+                    place,
+                    w,
+                    h,
+                    src,
+                    fit,
+                    radius,
+                    fill,
+                    stroke,
+                    stroke_width,
+                }
+                | Item::Video {
+                    place,
+                    w,
+                    h,
+                    src,
+                    fit,
+                    radius,
+                    fill,
+                    stroke,
+                    stroke_width,
+                    ..
+                } => {
+                    tally.items += 1;
+                    if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
+                        continue;
+                    }
+                    let got = match (&mut self.media, item) {
+                        (None, _) => Err(media::Error("no media to draw from".into())),
+                        (Some(m), Item::Video { still, fps, .. }) => m.still(src, *still, *fps),
+                        (Some(m), _) => m.picture(src),
+                    };
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    let border = if stroke.is_some() {
+                        stroke_width.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let transform = parent * placed(place, *w, *h);
+                    let radius = radius.max(0.0).min(w / 2.0).min(h / 2.0) as f32;
+                    let opacity = place.opacity.min(1.0) as f32;
+                    let pic = match got {
+                        Ok(p) => p,
+                        Err(e) => {
+                            out.missing.push(format!("{src}: {e}"));
+                            if fill.is_some() || stroke.is_some() {
+                                out.ops.push(Op::Box(BoxPrim {
+                                    transform,
+                                    size: [*w as f32, *h as f32],
+                                    radius,
+                                    border: border as f32,
+                                    fill: fill.unwrap_or([0.0; 4]),
+                                    stroke: stroke.unwrap_or([0.0; 4]),
+                                    opacity,
+                                }));
+                            }
+                            continue;
+                        }
+                    };
+                    let (uv, dest) =
+                        fitted(&pic, fit.as_deref().unwrap_or("cover"), *w, *h, border);
+                    let index = match out.pictures.iter().position(|q| q.id == pic.id) {
+                        Some(i) => i,
+                        None => {
+                            out.pictures.push(pic);
+                            out.pictures.len() - 1
+                        }
+                    };
+                    out.ops.push(Op::Picture(PicturePrim {
+                        transform,
+                        size: [*w as f32, *h as f32],
+                        radius,
+                        border: border as f32,
+                        fill: fill.unwrap_or([0.0; 4]),
+                        stroke: stroke.unwrap_or([0.0; 4]),
+                        opacity,
+                        picture: index as u32,
+                        uv,
+                        dest,
+                    }));
                 }
                 Item::Text {
                     place,
@@ -722,6 +833,52 @@ fn bounds_of(segs: &[[f32; 4]], ranges: &[(u32, u32)]) -> [f32; 4] {
 
 /// The stage's `.layer` transform: `translate(x, y) translate(-50%, -50%) rotate() scale()` and the anchor's offset,
 /// about the box's centre (CSS's transform-origin), which comes to T(x, y) · R · S · T(−anchor).
+/// Where a picture lies in a w × h box with a border, fitted as CSS `object-fit` fits it (centred), and the map from
+/// the box's space to its texture coordinates, turned as the picture is shown: (uv affine, dest x0 y0 x1 y1).
+pub fn fitted(
+    pic: &media::Picture,
+    fit: &str,
+    w: f64,
+    h: f64,
+    border: f64,
+) -> ([f32; 6], [f32; 4]) {
+    let (sw, sh) = pic.shown();
+    let (sw, sh) = (sw.max(1) as f64, sh.max(1) as f64);
+    let (cw, ch) = ((w - 2.0 * border).max(0.0), (h - 2.0 * border).max(0.0));
+    let (kx, ky) = match fit {
+        "fill" => (cw / sw, ch / sh),
+        "contain" => {
+            let k = (cw / sw).min(ch / sh);
+            (k, k)
+        }
+        "none" => (1.0, 1.0),
+        "scale-down" => {
+            let k = (cw / sw).min(ch / sh).min(1.0);
+            (k, k)
+        }
+        _ => {
+            let k = (cw / sw).max(ch / sh);
+            (k, k)
+        }
+    };
+    let (dw, dh) = ((sw * kx).max(1e-6), (sh * ky).max(1e-6));
+    let (x0, y0) = (border + (cw - dw) / 2.0, border + (ch - dh) / 2.0);
+    // box space to the shown picture's (u', v') in 0..1
+    let shown = Affine::new([1.0 / dw, 0.0, 0.0, 1.0 / dh, -x0 / dw, -y0 / dh]);
+    // the shown picture to the stored one: a quarter turn clockwise shows stored (u, v) at (1 − v, u)
+    let turn = match pic.turn {
+        1 => Affine::new([0.0, -1.0, 1.0, 0.0, 0.0, 1.0]),
+        2 => Affine::new([-1.0, 0.0, 0.0, -1.0, 1.0, 1.0]),
+        3 => Affine::new([0.0, 1.0, -1.0, 0.0, 1.0, 0.0]),
+        _ => Affine::IDENTITY,
+    };
+    let k = (turn * shown).as_coeffs();
+    (
+        k.map(|x| x as f32),
+        [x0 as f32, y0 as f32, (x0 + dw) as f32, (y0 + dh) as f32],
+    )
+}
+
 pub fn placed(p: &Place, w: f64, h: f64) -> Affine {
     let ax = p.anchor_x.unwrap_or(w / 2.0);
     let ay = p.anchor_y.unwrap_or(h / 2.0);

@@ -11,6 +11,10 @@
 //! `--no-device-fonts`. `--linear` blends in linear light instead of as the browser does (engine/src/gpu.rs Blend).
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
+//!
+//! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
+//! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
+//! `--media-backend ffmpeg|avfoundation`.
 
 use std::time::Instant;
 
@@ -50,6 +54,7 @@ fn run() -> Result<(), String> {
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
+    let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -63,6 +68,8 @@ fn run() -> Result<(), String> {
             "--json" => json = true,
             "--no-device-fonts" => no_device_fonts = true,
             "--linear" => linear = true,
+            "--media" => media_root = args.next(),
+            "--media-backend" => media_backend = args.next(),
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -113,6 +120,14 @@ fn run() -> Result<(), String> {
     }
 
     let mut painter = Painter::new(!no_device_fonts);
+    let backend = match &media_backend {
+        Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
+        None => moga_gpu::media::native(),
+    };
+    painter.media = Some(moga_gpu::media::Media::new(
+        backend,
+        media_root.unwrap_or_else(|| ".".into()),
+    ));
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
         && let Some(chars) = &chars
@@ -181,6 +196,9 @@ fn run() -> Result<(), String> {
     for line in &list {
         let a = Instant::now();
         let (prims, tally) = painter.paint(&line.frame);
+        for m in &prims.missing {
+            eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
+        }
         let b = Instant::now();
         gpu.draw(&prims, &view);
         let pixels = read_back(&gpu, &target, w, h)?;
