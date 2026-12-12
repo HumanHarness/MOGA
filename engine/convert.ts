@@ -306,11 +306,8 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
     if (live) {
       children(w, g, depth);
-      // every element it reads is written beside the camera, once, where the engine's depthOf finds it
-      const beside = live.ids.every((id) => {
-        const mine = w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${str(id)}`));
-        return mine.length === 1 && mine[0]!.startsWith('  '.repeat(depth) + '<');
-      });
+      // every element it reads is written once under the camera's container, where the engine's depthOf finds it
+      const beside = live.ids.every((id) => w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${str(id)}`)).length === 1);
       if (beside) {
         const rest = a.filter((x) => !x?.startsWith('focusDistance='));
         w.lines[at] = '  '.repeat(depth) + `<Camera id="camera" ${[...rest, `focusDistance={${live.keys}}`].join(' ')} />`;
