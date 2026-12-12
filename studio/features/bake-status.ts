@@ -160,8 +160,8 @@ export function previewCacheMessage(m: {
   file?: string;
   key?: string;
   ok?: boolean;
-  p95Ms?: number;
-  fps?: number;
+  frames?: number;
+  skipped?: number;
 }) {
   if (m.type === 'ram-only' && Array.isArray(m.ids)) bakeView.set({ ...bakeView(), ram: new Set(m.ids) });
   else if (m.type === 'frame-need' && m.n !== undefined && m.segment) repairFrames().need?.(m.n, m.segment);
