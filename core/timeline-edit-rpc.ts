@@ -77,6 +77,11 @@ export const timelineEditInputs = {
       ...editFields,
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
       track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
+      overwrite: { type: 'boolean', description: 'Track compositions, one element: take out what it lands on (trim what it covers in part)' },
+      insert: {
+        type: 'boolean',
+        description: 'Track compositions, one element: push what is at or after where it lands later by its length, on its track and the tracks that sync',
+      },
     },
   },
   delete_elements: {
@@ -230,7 +235,7 @@ export type TimelineEditResults = {
   set_layers: { elements: string[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
-  move_elements: { elements: TimedElement[] };
+  move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };
   delete_keyframes: { keys: number };

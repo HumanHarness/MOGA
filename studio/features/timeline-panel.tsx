@@ -26,6 +26,7 @@ import { LABELS, LOOK, labelOf, type Label } from '../ui/labels';
 import { MiddleText } from '../ui/middle-text';
 import { RightMenu, type MenuEntries } from '../ui/menu';
 import { Empty } from '../ui/surface';
+import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
@@ -461,7 +462,10 @@ function Clip(props: {
     x0 = inContent(e).pageX;
     y0 = inContent(e).pageY;
     moving = false;
-    drag = r && !props.locked ? { composition: composition(), element: c.element, start: c.start, fps: r.fps, version: r.version } : null;
+    drag =
+      r && !props.locked
+        ? { composition: composition(), element: c.element, start: c.start, fps: r.fps, version: r.version, tracks: r.layout === 'tracks' }
+        : null;
     moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
   };
   const move = (e: GestureResponderEvent) => {
@@ -478,7 +482,8 @@ function Clip(props: {
       head !== null && (tail === null || Math.abs(head - c.start - raw) <= Math.abs(tail - c.end - raw)) ? head - c.start : tail !== null ? tail - c.end : raw;
     snapLine.set(head !== null && by === head - c.start ? head : tail !== null && by === tail - c.end ? tail : null);
     // whole frames, never before the composition's start
-    holdMove(drag, { by: Math.max(-c.start, Math.round(by * drag.fps) / drag.fps), ...props.trackAt(dy) });
+    // landing on other clips covers them; with Ctrl/⌘ held it pushes them later
+    holdMove(drag, { by: Math.max(-c.start, Math.round(by * drag.fps) / drag.fps), ...props.trackAt(dy), insert: togglesOne(e.modifiers) });
   };
   const release = () => {
     if (drag && moving) void dropMove(drag);
