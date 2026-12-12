@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
+import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -159,7 +160,7 @@ export function clipFolder(dir: string, src: string): string {
   return path.join(dir, 'out', 'footage', `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}`);
 }
 function stillsDir(dir: string, src: string, fps: number) {
-  return { f: referenceFile(dir, src), out: `${clipFolder(dir, src)}@${fps}` };
+  return { f: referenceFile(dir, src), out: `${clipFolder(dir, src)}@${fpsLabel(fps)}` };
 }
 // stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
 const stillsArgs = (f: string, out: string, fps: number) => [
@@ -169,7 +170,7 @@ const stillsArgs = (f: string, out: string, fps: number) => [
   '-i',
   f,
   '-vf',
-  `fps=${fps},scale='min(3840,iw)':-2`,
+  `fps=${rateArg(fps)},scale='min(3840,iw)':-2`,
   '-q:v',
   '3',
   path.join(out, '%06d.jpg'),
@@ -264,7 +265,7 @@ function stretch(f: string, out: string, fps: number, plan: Plan, from: number, 
       const args = stillsArgs(f, tmp, fps);
       // only the stretch's stills are encoded (trim, half a still before the first), named by time × fps
       const vf = args.indexOf('-vf') + 1;
-      args[vf] = args[vf].replace(`fps=${fps},`, `fps=${fps},trim=start=${(from + plan.first - 0.5) / fps},`);
+      args[vf] = args[vf].replace(`fps=${rateArg(fps)},`, `fps=${rateArg(fps)},trim=start=${(from + plan.first - 0.5) / fps},`);
       // (trim can let one still before through, so two to spare)
       args.splice(-1, 1, '-frame_pts', '1', '-frames:v', String(to - from + 2), path.join(tmp, '%d.jpg'));
       args.splice(args.indexOf('-i'), 0, '-copyts', '-start_at_zero', ...(ss ? ['-ss', String(ss)] : []));
@@ -355,25 +356,25 @@ async function planOf(f: string, out: string, fps: number): Promise<Plan> {
   return planFrom(s, packets, fps);
 }
 function planFrom(s: Stream | undefined, packets: Packet[], fps: number): Plan {
-  const { shown, end } = timesOf(s, packets);
-  if (!shown.length) throw new Error('no video frames');
-  const first = round(shown[0] * fps);
-  return { count: Math.max(1, round(end * fps) - first), first };
+  const { units, endUnits, tb } = timesOf(s, packets);
+  if (!units.length) throw new Error('no video frames');
+  const first = nearestFrame(units[0], tb, fps);
+  return { count: Math.max(1, nearestFrame(endUnits, tb, fps) - first), first };
 }
-// half away from zero, as the fps filter rounds
-const round = (x: number) => Math.sign(x) * Math.round(Math.abs(x));
-/** Frame times (seconds from the stream's start) in presentation order, and when the last one ends. */
+/** Frame times in presentation order and when the last one ends, in whole units of the stream's time base (`tb`) from
+ * its start: rounding them to a frame is then exact. */
 function timesOf(s: Stream | undefined, packets: Packet[]) {
   const [num, den] = String(s?.time_base ?? '1/1')
     .split('/')
     .map(Number);
+  const tb = { num, den };
   const start = Math.round(Number(s?.start_time || 0) * (den / num));
-  const ts = packets.map((p) => ({ t: ((p.pts - start) * num) / den, d: (Number(p.duration) * num) / den })).sort((a, b) => a.t - b.t);
-  const shown = ts.map((x) => x.t);
+  const ts = packets.map((p) => ({ u: p.pts - start, d: Number(p.duration) || 0 })).sort((a, b) => a.u - b.u);
+  const units = ts.map((x) => x.u);
   const last = ts.at(-1);
   // a last packet without a length lasts as long as the frame before it
-  const d = last && last.d > 0 ? last.d : shown.length > 1 ? shown.at(-1)! - shown.at(-2)! : 0;
-  return { shown, end: (last?.t ?? 0) + d };
+  const d = last && last.d > 0 ? last.d : units.length > 1 ? units.at(-1)! - units.at(-2)! : 0;
+  return { units, endUnits: (last?.u ?? 0) + d, tb };
 }
 
 /**
@@ -486,7 +487,8 @@ function indexOf(s: Stream, packets: Packet[], fps: number): FootageIndex {
 /** The sample (in presentation order) behind each still, as the fps filter picks them: frame times rounded to the
  * output rate (half away from zero). */
 function framesOf(s: Stream, packets: Packet[], fps: number): number[] {
-  const r = timesOf(s, packets).shown.map((t) => round(t * fps));
+  const { units, tb } = timesOf(s, packets);
+  const r = units.map((u) => nearestFrame(u, tb, fps));
   const frames: number[] = [];
   const { count } = planFrom(s, packets, fps);
   for (let k = r[0], i = 0; frames.length < count; k++) {

@@ -57,7 +57,7 @@ fn run() -> Result<(), String> {
     let t = Instant::now();
     let timing = m.timing(&src).map_err(|e| e.to_string())?;
     let open_ms = t.elapsed().as_secs_f64() * 1e3;
-    let plan = media::still_frames(&timing, fps);
+    let plan = media::still_frames(&timing, moga_gpu::time::Rate::from_f64(fps));
     let n = stills.unwrap_or(plan.len()).min(plan.len());
 
     // the reference: ffmpeg's fps filter, the stills a render paints

@@ -11,6 +11,7 @@ import { createContext } from '../ops/context.ts';
 import { createHandler } from '../server/http.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { tmpProject } from './helpers.ts';
+import { fpsLabel, rateArg } from '../core/rate.ts';
 
 const video = (f: string, seconds = 3) => {
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -95,8 +96,14 @@ test('the footage index picks, for every still, the frame ffmpeg put in it', asy
     [60, 30, 3],
     [30, 60, 2],
     [29.97, 30, 2],
+    // a frame exactly halfway between two stills (24 fps at 60: frame 49 is still 122.5), and the NTSC rates as fractions
+    [24, 60, 2],
+    [30000 / 1001, 29.97, 2],
+    [24000 / 1001, 23.976, 2],
+    [60000 / 1001, 29.97, 2],
+    [24000 / 1001, 59.94, 2],
   ] as const) {
-    const f = path.join(ctx.project.dir, `media/coded-${rate}.mp4`);
+    const f = path.join(ctx.project.dir, `media/coded-${fpsLabel(rate)}-${fpsLabel(fps)}.mp4`);
     execFileSync('ffmpeg', [
       '-v',
       'error',
@@ -104,7 +111,7 @@ test('the footage index picks, for every still, the frame ffmpeg put in it', asy
       '-f',
       'lavfi',
       '-i',
-      `nullsrc=size=64x64:rate=${rate}:duration=2,format=yuv444p,${coded('N')}`,
+      `nullsrc=size=64x64:rate=${rateArg(rate)}:duration=2,format=yuv444p,${coded('N')}`,
       '-c:v',
       'libx264',
       '-pix_fmt',
