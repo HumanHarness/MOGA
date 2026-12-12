@@ -170,6 +170,12 @@
       "url": "https://github.com/oxc-project/oxc/tree/HEAD/napi/parser"
     },
     {
+      "name": "@oxc-parser/binding-wasm32-wasip1",
+      "version": "0.162.0",
+      "license": "MIT",
+      "url": "https://github.com/oxc-project/oxc/tree/HEAD/napi/parser"
+    },
+    {
       "name": "oxfmt",
       "version": "0.82.0",
       "license": "MIT",

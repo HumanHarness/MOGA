@@ -155,6 +155,4 @@ export function parseTsx(text: string): TsxTree {
   return { $tsx: 1, tops, form, root: root ? [root] : [], ...(end.length ? { end } : {}) };
 }
 
-// the web version has no oxc (web/vite.config.ts aliases it away): there a TSX file is not synced until the engine's
-// Wasm parser takes this one's place (docs/decisions/tsx-format.md#built)
-if (typeof parseSync === 'function') useTsxParser(parseTsx);
+useTsxParser(parseTsx);

@@ -97,6 +97,7 @@
     "@fontsource/roboto": "^5.3.0",
     "@jsquash/webp": "1.5.0",
     "@modelcontextprotocol/sdk": "latest",
+    "@oxc-parser/binding-wasm32-wasip1": "^0.162.0",
     "@tanstack/query-core": "5.108.6",
     "ai": "^5.0.295",
     "ajv": "^8.20.0",
