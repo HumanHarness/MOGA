@@ -268,6 +268,14 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   ([studio.md](studio.md#curve-area)) on the value most of the picked keyframes are on: that element's values open in
   the elements list, its chip on the value. Nothing is picked, so no card covers the timeline. Dimmed while no picked
   value has two keyframes. A curve area under the lanes for several values at once is still to settle.
+- **Then (TB18–TB19).** The curve panel (`studio/features/curve-area.tsx`) reads its value and time and writes its
+  changes through a `CurveSource` (`curve-source.ts`): the preview's follows its chip and its play bar; the timeline's
+  follows one element's value and the lanes. The floating toolbar's 曲线 now opens a curve area under the lanes
+  (`timeline-curves.tsx`) instead of the preview's: one panel per value of the picked keyframes (with two keyframes or
+  more, most picked first), stacked, each named in its head (element · value) with a close of its own, its time point
+  for point with the lanes, so each keyframe's point sits under its diamond. Each writes to its own element. It takes
+  at most a little over half the panel's height and scrolls past that; the plots are lower than the preview's and have
+  no height grip. The lanes do not zoom, so neither does a plot's time; its values zoom as in the preview.
 
 ## 7. Interactions
 
