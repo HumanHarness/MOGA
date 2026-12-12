@@ -30,6 +30,9 @@ Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`example
    still frames: the engine blends in linear light.
 
 A component made of a list becomes several elements, each on screen for its own time: `subtitle-track` is one
-`subtitle-line.tsx` instance a line, written by the converter (`subtitleTrack`). Props that are lists of what one
-element draws (`list-reveal`'s `items`) wait for array parameters in the format. A colour that differs by theme is
+`subtitle-line.tsx` instance a line, written by the converter (`subtitleTrack`). A prop that is a list of what one
+element draws is a `list` parameter (`items: { type: 'list', default: ['a', 'b'] }`, given as `items={['…']}`):
+`{items.map((item, i) => <Row id="row" …/>)}` draws its template once for each item (ids `row-0`, `row-1`, …, and a
+`size('row')` inside the template reads its own copy), `items.length` counts them, and `sum(items, (item, j) => …)`
+adds up a value over them, its `size('row')` reading copy j (`list-reveal`'s times and pill). A colour that differs by theme is
 written `light-dark(a, b)`.

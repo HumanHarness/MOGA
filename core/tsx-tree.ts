@@ -75,6 +75,16 @@ const jsxComments = (lines: string[] | undefined, ind: string) => (lines ?? []).
 const jsComments = (lines: string[] | undefined, ind = '') => (lines ?? []).map((l) => `${ind}// ${l}`);
 
 function printEl(e: TsxEl, ind: string, out: string[]) {
+  // a list drawn item by item: `{items.map((item, i) => (` its one element `))}`
+  if (e.tag === '{map}') {
+    out.push(`${ind}{${e.attrs.list}.map((${e.attrs.params}) => (`);
+    for (const c of e.children) {
+      out.push(...jsxComments(c.lead, `${ind}  `));
+      printEl(c, `${ind}  `, out);
+    }
+    out.push(`${ind}))}`);
+    return;
+  }
   const attrs = attrList(e);
   const flat = `${ind}<${e.tag} ${attrs.join(' ')}`;
   const tall = (close: string) => [`${ind}<${e.tag}`, ...attrs.map((a) => `${ind}  ${a}`), `${ind}${close}`];

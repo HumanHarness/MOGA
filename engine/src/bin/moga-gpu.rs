@@ -507,22 +507,45 @@ impl Export {
         let lead = (s.fps * 0.5).round().max(1.0) as usize;
         let t1 = Instant::now();
         let mut first = None;
+        // per frame, milliseconds: painting (with the wait for its clips' frames), then drawing
+        let mut times = Vec::with_capacity(count);
         for (i, &(n, frame)) in frames.iter().enumerate() {
             let base = *first.get_or_insert(n);
+            let a = Instant::now();
             let (prims, _) = painter.paint(frame);
             if let Some(&(_, soon)) = frames.get(i + lead) {
                 painter.preroll(soon);
             }
+            let b = Instant::now();
             gpu.draw(&prims, &view);
+            times.push(((b - a).as_secs_f64() * 1e3, b.elapsed().as_secs_f64() * 1e3));
             encoder.frame(&gpu.device, &gpu.queue, target, n - base)?;
         }
+        // where an export's time goes, per stage: total, median and 95th percentile milliseconds a frame
+        let stage = |v: Vec<f64>| {
+            let total: f64 = v.iter().sum();
+            let mut v = v;
+            v.sort_by(f64::total_cmp);
+            let at = |p: f64| {
+                v.get(((v.len() as f64 - 1.0) * p).round() as usize)
+                    .copied()
+                    .unwrap_or(0.0)
+            };
+            serde_json::json!({ "totalMs": total, "medianMs": at(0.5), "p95Ms": at(0.95) })
+        };
+        let stages = serde_json::json!({
+            "paint": stage(times.iter().map(|t| t.0).collect()),
+            "draw": stage(times.iter().map(|t| t.1).collect()),
+            "convert": stage(encoder.times.iter().map(|t| t.0).collect()),
+            "submit": stage(encoder.times.iter().map(|t| t.1).collect()),
+        });
         let summary = encoder.finish()?;
         let secs = t1.elapsed().as_secs_f64();
         let fps = count as f64 / secs;
         if json {
             println!(
                 "{}",
-                serde_json::json!({ "path": path, "size": [w, h], "fps": s.fps, "openMs": open_ms, "seconds": secs, "framesPerSecond": fps, "summary": summary })
+                serde_json::json!({ "path": path, "size": [w, h], "fps": s.fps, "openMs": open_ms, "seconds": secs, "framesPerSecond": fps, "summary": summary, "stages": stages })
             );
         } else {
             println!(

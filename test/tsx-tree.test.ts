@@ -96,7 +96,8 @@ test('an element with no id is given one, the same on every copy', () => {
 test('what is not the format is refused with a code', () => {
   const bad: [string, string][] = [
     [`export default (<Group id="g"><Rect id="a" /><Rect id="a" /></Group>);`, 'duplicate-id'],
-    [`export default (<Group id="g">{items.map((i) => <Rect id={i} />)}</Group>);`, 'unsupported-child'],
+    [`export default (<Group id="g">{shown && <Rect id="r" />}</Group>);`, 'unsupported-child'],
+    [`export default (<Group id="g">{items.map((i) => <Rect id={i} />)}</Group>);`, 'bad-id'],
     [`export default (<Group id="g" {...props} />);`, 'unsupported-syntax'],
     [`export default (<Group id="g">hello</Group>);`, 'unsupported-child'],
     [`export default (<Group id="g"`, 'syntax'],
@@ -107,6 +108,23 @@ test('what is not the format is refused with a code', () => {
       (e: unknown) => e instanceof TsxError && e.code === code,
       src,
     );
+});
+
+test('a list drawn item by item reads as its one element under a map node, and prints back the same', () => {
+  const src = `export default () => (
+  <Column id="list">
+    {items.map((item, i) => (
+      <Text id="row" text={item} />
+    ))}
+  </Column>
+);
+`;
+  const tree = parseTsx(src);
+  const map = tree.root[0]!.children[0]!;
+  assert.equal(map.tag, '{map}');
+  assert.deepEqual(map.attrs, { list: 'items', params: 'item, i' });
+  assert.equal(map.children[0]!.id, 'row');
+  assert.equal(printTree(tree), src);
 });
 
 test("a composition's TSX is read as its tree by live sync, and a file that does not parse as its text", () => {
