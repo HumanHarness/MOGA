@@ -28,7 +28,7 @@ import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
-import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyPicked, keyShift, type PickedDrag } from './held-picked';
+import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
 
 export type KeyParam = ElementParams['params'][number];
@@ -205,6 +205,17 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
           const a = () => at(shown(stops()[k]!.t));
           return <View class="absolute h-px bg-muted-foreground/30" style={{ top: 14, left: a(), width: Math.max(0, at(shown(s.t)) - a()) }} />;
         })}
+      {/* copying: the picked ones also stay drawn where they were */}
+      {stops().map((s) => (
+        <If when={keyCopying() && keyPicked().has(idOf(s.t))}>
+          <View
+            class="absolute items-center justify-center"
+            style={{ left: at(s.t) - HIT / 2, top: (28 - HIT) / 2, width: HIT, height: HIT, pointerEvents: 'none' }}
+          >
+            <Icon name="diamond-filled" size={12} tone="muted-foreground" />
+          </View>
+        </If>
+      ))}
       {stops().map((s, k) => (
         <Diamond
           id={idOf(s.t)}
@@ -221,7 +232,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
 }
 
 /** One keyframe on a key row: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
- * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts). */
+ * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts); with Alt it copies them. */
 function Diamond(props: { id: string; left: number; locked: boolean; top: () => number; per: () => number; fps: number; testID: string }) {
   const on = () => keyPicked().has(props.id);
   let rest: ReturnType<typeof setTimeout> | undefined;
@@ -263,7 +274,8 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
         if (props.locked || (!drag && Math.abs(dx) < DRAG_PX)) return;
         const r = rows();
         if (!drag) {
-          drag = { composition: composition() ?? '', picked: keyPicked(), fps: props.fps, version: r?.version ?? null };
+          // with Alt they are copied there, the ones dragged from staying
+          drag = { composition: composition() ?? '', picked: keyPicked(), fps: props.fps, version: r?.version ?? null, copy: !!e.modifiers?.alt };
           // the picked ones as they stand, and what they can snap to: the playhead, edges, other keyframes, seconds
           froms = pickedMoments(drag.picked, props.fps);
           moments = panelMoments({ playhead: playhead(), skipKeys: drag.picked });

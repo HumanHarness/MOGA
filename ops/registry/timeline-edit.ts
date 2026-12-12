@@ -315,13 +315,13 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('move_keyframes', {
     fr: 'FR1',
     description:
-      "Move keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start), all by the same number of frames (by, signed). Several values and elements in one change. Refused onto a keyframe of the same value that does not move, earlier to before the element's start, or on a locked element. base: the version it was worked out on.",
+      "Move keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start), all by the same number of frames (by, signed); copy: true copies them there instead, leaving them where they were too. Several values and elements in one change. Refused onto a keyframe of the same value that does not move (copying: onto any), earlier to before the element's start, or on a locked element. base: the version it was worked out on.",
     mutates: true,
     run: (ctx, i) =>
       keyframesEdit(ctx, i.composition, i.keys, i.base, (stops, ts, fps, where) => {
         const f = (t: number) => Math.round(t * fps);
         const moving = new Set(ts.map(f));
-        const stay = stops.filter((s) => !moving.has(f(s.t)));
+        const stay = i.copy ? stops : stops.filter((s) => !moving.has(f(s.t)));
         const moved = stops.filter((s) => moving.has(f(s.t))).map((s) => ({ ...s, t: (f(s.t) + i.by) / fps }));
         for (const m of moved) {
           if (m.t < 0 && i.by < 0) throw new Error(`${where}: a keyframe would move before the element's start`);

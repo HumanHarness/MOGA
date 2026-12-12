@@ -1,6 +1,6 @@
 // The keyframes picked on the timeline panel's keyframe rows (key-pick.ts), and the drag that moves them: the `picked`
 // adapter of held-value.ts. While it is dragged only the rows move (the picked diamonds drawn that many frames over);
-// letting go writes one move_keyframes, against the version the rows were read at, so a change made meanwhile elsewhere
+// letting go writes one move_keyframes (with Alt, copy: they stay where they were too), against the version the rows were read at, so a change made meanwhile elsewhere
 // is refused and said, never written over. Delete (the delete shortcut) writes one delete_keyframes, an ease from the
 // floating toolbar one ease_keyframes.
 // Design: docs/decisions/timeline.md#keyframe-rows, §6 held gestures.
@@ -24,13 +24,19 @@ export const keyBox = scoped<{ x0: number; y0: number; x1: number; y1: number } 
 
 /** A drag of the picked keyframes: which, in which composition, at what frame rate, and the version of the rows it was
  * pressed on. */
-export type PickedDrag = { composition: string; picked: ReadonlySet<string>; fps: number; version: string | null };
+export type PickedDrag = { composition: string; picked: ReadonlySet<string>; fps: number; version: string | null; copy?: boolean };
+/** The picked keyframes are being copied (Alt+drag): drawn where they were as well as where they go. */
+export const keyCopying = scoped(false);
 
 const said = (e: unknown) => (changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e));
 
 export function pickedHeld(d: PickedDrag): Adapter {
   const w = here();
-  const show = (by: number) => w.run(() => keyShift.set(by));
+  const show = (by: number) =>
+    w.run(() => {
+      keyShift.set(by);
+      keyCopying.set(!!d.copy && by !== 0);
+    });
   return {
     key: 'timeline-picked-keys',
     doc: () => 0,
@@ -39,7 +45,8 @@ export function pickedHeld(d: PickedDrag): Adapter {
       const n = Number(by);
       if (!n) return Promise.resolve(true);
       const base = d.version ? { base: d.version } : {};
-      return rpc('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...base }, w).then(
+      const copy = d.copy ? { copy: true } : {};
+      return rpc('move_keyframes', { composition: d.composition, keys: keysInput(d.picked, d.fps), by: n, ...copy, ...base }, w).then(
         () => (w.run(() => keyPicked.set(pickedAfter(d.picked, n))), true),
         (e: unknown) => (w.run(() => tell(said(e))), false),
       );

@@ -255,8 +255,11 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   number field, its ease (not for a value's first keyframe), and delete, each written on that keyframe's time
   (`set_param { t }`, `ease_keyframes`, `delete_keyframes` with that one key). It closes once the pointer has left
   both for a moment, unless it was pressed in; then it stays until a press elsewhere on the lanes or another
-  keyframe's popover. Still to come: the toolbar's curve area and copy, Alt+drag copy of keyframes, and `locked`
-  refused by the timeline operations still to come.
+  keyframe's popover.
+- **Then (TB15).** Alt held as the picked keyframes are dragged copies them: `move_keyframes { copy: true }` writes the
+  copies where they are let go and keeps the ones dragged from, drawn faint there while held; the copies are picked
+  after. A copy onto any keyframe of the same value is refused. Still to come: the toolbar's curve area and copy, and
+  `locked` refused by the timeline operations still to come.
 
 ## 7. Interactions
 
@@ -507,7 +510,7 @@ A track's header (track compositions) has the same chevron, name and switch colu
   keyframe needs the toggle, so a value without keyframes is changed as a whole.
 - **Delete.** The filled toggle; Delete with keyframes picked; the popover's delete (`delete_keyframes`).
 - **Move.** Drag the picked keyframes (`move_keyframes`), snapping to the playhead, edges and other keyframes; Alt+drag
-  copies them.
+  copies them (`move_keyframes { copy: true }`).
 - **Pick.** On the timeline a click picks a keyframe and does not move the playhead; Shift/Ctrl/⌘ add to it; a box on
   the lanes picks the keyframes inside, across values and layers; a value's name picks all its keyframes. On the preview's play bar a press on a keyframe goes
   to its time.
