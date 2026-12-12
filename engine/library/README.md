@@ -1,0 +1,32 @@
+# The engine's component library
+
+Each official component the engine draws itself is a TSX component here, `<pack>/<tag>.tsx`, written in the format
+`engine/src/format.rs` compiles ([tsx-expressions](../../docs/decisions/tsx-expressions.md)). `m3e/` holds M3
+Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`examples/motion/components`).
+
+## Porting a component
+
+1. Read the stage's `component.ts` and `schema.json`. Each prop becomes a parameter (`number`, `string` or `color`); a
+   boolean is a number, 1 or 0. A prop whose name a group already takes (`start`) is renamed (`delay`), and
+   `renamed` in `engine/convert.ts` says so. A prop named by a role (`accent: "primary"`) is passed as what it means
+   (`valued` there: `{md.sys.color.primary}`).
+2. Lay it out with `<Column>`, `<Row>` and `<Group>`, at 1080p (1em = 1px), centred where the instance is placed. CSS
+   margins are spacer `<Rect w={0} h={…}>`s; `when={!empty(kicker)}` drops a part and its gap. A plate behind a row
+   reads the row's size with `size("row").w`, drawn before it.
+3. Time it as `renderAt` does: `ease("out(4)", t - at, 0.8)` is `ctx.ease(REVEAL, t - at)`, a spring token as long as
+   it settles; `duration` is the instance's. Each expression repeats the timeline it needs (`const`s), until a
+   component can share functions (expression tier 2).
+4. Text that rises out of its mask word by word is `split="auto" unitMask unitY=… unitOpacity=…`; `lineHeight`,
+   `letterSpacing` (em), `balance`, `mark`/`markColor`/`markProgress` follow the CSS. `font="flex"` is Google Sans
+   Flex. CSS `line-height: normal` for it is about 1.27.
+5. Convert an example that uses it and compare it with the stage, frame by frame:
+
+   ```sh
+   node engine/convert.ts examples/motion showcase --out /tmp/conv/motion
+   node engine/compare.ts examples/motion showcase --frames 30,60,90 --source /tmp/conv/motion/showcase.tsx --out /tmp/cmp
+   ```
+
+   The converter writes a component whose tag has a file here as an instance of it. Fades read a few dB lower than
+   still frames: the engine blends in linear light.
+
+Props that are lists (`lines`, `items`, `cues`) wait for array parameters in the format.
