@@ -588,8 +588,8 @@
     "token"
   ],
   "packages": {
-    "$comment": "Packages only these DPs may import. Effect where processes, transfers and connections need bounds, cancellation and cleanup (decision 0011); the kernel stays dependency-free.",
-    "effect": ["DP4", "DP8", "DP16", "DP17"],
+    "$comment": "Packages only these DPs may import. A DP id, or a module path for one module of a DP that may not. Effect where processes, transfers and connections need bounds, cancellation and cleanup (decision 0011): the kernel only in its downloads and Hub requests.",
+    "effect": ["DP4", "DP8", "DP16", "DP17", "ops/download.ts", "ops/hub.ts"],
     "playwright": ["DP4"],
     "@modelcontextprotocol/sdk": ["DP6"],
     "@anthropic-ai/claude-agent-sdk": ["DP8"]

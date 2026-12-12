@@ -68,13 +68,18 @@ test('a file over the line limit fails, and a giant one may only shrink', () => 
   assert.deepEqual(tight.over, { 'ops/big.ts': 25 });
 });
 
-test('scoped packages: effect only in the render pipeline', () => {
+test('scoped packages: effect only in the DPs and the kernel modules that may use it', () => {
   const files = [
     { rel: 'core/core.ts', text: "import { Effect } from 'effect';" },
     { rel: 'ops/registry.ts', text: "import { Effect } from 'effect';" },
     { rel: 'ops/render.ts', text: "import { Effect } from 'effect';" },
+    // in the kernel (DP1), named by path
+    { rel: 'ops/download.ts', text: "import { Effect } from 'effect';" },
   ];
-  assert.deepEqual(rules(checkImports(design, files)), ['axiom/package-scope', 'axiom/package-scope']);
+  assert.deepEqual(
+    checkImports(design, files).map((f) => f.file),
+    ['core/core.ts', 'ops/registry.ts'],
+  );
 });
 
 test('the desktop Studio separates with tonal blocks, never lines', () => {
