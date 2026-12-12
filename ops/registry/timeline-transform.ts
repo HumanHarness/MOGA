@@ -39,7 +39,8 @@ export const TIMELINE_TRANSFORM_OPERATIONS: Operation[] = [
         const p = find(placed, ref);
         const id = p.el.id;
         if (p.list !== raw.elements) throw new Error(`"${id}" is inside a group: open the group to transform it`);
-        if (at < p.from || at >= p.to) throw new Error(`"${id}" is not drawn at ${i.at}s`);
+        // its last moment counts too: a keyframe at its end (the motion path's last square) is moved there
+        if (at < p.from || at > p.to) throw new Error(`"${id}" is not drawn at ${i.at}s`);
         const l = paramTarget(c, id, raw);
         const lt = (at - p.from) / fps;
         const { params } = elementParams(l, undefined, fps, c.tokens, [], p.el.anim);

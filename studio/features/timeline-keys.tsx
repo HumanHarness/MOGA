@@ -50,6 +50,8 @@ export type KeyParam = ElementParams['params'][number];
 
 /** A diamond's size, and how far a key row's header is indented under its layer's (px). */
 const INDENT = 28;
+/** A keyframe row's height: its number field (28) with room above and below. */
+export const KEY_ROW = 34;
 /** A diamond's press target (px). */
 const HIT = 24;
 /** How long the pointer rests on a keyframe before its popover opens, and how long after it leaves both before it closes (ms). */
@@ -114,7 +116,7 @@ export function KeyHeader(props: { row: TimelineRow; param: KeyParam }) {
   };
   const id = `${props.row.id}-${props.param.name}`;
   return (
-    <View class="flex-row items-center gap-(--space-1)" style={{ height: 28, paddingLeft: INDENT }} testID={`timeline-key-head-${id}`}>
+    <View class="flex-row items-center gap-(--space-1)" style={{ height: KEY_ROW, paddingLeft: INDENT }} testID={`timeline-key-head-${id}`}>
       {/* its name pressed picks all its keyframes, as in After Effects */}
       <Press
         onPress={() =>
@@ -188,7 +190,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
   return (
     <View
       class="relative"
-      style={{ height: 28 }}
+      style={{ height: KEY_ROW }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e: GestureResponderEvent) => {
         const c = inContent(e);
@@ -225,7 +227,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
         <If when={keyCopying() && keyPicked().has(idOf(s.t))}>
           <View
             class="absolute items-center justify-center"
-            style={{ left: at(s.t) - HIT / 2, top: (28 - HIT) / 2, width: HIT, height: HIT, pointerEvents: 'none' }}
+            style={{ left: at(s.t) - HIT / 2, top: (KEY_ROW - HIT) / 2, width: HIT, height: HIT, pointerEvents: 'none' }}
           >
             <Icon name="diamond-filled" size={12} tone="muted-foreground" />
           </View>
@@ -261,7 +263,7 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
   return (
     <View
       class="absolute items-center justify-center"
-      style={{ left: props.left - HIT / 2, top: (28 - HIT) / 2, width: HIT, height: HIT }}
+      style={{ left: props.left - HIT / 2, top: (KEY_ROW - HIT) / 2, width: HIT, height: HIT }}
       onStartShouldSetResponder={() => true}
       onMouseEnter={() => {
         clearTimeout(rest);
@@ -486,7 +488,7 @@ export function KeyPopover(props: { x: (t: number) => number }) {
     <If when={key()}>
       <View
         class="absolute flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high p-(--space-1) shadow-lg"
-        style={{ top: key()!.o.top + 28, left: Math.max(0, props.x(key()!.t) - wide() / 2) }}
+        style={{ top: key()!.o.top + KEY_ROW, left: Math.max(0, props.x(key()!.t) - wide() / 2) }}
         onLayout={(e) => wide.set(e.bounds.size.width)}
         onMouseEnter={keepPop}
         onMouseLeave={leavePop}

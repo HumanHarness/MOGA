@@ -50,7 +50,7 @@ import {
   type SlipDrag,
 } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
-import { KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { KEY_ROW, KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import { keyBox } from './held-picked';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
@@ -69,8 +69,6 @@ import { SourceSpans } from './timeline-source';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
-/** A keyframe row's height (timeline-keys.tsx). */
-const KEY_ROW = 28;
 /** How wide the grip at each end of a clip is. */
 const GRIP = 6;
 /** The gap between the row headers and the lanes, dragged to size the headers. */

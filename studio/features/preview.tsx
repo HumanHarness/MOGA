@@ -55,6 +55,7 @@ import { FollowChip } from './follow';
 import { JustChanged, OthersOnStage } from './presence-stage';
 import { LASSO_STEP, Outline, outlineBox, pickTool } from './preview-pick';
 import { TransformBox, transformCancel, transformMove, transformPress, transformRelease } from './transform-box';
+import { MotionPathView } from './motion-path';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaChip, fileWaiting } from './preview-media';
@@ -667,6 +668,7 @@ export function PreviewPane() {
                         <PickedRegion width={shown().image.width} />
                         <Canvas width={shown().image.width} height={shown().image.height} onDown={takeKeys} zoom={zoom.onFrame} />
                         <Outlines width={shown().image.width} />
+                        <MotionPathView width={shown().image.width} />
                         <TransformBox width={shown().image.width} />
                         <CropFrame k={shown().image.width / (timeline()?.width ?? 1920)} />
                         {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry

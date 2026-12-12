@@ -871,6 +871,16 @@ preview.transform_box:
   de: 'Transformationsrahmen: ziehen zum Verschieben, ein Griff zum Skalieren, außerhalb einer Ecke zum Drehen, ⌘ oder Strg und den Ankerpunkt zum Versetzen'
   fr: 'Cadre de transformation : glisser pour déplacer, une poignée pour redimensionner, hors d’un coin pour pivoter, ⌘ ou Ctrl et l’ancre pour la déplacer'
   pt: 'Caixa de transformação: arraste para mover, uma alça para escalar, fora de um canto para girar, ⌘ ou Ctrl e a âncora para movê-la'
+preview.motion_path:
+  en: 'Motion path: a dot per frame, a square per keyframe; drag a square to move that keyframe'
+  zh: '运动路径：每帧一个点，每个关键帧一个方块；拖动方块移动那个关键帧的位置'
+  zh-Hant: '運動路徑：每幀一個點，每個關鍵影格一個方塊；拖動方塊移動那個關鍵影格的位置'
+  ja: 'モーションパス：フレームごとに点、キーフレームごとに四角。四角をドラッグするとそのキーフレームの位置が動きます'
+  ko: '모션 패스: 프레임마다 점, 키프레임마다 사각형. 사각형을 드래그하면 그 키프레임의 위치가 움직입니다'
+  es: 'Trayectoria de movimiento: un punto por fotograma, un cuadrado por fotograma clave; arrastra un cuadrado para mover ese fotograma clave'
+  de: 'Bewegungspfad: ein Punkt pro Frame, ein Quadrat pro Keyframe; ziehe ein Quadrat, um diesen Keyframe zu verschieben'
+  fr: 'Trajectoire : un point par image, un carré par image clé ; faites glisser un carré pour déplacer cette image clé'
+  pt: 'Trajetória de movimento: um ponto por quadro, um quadrado por quadro-chave; arraste um quadrado para mover esse quadro-chave'
 preview.media_coming:
   en: '%{n} media files used here are still downloading (%{pct}). What shows them fills in once they are in.'
   zh: '这里用到的 %{n} 个素材还在下载（%{pct}），下载完画面会自动补上。'
