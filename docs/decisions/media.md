@@ -80,7 +80,7 @@ The same reader plays the Studio's baked preview frames (`media/baked.rs`): a cl
 (`Frames::workers`, one fewer than the cores, at most 8), each with its own Zstandard context, taking the next in-time
 frame from the same list: a 4K frame takes about 32 ms on one thread and is due every 16 ms at 60 fps. Their pixels are
 decoded into buffers kept for reuse (`Pool`: a picture gives its buffer back when the renderer lets go of it), which
-saves the page faults of 33 MB of fresh memory a frame (about 14 % of a decode). `moga-play --baked frames.txt` plays
+saves the page faults of 33 MB of fresh memory a frame (about 14 % of a decode on an x86 container, but only 0.1–0.3 ms of a 31 ms 4K decode on the Mac mini). `moga-play --baked frames.txt` plays
 them so, and `--report` writes a line a frame: the frame due, the frame shown, sampling and encoding time, and the
 decode average. The decode itself is tuned by the live-or-bake work on `moga-baked`, its bench.
 

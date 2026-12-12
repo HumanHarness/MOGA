@@ -87,7 +87,7 @@ pub struct Picture {
 }
 
 /// Pixel buffers kept for reuse: a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first
-/// written (about 14 % of a baked frame's decode).
+/// written (about 14 % of a baked frame's decode on x86 Linux; next to nothing on Apple silicon).
 #[derive(Clone, Default)]
 pub struct Pool(Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
 
