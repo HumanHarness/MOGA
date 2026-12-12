@@ -76,6 +76,18 @@ _Avoid_: component layer, html layer, kit component, effect
 A child of a composition: one thing in its stack (a video, picture, text, sound, camera, null, adjustment, imported composition, or a generic `<Layer>` of shapes, generators and effects), later ones drawn over earlier ones; what changes it is written inside it as nodes ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)). In the JSON documents of MOGA 0.x the word for it is element.
 _Avoid_: track, clip (for the layer itself)
 
+**Initial state** (初始态):
+What a layer is before any of its nodes: vector (text, a generic layer of shapes), pixel (a video, a picture, an imported composition), sound (audio) or none (a camera, a null, an adjustment). It says which stages the layer runs and which nodes it takes ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
+_Avoid_: layer type (that is its tag), source type
+
+**Stage** (处理阶段):
+One step every layer goes through in a fixed order: vector, rasterize, pixel, transform, matte, into the composition. A node belongs to one stage; lint refuses it in another ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
+_Avoid_: pass, phase
+
+**Rasterize** (栅格化):
+The stage where a layer's vectors become pixels, once, after its last vector node, at the size they will be shown.
+_Avoid_: render (for this step alone), flatten
+
 **Node** (节点):
 A child of a layer: a shape, text, generator, path operation or effect, evaluated in its layer's time; a node never has a time of its own ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
 _Avoid_: layer (for a node), sub-layer

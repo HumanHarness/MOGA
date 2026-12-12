@@ -122,35 +122,79 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
 - **What has its own time is only ever a layer**: a video, a sound, a composition. Nodes have no time of their own and
   are evaluated in their layer's time. Several pictures put together are a composition (its own file), never one layer:
   four videos in a split screen are a composition imported as one layer, with effects on it.
-- **Inside a layer, children are nodes**, evaluated in source order on the layer's current picture:
-  - a source node (a shape with a fill or stroke, text, a generator, `Instances`) is drawn over the current picture;
-  - an image effect (`Blur`, `Glow`, `Grade`, `Shadow`, a `Shader` filter) replaces the current picture with itself
-    applied to it, or to the node `in={ref("…")}` names in the same layer;
-  - a path operation (`Union`, `Subtract`, `Intersect`, `Xor`, `Morph`, `Repeat`, `Row`, `Column`, trimming) works on its
-    own children and draws the result as a source node does;
-  - the layer shows the last current picture.
-    The same tag is a layer at the top and a node inside a layer: its place says which (a `<Grade>` at the top is an
-    adjustment layer, inside a video it is that video's grade).
+- **Inside a layer, children are nodes**, and each node belongs to one stage of the layer's pipeline (below). The same
+  tag is a layer at the top and a node inside a layer: its place says which (a `<Grade>` at the top is an adjustment
+  layer, inside a video it is that video's grade).
 - **The generic `<Layer>`** is After Effects' shape layer and more: shapes and text that move together (what the engine
   called `Group`, and this decision briefly `Transform`, until 2026-12-13; the converter renames it), particles,
   a shader that makes the whole picture. It holds no video, image or composition. In the timeline it is one row: opened,
   it shows its transform (its own keyframes) and its contents (its nodes, each opened to its parameters), never
   layers inside a layer. The inspector's Add menu offers every node a file can hold.
-- **What each layer takes** (anything else is a compile error that says where it goes):
+- **Nodes have typed inputs and outputs; the source's order is not the wiring.** A node's inputs are its children (and
+  `in={ref(…)}`); writing nodes one after another does not connect them. In a layer's vector stage the top-level nodes
+  all feed one **Draw** node (the layer's contents), whose inputs are ordered: that order is the stacking order inside
+  the layer, the one place order means anything there. After Effects' shape layer works the same way with an implicit
+  rule: Merge Paths and the Repeater take everything above them in their group
+  ([Adobe](https://helpx.adobe.com/si/after-effects/how-to/draw-complex-shapes.html)); here their inputs are their
+  children, so what they take is written, not inferred. In the pixel stage effects are a chain: each takes the one
+  before.
 
-  | Layer                       | Nodes it takes                                                                                              |
-  | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
-  | Video, Image, a composition | image effects only: `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter, `Displace`                          |
-  | Text                        | image effects; the per-unit animation is the text's own parameters (`unitY`, `unitOpacity`…)                |
-  | `Layer`                     | sources (shapes, text, `Path` with fill or stroke, generators, `Instances`), path operations, image effects |
-  | Audio                       | none in 1.0 (fades and filters later)                                                                       |
-  | Camera, Null                | none                                                                                                        |
+  | Kind                 | Nodes                                                                       | Inputs                                                                             | Output                                               |
+  | -------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
+  | Shape                | `Rect`, `Ellipse`, `Polygon`, `Star`, `Path`                                | parameters only                                                                    | Path; with `fill` or `stroke`, Vector                |
+  | Text                 | `Text`                                                                      | parameters (per-unit animation included)                                           | Vector                                               |
+  | Boolean              | `Union`, `Intersect`, `Xor`                                                 | Paths, any number, unordered                                                       | Path                                                 |
+  |                      | `Subtract`                                                                  | Paths, ordered: the first minus the rest                                           | Path                                                 |
+  | Path operation       | `Morph` (two Paths), trimming (one Path)                                    | Paths                                                                              | Path                                                 |
+  | Copies and layout    | `Repeat`, `Row`, `Column`                                                   | Vectors, any number                                                                | Vector                                               |
+  | Particles            | `Emitter`; `Solver`; `Instances`                                            | none; Points (`init`, `.prev`); Points and a Vector to copy                        | Points; Points; Vector                               |
+  | Draw (implicit)      | the layer's contents                                                        | Vectors, ordered (stacking)                                                        | Vector                                               |
+  | Rasterize (implicit) | after Draw                                                                  | one Vector                                                                         | Pixel                                                |
+  | Pixel source         | `Video`, `Image`, an imported composition (as layers); a `Shader` generator | none                                                                               | Pixel                                                |
+  | Image effect         | `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter                          | one Pixel (the one before); side inputs as children (`Displace` takes a Pixel map) | Pixel                                                |
+  | Sound                | `Audio`                                                                     | none                                                                               | Sound; Numbers (`level`, `band(k)`)                  |
+  | Control              | `Null`, `Camera`                                                            | none                                                                               | Numbers (their parameters, read by `prop`, `parent`) |
 
-  For example: `<Video><Union>…</Union></Video>` is refused ("a path operation goes in a `<Layer>`"); a bare `<Path>`
-  with no fill or stroke as a layer's last node is refused ("nothing is drawn: give it a stroke or a fill");
-  `<Layer><Video /></Layer>` is refused ("a video is a layer of its own; several pictures together are a
-  composition").
+  A Path that reaches Draw without a fill or stroke draws nothing and is refused; a Path's fill and stroke are its own
+  parameters, so the graph shows them on its box, not as nodes of their own.
 
+- **What each layer is at first: its initial state.** Every layer starts as one of:
+
+  | Initial state | Layers                                                                                        | What it is before any node                      |
+  | ------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+  | **Vector**    | `Text`, `Layer` (shapes, paths, path operations, particles drawn as instanced shapes)         | outlines and fills, sharp at any size           |
+  | **Pixel**     | `Video`, `Image`, an imported composition; a `Layer` whose first node is a `Shader` generator | a picture of a fixed size (a composition's own) |
+  | **Sound**     | `Audio`                                                                                       | samples; no picture                             |
+  | **None**      | `Camera`, `Null`, an adjustment                                                               | controls: they change other layers              |
+
+- **Every layer goes through the same stages, in this order** (the order is fixed; the source only says what is in
+  each):
+
+  | Stage                   | What happens                                                                                                     | Nodes allowed                                                                                                                                    |
+  | ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | 1. Vector               | shapes and text are built; booleans, copies and layout combine their children; Draw stacks the contents in order | shapes, `Path`, `Text` units, `Union`/`Subtract`/`Intersect`/`Xor`, `Morph`, `Repeat`, `Row`, `Column`, trimming, `Emitter`/`Solver`/`Instances` |
+  | 2. Rasterize            | vectors become pixels, at the size they will be shown (the layer's scale included), so scaling up stays sharp    | none: it happens once, after the last vector node                                                                                                |
+  | 3. Pixel                | the layer's own vector `mask`, then image effects in source order                                                | `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter, `Displace`, a `Shader` generator drawn over                                                  |
+  | 4. Transform            | position, scale, rotation, opacity, `parent`, depth                                                              | none: the layer's own parameters                                                                                                                 |
+  | 5. Matte                | the track matte (`matte={ref(…)}`), in the composition's space                                                   | none: the layer's own parameter                                                                                                                  |
+  | 6. Into the composition | blended in stacking order (`blend`); adjustments act on what is under them here                                  | none                                                                                                                                             |
+
+  A vector layer runs all six; a pixel layer starts at stage 3; a sound layer runs none (its fades and filters come
+  later); a control layer has none. An imported composition in a shared depth space (`space: "shared"`) is not pixel:
+  its layers join the outer stack, so it takes no effects, as After Effects' collapsed layers do.
+
+- **Lint refuses a node in the wrong stage**, saying where it goes:
+  - `<Video><Union>…</Union></Video>`: "a path operation is a vector node; a video starts as pixels. Put the shapes in a
+    `<Layer>`."
+  - `<Layer><Glow /><Rect /></Layer>`: "shapes come before effects: the layer is rasterized after its last shape. Move
+    `Glow` after `Rect`."
+  - a bare `<Path>` with no fill or stroke as the last vector node: "nothing is drawn: give it a stroke or a fill".
+  - `<Layer><Video /></Layer>`: "a video is a layer of its own; several pictures together are a composition".
+  - `<Intro space="shared"><Blur /></Intro>`: "a composition in a shared depth space takes no effects; drop `space` to
+    give it a picture of its own".
+
+- **In the graph view** a layer's graph is drawn in its stages, left to right: vector, rasterize, pixel, then the
+  transform, matte and blend as one box. A node can be dropped only in a stage that allows it.
 - **Effects on a whole composition.** Per use: nest them under its tag (`<Intro><Blur /></Intro>`), as on a video.
   Every time it is used: an effect at the top of its own file, above every layer, is an adjustment over everything
   below it, as After Effects' adjustment layer is. No separate output node is needed.
