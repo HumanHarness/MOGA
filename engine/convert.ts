@@ -898,20 +898,143 @@ const renamed: Record<string, Record<string, string>> = {
   'ring-stat': { start: 'delay', value: 'amount' },
   'unit-grid': { start: 'delay', value: 'amount' },
   'count-up': { start: 'delay' },
+  'bar-chart': { start: 'delay' },
+  'line-chart': { start: 'delay' },
+  'dumbbell-chart': { start: 'delay' },
+  'spot-light': { x: 'spotX', y: 'spotY', w: 'spotW', h: 'spotH' },
+  'toast-note': { time: 'stamp' },
+};
+/** A picture's size in pixels, read from its header (PNG and JPEG); 1 × 1 when it cannot be read. */
+function pictureSize(file: string): [number, number] {
+  try {
+    const b = fs.readFileSync(file);
+    if (b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
+    for (let i = 2; i + 9 < b.length;) {
+      const m = b[i + 1]!;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  } catch {}
+  return [1, 1];
+}
+/** a screenshot a device frame shows: its path from the converted file, and its size */
+const shot = (a: (k: string) => unknown, i: 0 | 1) => (a('src') ? String(pictureSize(path.resolve(out, media(String(a('src')))))[i]) : '1');
+const screens = { srcW: (a: (k: string) => unknown) => shot(a, 0), srcH: (a: (k: string) => unknown) => shot(a, 1) };
+/** A chart's rows from the stage's data ("Q1: 12, Q2: 18.5", "Render: 12 > 41"), as data-motion's parseRows reads
+ * them; null when the instance leaves its data to the default. */
+function chartRows(a: (k: string) => unknown): { label: string; value: number; from?: number }[] | null {
+  const text = a('data');
+  if (text == null) return null;
+  const num = (s: string) => {
+    const m = s.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : NaN;
+  };
+  const rows: { label: string; value: number; from?: number }[] = [];
+  for (const part of String(text)
+    .split(/\n|;|,(?!\d{3}\b)/)
+    .map((s) => s.trim())
+    .filter(Boolean)) {
+    const at = part.lastIndexOf(':');
+    const label = at >= 0 ? part.slice(0, at).trim() : '';
+    const [x, y] = (at >= 0 ? part.slice(at + 1) : part).split('>');
+    if (y !== undefined) {
+      if (Number.isFinite(num(x!)) && Number.isFinite(num(y))) rows.push({ label, value: num(y), from: num(x!) });
+    } else if (Number.isFinite(num(x!))) rows.push({ label, value: num(x!) });
+  }
+  return rows;
+}
+const placesOf = (vs: number[]) => Math.max(0, ...vs.map((v) => (String(v).split('.')[1] ?? '').length));
+/** What a chart's TSX reads from its data: the labels, the values (and where each came from), the largest, the
+ * decimals, the highlighted row and the value's text with its unit. */
+const chart = {
+  lists: {
+    items: (_: unknown, a: (k: string) => unknown) => chartRows(a)?.map((r) => r.label) ?? null,
+    values: (_: unknown, a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.value)) ?? null,
+    froms: (_: unknown, a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.from ?? 0)) ?? null,
+    // each change as the stage writes it: signed, in the rows' places and unit
+    chips: (_: unknown, a: (k: string) => unknown) => {
+      const rows = chartRows(a);
+      if (!rows) return null;
+      const places = placesOf(rows.flatMap((r) => [r.value, r.from ?? 0]));
+      const unit = String(a('unit') ?? '');
+      return rows.map((r) => {
+        const d = r.value - (r.from ?? 0);
+        return `${d >= 0 ? '+' : '\u2212'}${Math.abs(d).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })}${unit}`;
+      });
+    },
+  },
+  implied: {
+    peak: (a: (k: string) => unknown) => chartRows(a)?.reduce((m, r) => Math.max(m, r.value, r.from ?? -Infinity), 1e-9),
+    places: (a: (k: string) => unknown) => {
+      const rows = chartRows(a);
+      return rows ? placesOf(rows.flatMap((r) => (r.from == null ? [r.value] : [r.value, r.from]))) : undefined;
+    },
+    hi: (a: (k: string) => unknown) => {
+      const rows = chartRows(a);
+      return rows ? rows.findIndex((r) => a('highlight') && r.label === a('highlight')) : undefined;
+    },
+    valueText: (a: (k: string) => unknown) => (a('unit') == null ? undefined : `{}${String(a('unit'))}`),
+  },
+};
+/** A parameter the stage works out from other props when it is not given: a notification's icon letter. */
+const implied: Record<string, Record<string, (a: (k: string) => unknown) => unknown>> = {
+  // white on an accent of one's own, the scheme's on-primary on its primary
+  'callout-note': { onAccent: (a) => (a('accent') ? '#fff' : '{md.sys.color.on-primary}') },
+  'bar-chart': chart.implied,
+  'line-chart': chart.implied,
+  'dumbbell-chart': {
+    ...chart.implied,
+    peak: (a: (k: string) => unknown) => {
+      const top = chartRows(a)?.reduce((m, r) => Math.max(m, r.value, r.from ?? 0), 1e-9);
+      if (top == null) return undefined;
+      const p = 10 ** Math.floor(Math.log10(top / 4));
+      return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s * 4 >= top)! * 4;
+    },
+  },
+  'phone-frame': screens,
+  'laptop-frame': screens,
+  'browser-frame': screens,
+  'toast-note': {
+    letter: (a) => {
+      const icon = String(a('icon') ?? '');
+      // app and title as the stage has them when unset (its schema's defaults)
+      const app = String(a('app') ?? 'Studio'),
+        title = String(a('title') ?? 'Render finished');
+      return (icon && !/[./]/.test(icon) ? icon : (app || title || '•').trim().charAt(0).toUpperCase()) || '•';
+    },
+  },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
-/** A prop the stage takes as one string and the component's TSX as a list: "Figma, Slack" as ["Figma", "Slack"]. */
-const listed: Record<string, Record<string, (v: unknown) => string[]>> = {
+/** A list prop the component's TSX takes otherwise than the stage: items the stage takes as one string ("Figma,
+ * Slack" as ["Figma", "Slack"]), a cursor's arrival times worked out for each stop (missing ones 1.2 s apart). */
+const listed: Record<string, Record<string, (v: unknown, a: (k: string) => unknown) => string[] | null>> = {
+  'bar-chart': chart.lists,
+  'line-chart': chart.lists,
+  'dumbbell-chart': chart.lists,
   'hub-spokes': {
-    items: (v) =>
-      String(v ?? '')
-        .split(/,|\n/)
-        .map((s) => s.trim())
-        .filter(Boolean),
+    items: (v) => (Array.isArray(v) ? v.map(String) : String(v ?? '').split(/,|\n/)).map((s) => s.trim()).filter(Boolean),
+  },
+  'cursor-click': {
+    at: (v, a) => {
+      const given = Array.isArray(v) ? v.map(Number) : [];
+      const stops = a('stops');
+      const times: number[] = [];
+      for (let i = 0; i < (Array.isArray(stops) ? stops.length : 0); i++) times.push(Number.isFinite(given[i]) ? given[i]! : i ? times[i - 1]! + 1.2 : 0.4);
+      return times.map(String);
+    },
   },
 };
 const valued: Record<string, Record<string, (v: unknown) => string>> = {
   'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` },
+  // an empty accent is the primary colour
+  'callout-note': { accent: (v) => String(v) || '{md.sys.color.primary}' },
+  // a screenshot, from where the converted file is
+  'phone-frame': { src: (v) => (v ? media(String(v)) : '') },
+  'laptop-frame': { src: (v) => (v ? media(String(v)) : '') },
+  // an empty tab title reads New tab
+  // an empty ring is the primary colour
+  'cursor-click': { ring: (v) => String(v) || '{md.sys.color.primary}' },
+  'browser-frame': { src: (v) => (v ? media(String(v)) : ''), title: (v) => String(v) || 'New tab' },
   // the stage uppercases it with CSS (text-transform)
   'chapter-card': { kicker: (v) => String(v).toUpperCase() },
 };
@@ -942,18 +1065,19 @@ function libraryComponent(
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
       const raw = a(n0, k);
-      const v = Array.isArray(raw) ? raw.map(String) : raw == null ? null : (listed[tag]?.[d.name]?.(raw) ?? null);
+      const fix = listed[tag]?.[d.name];
+      const v = fix ? fix(raw, (p) => a(n0, p)) : Array.isArray(raw) ? raw.map(String) : null;
       if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
       continue;
     }
     if (d.type === 'string' || d.type === 'color') {
-      const raw = a(n0, k);
+      const raw = a(n0, k) ?? implied[tag]?.[d.name]?.((p) => a(n0, p));
       const v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));
       if (v != null && v !== d.default) attrs.push(`${d.name}=${str(v)}`);
       continue;
     }
     const v = (n: number) => {
-      const x = a(n, k);
+      const x = a(n, k) ?? implied[tag]?.[d.name]?.((p) => a(n, p));
       return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
     };
     const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
