@@ -189,6 +189,12 @@ pub enum Item {
         /// how thick the mark's underline is, times its own (0: a run coloured with no line); 1 unless set
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mark_line: Option<f64>,
+        /// the mark a highlighter's box behind its words (`markStyle="fill"`) rather than a line under them
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mark_fill: bool,
+        /// the marked words' colour once a highlighter's box is past half way under them
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_text: Option<String>,
         /// where a unit scales and turns about, down its line's box (0 its top, 1 its foot); none: 0.35 em above the
         /// baseline
         #[serde(default, skip_serializing_if = "Option::is_none")]

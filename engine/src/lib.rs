@@ -860,6 +860,8 @@ impl Painter {
                     glyphs,
                     mark_line,
                     unit_origin_y,
+                    mark_fill,
+                    mark_text,
                 } => {
                     tally.items += 1;
                     let outlined = stroke
@@ -907,6 +909,8 @@ impl Painter {
                         glyphs: glyphs.as_deref(),
                         mark_line: mark_line.unwrap_or(1.0),
                         unit_origin_y: *unit_origin_y,
+                        mark_fill: *mark_fill,
+                        mark_text: mark_text.as_deref().and_then(color),
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -1072,6 +1076,8 @@ impl Painter {
             glyphs: None,
             mark_line: 1.0,
             unit_origin_y: None,
+            mark_fill: false,
+            mark_text: None,
         };
         let shown = match typed.map(|n| n.max(0.0)) {
             Some(n) if !hold => {
@@ -1175,7 +1181,7 @@ impl Painter {
                 && *k > 0.0
                 && s.mark_line > 0.0
             {
-                let (mut x0, mut x1, mut foot) = (f64::MAX, f64::MIN, 0.0f64);
+                let (mut x0, mut x1, mut foot, mut head) = (f64::MAX, f64::MIN, 0.0f64, f64::MAX);
                 for item in line.items() {
                     let PositionedLayoutItem::GlyphRun(run) = item else {
                         continue;
@@ -1189,11 +1195,27 @@ impl Painter {
                             x1 = x1.max(x + adv);
                             foot =
                                 foot.max(run.baseline() as f64 + r.font_metrics().descent as f64);
+                            head = head.min(run.baseline() as f64 - r.font_metrics().ascent as f64);
                         }
                         x += adv;
                     }
                 }
-                if x1 > x0 {
+                if x1 > x0 && s.mark_fill {
+                    // the box of an inline span's background: its content area, padded 0.06em at each end
+                    let em = s.size as f64;
+                    let (x0, x1) = (x0 - 0.06 * em, x1 + 0.06 * em);
+                    let bar = kurbo::Rect::new(x0, head, x0 + (x1 - x0) * *k as f64, foot);
+                    path_prim(
+                        out,
+                        None,
+                        m,
+                        &kurbo::Shape::to_path(&bar, 0.1),
+                        Some(*mark),
+                        None,
+                        0.0,
+                        place.opacity.min(1.0) as f32,
+                    );
+                } else if x1 > x0 {
                     let em = s.size as f64;
                     let bottom = foot + 0.04 * em;
                     let bar = kurbo::Rect::new(
@@ -1379,6 +1401,14 @@ impl Painter {
                     }
                     // a marked glyph turns to the mark's colour as its underline runs (color-mix in sRGB)
                     let brush = match (&s.mark, starts.get(gi)) {
+                        (Some((range, _, k)), Some(&(byte, _)))
+                            if range.contains(&byte) && s.mark_fill =>
+                        {
+                            match s.mark_text {
+                                Some(c) if *k > 0.5 => c,
+                                _ => run_brush,
+                            }
+                        }
                         (Some((range, c, k)), Some(&(byte, _))) if range.contains(&byte) => {
                             std::array::from_fn(|i| run_brush[i] + (c[i] - run_brush[i]) * k)
                         }
@@ -1750,6 +1780,9 @@ struct TextStyle<'a> {
     mark_line: f64,
     /// where a unit scales and turns about, down its line's box
     unit_origin_y: Option<f64>,
+    /// a highlighter's box behind the marked run, not a line under it; and the run's colour once it is half way
+    mark_fill: bool,
+    mark_text: Option<Rgba>,
 }
 
 /// A path turned `a` radians about the horizontal line through (cx, cy) and seen from `p` in front of that point (CSS

@@ -1617,6 +1617,10 @@ const TEXT: &[Spec] = &[
     p("markProgress", Type::Number, true, Some((0.0, 1.0))),
     // how thick its line is, times its own: 0 colours the run with no line
     p("markLine", Type::Number, true, Some((0.0, 10.0))),
+    // "line" (a line under the run, the run turning to markColor) or "fill" (a highlighter: a box of markColor growing
+    // behind it, 0.06em past each end, its words turning to markText once the box is half way)
+    p("markStyle", Type::String, false, None),
+    p("markText", Type::Color, false, None),
     // its width on the face's wdth axis, in % (CSS font-stretch)
     p("stretch", Type::Number, true, Some((25.0, 400.0))),
     // figures all one width (CSS font-variant-numeric: tabular-nums)
@@ -6696,6 +6700,8 @@ impl Node {
             unit_origin_y: self
                 .prop("unitOriginY")
                 .map(|_| self.num("unitOriginY", t, 0.5)),
+            mark_fill: self.str("markStyle").as_deref() == Some("fill"),
+            mark_text: self.color("markText", t),
         }
     }
 
