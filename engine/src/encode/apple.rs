@@ -317,6 +317,9 @@ impl VideoToolbox {
                         format.as_deref(),
                     );
                     input.setExpectsMediaDataInRealTime(false);
+                    // the rate's own time scale (30000 at 29.97), or the writer rounds every frame to 1/600 s
+                    input.setMediaTimeScale(self.rate.num as i32);
+                    self.writer.setMovieTimeScale(self.rate.num as i32);
                     if !self.writer.canAddInput(&input) {
                         return Err("AVAssetWriter cannot take this video track".into());
                     }
