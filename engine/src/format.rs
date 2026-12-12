@@ -185,11 +185,15 @@ fn path_key(d: &str) -> u64 {
     h.finish()
 }
 
+/// a cache key for a run of numbers: each folded in through splitmix64's finaliser, which spreads every bit of its
+/// input over the whole word (cheaper than SipHash, which guards against inputs chosen to collide; these are not)
 fn key_of(parts: &[u64]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    parts.hash(&mut h);
-    h.finish()
+    parts.iter().fold(parts.len() as u64, |h, &p| {
+        let mut z = (h ^ p).wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    })
 }
 
 const FLAT: f64 = 0.05;
@@ -383,7 +387,21 @@ pub struct Node {
 pub struct Memo(
     std::sync::OnceLock<bool>,
     std::sync::OnceLock<(Arc<BezPath>, u64)>,
+    /// a sketch of which names its props has (see `seen`): most names a frame asks for are not there, and this says
+    /// so without hashing them
+    std::sync::OnceLock<u64>,
 );
+
+/// A name's bit in `Memo`'s sketch of an element's prop names.
+#[inline(always)]
+fn seen(k: &str) -> u64 {
+    let b = k.as_bytes();
+    let (first, last) = (
+        *b.first().unwrap_or(&0) as u32,
+        *b.last().unwrap_or(&0) as u32,
+    );
+    1 << ((b.len() as u32 * 7 + first * 3 + last) & 63)
+}
 
 impl Clone for Memo {
     fn clone(&self) -> Self {
@@ -4880,7 +4898,7 @@ impl Node {
             "unitWeight",
         ]
         .iter()
-        .any(|k| matches!(self.props.get(k), Some(Param::Expr(p)) if p.uses_u));
+        .any(|k| matches!(self.prop(k), Some(Param::Expr(p)) if p.uses_u));
         (0..n)
             .map(|i| {
                 let at = At {
@@ -4979,7 +4997,7 @@ impl Node {
     }
 
     fn points(&self) -> Option<&Arc<Vec<[f64; 3]>>> {
-        match self.props.get("points") {
+        match self.prop("points") {
             Some(Param::Fixed(Value::Points(p))) => Some(p),
             _ => None,
         }
@@ -5249,30 +5267,52 @@ impl Node {
         (parts, key)
     }
 
+    /// a number at `at`: as written, keyed, or worked out (inlined so a caller's `At`, which is large, is not copied
+    /// whole to read three of its fields)
+    #[inline(always)]
     fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
         let at = at.into();
-        if let Some(Param::Path(m)) = self.props.get("position") {
-            let axis = match k {
-                "x" => Some(0),
-                "y" => Some(1),
-                "z" if m.dims == 3 => Some(2),
-                _ => None,
-            };
-            if let Some(axis) = axis {
-                return sample_path(&m.keys, at.t)[axis];
-            }
+        self.num_when(k, at.t, at.i, at.unit, d)
+    }
+
+    /// its prop named `k`, passing over most names it has not without hashing them
+    #[inline(always)]
+    fn prop(&self, k: &str) -> Option<&Param> {
+        let sketch = *self
+            .memo
+            .2
+            .get_or_init(|| self.props.keys().fold(0, |m, k| m | seen(k)));
+        if sketch & seen(k) == 0 {
+            return None;
         }
-        match self.props.get(k) {
+        self.props.get(k)
+    }
+
+    fn num_when(&self, k: &str, t: f64, i: f64, unit: [f64; 2], d: f64) -> f64 {
+        match self.prop(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
-            Some(Param::Keys(keys)) => sample(keys, at.t),
-            Some(Param::Expr(p)) => p.run_unit(at.t, at.i, at.unit),
-            _ => d,
+            Some(Param::Keys(keys)) => sample(keys, t),
+            Some(Param::Expr(p)) => p.run_unit(t, i, unit),
+            Some(_) => d,
+            // x, y and z are read off a position moving along a path (which they never stand beside)
+            None => {
+                let axis = match k {
+                    "x" => 0,
+                    "y" => 1,
+                    "z" => 2,
+                    _ => return d,
+                };
+                match self.prop("position") {
+                    Some(Param::Path(m)) if axis < m.dims => sample_path(&m.keys, t)[axis],
+                    _ => d,
+                }
+            }
         }
     }
 
     /// a colour at `t`: as written, or between two colour keys
     fn color(&self, k: &str, t: At) -> Option<String> {
-        match self.props.get(k) {
+        match self.prop(k) {
             Some(Param::Colors(keys)) => {
                 let i = keys.iter().rposition(|(at, _)| *at <= t.t);
                 let c = match i {
@@ -5299,19 +5339,20 @@ impl Node {
                     c[3]
                 ))
             }
-            _ => self.str(k).map(|s| shown(&s)),
+            Some(Param::Fixed(Value::Str(s))) => Some(shown(s)),
+            _ => None,
         }
     }
 
     fn str(&self, k: &str) -> Option<String> {
-        match self.props.get(k) {
+        match self.prop(k) {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
         }
     }
 
     fn bool(&self, k: &str) -> bool {
-        matches!(self.props.get(k), Some(Param::Fixed(Value::Bool(true))))
+        matches!(self.prop(k), Some(Param::Fixed(Value::Bool(true))))
     }
 
     /// A place in this layer's space (x, y, z, its turn and scale) carried into its container's, through each layer it
@@ -5430,7 +5471,7 @@ impl Node {
 
     fn outline(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
         let base = match self.kind {
-            Kind::Path => match self.props.get("d") {
+            Kind::Path => match self.prop("d") {
                 Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
                 // a line through points, flat: their x and y
                 _ if self.points().is_some() => {
@@ -5609,7 +5650,7 @@ impl Node {
             weight: self.num("weight", t, 700.0),
             color: self.color("color", t).unwrap_or_else(|| "#000".into()),
             align: self.str("align"),
-            w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
+            w: self.prop("w").map(|_| self.num("w", t, 0.0)),
             wrap: self.bool("wrap"),
             letter_spacing: self
                 .props
@@ -5617,7 +5658,7 @@ impl Node {
                 .map(|_| self.num("letterSpacing", t, 0.0)),
             units: self.units(t),
             split: self.split(t),
-            typed: self.props.get("typed").map(|_| self.num("typed", t, 0.0)),
+            typed: self.prop("typed").map(|_| self.num("typed", t, 0.0)),
             hold: self.bool("hold"),
             caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
         }
@@ -5672,7 +5713,7 @@ impl Node {
             } else {
                 axis
             };
-            self.props.get(k).map_or(pad, |_| self.num(k, t, 0.0))
+            self.prop(k).map_or(pad, |_| self.num(k, t, 0.0))
         };
         // before (left, top) and after (right, bottom) on each axis
         let lead = [
