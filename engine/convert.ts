@@ -17,6 +17,7 @@ import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
+import { seeded } from '../runtime/component-ctx.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -223,6 +224,13 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     if (shutter) a.push(`shutter={${num(shutter)}}`);
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
   }
+  // a group that names a ground paints it over the whole frame, under what it holds and not moved by its camera
+  const ground = g.parent !== null && g.background ? resolve(g.background, c.tokens, theme) : undefined;
+  if (typeof ground === 'string' && ground !== 'transparent')
+    w.line(
+      depth,
+      `<Rect id=${str(`${g.id}-ground`)} fixed x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(ground)} />`,
+    );
   const layers = new Map(g.layers.map((l) => [l.id, l]));
   const groups = new Map(c.groups.map((x) => [x.id, x]));
   for (const ch of g.children) {
@@ -485,6 +493,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -1391,6 +1400,397 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   L(4, '</Row>');
   L(3, '</Group>');
   L(2, '</Row>');
+  L(1, '</Group>');
+  L(0, '</Group>');
+}
+
+type M2 = [number, number, number, number]; // a b c d: x' = a x + c y, y' = b x + d y (CSS matrix order)
+type Turn = { r1: number; s1: number; s2: number; r2: number };
+/**
+ * A 2×2 linear map as a turn, a scale and a turn (degrees), the transforms a Group and the shape in it can take: M =
+ * R(r1) · diag(s1, s2) · R(r2). Of the ways to write it, the one nearest `near` (the frame before), so the angles
+ * don't jump between frames.
+ */
+function turnScaleTurn([a, b, c, d]: M2, near?: Turn): Turn {
+  const E = (a + d) / 2,
+    F = (a - d) / 2,
+    G = (b + c) / 2,
+    H = (b - c) / 2;
+  const Q = Math.hypot(E, H),
+    R = Math.hypot(F, G);
+  const s1 = Q + R,
+    s2 = Q - R;
+  const a1 = Math.atan2(G, F),
+    a2 = Math.atan2(H, E);
+  let r1 = ((a2 + a1) / 2) * (180 / Math.PI),
+    r2 = ((a2 - a1) / 2) * (180 / Math.PI);
+  // a near-uniform scale leaves the split of the turn free: keep the first turn where it was
+  if (near && R < 1e-6 * Math.max(1, Q)) {
+    const total = r1 + r2;
+    r1 = near.r1;
+    r2 = total - r1;
+  }
+  const options: Turn[] = [
+    { r1, s1, s2, r2 },
+    { r1: r1 + 180, s1, s2, r2: r2 + 180 },
+    { r1: r1 + 90, s1: s2, s2: s1, r2: r2 - 90 },
+    { r1: r1 - 90, s1: s2, s2: s1, r2: r2 + 90 },
+  ];
+  if (!near) return options[0]!;
+  const wrap = (x: number, to: number) => x + 360 * Math.round((to - x) / 360);
+  let best = options[0]!,
+    cost = Infinity;
+  for (const o of options) {
+    const q = { ...o, r1: wrap(o.r1, near.r1) };
+    q.r2 = wrap(q.r2, near.r2);
+    const k = Math.abs(q.r1 - near.r1) + Math.abs(q.r2 - near.r2) + Math.abs(q.s1 - near.s1) + Math.abs(q.s2 - near.s2);
+    if (k < cost) {
+      cost = k;
+      best = q;
+    }
+  }
+  return best;
+}
+
+/**
+ * A <kiko-agent> from basics, as its component.js draws it: a black ball turned in 3D (yaw, pitch, roll) and projected
+ * each frame, alive on its own (breathing, swaying, glancing, blinking on a seeded schedule), squashed and stretched,
+ * its capsule eyes sliding over the surface and foreshortening, wearing wire glasses whose arms run back past its
+ * ears. Each part is a basic shape under a turn, a scale and a turn worked out per frame: the projection of a flat
+ * part is near enough a linear map. Only the ball (round 1) is drawn, without its antenna.
+ */
+function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const nm = (n: number, k: string, d = 0) => (Number.isFinite(Number(a(n, k))) && a(n, k) !== null && a(n, k) !== '' ? Number(a(n, k)) : d);
+  const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const smooth = (x: number) => {
+    x = clamp(x);
+    return x * x * (3 - 2 * x);
+  };
+  const L = (d: number, line: string) => w.line(depth + d, line);
+  const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, t0, fallback) ?? '';
+  const DEG = Math.PI / 180;
+  if (nm(n0, 'round') < 0.5) why('kiko-agent rounded cube (round < 0.5)');
+  if (nm(n0, 'antenna', 1) > 0.01) why('kiko-agent antenna');
+  const rnd = seeded(Number(P(n0).seed) || 1);
+  const lt = (n: number) => n / fps - l.start;
+  const idle = (t: number) => {
+    const wave = (k: number, f: number) => Math.sin(2 * Math.PI * (t * f + rnd(k)));
+    const SLOT = 1.6;
+    const i = Math.floor(t / SLOT),
+      x = (t - i * SLOT) / SLOT;
+    const target = (k: number) => (k % 3 === 2 ? 0 : (rnd(100 + k) - 0.5) * 2);
+    const g = target(i - 1) + (target(i) - target(i - 1)) * smooth(x / 0.22);
+    const gy = (rnd(300 + i) - 0.5) * 0.5 * smooth(x / 0.22) + (rnd(299 + i) - 0.5) * 0.5 * (1 - smooth(x / 0.22));
+    return {
+      breathe: 0.5 + 0.5 * wave(1, 1 / 3.1),
+      yaw: 9 * g + 3 * wave(2, 0.23),
+      pitch: 4 * wave(3, 0.31) + 5 * gy,
+      roll: 3.2 * wave(4, 0.19) + 1.4 * wave(5, 0.47),
+      bob: 1.6 * wave(6, 0.37),
+      look: 0.35 * g,
+      lookY: 0.4 * gy,
+    };
+  };
+  const lids = (t: number) => {
+    let at = 0.9 + rnd(500) * 1.2,
+      open = 1;
+    for (let k = 0; at < t + 0.01 && k < 400; k++) {
+      const s = t - at;
+      if (s >= 0 && s < 0.07) open = Math.min(open, 1 - smooth(s / 0.07));
+      else if (s >= 0.07 && s < 0.35) {
+        const u = (s - 0.07) / 0.28;
+        open = 1 - Math.pow(1 - u, 3) * Math.cos(u * Math.PI * 1.5);
+      }
+      at += rnd(600 + k) < 0.18 ? 0.32 : 2.2 + rnd(700 + k) * 2.2;
+    }
+    return clamp(open, 0, 1.1);
+  };
+  type V = [number, number, number];
+  const rotation = (yaw: number, pitch: number, roll: number) => {
+    const cy = Math.cos(yaw),
+      sy = Math.sin(yaw),
+      cp = Math.cos(pitch),
+      sp = Math.sin(pitch),
+      cr = Math.cos(roll),
+      sr = Math.sin(roll);
+    const ry = [
+      [cy, 0, sy],
+      [0, 1, 0],
+      [-sy, 0, cy],
+    ];
+    const rx = [
+      [1, 0, 0],
+      [0, cp, -sp],
+      [0, sp, cp],
+    ];
+    const rz = [
+      [cr, -sr, 0],
+      [sr, cr, 0],
+      [0, 0, 1],
+    ];
+    const mul = (p: number[][], q: number[][]) => p.map((r) => [0, 1, 2].map((j) => r[0]! * q[0]![j]! + r[1]! * q[1]![j]! + r[2]! * q[2]![j]!));
+    return mul(rz, mul(rx, ry));
+  };
+  const apply = (m: number[][], v: V): V => [0, 1, 2].map((i) => m[i]![0]! * v[0] + m[i]![1]! * v[1] + m[i]![2]! * v[2]) as V;
+  // the ball: a sphere of radius 34, its feet at y = +34
+  const RB = 34;
+  const F = 420;
+  // everything about one frame, as renderAt works it out
+  const frame = (n: number) => {
+    const t = lt(n);
+    const life = clamp(nm(n, 'alive', 1)),
+      wake = clamp(nm(n, 'wake', 1));
+    const lf = idle(t);
+    const look = nm(n, 'look') + lf.look * life * wake,
+      lookY = nm(n, 'lookY') + lf.lookY * life * wake;
+    const yaw = (nm(n, 'yaw') + lf.yaw * life * wake + look * 14) * DEG;
+    const pitch = (nm(n, 'pitch') + lf.pitch * life * wake - lookY * 8) * DEG;
+    const roll = (nm(n, 'roll') + lf.roll * life) * DEG;
+    const R = rotation(yaw, pitch, roll);
+    const s = nm(n, 'squash') + 0.03 * (lf.breathe - 0.5) * life;
+    const sy = clamp(1 - s * 0.3, 0.35, 1.8),
+      sxz = 1 / Math.sqrt(sy);
+    const bob = lf.bob * life * wake;
+    const st = Math.max(0, nm(n, 'stretch')),
+      sa = nm(n, 'stretchAngle') * DEG,
+      ca = Math.cos(sa),
+      sn = Math.sin(sa);
+    const along2 = 1 + st,
+      across2 = 1 / Math.sqrt(1 + st),
+      mid = 90 - RB * sy;
+    // the screen map after the perspective divide: squash, then stretch along its angle
+    const flat = (x: number, y: number): [number, number] => {
+      x *= sxz;
+      y *= sy;
+      if (st > 0) {
+        const u = x * ca + y * sn,
+          v = -x * sn + y * ca;
+        return [u * along2 * ca - v * across2 * sn, u * along2 * sn + v * across2 * ca];
+      }
+      return [x, y];
+    };
+    const proj = (v: V): V => {
+      const r = apply(R, v);
+      const k = F / (F - r[2]);
+      const [x, y] = flat(r[0] * k, r[1] * k);
+      return [50 + x, mid + y + Math.min(0, bob), r[2]];
+    };
+    // the linear map of a flat part at `at`, its x along ex and its y along ey (3D), as projected
+    const linear = (at: V, ex: V, ey: V) => {
+      const c = proj(at),
+        px = proj([at[0] + ex[0], at[1] + ex[1], at[2] + ex[2]]),
+        py = proj([at[0] + ey[0], at[1] + ey[1], at[2] + ey[2]]);
+      return { c, m: [px[0] - c[0], px[1] - c[1], py[0] - c[0], py[1] - c[1]] as M2 };
+    };
+    return { t, life, wake, look, lookY, R, proj, flat, mid, bob, linear };
+  };
+  const frames = new Map<number, ReturnType<typeof frame>>();
+  const at = (n: number) => frames.get(n) ?? (frames.set(n, frame(n)), frames.get(n)!);
+  // a part's turn-scale-turn over the frames, kept continuous
+  const turns = (f: (n: number) => M2) => {
+    const out = new Map<number, Turn>();
+    let prev: Turn | undefined;
+    for (let n = n0; n <= n1; n++) {
+      prev = turnScaleTurn(f(n), prev);
+      out.set(n, prev);
+    }
+    return (n: number) => out.get(n)!;
+  };
+  // a shape drawn under a per-frame linear map about a per-frame centre
+  const mapped = (
+    d: number,
+    id: string,
+    centre: (n: number) => [number, number],
+    m: (n: number) => M2,
+    shape: (rotate: string) => string,
+    opacity?: (n: number) => number,
+  ) => {
+    const T = turns(m);
+    L(
+      d,
+      `<Group id=${str(id)} ${A('x', (n) => centre(n)[0])} ${A('y', (n) => centre(n)[1])} ${A('rotate', (n) => T(n).r1, 0)} ${A('scaleX', (n) => T(n).s1, 1)} ${A('scaleY', (n) => T(n).s2, 1)}${opacity ? ` ${A('opacity', opacity, 1)}` : ''}>`,
+    );
+    L(d + 1, shape(A('rotate', (n) => T(n).r2, 0)));
+    L(d, '</Group>');
+  };
+
+  const W = Number(P(n0).w) || 100,
+    H = Number(P(n0).h) || 100;
+  // slotOf: stand in a pill headline's slot, shifted sideways by where its line puts it (worked out from the words'
+  // widths here, as the engine guesses them: to be bound to the measured line)
+  let slot = 0;
+  if (a(n0, 'slotOf')) {
+    const line = w.c.groups.flatMap((g) => g.layers).find((x) => (x as any).props?.attrs?.slotId === a(n0, 'slotOf'));
+    const la = (line as any)?.props?.attrs ?? {};
+    const fsz = Number(la.fontSize) || 100,
+      tr = Number(la.tracking ?? -0.03);
+    const wide = (s: unknown) => {
+      const t = String(s ?? '').replace(/​/g, '');
+      return guessWidth(t, fsz) + Array.from(t).length * tr * fsz;
+    };
+    if (line) {
+      slot = (wide(la.before) - wide(la.after)) / 2;
+      why('kiko-agent slotOf estimated from the words');
+    } else why(`kiko-agent slotOf "${a(n0, 'slotOf')}" not found`);
+  }
+  const slotX = (n: number) => (slot + nm(n, 'slotBase')) * clamp(nm(n, 'slotMix', 1)) * (100 / W);
+  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(1, `<Group id="box" x={${num(-W / 2)}} y={${num(-H / 2)}} scaleX={${num(W / 100)}} scaleY={${num(H / 100)}}>`);
+  L(2, `<Group id="slot" ${A('x', slotX, 0)}>`);
+  // the disc behind it
+  const disc = (n: number) => clamp(nm(n, 'disc'));
+  if ([...Array(n1 - n0 + 1).keys()].some((k) => disc(n0 + k) > 0.01))
+    L(3, `<Ellipse id="disc" x={50} y={56} ${A('w', (n) => 124 * disc(n))} ${A('h', (n) => 124 * disc(n))} fill="#fff" />`);
+  const bodyOn = (n: number) => nm(n, 'body', 1) > 0.5;
+  const g = (n: number) => clamp(nm(n, 'glasses'), 0, 1.3);
+  const wears = [...Array(n1 - n0 + 1).keys()].some((k) => g(n0 + k) >= 0.01);
+  const color = String(a(n0, 'glassesColor') || '#3ddc84');
+  // the glasses' measures, as glasses() takes them
+  const GY = 4.6,
+    GZ = 35.8,
+    GCX = 13.4,
+    WRAP = 0.22;
+  const sw = (n: number) => 2.8 * g(n);
+  const armIn = (n: number, side: number) => apply(at(n).R, [side, 0, 0])[2];
+  // an arm piece from p to q (screen), as a round-ended bar
+  const bar = (d: number, id: string, ends: (n: number) => [V, V], width: (n: number) => number, opacity: (n: number) => number) => {
+    const p = (n: number) => at(n).proj(ends(n)[0]),
+      q = (n: number) => at(n).proj(ends(n)[1]);
+    let prev = 0;
+    const ang = new Map<number, number>();
+    for (let n = n0; n <= n1; n++) {
+      const raw = (Math.atan2(q(n)[1] - p(n)[1], q(n)[0] - p(n)[0]) * 180) / Math.PI;
+      prev = n === n0 ? raw : raw + 360 * Math.round((prev - raw) / 360);
+      ang.set(n, prev);
+    }
+    L(
+      d,
+      `<Rect id=${str(id)} ${A('x', (n) => (p(n)[0] + q(n)[0]) / 2)} ${A('y', (n) => (p(n)[1] + q(n)[1]) / 2)} ${A('w', (n) => Math.hypot(q(n)[0] - p(n)[0], q(n)[1] - p(n)[1]) + width(n))} ${A('h', width)} ${A('radius', (n) => width(n) / 2)} ${A('rotate', (n) => ang.get(n)!, 0)} fill=${str(color)} ${A('opacity', opacity, 1)} />`,
+    );
+  };
+  const arm = (side: number) => {
+    const RY = (n: number) => 12.2 * g(n),
+      RX = (n: number) => 12.4 * g(n);
+    const c: V = [side * GCX, GY, GZ - 1.2];
+    const ca = Math.cos(side * WRAP),
+      sa = Math.sin(side * WRAP);
+    const e0 = (n: number): V => [c[0] + side * RX(n) * ca, GY - RY(n) * 0.45, c[2] - side * RX(n) * sa];
+    const e1 = (n: number): V => [side * 33.6, GY - RY(n) * 0.55, 10];
+    const e2 = (n: number): V => [side * 34.6, GY - RY(n) * 0.6, -14];
+    return { e0, e1, e2 };
+  };
+  const on = (n: number) => (g(n) >= 0.01 ? 1 : 0);
+  // the far arms, behind the head
+  if (wears)
+    [-1, 1].forEach((side, i) => {
+      const { e1, e2 } = arm(side);
+      bar(
+        3,
+        `arm-back-${i}`,
+        (n) => [e1(n), e2(n)],
+        (n) => sw(n) * 0.8,
+        (n) => on(n) * (bodyOn(n) ? (armIn(n, side) > 0.05 ? 0 : clamp(armIn(n, side) * 3)) : 0),
+      );
+    });
+  // the body: a sphere's outline is a circle, squashed and stretched; its centre is the projected centre
+  L(3, `<Group id="body" ${A('opacity', (n) => (bodyOn(n) ? 1 : 0), 1)}>`);
+  const ring = RB / Math.sqrt(1 - (RB / F) ** 2); // the silhouette of a sphere seen from F away
+  mapped(
+    4,
+    'ball',
+    (n) => at(n).proj([0, 0, 0]).slice(0, 2) as [number, number],
+    (n) => {
+      const f = at(n);
+      const [a1, b1] = f.flat(1, 0),
+        [c1, d1] = f.flat(0, 1);
+      return [a1, b1, c1, d1];
+    },
+    (rot) => `<Ellipse id="shape" w={${num(2 * ring)}} h={${num(2 * ring)}} fill="#000" ${rot} />`,
+  );
+  // the eyes: capsules on the surface, foreshortened as it turns away
+  const round = clamp(nm(n0, 'round'));
+  [-1, 1].forEach((side, i) => {
+    const eye = (n: number) => {
+      const f = at(n);
+      const gz = 1 - 0.6 * clamp(nm(n, 'glasses'));
+      const dir: V = [side * (0.42 - 0.17 * round) + f.look * 0.42 * gz, -0.2 + 0.34 * round + f.lookY * 0.3 * gz, 1];
+      const k = RB / Math.hypot(...dir);
+      const p: V = [dir[0] * k, dir[1] * k, dir[2] * k];
+      const nz = apply(f.R, [p[0] / RB, p[1] / RB, p[2] / RB])[2];
+      return { p, vis: smooth((nz - 0.05) / 0.25) };
+    };
+    const open = (n: number) => Math.max(0.1, at(n).wake * (a(n, 'blink') !== false ? lids(at(n).t) : 1));
+    const ew = 4.6 - 0.7 * round,
+      eh = 9.2 - 0.6 * round;
+    mapped(
+      4,
+      `eye${i}`,
+      (n) => at(n).proj(eye(n).p).slice(0, 2) as [number, number],
+      (n) => {
+        const p = eye(n).p;
+        return at(n).linear(p, [1, 0, 0], [0, 1, 0]).m;
+      },
+      (rot) =>
+        `<Rect id="shape" w={${num(2 * ew)}} ${A('h', (n) => Math.max(2 * ew * 0.2, 2 * eh * open(n)))} ${A('radius', (n) => Math.min(ew, eh * open(n)))} fill="#fff" ${rot} />`,
+      (n) => eye(n).vis,
+    );
+  });
+  L(3, '</Group>');
+  // the glasses in front: near arms, lenses, bridge
+  if (wears) {
+    const face = (n: number) => apply(at(n).R, [0, 0, 1])[2];
+    const vis = (n: number) => on(n) * (bodyOn(n) ? clamp((face(n) + 0.15) / 0.35) : 1);
+    [-1, 1].forEach((side, i) => {
+      const { e0, e1, e2 } = arm(side);
+      bar(
+        3,
+        `arm-${i}`,
+        (n) => [e0(n), e1(n)],
+        (n) => sw(n) * 0.8,
+        (n) => on(n) * (bodyOn(n) ? clamp(0.35 + armIn(n, side) * 2) : 1),
+      );
+      bar(
+        3,
+        `arm-near-${i}`,
+        (n) => [e1(n), e2(n)],
+        (n) => sw(n) * 0.8,
+        (n) => on(n) * (bodyOn(n) && armIn(n, side) > 0.05 ? clamp(armIn(n, side) * 3) : 0),
+      );
+    });
+    [-1, 1].forEach((side, i) => {
+      const c: V = [side * GCX, GY, GZ - 1.2];
+      const ca = Math.cos(side * WRAP),
+        sa = Math.sin(side * WRAP);
+      // a rounded square in a plane turned a little round the head, stroked inside its edge as wide as the frame
+      mapped(
+        3,
+        `lens${i}`,
+        (n) => at(n).proj(c).slice(0, 2) as [number, number],
+        (n) => at(n).linear(c, [ca, 0, -sa], [0, 1, 0]).m,
+        (rot) =>
+          `<Rect id="frame" ${A('w', (n) => 2 * 12.4 * g(n) + sw(n))} ${A('h', (n) => 2 * 12.2 * g(n) + sw(n))} ${A('radius', (n) => 12.2 * g(n) * 0.62)} stroke=${str(color)} ${A('strokeWidth', sw)} ${rot} />`,
+        vis,
+      );
+    });
+    // the bridge: a little arch between the lenses, drawn in the face's plane (glasses at full size)
+    const bc: V = [0, GY, GZ];
+    const b0x = -GCX + 12.4 * 0.98,
+      by0 = -12.2 * 0.35,
+      bcy = 2 * -12.2 * 0.62 - by0;
+    mapped(
+      3,
+      'bridge',
+      (n) => at(n).proj(bc).slice(0, 2) as [number, number],
+      (n) => at(n).linear(bc, [1, 0, 0], [0, 1, 0]).m,
+      (rot) =>
+        `<Path id="arch" d=${str(`M${num(b0x)} ${num(by0)} Q0 ${num(bcy)} ${num(-b0x)} ${num(by0)}`)} stroke=${str(color)} strokeWidth={${num(2.8 * 0.85)}} ${rot} />`,
+      vis,
+    );
+  }
+  L(2, '</Group>');
   L(1, '</Group>');
   L(0, '</Group>');
 }

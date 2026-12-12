@@ -4126,7 +4126,33 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur,
             });
         }
+        // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
+        let undo = flat.filter(|_| ch.bool("fixed")).map(|cam| {
+            let (s, c) = cam.roll.to_radians().sin_cos();
+            let (cs, sn) = (c / cam.zoom.max(1e-9), s / cam.zoom.max(1e-9));
+            let [w, h] = inner.size;
+            let (ex, ey) = (
+                cam.x - (cs * w - sn * h) / 2.0,
+                cam.y - (sn * w + cs * h) / 2.0,
+            );
+            [cs, sn, -sn, cs, ex, ey]
+        });
+        if let Some(matrix) = undo {
+            items.push(Item::Push {
+                matrix,
+                opacity: 1.0,
+                clip: None,
+                corners: None,
+                blend: Default::default(),
+                mask: None,
+                streak: None,
+                blur: 0.0,
+            });
+        }
         ch.paint(inner, cx, items);
+        if undo.is_some() {
+            items.push(Item::Pop);
+        }
         if layer {
             items.push(Item::Pop);
         }
@@ -4582,6 +4608,29 @@ export default (
         );
         // placed in the row's box from (0, 0)
         assert_eq!(boxes[1].1, 25.0);
+    }
+
+    #[test]
+    fn a_fixed_element_is_not_moved_by_a_flat_camera() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Camera id="cam" x={50} y={-30} zoom={2} roll={20} />
+    <Rect id="r" fixed x={200} y={100} w={400} h={200} fill="#000" />
+  </Composition>
+);"##;
+        let f = compile(src).comp.unwrap().frame(0.0);
+        // every matrix pushed before the box, multiplied out, leaves it where it is
+        let mut m = kurbo::Affine::IDENTITY;
+        for i in &f.items {
+            match i {
+                Item::Push { matrix, .. } => m *= kurbo::Affine::new(*matrix),
+                Item::Box { .. } => break,
+                _ => {}
+            }
+        }
+        for (k, v) in m.as_coeffs().iter().zip([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]) {
+            assert!((k - v).abs() < 1e-9, "{m:?}");
+        }
     }
 
     #[test]
