@@ -28,7 +28,14 @@ const src = (s: number, size: string, rate: number) => [
   `testsrc2=size=${size}:rate=${rate}:duration=${s}`,
   '-vf',
   'scale=out_color_matrix=bt709:out_range=tv',
-  ...['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'],
+  '-colorspace',
+  'bt709',
+  '-color_primaries',
+  'bt709',
+  '-color_trc',
+  'bt709',
+  '-color_range',
+  'tv',
 ];
 const clips: { name: string; args: string[]; rates: number[]; turn?: number }[] = [
   { name: 'h264-30.mp4', args: [...src(4, '1280x720', 30), '-c:v', 'libx264', '-g', '30', '-bf', '2', '-pix_fmt', 'yuv420p'], rates: [30, 60, 24] },
