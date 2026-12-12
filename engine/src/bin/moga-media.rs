@@ -182,6 +182,7 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
     let (w, h) = (p.width as usize, p.height as usize);
     let (sw, sh) = p.shown();
     let (sw, sh) = (sw as usize, sh as usize);
+    let pixels = p.packed();
     let mut out = vec![0u8; sw * sh * 3];
     for y in 0..sh {
         for x in 0..sw {
@@ -193,7 +194,7 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
                 _ => (x, y),
             };
             let i = (v * w + u) * 4;
-            let px = &p.pixels[i..i + 4];
+            let px = &pixels[i..i + 4];
             let rgb = match p.layout {
                 Layout::Rgba8 => [px[0], px[1], px[2]],
                 Layout::Bgra8 => [px[2], px[1], px[0]],
