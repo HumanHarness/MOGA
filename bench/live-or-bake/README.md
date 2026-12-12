@@ -114,6 +114,15 @@ The film is `examples/sample` › `moga-promo`: 1920 × 1080, 60 fps, 94.3 s. A 
 - **Depth of field is light here.** Seconds 44–49 drew 59–60 of 60 frames, with p95 frame times of 2–10 ms at both motion levels. WebKit on the Mac most likely draws the CSS lens blur on its compositor, off the page's thread; I did not confirm that separately. The iPad's 0.1–3.9 s frames don't occur on this machine, so this film has no depth-of-field second to catch here.
 - **What would separate them.** A threshold one display frame above the budget (B + 13.9 = 30.6 ms) still calls 4–14 seconds heavy, because the gaps are quantized and read in whole milliseconds. Twice the budget (33.3 ms) finds second 6 but misses 89. The frames the clock skipped are what separate the two seconds cleanly. That is 60 minus the frames drawn, which is 14 and 8–9 in the seconds that drop and at most 3 elsewhere. A per-second count of skipped frames, or a threshold that takes the display's own interval into account, would make the rule hold on this display.
 
+**Timed in film frames instead.** If each gap is counted in the film's own frames rather than in ms, the display's refresh drops out. A gap is how far the film's frame number moved between two painted frames: 1 when on time, 2 when one frame was skipped. Times 1000 / fps, the same rule (p95 > 1.5 budgets, so a p95 gap of 2 frames or more) gives:
+
+| Motion | Pass 1 heavy                                       | Pass 2 heavy                   | p95 gap in every other second |
+| ------ | -------------------------------------------------- | ------------------------------ | ----------------------------- |
+| `fast` | 6 (3 frames, 14 skipped), 89 (2 frames, 9 skipped) | 6, 7 (2 frames, 3 skipped), 89 | 1 frame                       |
+| `full` | 6 (3 frames, 14 skipped), 89 (2 frames, 8 skipped) | 6, 89                          | 1 frame                       |
+
+That finds exactly the seconds that drop frames: 6 and 89, plus 7 once at `fast`, which the rule then keeps heavy until two light passes. Baking them takes 15.5–17.2 MiB.
+
 | Disk (MiB)                                           | `fast` | `full` |
 | ---------------------------------------------------- | -----: | -----: |
 | The whole film, as frame preview bakes it today      |  592.0 |  623.3 |
