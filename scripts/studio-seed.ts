@@ -4,7 +4,8 @@
 // `--lang en` writes everything a person or the agent says in English (the Studio's English pictures), else Chinese.
 // `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx), and
 // a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested]   then   node cli/moga.ts serve --project <dir> --port 8790
+// `--tracks` adds `cut`, a track composition of two tracks (studio/test/timeline-move-track.test.tsx).
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested] [--tracks]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,6 +14,7 @@ import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { showcase } from './showcase.ts';
+import { cut } from './studio-seed-cut.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
@@ -304,6 +306,7 @@ if (process.argv.includes('--nested')) {
   });
   await run('put_composition', { name: 'reel', composition: film(L('样片', 'Reel'), [full('shot-two', 'shot-two', 4), full('shot-one', 'shot-one', 0)]) });
 }
+if (process.argv.includes('--tracks')) await run('put_composition', { name: 'cut', composition: cut(L) });
 // The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
 if (process.argv.includes('--review-changes')) {
   await run('separate_compositions', {});

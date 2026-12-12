@@ -6,6 +6,7 @@
 // (timeline-ruler.tsx). A search field over the headers filters the rows by name; the gap between headers and lanes is
 // dragged to size the headers. A press on a clip picks it, as a press on the stage does; either edge of a clip is dragged
 // to trim it (held-timing.ts): only the panel and the playhead move while it is held, and letting go writes one trim.
+// Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move).
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
 import { Scroll, signal, View, type GestureResponderEvent } from 'nsh';
@@ -28,7 +29,7 @@ import { Empty } from '../ui/surface';
 import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
-import { cancelEdge, cancelMove, dropEdge, dropMove, edgeDraft, holdEdge, holdMove, moveDraft, type EdgeDrag, type MoveDrag } from './held-timing';
+import { cancelEdge, cancelMove, dropEdge, dropMove, edgeDraft, holdEdge, holdMove, moveDraft, type EdgeDrag, type MoveDrag, type MoveTo } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
 import { KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import { keyBox } from './held-picked';
@@ -104,6 +105,21 @@ function TimelinePane() {
   const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.layer ? r.id : null, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
+  // a clip dragged up or down in a track composition: the track under the hand, and how far down its lane is
+  const trackAt = (from: string, dy: number): Pick<MoveTo, 'track' | 'dy'> => {
+    let y = 0;
+    const tops = shown().map((r) => {
+      const top = y;
+      y += LANE + keyRowsOf(r).length * KEY_ROW;
+      return { id: r.id, top, locked: !!r.locked };
+    });
+    const me = tops.find((t) => t.id === from);
+    if (rows()?.layout !== 'tracks' || !me) return { track: null, dy: 0 };
+    const at = me.top + LANE / 2 + dy;
+    const to = tops.findLast((t) => t.top <= at) ?? tops[0]!;
+    // a locked track takes nothing: the clip stays on its own
+    return to.id === from || to.locked ? { track: null, dy: 0 } : { track: to.id, dy: to.top - me.top };
+  };
   const box = () => {
     const b = keyBox();
     return b && { left: Math.min(b.x0, b.x1), top: Math.min(b.y0, b.y1), width: Math.abs(b.x1 - b.x0), height: Math.abs(b.y1 - b.y0) };
@@ -156,7 +172,7 @@ function TimelinePane() {
               <View class="relative flex-1" onLayout={(e) => width.set(e.bounds.size.width)} testID="timeline-lanes">
                 {shown().map((r) => (
                   <>
-                    <Lane row={r} x={x} per={() => length() / Math.max(1, width())} />
+                    <Lane row={r} x={x} per={() => length() / Math.max(1, width())} trackAt={trackAt} />
                     {keyRowsOf(r).map((k) => (
                       <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} lanes={lanes} />
                     ))}
@@ -382,25 +398,49 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   );
 }
 
-function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => number }) {
+type TrackAt = (from: string, dy: number) => Pick<MoveTo, 'track' | 'dy'>;
+
+function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => number; trackAt: TrackAt }) {
   const locked = () => !!props.row.locked || !!props.row.layer?.locked;
   const dim = () => props.row.off || props.row.layer?.off;
+  // a clip of this lane drawn over another lane stays on top of it
+  const lifted = () => {
+    const m = moveDraft();
+    return !!m?.dy && props.row.clips.some((c) => c.element === m.element);
+  };
   return (
-    <View class={`relative ${dim() ? 'opacity-50' : ''}`} style={{ height: LANE }} testID={`timeline-row-${props.row.id}`}>
+    <View class={`relative ${dim() ? 'opacity-50' : ''}`} style={{ height: LANE, zIndex: lifted() ? 10 : 0 }} testID={`timeline-row-${props.row.id}`}>
       {props.row.clips.map((c) => (
-        <Clip clip={c} label={labelOfRow(props.row)} locked={locked()} inline={!!props.row.layer?.inline} x={props.x} per={props.per} />
+        <Clip
+          clip={c}
+          label={labelOfRow(props.row)}
+          locked={locked()}
+          inline={!!props.row.layer?.inline}
+          x={props.x}
+          per={props.per}
+          trackAt={(dy) => props.trackAt(props.row.id, dy)}
+        />
       ))}
     </View>
   );
 }
 
-function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boolean; x: (t: number) => number; per: () => number }) {
+function Clip(props: {
+  clip: RowClip;
+  label: Label;
+  locked: boolean;
+  inline: boolean;
+  x: (t: number) => number;
+  per: () => number;
+  trackAt: (dy: number) => Pick<MoveTo, 'track' | 'dy'>;
+}) {
   const c = props.clip;
-  /** How far the clip is drawn over while its body is dragged. */
-  const shift = () => {
+  /** How far the clip is drawn over (and down) while its body is dragged. */
+  const held = () => {
     const m = moveDraft();
-    return m?.element === c.element ? m.by : 0;
+    return m?.element === c.element ? m : null;
   };
+  const shift = () => held()?.by ?? 0;
   const start = () => {
     const d = edgeDraft();
     return (d?.element === c.element && d.edge === 'head' ? d.at : c.start) + shift();
@@ -409,15 +449,17 @@ function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boo
     const d = edgeDraft();
     return (d?.element === c.element && d.edge === 'tail' ? d.at : c.end) + shift();
   };
-  // its body dragged sideways moves it (move_elements), caught by a moment near either edge; a press that does not
-  // move picks it
+  // its body dragged sideways moves it (move_elements), caught by a moment near either edge, and in a track
+  // composition up or down onto the track under the hand; a press that does not move picks it
   let x0 = 0;
+  let y0 = 0;
   let drag: MoveDrag | null = null;
   let moving = false;
   let moments: number[] = [];
   const grant = (e: GestureResponderEvent) => {
     const r = rows();
     x0 = inContent(e).pageX;
+    y0 = inContent(e).pageY;
     moving = false;
     drag = r && !props.locked ? { composition: composition(), element: c.element, start: c.start, fps: r.fps, version: r.version } : null;
     moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
@@ -425,7 +467,8 @@ function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boo
   const move = (e: GestureResponderEvent) => {
     if (!drag) return;
     const dx = inContent(e).pageX - x0;
-    if (!moving && Math.abs(dx) < DRAG_PX) return;
+    const dy = inContent(e).pageY - y0;
+    if (!moving && Math.abs(dx) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
     moving = true;
     const raw = dx * props.per();
     const reach = SNAP_PX * props.per();
@@ -435,7 +478,7 @@ function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boo
       head !== null && (tail === null || Math.abs(head - c.start - raw) <= Math.abs(tail - c.end - raw)) ? head - c.start : tail !== null ? tail - c.end : raw;
     snapLine.set(head !== null && by === head - c.start ? head : tail !== null && by === tail - c.end ? tail : null);
     // whole frames, never before the composition's start
-    holdMove(drag, Math.max(-c.start, Math.round(by * drag.fps) / drag.fps));
+    holdMove(drag, { by: Math.max(-c.start, Math.round(by * drag.fps) / drag.fps), ...props.trackAt(dy) });
   };
   const release = () => {
     if (drag && moving) void dropMove(drag);
@@ -455,7 +498,7 @@ function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boo
   return (
     <View
       class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().fill : look().fillSoft}`}
-      style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())) }}
+      style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())), transform: [{ translateY: held()?.dy ?? 0 }] }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={grant}
       onResponderMove={move}

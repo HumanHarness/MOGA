@@ -302,6 +302,11 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then (TB23).** Alt+[ and Alt+] trim the picked element's head or tail to the playhead's frame
   (`trim_elements { edge, to }`, `studio/features/timeline-split.ts`), against the rows' version; a playhead past the
   other edge, or a locked element, is refused with the operation's words.
+- **Then (TB24).** In a track composition a clip's body dragged up or down goes onto the track under the hand
+  (`move_elements { track }`, with the drag along time as before, one write): drawn on that track's lane while held,
+  over the other lanes; a locked track takes nothing (the clip stays on its own), and landing on another clip is refused
+  with the operation's words. Rows in a layer composition, and overwrite or insert, are still to come. The seed's
+  `--tracks` adds `cut`, a track composition, for the Studio's test (`studio/test/timeline-move-track.test.tsx`).
 
 ## 7. Interactions
 
