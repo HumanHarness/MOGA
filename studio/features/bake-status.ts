@@ -4,6 +4,7 @@
 import { mergeFramePart, frameCoverage, type PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
 import { perScope, scoped } from '../scope';
+import { heardPace } from './live-pace';
 
 export type BakeView = {
   /** The composition, theme and look the seconds are for, and the edit they are for (a new one starts empty). */
@@ -154,11 +155,14 @@ export function previewCacheMessage(m: {
   file?: string;
   key?: string;
   ok?: boolean;
+  p95Ms?: number;
+  fps?: number;
 }) {
   if (m.type === 'ram-only' && Array.isArray(m.ids)) bakeView.set({ ...bakeView(), ram: new Set(m.ids) });
   else if (m.type === 'frame-need' && m.n !== undefined && m.segment) repairFrames().need?.(m.n, m.segment);
   else if (m.type === 'frame-missing' && m.second !== undefined && m.i !== undefined && m.file && m.segment) missingFrame(m.second, m.segment, m.i, m.file);
   else if (m.type === 'baked-second' && m.second !== undefined && m.key) decodedSecond(m.second, m.key, !!m.ok);
+  else if (m.type === 'pace') heardPace(m);
   else return false;
   return true;
 }

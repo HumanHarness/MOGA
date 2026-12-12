@@ -188,7 +188,15 @@ A transparent overlay on an opaque composition is captured together with what sh
 redraws only the latest request. Inspection measures live layer geometry at the requested time, including over a
 baked picture.
 
-**Order.** Every frame of the film is baked in the end. What goes first:
+**Live or baked** (_proposed 2026-12-12, being built on `feature/live-or-bake`_). A second this device plays live as fast
+as the film runs is not baked: drawing it costs less than reading it back, and its frames only fill the disk. While the
+stage plays, it times the gaps between the frames it paints itself (`runtime/frame-pace.ts`) and sends each second's
+95th percentile; over 1.5 frame budgets the second drops frames and is baked at once, after what bake, then play waits
+for; at or under, it is not baked, unless bake, then play waits for it. A heavy second counts as light again only after
+two plays in a row keep up (`studio/features/pace-book.ts`). Seconds not yet played live still bake in the order below
+until a trial paint before baking can tell them apart.
+
+**Order.** What goes first:
 
 1. frames just ahead of the playhead that this device cannot paint live at the film's rate (a frame that took longer
    than 1000 / fps ms when it was last painted here);

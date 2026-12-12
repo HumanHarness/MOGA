@@ -13,6 +13,8 @@
 // than the second it bakes, ops/registry/bake.ts) is baked again once the playhead comes near it: the budget then drops
 // frames farther from the new playhead instead (retryNear).
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
+// A second this device was seen playing live as fast as the film runs is not baked (live-pace.ts), unless bake, then
+// play waits for it; one seen dropping frames live is baked at once, after what bake, then play waits for.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
 import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
@@ -29,6 +31,7 @@ import { looking } from './feedback';
 import { post } from './preview-stage';
 import { playingBaked, resume, waiting } from './bake-buffer';
 import { benchBaked, benchFresh, benchPhase, benchRun } from './bake-bench';
+import { paceView, playsLive } from './live-pace';
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 let generation = 0;
@@ -68,10 +71,15 @@ function anchorFor(key: string, at: number) {
 /** The order a second is baked in: higher first (see the top of this file). What bake, then play waits for goes before
  * all; then one stretch forward from the anchor, nearest first, to the end; then from the start up to it. */
 function priority(name: string, s: number, at: number, key: string) {
-  const wait = waiting();
-  if (wait?.composition === name && wait.seconds.includes(s)) return 10000 - s;
+  if (waitedFor(name, s)) return 10000 - s;
   const from = anchorFor(key, at);
   return s >= from ? 5000 - (s - from) : 3000 - s;
+}
+
+/** Whether bake, then play waits for second `s` of `name`: it is baked whether it plays live or not. */
+function waitedFor(name: string, s: number) {
+  const wait = waiting();
+  return wait?.composition === name && wait.seconds.includes(s);
 }
 
 /** Waits `ms`, or until `signal` aborts. */
@@ -153,6 +161,10 @@ export function bakeAsShown() {
     const queued = new Set<number>();
     /** Live seconds a bake again would not change: it failed, or the bake skips them (too large, transparent). */
     const hopeless = new Set<number>();
+    /** Plays live as fast as the film runs, and nothing waits for it baked: baking it would only fill the disk. */
+    const keepsUp = (s: number) => w.run(() => playsLive(s) && !waitedFor(name, s));
+    /** Seen dropping frames live: baked after what bake, then play waits for, before the rest. */
+    const firstUp = new Set<number>();
     const queue = (s: number) => {
       queued.add(s);
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
@@ -160,7 +172,7 @@ export function bakeAsShown() {
       let running = false;
       later({
         // one asked for before the latest edit goes first: it is dropped at once
-        priority: () => (now() ? w.run(() => priority(name, s, playhead(), w.key)) : 1e9),
+        priority: () => (!now() ? 1e9 : firstUp.has(s) && !w.run(() => waitedFor(name, s)) ? 8000 - s : w.run(() => priority(name, s, playhead(), w.key))),
         // while playing (where turned on: preview-quality.ts), only the seconds ahead of the playhead start baking,
         // one capture view at a time (a bake started paused with every view stops; one started playing finishes even
         // once the playhead passes it, so the next time through plays it baked), so playing keeps the cores it needs;
@@ -173,6 +185,15 @@ export function bakeAsShown() {
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (stopped) => {
           if (!now()) return;
+          // seen playing live in time while it waited: it plays live
+          if (keepsUp(s)) {
+            queued.delete(s);
+            w.run(() => {
+              baked(view, s, true);
+              resume();
+            });
+            return;
+          }
           const signal = either(stopped, gone.signal);
           views = w.run(() => playing()) ? ALONGSIDE_VIEWS : undefined;
           running = true;
@@ -268,9 +289,18 @@ export function bakeAsShown() {
         resume();
       });
       for (let s = Math.floor(span?.from ?? 0); s < Math.min(disk?.seconds ?? Infinity, Math.ceil(span?.to ?? tl.duration)); s++) {
-        if (!have.has(s)) queue(s);
+        if (have.has(s)) continue;
+        if (keepsUp(s)) w.run(() => baked(view, s, true));
+        else queue(s);
       }
     };
+    // a second seen dropping frames live is baked first, after what bake, then play waits for
+    paceView(`${name}|${variant}`, (s) => {
+      if (now() && !queued.has(s) && !hopeless.has(s) && !untracked(bakeView).baked.has(s)) {
+        firstUp.add(s);
+        queue(s);
+      }
+    });
     /** The second the playhead was in when live seconds near it were last asked again. */
     let near = -1;
     /** Bakes again the live seconds from `at` to LEAD seconds ahead, once each time the playhead arrives in a second: a
@@ -280,7 +310,7 @@ export function bakeAsShown() {
       if (at === near) return;
       near = at;
       const live = bakeView().live;
-      for (let s = at; s <= at + LEAD; s++) if (live.has(s) && !hopeless.has(s) && !queued.has(s)) queue(s);
+      for (let s = at; s <= at + LEAD; s++) if (live.has(s) && !hopeless.has(s) && !queued.has(s) && !keepsUp(s)) queue(s);
     };
     const repair = repairFrames();
     let pending: { frame: number; expectedSegment: string } | null = null;
@@ -323,13 +353,14 @@ export function bakeAsShown() {
     }
     const repaired = new Set<number>();
     repair.queue = (s) => {
-      if (now() && !repaired.has(s) && !queued.has(s)) {
+      if (now() && !repaired.has(s) && !queued.has(s) && !keepsUp(s)) {
         repaired.add(s);
         queue(s);
       }
     };
     void untracked(collect);
     return () => {
+      paceView('', null);
       repair.need = null;
       repair.queue = null;
       gone.abort();
