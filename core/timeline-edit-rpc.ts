@@ -70,6 +70,19 @@ export const timelineEditInputs = {
       },
     },
   },
+  split_element: {
+    type: 'object',
+    required: ['composition', 'element', 'at'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      element: { type: 'string', description: 'Element id or name' },
+      at: {
+        ...timeFields.time,
+        description: 'Where to cut, on the composition\'s clock (the playhead): strictly inside the element (seconds, "80f" or "4b")',
+      },
+    },
+  },
   set_layers: {
     type: 'object',
     required: ['composition', 'elements'],
@@ -194,6 +207,7 @@ export type TimelineEditResults = {
   timeline_rows: TimelineRows;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
+  split_element: { elements: TimedElement[]; added: string };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };
   delete_keyframes: { keys: number };

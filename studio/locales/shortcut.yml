@@ -401,3 +401,13 @@ shortcut.paste_keys:
   de: 'Kopierte Keyframes am Abspielkopf einfügen'
   fr: 'Coller les images clés copiées à la tête de lecture'
   pt: 'Colar os quadros-chave copiados no cursor'
+shortcut.split:
+  en: 'Split the picked element at the playhead'
+  zh: '在播放头处分割选中的元素'
+  zh-Hant: '在播放頭處分割選取的元素'
+  ja: '選択した要素を再生ヘッドで分割'
+  ko: '선택한 요소를 재생 헤드에서 분할'
+  es: 'Dividir el elemento elegido en el cabezal'
+  de: 'Gewähltes Element am Abspielkopf teilen'
+  fr: "Couper l'élément choisi à la tête de lecture"
+  pt: 'Dividir o elemento escolhido no cursor'

@@ -21,6 +21,7 @@ import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { deletePickedKeys, pasteKeys } from './features/held-picked';
+import { splitPicked } from './features/timeline-split';
 import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
@@ -274,6 +275,15 @@ export const ACTIONS: Action[] = [
     // back
     keys: 'backspace',
     run: () => void (deleteFocusedKey() || deletePickedKeys() || deletePicked()),
+  },
+  {
+    id: 'split',
+    get label() {
+      return tr('shortcut.split');
+    },
+    // the picked element cut in two at the playhead (timeline-split.ts), as B does in Premiere and DaVinci
+    keys: 'b',
+    run: () => void splitPicked(),
   },
   {
     id: 'paste-keys',

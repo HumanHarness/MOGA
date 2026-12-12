@@ -276,6 +276,14 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   for point with the lanes, so each keyframe's point sits under its diamond. Each writes to its own element. It takes
   at most a little over half the panel's height and scrolls past that; the plots are lower than the preview's and have
   no height grip. The lanes do not zoom, so neither does a plot's time; its values zoom as in the preview.
+- **Then (TB20).** B splits the picked element at the playhead (`split_element { element, at }`,
+  `studio/features/timeline-split.ts`): it ends there and a copy, `<id>-2` (a part of a part counts on from the first,
+  so `a-2` split gives `a-3`), starts there, on the same track or as the row right above, a video's, sound's or nested
+  composition's `in` moved on by as much. Each keyframed value gets a keyframe at the cut on both sides (as
+  `set_param split`), and other moments on the copy move back by the cut, so no frame changes
+  (`test/timeline-split.test.ts` compares every frame's props). Refused at or outside its edges, on a locked track or
+  element, in a sequence, or on a composition nested inline, with the operation's words. The monkey's trim entry cuts
+  too, a quarter of the time.
 
 ## 7. Interactions
 
