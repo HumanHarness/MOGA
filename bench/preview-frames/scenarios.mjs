@@ -38,7 +38,8 @@ const SCALE = scaleAt >= 0 ? Number(args[scaleAt + 1]) : 1;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-scenarios-'));
 process.env.MOGA_HOME = path.join(tmp, 'home');
 delete process.env.MOGA_FRAME_PREVIEW;
-const { BAKE_SCALES } = await import('../../core/bake-scale.ts');
+const { BAKE_SCALES, bakeScaleOf, previewScaleOf } = await import('../../core/bake-scale.ts');
+const { bakeVariant } = await import('../../core/bake-key.ts');
 assert.ok(BAKE_SCALES.includes(SCALE), `--scale must be one of ${BAKE_SCALES.join(', ')}`);
 const { createContext } = await import('../../ops/context.ts');
 const { registry } = await import('../../ops/registry.ts');
@@ -282,14 +283,17 @@ try {
         await page.goto(base + '/runtime/stage.html?motion=fast');
         const look = { composition: 'film', scale: SCALE, previewScale: 1, motion: 'fast', keep: KEEP, framePreview };
         const put = (i) => registry.run('put_composition', { name: 'film', composition: s.doc(i) }, ctx);
-        const status = () => registry.run('bake_status', look, ctx);
+        const status = () => registry.run('bake_status', { ...look, keys: true }, ctx);
+        // As Studio (bake-preview.ts handKeys): the stage plays a second baked only by the key the server worked out for
+        // it (#983), so hand it every second's key, and in frame preview each part's, before the parts themselves.
         const sync = async () => {
-          if (framePreview) {
-            const st = await status();
-            await page.evaluate((parts) => window.MOGA.frameParts(parts), st.frameParts ?? []);
-            return st;
-          }
-          await page.evaluate(() => window.MOGA.refreshBake());
+          const st = await status();
+          const theme = ctx.project.compiled({ composition: 'film' }).meta.theme || 'light';
+          const variant = bakeVariant(theme, look.motion, bakeScaleOf(SCALE), previewScaleOf(look.previewScale), '');
+          const seconds = st.segments ?? (st.frameParts && Object.fromEntries(st.frameParts.map((p) => [p.second, p.segment])));
+          if (seconds) await page.evaluate((keys) => window.MOGA.refreshBake(keys), { variant, seconds });
+          if (framePreview) await page.evaluate((parts) => window.MOGA.frameParts(parts), st.frameParts ?? []);
+          return st;
         };
         const load = async (n) => {
           const { doc, tokens } = await (await fetch(base + '/api/stage?composition=film')).json();
