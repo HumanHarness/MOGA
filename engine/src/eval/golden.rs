@@ -238,3 +238,28 @@ fn the_source_formats_keys_sample_as_they_did() {
         }
     }
 }
+
+#[test]
+fn motion_tokens_are_m3es() {
+    let g = golden();
+    for s in &g.springs {
+        let token = format!("{{{}}}", s.name);
+        assert_eq!(
+            Ease::token(&token),
+            Some(Ease::Spring { k: s.k, z: s.z }),
+            "{token}"
+        );
+    }
+    for b in g.beziers.iter().filter(|b| b.name.starts_with("md.")) {
+        let token = format!("{{{}}}", b.name);
+        assert_eq!(Ease::token(&token), Some(Ease::CubicBezier(b.p)), "{token}");
+    }
+    assert_eq!(
+        Ease::TOKENS.len(),
+        g.springs.len()
+            + g.beziers
+                .iter()
+                .filter(|b| b.name.starts_with("md."))
+                .count()
+    );
+}

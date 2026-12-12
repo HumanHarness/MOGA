@@ -18,9 +18,16 @@
 //! ```
 //!
 //! A value takes one of three forms: a literal (a number, a string, `true`/`false`), a keyframe list
-//! `[{ at, value, ease?, spring? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
+//! `[{ at, value, ease?, spring?, in?, out?, handles? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
 //! (arithmetic, `PI` and a few pure functions; shown in the timeline but not draggable). Anything else (a variable, a
 //! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
+//!
+//! A key pins its value at its time; the segment into it eases as the key says (`crate::eval::keys`):
+//! `ease: "hold" | "linear" | "smooth" | "bezier" | "in" | "out" | "inOut"`, a curve (`"outBack(1.4)"`,
+//! `"inOutSine"`, `"steps(8)"`), an M3 token (`"{md.sys.motion.easing.emphasized}"`) or a CSS cubic bezier
+//! (`[0.2, 0, 0, 1]`); `spring: { bounce, duration }`, `{ stiffness, damping }` or `"{md.sys.motion.spring.…}"`.
+//! A `"bezier"` segment goes through the handles `out: [seconds, value]` of the key before and `in: [-seconds,
+//! value]` of its own; `handles: "auto" | "linked" | "broken"` (written handles are broken unless it says linked).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -716,7 +723,7 @@ impl Expr {
 
 /// Keys and how a segment eases into its key are the engine's one key model (`crate::eval::keys`): what the source
 /// writes compiles to it, and the timeline edits it.
-pub use crate::eval::keys::{Ease, Key};
+pub use crate::eval::keys::{Ease, Handle, HandleMode, Key};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what each element takes
@@ -928,7 +935,7 @@ const COMP: &[Spec] = &[
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("background", Type::Color, false, None),
 ];
-const EASES: &[&str] = &["linear", "in", "out", "inOut"];
+const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
@@ -2638,6 +2645,7 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let (mut at, mut value, mut ease) = (None, None, Ease::Linear);
+            let (mut input, mut out, mut mode) = (None, None, None);
             for prop in &o.properties {
                 let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                     self.error(
@@ -2682,34 +2690,40 @@ impl Compiler<'_, '_> {
                             ok = false;
                         }
                     },
-                    "ease" => match v {
-                        Expression::StringLiteral(s) => {
-                            let name = s.value.as_str().unwrap_or("");
-                            ease = match name {
-                                "linear" => Ease::Linear,
-                                "in" | "out" | "inOut" => {
-                                    Ease::named(name).expect("the cubic presets")
-                                }
-                                _ => {
-                                    // never silently linear
-                                    let suggestion = closest(name, EASES).map(|n| format!("did you mean \"{n}\"?")).or_else(|| Some("linear, in, out, inOut, or spring: { bounce, duration }".into()));
-                                    self.error(
-                                        "unknown-ease",
-                                        &format!("there is no ease \"{name}\""),
-                                        s.span,
-                                        Some(el),
-                                        Some(spec.name),
-                                        suggestion,
-                                    );
-                                    ok = false;
-                                    Ease::Linear
-                                }
-                            };
+                    "ease" => match self.ease(v, el, spec, &kp) {
+                        Some(e) => ease = e,
+                        None => ok = false,
+                    },
+                    "spring" => match self.spring(v, el, spec, &kp) {
+                        Some(e) => ease = e,
+                        None => ok = false,
+                    },
+                    "in" | "out" => match self.handle(v, el, spec, &kp, key == "out") {
+                        Some(h) => {
+                            if key == "out" {
+                                out = Some(h)
+                            } else {
+                                input = Some(h)
+                            }
                         }
+                        None => ok = false,
+                    },
+                    "handles" => match v {
+                        Expression::StringLiteral(s) => match s.value.as_str().unwrap_or("") {
+                            "auto" => mode = Some(HandleMode::Auto),
+                            "linked" => mode = Some(HandleMode::Linked),
+                            "broken" => mode = Some(HandleMode::Broken),
+                            other => {
+                                let suggestion = closest(other, &["auto", "linked", "broken"])
+                                    .map(|n| format!("did you mean \"{n}\"?"));
+                                self.error("unknown-handles", &format!("handles are \"auto\", \"linked\" or \"broken\", not \"{other}\""), s.span, Some(el), Some(spec.name), suggestion);
+                                ok = false;
+                            }
+                        },
                         _ => {
                             self.error(
                                 "not-literal",
-                                "an ease is a name: \"out\"",
+                                "handles are a name: \"linked\"",
                                 v.span(),
                                 Some(el),
                                 Some(spec.name),
@@ -2718,13 +2732,12 @@ impl Compiler<'_, '_> {
                             ok = false;
                         }
                     },
-                    "spring" => match self.spring(v, el, spec) {
-                        Some(s) => ease = s,
-                        None => ok = false,
-                    },
                     other => {
-                        let suggestion = closest(other, &["at", "value", "ease", "spring"])
-                            .map(|n| format!("did you mean `{n}`?"));
+                        let suggestion = closest(
+                            other,
+                            &["at", "value", "ease", "spring", "in", "out", "handles"],
+                        )
+                        .map(|n| format!("did you mean `{n}`?"));
                         self.error(
                             "unknown-prop",
                             &format!("a keyframe has no `{other}`"),
@@ -2738,7 +2751,18 @@ impl Compiler<'_, '_> {
                 }
             }
             match (at, value) {
-                (Some(at), Some(value)) => keys.push(Key::new(at, value, ease)),
+                (Some(at), Some(value)) => {
+                    let mut key = Key::new(at, value, ease);
+                    // a key whose handles are written keeps them as written, unless it says they are linked
+                    key.mode = mode.unwrap_or(if input.is_some() || out.is_some() {
+                        HandleMode::Broken
+                    } else {
+                        HandleMode::Auto
+                    });
+                    key.input = input.unwrap_or_default();
+                    key.out = out.unwrap_or_default();
+                    keys.push(key);
+                }
                 _ => {
                     // no start read from "wherever it was": every key says where and what
                     let missing = if at.is_none() { "at" } else { "value" };
@@ -2779,7 +2803,200 @@ impl Compiler<'_, '_> {
         ok.then_some(Param::Keys(keys))
     }
 
-    fn spring(&mut self, v: &Expression, el: &str, spec: &Spec) -> Option<Ease> {
+    /// A number literal written where the timeline may drag it: recorded with its path so write-back finds it.
+    fn editable_number(&mut self, x: &Expression, path: String) -> Option<f64> {
+        let n = number(x)?;
+        self.out.editable.push(Editable {
+            path,
+            start: x.span().start,
+            end: x.span().end,
+            computed: false,
+        });
+        Some(n)
+    }
+
+    /// How a segment eases into its key: a name (`"out"`, `"smooth"`, `"outBack(1.4)"`), an M3 motion token
+    /// (`"{md.sys.motion.easing.emphasized}"`), or a CSS cubic bezier (`[0.2, 0, 0, 1]`).
+    fn ease(&mut self, v: &Expression, el: &str, spec: &Spec, path: &str) -> Option<Ease> {
+        match v {
+            Expression::StringLiteral(s) => {
+                let name = s.value.as_str().unwrap_or("");
+                let found = if name.starts_with('{') {
+                    Ease::token(name)
+                } else {
+                    Ease::named(name)
+                };
+                if found.is_none() {
+                    // never silently linear
+                    let suggestion = if name.starts_with('{') {
+                        closest(name, Ease::TOKENS).map(|n| format!("did you mean \"{n}\"?"))
+                    } else {
+                        closest(name, EASES).map(|n| format!("did you mean \"{n}\"?"))
+                    }
+                    .or_else(|| Some("hold, linear, smooth, bezier, in, out, inOut, a curve such as \"outBack(1.4)\", a motion token, [x1, y1, x2, y2], or spring: { bounce, duration }".into()));
+                    self.error(
+                        "unknown-ease",
+                        &format!("there is no ease \"{name}\""),
+                        s.span,
+                        Some(el),
+                        Some(spec.name),
+                        suggestion,
+                    );
+                }
+                found
+            }
+            Expression::ArrayExpression(a) => {
+                let mut p = [0.0; 4];
+                let items: Vec<&Expression> = a
+                    .elements
+                    .iter()
+                    .filter_map(|e| e.as_expression())
+                    .collect();
+                if items.len() != 4 || a.elements.len() != 4 {
+                    self.error(
+                        "bad-ease",
+                        "a cubic bezier is four numbers: [x1, y1, x2, y2]",
+                        v.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                for (i, x) in items.into_iter().enumerate() {
+                    let x = unparen(x);
+                    let Some(n) = self.editable_number(x, format!("{path}/{i}")) else {
+                        self.error(
+                            "not-literal",
+                            "a cubic bezier's points are number literals",
+                            x.span(),
+                            Some(el),
+                            Some(spec.name),
+                            None,
+                        );
+                        return None;
+                    };
+                    if i % 2 == 0 && !(0.0..=1.0).contains(&n) {
+                        self.error("out-of-range", &format!("a cubic bezier's x{} is {}; it goes from 0 to 1, or time would run backwards", i / 2 + 1, fmt_num(n)), x.span(), Some(el), Some(spec.name), None);
+                        return None;
+                    }
+                    p[i] = n;
+                }
+                Some(Ease::CubicBezier(p))
+            }
+            _ => {
+                self.error(
+                    "not-literal",
+                    "an ease is a name: \"out\", or [x1, y1, x2, y2]",
+                    v.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                None
+            }
+        }
+    }
+
+    /// A key's handle: `[dt, dv]`, seconds and the value's own units from the key (the outgoing one forwards in
+    /// time, the incoming one backwards).
+    fn handle(
+        &mut self,
+        v: &Expression,
+        el: &str,
+        spec: &Spec,
+        path: &str,
+        outgoing: bool,
+    ) -> Option<Handle> {
+        let side = if outgoing { "out" } else { "in" };
+        let Expression::ArrayExpression(a) = v else {
+            self.error(
+                "not-literal",
+                &format!(
+                    "a handle is [seconds, value]: {side}: [{}0.2, 0]",
+                    if outgoing { "" } else { "-" }
+                ),
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        let items: Vec<&Expression> = a
+            .elements
+            .iter()
+            .filter_map(|e| e.as_expression())
+            .collect();
+        if items.len() != 2 || a.elements.len() != 2 {
+            self.error(
+                "bad-handle",
+                "a handle is two numbers: [seconds, value]",
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        let (dt_x, dv_x) = (unparen(items[0]), unparen(items[1]));
+        let (Some(dt), Some(dv)) = (
+            self.editable_number(dt_x, format!("{path}/0")),
+            self.editable_number(dv_x, format!("{path}/1")),
+        ) else {
+            self.error(
+                "not-literal",
+                "a handle's seconds and value are number literals",
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        if (outgoing && dt < 0.0) || (!outgoing && dt > 0.0) {
+            let want = if outgoing { "0 or more" } else { "0 or less" };
+            self.error(
+                "out-of-range",
+                &format!(
+                    "the {side} handle's seconds are {}; they are {want}, pointing {} in time",
+                    fmt_num(dt),
+                    if outgoing { "forwards" } else { "backwards" }
+                ),
+                dt_x.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        Some(Handle { dt, dv })
+    }
+
+    /// A spring: by feel (`{ bounce: 0.3, duration: 0.8 }`), by its physics (`{ stiffness: 800, damping: 0.6 }`, the
+    /// damping ratio), or an M3 spring token (`"{md.sys.motion.spring.expressive.spatial.fast}"`).
+    fn spring(&mut self, v: &Expression, el: &str, spec: &Spec, path: &str) -> Option<Ease> {
+        if let Expression::StringLiteral(s) = v {
+            let name = s.value.as_str().unwrap_or("");
+            let found = Ease::token(name).filter(|e| matches!(e, Ease::Spring { .. }));
+            if found.is_none() {
+                let springs: Vec<&str> = Ease::TOKENS
+                    .iter()
+                    .copied()
+                    .filter(|t| t.contains(".spring."))
+                    .collect();
+                let suggestion = closest(name, &springs).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "unknown-ease",
+                    &format!("there is no spring token \"{name}\""),
+                    s.span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+            }
+            return found;
+        }
         let Expression::ObjectExpression(o) = v else {
             self.error(
                 "not-literal",
@@ -2791,13 +3008,14 @@ impl Compiler<'_, '_> {
             );
             return None;
         };
-        let (mut bounce, mut duration) = (0.0, 0.5);
+        let (mut bounce, mut duration, mut stiffness, mut damping) = (None, None, None, None);
         for prop in &o.properties {
             let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                 continue;
             };
             let key = key_name(&prop.key);
-            let Some(n) = number(unparen(&prop.value)) else {
+            let x = unparen(&prop.value);
+            let Some(n) = self.editable_number(x, format!("{path}/{key}")) else {
                 self.error(
                     "not-literal",
                     &format!("a spring's `{key}` is a number literal"),
@@ -2808,29 +3026,24 @@ impl Compiler<'_, '_> {
                 );
                 return None;
             };
-            match key.as_str() {
-                "bounce" if (0.0..1.0).contains(&n) => bounce = n,
-                "duration" if n > 0.0 && n <= 60.0 => duration = n,
-                "bounce" | "duration" => {
-                    let range = if key == "bounce" {
-                        "0 to below 1"
-                    } else {
-                        "above 0 to 60 s"
-                    };
-                    self.error(
-                        "out-of-range",
-                        &format!("a spring's {key} is {}; it goes from {range}", fmt_num(n)),
-                        prop.value.span(),
-                        Some(el),
-                        Some(spec.name),
-                        None,
-                    );
-                    return None;
-                }
+            let (ok, range) = match key.as_str() {
+                "bounce" => ((0.0..1.0).contains(&n), "0 to below 1"),
+                "duration" => (n > 0.0 && n <= 60.0, "above 0 to 60 s"),
+                "stiffness" => (n > 0.0 && n <= 100_000.0, "above 0 to 100000"),
+                "damping" => (
+                    n > 0.0 && n <= 10.0,
+                    "above 0 to 10 (the damping ratio; 1 settles without swinging past)",
+                ),
                 other => {
-                    let suggestion = closest(other, &["bounce", "duration"])
-                        .map(|n| format!("did you mean `{n}`?"))
-                        .or_else(|| Some("a spring takes only bounce and duration".into()));
+                    let suggestion =
+                        closest(other, &["bounce", "duration", "stiffness", "damping"])
+                            .map(|n| format!("did you mean `{n}`?"))
+                            .or_else(|| {
+                                Some(
+                                    "a spring takes bounce and duration, or stiffness and damping"
+                                        .into(),
+                                )
+                            });
                     self.error(
                         "unknown-prop",
                         &format!("a spring has no `{other}`"),
@@ -2841,9 +3054,36 @@ impl Compiler<'_, '_> {
                     );
                     return None;
                 }
+            };
+            if !ok {
+                self.error(
+                    "out-of-range",
+                    &format!("a spring's {key} is {}; it goes from {range}", fmt_num(n)),
+                    prop.value.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            }
+            match key.as_str() {
+                "bounce" => bounce = Some(n),
+                "duration" => duration = Some(n),
+                "stiffness" => stiffness = Some(n),
+                _ => damping = Some(n),
             }
         }
-        Some(Ease::felt(bounce, duration))
+        if (bounce.is_some() || duration.is_some()) && (stiffness.is_some() || damping.is_some()) {
+            self.error("bad-ease", "a spring is written by feel (bounce, duration) or by its physics (stiffness, damping), not both", v.span(), Some(el), Some(spec.name), None);
+            return None;
+        }
+        if stiffness.is_some() || damping.is_some() {
+            return Some(Ease::Spring {
+                k: stiffness.unwrap_or(380.0),
+                z: damping.unwrap_or(1.0),
+            });
+        }
+        Some(Ease::felt(bounce.unwrap_or(0.0), duration.unwrap_or(0.5)))
     }
 }
 
@@ -4722,6 +4962,112 @@ export default (
         assert!(edited.contains("// a card fades in") && edited.contains("{/* the star */}"));
         assert_eq!(edited.len(), FILM.len() + 1);
         assert!(write_back(FILM, "card/fill", 1.0).is_err());
+    }
+
+    /// The keys of `card`'s `x` in a source whose card is keyed as `keys` says.
+    fn card_x(keys: &str) -> (Output, Option<Vec<Key>>) {
+        let src = FILM.replace("x={960}", &format!("x={{{keys}}}"));
+        let out = compile(&src);
+        let keys = out.comp.as_ref().and_then(|c| {
+            match c.nodes.iter().find(|n| n.id == "card")?.props.get("x")? {
+                Param::Keys(k) => Some(k.clone()),
+                _ => None,
+            }
+        });
+        (out, keys)
+    }
+
+    #[test]
+    fn keys_take_every_ease_the_key_model_has() {
+        let (out, keys) = card_x(
+            r#"[
+              { at: 0, value: 0 },
+              { at: 0.5, value: 100, ease: "outBack(1.4)" },
+              { at: 1, value: 200, ease: [0.2, 0, 0, 1] },
+              { at: 1.5, value: 300, ease: "{md.sys.motion.easing.emphasized}" },
+              { at: 2, value: 400, spring: "{md.sys.motion.spring.expressive.spatial.fast}" },
+              { at: 2.5, value: 500, spring: { stiffness: 800, damping: 0.6 } },
+              { at: 3, value: 600, ease: "hold" },
+              { at: 3.5, value: 700, ease: "smooth" },
+            ]"#,
+        );
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let keys = keys.unwrap();
+        let eases: Vec<&Ease> = keys.iter().map(|k| &k.ease).collect();
+        assert!(matches!(eases[1], Ease::Curve(_)));
+        assert_eq!(eases[2], &Ease::CubicBezier([0.2, 0.0, 0.0, 1.0]));
+        assert_eq!(eases[3], eases[2], "the emphasized token is that bezier");
+        assert_eq!(eases[4], &Ease::Spring { k: 800.0, z: 0.6 });
+        assert_eq!(eases[5], eases[4], "the same spring by its physics");
+        assert_eq!(eases[6], &Ease::Hold);
+        assert!(
+            sample(&keys, 2.99) < 550.0,
+            "held at the spring's value until the hold key"
+        );
+        assert!((sample(&keys, 3.0) - 600.0).abs() < 1e-9);
+        // the bezier's numbers are editable from the timeline, as the key's own are
+        let paths: Vec<&str> = out.editable.iter().map(|e| e.path.as_str()).collect();
+        assert!(paths.contains(&"card/x/keys/2/ease/1"), "{paths:?}");
+        assert!(paths.contains(&"card/x/keys/5/spring/damping"), "{paths:?}");
+    }
+
+    #[test]
+    fn handles_are_written_dragged_and_checked() {
+        let src = r#"[
+              { at: 0, value: 0, out: [0.3, 0] },
+              { at: 1, value: 100, ease: "bezier", in: [-0.3, 0], handles: "linked" },
+            ]"#;
+        let (out, keys) = card_x(src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let keys = keys.unwrap();
+        assert_eq!(
+            keys[0].mode,
+            HandleMode::Broken,
+            "a key whose handles are written keeps them"
+        );
+        assert_eq!(keys[0].out, Handle { dt: 0.3, dv: 0.0 });
+        assert_eq!(keys[1].mode, HandleMode::Linked);
+        assert!((sample(&keys, 0.5) - 50.0).abs() < 1e-9);
+        assert!(sample(&keys, 0.2) < 20.0, "flat handles ease in");
+
+        let full = FILM.replace("x={960}", &format!("x={{{src}}}"));
+        let edited = write_back(&full, "card/x/keys/0/out/0", 0.5).unwrap();
+        assert!(edited.contains("out: [0.5, 0]"));
+
+        let (out, _) = card_x(
+            "[{ at: 0, value: 0, out: [-0.3, 0] }, { at: 1, value: 1, ease: \"bezier\", handles: \"linkd\" }]",
+        );
+        let codes: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(codes.iter().any(|c| c.0 == "out-of-range"), "{codes:?}");
+        assert!(
+            codes.contains(&("unknown-handles", Some("did you mean \"linked\"?".into()))),
+            "{codes:?}"
+        );
+    }
+
+    #[test]
+    fn a_wrong_ease_says_what_to_write() {
+        let (out, _) = card_x(
+            "[{ at: 0, value: 0 }, { at: 1, value: 1, ease: \"{md.sys.motion.easing.emphasised}\" }, { at: 2, value: 0, ease: [1.5, 0, 0, 1] }, { at: 3, value: 1, spring: { bounce: 0.2, stiffness: 300 } }]",
+        );
+        let codes: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(
+            codes.contains(&(
+                "unknown-ease",
+                Some("did you mean \"{md.sys.motion.easing.emphasized}\"?".into())
+            )),
+            "{codes:?}"
+        );
+        assert!(codes.iter().any(|c| c.0 == "out-of-range"), "{codes:?}");
+        assert!(codes.iter().any(|c| c.0 == "bad-ease"), "{codes:?}");
     }
 
     #[test]
