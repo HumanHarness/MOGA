@@ -2,12 +2,13 @@
 // one row, first match wins. A new kind of file is one more row; test/sync-kinds.test.ts walks projects and fails on a
 // file no row names, so a feature cannot add files that silently never sync.
 //   read   json   parsed; merged per property, arrays of objects with an id by id (core/sync-patch.ts)
+//          tsx    a composition in MOGA 1.0's TSX: its tree, merged as json is (core/tsx-tree.ts, docs/decisions/tsx-format.md)
 //          text   the whole file, the last change wins
 //          bytes  content-addressed: replaced whole by hash, through the cloud save's chunks, never the socket
 //          log    lines only added (history)
 //   when   live   synced now; '#549' and the like: the issue that brings it; local: never leaves this computer
 
-export type SyncRead = 'json' | 'text' | 'bytes' | 'log';
+export type SyncRead = 'json' | 'tsx' | 'text' | 'bytes' | 'log';
 export type SyncWhen = 'live' | 'local' | `#${number}`;
 export type SyncKind = { pattern: RegExp; read: SyncRead; when: SyncWhen; what: string };
 
@@ -19,6 +20,7 @@ export const SYNC_KINDS: SyncKind[] = [
   // the documents
   { pattern: /^moga\.json$/, read: 'json', when: 'live', what: 'the project' },
   { pattern: /^(compositions|assets)\/.+\.json$/, read: 'json', when: 'live', what: 'compositions and assets' },
+  { pattern: /^compositions\/.+\.tsx$/, read: 'tsx', when: 'live', what: 'compositions in TSX (MOGA 1.0)' },
   { pattern: /^locales\/[^/]+\.json$/, read: 'json', when: 'live', what: 'translations' },
   { pattern: /^[^/]+\.tokens\.json$|^tokens\.json$/, read: 'json', when: 'live', what: "the project's own tokens" },
   { pattern: /^components\/[^/]+\/.+\.json$/, read: 'json', when: 'live', what: "a component's schema" },
@@ -47,7 +49,7 @@ export function syncKind(rel: string): SyncKind | null {
 /** Whether live sync carries this file's content through the room now. */
 export function syncedNow(rel: string): boolean {
   const k = syncKind(rel);
-  return !!k && k.when === 'live' && (k.read === 'json' || k.read === 'text');
+  return !!k && k.when === 'live' && (k.read === 'json' || k.read === 'tsx' || k.read === 'text');
 }
 
 /** Whether live sync carries this file as bytes: the room keeps where they are, the Hub's chunks the content. */

@@ -29,6 +29,8 @@ export type SyncStatus = {
   rev: number;
   joining?: true;
   dropped?: number;
+  /** TSX files that do not parse now: held on this copy, not sent (tsx-format.md#recommend) */
+  held?: string[];
   uploading?: { file: string; done: number; total: number };
   incoming?: Record<string, { done: number; total: number; name?: string }>;
   fetching?: Record<string, { done: number; total: number }>;

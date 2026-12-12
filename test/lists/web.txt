@@ -6,3 +6,4 @@ test/web-opfs-media.test.ts
 test/web-preview-sound.test.ts
 test/web-stage-isolation.test.ts
 test/web-tabs.test.ts
+test/web-tsx-parse.test.ts

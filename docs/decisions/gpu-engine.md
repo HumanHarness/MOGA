@@ -310,7 +310,8 @@ expression, so the editor shows it and does not let it be dragged.
 A timeline edit becomes a list of splices: the new literal printed in the source's own style, written over the old
 span. Adding a keyframe inserts a literal after the last one in the same array. Deleting one removes its span and the
 comma beside it. The file is never reprinted, so formatting, comments and the order of things stay as the author left
-them. After each edit the file is parsed again (cheap with oxc; to be measured on large projects), which refreshes
+them. _(Changed 2026-12-12: every write of a TSX file is printed in one canonical layout, as `gofmt` does; comments and
+the order of elements stay, the author's own layout does not. [Why](tsx-format.md#recommend).)_ After each edit the file is parsed again (cheap with oxc; to be measured on large projects), which refreshes
 every span, so offsets never go stale. If the source changed since the map was made, the edit is applied by id to
 the new parse; if the id is gone, the edit fails and says so.
 
@@ -496,8 +497,13 @@ Required for 1.0, roughly in order (estimates are rough):
 5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
    (decided by the owner): the opt-in engine route in `ops/engine-render.ts` becomes the only one, and each of its
    fallbacks to Chromium (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
-6. Cloud sync of TSX projects by element id (3–4 weeks).
+6. Cloud sync of TSX projects by element id: built in TypeScript ([tsx-format](tsx-format.md#built), PR 1085), with
+   the web version; the engine's own parser replaces the stand-in when item 1 exposes it.
 7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).
+8. Expressions as capable as After Effects' ([tsx-expressions](tsx-expressions.md), decided by the owner): tier 1
+   (conditions, `const`, keyframes under `value`, `wiggle`/`noise`, `loopOut`, `valueAt`, `ease`, `token`, `duration`,
+   string parameters, `when`, each text unit) before the component rewrite needs it; then tier 2 (vectors, another
+   element's parameter, functions of one's own), then tier 3 (mapping literal data).
 
 Later: parameters panel and `kf(t)`, WGSL shader components, the candidates in items 11 and 12 (each A/B tested),
 built-ins such as glow, particles and tracking, baked preview, GLES/WebGL2, phones.
@@ -541,6 +547,9 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
    their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
    same sync as a person's.
+   _Decided 2026-12-12 in [the TSX format](tsx-format.md#recommend) (way E, built): the tree syncs through the room as
+   JSON does, the file is printed from it canonically; the format's contract for people and agents outside MOGA is
+   [part 1](tsx-format.md#who) there._
 9. ~~**Engine hooks for baked preview**~~ (built: baked frames are a clip, `Media::insert_frames`, read ahead on several threads; `moga-play --baked … --report`; see [media.md](media.md#preview). The stage's `gpuMs` is not reported yet: it needs timestamp queries) (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).

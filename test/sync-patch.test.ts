@@ -2,7 +2,7 @@
 // elements, both keep their change; an element deleted in one drops the other's change inside it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, applyAll, diff, type Files } from '../core/sync-patch.ts';
+import { apply, applyAll, BORN, diff, formatFile, same, stamp, type Files } from '../core/sync-patch.ts';
 
 const comp = () => ({
   meta: { title: 'A', fps: 30 },
@@ -204,4 +204,40 @@ test('keyframes: an object key starting with @ is a key, not a prop', () => {
   const files: Files = { 'c.json': structuredClone(a) };
   applyAll(files, diff('c.json', a, b));
   assert.deepEqual(files['c.json'], b);
+});
+
+test('an item removed and made again under its id is another item: a change made to the one before is dropped', () => {
+  // the room: layer a made at revision 1
+  const room: Files = { 'c.json': { layers: [] } };
+  applyAll(room, stamp([{ file: 'c.json', path: ['layers', '#a'], value: { id: 'a', x: 1 } }], 1));
+  const seen = structuredClone(room);
+  // copy 1 removes a and makes another a (revisions 2 and 3); copy 2, not yet told, moves and then removes the first a
+  const one = structuredClone(room) as { layers: { id: string; x: number }[] };
+  one.layers = [];
+  applyAll(room, stamp(diff('c.json', seen['c.json'], one), 2));
+  const after = structuredClone(room['c.json']);
+  applyAll(room, stamp(diff('c.json', after, { layers: [{ id: 'a', x: 9 }] }), 3));
+  const two = diff('c.json', seen['c.json'], { layers: [{ id: 'a', x: 5 }] });
+  const gone = diff('c.json', seen['c.json'], { layers: [] });
+  assert.deepEqual(
+    two.map((c) => ('born' in c ? c.born : undefined)),
+    [1],
+  );
+  assert.deepEqual(applyAll(room, two), [], 'a value set on the first a does not reach the second');
+  assert.deepEqual(applyAll(room, gone), [], 'removing the first a does not remove the second');
+  assert.deepEqual((room['c.json'] as { layers: unknown[] }).layers, [{ id: 'a', x: 9, [BORN]: 3 }]);
+  // the same change to the item it was made to applies
+  const now = structuredClone(room['c.json']);
+  assert.equal(applyAll(room, diff('c.json', now, { layers: [{ id: 'a', x: 7 }] })).length, 1);
+});
+
+test('birth stamps are sync’s own: never a difference, never a change, never written to a file', () => {
+  const kept = { layers: [{ id: 'a', x: 1, [BORN]: 4 }] };
+  const disk = { layers: [{ id: 'a', x: 1 }] };
+  assert.ok(same(kept, disk));
+  assert.deepEqual(diff('c.json', kept, disk), []);
+  assert.equal(formatFile('c.json', kept), formatFile('c.json', disk));
+  // an item made on a copy is sent without one; the room stamps it, nested items too
+  const made = diff('c.json', { layers: [] }, { layers: [{ id: 'g', items: [{ id: 'h' }] }] });
+  assert.deepEqual(stamp(made, 9)[0], { file: 'c.json', path: ['layers', '#g'], value: { id: 'g', items: [{ id: 'h', [BORN]: 9 }], [BORN]: 9 } });
 });

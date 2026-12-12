@@ -20,7 +20,6 @@ import {
   diffFiles,
   formatFile,
   isBytes,
-  parseFile,
   readOnly,
   same,
   type Applied,
@@ -35,6 +34,7 @@ import {
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { keepView, syncedBytes, syncedNow } from './sync-kinds.ts';
+import { TsxFiles } from './live-tsx.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
@@ -49,6 +49,7 @@ export type { Agreed, LiveSyncOptions, MediaMover, Socket, SyncState, SyncStatus
 /** A chat message as live sync shows it before the home device's turn is in the conversation. */
 type Shown = { id: string; role: 'user' | 'agent'; text: string; at: string; status?: 'running'; later?: 'queued'; [k: string]: unknown };
 
+const READS = { keys: true, born: true } as const; // its hello: it reads `@<prop>` keyframes, birth stamps (BORN)
 export class LiveSync {
   readonly dir: string;
   readonly room: string;
@@ -61,8 +62,7 @@ export class LiveSync {
   /** This copy's id while it runs, said on hello: the room names it by it and keeps the last of its numbers applied. */
   private readonly id = crypto.randomUUID();
   /** The last number this copy gave a change. */ private seq = 0;
-  /** The link to the room: one change on its way at a time, so a change never lands after another copy's later one. */
-  private link: Link = { s: 'connecting' };
+  /** the link to the room: one change on its way at a time (never after another copy's later one) */ private link: Link = { s: 'connecting' };
   /** This copy's name in the room. */ private you = '';
   /** The room takes keyframes per prop (`@<prop>`, sync.md#keyframes), as its hello's answer said. */ private keys = false;
   /** Files written here since the room last agreed with them. */ private dirty = new Set<string>();
@@ -76,6 +76,7 @@ export class LiveSync {
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
   private stopped = false;
   private dropped = 0;
+  /** TSX files: held while they do not parse, canonical bytes (live-tsx.ts) */ private readonly tsx = new TsxFiles();
   /** values overwritten one way or the other (sync.md#offline) */ private overs = new Overs();
   /** Bytes files on their way here: the room's pointer for each, which reading the file answers meanwhile (so a file
    * not yet here is never taken for one removed here). */
@@ -130,7 +131,7 @@ export class LiveSync {
 
   start() {
     this.stopped = false;
-    this.open();
+    void this.tsx.ready().then(() => !this.stopped && this.open()); // TSX read as trees first (the web version loads its parser)
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
     return this;
@@ -152,6 +153,7 @@ export class LiveSync {
       rev: this.rev,
       ...(this.shadow ? {} : { joining: true }),
       ...(this.dropped ? { dropped: this.dropped } : {}),
+      ...(this.tsx.held().length ? { held: this.tsx.held() } : {}),
       ...(this.overs.status() ? { over: this.overs.status() } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
       ...(Object.keys(this.incoming).length ? { incoming: { ...this.incoming } } : {}),
@@ -174,7 +176,7 @@ export class LiveSync {
   }
 
   /** Whether this copy carries the file: documents always, media when it can move bytes. */
-  private carries = (rel: string) => syncedNow(rel) || (!!this.o.media && syncedBytes(rel));
+  private carries = (rel: string) => (syncedNow(rel) && this.tsx.carries(rel)) || (!!this.o.media && syncedBytes(rel));
 
   /** Something wrote this path (absolute): sent to the room once the writes around it are done. */
   noteWrite(abs: string) {
@@ -380,7 +382,7 @@ export class LiveSync {
       // a copy that has the project says which revision, and catches up from it; a new one gets the whole project. Its
       // id and last number: the answer says whether the change on its way when the socket dropped was applied
       const has = { ...(this.shadow ? { rev: this.rev } : {}), ...(this.o.device ? { device: this.o.device } : {}), ...(this.o.fp ? { fp: this.o.fp } : {}) };
-      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, keys: true, ...has });
+      this.send({ t: 'hello', ...(this.o.share ? { share: this.o.share } : { token: this.o.token() }), copy: this.id, seq: this.seq, ...READS, ...has });
     };
     s.onmessage = (e) => {
       let m: FromRoom;
@@ -486,13 +488,12 @@ export class LiveSync {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
-          const base = this.pick(here);
-          applyAll(base, sent);
-          const mine = diffFiles(base, this.read(here), here);
-          this.overs.note(overlap(mine, diffFiles(this.shadow, m.files, files), undefined));
+          const base = this.pick(here, sent);
+          const [local, theirs] = [this.read(here), diffFiles(this.shadow, m.files, files)];
           this.shadow = m.files;
-          const next = this.pick(files);
-          if (onWay) applyAll(next, sent);
+          const next = this.pick(files, onWay ? sent : []);
+          const mine = this.tsx.measure(base, local, here, next, sent);
+          this.overs.note(overlap(mine, theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
           this.dropped += mine.length - applyAll(next, mine).length;
           this.writeLocal(files, next, true);
@@ -621,13 +622,8 @@ export class LiveSync {
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
-      const base = this.pick(here);
-      applyAll(base, sent);
-      const mine = diffFiles(base, this.read(here), here);
-      if (m.by !== this.you) {
-        this.overs.note(overlap(mine, m.changes, m.from?.device));
-        this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
-      }
+      const [base, local] = [this.pick(here, sent), this.read(here)];
+      if (m.by !== this.you) this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
       applyAll(shadow, m.changes);
       this.rev = m.rev;
       const next = this.pick(files);
@@ -635,6 +631,8 @@ export class LiveSync {
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped += m.dropped ?? 0;
       } else applyAll(next, sent);
+      const mine = this.tsx.measure(base, local, here, next, sent);
+      if (m.by !== this.you) this.overs.note(overlap(mine, m.changes, m.from?.device));
       // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
       this.dropped += mine.length - applyAll(next, mine).length;
       // this copy's own change, answered, is already on disk and in its history: nothing to record
@@ -644,10 +642,11 @@ export class LiveSync {
     return took;
   }
 
-  /** A copy of the room's files at these paths. */
-  private pick(files: Iterable<string>): Files {
+  /** A copy of the room's files at these paths, with these changes on top. */
+  private pick(files: Iterable<string>, on: Change[] = []): Files {
     const out: Files = {};
     for (const f of files) if (this.shadow![f] !== undefined) out[f] = structuredClone(this.shadow![f]);
+    applyAll(out, on);
     return out;
   }
 
@@ -656,7 +655,7 @@ export class LiveSync {
     const out: Files = {};
     for (const f of files) {
       try {
-        if (!syncedBytes(f)) out[f] = parseFile(f, fs.readFileSync(path.join(this.dir, f), 'utf8'));
+        if (!syncedBytes(f)) this.tsx.load(out, f, path.join(this.dir, f), this.shadow?.[f]);
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
         else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f]);
@@ -766,6 +765,7 @@ export class LiveSync {
     try {
       for (const f of files) {
         if (!this.carries(f) || same(have[f], want[f])) continue;
+        if (!this.tsx.write(f, want[f])) continue; // a TSX file that does not parse: the person's bytes stay
         if (isBytes(have[f])) dropLater(this.dir, f); // a file still to come that the room changed: not that download
         const p = path.join(this.dir, f);
         if (isBytes(want[f])) {

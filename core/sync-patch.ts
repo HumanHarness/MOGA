@@ -7,16 +7,23 @@
 // (sync.md#keyframes). Any other array is one value. Pure: the room (hub/room.ts) and every copy (ops/live-sync.ts)
 // apply the same changes the same way.
 
+import { freeId, isTree, isTsxPath, printTree, type TsxTree } from './tsx-tree.ts';
+
 /** A step into a value: an object's key, `#<id>` for the item with that id in an id-keyed array, or `@<prop>` for the
  * items with that prop in a prop-keyed one. */
 export type Seg = string;
 
+/** born (on a change inside an item of an id-keyed array, or removing one): the revision that item was made at, as the
+ * change's copy had it. An item removed and made again under its id since is another item: the change, made to the
+ * one before, is dropped instead of reaching the new one (formal/tsx/Tsx.tla, Born). */
 export type Change =
-  /** Sets the value at path (an empty path is the whole file, which makes it). */
-  | { file: string; path: Seg[]; value: unknown }
+  /** Sets the value at path (an empty path is the whole file, which makes it). add: the item is new to an id-keyed
+   * array of a TSX tree; when another item already has its id (another copy added one meanwhile), it goes in beside it
+   * under a free id (`<id>-2`…) instead of over it (docs/decisions/tsx-format.md#recommend). */
+  | { file: string; path: Seg[]; value: unknown; add?: true; born?: number }
   /** Removes the value at path (an empty path removes the file); empty: only when it is an array with nothing left in
    * it (a prop-keyed array whose last prop's items this change removed, and no other copy added any meanwhile). */
-  | { file: string; path: Seg[]; del: true; empty?: true }
+  | { file: string; path: Seg[]; del: true; empty?: true; born?: number }
   /** Puts the items of the id-keyed array at path in this order (`@<prop>` names a prop-keyed array's items of that
    * prop); items not named keep their order after them. */
   | { file: string; path: Seg[]; order: string[] };
@@ -47,6 +54,8 @@ export type ToRoom =
       copy?: string;
       seq?: number;
       keys?: boolean;
+      /** it reads items' birth stamps (BORN) and keeps them in its own changes */
+      born?: boolean;
     }
   /** over: values this change sets over newer ones another copy set while this one was away (sync.md#offline); seed:
    * this copy's first upload into a room it found empty, taken only while the room still is (sync.md#layers) */
@@ -212,6 +221,43 @@ const itemsOf = (v: Record<string, unknown>[], prop: string) => v.filter((x) => 
 export const byProp = (c: Change) =>
   c.path.some((s) => s.startsWith('@')) || ('del' in c && !!c.empty) || ('order' in c && c.order.some((s) => s.startsWith('@')));
 
+/** The key under which the room keeps, in each item of an id-keyed array, the revision it was made at (stamp). It is
+ * sync's own: never written to a file on disk (formatFile), never a change (diff), never a difference (same). */
+export const BORN = '$born';
+
+/** Changes as the room keeps them at revision rev: every item of an id-keyed array they make (or bring whole, with the
+ * value they are in) stamped with when it was born, where it has no stamp yet. */
+export function stamp(changes: Change[], rev: number): Change[] {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const items = v.map(walk);
+      return idArray(items) ? items.map((x) => (typeof x[BORN] === 'number' ? x : { ...x, [BORN]: rev })) : items;
+    }
+    if (!isObj(v) || isBytes(v)) return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+  };
+  return changes.map((c) => {
+    if (!('value' in c)) return c;
+    const value = walk(c.value);
+    // an item made by id (its path ends at it): stamped itself
+    return { ...c, value: c.path.at(-1)?.startsWith('#') && isObj(value) && typeof value[BORN] !== 'number' ? { ...value, [BORN]: rev } : value };
+  });
+}
+
+/** A message as a copy reads it: with birth stamps when its hello said it reads them (BORN), else without. */
+export const unbornFor = <T>(v: T, born: boolean | undefined): T => (born ? v : unborn(v));
+
+/** A value without the room's birth stamps (for a copy from before, which would write them to its files). */
+export function unborn<T>(v: T): T {
+  if (Array.isArray(v)) return v.map(unborn) as T;
+  if (!isObj(v) || isBytes(v)) return v;
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter(([k]) => k !== BORN)
+      .map(([k, x]) => [k, unborn(x)]),
+  ) as T;
+}
+
 export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== typeof b || !a || !b || typeof a !== 'object') return false;
@@ -220,8 +266,8 @@ export function same(a: unknown, b: unknown): boolean {
     const bb = b as unknown[];
     return a.length === bb.length && a.every((x, i) => same(x, bb[i]));
   }
-  const ka = Object.keys(a as object);
-  const kb = Object.keys(b as object);
+  const ka = Object.keys(a as object).filter((k) => k !== BORN);
+  const kb = Object.keys(b as object).filter((k) => k !== BORN);
   return ka.length === kb.length && ka.every((k) => Object.hasOwn(b as object, k) && same((a as any)[k], (b as any)[k]));
 }
 
@@ -238,11 +284,11 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: 
   if (isObj(a) && isObj(b) && !isBytes(a) && !isBytes(b)) {
     const out: Change[] = [];
     for (const k of Object.keys(a))
-      if (!Object.hasOwn(b, k))
+      if (k !== BORN && !Object.hasOwn(b, k))
         // a prop-keyed array removed (an element's last keyframe taken away): its props' items, then the array only if
         // nothing is left in it, so another copy's keyframes added meanwhile stay
         out.push(...(o.keys !== false && propArray(a[k]) ? byProps(file, a[k], [], [...path, k], true) : [{ file, path: [...path, k], del: true as const }]));
-    for (const k of Object.keys(b)) out.push(...diff(file, a[k], b[k], [...path, k], o));
+    for (const k of Object.keys(b)) if (k !== BORN) out.push(...diff(file, a[k], b[k], [...path, k], o));
     return out;
   }
   // a prop-keyed array (an element's keyframes), or one made or emptied (an element's first keyframe, or its last
@@ -264,10 +310,22 @@ export function diff(file: string, a: unknown, b: unknown, path: Seg[] = [], o: 
     const before = new Map((a as Record<string, unknown>[]).map((x) => [x.id as string, x]));
     const after = (b as Record<string, unknown>[]).map((x) => x.id as string);
     const kept = new Set(after);
-    for (const id of before.keys()) if (!kept.has(id)) out.push({ file, path: [...path, `#${id}`], del: true });
+    // each change to an item (or removing it) says when that item was born, as this side had it
+    const born = (id: string) => {
+      const n = before.get(id)?.[BORN];
+      return typeof n === 'number' ? { born: n } : {};
+    };
+    for (const id of before.keys()) if (!kept.has(id)) out.push({ file, path: [...path, `#${id}`], del: true, ...born(id) });
     for (const x of b as Record<string, unknown>[]) {
       const id = x.id as string;
-      out.push(...(before.has(id) ? diff(file, before.get(id), x, [...path, `#${id}`], o) : [{ file, path: [...path, `#${id}`], value: clone(x) }]));
+      out.push(
+        ...(before.has(id)
+          ? diff(file, before.get(id), x, [...path, `#${id}`], o).map((c) =>
+              // said of the item a change is innermost in (apply checks that one)
+              'order' in c || c.path.findLastIndex((seg) => seg.startsWith('#')) !== path.length ? c : { ...c, ...born(id) },
+            )
+          : [{ file, path: [...path, `#${id}`], value: unborn(clone(x)), ...(isTsxPath(file) ? { add: true as const } : {}) }]),
+      );
     }
     // where the items would be once removed and added (new ones at the end): when that is not b's order, say so
     const would = [...[...before.keys()].filter((id) => kept.has(id)), ...after.filter((id) => !before.has(id))];
@@ -353,6 +411,12 @@ export function valueAt(file: unknown, path: Seg[]): unknown {
 }
 
 export function apply(files: Files, c: Change): boolean {
+  // made to an item removed and made again under its id since: not to the one there now
+  if ('born' in c && c.born !== undefined) {
+    const k = c.path.findLastIndex((seg) => seg.startsWith('#'));
+    const item = k < 0 ? undefined : valueAt(files[c.file], c.path.slice(0, k + 1));
+    if (isObj(item) && typeof item[BORN] === 'number' && item[BORN] !== c.born) return false;
+  }
   if (!c.path.length) {
     if ('del' in c) delete files[c.file];
     else if ('value' in c) files[c.file] = clone(c.value);
@@ -391,13 +455,29 @@ export function apply(files: Files, c: Change): boolean {
   }
   // a set of an item by id needs an array to put it in; any other holder an object
   if (last.startsWith('#') && !Array.isArray(holder)) return false;
+  // an item new on its copy whose id another item has here: beside it, under a free id
+  if ('value' in c && c.add && isObj(c.value) && Array.isArray(holder)) {
+    const there = slot(holder, last)?.get();
+    if (there !== undefined && !same(there, c.value)) {
+      // already beside it (the same change applied twice): nothing more
+      const id = (c.value as Record<string, unknown>).id;
+      if (holder.some((x) => isObj(x) && same({ ...x, id }, c.value))) return true;
+      const taken = new Set(holder.map((x) => (isObj(x) && typeof x.id === 'string' ? x.id : '')));
+      holder.push({ ...clone(c.value), id: freeId(last.slice(1), taken) });
+      return true;
+    }
+  }
   const s = slot(holder, last);
   if (!s) return false;
   if ('del' in c) {
     s.del();
     return true;
   }
-  s.set(clone(c.value));
+  const was = s.get();
+  // an item set whole by id keeps when it was born, unless the change says
+  const v = clone(c.value);
+  if (last.startsWith('#') && isObj(was) && typeof was[BORN] === 'number' && isObj(v) && !(BORN in v)) v[BORN] = was[BORN];
+  s.set(v);
   return true;
 }
 
@@ -406,8 +486,87 @@ export function applyAll(files: Files, changes: Change[]): Change[] {
   return changes.filter((c) => apply(files, c));
 }
 
-/** A file's value from its bytes: JSON for `.json` (its text when it does not parse), text otherwise. */
+/** An item this copy added that is under another id now than where it was: in the files this copy measures its own
+ * changes from and in those with the room's changes (core/sync-patch.ts `add` put it beside another, or no longer
+ * needs to). value: the item as added, by which it is known (its id aside). */
+export type Moved = { file: string; path: Seg[]; from: string; to: string; value: Record<string, unknown> };
+
+/** The id the item an add put in has in these files, known by its content (its own id first); undefined when not
+ * there. */
+function addedAt(files: Files, c: Change): string | undefined {
+  if (!('value' in c) || !c.add || !isObj(c.value)) return undefined;
+  const holder = valueAt(files[c.file], c.path.slice(0, -1));
+  if (!Array.isArray(holder)) return undefined;
+  const value = c.value;
+  if (holder.some((x) => same(x, value))) return String(value.id);
+  const x = holder.find((y) => isObj(y) && same({ ...y, id: value.id }, value)) as Record<string, unknown> | undefined;
+  return typeof x?.id === 'string' ? x.id : undefined;
+}
+
+/** The items these added (sent) that are under one id in `from` and another in `to` (formal/tsx/Tsx.tla, Hear). */
+export function movedAdds(from: Files, to: Files, sent: Change[]): Moved[] {
+  const out: Moved[] = [];
+  for (const c of sent) {
+    if (!('value' in c) || !c.add || !isObj(c.value)) continue;
+    const a = addedAt(from, c);
+    const b = addedAt(to, c);
+    if (a && b && a !== b) out.push({ file: c.file, path: c.path.slice(0, -1), from: a, to: b, value: c.value });
+  }
+  return out;
+}
+
+/** Gives each moved item its new id, all at once, where `ref` (these files, unless given) still has it under the old
+ * one; an item under an id one moves to goes (the room removed it, or it is another of these). Done alike to the
+ * trees this copy measures its own changes between, so a change it made to an item after adding it goes to that item,
+ * not to the other (formal/tsx/Tsx.tla, RelabelBy). */
+export function relabel(files: Files, moves: Moved[], ref: Files = files): void {
+  const byHolder = new Map<unknown[], { from: Set<string>; to: Set<string>; pairs: [Record<string, unknown>, string][] }>();
+  for (const m of moves) {
+    const r = valueAt(ref[m.file], m.path);
+    if (!Array.isArray(r)) continue;
+    const was = r.find((y) => isObj(y) && y.id === m.from);
+    if (!isObj(was) || !same({ ...was, id: m.value.id }, m.value)) continue;
+    const holder = valueAt(files[m.file], m.path);
+    if (!Array.isArray(holder)) continue;
+    const x = holder.find((y) => isObj(y) && y.id === m.from) as Record<string, unknown> | undefined;
+    const h = byHolder.get(holder) ?? { from: new Set(), to: new Set(), pairs: [] };
+    byHolder.set(holder, h);
+    h.from.add(m.from);
+    h.to.add(m.to);
+    if (x) h.pairs.push([x, m.to]);
+  }
+  for (const [holder, h] of byHolder) {
+    for (let i = holder.length - 1; i >= 0; i--) {
+      const y = holder[i];
+      if (isObj(y) && h.to.has(String(y.id)) && !h.from.has(String(y.id))) holder.splice(i, 1);
+    }
+    for (const [x, t] of h.pairs) x.id = t;
+  }
+}
+
+/** Reads a TSX file into its tree (core/tsx-tree.ts); throws when it is not the format. Set where a parser is (Node:
+ * ops/tsx-parse.ts); where none is (the room, the Hub's Worker), a TSX file is read as its text. */
+let tsxParser: ((text: string) => TsxTree) | null = null;
+let tsxLoad: (() => Promise<void>) | undefined;
+export function useTsxParser(p: ((text: string) => TsxTree) | null, load?: () => Promise<void>) {
+  tsxParser = p;
+  tsxLoad = load;
+}
+/** Resolves once TSX files can be read as trees here (a copy's sync starts after it, ops/live-copy.ts start). */
+export const tsxReady = async (): Promise<void> => tsxLoad?.();
+/** Whether TSX files are read as trees here (live sync carries them only then). */
+export const hasTsxParser = () => tsxParser !== null;
+
+/** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
+ * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */
 export function parseFile(path: string, text: string): unknown {
+  if (isTsxPath(path) && tsxParser) {
+    try {
+      return tsxParser(text);
+    } catch {
+      return text;
+    }
+  }
   if (!path.endsWith('.json')) return text;
   try {
     return JSON.parse(text);
@@ -416,8 +575,9 @@ export function parseFile(path: string, text: string): unknown {
   }
 }
 
-/** A file's bytes from its value, written as MOGA writes JSON (ops/project.ts). A `.json` file whose value is text
- * did not parse, and is written as it was. */
+/** A file's bytes from its value, written as MOGA writes JSON (ops/project.ts), a tree printed canonically. A file
+ * whose value is text did not parse, and is written as it was. */
 export function formatFile(_path: string, v: unknown): string {
-  return typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n';
+  if (isTree(v)) return printTree(v);
+  return typeof v === 'string' ? v : JSON.stringify(v, (k, x: unknown) => (k === BORN ? undefined : x), 2) + '\n';
 }

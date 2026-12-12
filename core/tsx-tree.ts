@@ -1,0 +1,122 @@
+// A TSX file of MOGA 1.0 as a tree, the way live sync carries it (docs/decisions/tsx-format.md#recommend): elements by
+// id, attributes by name, the comment lines above each, and the file's other statements by key. Live sync diffs and
+// applies the tree as it does JSON (core/sync-patch.ts: children are an id-keyed array, attributes properties), and the
+// file on every copy is the tree printed here, in one canonical layout, so every copy holds the same bytes. Pure: the
+// room and the Hub print trees with no parser; reading a file into a tree is ops/tsx-parse.ts (oxc), to be replaced by
+// the engine's own parser.
+
+/** One element: its id (unique among its siblings), its tag, each attribute's value as canonical source text
+ * (`"text"` or `{expression}`), the comment lines right above it, its children, and the comment lines after its last
+ * child. */
+export type TsxEl = {
+  id: string;
+  tag: string;
+  attrs: Record<string, string>;
+  lead?: string[];
+  children: TsxEl[];
+  tail?: string[];
+};
+/** A statement other than the default export (an import, `export const params`, `export const meta`), by key. */
+export type TsxTop = { id: string; src: string; lead?: string[] };
+/** A whole file. form: how the default export holds its element: as a value (a composition) or as what a function
+ * answers (a component). */
+export type TsxTree = {
+  $tsx: 1;
+  tops: TsxTop[];
+  form: 'value' | 'fn';
+  root: TsxEl[];
+  /** comment lines after the last statement */
+  end?: string[];
+};
+
+export const isTree = (v: unknown): v is TsxTree => typeof v === 'object' && v !== null && (v as { $tsx?: unknown }).$tsx === 1;
+/** Which files are read as trees (ops/sync-kinds.ts names them for live sync). */
+export const isTsxPath = (path: string) => /(^|\/)compositions\/.+\.tsx$/.test(path);
+
+/** An attribute value's source in its canonical form: whitespace outside strings one space, none just inside brackets
+ * or before a comma, no trailing comma. A value holding a comment is kept as written (joining its lines could swallow
+ * code into a `//` comment). */
+export function canonValue(src: string, hasComment = false): string {
+  const s = src.trim();
+  if (hasComment) return s;
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    const ch = s[i]!;
+    if (ch === '"' || ch === "'" || ch === '`') {
+      let j = i + 1;
+      while (j < s.length && s[j] !== ch) j += s[j] === '\\' ? 2 : 1;
+      out += s.slice(i, j + 1);
+      i = j + 1;
+    } else if (/\s/.test(ch)) {
+      while (i < s.length && /\s/.test(s[i]!)) i++;
+      out += ' ';
+    } else {
+      out += ch;
+      i++;
+    }
+  }
+  // not inside strings: spaces just inside brackets, before a comma or a closer; a trailing comma
+  return out
+    .replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|([([{]) /g, (m, q, b) => q ?? b)
+    .replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)| ([)\]},])/g, (m, q, b) => q ?? b)
+    .replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|,([)\]}])/g, (m, q, b) => q ?? b);
+}
+
+const WIDTH = 120;
+/** Attributes print in one fixed order: id first, then by name. The order of an object's keys is not something live
+ * sync carries, so it cannot decide the bytes. */
+const attrList = (e: TsxEl) => [
+  `id="${e.id}"`,
+  ...Object.keys(e.attrs)
+    .sort()
+    .map((k) => `${k}=${e.attrs[k]}`),
+];
+const jsxComments = (lines: string[] | undefined, ind: string) => (lines ?? []).map((l) => `${ind}{/* ${l} */}`);
+const jsComments = (lines: string[] | undefined, ind = '') => (lines ?? []).map((l) => `${ind}// ${l}`);
+
+function printEl(e: TsxEl, ind: string, out: string[]) {
+  const attrs = attrList(e);
+  const flat = `${ind}<${e.tag} ${attrs.join(' ')}`;
+  const tall = (close: string) => [`${ind}<${e.tag}`, ...attrs.map((a) => `${ind}  ${a}`), `${ind}${close}`];
+  if (!e.children.length && !e.tail?.length) {
+    if (flat.length + 3 <= WIDTH && !flat.includes('\n')) out.push(`${flat} />`);
+    else out.push(...tall('/>'));
+    return;
+  }
+  if (flat.length + 1 <= WIDTH && !flat.includes('\n')) out.push(`${flat}>`);
+  else out.push(...tall('>'));
+  for (const c of e.children) {
+    out.push(...jsxComments(c.lead, `${ind}  `));
+    printEl(c, `${ind}  `, out);
+  }
+  out.push(...jsxComments(e.tail, `${ind}  `));
+  out.push(`${ind}</${e.tag}>`);
+}
+
+/** The file's bytes: the same tree always prints the same. */
+export function printTree(t: TsxTree): string {
+  const out: string[] = [];
+  const imports = t.tops.filter((x) => x.id.startsWith('import:'));
+  const others = t.tops.filter((x) => !x.id.startsWith('import:'));
+  for (const x of imports) out.push(...jsComments(x.lead), x.src);
+  for (const x of others) {
+    if (out.length) out.push('');
+    out.push(...jsComments(x.lead), x.src);
+  }
+  const root = t.root[0];
+  if (root) {
+    if (out.length) out.push('');
+    out.push(t.form === 'fn' ? 'export default () => (' : 'export default (');
+    out.push(...jsComments(root.lead, '  '));
+    printEl(root, '  ', out);
+    out.push(');');
+  }
+  if (t.end?.length) out.push(...(out.length ? [''] : []), ...jsComments(t.end));
+  return out.join('\n') + '\n';
+}
+
+/** A free id among these: the id itself, else `<id>-2`, `<id>-3`… */
+export function freeId(id: string, taken: Set<string>): string {
+  if (!taken.has(id)) return id;
+  for (let n = 2; ; n++) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`;
+}
