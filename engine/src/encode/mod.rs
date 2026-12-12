@@ -29,6 +29,7 @@ pub mod faststart;
 pub mod ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;
+pub mod sound;
 #[cfg(windows)]
 pub mod windows;
 
@@ -210,8 +211,14 @@ pub trait Backend {
     fn name(&self) -> String;
     /// Planes to draw the next frame into. They stay the backend's until [`Backend::submit`].
     fn planes(&mut self) -> Result<Planes, String>;
-    /// The GPU has finished writing the planes [`Backend::planes`] last lent: encode them as frame `n`.
+    /// The planes [`Backend::planes`] last lent are drawn (written on the GPU, when [`Backend::waits_for_planes`]):
+    /// encode them as frame `n`.
     fn submit(&mut self, n: u64) -> Result<(), String>;
+    /// Whether the GPU must have finished the planes before [`Backend::submit`] (an encoder that reads them in place);
+    /// a backend that copies them back on the same queue need not wait, and the GPU works on while it encodes.
+    fn waits_for_planes(&self) -> bool {
+        true
+    }
     /// Flush every frame and close the file.
     fn finish(self: Box<Self>) -> Result<Summary, String>;
 }
@@ -273,6 +280,8 @@ pub struct Encoder {
     /// what the pass reads besides the frame: the matrix, the bit depth, 4:2:2 or 4:2:0 (nv12.wgsl `Yuv`)
     params: wgpu::Buffer,
     frames: u64,
+    /// per frame, milliseconds: waiting on the GPU's conversion, then in the backend's submit
+    pub times: Vec<(f64, f64)>,
 }
 
 impl Encoder {
@@ -367,6 +376,7 @@ impl Encoder {
             params,
             backend,
             frames: 0,
+            times: Vec::new(),
         }
     }
 
@@ -383,6 +393,7 @@ impl Encoder {
         frame: &wgpu::Texture,
         n: u64,
     ) -> Result<(), String> {
+        let start = std::time::Instant::now();
         let planes = self.backend.planes()?;
         let view = frame.create_view(&wgpu::TextureViewDescriptor::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -424,14 +435,22 @@ impl Encoder {
             pass.draw(0..3, 0..1);
         }
         let index = queue.submit([enc.finish()]);
-        // the encoder reads the planes once this returns; a GPU that never finishes fails the export instead of hanging it
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(index),
-                timeout: Some(std::time::Duration::from_secs(5)),
-            })
-            .map_err(|e| format!("frame {n}: the GPU did not finish the NV12 conversion: {e}"))?;
+        // an encoder that reads the planes in place reads them once this returns; a GPU that never finishes fails the
+        // export instead of hanging it
+        if self.backend.waits_for_planes() {
+            device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: Some(index),
+                    timeout: Some(std::time::Duration::from_secs(5)),
+                })
+                .map_err(|e| {
+                    format!("frame {n}: the GPU did not finish the NV12 conversion: {e}")
+                })?;
+        }
+        let converted = start.elapsed().as_secs_f64() * 1e3;
         self.backend.submit(n)?;
+        self.times
+            .push((converted, start.elapsed().as_secs_f64() * 1e3 - converted));
         self.frames += 1;
         Ok(())
     }

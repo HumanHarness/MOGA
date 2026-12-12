@@ -168,8 +168,13 @@ enum Kind {
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
+/// Spare picture textures kept for reuse ([`Renderer::uploaded`]).
+const SPARE: usize = 4;
+
 struct Texture {
     texture: wgpu::Texture,
+    /// a copy of the picture's pixels (not a texture on its decoder's buffer): it can take another picture's
+    copied: bool,
     /// what it was made from: a texture on a decoder's buffer aliases that buffer, which must not go back to the
     /// decoder while the GPU may read it (none: a `<Shader>`'s, drawn on the GPU)
     _source: Option<std::sync::Arc<crate::media::Picture>>,
@@ -206,6 +211,9 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     /// pictures' textures by picture id
     textures: HashMap<u64, Texture>,
+    /// textures pictures were copied into and no longer drawn, to copy the next ones of their size into: a video's
+    /// frames come one a frame, and making a texture for each cost about a millisecond at 1080p
+    spare: Vec<wgpu::Texture>,
     frame: u64,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
@@ -446,6 +454,7 @@ impl Renderer {
             group2,
             sampler,
             textures: HashMap::new(),
+            spare: Vec::new(),
             frame: 0,
             presents,
             shader,
@@ -1097,9 +1106,9 @@ impl Renderer {
                 t.used = frame;
                 continue;
             }
-            let texture = match self.shared_texture(pic) {
-                Some(t) => t,
-                None => self.uploaded(pic),
+            let (texture, copied) = match self.shared_texture(pic) {
+                Some(t) => (t, false),
+                None => (self.uploaded(pic), true),
             };
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
@@ -1121,6 +1130,7 @@ impl Renderer {
                 pic.id,
                 Texture {
                     texture,
+                    copied,
                     _source: Some(pic.clone()),
                     group,
                     used: frame,
@@ -1128,7 +1138,17 @@ impl Renderer {
             );
         }
         self.draw_shaders(prims);
-        self.textures.retain(|_, t| t.used + 2 > frame);
+        let spare = &mut self.spare;
+        self.textures.retain(|_, t| {
+            let keep = t.used + 2 > frame;
+            if !keep && t.copied {
+                spare.push(t.texture.clone());
+            }
+            keep
+        });
+        // a few, the newest: sizes not seen again soon are let go
+        let over = self.spare.len().saturating_sub(SPARE);
+        self.spare.drain(..over);
     }
 
     /// Draws each `<Shader>` of the frame into its texture (kept from the frame before when the same size), for its
@@ -1183,6 +1203,7 @@ impl Renderer {
                     id,
                     Texture {
                         texture,
+                        copied: false,
                         _source: None,
                         group,
                         used: frame,
@@ -1294,8 +1315,8 @@ impl Renderer {
         None
     }
 
-    /// A new texture holding a copy of the picture's pixels.
-    fn uploaded(&self, pic: &crate::media::Picture) -> wgpu::Texture {
+    /// A texture holding a copy of the picture's pixels: a spare one of its size and format, or a new one.
+    fn uploaded(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
         let format = match pic.layout {
             crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
             crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
@@ -1315,18 +1336,25 @@ impl Renderer {
             height: pic.height.max(1),
             depth_or_array_layers: 1,
         };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("moga-gpu picture"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            // the values as they are, encoded as the picture's colour says: sampled as a browser does, and converted
-            // into the working space by the picture shader
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let spare = self
+            .spare
+            .iter()
+            .rposition(|t| t.format() == format && t.size() == size);
+        let texture = match spare {
+            Some(i) => self.spare.swap_remove(i),
+            None => self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("moga-gpu picture"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                // the values as they are, encoded as the picture's colour says: sampled as a browser does, and converted
+                // into the working space by the picture shader
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            }),
+        };
         if pic.width > 0 && pic.height > 0 {
             let packed = pic.packed();
             let bytes: std::borrow::Cow<[u8]> = if format == wgpu::TextureFormat::Rgba16Float {

@@ -1,0 +1,26 @@
+// Layers hold nodes; nothing is drawn that a layer's Draw does not list, and its Output names what it shows.
+export default (
+  <Composition id="layers" width={1280} height={720} fps={30} duration={3} background="#f8f6fc">
+    <Layer id="badge" x={420} y={360} rotate={(t) => t * 20}>
+      <Ellipse id="ring" w={220} h={220} fill="#b0bff4" />
+      <Rect id="bar" w={60} h={180} radius={30} fill="#2a3a6a" />
+      <Star id="spark" points={5} radius={40} inner={0.5} fill="#f5a524" />
+      <Draw id="badge-draw" in={[ref('ring'), ref('bar'), ref('spark')]} />
+      <Output id="badge-out" in={ref('badge-draw')} />
+    </Layer>
+    <Layer
+      id="title"
+      x={860}
+      y={360}
+      opacity={[
+        { at: 0, value: 0 },
+        { at: 0.8, value: 1, ease: 'out' },
+      ]}
+    >
+      <Rect id="plate" w={420} h={140} radius={28} fill="#6b4f8a" />
+      <Text id="words" text="Layers and nodes" size={44} color="#ffffff" />
+      <Draw id="title-draw" in={[ref('plate'), ref('words')]} />
+      <Output id="title-out" in={ref('title-draw')} />
+    </Layer>
+  </Composition>
+);

@@ -1032,6 +1032,112 @@ mod tests {
         assert_eq!(p.cuts.get(&("d.mp4".to_owned(), 0)), Some(&None));
     }
 
+    /// A random film of cuts between three clips at 30 fps: (src, the clip's still at its first frame, frames long).
+    fn random_cuts(r: &mut impl FnMut(u64) -> u64) -> Vec<(&'static str, i64, i64)> {
+        (0..3 + r(6))
+            .map(|_| {
+                (
+                    ["a.mp4", "b.mp4", "c.mp4"][r(3) as usize],
+                    r(200) as i64,
+                    3 + r(25) as i64,
+                )
+            })
+            .collect()
+    }
+
+    /// The film's frame at `t` seconds.
+    fn cut_at(film: &[(&str, i64, i64)], t: f64) -> crate::scene::Frame {
+        let mut f = (t * 30.0 + 1e-9).floor() as i64;
+        let mut seg = film[film.len() - 1];
+        let mut k = seg.1 + seg.2 - 1;
+        for &s in film {
+            if f < s.2 {
+                seg = s;
+                k = s.1 + f;
+                break;
+            }
+            f -= s.2;
+        }
+        serde_json::from_value(serde_json::json!({
+            "width": 16.0, "height": 9.0,
+            "items": [{"kind": "video", "place": {"x": 0.0, "y": 0.0}, "w": 16.0, "h": 9.0,
+                       "src": seg.0, "still": k, "fps": 30.0}]
+        }))
+        .unwrap()
+    }
+
+    /// Plays random films of cuts as a preview and as an export would, with seeks, pre-rolling as moga-play and
+    /// moga-gpu do. An export shows every frame exactly; a preview shows, for a clip that has just come into view, a
+    /// frame of the cut it came in on (never one from elsewhere in the clip), and, playing on, never goes back.
+    #[test]
+    fn a_monkey_playing_cuts_never_sees_a_wrong_picture() {
+        for seed in 1..=12u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut r = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            let film = random_cuts(&mut r);
+            let total: i64 = film.iter().map(|s| s.2).sum();
+            for pace in [Pace::Every, Pace::Live] {
+                let (m, _) = counted(256, 1 + r(4), pace);
+                let mut p = crate::Painter::new(false);
+                p.media = Some(m);
+                // what each clip showed on the frame drawn last, and on which drawn frame
+                let mut last: HashMap<&str, (i64, u8)> = HashMap::new();
+                let mut f = 0i64;
+                for drawn in 0..(total * 3 / 2) {
+                    // now and then a seek
+                    if r(25) == 0 {
+                        f = r(total as u64) as i64;
+                    }
+                    let t = f as f64 / 30.0;
+                    let frame = cut_at(&film, t);
+                    let crate::scene::Item::Video { src, still, .. } = &frame.items[0] else {
+                        unreachable!()
+                    };
+                    let (src, still) = (film.iter().find(|s| s.0 == src).unwrap().0, *still);
+                    let m = p.media.as_mut().unwrap();
+                    m.next_frame();
+                    let got = m.still(src, still, 30.0).unwrap().pixels[0];
+                    // the cut this frame is in: the stills it spans up to this one
+                    let mut g = f;
+                    let mut first = still;
+                    for s in &film {
+                        if g < s.2 {
+                            first = s.1;
+                            break;
+                        }
+                        g -= s.2;
+                    }
+                    let ctx = format!("seed {seed} {pace:?} drawn {drawn} frame {f} {src}@{still}");
+                    if pace == Pace::Every {
+                        assert_eq!(got, still as u8, "{ctx}");
+                    } else {
+                        let continuing = last.get(src).is_some_and(|&(d, _)| d == drawn - 1);
+                        let in_cut = (first..=still).any(|k| k as u8 == got);
+                        if !continuing {
+                            assert!(
+                                in_cut,
+                                "{ctx}: came into view showing {got}, not a frame of its cut"
+                            );
+                        }
+                    }
+                    last.insert(src, (drawn, got));
+                    let soon = (t + 0.5) % (total as f64 / 30.0);
+                    let painter = &mut p;
+                    painter.preroll_from(t, soon, &cut_at(&film, soon), |_, s| cut_at(&film, s));
+                    f = (f + 1) % total;
+                    if pace == Pace::Live {
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_export_reads_a_cut_ahead_too() {
         let (mut m, _) = counted(400, 40, Pace::Every);
