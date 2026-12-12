@@ -848,6 +848,10 @@ impl Painter {
                     caret,
                     line_height,
                     unit_mask,
+                    balance,
+                    mark,
+                    mark_color,
+                    mark_progress,
                 } => {
                     tally.items += 1;
                     let Some(brush) = color(c) else { continue };
@@ -873,6 +877,14 @@ impl Painter {
                         caret: *caret as f32,
                         line_height: *line_height,
                         unit_mask: *unit_mask,
+                        balance: *balance,
+                        mark: mark.map(|[a, b]| {
+                            (
+                                a..b,
+                                mark_color.as_deref().and_then(color).unwrap_or(brush),
+                                *mark_progress as f32,
+                            )
+                        }),
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -948,7 +960,23 @@ impl Painter {
         // longest line
         let box_w = s.w.unwrap_or(layout.width() as f64);
         layout.set_alignment(alignment, AlignmentOptions::default());
-        layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
+        // balanced: the narrowest width that keeps as many lines (its box stays as wide)
+        let mut wrap_w = box_w as f32;
+        if s.balance && s.wrap && layout.len() > 1 {
+            let n = layout.len();
+            let (mut lo, mut hi) = (wrap_w / n as f32, wrap_w);
+            for _ in 0..14 {
+                let mid = (lo + hi) / 2.0;
+                layout.break_all_lines(Some(mid));
+                if layout.len() > n {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            wrap_w = hi.ceil().min(box_w as f32);
+        }
+        layout.break_all_lines(Some(if s.wrap { wrap_w } else { f32::MAX }));
         let box_h = layout.height() as f64;
         (layout, box_w, box_h, alignment)
     }
@@ -970,6 +998,7 @@ impl Painter {
             typed,
             hold,
             line_height,
+            balance,
             ..
         } = item
         else {
@@ -994,6 +1023,8 @@ impl Painter {
             caret: 0.0,
             line_height: *line_height,
             unit_mask: false,
+            balance: *balance,
+            mark: None,
         };
         let shown = match typed.map(|n| n.max(0.0)) {
             Some(n) if !hold => {
@@ -1081,7 +1112,8 @@ impl Painter {
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
         for line in layout.lines() {
-            let lw = line.metrics().advance as f64;
+            // the white space a wrapped line ends with hangs past it, as CSS lets it: not aligned with the line
+            let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
             let first = line.items().find_map(|i| match i {
                 PositionedLayoutItem::GlyphRun(g) => Some(g.offset() as f64),
                 _ => None,
@@ -1091,6 +1123,49 @@ impl Painter {
                 Alignment::Right => box_w - lw,
                 _ => (box_w - lw) / 2.0,
             } - first.unwrap_or(0.0);
+            // the marked run's underline on this line: under its glyphs, from its start for its share of the run
+            if let Some((range, mark, k)) = &s.mark
+                && *k > 0.0
+            {
+                let (mut x0, mut x1, mut foot) = (f64::MAX, f64::MIN, 0.0f64);
+                for item in line.items() {
+                    let PositionedLayoutItem::GlyphRun(run) = item else {
+                        continue;
+                    };
+                    let r = run.run();
+                    let mut x = run.offset() as f64 + dx;
+                    for c in r.visual_clusters() {
+                        let adv = c.advance() as f64;
+                        if range.contains(&c.text_range().start) {
+                            x0 = x0.min(x);
+                            x1 = x1.max(x + adv);
+                            foot =
+                                foot.max(run.baseline() as f64 + r.font_metrics().descent as f64);
+                        }
+                        x += adv;
+                    }
+                }
+                if x1 > x0 {
+                    let em = s.size as f64;
+                    let bottom = foot + 0.04 * em;
+                    let bar = kurbo::Rect::new(
+                        x0,
+                        bottom - 0.09 * em,
+                        x0 + (x1 - x0) * *k as f64,
+                        bottom,
+                    );
+                    path_prim(
+                        out,
+                        None,
+                        m,
+                        &kurbo::Shape::to_path(&bar, 0.1),
+                        Some(*mark),
+                        None,
+                        0.0,
+                        place.opacity.min(1.0) as f32,
+                    );
+                }
+            }
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(run) = item else {
                     continue;
@@ -1098,18 +1173,19 @@ impl Painter {
                 let r = run.run();
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
-                let brush = run.style().brush;
+                let run_brush = run.style().brush;
                 // each glyph's place in the text, for a split text's units
-                let starts: Vec<(usize, f32)> = if unit_of.is_empty() && char_at.is_empty() {
-                    vec![]
-                } else {
-                    r.visual_clusters()
-                        .flat_map(|c| {
-                            let (at, adv) = (c.text_range().start, c.advance());
-                            c.glyphs().map(move |_| (at, adv))
-                        })
-                        .collect()
-                };
+                let starts: Vec<(usize, f32)> =
+                    if unit_of.is_empty() && char_at.is_empty() && s.mark.is_none() {
+                        vec![]
+                    } else {
+                        r.visual_clusters()
+                            .flat_map(|c| {
+                                let (at, adv) = (c.text_range().start, c.advance());
+                                c.glyphs().map(move |_| (at, adv))
+                            })
+                            .collect()
+                    };
                 for (gi, g) in run.positioned_glyphs().enumerate() {
                     tally.glyphs += 1;
                     let key = GlyphKey {
@@ -1193,6 +1269,13 @@ impl Painter {
                         }
                         soft = blur;
                     }
+                    // a marked glyph turns to the mark's colour as its underline runs (color-mix in sRGB)
+                    let brush = match (&s.mark, starts.get(gi)) {
+                        (Some((range, c, k)), Some(&(byte, _))) if range.contains(&byte) => {
+                            std::array::from_fn(|i| run_brush[i] + (c[i] - run_brush[i]) * k)
+                        }
+                        _ => run_brush,
+                    };
                     let mut f = flatten(&(at * (*outline).clone()), &mut out.segments);
                     if masked {
                         // the stage's `.m`: the line's box, padded 0.06em above and 0.14em below
@@ -1515,6 +1598,9 @@ struct TextStyle<'a> {
     caret: f32,
     line_height: Option<f64>,
     unit_mask: bool,
+    balance: bool,
+    /// a run marked: its bytes, its colour, how far it has turned to it and its underline has run (0–1)
+    mark: Option<(std::ops::Range<usize>, Rgba, f32)>,
 }
 
 /// A glyph's outline at `size` px, y down, its origin on the baseline.

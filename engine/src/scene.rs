@@ -157,6 +157,17 @@ pub enum Item {
         /// its `dy` rises out of a mask as the stage's masked lines do
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         unit_mask: bool,
+        /// its lines balanced (CSS text-wrap: balance): as many as at its width, each as near the others' length
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        balance: bool,
+        /// a run of it (bytes from, to) marked: drawn in `mark_color` mixed in by `mark_progress`, underlined 0.09em
+        /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark: Option<[usize; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_color: Option<String>,
+        #[serde(default)]
+        mark_progress: f64,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`

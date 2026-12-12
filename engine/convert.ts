@@ -840,7 +840,12 @@ function libraryParams(file: string): { name: string; type: string; default: str
 }
 
 /** A component's props named otherwise in its TSX (one taken by a group's own attribute). */
-const renamed: Record<string, Record<string, string>> = { 'title-card': { start: 'delay' }, 'lower-third': { start: 'delay' }, 'end-card': { start: 'delay' } };
+const renamed: Record<string, Record<string, string>> = {
+  'title-card': { start: 'delay' },
+  'lower-third': { start: 'delay' },
+  'end-card': { start: 'delay' },
+  'quote-card': { start: 'delay' },
+};
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
 const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
 

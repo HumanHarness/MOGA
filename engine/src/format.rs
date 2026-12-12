@@ -1472,6 +1472,13 @@ const TEXT: &[Spec] = &[
     p("unitMask", Type::Bool, false, None),
     // its lines this many times its size apart (1.15 unless set)
     p("lineHeight", Type::Number, false, Some((0.5, 5.0))),
+    // wrapped lines balanced, as CSS text-wrap: balance
+    p("balance", Type::Bool, false, None),
+    // a run of its words marked (the first place they are found): in markColor as markProgress goes 0 → 1, a line
+    // in markColor running under them
+    p("mark", Type::String, false, None),
+    p("markColor", Type::Color, false, None),
+    p("markProgress", Type::Number, true, Some((0.0, 1.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -1826,6 +1833,7 @@ fn compile_file(
         project,
         components: HashMap::new(),
         scope: vec![],
+        in_component: false,
         locals: vec![],
         own: None,
         clip: vec![],
@@ -1962,6 +1970,9 @@ struct Compiler<'s, 'r> {
     components: HashMap<String, Arc<Component>>,
     /// inside a component: the parameters it declares, which its elements' values may name
     scope: Vec<ParamDecl>,
+    /// compiling a component, whose `duration` and `start` (outside a group of its own that times them) are its
+    /// instance's: two arguments after its parameters, filled in by each instance
+    in_component: bool,
     /// an expression's own `const` names, innermost last, each as what it computes
     locals: Vec<(String, Expr)>,
     /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
@@ -2127,6 +2138,7 @@ impl Compiler<'_, '_> {
 
     /// A component file: `export const params = {…}` and `export default (props) => (<Group …>…</Group>)`.
     fn component(&mut self, params: Option<&Expression>, body: Option<&Expression>, span: Span) {
+        self.in_component = true;
         if let Some(p) = params {
             self.scope = self.params(p);
         }
@@ -2617,9 +2629,15 @@ impl Compiler<'_, '_> {
                 }
                 _ => outer,
             };
-            self.clip.push(clip);
+            // inside a component, a container that does not time itself leaves its instance's time to what it holds
+            let timed = !(self.in_component && self.clip.is_empty() && clip == outer);
+            if timed {
+                self.clip.push(clip);
+            }
             let children = self.children(el, &id);
-            self.clip.pop();
+            if timed {
+                self.clip.pop();
+            }
             if boolean {
                 for ch in &children {
                     if !ch.is_path() {
@@ -2717,6 +2735,23 @@ impl Compiler<'_, '_> {
             .into_iter()
             .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
             .collect();
+        // its own time: from its `start` for its `duration`, or to the end of the clip it is in
+        let fixed = |k: &str| match own.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => Some(*v),
+            _ => None,
+        };
+        let start = fixed("start").unwrap_or(0.0);
+        nums.push(match (fixed("duration"), self.clip.last()) {
+            (Some(d), _) => Expr::Num(d),
+            (None, Some(c)) => Expr::Num((c.1 - start).max(0.0)),
+            // inside another component, outside a group of its own: to the end of that one's instance
+            (None, None) => Expr::Bin(
+                Op::Sub,
+                Box::new(Expr::Arg(self.scope.len())),
+                Box::new(Expr::Num(start)),
+            ),
+        });
+        nums.push(Expr::Num(start));
         Some(Node {
             children: c
                 .body
@@ -3689,6 +3724,13 @@ impl Compiler<'_, '_> {
             }
             Expression::Identifier(i) if i.name == "value" && self.own.is_some() => {
                 Some(Expr::Keys(self.own.clone()?))
+            }
+            Expression::Identifier(i)
+                if (i.name == "duration" || i.name == "start")
+                    && self.in_component
+                    && self.clip.is_empty() =>
+            {
+                Some(Expr::Arg(self.scope.len() + (i.name == "start") as usize))
             }
             Expression::Identifier(i) if i.name == "duration" || i.name == "start" => {
                 let (start, duration) = self.clip.last().copied().unwrap_or((0.0, 5.0));
@@ -6152,6 +6194,13 @@ impl Node {
                 .prop("lineHeight")
                 .map(|_| self.num("lineHeight", t, 1.15)),
             unit_mask: self.bool("unitMask"),
+            balance: self.bool("balance"),
+            mark: self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
+                let text = self.text(t);
+                text.find(&m).map(|i| [i, i + m.len()])
+            }),
+            mark_color: self.color("markColor", t),
+            mark_progress: self.num("markProgress", t, 1.0).clamp(0.0, 1.0),
         }
     }
 
@@ -8322,6 +8371,59 @@ export default (
         };
         // the row is 150 wide; the slot's centre (130) is 55 right of the row's (75); the factor is 1 at t = 0.5
         assert_eq!(last(0.5), (55.0, 150.0));
+    }
+
+    #[test]
+    fn a_component_times_itself_by_its_instance() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "c.tsx",
+                r##"export const params = { k: { type: "number", default: 0 } };
+export default () => (<Rect id="r" w={(t) => duration * 100 + k} h={start + 1} fill="#000" />);"##,
+            ),
+            (
+                "outer.tsx",
+                r##"import C from "./c.tsx";
+export default () => (<Group id="o"><C id="in" start={1} k={2} /></Group>);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import C from "./c.tsx";
+import Outer from "./outer.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={8}>
+    <Group id="g" start={1}>
+      <C id="a" duration={3} />
+      <C id="b" k={1} />
+    </Group>
+    <Outer id="nest" duration={6} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let w = |id: &str| find(&comp.nodes, id).unwrap().num("w", At::default(), 0.0);
+        // its own duration; or the rest of the clip it is in (the group from 1 s: 7 s); inside another component, the
+        // rest of that one's instance (6 s from 1 s)
+        assert_eq!(w("a/r"), 300.0);
+        assert_eq!(w("b/r"), 701.0);
+        assert_eq!(w("nest/in/r"), 502.0);
+        let h = find(&comp.nodes, "nest/in/r")
+            .unwrap()
+            .num("h", At::default(), 0.0);
+        assert_eq!(h, 2.0);
     }
 
     #[test]
