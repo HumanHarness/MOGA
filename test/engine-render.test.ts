@@ -42,7 +42,7 @@ test('only an H.264 or H.265 MP4 of a whole composition goes through the engine'
   });
 });
 
-test("a scene's own background is drawn, and a transition the engine lacks sends the film to Chromium", async () => {
+test("a scene's own background is drawn, and a transition between scenes is drawn by the engine", async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-convert-'));
   fs.mkdirSync(path.join(dir, 'compositions'));
@@ -74,8 +74,7 @@ test("a scene's own background is drawn, and a transition the engine lacks sends
   const plain = run(film({}));
   assert.deepEqual(plain.missing, []);
   assert.match(plain.tsx, /<Rect id="a-ground" x=\{50\} y=\{50\} w=\{100\} h=\{100\} fill="#123456" \/>/);
-  assert.deepEqual(
-    run(film({ transition: { type: 'fade', dur: 0.5 } })).missing.map((m) => m.why),
-    ['transition'],
-  );
+  const faded = run(film({ transition: { type: 'fade', dur: 0.5 } }));
+  assert.deepEqual(faded.missing, []);
+  assert.match(faded.tsx, /<Group id="b-look"[^>]* opacity=\{\[/);
 });
