@@ -488,6 +488,9 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
    their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
    same sync as a person's.
+   _Proposed 2026-12-12 in [the TSX format](tsx-format.md#sync): the tree syncs through the room as JSON does today, and
+   the file is printed from it canonically; the format's contract for people and agents outside MOGA is
+   [part 1](tsx-format.md#who) there._
 9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).

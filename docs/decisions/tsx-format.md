@@ -1,0 +1,408 @@
+# The TSX project format, and how it syncs
+
+Status: **proposed 2026-12-12, for review; nothing here is built.** Part of MOGA 1.0, where the project's source
+becomes code ([the project is code](gpu-engine.md#the-project-is-code)). This document settles two things the engine
+work left open: the format as a contract for people and agents outside MOGA (part 1), and how a TSX project syncs
+through the cloud edit by edit ([gpu-engine backlog item 8](gpu-engine.md#backlog-in-order-this-list-is-the-record-of-what-is-left), part 2).
+Once accepted it replaces, for 1.0 projects, "the document is the truth" as JSON ([document model](document-model.md))
+and the rows of [what syncs](sync.md#kinds) for compositions and components.
+
+<a id="answer"></a>
+
+## First: is TSX easier to sync than JSON?
+
+No. Read as text, TSX is harder to sync than JSON, and with the right design it is exactly as easy, not easier.
+
+JSON is already a tree of values: two copies that change different keys never touch each other, and MOGA's live sync
+merges it per property today ([sync](sync.md#room)). A TSX file is a program's text: one element's attributes share a
+line, a reflow moves every byte, and two edits of one number glue together. So a TSX file cannot be synced as text and
+stay correct. It can be synced exactly as well as JSON once it is parsed into the same kind of tree (elements by id,
+attributes by name) and the tree is what syncs. What TSX buys is authoring (people, agents, editors, type checking,
+diffs, comments), not sync.
+
+Measured on twelve concurrent edits of one composition ([the A/B](#ab), `bench/tsx-sync`):
+
+| How the file syncs                                       | Both edits kept, file valid, copies equal |
+| -------------------------------------------------------- | ----------------------------------------- |
+| The whole file, later write wins (components today)      | 4 / 12                                    |
+| Line three-way merge (git), conflict falls back to later | 5 / 12                                    |
+| The text as a CRDT (Yjs)                                 | 8 / 12, and two files broken or wrong     |
+| Parsed into a tree, merged per element and attribute     | **12 / 12**                               |
+| The same tree as JSON through today's `core/sync-patch`  | **12 / 12**                               |
+
+The last two rows are the same idea, and the last one runs MOGA's own merge code unchanged.
+
+---
+
+# Part 1: the format
+
+<a id="who"></a>
+
+## Who writes it
+
+People in an editor, agents through MCP or a file tool, the Studio's timeline (as splices, [write-back](gpu-engine.md#how-write-back-finds-the-source-spans-not-a-reprint)),
+and converters. All four write the same files and get the same errors. Everything a project draws is written in it:
+films, compositions nested in films, components, and reusable elements; "everything is code" means there is no second,
+hidden representation a person or agent must also edit.
+
+<a id="layout"></a>
+
+## A project on disk
+
+```
+moga.json                 settings, the format version, packages (JSON: data, not code)
+compositions/<name>.tsx   one composition per file
+components/<name>.tsx     one component per file (or components/<name>/index.tsx with parts beside it)
+packages/<scope>/<name>/  imported packages, the project's own copy, pinned in moga.json
+media/                    pictures, video, sound, fonts (bytes, by hash)
+locales/<lang>.json       translations, as today
+library/                  filing, tags, reads (JSON, as today)
+```
+
+Only `.tsx` files hold what is drawn. Settings, filing and translations stay JSON because nothing draws them and
+nothing needs an expression in them.
+
+<a id="kinds"></a>
+
+## Two kinds of file
+
+**A composition** default-exports one `<Composition>` element:
+
+```tsx
+import Badge from '../components/badge.tsx';
+import Intro from './intro.tsx';
+
+export const meta = { description: 'The launch film, 16:9' };
+
+export default (
+  <Composition id="launch" width={1920} height={1080} fps={60} duration={12} background="{md.sys.color.surface}">
+    <Intro id="intro" start={0} />
+    {/* the hero badge settles before the title lands */}
+    <Badge
+      id="hero"
+      x={960}
+      y={540}
+      size={[
+        { at: 0, value: 40 },
+        { at: 1.2, value: 100, spring: { bounce: 0.4, duration: 0.9 } },
+      ]}
+      label="新品"
+    />
+    <Video id="clip" src="media/clip.mp4" start={4} x={960} y={540} w={1280} h={720} />
+    <Text id="title" text="MOGA 1.0" x={960} y={900} size={96} opacity={(t) => clamp((t - 2) * 2, 0, 1)} />
+  </Composition>
+);
+```
+
+**A component** declares its parameters and default-exports a function of them that returns elements:
+
+```tsx
+export const params = {
+  size: { type: 'number', default: 80, min: 0, max: 400, group: 'Shape' },
+  color: { type: 'color', default: '{md.sys.color.primary}', group: 'Look' },
+  label: { type: 'string', default: 'new', group: 'Look', translate: true },
+};
+
+export default () => (
+  <Group id="root">
+    <Ellipse id="disc" w={size * 2.4} h={size * 2.4} fill="{md.sys.color.surface}" stroke={color} />
+    <Text id="label" text={label} y={size * 1.6} size={size / 3} color={color} />
+  </Group>
+);
+```
+
+A composition placed in another is used as a component (`<Intro id="intro" start={0} />`); a component is placed the
+same way. An instance takes the attributes every group takes (place, time, blend, mask) and the parameters its file
+declares, nothing else.
+
+**Assets are components.** Today an asset is "a reusable element template". In 1.0 that is exactly a component file
+whose parameters are what an instance may change, so the format has no third kind. (The glossary's _Asset_ follows if
+this is accepted; see [open questions](#open).)
+
+<a id="language"></a>
+
+## The language: a subset of TSX, parsed and never run
+
+The engine parses each file with oxc, checks it and compiles it to its own representation; it runs no JavaScript
+([format](gpu-engine.md#the-project-is-code)). What a file may hold:
+
+| Where                | What may be written                                                                                                                                                                                                                                                               |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top level            | `import X from '<path>'` (default import only); `export const params = { … }`; `export const meta = { … }`; `export default` the element or the function                                                                                                                          |
+| Elements             | the built-in elements (`Composition`, `Group`, `Rect`, `Ellipse`, `Path`, `Text`, `Image`, `Video`, `Audio`, `Row`, `Column`, `Repeat`, `Morph`, …) and imported components; `{/* comments */}` between them                                                                      |
+| An attribute's value | a literal (number, string, boolean, array or object of literals); keyframes (`[{ at, value }]` today, `kf(…)` once built); an expression of `t` (`(t) => …`); in a component, an expression of its parameters                                                                     |
+| Inside an expression | `t`, `i` inside `<Repeat>`, parameters, numbers, `PI`, `+ - * / %`, parentheses and the listed functions (`sin`, `cos`, `abs`, `min`, `max`, `floor`, `pow`, `sqrt`, `clamp`, `mix`, `rand(i)`; `size("id")` once built). Anything more is added by a minor version of the format |
+| Strings with meaning | a token `"{md.sys.color.primary}"`; a project path `"media/clip.mp4"`; a time `"80f"` or `"4b"` where times are taken                                                                                                                                                             |
+
+Refused, each with the line, the column and the supported way to write it:
+
+- **Any import that is not a project file or a package of the project** (`react`, `lodash`, `./util.js`, a URL,
+  `import()`): `unsupported-import`. Code that needs a library or a page stays in a code element of its own, which is
+  not this format.
+- **Statements and declarations**: `let`, `function`, `class`, loops, `if`, a `return` with work before it.
+  Repetition is `<Repeat>`, choice is `? :` in a value, state across frames is a Solver ([minimal core](gpu-engine.md#the-minimal-core)).
+- **Anything that reads the world or keeps state**: `Math.random` (use `rand(i)`), `Date`, `fetch`, globals,
+  hooks, `this`, spread (`{...props}`), JSX children computed by `.map` or `&&`.
+- **React itself**: there is no React here. `<div>`, `className`, `style={{…}}`, `useState` are `unknown-element`
+  or `unsupported-syntax`, with the element that does it (a `Row`, a `Text`) as the suggestion.
+
+Why so strict: a frame must depend only on `t` (any frame renders alone, preview and export agree); a file from a
+stranger must be safe to import and render on a phone, in a browser or in the Hub's Worker without a sandbox; every
+literal must be editable from the timeline and written back; and every value must have a place in the tree that
+[sync](#sync) merges. Each construct allowed is one the engine, the timeline and sync all understand.
+
+<a id="ids"></a>
+
+## Identity: every element and parameter has an id
+
+- Every element has an `id` literal, unique among its siblings (`duplicate-id`). Its path is its ancestors' ids and
+  its own (`launch/hero`), which is how the timeline, MCP, write-back and sync name it. Lint adds a missing id
+  (`missing-id`, fixed: the tag in lower case and a number free among the siblings).
+- A parameter's id is its key in `params`, or its `id` field when it is renamed for people (`id` is kept apart from
+  the display name, [Code layer](gpu-engine.md#components-and-code-the-engines-own-element-format)). Renaming, deleting
+  and retyping a parameter follow the rules already decided there.
+- Keyframes belong to their attribute: one attribute's keyframes are one value, as an element's `anim` per prop is
+  today ([keyframes](sync.md#keyframes)).
+
+<a id="refs"></a>
+
+## References: files, packages, media, tokens
+
+- **Project files** are imported by a relative path ending in `.tsx`. Imports are static and at the top; a cycle is an
+  error naming its chain (`import-cycle`, built).
+- **Packages** are imported by their name: `import Card from '@moga/motion/title-card.tsx'`. The name resolves
+  through `moga.json` `packages` to the project's copy in `packages/@moga/motion/`; the version lives in `moga.json`,
+  never in the import, so updating a package changes one line. A name not in `moga.json` is `unknown-package`, with
+  the command that adds it (`moga add @moga/motion`). A package is still a copy, pinned by its hash
+  ([package](../../GLOSSARY.md)): renders never fetch it.
+- **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
+  hash and its record stay in `library/media.json` as today.
+- **Tokens** are strings in braces, checked against the project's tokens (`unknown-token`, with did-you-mean). Text a
+  person reads is translated through `locales/` when its parameter says `translate: true` (proposed; today's
+  `x-m3e-text`).
+- **Fonts** are named by family (`font="Google Sans Flex"`) and found among the project's media and the shipped faces.
+
+<a id="versions"></a>
+
+## Versions
+
+- **`moga.json` says which version of the format the project is written in**: `"format": "1.0"`. A package's
+  manifest says the same for what it carries.
+- **A minor version only adds** (an element, an attribute, a function). Every built-in in the engine's table carries
+  the minor it came in. A file using something newer than its project's format is fixed by lint (the project's format
+  is raised, and lint says so); an engine older than a project's format reads what it knows and names what it does not
+  with the version that has it (`format-too-new`: "`<Glow>` needs format 1.3, MOGA 1.4 or later").
+- **A major version may change meaning**, and comes with `moga migrate`, which rewrites a project to it and checks the
+  result by drawing the same frames (the 0.x → 1.0 converter, `engine/convert.ts`, is the first of these).
+- **Types for editors** are published as `@moga/format` at the same version (generated from the engine's table of
+  elements, attributes and functions): a project's `tsconfig.json` names it, so any editor completes attributes and
+  underlines a wrong one before MOGA sees the file. The types are help; the engine's check is the authority.
+
+<a id="check"></a>
+
+## Checking and errors
+
+One checker, the engine's (Rust, the same natively, in Wasm and behind MCP): `moga check [files] [--json]`, the MCP
+operation `check_source`, and every operation that writes a TSX file. Each finding is the diagnostic the engine already
+writes (`engine/src/format.rs` `Diagnostic`):
+
+```json
+{
+  "file": "compositions/launch.tsx",
+  "severity": "error",
+  "code": "unknown-prop",
+  "message": "<Text> has no attribute `colour`",
+  "line": 9,
+  "column": 73,
+  "endLine": 9,
+  "endColumn": 79,
+  "element": "launch/title",
+  "expected": "an attribute of <Text>: text, x, y, size, weight, color, …",
+  "suggestion": "color",
+  "fix": { "start": 412, "end": 418, "text": "color" }
+}
+```
+
+- **Codes are stable**: a code is never renamed or reused; an agent acts on the code, a person reads the message.
+  They are listed with an example and the fix in `docs/format/errors.md` (to write), generated from the engine.
+- **Small slips are fixed, and the fix says so** (a missing unit, a colour in another notation, a missing id):
+  `moga check --fix` applies every `fix`.
+- **A check answers with a frame when asked**, so an agent sees what it drew without a person
+  ([errors and lint](gpu-engine.md#components-and-code-the-engines-own-element-format)).
+- Exit code 1 when any error is found, so CI can gate on it.
+
+<a id="gate"></a>
+
+## Only what checks may come in
+
+Every way a file enters a project compiles it first, and refuses the whole import with its diagnostics when anything
+is an error: `import_package`, `hub_import`, `open_pack`, `put_component`, a project package, and the converter. The
+Hub runs the same check on publish (the engine's Wasm in the Worker), so nothing that does not compile is ever listed,
+and its listing says the format version it needs. A component written for 0.x (a custom element drawing DOM) is not
+the 1.0 format: it comes in only through the converter, or as a code element of its own.
+
+<a id="outside"></a>
+
+## How someone outside MOGA starts
+
+- **A person**: `npx moga-studio init my-film` makes a project with `@moga/format` and a `tsconfig.json`; they write
+  in their own editor; `moga check`, `moga preview compositions/launch.tsx --at 2.5`, `moga render`. The Studio opens
+  the same folder.
+- **An agent**: the spec, the element table and the error codes are served where agents already look: `read_spec`
+  on the Hub's MCP server, `/llms.txt`, and the `component` skill; `moga mcp` gives them `check_source` and `look`.
+  An agent edits files with its own file tools or through operations; both land in the same files and the same sync.
+- **Sharing**: a component or a composition is published as a package, as today ([packages](../../AGENTS.md)); the
+  Hub's page for it shows it playing from the same source.
+
+This contract is MOGA's own. The [motion component spec](../motion-spec.md) stays the contract for components drawn
+by other hosts (React, Remotion, a web page) through the player; producing that from a 1.0 component is
+[open](#open).
+
+---
+
+<a id="sync"></a>
+
+# Part 2: syncing TSX projects in the cloud
+
+<a id="must"></a>
+
+## What must hold
+
+The rules of live sync today stay the rules: one room per project decides the order, the later change to one value
+wins and both sides are told ([offline](sync.md#offline)), edits to different values never touch each other, nothing
+is lost on a reconnect or a restart ([reconnect](sync.md#reconnect)), undo is per copy, an agent's edit syncs like a
+person's, and every copy ends with the same project. For TSX that adds:
+
+1. **An agent rewriting a whole file** (reflowed, attributes reordered, one value changed) must not undo what a
+   person dragged meanwhile in that file. This is the common case: agents write whole files.
+2. **A file that does not parse** (an agent half way through, a person typing) must never reach other copies.
+3. **Comments and the order of elements** sync; the order of elements is their stacking.
+4. **The bytes agree** on every copy, because a package's hash, a git diff and the Hub's view are of bytes.
+
+<a id="options"></a>
+
+## The ways weighed
+
+| Way                                                                                       | Verdict                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **A. The whole file, later write wins** (how components' source syncs today)              | Loses any concurrent edit in the same file (4/12). Fails rule 1 outright.                                                                                                                                                                                                      |
+| **B. Line three-way merge** against the last agreed version (git)                         | Conflicts whenever two edits share a line, and one element is one line (5/12). A conflict needs a person, which live sync never asks for.                                                                                                                                      |
+| **C. The text as a CRDT** (Yjs, Automerge text)                                           | Always converges, but to text nobody wrote: two people setting `x` to 300 and 320 get `3300`; a delete beside an edit leaves a file that does not parse; a move duplicates an element (8/12 with two broken). It would also replace the room ([why not a CRDT](sync.md#room)). |
+| **D. Parse, merge per element and attribute, splice into the text** (the room keeps text) | Every scenario holds (12/12). The room must parse and print TSX for every change, in the Worker.                                                                                                                                                                               |
+| **E. Parse into a tree, sync the tree, print the file** (the room keeps the tree as JSON) | Every scenario holds (12/12) with `core/sync-patch.ts` unchanged. The room never parses; every copy converts at its edge.                                                                                                                                                      |
+| **F. A CRDT on the tree** (Automerge or Loro holding the tree)                            | The merge E gets from the room, bought again with a second document model and none of the [checked properties](sync.md#reconnect). Not needed: MOGA's edits are coarse and the room already orders them.                                                                       |
+
+<a id="recommend"></a>
+
+## Recommended: the tree syncs, the file is printed (E)
+
+Each TSX file has a **tree**: its elements by id (tag, attributes, the comment lines above it, children in order), its
+`params` by id, its imports and `meta`. A value the tree cannot read further (an expression, a keyframe list) is kept
+as its source text, printed canonically. The tree is plain JSON in exactly the shapes `core/sync-patch.ts` already
+merges: children are an id-keyed array (`#<id>`, order a change of its own), attributes are properties.
+
+- **The room keeps the tree, not the text.** Its storage, its revisions, its catch-up and every message stay as they
+  are; a TSX file is one more kind of file in [the table](sync.md#kinds): `compositions/*.tsx`,
+  `components/**/*.tsx`: read as TSX, merged per element and attribute. The room never parses TSX.
+- **A copy converts at its edge.** When an operation, an agent's file tool or an editor has written a file, the copy
+  parses it (the engine's parser), takes the tree, and diffs it against its shadow's tree as it diffs JSON today. When
+  the room sends a change, the copy applies it to its tree and writes the file. The sync layer stays TypeScript
+  (`ops/live-copy.ts`, the room, Effect where it already is); only the parser and printer are the engine's, through
+  its Wasm (browser, Worker, phone) or native binding.
+- **The printer is canonical** (as `gofmt` is): one layout for a given tree, owned and versioned by the engine, the
+  same in every copy. Every write of a TSX file through MOGA is printed so; a file written outside MOGA is printed so
+  the first time it syncs. So the bytes agree on every copy (rule 4), and layout is never a change: an agent's reflow
+  of a whole file sends only what it changed in meaning (rule 1). Attributes print in a fixed order (id, then the
+  element's declared order), because the order of an object's keys is not something sync carries (the A/B found this:
+  without it two copies kept the same tree in different bytes). The A/B used Prettier as a stand-in; Prettier itself
+  is not used, since its layout changes between its versions and copies on different versions would disagree.
+- **Comments are in the tree**: the comment lines above an element are its `lead`, those inside `params` are a
+  parameter's; they sync and print like any value. A comment anywhere else (inside an expression, at the end of a
+  line) is moved by the printer to the nearest place the tree keeps, and lint says so once.
+- **A file that does not parse is not sent** (rule 2). The copy keeps it on its disk, says "未同步：compositions/launch.tsx
+  第 12 行有错误" in the Studio and answers the same through MCP, and sends it once it parses. A file that parses but
+  has check errors (an unknown attribute) syncs: it is the person's work in progress, and every copy shows the same
+  errors.
+- **Concurrent values** follow today's rule: the later change to one attribute wins, and the `over` notice tells both
+  sides ([offline](sync.md#offline)). One expression or one attribute's keyframes is one value: two people changing
+  different numbers in one expression keep the later one. (Text merge inside a single expression could keep both; it
+  is left out until someone asks, because a merged expression can be valid and wrong.)
+- **The same id added on two copies at once** (both agents add `title` under the same parent): the copy whose change
+  lands second has its element renamed (`title-2`) when it takes the room's tree, its references in the file renamed
+  with it, and is told. Without this, the later add would replace the earlier element whole.
+- **What the Hub serves from the room** (a cloud project's view, its public link, `read_file` on the remote MCP
+  server, the remote MCP engine's file system) prints the tree with the engine's Wasm in the Worker, once per read.
+
+Why E over D: both merge the same way, and D puts a parser and printer in the room's hot path, every change, in the
+Worker; E keeps the room byte-for-byte the room that is built and [model-checked](sync.md#reconnect), and moves all
+TSX knowledge to the edges, where the engine already is. What E must prove instead is that the tree loses nothing:
+printing a file's tree and reading it again gives the same tree. The A/B checks that on all 33 composition files the
+engine has today (its fixtures and the 23 compositions of the converted sample project); it becomes a test over every
+example project before anything ships.
+
+<a id="unchanged"></a>
+
+## What does not change
+
+The room, revisions, joining and catch-up, offline replay, the `over` notice, the reconnect fence and kept copy ids,
+undo per copy, media, chats, presence, end-to-end encryption of documents when it comes (a tree's values are sealed as
+JSON's are), and the formal models in `formal/sync` and `formal/keys`: their subject is changes per property, which is
+what a TSX file becomes. The one new behaviour, renaming a colliding id, gets a case in the sync model before it is
+built.
+
+<a id="ab"></a>
+
+## The A/B
+
+`bench/tsx-sync/ab.ts` runs each way on the same twelve scenarios: two copies edit one composition at once, one change
+reaches the room first, the other copy takes it and sends its own on top, as live sync does. A scenario passes when
+both edits are kept (or, for a true conflict, one of them whole), the file parses, and every copy ends with the same
+bytes.
+
+| Scenario                                                     | Whole file | Line merge | Yjs text       | Tree, splices | Tree as JSON |
+| ------------------------------------------------------------ | ---------- | ---------- | -------------- | ------------- | ------------ |
+| 1 Different attributes of one element, one line              | lost one   | conflict   | ✓              | ✓             | ✓            |
+| 2 A keyframe added, another attribute changed                | lost one   | ✓          | ✓              | ✓             | ✓            |
+| 3 An agent reflows an element and edits it; a person drags   | lost one   | conflict   | ✓              | ✓             | ✓            |
+| 4 Both add an element at the same place                      | lost one   | conflict   | ✓              | ✓             | ✓            |
+| 5 One deletes an element, the other edits it                 | ✓          | conflict   | does not parse | ✓             | ✓            |
+| 6 Both set the same value (a true conflict)                  | ✓          | conflict   | `3300`         | ✓             | ✓            |
+| 7 Two numbers in one expression                              | ✓          | conflict   | ✓              | ✓ (later)     | ✓ (later)    |
+| 8 A comment added, the element edited                        | lost one   | ✓          | ✓              | ✓             | ✓            |
+| 9 An agent reprints the whole file and edits; a person drags | lost one   | conflict   | ✓              | ✓             | ✓            |
+| 10 Five edits each while offline                             | lost 5     | conflict   | ✓              | ✓             | ✓            |
+| 11 One moves an element, the other edits it                  | lost one   | conflict   | lost one       | ✓             | ✓            |
+| 12 Both move the same element to different places            | ✓          | duplicated | duplicated     | ✓             | ✓            |
+| **Passed**                                                   | 4          | 5          | 8              | **12**        | **12**       |
+
+Cost, on the largest file the converter writes today (468 KB, 425 elements, every keyframe of every frame): oxc parses
+it in 16 ms in Node; building the tree in JavaScript from oxc's output takes the rest of 70 to 90 ms, which the engine
+does natively. Files written with authored eases (`kf`, [accepted](gpu-engine.md#parameters-a-person-can-tune-in-what-an-ai-wrote-accepted-not-built))
+are a tenth of that size. The gate before building: parse and print through the engine's Wasm in a browser and on a
+phone stay under one frame (16 ms) for a 50 KB file.
+
+<a id="order"></a>
+
+## Order of work
+
+1. The engine exposes `tree(text)`, `print(tree)` and their diagnostics to TypeScript (native and Wasm), with the
+   round-trip test over every example project and every converted one.
+2. `ops/sync-kinds.ts` gets the TSX row; `ops/live-copy.ts` converts at the edge; a file that does not parse waits.
+3. The id-collision rename, checked in `formal/sync` first.
+4. The Hub prints trees for its views and the remote MCP engine.
+5. `@moga/format` types, `moga check`, `moga init`, the errors page, and the import gate on every way in.
+
+<a id="open"></a>
+
+## Open questions
+
+- **Canonical layout means a person's own layout does not survive a save** (as with `gofmt`). The engine's plan
+  promised that write-back keeps formatting ([spans](gpu-engine.md#how-write-back-finds-the-source-spans-not-a-reprint)).
+  The alternative keeps each copy's layout and agrees only on the tree: bytes then differ between devices, and a
+  package's hash depends on which device packed it. Recommended: canonical.
+- **Assets folded into components** (one kind of file); the glossary's _Asset_ changes with it.
+- **Producing a web component** (the [motion spec](../motion-spec.md) contract) from a 1.0 component, so the shadcn
+  registry and `@moga/player` keep working: the engine's Wasm drawing into a canvas inside the element is the
+  likely way.
+- **A keyframe's own identity**: today one attribute's keyframes are one value; two people adding different keyframes
+  to one attribute at once keep the later list. Ids per keyframe would keep both, at the cost of an id on every key.
