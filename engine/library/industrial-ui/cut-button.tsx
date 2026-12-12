@@ -14,6 +14,7 @@ export const params = {
   pressAt: { type: 'number', default: 1.4, min: 0, group: 'Timing' },
   pointer: { type: 'number', default: 1, min: 0, max: 1, group: 'Look' },
   exit: { type: 'string', default: 'none', group: 'Look' },
+  rate: { type: 'number', default: 60, min: 1, group: 'Clock' },
   boxW: { type: 'number', default: 640, group: 'Box' },
   boxH: { type: 'number', default: 300, group: 'Box' },
   ink: { type: 'color', default: 'light-dark(#161616, #EDEDED)', group: 'Colour' },
@@ -28,18 +29,18 @@ export default () => (
   <Group
     id="exit"
     opacity={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return exit === 'fade' ? 1 - k : 1;
     }}
     x={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return -boxW / 2 + left - (exit === 'wipe' ? k * 24 : 0);
     }}
     y={(t) => -boxH / 2 - boxH}
     w={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return 2 * boxW - left;
     }}
@@ -49,7 +50,8 @@ export default () => (
     <Group
       id="box"
       x={(t) => {
-        const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+        const k =
+          exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
         const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
         return -left;
       }}
@@ -58,8 +60,8 @@ export default () => (
       <Group
         id="state"
         x={0}
-        y={(t) => (1 - ease('out(5)', clamp((t - 0) / 0.32, 0, 1))) * 10 * (boxW / 640)}
-        opacity={(t) => clamp(ease('out(5)', clamp((t - 0) / 0.32, 0, 1)) * 1.6, 0, 1)}
+        y={(t) => (1 - ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0) / 0.32, 0, 1))) * 10 * (boxW / 640)}
+        opacity={(t) => clamp(ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0) / 0.32, 0, 1)) * 1.6, 0, 1)}
       >
         <Group id="state-card" clip w={(t) => 270 * (boxW / 640)} h={(t) => 200 * (boxW / 640)}>
           <Rect
@@ -81,8 +83,17 @@ export default () => (
             letterSpacing={0.14}
             lineHeight={1.574}
             color={ink2}
-            typed={(t) => len(stateLabel) * min(1, clamp((t - 0.05) / 0.36, 0, 1) * 1.6)}
-            hold
+            stretch={125}
+            upper
+            split="chars"
+            glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+            unitGlyph={(t, u, units) => {
+              const k = clamp((t - 0.05) / 0.36, 0, 1);
+              const settled = floor(units * k + 0.000001);
+              const shown = -floor(-(units * min(1, k * 1.6)));
+              const f = floor(floor(t * rate + 0.000001) / 2);
+              return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(3 * 7919 + f, u - settled) * 40);
+            }}
             x={(t) => 0.07 * (270 * (boxW / 640)) + size('state-label').w / 2}
             y={(t) => 22 * (boxW / 640) + size('state-label').h / 2}
           />
@@ -113,8 +124,11 @@ export default () => (
       <Group
         id="act"
         x={(t) => boxW - 270 * (boxW / 640)}
-        y={(t) => (1 - ease('out(5)', clamp((t - 0.1) / 0.32, 0, 1))) * 10 * (boxW / 640) + (t >= pressAt && t < pressAt + 0.1 ? 3 * (boxW / 640) : 0)}
-        opacity={(t) => clamp(ease('out(5)', clamp((t - 0.1) / 0.32, 0, 1)) * 1.6, 0, 1)}
+        y={(t) =>
+          (1 - ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.1) / 0.32, 0, 1))) * 10 * (boxW / 640) +
+          (t >= pressAt && t < pressAt + 0.1 ? 3 * (boxW / 640) : 0)
+        }
+        opacity={(t) => clamp(ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.1) / 0.32, 0, 1)) * 1.6, 0, 1)}
       >
         <Group id="act-card" clip w={(t) => 270 * (boxW / 640)} h={(t) => 200 * (boxW / 640)} mask="inverse">
           <Path id="act-corner" d="M-1,0H0V1Z" fill="#fff" x={(t) => 270 * (boxW / 640)} scale={(t) => 30 * (boxW / 640)} />
@@ -131,8 +145,8 @@ export default () => (
             fill={signal}
             y={(t) => (200 * (boxW / 640)) / 2}
             h={(t) => 200 * (boxW / 640)}
-            w={(t) => ease('inOut(4)', clamp((t - pressAt) / 0.28, 0, 1)) * (270 * (boxW / 640))}
-            x={(t) => (ease('inOut(4)', clamp((t - pressAt) / 0.28, 0, 1)) * (270 * (boxW / 640))) / 2}
+            w={(t) => ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt) / 0.28, 0, 1)) * (270 * (boxW / 640))}
+            x={(t) => (ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt) / 0.28, 0, 1)) * (270 * (boxW / 640))) / 2}
           />
           <Text
             id="act-label"
@@ -143,11 +157,20 @@ export default () => (
             letterSpacing={0.14}
             lineHeight={1.574}
             color={ink2}
-            typed={(t) => len(actLabel) * min(1, clamp((t - 0.15) / 0.36, 0, 1) * 1.6)}
-            hold
+            stretch={125}
+            upper
+            split="chars"
+            glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+            unitGlyph={(t, u, units) => {
+              const k = clamp((t - 0.15) / 0.36, 0, 1);
+              const settled = floor(units * k + 0.000001);
+              const shown = -floor(-(units * min(1, k * 1.6)));
+              const f = floor(floor(t * rate + 0.000001) / 2);
+              return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(5 * 7919 + f, u - settled) * 40);
+            }}
             x={(t) => 0.07 * (270 * (boxW / 640)) + size('act-label').w / 2}
             y={(t) => 22 * (boxW / 640) + size('act-label').h / 2}
-            opacity={(t) => (ease('inOut(4)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.3 ? 0 : 1)}
+            opacity={(t) => (ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.3 ? 0 : 1)}
           />
           <Text
             id="act-label-on"
@@ -158,11 +181,20 @@ export default () => (
             letterSpacing={0.14}
             lineHeight={1.574}
             color={onSignal}
-            typed={(t) => len(actLabel) * min(1, clamp((t - 0.15) / 0.36, 0, 1) * 1.6)}
-            hold
+            stretch={125}
+            upper
+            split="chars"
+            glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+            unitGlyph={(t, u, units) => {
+              const k = clamp((t - 0.15) / 0.36, 0, 1);
+              const settled = floor(units * k + 0.000001);
+              const shown = -floor(-(units * min(1, k * 1.6)));
+              const f = floor(floor(t * rate + 0.000001) / 2);
+              return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(5 * 7919 + f, u - settled) * 40);
+            }}
             x={(t) => 0.07 * (270 * (boxW / 640)) + size('act-label-on').w / 2}
             y={(t) => 22 * (boxW / 640) + size('act-label-on').h / 2}
-            opacity={(t) => (ease('inOut(4)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.3 ? 1 : 0)}
+            opacity={(t) => (ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.3 ? 1 : 0)}
           />
           <Text
             id="act-title"
@@ -174,7 +206,7 @@ export default () => (
             color={ink}
             x={(t) => 0.07 * (270 * (boxW / 640)) + size('act-title').w / 2}
             y={(t) => 56 * (boxW / 640) + size('act-title').h / 2}
-            opacity={(t) => (ease('inOut(4)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.4 ? 0 : 1)}
+            opacity={(t) => (ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.4 ? 0 : 1)}
           />
           <Text
             id="act-title-on"
@@ -186,7 +218,7 @@ export default () => (
             color={onSignal}
             x={(t) => 0.07 * (270 * (boxW / 640)) + size('act-title-on').w / 2}
             y={(t) => 56 * (boxW / 640) + size('act-title-on').h / 2}
-            opacity={(t) => (ease('inOut(4)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.4 ? 1 : 0)}
+            opacity={(t) => (ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt) / 0.28, 0, 1)) > 0.4 ? 1 : 0)}
           />
           <Text
             id="act-done"
@@ -197,8 +229,15 @@ export default () => (
             weight={700}
             lineHeight={1.448}
             color={onSignal}
-            typed={(t) => len(actDone) * min(1, clamp((t - pressAt - 0.18) / 0.36, 0, 1) * 1.6)}
-            hold
+            split="chars"
+            glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+            unitGlyph={(t, u, units) => {
+              const k = clamp((t - pressAt - 0.18) / 0.36, 0, 1);
+              const settled = floor(units * k + 0.000001);
+              const shown = -floor(-(units * min(1, k * 1.6)));
+              const f = floor(floor(t * rate + 0.000001) / 2);
+              return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(7 * 7919 + f, u - settled) * 40);
+            }}
             x={(t) => 0.07 * (270 * (boxW / 640)) + size('act-done').w / 2}
             y={(t) => 146 * (boxW / 640) + size('act-done').h / 2}
           />
@@ -212,7 +251,7 @@ export default () => (
         weight={700}
         lineHeight={1.448}
         color={ink}
-        opacity={(t) => ease('out(5)', clamp((t - 0.3) / 0.4, 0, 1))}
+        opacity={(t) => ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.3) / 0.4, 0, 1))}
         x={(t) => 0 + size('caption').w / 2}
         y={(t) => 200 * (boxW / 640) + 34 * (boxW / 640) + size('caption').h / 2}
       />
@@ -224,11 +263,15 @@ export default () => (
         stroke={panel}
         strokeWidth={1.4}
         x={(t) =>
-          mix(boxW + 30 * (boxW / 640), boxW - 270 * (boxW / 640) + 270 * (boxW / 640) * 0.55, ease('inOut(4)', clamp((t - pressAt - 0.7) / 0.62, 0, 1)))
+          mix(
+            boxW + 30 * (boxW / 640),
+            boxW - 270 * (boxW / 640) + 270 * (boxW / 640) * 0.55,
+            ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt - 0.7) / 0.62, 0, 1)),
+          )
         }
-        y={(t) => mix(boxH + 20 * (boxW / 640), 200 * (boxW / 640) * 0.62, ease('inOut(4)', clamp((t - pressAt - 0.7) / 0.62, 0, 1)))}
+        y={(t) => mix(boxH + 20 * (boxW / 640), 200 * (boxW / 640) * 0.62, ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt - 0.7) / 0.62, 0, 1)))}
         scale={(t) => (34 * (boxW / 640) * (t >= pressAt && t < pressAt + 0.1 ? 0.88 : 1)) / 24}
-        opacity={(t) => clamp(ease('inOut(4)', clamp((t - pressAt - 0.7) / 0.62, 0, 1)) * 3, 0, 1)}
+        opacity={(t) => clamp(ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - pressAt - 0.7) / 0.62, 0, 1)) * 3, 0, 1)}
       />
     </Group>
   </Group>

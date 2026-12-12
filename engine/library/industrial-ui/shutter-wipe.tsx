@@ -18,6 +18,7 @@ export const params = {
   direction: { type: 'string', default: 'left', group: 'Look' },
   label: { type: 'string', default: '', group: 'Text' },
   seed: { type: 'number', default: 11, group: 'Look' },
+  rate: { type: 'number', default: 60, min: 1, group: 'Clock' },
   hold: { type: 'number', default: 0.12, min: 0, group: 'Timing' },
   spread: { type: 'number', default: 0.4, min: 0, max: 0.8, group: 'Timing' },
   progress: { type: 'number', default: -1, min: -1, max: 2, group: 'Timing' },
@@ -37,8 +38,8 @@ export default () => (
         opacity={(t, i) =>
           !(
             palette === 'mix' &&
-            (floor(rand(floor(seed + 0.5) * 131 + 3 * clamp(floor(bars + 0.5), 2, 24)) * clamp(floor(bars + 0.5), 2, 24)) === i ||
-              floor(rand(floor(seed + 0.5) * 131 + 3 * clamp(floor(bars + 0.5), 2, 24) + 1) * clamp(floor(bars + 0.5), 2, 24)) === i)
+            (floor(seeded(floor(seed + 0.5) + 1, 3 * clamp(floor(bars + 0.5), 2, 24)) * clamp(floor(bars + 0.5), 2, 24)) === i ||
+              floor(seeded(floor(seed + 0.5) + 1, 3 * clamp(floor(bars + 0.5), 2, 24) + 1) * clamp(floor(bars + 0.5), 2, 24)) === i)
           )
             ? 1
             : 0
@@ -51,10 +52,10 @@ export default () => (
           const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
           const n = clamp(floor(bars + 0.5), 2, 24);
           const sp = clamp(spread, 0, 0.8);
-          const din = rand(floor(seed + 0.5) * 131 + n + i) * sp;
-          const dout = rand(floor(seed + 0.5) * 131 + 2 * n + i) * sp;
-          const cin = ease('inOut(4)', clamp((pr - din) / (1 - din), 0, 1));
-          const cout = ease('inOut(4)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
+          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
+          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
+          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
+          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
           const a = direction === 'left' ? (1 - cin) * 1920 : cout * 1920;
           const b = direction === 'left' ? 1920 - cout * 1920 : 1920 - (1 - cin) * 1920;
           return (a + b + 1) / 2 - 960;
@@ -66,65 +67,65 @@ export default () => (
           const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
           const n = clamp(floor(bars + 0.5), 2, 24);
           const sp = clamp(spread, 0, 0.8);
-          const din = rand(floor(seed + 0.5) * 131 + n + i) * sp;
-          const dout = rand(floor(seed + 0.5) * 131 + 2 * n + i) * sp;
-          const cin = ease('inOut(4)', clamp((pr - din) / (1 - din), 0, 1));
-          const cout = ease('inOut(4)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
+          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
+          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
+          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
+          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
           const a = direction === 'left' ? (1 - cin) * 1920 : cout * 1920;
           const b = direction === 'left' ? 1920 - cout * 1920 : 1920 - (1 - cin) * 1920;
           return max(0, b - a + 1);
         }}
         y={(t, i) => {
           const sum =
-            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + rand(floor(seed + 0.5) * 131 + 0) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + rand(floor(seed + 0.5) * 131 + 1) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + rand(floor(seed + 0.5) * 131 + 2) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + rand(floor(seed + 0.5) * 131 + 3) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + rand(floor(seed + 0.5) * 131 + 4) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + rand(floor(seed + 0.5) * 131 + 5) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + rand(floor(seed + 0.5) * 131 + 6) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + rand(floor(seed + 0.5) * 131 + 7) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + rand(floor(seed + 0.5) * 131 + 8) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + rand(floor(seed + 0.5) * 131 + 9) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + rand(floor(seed + 0.5) * 131 + 10) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + rand(floor(seed + 0.5) * 131 + 11) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + rand(floor(seed + 0.5) * 131 + 12) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + rand(floor(seed + 0.5) * 131 + 13) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + rand(floor(seed + 0.5) * 131 + 14) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + rand(floor(seed + 0.5) * 131 + 15) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + rand(floor(seed + 0.5) * 131 + 16) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + rand(floor(seed + 0.5) * 131 + 17) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + rand(floor(seed + 0.5) * 131 + 18) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + rand(floor(seed + 0.5) * 131 + 19) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + rand(floor(seed + 0.5) * 131 + 20) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + rand(floor(seed + 0.5) * 131 + 21) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + rand(floor(seed + 0.5) * 131 + 22) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + rand(floor(seed + 0.5) * 131 + 23) : 0);
+            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0);
           const y = floor(
-            (((i > 0 ? 0.4 + rand(floor(seed + 0.5) * 131 + 0) : 0) +
-              (i > 1 ? 0.4 + rand(floor(seed + 0.5) * 131 + 1) : 0) +
-              (i > 2 ? 0.4 + rand(floor(seed + 0.5) * 131 + 2) : 0) +
-              (i > 3 ? 0.4 + rand(floor(seed + 0.5) * 131 + 3) : 0) +
-              (i > 4 ? 0.4 + rand(floor(seed + 0.5) * 131 + 4) : 0) +
-              (i > 5 ? 0.4 + rand(floor(seed + 0.5) * 131 + 5) : 0) +
-              (i > 6 ? 0.4 + rand(floor(seed + 0.5) * 131 + 6) : 0) +
-              (i > 7 ? 0.4 + rand(floor(seed + 0.5) * 131 + 7) : 0) +
-              (i > 8 ? 0.4 + rand(floor(seed + 0.5) * 131 + 8) : 0) +
-              (i > 9 ? 0.4 + rand(floor(seed + 0.5) * 131 + 9) : 0) +
-              (i > 10 ? 0.4 + rand(floor(seed + 0.5) * 131 + 10) : 0) +
-              (i > 11 ? 0.4 + rand(floor(seed + 0.5) * 131 + 11) : 0) +
-              (i > 12 ? 0.4 + rand(floor(seed + 0.5) * 131 + 12) : 0) +
-              (i > 13 ? 0.4 + rand(floor(seed + 0.5) * 131 + 13) : 0) +
-              (i > 14 ? 0.4 + rand(floor(seed + 0.5) * 131 + 14) : 0) +
-              (i > 15 ? 0.4 + rand(floor(seed + 0.5) * 131 + 15) : 0) +
-              (i > 16 ? 0.4 + rand(floor(seed + 0.5) * 131 + 16) : 0) +
-              (i > 17 ? 0.4 + rand(floor(seed + 0.5) * 131 + 17) : 0) +
-              (i > 18 ? 0.4 + rand(floor(seed + 0.5) * 131 + 18) : 0) +
-              (i > 19 ? 0.4 + rand(floor(seed + 0.5) * 131 + 19) : 0) +
-              (i > 20 ? 0.4 + rand(floor(seed + 0.5) * 131 + 20) : 0) +
-              (i > 21 ? 0.4 + rand(floor(seed + 0.5) * 131 + 21) : 0) +
-              (i > 22 ? 0.4 + rand(floor(seed + 0.5) * 131 + 22) : 0) +
-              (i > 23 ? 0.4 + rand(floor(seed + 0.5) * 131 + 23) : 0)) /
+            (((i > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
+              (i > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
+              (i > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
+              (i > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
+              (i > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
+              (i > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
+              (i > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
+              (i > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
+              (i > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
+              (i > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
+              (i > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
+              (i > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
+              (i > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
+              (i > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
+              (i > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
+              (i > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
+              (i > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
+              (i > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
+              (i > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
+              (i > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
+              (i > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
+              (i > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
+              (i > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
+              (i > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0)) /
               sum) *
               1080,
           );
@@ -132,30 +133,30 @@ export default () => (
             -floor(
               -(
                 (0.4 +
-                  (i === 0 ? rand(floor(seed + 0.5) * 131 + 0) : 0) +
-                  (i === 1 ? rand(floor(seed + 0.5) * 131 + 1) : 0) +
-                  (i === 2 ? rand(floor(seed + 0.5) * 131 + 2) : 0) +
-                  (i === 3 ? rand(floor(seed + 0.5) * 131 + 3) : 0) +
-                  (i === 4 ? rand(floor(seed + 0.5) * 131 + 4) : 0) +
-                  (i === 5 ? rand(floor(seed + 0.5) * 131 + 5) : 0) +
-                  (i === 6 ? rand(floor(seed + 0.5) * 131 + 6) : 0) +
-                  (i === 7 ? rand(floor(seed + 0.5) * 131 + 7) : 0) +
-                  (i === 8 ? rand(floor(seed + 0.5) * 131 + 8) : 0) +
-                  (i === 9 ? rand(floor(seed + 0.5) * 131 + 9) : 0) +
-                  (i === 10 ? rand(floor(seed + 0.5) * 131 + 10) : 0) +
-                  (i === 11 ? rand(floor(seed + 0.5) * 131 + 11) : 0) +
-                  (i === 12 ? rand(floor(seed + 0.5) * 131 + 12) : 0) +
-                  (i === 13 ? rand(floor(seed + 0.5) * 131 + 13) : 0) +
-                  (i === 14 ? rand(floor(seed + 0.5) * 131 + 14) : 0) +
-                  (i === 15 ? rand(floor(seed + 0.5) * 131 + 15) : 0) +
-                  (i === 16 ? rand(floor(seed + 0.5) * 131 + 16) : 0) +
-                  (i === 17 ? rand(floor(seed + 0.5) * 131 + 17) : 0) +
-                  (i === 18 ? rand(floor(seed + 0.5) * 131 + 18) : 0) +
-                  (i === 19 ? rand(floor(seed + 0.5) * 131 + 19) : 0) +
-                  (i === 20 ? rand(floor(seed + 0.5) * 131 + 20) : 0) +
-                  (i === 21 ? rand(floor(seed + 0.5) * 131 + 21) : 0) +
-                  (i === 22 ? rand(floor(seed + 0.5) * 131 + 22) : 0) +
-                  (i === 23 ? rand(floor(seed + 0.5) * 131 + 23) : 0)) /
+                  (i === 0 ? seeded(floor(seed + 0.5) + 1, 0) : 0) +
+                  (i === 1 ? seeded(floor(seed + 0.5) + 1, 1) : 0) +
+                  (i === 2 ? seeded(floor(seed + 0.5) + 1, 2) : 0) +
+                  (i === 3 ? seeded(floor(seed + 0.5) + 1, 3) : 0) +
+                  (i === 4 ? seeded(floor(seed + 0.5) + 1, 4) : 0) +
+                  (i === 5 ? seeded(floor(seed + 0.5) + 1, 5) : 0) +
+                  (i === 6 ? seeded(floor(seed + 0.5) + 1, 6) : 0) +
+                  (i === 7 ? seeded(floor(seed + 0.5) + 1, 7) : 0) +
+                  (i === 8 ? seeded(floor(seed + 0.5) + 1, 8) : 0) +
+                  (i === 9 ? seeded(floor(seed + 0.5) + 1, 9) : 0) +
+                  (i === 10 ? seeded(floor(seed + 0.5) + 1, 10) : 0) +
+                  (i === 11 ? seeded(floor(seed + 0.5) + 1, 11) : 0) +
+                  (i === 12 ? seeded(floor(seed + 0.5) + 1, 12) : 0) +
+                  (i === 13 ? seeded(floor(seed + 0.5) + 1, 13) : 0) +
+                  (i === 14 ? seeded(floor(seed + 0.5) + 1, 14) : 0) +
+                  (i === 15 ? seeded(floor(seed + 0.5) + 1, 15) : 0) +
+                  (i === 16 ? seeded(floor(seed + 0.5) + 1, 16) : 0) +
+                  (i === 17 ? seeded(floor(seed + 0.5) + 1, 17) : 0) +
+                  (i === 18 ? seeded(floor(seed + 0.5) + 1, 18) : 0) +
+                  (i === 19 ? seeded(floor(seed + 0.5) + 1, 19) : 0) +
+                  (i === 20 ? seeded(floor(seed + 0.5) + 1, 20) : 0) +
+                  (i === 21 ? seeded(floor(seed + 0.5) + 1, 21) : 0) +
+                  (i === 22 ? seeded(floor(seed + 0.5) + 1, 22) : 0) +
+                  (i === 23 ? seeded(floor(seed + 0.5) + 1, 23) : 0)) /
                 sum
               ) * 1080,
             ) + 1;
@@ -163,58 +164,58 @@ export default () => (
         }}
         h={(t, i) => {
           const sum =
-            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + rand(floor(seed + 0.5) * 131 + 0) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + rand(floor(seed + 0.5) * 131 + 1) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + rand(floor(seed + 0.5) * 131 + 2) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + rand(floor(seed + 0.5) * 131 + 3) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + rand(floor(seed + 0.5) * 131 + 4) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + rand(floor(seed + 0.5) * 131 + 5) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + rand(floor(seed + 0.5) * 131 + 6) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + rand(floor(seed + 0.5) * 131 + 7) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + rand(floor(seed + 0.5) * 131 + 8) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + rand(floor(seed + 0.5) * 131 + 9) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + rand(floor(seed + 0.5) * 131 + 10) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + rand(floor(seed + 0.5) * 131 + 11) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + rand(floor(seed + 0.5) * 131 + 12) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + rand(floor(seed + 0.5) * 131 + 13) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + rand(floor(seed + 0.5) * 131 + 14) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + rand(floor(seed + 0.5) * 131 + 15) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + rand(floor(seed + 0.5) * 131 + 16) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + rand(floor(seed + 0.5) * 131 + 17) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + rand(floor(seed + 0.5) * 131 + 18) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + rand(floor(seed + 0.5) * 131 + 19) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + rand(floor(seed + 0.5) * 131 + 20) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + rand(floor(seed + 0.5) * 131 + 21) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + rand(floor(seed + 0.5) * 131 + 22) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + rand(floor(seed + 0.5) * 131 + 23) : 0);
+            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0);
           return (
             -floor(
               -(
                 (0.4 +
-                  (i === 0 ? rand(floor(seed + 0.5) * 131 + 0) : 0) +
-                  (i === 1 ? rand(floor(seed + 0.5) * 131 + 1) : 0) +
-                  (i === 2 ? rand(floor(seed + 0.5) * 131 + 2) : 0) +
-                  (i === 3 ? rand(floor(seed + 0.5) * 131 + 3) : 0) +
-                  (i === 4 ? rand(floor(seed + 0.5) * 131 + 4) : 0) +
-                  (i === 5 ? rand(floor(seed + 0.5) * 131 + 5) : 0) +
-                  (i === 6 ? rand(floor(seed + 0.5) * 131 + 6) : 0) +
-                  (i === 7 ? rand(floor(seed + 0.5) * 131 + 7) : 0) +
-                  (i === 8 ? rand(floor(seed + 0.5) * 131 + 8) : 0) +
-                  (i === 9 ? rand(floor(seed + 0.5) * 131 + 9) : 0) +
-                  (i === 10 ? rand(floor(seed + 0.5) * 131 + 10) : 0) +
-                  (i === 11 ? rand(floor(seed + 0.5) * 131 + 11) : 0) +
-                  (i === 12 ? rand(floor(seed + 0.5) * 131 + 12) : 0) +
-                  (i === 13 ? rand(floor(seed + 0.5) * 131 + 13) : 0) +
-                  (i === 14 ? rand(floor(seed + 0.5) * 131 + 14) : 0) +
-                  (i === 15 ? rand(floor(seed + 0.5) * 131 + 15) : 0) +
-                  (i === 16 ? rand(floor(seed + 0.5) * 131 + 16) : 0) +
-                  (i === 17 ? rand(floor(seed + 0.5) * 131 + 17) : 0) +
-                  (i === 18 ? rand(floor(seed + 0.5) * 131 + 18) : 0) +
-                  (i === 19 ? rand(floor(seed + 0.5) * 131 + 19) : 0) +
-                  (i === 20 ? rand(floor(seed + 0.5) * 131 + 20) : 0) +
-                  (i === 21 ? rand(floor(seed + 0.5) * 131 + 21) : 0) +
-                  (i === 22 ? rand(floor(seed + 0.5) * 131 + 22) : 0) +
-                  (i === 23 ? rand(floor(seed + 0.5) * 131 + 23) : 0)) /
+                  (i === 0 ? seeded(floor(seed + 0.5) + 1, 0) : 0) +
+                  (i === 1 ? seeded(floor(seed + 0.5) + 1, 1) : 0) +
+                  (i === 2 ? seeded(floor(seed + 0.5) + 1, 2) : 0) +
+                  (i === 3 ? seeded(floor(seed + 0.5) + 1, 3) : 0) +
+                  (i === 4 ? seeded(floor(seed + 0.5) + 1, 4) : 0) +
+                  (i === 5 ? seeded(floor(seed + 0.5) + 1, 5) : 0) +
+                  (i === 6 ? seeded(floor(seed + 0.5) + 1, 6) : 0) +
+                  (i === 7 ? seeded(floor(seed + 0.5) + 1, 7) : 0) +
+                  (i === 8 ? seeded(floor(seed + 0.5) + 1, 8) : 0) +
+                  (i === 9 ? seeded(floor(seed + 0.5) + 1, 9) : 0) +
+                  (i === 10 ? seeded(floor(seed + 0.5) + 1, 10) : 0) +
+                  (i === 11 ? seeded(floor(seed + 0.5) + 1, 11) : 0) +
+                  (i === 12 ? seeded(floor(seed + 0.5) + 1, 12) : 0) +
+                  (i === 13 ? seeded(floor(seed + 0.5) + 1, 13) : 0) +
+                  (i === 14 ? seeded(floor(seed + 0.5) + 1, 14) : 0) +
+                  (i === 15 ? seeded(floor(seed + 0.5) + 1, 15) : 0) +
+                  (i === 16 ? seeded(floor(seed + 0.5) + 1, 16) : 0) +
+                  (i === 17 ? seeded(floor(seed + 0.5) + 1, 17) : 0) +
+                  (i === 18 ? seeded(floor(seed + 0.5) + 1, 18) : 0) +
+                  (i === 19 ? seeded(floor(seed + 0.5) + 1, 19) : 0) +
+                  (i === 20 ? seeded(floor(seed + 0.5) + 1, 20) : 0) +
+                  (i === 21 ? seeded(floor(seed + 0.5) + 1, 21) : 0) +
+                  (i === 22 ? seeded(floor(seed + 0.5) + 1, 22) : 0) +
+                  (i === 23 ? seeded(floor(seed + 0.5) + 1, 23) : 0)) /
                 sum
               ) * 1080,
             ) + 1
@@ -227,8 +228,8 @@ export default () => (
         id="bar-accent"
         opacity={(t, i) =>
           palette === 'mix' &&
-          (floor(rand(floor(seed + 0.5) * 131 + 3 * clamp(floor(bars + 0.5), 2, 24)) * clamp(floor(bars + 0.5), 2, 24)) === i ||
-            floor(rand(floor(seed + 0.5) * 131 + 3 * clamp(floor(bars + 0.5), 2, 24) + 1) * clamp(floor(bars + 0.5), 2, 24)) === i)
+          (floor(seeded(floor(seed + 0.5) + 1, 3 * clamp(floor(bars + 0.5), 2, 24)) * clamp(floor(bars + 0.5), 2, 24)) === i ||
+            floor(seeded(floor(seed + 0.5) + 1, 3 * clamp(floor(bars + 0.5), 2, 24) + 1) * clamp(floor(bars + 0.5), 2, 24)) === i)
             ? 1
             : 0
         }
@@ -240,10 +241,10 @@ export default () => (
           const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
           const n = clamp(floor(bars + 0.5), 2, 24);
           const sp = clamp(spread, 0, 0.8);
-          const din = rand(floor(seed + 0.5) * 131 + n + i) * sp;
-          const dout = rand(floor(seed + 0.5) * 131 + 2 * n + i) * sp;
-          const cin = ease('inOut(4)', clamp((pr - din) / (1 - din), 0, 1));
-          const cout = ease('inOut(4)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
+          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
+          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
+          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
+          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
           const a = direction === 'left' ? (1 - cin) * 1920 : cout * 1920;
           const b = direction === 'left' ? 1920 - cout * 1920 : 1920 - (1 - cin) * 1920;
           return (a + b + 1) / 2 - 960;
@@ -255,65 +256,65 @@ export default () => (
           const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
           const n = clamp(floor(bars + 0.5), 2, 24);
           const sp = clamp(spread, 0, 0.8);
-          const din = rand(floor(seed + 0.5) * 131 + n + i) * sp;
-          const dout = rand(floor(seed + 0.5) * 131 + 2 * n + i) * sp;
-          const cin = ease('inOut(4)', clamp((pr - din) / (1 - din), 0, 1));
-          const cout = ease('inOut(4)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
+          const din = seeded(floor(seed + 0.5) + 1, n + i) * sp;
+          const dout = seeded(floor(seed + 0.5) + 1, 2 * n + i) * sp;
+          const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - din) / (1 - din), 0, 1));
+          const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - dout) / (1 - dout), 0, 1));
           const a = direction === 'left' ? (1 - cin) * 1920 : cout * 1920;
           const b = direction === 'left' ? 1920 - cout * 1920 : 1920 - (1 - cin) * 1920;
           return max(0, b - a + 1);
         }}
         y={(t, i) => {
           const sum =
-            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + rand(floor(seed + 0.5) * 131 + 0) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + rand(floor(seed + 0.5) * 131 + 1) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + rand(floor(seed + 0.5) * 131 + 2) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + rand(floor(seed + 0.5) * 131 + 3) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + rand(floor(seed + 0.5) * 131 + 4) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + rand(floor(seed + 0.5) * 131 + 5) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + rand(floor(seed + 0.5) * 131 + 6) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + rand(floor(seed + 0.5) * 131 + 7) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + rand(floor(seed + 0.5) * 131 + 8) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + rand(floor(seed + 0.5) * 131 + 9) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + rand(floor(seed + 0.5) * 131 + 10) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + rand(floor(seed + 0.5) * 131 + 11) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + rand(floor(seed + 0.5) * 131 + 12) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + rand(floor(seed + 0.5) * 131 + 13) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + rand(floor(seed + 0.5) * 131 + 14) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + rand(floor(seed + 0.5) * 131 + 15) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + rand(floor(seed + 0.5) * 131 + 16) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + rand(floor(seed + 0.5) * 131 + 17) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + rand(floor(seed + 0.5) * 131 + 18) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + rand(floor(seed + 0.5) * 131 + 19) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + rand(floor(seed + 0.5) * 131 + 20) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + rand(floor(seed + 0.5) * 131 + 21) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + rand(floor(seed + 0.5) * 131 + 22) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + rand(floor(seed + 0.5) * 131 + 23) : 0);
+            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0);
           const y = floor(
-            (((i > 0 ? 0.4 + rand(floor(seed + 0.5) * 131 + 0) : 0) +
-              (i > 1 ? 0.4 + rand(floor(seed + 0.5) * 131 + 1) : 0) +
-              (i > 2 ? 0.4 + rand(floor(seed + 0.5) * 131 + 2) : 0) +
-              (i > 3 ? 0.4 + rand(floor(seed + 0.5) * 131 + 3) : 0) +
-              (i > 4 ? 0.4 + rand(floor(seed + 0.5) * 131 + 4) : 0) +
-              (i > 5 ? 0.4 + rand(floor(seed + 0.5) * 131 + 5) : 0) +
-              (i > 6 ? 0.4 + rand(floor(seed + 0.5) * 131 + 6) : 0) +
-              (i > 7 ? 0.4 + rand(floor(seed + 0.5) * 131 + 7) : 0) +
-              (i > 8 ? 0.4 + rand(floor(seed + 0.5) * 131 + 8) : 0) +
-              (i > 9 ? 0.4 + rand(floor(seed + 0.5) * 131 + 9) : 0) +
-              (i > 10 ? 0.4 + rand(floor(seed + 0.5) * 131 + 10) : 0) +
-              (i > 11 ? 0.4 + rand(floor(seed + 0.5) * 131 + 11) : 0) +
-              (i > 12 ? 0.4 + rand(floor(seed + 0.5) * 131 + 12) : 0) +
-              (i > 13 ? 0.4 + rand(floor(seed + 0.5) * 131 + 13) : 0) +
-              (i > 14 ? 0.4 + rand(floor(seed + 0.5) * 131 + 14) : 0) +
-              (i > 15 ? 0.4 + rand(floor(seed + 0.5) * 131 + 15) : 0) +
-              (i > 16 ? 0.4 + rand(floor(seed + 0.5) * 131 + 16) : 0) +
-              (i > 17 ? 0.4 + rand(floor(seed + 0.5) * 131 + 17) : 0) +
-              (i > 18 ? 0.4 + rand(floor(seed + 0.5) * 131 + 18) : 0) +
-              (i > 19 ? 0.4 + rand(floor(seed + 0.5) * 131 + 19) : 0) +
-              (i > 20 ? 0.4 + rand(floor(seed + 0.5) * 131 + 20) : 0) +
-              (i > 21 ? 0.4 + rand(floor(seed + 0.5) * 131 + 21) : 0) +
-              (i > 22 ? 0.4 + rand(floor(seed + 0.5) * 131 + 22) : 0) +
-              (i > 23 ? 0.4 + rand(floor(seed + 0.5) * 131 + 23) : 0)) /
+            (((i > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
+              (i > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
+              (i > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
+              (i > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
+              (i > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
+              (i > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
+              (i > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
+              (i > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
+              (i > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
+              (i > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
+              (i > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
+              (i > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
+              (i > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
+              (i > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
+              (i > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
+              (i > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
+              (i > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
+              (i > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
+              (i > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
+              (i > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
+              (i > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
+              (i > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
+              (i > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
+              (i > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0)) /
               sum) *
               1080,
           );
@@ -321,30 +322,30 @@ export default () => (
             -floor(
               -(
                 (0.4 +
-                  (i === 0 ? rand(floor(seed + 0.5) * 131 + 0) : 0) +
-                  (i === 1 ? rand(floor(seed + 0.5) * 131 + 1) : 0) +
-                  (i === 2 ? rand(floor(seed + 0.5) * 131 + 2) : 0) +
-                  (i === 3 ? rand(floor(seed + 0.5) * 131 + 3) : 0) +
-                  (i === 4 ? rand(floor(seed + 0.5) * 131 + 4) : 0) +
-                  (i === 5 ? rand(floor(seed + 0.5) * 131 + 5) : 0) +
-                  (i === 6 ? rand(floor(seed + 0.5) * 131 + 6) : 0) +
-                  (i === 7 ? rand(floor(seed + 0.5) * 131 + 7) : 0) +
-                  (i === 8 ? rand(floor(seed + 0.5) * 131 + 8) : 0) +
-                  (i === 9 ? rand(floor(seed + 0.5) * 131 + 9) : 0) +
-                  (i === 10 ? rand(floor(seed + 0.5) * 131 + 10) : 0) +
-                  (i === 11 ? rand(floor(seed + 0.5) * 131 + 11) : 0) +
-                  (i === 12 ? rand(floor(seed + 0.5) * 131 + 12) : 0) +
-                  (i === 13 ? rand(floor(seed + 0.5) * 131 + 13) : 0) +
-                  (i === 14 ? rand(floor(seed + 0.5) * 131 + 14) : 0) +
-                  (i === 15 ? rand(floor(seed + 0.5) * 131 + 15) : 0) +
-                  (i === 16 ? rand(floor(seed + 0.5) * 131 + 16) : 0) +
-                  (i === 17 ? rand(floor(seed + 0.5) * 131 + 17) : 0) +
-                  (i === 18 ? rand(floor(seed + 0.5) * 131 + 18) : 0) +
-                  (i === 19 ? rand(floor(seed + 0.5) * 131 + 19) : 0) +
-                  (i === 20 ? rand(floor(seed + 0.5) * 131 + 20) : 0) +
-                  (i === 21 ? rand(floor(seed + 0.5) * 131 + 21) : 0) +
-                  (i === 22 ? rand(floor(seed + 0.5) * 131 + 22) : 0) +
-                  (i === 23 ? rand(floor(seed + 0.5) * 131 + 23) : 0)) /
+                  (i === 0 ? seeded(floor(seed + 0.5) + 1, 0) : 0) +
+                  (i === 1 ? seeded(floor(seed + 0.5) + 1, 1) : 0) +
+                  (i === 2 ? seeded(floor(seed + 0.5) + 1, 2) : 0) +
+                  (i === 3 ? seeded(floor(seed + 0.5) + 1, 3) : 0) +
+                  (i === 4 ? seeded(floor(seed + 0.5) + 1, 4) : 0) +
+                  (i === 5 ? seeded(floor(seed + 0.5) + 1, 5) : 0) +
+                  (i === 6 ? seeded(floor(seed + 0.5) + 1, 6) : 0) +
+                  (i === 7 ? seeded(floor(seed + 0.5) + 1, 7) : 0) +
+                  (i === 8 ? seeded(floor(seed + 0.5) + 1, 8) : 0) +
+                  (i === 9 ? seeded(floor(seed + 0.5) + 1, 9) : 0) +
+                  (i === 10 ? seeded(floor(seed + 0.5) + 1, 10) : 0) +
+                  (i === 11 ? seeded(floor(seed + 0.5) + 1, 11) : 0) +
+                  (i === 12 ? seeded(floor(seed + 0.5) + 1, 12) : 0) +
+                  (i === 13 ? seeded(floor(seed + 0.5) + 1, 13) : 0) +
+                  (i === 14 ? seeded(floor(seed + 0.5) + 1, 14) : 0) +
+                  (i === 15 ? seeded(floor(seed + 0.5) + 1, 15) : 0) +
+                  (i === 16 ? seeded(floor(seed + 0.5) + 1, 16) : 0) +
+                  (i === 17 ? seeded(floor(seed + 0.5) + 1, 17) : 0) +
+                  (i === 18 ? seeded(floor(seed + 0.5) + 1, 18) : 0) +
+                  (i === 19 ? seeded(floor(seed + 0.5) + 1, 19) : 0) +
+                  (i === 20 ? seeded(floor(seed + 0.5) + 1, 20) : 0) +
+                  (i === 21 ? seeded(floor(seed + 0.5) + 1, 21) : 0) +
+                  (i === 22 ? seeded(floor(seed + 0.5) + 1, 22) : 0) +
+                  (i === 23 ? seeded(floor(seed + 0.5) + 1, 23) : 0)) /
                 sum
               ) * 1080,
             ) + 1;
@@ -352,58 +353,58 @@ export default () => (
         }}
         h={(t, i) => {
           const sum =
-            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + rand(floor(seed + 0.5) * 131 + 0) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + rand(floor(seed + 0.5) * 131 + 1) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + rand(floor(seed + 0.5) * 131 + 2) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + rand(floor(seed + 0.5) * 131 + 3) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + rand(floor(seed + 0.5) * 131 + 4) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + rand(floor(seed + 0.5) * 131 + 5) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + rand(floor(seed + 0.5) * 131 + 6) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + rand(floor(seed + 0.5) * 131 + 7) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + rand(floor(seed + 0.5) * 131 + 8) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + rand(floor(seed + 0.5) * 131 + 9) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + rand(floor(seed + 0.5) * 131 + 10) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + rand(floor(seed + 0.5) * 131 + 11) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + rand(floor(seed + 0.5) * 131 + 12) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + rand(floor(seed + 0.5) * 131 + 13) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + rand(floor(seed + 0.5) * 131 + 14) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + rand(floor(seed + 0.5) * 131 + 15) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + rand(floor(seed + 0.5) * 131 + 16) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + rand(floor(seed + 0.5) * 131 + 17) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + rand(floor(seed + 0.5) * 131 + 18) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + rand(floor(seed + 0.5) * 131 + 19) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + rand(floor(seed + 0.5) * 131 + 20) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + rand(floor(seed + 0.5) * 131 + 21) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + rand(floor(seed + 0.5) * 131 + 22) : 0) +
-            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + rand(floor(seed + 0.5) * 131 + 23) : 0);
+            (clamp(floor(bars + 0.5), 2, 24) > 0 ? 0.4 + seeded(floor(seed + 0.5) + 1, 0) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 1 ? 0.4 + seeded(floor(seed + 0.5) + 1, 1) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 2 ? 0.4 + seeded(floor(seed + 0.5) + 1, 2) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 3 ? 0.4 + seeded(floor(seed + 0.5) + 1, 3) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 4 ? 0.4 + seeded(floor(seed + 0.5) + 1, 4) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 5 ? 0.4 + seeded(floor(seed + 0.5) + 1, 5) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 6 ? 0.4 + seeded(floor(seed + 0.5) + 1, 6) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 7 ? 0.4 + seeded(floor(seed + 0.5) + 1, 7) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 8 ? 0.4 + seeded(floor(seed + 0.5) + 1, 8) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 9 ? 0.4 + seeded(floor(seed + 0.5) + 1, 9) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 10 ? 0.4 + seeded(floor(seed + 0.5) + 1, 10) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 11 ? 0.4 + seeded(floor(seed + 0.5) + 1, 11) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 12 ? 0.4 + seeded(floor(seed + 0.5) + 1, 12) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 13 ? 0.4 + seeded(floor(seed + 0.5) + 1, 13) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 14 ? 0.4 + seeded(floor(seed + 0.5) + 1, 14) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 15 ? 0.4 + seeded(floor(seed + 0.5) + 1, 15) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 16 ? 0.4 + seeded(floor(seed + 0.5) + 1, 16) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 17 ? 0.4 + seeded(floor(seed + 0.5) + 1, 17) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 18 ? 0.4 + seeded(floor(seed + 0.5) + 1, 18) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 19 ? 0.4 + seeded(floor(seed + 0.5) + 1, 19) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 20 ? 0.4 + seeded(floor(seed + 0.5) + 1, 20) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 21 ? 0.4 + seeded(floor(seed + 0.5) + 1, 21) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 22 ? 0.4 + seeded(floor(seed + 0.5) + 1, 22) : 0) +
+            (clamp(floor(bars + 0.5), 2, 24) > 23 ? 0.4 + seeded(floor(seed + 0.5) + 1, 23) : 0);
           return (
             -floor(
               -(
                 (0.4 +
-                  (i === 0 ? rand(floor(seed + 0.5) * 131 + 0) : 0) +
-                  (i === 1 ? rand(floor(seed + 0.5) * 131 + 1) : 0) +
-                  (i === 2 ? rand(floor(seed + 0.5) * 131 + 2) : 0) +
-                  (i === 3 ? rand(floor(seed + 0.5) * 131 + 3) : 0) +
-                  (i === 4 ? rand(floor(seed + 0.5) * 131 + 4) : 0) +
-                  (i === 5 ? rand(floor(seed + 0.5) * 131 + 5) : 0) +
-                  (i === 6 ? rand(floor(seed + 0.5) * 131 + 6) : 0) +
-                  (i === 7 ? rand(floor(seed + 0.5) * 131 + 7) : 0) +
-                  (i === 8 ? rand(floor(seed + 0.5) * 131 + 8) : 0) +
-                  (i === 9 ? rand(floor(seed + 0.5) * 131 + 9) : 0) +
-                  (i === 10 ? rand(floor(seed + 0.5) * 131 + 10) : 0) +
-                  (i === 11 ? rand(floor(seed + 0.5) * 131 + 11) : 0) +
-                  (i === 12 ? rand(floor(seed + 0.5) * 131 + 12) : 0) +
-                  (i === 13 ? rand(floor(seed + 0.5) * 131 + 13) : 0) +
-                  (i === 14 ? rand(floor(seed + 0.5) * 131 + 14) : 0) +
-                  (i === 15 ? rand(floor(seed + 0.5) * 131 + 15) : 0) +
-                  (i === 16 ? rand(floor(seed + 0.5) * 131 + 16) : 0) +
-                  (i === 17 ? rand(floor(seed + 0.5) * 131 + 17) : 0) +
-                  (i === 18 ? rand(floor(seed + 0.5) * 131 + 18) : 0) +
-                  (i === 19 ? rand(floor(seed + 0.5) * 131 + 19) : 0) +
-                  (i === 20 ? rand(floor(seed + 0.5) * 131 + 20) : 0) +
-                  (i === 21 ? rand(floor(seed + 0.5) * 131 + 21) : 0) +
-                  (i === 22 ? rand(floor(seed + 0.5) * 131 + 22) : 0) +
-                  (i === 23 ? rand(floor(seed + 0.5) * 131 + 23) : 0)) /
+                  (i === 0 ? seeded(floor(seed + 0.5) + 1, 0) : 0) +
+                  (i === 1 ? seeded(floor(seed + 0.5) + 1, 1) : 0) +
+                  (i === 2 ? seeded(floor(seed + 0.5) + 1, 2) : 0) +
+                  (i === 3 ? seeded(floor(seed + 0.5) + 1, 3) : 0) +
+                  (i === 4 ? seeded(floor(seed + 0.5) + 1, 4) : 0) +
+                  (i === 5 ? seeded(floor(seed + 0.5) + 1, 5) : 0) +
+                  (i === 6 ? seeded(floor(seed + 0.5) + 1, 6) : 0) +
+                  (i === 7 ? seeded(floor(seed + 0.5) + 1, 7) : 0) +
+                  (i === 8 ? seeded(floor(seed + 0.5) + 1, 8) : 0) +
+                  (i === 9 ? seeded(floor(seed + 0.5) + 1, 9) : 0) +
+                  (i === 10 ? seeded(floor(seed + 0.5) + 1, 10) : 0) +
+                  (i === 11 ? seeded(floor(seed + 0.5) + 1, 11) : 0) +
+                  (i === 12 ? seeded(floor(seed + 0.5) + 1, 12) : 0) +
+                  (i === 13 ? seeded(floor(seed + 0.5) + 1, 13) : 0) +
+                  (i === 14 ? seeded(floor(seed + 0.5) + 1, 14) : 0) +
+                  (i === 15 ? seeded(floor(seed + 0.5) + 1, 15) : 0) +
+                  (i === 16 ? seeded(floor(seed + 0.5) + 1, 16) : 0) +
+                  (i === 17 ? seeded(floor(seed + 0.5) + 1, 17) : 0) +
+                  (i === 18 ? seeded(floor(seed + 0.5) + 1, 18) : 0) +
+                  (i === 19 ? seeded(floor(seed + 0.5) + 1, 19) : 0) +
+                  (i === 20 ? seeded(floor(seed + 0.5) + 1, 20) : 0) +
+                  (i === 21 ? seeded(floor(seed + 0.5) + 1, 21) : 0) +
+                  (i === 22 ? seeded(floor(seed + 0.5) + 1, 22) : 0) +
+                  (i === 23 ? seeded(floor(seed + 0.5) + 1, 23) : 0)) /
                 sum
               ) * 1080,
             ) + 1
@@ -422,9 +423,9 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const lag = 0 + rand(floor(seed + 0.5) * 131 + 0) * 0.05;
-        const cin = ease('inOut(4)', clamp((pr - lag) / (1 - lag), 0, 1));
-        const cout = ease('inOut(4)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
+        const lag = 0 + seeded(floor(seed + 0.5) + 1, 0) * 0.05;
+        const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - lag) / (1 - lag), 0, 1));
+        const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
         const off = (1 - cin + cout) * 1080;
         const y0 = 0 - off;
         return floor(y0) + 90.5 - 540;
@@ -441,9 +442,9 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const lag = 0.11666666666666665 + rand(floor(seed + 0.5) * 131 + 1) * 0.05;
-        const cin = ease('inOut(4)', clamp((pr - lag) / (1 - lag), 0, 1));
-        const cout = ease('inOut(4)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
+        const lag = 0.11666666666666665 + seeded(floor(seed + 0.5) + 1, 1) * 0.05;
+        const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - lag) / (1 - lag), 0, 1));
+        const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
         const off = (1 - cin + cout) * 900;
         const y0 = 180 - off;
         return floor(y0) + 90.5 - 540;
@@ -460,9 +461,9 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const lag = 0.2333333333333333 + rand(floor(seed + 0.5) * 131 + 2) * 0.05;
-        const cin = ease('inOut(4)', clamp((pr - lag) / (1 - lag), 0, 1));
-        const cout = ease('inOut(4)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
+        const lag = 0.2333333333333333 + seeded(floor(seed + 0.5) + 1, 2) * 0.05;
+        const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - lag) / (1 - lag), 0, 1));
+        const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
         const off = (1 - cin + cout) * 720;
         const y0 = 360 - off;
         return floor(y0) + 90.5 - 540;
@@ -479,9 +480,9 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const lag = 0 + rand(floor(seed + 0.5) * 131 + 3) * 0.05;
-        const cin = ease('inOut(4)', clamp((pr - lag) / (1 - lag), 0, 1));
-        const cout = ease('inOut(4)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
+        const lag = 0 + seeded(floor(seed + 0.5) + 1, 3) * 0.05;
+        const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - lag) / (1 - lag), 0, 1));
+        const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
         const off = (1 - cin + cout) * 1080;
         const y0 = 900 + off;
         return floor(y0) + 90.5 - 540;
@@ -498,9 +499,9 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const lag = 0.11666666666666665 + rand(floor(seed + 0.5) * 131 + 4) * 0.05;
-        const cin = ease('inOut(4)', clamp((pr - lag) / (1 - lag), 0, 1));
-        const cout = ease('inOut(4)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
+        const lag = 0.11666666666666665 + seeded(floor(seed + 0.5) + 1, 4) * 0.05;
+        const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - lag) / (1 - lag), 0, 1));
+        const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
         const off = (1 - cin + cout) * 900;
         const y0 = 720 + off;
         return floor(y0) + 90.5 - 540;
@@ -517,9 +518,9 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const lag = 0.2333333333333333 + rand(floor(seed + 0.5) * 131 + 5) * 0.05;
-        const cin = ease('inOut(4)', clamp((pr - lag) / (1 - lag), 0, 1));
-        const cout = ease('inOut(4)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
+        const lag = 0.2333333333333333 + seeded(floor(seed + 0.5) + 1, 5) * 0.05;
+        const cin = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - lag) / (1 - lag), 0, 1));
+        const cout = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((pr - 1 - lag) / (1 - lag), 0, 1));
         const off = (1 - cin + cout) * 720;
         const y0 = 540 + off;
         return floor(y0) + 90.5 - 540;
@@ -535,8 +536,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const a = ease('inOut(4)', clamp(pr - 1, 0, 1)) * 1920;
-        const b = ease('inOut(4)', clamp(pr, 0, 1)) * 1920;
+        const a = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1)) * 1920;
+        const b = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1)) * 1920;
         return (a + b) / 2 - 960;
       }}
       w={(t) => {
@@ -544,8 +545,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const a = ease('inOut(4)', clamp(pr - 1, 0, 1)) * 1920;
-        const b = ease('inOut(4)', clamp(pr, 0, 1)) * 1920;
+        const a = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1)) * 1920;
+        const b = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1)) * 1920;
         return max(0, b - a);
       }}
     />
@@ -569,8 +570,8 @@ export default () => (
           const hd = clamp(hold, 0, D / 2);
           const half = (D - hd) / 2;
           const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-          const kc = ease('inOut(4)', clamp(pr, 0, 1));
-          const ko = ease('inOut(4)', clamp(pr - 1, 0, 1));
+          const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+          const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
           const big = 2533.3432455946427;
           const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
           return ww / 150;
@@ -585,8 +586,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const kc = ease('inOut(4)', clamp(pr, 0, 1));
-        const ko = ease('inOut(4)', clamp(pr - 1, 0, 1));
+        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
         const big = 2533.3432455946427;
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return style === 'iris' && ww < 2202.9071700822983;
@@ -598,8 +599,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const kc = ease('inOut(4)', clamp(pr, 0, 1));
-        const ko = ease('inOut(4)', clamp(pr - 1, 0, 1));
+        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
         const big = 2533.3432455946427;
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return ww / 150;
@@ -609,8 +610,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const kc = ease('inOut(4)', clamp(pr, 0, 1));
-        const ko = ease('inOut(4)', clamp(pr - 1, 0, 1));
+        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
         const big = 2533.3432455946427;
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return 8 / (ww / 150);
@@ -623,8 +624,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const kc = ease('inOut(4)', clamp(pr, 0, 1));
-        const ko = ease('inOut(4)', clamp(pr - 1, 0, 1));
+        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
         const big = 2533.3432455946427;
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return style === 'iris' && ww < 2202.9071700822983;
@@ -636,8 +637,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const kc = ease('inOut(4)', clamp(pr, 0, 1));
-        const ko = ease('inOut(4)', clamp(pr - 1, 0, 1));
+        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
         const big = 2533.3432455946427;
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return ww / 150;
@@ -647,8 +648,8 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const kc = ease('inOut(4)', clamp(pr, 0, 1));
-        const ko = ease('inOut(4)', clamp(pr - 1, 0, 1));
+        const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr, 0, 1));
+        const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr - 1, 0, 1));
         const big = 2533.3432455946427;
         const ww = pr <= 1 ? big + (150 - big) * kc : 150 + (big - 150) * ko;
         return 2 / (ww / 150);
@@ -678,7 +679,7 @@ export default () => (
           const hd = clamp(hold, 0, D / 2);
           const half = (D - hd) / 2;
           const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-          const x = -316.8 + 2553.6 * ease('inOut(4)', clamp(pr / 2, 0, 1));
+          const x = -316.8 + 2553.6 * ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr / 2, 0, 1));
           return x - 48;
         }}
       />
@@ -699,7 +700,7 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const x = -316.8 + 2553.6 * ease('inOut(4)', clamp(pr / 2, 0, 1));
+        const x = -316.8 + 2553.6 * ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr / 2, 0, 1));
         return x + 0 - 960;
       }}
       y={-540}
@@ -720,7 +721,7 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const x = -316.8 + 2553.6 * ease('inOut(4)', clamp(pr / 2, 0, 1));
+        const x = -316.8 + 2553.6 * ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr / 2, 0, 1));
         return x + 25.92 - 960;
       }}
       y={-540}
@@ -741,7 +742,7 @@ export default () => (
         const hd = clamp(hold, 0, D / 2);
         const half = (D - hd) / 2;
         const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
-        const x = -316.8 + 2553.6 * ease('inOut(4)', clamp(pr / 2, 0, 1));
+        const x = -316.8 + 2553.6 * ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp(pr / 2, 0, 1));
         return x + 118.08 - 960;
       }}
       y={-540}
@@ -783,73 +784,73 @@ export default () => (
                                                             min(
                                                               min(
                                                                 clamp(floor(bars + 0.5), 2, 24) > 0
-                                                                  ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 0)
+                                                                  ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 0)
                                                                   : 1,
                                                                 clamp(floor(bars + 0.5), 2, 24) > 1
-                                                                  ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 1)
+                                                                  ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 1)
                                                                   : 1,
                                                               ),
                                                               clamp(floor(bars + 0.5), 2, 24) > 2
-                                                                ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 2)
+                                                                ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 2)
                                                                 : 1,
                                                             ),
                                                             clamp(floor(bars + 0.5), 2, 24) > 3
-                                                              ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 3)
+                                                              ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 3)
                                                               : 1,
                                                           ),
                                                           clamp(floor(bars + 0.5), 2, 24) > 4
-                                                            ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 4)
+                                                            ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 4)
                                                             : 1,
                                                         ),
                                                         clamp(floor(bars + 0.5), 2, 24) > 5
-                                                          ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 5)
+                                                          ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 5)
                                                           : 1,
                                                       ),
                                                       clamp(floor(bars + 0.5), 2, 24) > 6
-                                                        ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 6)
+                                                        ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 6)
                                                         : 1,
                                                     ),
                                                     clamp(floor(bars + 0.5), 2, 24) > 7
-                                                      ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 7)
+                                                      ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 7)
                                                       : 1,
                                                   ),
                                                   clamp(floor(bars + 0.5), 2, 24) > 8
-                                                    ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 8)
+                                                    ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 8)
                                                     : 1,
                                                 ),
                                                 clamp(floor(bars + 0.5), 2, 24) > 9
-                                                  ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 9)
+                                                  ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 9)
                                                   : 1,
                                               ),
                                               clamp(floor(bars + 0.5), 2, 24) > 10
-                                                ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 10)
+                                                ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 10)
                                                 : 1,
                                             ),
-                                            clamp(floor(bars + 0.5), 2, 24) > 11 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 11) : 1,
+                                            clamp(floor(bars + 0.5), 2, 24) > 11 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 11) : 1,
                                           ),
-                                          clamp(floor(bars + 0.5), 2, 24) > 12 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 12) : 1,
+                                          clamp(floor(bars + 0.5), 2, 24) > 12 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 12) : 1,
                                         ),
-                                        clamp(floor(bars + 0.5), 2, 24) > 13 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 13) : 1,
+                                        clamp(floor(bars + 0.5), 2, 24) > 13 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 13) : 1,
                                       ),
-                                      clamp(floor(bars + 0.5), 2, 24) > 14 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 14) : 1,
+                                      clamp(floor(bars + 0.5), 2, 24) > 14 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 14) : 1,
                                     ),
-                                    clamp(floor(bars + 0.5), 2, 24) > 15 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 15) : 1,
+                                    clamp(floor(bars + 0.5), 2, 24) > 15 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 15) : 1,
                                   ),
-                                  clamp(floor(bars + 0.5), 2, 24) > 16 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 16) : 1,
+                                  clamp(floor(bars + 0.5), 2, 24) > 16 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 16) : 1,
                                 ),
-                                clamp(floor(bars + 0.5), 2, 24) > 17 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 17) : 1,
+                                clamp(floor(bars + 0.5), 2, 24) > 17 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 17) : 1,
                               ),
-                              clamp(floor(bars + 0.5), 2, 24) > 18 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 18) : 1,
+                              clamp(floor(bars + 0.5), 2, 24) > 18 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 18) : 1,
                             ),
-                            clamp(floor(bars + 0.5), 2, 24) > 19 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 19) : 1,
+                            clamp(floor(bars + 0.5), 2, 24) > 19 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 19) : 1,
                           ),
-                          clamp(floor(bars + 0.5), 2, 24) > 20 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 20) : 1,
+                          clamp(floor(bars + 0.5), 2, 24) > 20 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 20) : 1,
                         ),
-                        clamp(floor(bars + 0.5), 2, 24) > 21 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 21) : 1,
+                        clamp(floor(bars + 0.5), 2, 24) > 21 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 21) : 1,
                       ),
-                      clamp(floor(bars + 0.5), 2, 24) > 22 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 22) : 1,
+                      clamp(floor(bars + 0.5), 2, 24) > 22 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 22) : 1,
                     ),
-                    clamp(floor(bars + 0.5), 2, 24) > 23 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 23) : 1,
+                    clamp(floor(bars + 0.5), 2, 24) > 23 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 23) : 1,
                   ) *
                     clamp(spread, 0, 0.8) +
                   0.02
@@ -859,7 +860,30 @@ export default () => (
         return !empty(label) && covered && (style === 'bars' || style === 'blinds');
       }}
     >
-      <Text id="label-centre-text" text={label} font="IU Saira" size={24} weight={700} letterSpacing={0.14} color={labelColor} />
+      <Text
+        id="label-centre-text"
+        text={label}
+        font="IU Saira"
+        size={24}
+        weight={700}
+        letterSpacing={0.14}
+        color={labelColor}
+        stretch={125}
+        upper
+        split="chars"
+        glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+        unitGlyph={(t, u, units) => {
+          const D = duration > 0 ? duration : 0.9;
+          const hd = clamp(hold, 0, D / 2);
+          const half = (D - hd) / 2;
+          const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
+          const k = pr >= 1 ? 1 : clamp((pr - 0.9) / 0.1, 0, 1);
+          const settled = floor(units * k + 0.000001);
+          const shown = -floor(-(units * min(1, k * 1.6)));
+          const f = floor(floor(t * rate + 0.000001) / 2);
+          return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(7 * 7919 + f, u - settled) * 40);
+        }}
+      />
     </Row>
     <Row
       id="label-panel"
@@ -898,73 +922,73 @@ export default () => (
                                                             min(
                                                               min(
                                                                 clamp(floor(bars + 0.5), 2, 24) > 0
-                                                                  ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 0)
+                                                                  ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 0)
                                                                   : 1,
                                                                 clamp(floor(bars + 0.5), 2, 24) > 1
-                                                                  ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 1)
+                                                                  ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 1)
                                                                   : 1,
                                                               ),
                                                               clamp(floor(bars + 0.5), 2, 24) > 2
-                                                                ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 2)
+                                                                ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 2)
                                                                 : 1,
                                                             ),
                                                             clamp(floor(bars + 0.5), 2, 24) > 3
-                                                              ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 3)
+                                                              ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 3)
                                                               : 1,
                                                           ),
                                                           clamp(floor(bars + 0.5), 2, 24) > 4
-                                                            ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 4)
+                                                            ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 4)
                                                             : 1,
                                                         ),
                                                         clamp(floor(bars + 0.5), 2, 24) > 5
-                                                          ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 5)
+                                                          ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 5)
                                                           : 1,
                                                       ),
                                                       clamp(floor(bars + 0.5), 2, 24) > 6
-                                                        ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 6)
+                                                        ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 6)
                                                         : 1,
                                                     ),
                                                     clamp(floor(bars + 0.5), 2, 24) > 7
-                                                      ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 7)
+                                                      ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 7)
                                                       : 1,
                                                   ),
                                                   clamp(floor(bars + 0.5), 2, 24) > 8
-                                                    ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 8)
+                                                    ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 8)
                                                     : 1,
                                                 ),
                                                 clamp(floor(bars + 0.5), 2, 24) > 9
-                                                  ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 9)
+                                                  ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 9)
                                                   : 1,
                                               ),
                                               clamp(floor(bars + 0.5), 2, 24) > 10
-                                                ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 10)
+                                                ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 10)
                                                 : 1,
                                             ),
-                                            clamp(floor(bars + 0.5), 2, 24) > 11 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 11) : 1,
+                                            clamp(floor(bars + 0.5), 2, 24) > 11 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 11) : 1,
                                           ),
-                                          clamp(floor(bars + 0.5), 2, 24) > 12 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 12) : 1,
+                                          clamp(floor(bars + 0.5), 2, 24) > 12 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 12) : 1,
                                         ),
-                                        clamp(floor(bars + 0.5), 2, 24) > 13 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 13) : 1,
+                                        clamp(floor(bars + 0.5), 2, 24) > 13 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 13) : 1,
                                       ),
-                                      clamp(floor(bars + 0.5), 2, 24) > 14 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 14) : 1,
+                                      clamp(floor(bars + 0.5), 2, 24) > 14 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 14) : 1,
                                     ),
-                                    clamp(floor(bars + 0.5), 2, 24) > 15 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 15) : 1,
+                                    clamp(floor(bars + 0.5), 2, 24) > 15 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 15) : 1,
                                   ),
-                                  clamp(floor(bars + 0.5), 2, 24) > 16 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 16) : 1,
+                                  clamp(floor(bars + 0.5), 2, 24) > 16 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 16) : 1,
                                 ),
-                                clamp(floor(bars + 0.5), 2, 24) > 17 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 17) : 1,
+                                clamp(floor(bars + 0.5), 2, 24) > 17 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 17) : 1,
                               ),
-                              clamp(floor(bars + 0.5), 2, 24) > 18 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 18) : 1,
+                              clamp(floor(bars + 0.5), 2, 24) > 18 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 18) : 1,
                             ),
-                            clamp(floor(bars + 0.5), 2, 24) > 19 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 19) : 1,
+                            clamp(floor(bars + 0.5), 2, 24) > 19 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 19) : 1,
                           ),
-                          clamp(floor(bars + 0.5), 2, 24) > 20 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 20) : 1,
+                          clamp(floor(bars + 0.5), 2, 24) > 20 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 20) : 1,
                         ),
-                        clamp(floor(bars + 0.5), 2, 24) > 21 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 21) : 1,
+                        clamp(floor(bars + 0.5), 2, 24) > 21 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 21) : 1,
                       ),
-                      clamp(floor(bars + 0.5), 2, 24) > 22 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 22) : 1,
+                      clamp(floor(bars + 0.5), 2, 24) > 22 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 22) : 1,
                     ),
-                    clamp(floor(bars + 0.5), 2, 24) > 23 ? rand(floor(seed + 0.5) * 131 + 2 * clamp(floor(bars + 0.5), 2, 24) + 23) : 1,
+                    clamp(floor(bars + 0.5), 2, 24) > 23 ? seeded(floor(seed + 0.5) + 1, 2 * clamp(floor(bars + 0.5), 2, 24) + 23) : 1,
                   ) *
                     clamp(spread, 0, 0.8) +
                   0.02
@@ -975,7 +999,30 @@ export default () => (
       }}
       x={(t) => -576 + size('label-panel').w / 2}
     >
-      <Text id="label-panel-text" text={label} font="IU Saira" size={44} weight={700} letterSpacing={0.14} color={panelLabel} />
+      <Text
+        id="label-panel-text"
+        text={label}
+        font="IU Saira"
+        size={44}
+        weight={700}
+        letterSpacing={0.14}
+        color={panelLabel}
+        stretch={125}
+        upper
+        split="chars"
+        glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+        unitGlyph={(t, u, units) => {
+          const D = duration > 0 ? duration : 0.9;
+          const hd = clamp(hold, 0, D / 2);
+          const half = (D - hd) / 2;
+          const pr = clamp(progress >= 0 ? progress : t < half ? t / half : t < half + hd ? 1 : 1 + (t - half - hd) / half, 0, 2);
+          const k = pr >= 1 ? 1 : clamp((pr - 0.9) / 0.1, 0, 1);
+          const settled = floor(units * k + 0.000001);
+          const shown = -floor(-(units * min(1, k * 1.6)));
+          const f = floor(floor(t * rate + 0.000001) / 2);
+          return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(7 * 7919 + f, u - settled) * 40);
+        }}
+      />
     </Row>
   </Group>
 );

@@ -22,6 +22,7 @@ export const params = {
   entrance: { type: 'string', default: 'roll', group: 'Look' },
   zoom: { type: 'number', default: 1, min: 0.1, group: 'Look' },
   exit: { type: 'string', default: 'wipe', group: 'Look' },
+  rate: { type: 'number', default: 60, min: 1, group: 'Clock' },
   boxW: { type: 'number', default: 1000, group: 'Box' },
   boxH: { type: 'number', default: 300, group: 'Box' },
   ink: { type: 'color', default: 'light-dark(#161616, #EDEDED)', group: 'Colour' },
@@ -34,18 +35,18 @@ export default () => (
   <Group
     id="exit"
     opacity={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return exit === 'fade' ? 1 - k : 1;
     }}
     x={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return -boxW / 2 + left - (exit === 'wipe' ? k * 24 : 0);
     }}
     y={(t) => -boxH / 2 - boxH}
     w={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return 2 * boxW - left;
     }}
@@ -55,7 +56,8 @@ export default () => (
     <Group
       id="box"
       x={(t) => {
-        const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+        const k =
+          exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
         const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
         return -left;
       }}
@@ -70,6 +72,8 @@ export default () => (
           size={layout === 'side' ? 340 : 190}
           weight={800}
           lineHeight={0.8}
+          stretch={125}
+          tabular
           opacity={0}
         />
         <Column id="root" when={layout !== 'side'} align="start" gap={40} x={(t) => size('root').w / 2} y={(t) => size('root').h / 2}>
@@ -90,8 +94,17 @@ export default () => (
               letterSpacing={0.14}
               lineHeight={1.574}
               color={ink}
-              typed={(t) => len(eyebrow) * min(1, clamp((t - 0.1) / 0.36, 0, 1) * 1.6)}
-              hold
+              stretch={125}
+              upper
+              split="chars"
+              glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+              unitGlyph={(t, u, units) => {
+                const k = clamp((t - 0.1) / 0.36, 0, 1);
+                const settled = floor(units * k + 0.000001);
+                const shown = -floor(-(units * min(1, k * 1.6)));
+                const f = floor(floor(t * rate + 0.000001) / 2);
+                return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(11 * 7919 + f, u - settled) * 40);
+              }}
             />
             <Rect id="eyebrow-gap" when={!empty(eyebrow)} w={0} h={layout === 'text' ? 10 : 12} />
             <Text
@@ -104,8 +117,16 @@ export default () => (
               letterSpacing={0.02}
               lineHeight={1.1}
               color={ink}
-              typed={(t) => len(title) * min(1, clamp((t - 0.16) / 0.36, 0, 1) * 1.6)}
-              hold
+              stretch={125}
+              split="chars"
+              glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+              unitGlyph={(t, u, units) => {
+                const k = clamp((t - 0.16) / 0.36, 0, 1);
+                const settled = floor(units * k + 0.000001);
+                const shown = -floor(-(units * min(1, k * 1.6)));
+                const f = floor(floor(t * rate + 0.000001) / 2);
+                return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(13 * 7919 + f, u - settled) * 40);
+              }}
             />
             <Rect id="title-gap" when={!empty(title)} w={0} h={6} />
             <Column
@@ -114,7 +135,7 @@ export default () => (
               align="start"
               clip
               w={(t) => {
-                const kc = ease('inOut(4)', clamp((t - 0.22) / 0.34, 0, 1));
+                const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.22) / 0.34, 0, 1));
                 return kc * size('cn').w;
               }}
             >
@@ -128,9 +149,11 @@ export default () => (
                 color={ink}
                 mark={mark}
                 markColor={signal}
-                markProgress={(t) => (markOn === 'cn' ? ease('inOut(4)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
+                markStyle="fill"
+                markText={onSignal}
+                markProgress={(t) => (markOn === 'cn' ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
                 x={(t) => {
-                  const kc = ease('inOut(4)', clamp((t - 0.22) / 0.34, 0, 1));
+                  const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.22) / 0.34, 0, 1));
                   return (1 - kc) * -18;
                 }}
               />
@@ -147,13 +170,15 @@ export default () => (
               color={bodyColor}
               mark={mark}
               markColor={signal}
-              markProgress={(t) => (markOn === 'body' ? ease('inOut(4)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
+              markStyle="fill"
+              markText={onSignal}
+              markProgress={(t) => (markOn === 'body' ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
               opacity={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return kb;
               }}
               y={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return (1 - kb) * 8;
               }}
             />
@@ -169,13 +194,15 @@ export default () => (
               color={bodyColor}
               mark={mark}
               markColor={signal}
-              markProgress={(t) => (markOn === 'body' ? ease('inOut(4)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
+              markStyle="fill"
+              markText={onSignal}
+              markProgress={(t) => (markOn === 'body' ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
               opacity={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return kb;
               }}
               y={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return (1 - kb) * 8;
               }}
             />
@@ -199,8 +226,17 @@ export default () => (
               letterSpacing={0.14}
               lineHeight={1.574}
               color={ink}
-              typed={(t) => len(eyebrow) * min(1, clamp((t - 0.1) / 0.36, 0, 1) * 1.6)}
-              hold
+              stretch={125}
+              upper
+              split="chars"
+              glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+              unitGlyph={(t, u, units) => {
+                const k = clamp((t - 0.1) / 0.36, 0, 1);
+                const settled = floor(units * k + 0.000001);
+                const shown = -floor(-(units * min(1, k * 1.6)));
+                const f = floor(floor(t * rate + 0.000001) / 2);
+                return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(11 * 7919 + f, u - settled) * 40);
+              }}
             />
             <Rect id="eyebrow-gap-side" when={!empty(eyebrow)} w={0} h={12} />
             <Text
@@ -213,8 +249,16 @@ export default () => (
               letterSpacing={0.02}
               lineHeight={1.1}
               color={ink}
-              typed={(t) => len(title) * min(1, clamp((t - 0.16) / 0.36, 0, 1) * 1.6)}
-              hold
+              stretch={125}
+              split="chars"
+              glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+              unitGlyph={(t, u, units) => {
+                const k = clamp((t - 0.16) / 0.36, 0, 1);
+                const settled = floor(units * k + 0.000001);
+                const shown = -floor(-(units * min(1, k * 1.6)));
+                const f = floor(floor(t * rate + 0.000001) / 2);
+                return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(13 * 7919 + f, u - settled) * 40);
+              }}
             />
             <Rect id="title-gap-side" when={!empty(title)} w={0} h={8} />
             <Column
@@ -223,7 +267,7 @@ export default () => (
               align="start"
               clip
               w={(t) => {
-                const kc = ease('inOut(4)', clamp((t - 0.22) / 0.34, 0, 1));
+                const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.22) / 0.34, 0, 1));
                 return kc * size('cn-side').w;
               }}
             >
@@ -237,9 +281,11 @@ export default () => (
                 color={ink}
                 mark={mark}
                 markColor={signal}
-                markProgress={(t) => (markOn === 'cn' ? ease('inOut(4)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
+                markStyle="fill"
+                markText={onSignal}
+                markProgress={(t) => (markOn === 'cn' ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
                 x={(t) => {
-                  const kc = ease('inOut(4)', clamp((t - 0.22) / 0.34, 0, 1));
+                  const kc = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.22) / 0.34, 0, 1));
                   return (1 - kc) * -18;
                 }}
               />
@@ -256,13 +302,15 @@ export default () => (
               color={bodyColor}
               mark={mark}
               markColor={signal}
-              markProgress={(t) => (markOn === 'body' ? ease('inOut(4)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
+              markStyle="fill"
+              markText={onSignal}
+              markProgress={(t) => (markOn === 'body' ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
               opacity={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return kb;
               }}
               y={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return (1 - kb) * 8;
               }}
             />
@@ -278,13 +326,15 @@ export default () => (
               color={bodyColor}
               mark={mark}
               markColor={signal}
-              markProgress={(t) => (markOn === 'body' ? ease('inOut(4)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
+              markStyle="fill"
+              markText={onSignal}
+              markProgress={(t) => (markOn === 'body' ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.55) / 0.45, 0, 1)) : 0)}
               opacity={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return kb;
               }}
               y={(t) => {
-                const kb = ease('out(5)', clamp((t - 0.34) / 0.4, 0, 1));
+                const kb = ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.34) / 0.4, 0, 1));
                 return (1 - kb) * 8;
               }}
             />
@@ -308,10 +358,12 @@ export default () => (
             size={layout === 'side' ? 340 : 190}
             weight={800}
             lineHeight={0.8}
+            stretch={125}
+            tabular
             color={ink}
             split="chars"
             unitMask
-            unitY={(t, u, units) => (1 - ease('inOut(4)', clamp((t - u * 0.045) / 0.42, 0, 1))) * 0.84 * (layout === 'side' ? 340 : 190)}
+            unitY={(t, u, units) => (1 - ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - u * 0.045) / 0.42, 0, 1))) * 0.84 * (layout === 'side' ? 340 : 190)}
           />
           <Group
             id="num-hollow"
@@ -320,7 +372,7 @@ export default () => (
             x={(t) => -size('num-measure').w / 2}
             y={(t) => -size('num-measure').h}
             h={(t) => 2 * size('num-measure').h}
-            w={(t) => ease('inOut(4)', clamp((t - 0) / 0.3, 0, 1)) * size('num-measure').w}
+            w={(t) => ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0) / 0.3, 0, 1)) * size('num-measure').w}
           >
             <Text
               id="num-hollow-text"
@@ -329,6 +381,8 @@ export default () => (
               size={layout === 'side' ? 340 : 190}
               weight={800}
               lineHeight={0.8}
+              stretch={125}
+              tabular
               color={ink}
               opacity={0.35}
               x={(t) => size('num-measure').w / 2}
@@ -343,7 +397,7 @@ export default () => (
             y={(t) =>
               -size('num-measure').h / 2 -
               (layout === 'side' ? 340 : 190) * 0.04 +
-              (1 - ease('inOut(4)', clamp((t - 0.35) / 0.5, 0, 1))) * (size('num-measure').h + (layout === 'side' ? 340 : 190) * 0.08)
+              (1 - ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.35) / 0.5, 0, 1))) * (size('num-measure').h + (layout === 'side' ? 340 : 190) * 0.08)
             }
             w={(t) => 2 * size('num-measure').w}
             h={(t) => 2 * size('num-measure').h}
@@ -355,12 +409,14 @@ export default () => (
               size={layout === 'side' ? 340 : 190}
               weight={800}
               lineHeight={0.8}
+              stretch={125}
+              tabular
               color={ink}
               x={(t) => size('num-measure').w}
               y={(t) =>
                 size('num-measure').h / 2 +
                 (layout === 'side' ? 340 : 190) * 0.04 -
-                (1 - ease('inOut(4)', clamp((t - 0.35) / 0.5, 0, 1))) * (size('num-measure').h + (layout === 'side' ? 340 : 190) * 0.08)
+                (1 - ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0.35) / 0.5, 0, 1))) * (size('num-measure').h + (layout === 'side' ? 340 : 190) * 0.08)
               }
             />
           </Group>

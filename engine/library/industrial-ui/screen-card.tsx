@@ -13,6 +13,7 @@ export const params = {
   shadow: { type: 'number', default: 0, min: 0, max: 1, group: 'Look' },
   fit: { type: 'string', default: 'width', group: 'Picture' },
   exit: { type: 'string', default: 'wipe', group: 'Look' },
+  rate: { type: 'number', default: 60, min: 1, group: 'Clock' },
   boxW: { type: 'number', default: 960, group: 'Box' },
   boxH: { type: 'number', default: 600, group: 'Box' },
   imageW: { type: 'number', default: 1280, group: 'Picture' },
@@ -28,18 +29,18 @@ export default () => (
   <Group
     id="exit"
     opacity={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return exit === 'fade' ? 1 - k : 1;
     }}
     x={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return -boxW / 2 + left - (exit === 'wipe' ? k * 24 : 0);
     }}
     y={(t) => -boxH / 2 - boxH}
     w={(t) => {
-      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+      const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
       const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
       return 2 * boxW - left;
     }}
@@ -49,7 +50,8 @@ export default () => (
     <Group
       id="box"
       x={(t) => {
-        const k = exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('inOut(4)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
+        const k =
+          exit === 'wipe' || exit === 'fade' ? (duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0) : 0;
         const left = exit === 'wipe' ? boxW * (k * 1.1 - 0.1) : -boxW;
         return -left;
       }}
@@ -63,7 +65,7 @@ export default () => (
         y={(t) => 18 * (look === 'phone' ? boxW / 390 : boxW / 1280) * (look === 'phone' ? 1 : 1.6)}
         w={(t) => boxW}
         h={(t) => boxH}
-        opacity={(t) => ease('out(5)', clamp((t - 0.3) / 0.3, 0, 1))}
+        opacity={(t) => ease('cubic-bezier(0.16, 1, 0.3, 1)', clamp((t - 0.3) / 0.3, 0, 1))}
       >
         <Path
           id="hatch"
@@ -81,7 +83,7 @@ export default () => (
         x={-4}
         y={-4}
         h={(t) => {
-          const ko = ease('inOut(4)', clamp((t - 0) / 0.36, 0, 1));
+          const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0) / 0.36, 0, 1));
           return ko * boxH + 4;
         }}
       >
@@ -92,7 +94,7 @@ export default () => (
             fill="#fff"
             x={(t) => boxW}
             scale={(t) => {
-              const ko = ease('inOut(4)', clamp((t - 0) / 0.36, 0, 1));
+              const ko = ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - 0) / 0.36, 0, 1));
               return look === 'phone' && ko >= 1 ? 26 * (look === 'phone' ? boxW / 390 : boxW / 1280) : 0.0001;
             }}
           />
@@ -225,10 +227,19 @@ export default () => (
             weight={600}
             letterSpacing={0.14}
             color={barText}
+            stretch={125}
+            upper
             x={(t) => (look === 'phone' ? boxW / 390 : boxW / 1280) * 28.8 + size('label').w / 2}
             y={(t) => (look === 'phone' ? 0 : (look === 'phone' ? boxW / 390 : boxW / 1280) * 54.4) / 2}
-            typed={(t) => len(label) * min(1, clamp((t - 0.2) / 0.36, 0, 1) * 1.6)}
-            hold
+            split="chars"
+            glyphs="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#/<>=+"
+            unitGlyph={(t, u, units) => {
+              const k = clamp((t - 0.2) / 0.36, 0, 1);
+              const settled = floor(units * k + 0.000001);
+              const shown = -floor(-(units * min(1, k * 1.6)));
+              const f = floor(floor(t * rate + 0.000001) / 2);
+              return k >= 1 || u < settled ? -1 : u >= shown ? -2 : floor(seeded(3 * 7919 + f, u - settled) * 40);
+            }}
           />
           <Row
             id="rec-row"
@@ -245,6 +256,10 @@ export default () => (
               weight={600}
               letterSpacing={0.14}
               color={barText}
+              stretch={125}
+              upper
+              stretch={112}
+              tabular
             />
             <Text
               id="rec-m1"
@@ -255,6 +270,10 @@ export default () => (
               weight={600}
               letterSpacing={0.14}
               color={barText}
+              stretch={125}
+              upper
+              stretch={112}
+              tabular
             />
             <Text
               id="rec-m2"
@@ -265,6 +284,10 @@ export default () => (
               weight={600}
               letterSpacing={0.14}
               color={barText}
+              stretch={125}
+              upper
+              stretch={112}
+              tabular
             />
             <Text
               id="rec-colon"
@@ -274,6 +297,10 @@ export default () => (
               weight={600}
               letterSpacing={0.14}
               color={barText}
+              stretch={125}
+              upper
+              stretch={112}
+              tabular
             />
             <Text
               id="rec-s1"
@@ -284,6 +311,10 @@ export default () => (
               weight={600}
               letterSpacing={0.14}
               color={barText}
+              stretch={125}
+              upper
+              stretch={112}
+              tabular
             />
             <Text
               id="rec-s2"
@@ -294,6 +325,10 @@ export default () => (
               weight={600}
               letterSpacing={0.14}
               color={barText}
+              stretch={125}
+              upper
+              stretch={112}
+              tabular
             />
           </Row>
           <Rect
