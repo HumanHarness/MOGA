@@ -467,6 +467,21 @@ drawn into a layer of its own and graded as that layer is laid down; the table r
 stage has only four storage buffers on every GPU. Not yet: the master `curve`, and LUTs on the web (its media is not
 wired yet).
 
+## Shader: a box drawn by its own fragment shader (built)
+
+`<Shader w h frag={`…`} resolution={0.5} uSpeed={…} uTint="…" />` draws its box with a fragment shader written as
+WebGL 1 writes one (`gl_FragCoord` from the bottom left, `gl_FragColor`, loose `uniform`s), so the packs' shaders
+(backgrounds, footage) and a person's own move over unchanged. `uRes` (the pixels it draws at) and `uT` (its element's
+seconds) are given; every other `uniform` it declares comes from the attribute of its name: a number, keys or an
+expression, or a colour (straight sRGB 0–1), and an array's element i from `name_i`. Floats, vectors and ints only;
+no textures yet.
+
+`engine/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
+with naga (wgpu's own shader compiler), so a shader that does not compile is a diagnostic when the source compiles,
+never a lost device. naga writes it out as WGSL. Each frame it draws into a texture of its own (kept while its size
+holds), at `resolution` of the pixels the box covers, and that texture is laid down as a picture: placed, turned,
+faded and blended as any picture is. The same path serves the web, as naga is pure Rust.
+
 ## MOGA 1.0.0: what it takes (desktop and web; phones later)
 
 The engine draws both benchmark projects close to the old route (side-by-side videos of extract taste and moga-promo),
