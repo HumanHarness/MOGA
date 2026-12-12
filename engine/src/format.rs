@@ -864,6 +864,7 @@ const TEXT: &[Spec] = &[
     p("unitScale", Type::Number, true, Some((0.0, 100.0))),
     p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
     p("unitBlur", Type::Number, true, Some((0.0, 1e3))),
+    p("unitWeight", Type::Number, true, Some((1.0, 1000.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -3013,6 +3014,10 @@ impl Node {
                     scale: self.num("unitScale", at, 1.0),
                     opacity: self.num("unitOpacity", at, 1.0),
                     blur: self.num("unitBlur", at, 0.0),
+                    weight: self
+                        .props
+                        .contains_key("unitWeight")
+                        .then(|| self.num("unitWeight", at, 700.0)),
                 }
             })
             .collect()
