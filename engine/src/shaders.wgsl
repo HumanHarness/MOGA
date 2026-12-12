@@ -1,5 +1,7 @@
-// MOGA's own pipelines. Every colour is sRGB-encoded and premultiplied, and blending is `one, one - src alpha` on an
-// 8-bit target, which is how a browser composites CSS: what the stage shows is what these draw.
+// MOGA's own pipelines. Every colour is premultiplied and in the working colour space (engine/src/colour.rs): linear
+// light on BT.709 primaries, unbounded. Blending is `one, one - src alpha` on those linear values, so light adds up
+// and colours meet without dark fringes; a glyph's edge coverage is remapped to keep its browser weight
+// (text_coverage). The present pass converts the frame to its output (sRGB, Display P3, PQ, HLG).
 //
 // Three kinds of quad, each covering only the pixels it may touch:
 // - a box: coverage from its rounded rectangle's signed distance, in its own space (any rotation or scale);
@@ -9,8 +11,14 @@
 
 struct View {
   size: vec2<f32>,
-  // x: 1 when the working texture holds linear light (Blend::Linear), so the present pass encodes it to sRGB
-  space: vec2<f32>,
+  pad: vec2<f32>,
+  // the output (colour.rs Output::uniform): x its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG), y 1 when it is 8-bit
+  // sRGB, which takes the working values as they are
+  out: vec4<f32>,
+  // the working space's primaries to the output's, by rows
+  out_r: vec4<f32>,
+  out_g: vec4<f32>,
+  out_b: vec4<f32>,
 };
 
 struct BoxPrim {
@@ -30,7 +38,7 @@ struct PathPrim {
   ranges: vec4<u32>,  // fill start, fill count, stroke start, stroke count
   fill: vec4<f32>,
   stroke: vec4<f32>,
-  extra: vec4<f32>,   // opacity
+  extra: vec4<f32>,   // opacity, its gradient (1 + where it starts; 0 none), 1 for a glyph
   m: vec4<f32>,       // segment space to pixels: a b c d
   mt: vec4<f32>,      // e f
 };
@@ -125,8 +133,8 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
   return color * b.inv_t.w;
 }
 
-// A gradient fill at a frame pixel, premultiplied in the working texture's space. Its stops are interpolated in linear
-// light, premultiplied, whatever the working space (paint.rs).
+// A gradient fill at a frame pixel, premultiplied in the working space. Its stops are interpolated in linear light,
+// premultiplied (paint.rs).
 fn gradient(at: u32, px: vec2<f32>) -> vec4<f32> {
   let head = segs[at];
   let k = segs[at + 1u];
@@ -149,9 +157,6 @@ fn gradient(at: u32, px: vec2<f32>) -> vec4<f32> {
         break;
       }
     }
-  }
-  if (view.space.x < 0.5 && c.a > 0.0) {
-    return vec4(to_display(c.rgb / c.a) * c.a, c.a);
   }
   return c;
 }
@@ -229,13 +234,32 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
     if (p.extra.y > 0.0) {
       fill = gradient(u32(p.extra.y) - 1u, in.pos.xy);
     }
-    color = fill * area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
+    var c = area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
+    if (p.extra.z > 0.5) {
+      c = text_coverage(c, fill);
+    }
+    color = fill * c;
   }
   if (p.ranges.w > 0u) {
     let s = p.stroke * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
     color = s + color * (1.0 - s.a);
   }
   return color * p.extra.x;
+}
+
+// A glyph edge blended in linear light looks lighter than a browser draws it: dark text on light thins, light text
+// on dark thickens. Remap its coverage so that dark text on white and light text on black come out exactly as the
+// browser's sRGB-encoded blend would, and colours between take a mix weighted by the text's own lightness (the
+// luminance-dependent glyph gamma Skia and DirectWrite apply, for the same reason).
+fn text_coverage(c: f32, fill: vec4<f32>) -> f32 {
+  if (fill.a <= 0.0 || c <= 0.0 || c >= 1.0) {
+    return c;
+  }
+  let y = dot(max(fill.rgb / fill.a, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+  let e = clamp(to_display(vec3(y)).x, 0.0, 1.0);
+  let dark = 1.0 - to_linear(vec3(1.0 - c)).x;
+  let light = to_linear(vec3(c)).x;
+  return mix(dark, light, smoothstep(0.25, 0.75, e));
 }
 
 @vertex
@@ -306,12 +330,6 @@ fn warped(l: LayerPrim, px: vec2<f32>) -> vec4<f32> {
   return graded(l, c) * k;
 }
 
-fn to_linear(c: vec3<f32>) -> vec3<f32> {
-  return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
-}
-fn to_display(c: vec3<f32>) -> vec3<f32> {
-  return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
-}
 fn lut_at(l: LayerPrim, p: vec3<i32>) -> vec3<f32> {
   let n = i32(l.lut.y);
   return segs[i32(l.lut.x) + (p.z * n + p.y) * n + p.x].rgb;
@@ -332,11 +350,8 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.grade2.w <= 0.0 || s.a <= 0.0) {
     return s;
   }
-  // premultiplied: grade the colour, keep the coverage; a frame blended in linear light is graded as display values
-  var rgb = s.rgb / s.a;
-  if (view.space.x > 0.5) {
-    rgb = to_display(clamp(rgb, vec3(0.0), vec3(1.0)));
-  }
+  // premultiplied: grade the colour, keep the coverage; graded as display values (core/grade.ts)
+  let rgb = to_display(clamp(s.rgb / s.a, vec3(0.0), vec3(1.0)));
   var c = to_linear(rgb) * l.grade.xyz * l.grade.w;
   c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(l.grade2.x));
   let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -345,11 +360,7 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.lut.y > 1.5) {
     d = mix(d, clamp(lut(l, d), vec3(0.0), vec3(1.0)), l.grade2.z);
   }
-  var out = mix(rgb, d, l.grade2.w);
-  if (view.space.x > 0.5) {
-    out = to_linear(out);
-  }
-  return vec4(out * s.a, s.a);
+  return vec4(to_linear(mix(rgb, d, l.grade2.w)) * s.a, s.a);
 }
 
 // One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
@@ -384,26 +395,24 @@ fn masked_fs(in: Out) -> @location(0) vec4<f32> {
   return layer_color(in) * k;
 }
 
-// The present pass: the working texture (RGBA16F) onto the output (8-bit, sRGB-encoded), one triangle over the frame.
+// The present pass: the working texture (RGBA16F) onto the output, one triangle over the frame. An 8-bit sRGB
+// output takes the working values as they are (encoded to sRGB first when they are linear), exactly as before colour
+// management; any other is converted from the working space (colour.wgsl from_working).
 @vertex
 fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
   let p = vec2<f32>(f32((v << 1u) & 2u), f32(v & 2u));
   return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn encode(c: f32) -> f32 {
-  if (c <= 0.0031308) {
-    return c * 12.92;
-  }
-  return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
-}
-
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  if (view.space.x < 0.5 || c.a <= 0.0) {
-    return c;
+  if (c.a <= 0.0) {
+    return vec4(0.0);
   }
-  let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
-  return vec4<f32>(vec3(encode(rgb.r), encode(rgb.g), encode(rgb.b)) * c.a, c.a);
+  if (view.out.y > 0.5) {
+    let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
+    return vec4<f32>(to_display(rgb) * c.a, c.a);
+  }
+  return vec4<f32>(from_working(c.rgb / c.a) * c.a, c.a);
 }

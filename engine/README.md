@@ -16,11 +16,13 @@ decision](../docs/decisions/gpu-engine.md).
 | `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                               |
 | `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives               |
 | `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present            |
+| `src/colour.rs`       | The working colour space; pictures in from their tags, frames out to sRGB, P3, PQ, HLG    |
 | `src/shaders.wgsl`    | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers           |
 | `src/pictures.wgsl`   | Pictures and video frames: a box with a picture fitted and clipped inside its border      |
 | `src/media/`          | The media seam: pictures, and video by each platform's decoder (AVFoundation, MF, ffmpeg) |
 | `src/bin/moga-media`  | A media backend against the stills renders paint: the right frame for every still         |
 | `media-check.ts`      | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`        |
+| `colour-check.ts`     | Frames, videos and footage in P3, PQ and HLG against the sRGB frame and their own tags    |
 | `src/bin/moga-gpu.rs` | Native, no window: display lists to PNG, with timings                                     |
 | `src/web.rs`          | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`                 |
 | `display-list.ts`     | A composition at a frame as a display list (and what it leaves out, and why)              |
@@ -75,4 +77,8 @@ With no GPU, wgpu needs a software Vulkan driver (`apt install mesa-vulkan-drive
 draws WebGPU with SwiftShader. Both are CPU rasterisers: their pixels count, their speed does not.
 
 `moga-gpu` looks up a family that no shipped face has among the device's own fonts; `--no-device-fonts` turns that
-off (and skips the font scan at start). `--linear` blends in linear light instead of as the browser does.
+off (and skips the font scan at start).
+
+Colour ([the decision](../docs/decisions/colour.md)): `--colour p3|pq|hlg` draws frames in Display P3 or HDR (16-bit
+PNGs tagged with cICP; with `--encode`, HEVC Main 10 or `--codec prores`, tagged, HDR10 metadata on PQ); `moga-play
+--hdr` presents on an EDR / scRGB surface. `node engine/colour-check.ts` checks all of it against the sRGB frame.

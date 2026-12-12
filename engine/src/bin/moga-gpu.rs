@@ -1,14 +1,14 @@
 //! Draws frames from a display list file (one JSON frame per line, `engine/display-list.ts` writes it) with wgpu, with
 //! no window: each to a PNG, and how long each step took.
 //!
-//!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts] [--linear]
+//!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts]
 //!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
 //! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
 //! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors.
 //!
 //! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
-//! `--no-device-fonts`. `--linear` blends in linear light instead of as the browser does (engine/src/gpu.rs Blend).
+//! `--no-device-fonts`.
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
@@ -16,7 +16,12 @@
 //!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--sound mix.wav]
 //!
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
-//! back where the platform allows it; `--encoder ffmpeg` encodes the same NV12 frames with libx264/libx265 instead.
+//! back where the platform allows it; `--encoder ffmpeg` encodes the same planes with libx264/libx265/prores_ks instead.
+//! `--codec prores` writes ProRes 422 HQ (a .mov); `--10bit` HEVC Main 10 for SDR.
+//!
+//! `--colour srgb|p3|pq|hlg` is the colour space frames leave in (engine/src/colour.rs): sRGB 8-bit (and BT.709 video)
+//! unless set; Display P3; BT.2100 PQ or HLG (10-bit HEVC or ProRes). PNGs in any but sRGB are 16-bit, tagged with a
+//! cICP chunk.
 //! `--fps` is for a display list; a source has its own. `--sound` is the film's mixed sound (any file with an audio
 //! track, as long as the film), written beside the picture as AAC.
 //!
@@ -58,7 +63,7 @@ fn main() {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
-    let mut linear = false;
+    let mut colour = moga_gpu::colour::Output::Srgb;
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
@@ -79,7 +84,9 @@ fn run() -> Result<(), String> {
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
             "--no-device-fonts" => no_device_fonts = true,
-            "--linear" => linear = true,
+            "--colour" | "--color" => {
+                colour = moga_gpu::colour::Output::parse(&args.next().unwrap_or_default())?
+            }
             a if export.arg(a, &mut args)? => {}
             "--media" => media_root = args.next(),
             "--media-backend" => media_backend = args.next(),
@@ -210,9 +217,7 @@ fn run() -> Result<(), String> {
     let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
-    if linear {
-        gpu.blend = gpu::Blend::Linear;
-    }
+    gpu.output = colour;
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 
     let (w, h) = (
@@ -250,7 +255,7 @@ fn run() -> Result<(), String> {
         let pixels = read_back(&gpu, &target, w, h)?;
         let c = Instant::now();
         if let Some(dir) = &out {
-            write_png(&format!("{dir}/{:05}.png", line.n), w, h, &pixels)?;
+            write_png(&format!("{dir}/{:05}.png", line.n), w, h, &pixels, colour)?;
         }
         rows.push((
             line.n,
@@ -307,9 +312,12 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// Copies the texture to a buffer and waits for it: rows padded to 256 bytes, as wgpu needs them, then unpadded.
+/// Copies the texture to a buffer and waits for it: rows padded to 256 bytes, as wgpu needs them, then unpadded and
+/// straight (not premultiplied). 8 bits a channel from an 8-bit target; 16 bits (big-endian, as a PNG holds them) from
+/// an RGBA16F one.
 fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<Vec<u8>, String> {
-    let row = w * 4;
+    let wide = texture.format() == wgpu::TextureFormat::Rgba16Float;
+    let row = w * if wide { 8 } else { 4 };
     let padded = row.div_ceil(256) * 256;
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("moga-gpu read back"),
@@ -347,6 +355,18 @@ fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<
     for y in 0..h as usize {
         out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
     }
+    if wide {
+        let mut wide = Vec::with_capacity(out.len());
+        for px in out.chunks_exact(8) {
+            let c = [0, 2, 4, 6].map(|i| f16(u16::from_le_bytes([px[i], px[i + 1]])));
+            let a = c[3].clamp(0.0, 1.0);
+            for (i, v) in c.iter().enumerate() {
+                let v = if i == 3 || a <= 0.0 { *v } else { v / a };
+                wide.extend(((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_be_bytes());
+            }
+        }
+        return Ok(wide);
+    }
     // the frame is premultiplied; a PNG is not
     for px in out.chunks_exact_mut(4) {
         let a = px[3] as u32;
@@ -359,12 +379,51 @@ fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<
     Ok(out)
 }
 
-fn write_png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+/// An IEEE half (RGBA16F's channel) as f32.
+fn f16(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let e = ((h >> 10) & 0x1f) as i32;
+    let m = (h & 0x3ff) as f32;
+    sign * match e {
+        0 => m * 2f32.powi(-24),
+        31 => f32::INFINITY,
+        _ => (1.0 + m / 1024.0) * 2f32.powi(e - 15),
+    }
+}
+
+/// A PNG of the frame: 8-bit sRGB as before; in any other colour space 16-bit with a cICP chunk (PNG's third edition)
+/// naming its primaries and transfer, as browsers and image viewers read it.
+fn write_png(
+    path: &str,
+    w: u32,
+    h: u32,
+    rgba: &[u8],
+    colour: moga_gpu::colour::Output,
+) -> Result<(), String> {
+    use moga_gpu::colour::Output;
     let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
+    enc.set_depth(if colour == Output::Srgb {
+        png::BitDepth::Eight
+    } else {
+        png::BitDepth::Sixteen
+    });
     let mut writer = enc.write_header().map_err(|e| format!("{path}: {e}"))?;
+    // ITU-T H.273's codes: primaries (1 BT.709, 12 P3-D65, 9 BT.2020), transfer (13 sRGB, 16 PQ, 18 HLG, 8 linear),
+    // RGB, full range
+    let cicp = match colour {
+        Output::Srgb => None,
+        Output::DisplayP3 => Some([12, 13, 0, 1]),
+        Output::Pq => Some([9, 16, 0, 1]),
+        Output::Hlg => Some([9, 18, 0, 1]),
+        Output::ExtendedLinear => Some([1, 8, 0, 1]),
+    };
+    if let Some(c) = cicp {
+        writer
+            .write_chunk(png::chunk::ChunkType(*b"cICP"), &c)
+            .map_err(|e| format!("{path}: {e}"))?;
+    }
     writer
         .write_image_data(rgba)
         .map_err(|e| format!("{path}: {e}"))
@@ -380,6 +439,7 @@ struct Export {
     keyframe: Option<f64>,
     fps: Option<f64>,
     sound: Option<String>,
+    ten_bit: bool,
 }
 
 impl Export {
@@ -400,6 +460,7 @@ impl Export {
             "--keyframe" => self.keyframe = Some(num(value(a)?, a)?),
             "--fps" => self.fps = Some(num(value(a)?, a)?),
             "--sound" => self.sound = Some(value(a)?),
+            "--10bit" => self.ten_bit = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -427,12 +488,14 @@ impl Export {
         if let Some(k) = self.keyframe {
             s.keyframe = k;
         }
+        s.colour = gpu.output;
+        s.ten_bit = self.ten_bit;
         s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let t0 = Instant::now();
         let backend = encode::open(&gpu.device, &gpu.queue, &s, prefer)?;
-        let mut encoder = encode::Encoder::new(&gpu.device, backend);
+        let mut encoder = encode::Encoder::new(&gpu.device, backend, &s);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
         let count = frames.len();
         let t1 = Instant::now();

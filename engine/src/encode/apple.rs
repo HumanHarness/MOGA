@@ -1,6 +1,8 @@
-//! VideoToolbox's hardware encoder (H.264, HEVC) into an MP4 written by AVAssetWriter, on macOS and iOS.
+//! VideoToolbox's hardware encoder (H.264, HEVC, HEVC Main 10; ProRes 422 HQ into a .mov) into a file written by
+//! AVAssetWriter, on macOS and iOS, tagged with the export's colour space (BT.709, Display P3, BT.2100 PQ or HLG).
 //!
-//! The engine draws each frame's NV12 planes straight into an IOSurface-backed `CVPixelBuffer` (crate::apple_surface),
+//! The engine draws each frame's planes (NV12, or P010 / P210 for 10 bits) straight into an IOSurface-backed
+//! `CVPixelBuffer` (crate::apple_surface),
 //! which goes to `VTCompressionSessionEncodeFrame` as it is: the frame never reaches the CPU. Encoded samples come back
 //! on VideoToolbox's thread and are appended to the file on ours, in decode order, as AVAssetWriter wants them.
 //!
@@ -17,35 +19,90 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetReader, AVAssetReaderStatus, AVAssetReaderTrackOutput, AVAssetWriter,
-    AVAssetWriterInput, AVAssetWriterStatus, AVFileTypeMPEG4, AVMediaTypeAudio, AVMediaTypeVideo,
-    AVURLAsset,
+    AVAssetWriterInput, AVAssetWriterStatus, AVFileTypeMPEG4, AVFileTypeQuickTimeMovie,
+    AVMediaTypeAudio, AVMediaTypeVideo, AVURLAsset,
 };
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_foundation::{
+    CFBoolean, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType,
+};
 use objc2_core_media::{
-    CMSampleBuffer, CMTime, kCMTimeInvalid, kCMTimeZero, kCMVideoCodecType_H264,
-    kCMVideoCodecType_HEVC,
+    CMSampleBuffer, CMTime, kCMTimeInvalid, kCMTimeZero, kCMVideoCodecType_AppleProRes422HQ,
+    kCMVideoCodecType_H264, kCMVideoCodecType_HEVC,
 };
 use objc2_core_video::{
     CVAttachmentMode, CVPixelBuffer, kCVImageBufferColorPrimaries_ITU_R_709_2,
+    kCVImageBufferColorPrimaries_ITU_R_2020, kCVImageBufferColorPrimaries_P3_D65,
     kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunction_ITU_R_709_2,
+    kCVImageBufferTransferFunction_ITU_R_2100_HLG, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
     kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-    kCVImageBufferYCbCrMatrixKey, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVImageBufferYCbCrMatrixKey,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+    kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
     kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_MasteringDisplayColorVolume,
     kVTCompressionPropertyKey_MaxKeyFrameInterval,
     kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, kVTCompressionPropertyKey_ProfileLevel,
     kVTCompressionPropertyKey_Quality, kVTCompressionPropertyKey_RealTime,
     kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix,
     kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
+    kVTProfileLevel_HEVC_Main10_AutoLevel,
+    kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
 
-use super::{Backend, Codec, Planes, Rate, Settings, Summary};
+use super::{Backend, Codec, Layout, Planes, Rate, Settings, Summary};
 use crate::apple_surface;
+use crate::colour::{Output, Primaries, Transfer};
+
+/// Core Video's tags for a colour space: primaries, transfer function, Y′CbCr matrix. SDR keeps BT.709's transfer
+/// function, as Apple tags Display P3 video.
+fn tags(c: Output) -> [&'static CFString; 3] {
+    // SAFETY: Core Video's constants are immutable statics
+    unsafe {
+        let primaries = match c.primaries() {
+            Primaries::Bt709 => kCVImageBufferColorPrimaries_ITU_R_709_2,
+            Primaries::DisplayP3 => kCVImageBufferColorPrimaries_P3_D65,
+            Primaries::Bt2020 => kCVImageBufferColorPrimaries_ITU_R_2020,
+        };
+        let transfer = match c.transfer() {
+            Transfer::Pq => kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
+            Transfer::Hlg => kCVImageBufferTransferFunction_ITU_R_2100_HLG,
+            _ => kCVImageBufferTransferFunction_ITU_R_709_2,
+        };
+        let matrix = match c.primaries() {
+            Primaries::Bt2020 => kCVImageBufferYCbCrMatrix_ITU_R_2020,
+            _ => kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+        };
+        [primaries, transfer, matrix]
+    }
+}
+
+/// HDR10's mastering display as SMPTE ST 2086 / the HEVC SEI lays it out (big-endian): P3-D65 primaries (G, B, R) and
+/// white in units of 0.00002, 1000 cd/m² peak and 0.0001 black in units of 0.0001; what the ffmpeg backend writes too.
+fn mastering_display() -> Vec<u8> {
+    let mut b = vec![];
+    for v in [13250u16, 34500, 7500, 3000, 34000, 16000, 15635, 16450] {
+        b.extend(v.to_be_bytes());
+    }
+    b.extend(10_000_000u32.to_be_bytes());
+    b.extend(1u32.to_be_bytes());
+    b
+}
+
+/// Core Video's pixel format for a layout.
+fn pixel_format(l: Layout) -> u32 {
+    match l {
+        Layout::Nv12 => kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        Layout::P010 => kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+        Layout::P210 => kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange,
+    }
+}
 
 /// VideoToolbox's `Quality` (0 to 1) for an x264 CRF: the one whose VMAF equals libx264's at that CRF. Fitted on a Mac
 /// mini (M-series, 1080p60) over examples/sample el-ch1..3 and the transitions slideshow without its transitions, each
@@ -124,18 +181,26 @@ fn set(session: &VTCompressionSession, key: &CFString, value: &CFType) -> Result
 impl VideoToolbox {
     pub fn open(device: &wgpu::Device, s: &Settings) -> Result<Self, String> {
         let encoded = Box::new(Mutex::new(Encoded::default()));
+        let layout = s.layout()?;
         let codec = match s.codec {
             Codec::H264 => kCMVideoCodecType_H264,
             Codec::Hevc => kCMVideoCodecType_HEVC,
+            Codec::ProRes => kCMVideoCodecType_AppleProRes422HQ,
         };
         // SAFETY: Core Foundation and VideoToolbox statics are immutable; every pointer handed over is valid for the call
         let session = unsafe {
+            // H.264 and HEVC on the media engine or not at all; ProRes on its engine where the chip has one, else in
+            // software (Apple's own, as fast as the engine on most films)
             let spec = CFDictionary::<CFString, CFType>::from_slices(
-                &[kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder],
+                &[if s.codec == Codec::ProRes {
+                    kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder
+                } else {
+                    kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder
+                }],
                 &[CFBoolean::new(true).as_ref()],
             );
             let attrs = apple_surface::shareable_attributes(
-                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                pixel_format(layout),
                 s.width as usize,
                 s.height as usize,
             );
@@ -170,65 +235,32 @@ impl VideoToolbox {
             )?;
             set(
                 &session,
-                kVTCompressionPropertyKey_ProfileLevel,
-                match s.codec {
-                    Codec::H264 => kVTProfileLevel_H264_High_AutoLevel,
-                    Codec::Hevc => kVTProfileLevel_HEVC_Main_AutoLevel,
-                },
-            )?;
-            set(
-                &session,
-                kVTCompressionPropertyKey_AllowFrameReordering,
-                CFBoolean::new(true),
-            )?;
-            set(
-                &session,
                 kVTCompressionPropertyKey_ExpectedFrameRate,
                 &CFNumber::new_f64(s.fps),
             )?;
-            let g = ((s.fps * s.keyframe).round() as i64).max(1);
-            set(
-                &session,
-                kVTCompressionPropertyKey_MaxKeyFrameInterval,
-                &CFNumber::new_i64(g),
-            )?;
-            set(
-                &session,
-                kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
-                &CFNumber::new_f64(s.keyframe),
-            )?;
-            match s.rate {
-                Rate::Crf(c) => set(
-                    &session,
-                    kVTCompressionPropertyKey_Quality,
-                    &CFNumber::new_f32(quality_for_crf(c)),
-                )?,
-                Rate::Quality(q) => set(
-                    &session,
-                    kVTCompressionPropertyKey_Quality,
-                    &CFNumber::new_f32(q),
-                )?,
-                Rate::Bitrate(k) => set(
-                    &session,
-                    kVTCompressionPropertyKey_AverageBitRate,
-                    &CFNumber::new_i64(k as i64 * 1000),
-                )?,
-            }
+            let [primaries, transfer, matrix] = tags(s.colour);
             set(
                 &session,
                 kVTCompressionPropertyKey_ColorPrimaries,
-                kCVImageBufferColorPrimaries_ITU_R_709_2,
+                primaries,
             )?;
             set(
                 &session,
                 kVTCompressionPropertyKey_TransferFunction,
-                kCVImageBufferTransferFunction_ITU_R_709_2,
+                transfer,
             )?;
-            set(
-                &session,
-                kVTCompressionPropertyKey_YCbCrMatrix,
-                kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-            )?;
+            set(&session, kVTCompressionPropertyKey_YCbCrMatrix, matrix)?;
+            if s.colour == Output::Pq {
+                set(
+                    &session,
+                    kVTCompressionPropertyKey_MasteringDisplayColorVolume,
+                    &CFData::from_bytes(&mastering_display()),
+                )?;
+            }
+        }
+        // ProRes is intra-only at its profile's own rate: no profile level, reordering, keyframes or quality to set
+        if s.codec != Codec::ProRes {
+            Self::long_gop(&session, s, layout)?;
         }
 
         let ring = (0..RING)
@@ -237,24 +269,16 @@ impl VideoToolbox {
                     device,
                     s.width as usize,
                     s.height as usize,
-                    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                    pixel_format(layout),
                 )
                 .ok_or("no IOSurface-backed pixel buffer on this device (is wgpu on Metal?)")?;
+                let [primaries, transfer, matrix] = tags(s.colour);
                 // SAFETY: the keys and values are Core Video's own constants
                 unsafe {
                     for (k, v) in [
-                        (
-                            kCVImageBufferColorPrimariesKey,
-                            kCVImageBufferColorPrimaries_ITU_R_709_2,
-                        ),
-                        (
-                            kCVImageBufferTransferFunctionKey,
-                            kCVImageBufferTransferFunction_ITU_R_709_2,
-                        ),
-                        (
-                            kCVImageBufferYCbCrMatrixKey,
-                            kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-                        ),
+                        (kCVImageBufferColorPrimariesKey, primaries),
+                        (kCVImageBufferTransferFunctionKey, transfer),
+                        (kCVImageBufferYCbCrMatrixKey, matrix),
                     ] {
                         pb.set_attachment(k, v, CVAttachmentMode::ShouldPropagate);
                     }
@@ -267,14 +291,16 @@ impl VideoToolbox {
         let _ = std::fs::remove_file(&s.path);
         let path =
             std::path::absolute(&s.path).map_err(|e| format!("{}: {e}", s.path.display()))?;
-        // SAFETY: a file URL and AVFoundation's own file type constant
+        // SAFETY: a file URL and AVFoundation's own file type constants
         let writer = unsafe {
             let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
-            AVAssetWriter::assetWriterWithURL_fileType_error(
-                &url,
-                AVFileTypeMPEG4.ok_or("no MPEG-4")?,
-            )
-            .map_err(|e| format!("AVAssetWriter: {}", e.localizedDescription()))?
+            let kind = if s.codec == Codec::ProRes {
+                AVFileTypeQuickTimeMovie.ok_or("no QuickTime")?
+            } else {
+                AVFileTypeMPEG4.ok_or("no MPEG-4")?
+            };
+            AVAssetWriter::assetWriterWithURL_fileType_error(&url, kind)
+                .map_err(|e| format!("AVAssetWriter: {}", e.localizedDescription()))?
         };
 
         Ok(Self {
@@ -289,6 +315,60 @@ impl VideoToolbox {
             rate: crate::time::Rate::from_f64(s.fps),
             frames: 0,
         })
+    }
+
+    /// H.264's and HEVC's settings: profile, reordering, keyframes, rate.
+    fn long_gop(
+        session: &VTCompressionSession,
+        s: &Settings,
+        layout: Layout,
+    ) -> Result<(), String> {
+        // SAFETY: VideoToolbox's constants are immutable statics; each value is of the type its key documents
+        unsafe {
+            set(
+                session,
+                kVTCompressionPropertyKey_ProfileLevel,
+                match (s.codec, layout) {
+                    (Codec::Hevc, Layout::P010) => kVTProfileLevel_HEVC_Main10_AutoLevel,
+                    (Codec::Hevc, _) => kVTProfileLevel_HEVC_Main_AutoLevel,
+                    _ => kVTProfileLevel_H264_High_AutoLevel,
+                },
+            )?;
+            set(
+                session,
+                kVTCompressionPropertyKey_AllowFrameReordering,
+                CFBoolean::new(true),
+            )?;
+            let g = ((s.fps * s.keyframe).round() as i64).max(1);
+            set(
+                session,
+                kVTCompressionPropertyKey_MaxKeyFrameInterval,
+                &CFNumber::new_i64(g),
+            )?;
+            set(
+                session,
+                kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
+                &CFNumber::new_f64(s.keyframe),
+            )?;
+            match s.rate {
+                Rate::Crf(c) => set(
+                    session,
+                    kVTCompressionPropertyKey_Quality,
+                    &CFNumber::new_f32(quality_for_crf(c)),
+                )?,
+                Rate::Quality(q) => set(
+                    session,
+                    kVTCompressionPropertyKey_Quality,
+                    &CFNumber::new_f32(q),
+                )?,
+                Rate::Bitrate(k) => set(
+                    session,
+                    kVTCompressionPropertyKey_AverageBitRate,
+                    &CFNumber::new_i64(k as i64 * 1000),
+                )?,
+            }
+        }
+        Ok(())
     }
 
     /// Appends what the encoder has finished to the file, starting the file at the first sample (whose format the
@@ -372,7 +452,9 @@ impl Backend for VideoToolbox {
             "VideoToolbox {} (hardware)",
             match self.s.codec {
                 Codec::H264 => "H.264",
+                Codec::Hevc if self.s.layout() == Ok(Layout::P010) => "HEVC Main 10",
                 Codec::Hevc => "HEVC",
+                Codec::ProRes => "ProRes 422 HQ",
             }
         )
     }

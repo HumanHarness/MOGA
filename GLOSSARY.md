@@ -286,6 +286,10 @@ _Avoid_: shared group, merged precomp
 
 ### Motion and look
 
+**Working colour space**:
+The one space every frame is drawn and blended in by the engine: linear light on sRGB's primaries, unbounded (a wider-gamut colour has a negative part, a highlight brighter than white is over 1), with 1.0 as the white of an ordinary screen. Pictures and clips come into it from their own colour tags; a frame leaves it for its output colour space (sRGB, Display P3, HDR as PQ or HLG) only at the end ([decision](docs/decisions/colour.md)).
+_Avoid_: colour profile, gamut (for the space itself), HDR mode
+
 **Motion preset**:
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
 _Avoid_: animation preset, effect

@@ -1,0 +1,549 @@
+//! Colour: the one working space every frame is drawn in, how a picture or clip enters it from its own tags, and how
+//! a frame leaves it for a screen, a PNG or a video file. The decision is
+//! [docs/decisions/colour.md](../../docs/decisions/colour.md).
+//!
+//! **The working space** is linear light on BT.709 / sRGB primaries (D65), unbounded (scRGB): 1.0 is the SDR
+//! reference white (203 cd/m², BT.2408), a wider-gamut colour has a negative component, a highlight brighter than
+//! reference white is over 1. It lives in the renderer's RGBA16F textures, premultiplied, and every frame blends in
+//! it: light adds up as light does. A CSS colour is linearised on the way in (sRGB's curve mirrored about 0 for
+//! negatives, as CSS Color 4 extends sRGB), so nothing outside [0, 1] is lost.
+//!
+//! Every conversion here is linear algebra on fixed matrices plus a transfer function; the GPU does the same in WGSL
+//! ([`wgsl`] writes the constants from these functions, so the two never drift).
+
+/// A set of RGB primaries; all three use D65 white, so no chromatic adaptation is ever needed between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Primaries {
+    /// BT.709, the same as sRGB's: the working space's
+    #[default]
+    Bt709,
+    /// Display P3 (SMPTE EG 432-1, P3-D65)
+    DisplayP3,
+    /// BT.2020 / BT.2100
+    Bt2020,
+}
+
+/// How encoded values map to light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Transfer {
+    /// sRGB's curve. SDR video tagged BT.709, BT.1886 or nothing is read with it too, as browsers and the stage do,
+    /// so a clip looks the same in the engine as on the stage.
+    #[default]
+    Srgb,
+    Linear,
+    /// SMPTE ST 2084 (BT.2100 PQ): absolute, 0 to 10 000 cd/m²
+    Pq,
+    /// ARIB STD-B67 (BT.2100 HLG), shown on a 1000 cd/m² display
+    Hlg,
+}
+
+/// A picture's or clip's own colour, from its tags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+pub struct Source {
+    pub primaries: Primaries,
+    pub transfer: Transfer,
+}
+
+impl Source {
+    /// sRGB / BT.709 SDR: what an untagged picture or clip is taken to be, drawn exactly as before colour management.
+    pub const SRGB: Self = Self {
+        primaries: Primaries::Bt709,
+        transfer: Transfer::Srgb,
+    };
+
+    /// From ffprobe's `color_primaries` and `color_transfer` (ffmpeg's names). Unknown or missing tags are sRGB /
+    /// BT.709, as a browser takes them.
+    pub fn from_ffmpeg(primaries: Option<&str>, transfer: Option<&str>) -> Self {
+        let primaries = match primaries.unwrap_or("") {
+            "bt2020" => Primaries::Bt2020,
+            "smpte432" | "smpte431" => Primaries::DisplayP3,
+            _ => Primaries::Bt709,
+        };
+        let transfer = match transfer.unwrap_or("") {
+            "smpte2084" => Transfer::Pq,
+            "arib-std-b67" => Transfer::Hlg,
+            "linear" => Transfer::Linear,
+            _ => Transfer::Srgb,
+        };
+        Self {
+            primaries,
+            transfer,
+        }
+    }
+
+    /// Whether it is exactly the default, drawn with no conversion at all.
+    pub fn is_srgb(self) -> bool {
+        self == Self::SRGB
+    }
+
+    /// Whether its values go past SDR white and need more than 8 bits to keep (PQ, HLG).
+    pub fn is_hdr(self) -> bool {
+        matches!(self.transfer, Transfer::Pq | Transfer::Hlg)
+    }
+
+    /// The two numbers the picture shader reads: transfer, then primaries.
+    pub fn ids(self) -> [f32; 2] {
+        [self.transfer.id(), self.primaries.id()]
+    }
+}
+
+impl Transfer {
+    fn id(self) -> f32 {
+        match self {
+            Self::Srgb => 0.0,
+            Self::Linear => 1.0,
+            Self::Pq => 2.0,
+            Self::Hlg => 3.0,
+        }
+    }
+}
+
+impl Primaries {
+    fn id(self) -> f32 {
+        match self {
+            Self::Bt709 => 0.0,
+            Self::DisplayP3 => 1.0,
+            Self::Bt2020 => 2.0,
+        }
+    }
+
+    /// The red, green and blue chromaticities (x, y).
+    fn xy(self) -> [[f64; 2]; 3] {
+        match self {
+            Self::Bt709 => [[0.640, 0.330], [0.300, 0.600], [0.150, 0.060]],
+            Self::DisplayP3 => [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
+            Self::Bt2020 => [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]],
+        }
+    }
+
+    /// Linear RGB in these primaries to CIE XYZ (Y = 1 at white).
+    pub fn to_xyz(self) -> Mat3 {
+        const D65: [f64; 2] = [0.3127, 0.3290];
+        let col = |[x, y]: [f64; 2]| [x / y, 1.0, (1.0 - x - y) / y];
+        let [r, g, b] = self.xy().map(col);
+        let m = [[r[0], g[0], b[0]], [r[1], g[1], b[1]], [r[2], g[2], b[2]]];
+        let s = mul_vec(inverse(m), col(D65));
+        [
+            [m[0][0] * s[0], m[0][1] * s[1], m[0][2] * s[2]],
+            [m[1][0] * s[0], m[1][1] * s[1], m[1][2] * s[2]],
+            [m[2][0] * s[0], m[2][1] * s[1], m[2][2] * s[2]],
+        ]
+    }
+
+    /// Linear RGB in these primaries to the working space's (BT.709).
+    pub fn to_working(self) -> Mat3 {
+        mul(inverse(Primaries::Bt709.to_xyz()), self.to_xyz())
+    }
+
+    /// The working space's linear RGB to these primaries.
+    pub fn from_working(self) -> Mat3 {
+        inverse(self.to_working())
+    }
+
+    /// The luma coefficients (Kr, Kb) of the Y′CbCr matrix that goes with them: BT.709's for BT.709 and Display P3
+    /// (as Apple and every P3 video in the wild are tagged), BT.2020 non-constant luminance for BT.2020.
+    pub fn luma(self) -> (f64, f64) {
+        match self {
+            Self::Bt709 | Self::DisplayP3 => (0.2126, 0.0722),
+            Self::Bt2020 => (0.2627, 0.0593),
+        }
+    }
+}
+
+/// A space a frame leaves the engine in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Output {
+    /// sRGB, 8 bits: PNGs, the stage's pixels, and BT.709 SDR video (tagged BT.709, its values sRGB-encoded as a
+    /// browser shows them). What everything was before colour management, bit for bit.
+    #[default]
+    Srgb,
+    /// Display P3 with sRGB's curve: wide-gamut SDR, for Apple's screens (video tagged P3-D65, BT.709 transfer and
+    /// matrix, as Apple writes it).
+    DisplayP3,
+    /// BT.2100 PQ on BT.2020 primaries, 10 bits: HDR10. Reference white (1.0) at 203 cd/m².
+    Pq,
+    /// BT.2100 HLG on BT.2020 primaries, 10 bits. Reference white at 75 % signal (BT.2408).
+    Hlg,
+    /// The working space itself, linear and unbounded, in RGBA16F: a window surface that takes extended linear sRGB
+    /// (macOS EDR's extendedLinearSRGB, Windows' scRGB), which the system maps to the display.
+    ExtendedLinear,
+}
+
+impl Output {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s {
+            "srgb" | "bt709" | "709" | "sdr" => Ok(Self::Srgb),
+            "p3" | "display-p3" => Ok(Self::DisplayP3),
+            "pq" | "hdr10" | "bt2100-pq" => Ok(Self::Pq),
+            "hlg" | "bt2100-hlg" => Ok(Self::Hlg),
+            "linear" | "extended-linear" | "scrgb" => Ok(Self::ExtendedLinear),
+            _ => Err(format!(
+                "unknown colour {s} (srgb, p3, pq, hlg, extended-linear)"
+            )),
+        }
+    }
+
+    pub fn primaries(self) -> Primaries {
+        match self {
+            Self::Srgb | Self::ExtendedLinear => Primaries::Bt709,
+            Self::DisplayP3 => Primaries::DisplayP3,
+            Self::Pq | Self::Hlg => Primaries::Bt2020,
+        }
+    }
+
+    pub fn transfer(self) -> Transfer {
+        match self {
+            Self::Srgb | Self::DisplayP3 => Transfer::Srgb,
+            Self::Pq => Transfer::Pq,
+            Self::Hlg => Transfer::Hlg,
+            Self::ExtendedLinear => Transfer::Linear,
+        }
+    }
+
+    pub fn is_hdr(self) -> bool {
+        matches!(self, Self::Pq | Self::Hlg)
+    }
+
+    /// The format a frame is written in for this output: 8-bit for sRGB as before; 16-bit float for anything else,
+    /// so 10-bit video and wide gamut lose nothing on the way to the encoder.
+    pub fn format(self) -> wgpu::TextureFormat {
+        match self {
+            Self::Srgb => wgpu::TextureFormat::Rgba8Unorm,
+            _ => wgpu::TextureFormat::Rgba16Float,
+        }
+    }
+
+    /// ffmpeg's names for the tags a video in this space carries: primaries, transfer, matrix.
+    pub fn ffmpeg_tags(self) -> [&'static str; 3] {
+        match self {
+            Self::Srgb | Self::ExtendedLinear => ["bt709", "bt709", "bt709"],
+            Self::DisplayP3 => ["smpte432", "bt709", "bt709"],
+            Self::Pq => ["bt2020", "smpte2084", "bt2020nc"],
+            Self::Hlg => ["bt2020", "arib-std-b67", "bt2020nc"],
+        }
+    }
+
+    /// The uniform the present pass reads (`View.out`, `View.out_m*`): the transfer, whether the working values are
+    /// already what this output wants (sRGB 8-bit), then the working space to this output's primaries, by rows.
+    pub(crate) fn uniform(self) -> [f32; 16] {
+        let m = self.primaries().from_working();
+        let id = match self.transfer() {
+            Transfer::Srgb => 0.0,
+            Transfer::Linear => 1.0,
+            Transfer::Pq => 2.0,
+            Transfer::Hlg => 3.0,
+        };
+        let same = if self == Self::Srgb { 1.0 } else { 0.0 };
+        let mut u = [0.0f32; 16];
+        u[0] = id;
+        u[1] = same;
+        for (r, row) in m.iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                u[4 + r * 4 + c] = *v as f32;
+            }
+        }
+        u
+    }
+}
+
+/// SDR reference white in cd/m² (BT.2408): working 1.0, PQ 58 %, HLG 75 %.
+pub const REFERENCE_WHITE: f64 = 203.0;
+/// The display HLG is shown on: its nominal peak, cd/m², and the system gamma that goes with it (BT.2100).
+pub const HLG_PEAK: f64 = 1000.0;
+pub const HLG_GAMMA: f64 = 1.2;
+
+pub type Mat3 = [[f64; 3]; 3];
+
+pub fn mul(a: Mat3, b: Mat3) -> Mat3 {
+    let mut m = [[0.0; 3]; 3];
+    for (r, row) in m.iter_mut().enumerate() {
+        for (c, v) in row.iter_mut().enumerate() {
+            *v = (0..3).map(|k| a[r][k] * b[k][c]).sum();
+        }
+    }
+    m
+}
+
+pub fn mul_vec(m: Mat3, v: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
+}
+
+pub fn inverse(m: Mat3) -> Mat3 {
+    let [[a, b, c], [d, e, f], [g, h, i]] = m;
+    let det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    [
+        [
+            (e * i - f * h) / det,
+            (c * h - b * i) / det,
+            (b * f - c * e) / det,
+        ],
+        [
+            (f * g - d * i) / det,
+            (a * i - c * g) / det,
+            (c * d - a * f) / det,
+        ],
+        [
+            (d * h - e * g) / det,
+            (b * g - a * h) / det,
+            (a * e - b * d) / det,
+        ],
+    ]
+}
+
+/// sRGB's curve, encoded to linear, mirrored about 0 (CSS Color 4's extended sRGB).
+pub fn srgb_decode(v: f64) -> f64 {
+    let a = v.abs();
+    let l = if a <= 0.04045 {
+        a / 12.92
+    } else {
+        ((a + 0.055) / 1.055).powf(2.4)
+    };
+    l.copysign(v)
+}
+
+/// sRGB's curve, linear to encoded, mirrored about 0.
+pub fn srgb_encode(l: f64) -> f64 {
+    let a = l.abs();
+    let v = if a <= 0.0031308 {
+        a * 12.92
+    } else {
+        1.055 * a.powf(1.0 / 2.4) - 0.055
+    };
+    v.copysign(l)
+}
+
+const PQ_M1: f64 = 2610.0 / 16384.0;
+const PQ_M2: f64 = 2523.0 / 4096.0 * 128.0;
+const PQ_C1: f64 = 3424.0 / 4096.0;
+const PQ_C2: f64 = 2413.0 / 4096.0 * 32.0;
+const PQ_C3: f64 = 2392.0 / 4096.0 * 32.0;
+
+/// PQ signal (0–1) to cd/m².
+pub fn pq_eotf(v: f64) -> f64 {
+    let p = v.max(0.0).powf(1.0 / PQ_M2);
+    10000.0 * ((p - PQ_C1).max(0.0) / (PQ_C2 - PQ_C3 * p)).powf(1.0 / PQ_M1)
+}
+
+/// cd/m² to PQ signal.
+pub fn pq_inverse_eotf(nits: f64) -> f64 {
+    let y = (nits / 10000.0).clamp(0.0, 1.0).powf(PQ_M1);
+    ((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y)).powf(PQ_M2)
+}
+
+const HLG_A: f64 = 0.178_832_77;
+const HLG_B: f64 = 1.0 - 4.0 * HLG_A;
+const HLG_C: f64 = 0.559_910_729_529_388_9; // 0.5 − a·ln(4a)
+
+/// HLG signal to scene light (0–1).
+pub fn hlg_inverse_oetf(v: f64) -> f64 {
+    let v = v.max(0.0);
+    if v <= 0.5 {
+        v * v / 3.0
+    } else {
+        (((v - HLG_C) / HLG_A).exp() + HLG_B) / 12.0
+    }
+}
+
+/// Scene light (0–1) to HLG signal.
+pub fn hlg_oetf(e: f64) -> f64 {
+    let e = e.max(0.0);
+    if e <= 1.0 / 12.0 {
+        (3.0 * e).sqrt()
+    } else {
+        HLG_A * (12.0 * e - HLG_B).ln() + HLG_C
+    }
+}
+
+/// An encoded RGB value in `source` to the working space (linear, BT.709 primaries, 1.0 at reference white).
+pub fn to_working(rgb: [f64; 3], source: Source) -> [f64; 3] {
+    let lin = match source.transfer {
+        Transfer::Srgb => rgb.map(srgb_decode),
+        Transfer::Linear => rgb,
+        Transfer::Pq => rgb.map(|v| pq_eotf(v) / REFERENCE_WHITE),
+        Transfer::Hlg => {
+            // the scene's light through BT.2100's OOTF onto a 1000 cd/m² display
+            let e = rgb.map(hlg_inverse_oetf);
+            let (kr, kb) = Primaries::Bt2020.luma();
+            let y = kr * e[0] + (1.0 - kr - kb) * e[1] + kb * e[2];
+            let k = HLG_PEAK * y.max(0.0).powf(HLG_GAMMA - 1.0) / REFERENCE_WHITE;
+            e.map(|v| v * k)
+        }
+    };
+    mul_vec(source.primaries.to_working(), lin)
+}
+
+/// A working-space value to `out`'s encoded RGB: what the present pass writes (straight, not premultiplied).
+pub fn from_working(w: [f64; 3], out: Output) -> [f64; 3] {
+    let rgb = mul_vec(out.primaries().from_working(), w);
+    match out.transfer() {
+        Transfer::Srgb => rgb.map(|v| srgb_encode(v.clamp(0.0, 1.0))),
+        Transfer::Linear => rgb,
+        Transfer::Pq => rgb.map(|v| pq_inverse_eotf(v.max(0.0) * REFERENCE_WHITE)),
+        Transfer::Hlg => {
+            let d = rgb.map(|v| (v.max(0.0) * REFERENCE_WHITE / HLG_PEAK).min(1.0));
+            let (kr, kb) = Primaries::Bt2020.luma();
+            let yd = kr * d[0] + (1.0 - kr - kb) * d[1] + kb * d[2];
+            if yd <= 0.0 {
+                return [0.0; 3];
+            }
+            // the OOTF undone: display light back to scene light, Ys = Yd^(1/γ)
+            let k = yd.powf((1.0 - HLG_GAMMA) / HLG_GAMMA);
+            d.map(|v| hlg_oetf(v * k))
+        }
+    }
+}
+
+fn wgsl_mat(name: &str, m: Mat3) -> String {
+    // WGSL's mat3x3 takes columns
+    let c = |j: usize| format!("vec3<f32>({:.9}, {:.9}, {:.9})", m[0][j], m[1][j], m[2][j]);
+    format!(
+        "const {name} = mat3x3<f32>({}, {}, {});\n",
+        c(0),
+        c(1),
+        c(2)
+    )
+}
+
+/// The constants the shaders' colour functions use, written from this module's own matrices.
+pub fn wgsl() -> String {
+    let mut s = String::from("// written by engine/src/colour.rs (wgsl)\n");
+    s += &wgsl_mat("P3_TO_WORKING", Primaries::DisplayP3.to_working());
+    s += &wgsl_mat("BT2020_TO_WORKING", Primaries::Bt2020.to_working());
+    s += &format!(
+        "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\n"
+    );
+    s += &format!(
+        "const BT2020_KR: f32 = {:.4};\nconst BT2020_KB: f32 = {:.4};\n",
+        Primaries::Bt2020.luma().0,
+        Primaries::Bt2020.luma().1
+    );
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f64, b: f64, eps: f64) -> bool {
+        (a - b).abs() <= eps
+    }
+
+    #[test]
+    fn bt709_to_xyz_is_the_published_matrix() {
+        // IEC 61966-2-1's, to its four places
+        let m = Primaries::Bt709.to_xyz();
+        let want = [
+            [0.4124, 0.3576, 0.1805],
+            [0.2126, 0.7152, 0.0722],
+            [0.0193, 0.1192, 0.9505],
+        ];
+        for r in 0..3 {
+            for c in 0..3 {
+                assert!(close(m[r][c], want[r][c], 1e-4), "{r},{c}: {}", m[r][c]);
+            }
+        }
+    }
+
+    #[test]
+    fn bt2020_to_bt709_is_bt2087s() {
+        // BT.2087's matrix the other way round (BT.2020 to BT.709)
+        let m = Primaries::Bt2020.to_working();
+        let want = [
+            [1.6605, -0.5876, -0.0728],
+            [-0.1246, 1.1329, -0.0083],
+            [-0.0182, -0.1006, 1.1187],
+        ];
+        for r in 0..3 {
+            for c in 0..3 {
+                assert!(close(m[r][c], want[r][c], 1e-3), "{r},{c}: {}", m[r][c]);
+            }
+        }
+    }
+
+    #[test]
+    fn white_stays_white_in_every_space() {
+        for p in [Primaries::Bt709, Primaries::DisplayP3, Primaries::Bt2020] {
+            let w = mul_vec(p.to_working(), [1.0, 1.0, 1.0]);
+            assert!(w.iter().all(|v| close(*v, 1.0, 1e-9)), "{p:?}: {w:?}");
+        }
+    }
+
+    #[test]
+    fn p3_red_is_outside_srgb() {
+        let w = to_working(
+            [1.0, 0.0, 0.0],
+            Source {
+                primaries: Primaries::DisplayP3,
+                transfer: Transfer::Srgb,
+            },
+        );
+        assert!(w[0] > 1.0 && w[1] < 0.0 && w[2] < 0.0, "{w:?}");
+        // and comes back out of a Display P3 output as it went in
+        let back = from_working(w, Output::DisplayP3);
+        assert!(
+            close(back[0], 1.0, 1e-9) && close(back[1], 0.0, 1e-9),
+            "{back:?}"
+        );
+    }
+
+    #[test]
+    fn pq_reference_white_is_58_percent() {
+        let v = pq_inverse_eotf(REFERENCE_WHITE);
+        assert!(close(v, 0.5807, 1e-3), "{v}");
+        assert!(close(pq_eotf(v), REFERENCE_WHITE, 1e-6));
+        let out = from_working([1.0, 1.0, 1.0], Output::Pq);
+        assert!(out.iter().all(|c| close(*c, v, 1e-9)), "{out:?}");
+    }
+
+    #[test]
+    fn hlg_reference_white_is_75_percent() {
+        let out = from_working([1.0, 1.0, 1.0], Output::Hlg);
+        assert!(out.iter().all(|c| close(*c, 0.75, 2e-3)), "{out:?}");
+        let back = to_working(
+            out,
+            Source {
+                primaries: Primaries::Bt2020,
+                transfer: Transfer::Hlg,
+            },
+        );
+        assert!(back.iter().all(|c| close(*c, 1.0, 1e-6)), "{back:?}");
+    }
+
+    #[test]
+    fn hlg_and_pq_round_trip_colours() {
+        for out in [Output::Pq, Output::Hlg, Output::DisplayP3] {
+            let s = Source {
+                primaries: out.primaries(),
+                transfer: out.transfer(),
+            };
+            for w in [[0.2, 0.5, 0.9], [0.05, 0.02, 0.01], [0.9, 0.8, 0.1]] {
+                let back = to_working(from_working(w, out), s);
+                for i in 0..3 {
+                    assert!(close(back[i], w[i], 1e-6), "{out:?} {w:?} → {back:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn srgb_is_mirrored_and_round_trips() {
+        for v in [-1.5, -0.5, -0.01, 0.0, 0.002, 0.3, 1.0, 2.5] {
+            assert!(close(srgb_decode(srgb_encode(v)), v, 1e-12));
+        }
+        assert!(close(srgb_encode(-0.5), -srgb_encode(0.5), 1e-12));
+    }
+
+    #[test]
+    fn ffmpeg_tags_read_back() {
+        for out in [Output::Srgb, Output::DisplayP3, Output::Pq, Output::Hlg] {
+            let [p, t, _] = out.ffmpeg_tags();
+            let s = Source::from_ffmpeg(Some(p), Some(t));
+            assert_eq!(s.primaries, out.primaries(), "{out:?}");
+            assert_eq!(s.transfer, out.transfer(), "{out:?}");
+        }
+        assert!(Source::from_ffmpeg(None, None).is_srgb());
+    }
+}

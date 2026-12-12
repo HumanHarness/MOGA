@@ -1,28 +1,36 @@
 //! Export: the engine's frames into a video file with the platform's own encoder, the frames never leaving the GPU.
 //!
-//! One seam, a backend per platform. The engine draws a frame into an Rgba8Unorm texture ([`crate::gpu::FORMAT`]),
-//! [`Encoder::frame`] converts it on the GPU into NV12 planes the backend lends ([`Backend::planes`]) and hands them to
-//! the backend ([`Backend::submit`]), which encodes and muxes them. Where the backend's planes are the encoder's own
+//! One seam, a backend per platform. The engine draws a frame into a [`crate::gpu::Renderer::target`] texture in the
+//! export's colour space ([`Settings::colour`]: 8-bit sRGB for BT.709 SDR, RGBA16F for Display P3 and HDR),
+//! [`Encoder::frame`] converts it on the GPU into Y′CbCr planes the backend lends ([`Backend::planes`]) and hands them to
+//! the backend ([`Backend::submit`]), which encodes and muxes them. The planes are NV12 (8-bit 4:2:0), P010 (10-bit
+//! 4:2:0) or P210 (10-bit 4:2:2, ProRes), with the matrix of the colour space (BT.709, or BT.2020 for HDR), limited
+//! range: [`Layout`]. Where the backend's planes are the encoder's own
 //! memory (an IOSurface on Apple, a D3D11/Vulkan surface for NVENC, an `AHardwareBuffer` for MediaCodec) nothing is read
 //! back to the CPU.
 //!
 //! - `apple`: VideoToolbox (H.264, HEVC; hardware only) into AVAssetWriter, on macOS and iOS.
-//! - `ffmpeg`: reads the same NV12 planes back and pipes them to `ffmpeg` (libx264, libx265). Desktop fallback, CI, and
-//!   the baseline the hardware encoders are measured against: both get identical YUV, so only the encoders differ.
+//! - `ffmpeg`: reads the same planes back and pipes them to `ffmpeg` (libx264, libx265, prores_ks). Desktop fallback,
+//!   CI, and the baseline the hardware encoders are measured against: both get identical YUV, so only the encoders
+//!   differ.
 //! - next: NVENC / Media Foundation on Windows, MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
+
+use crate::colour::Output;
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffmpeg;
 
-/// The video codecs a hardware encoder has on every platform MOGA ships on.
+/// The video codecs: the two a hardware encoder has on every platform MOGA ships on, and ProRes for editing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Codec {
     H264,
     Hevc,
+    /// ProRes 422 HQ, 10-bit 4:2:2, in a QuickTime .mov: for handing a film to an editor or a colourist
+    ProRes,
 }
 
 impl Codec {
@@ -30,7 +38,54 @@ impl Codec {
         match s {
             "h264" => Ok(Self::H264),
             "h265" | "hevc" => Ok(Self::Hevc),
-            _ => Err(format!("unknown codec {s} (h264, h265)")),
+            "prores" => Ok(Self::ProRes),
+            _ => Err(format!("unknown codec {s} (h264, h265, prores)")),
+        }
+    }
+}
+
+/// How the planes an export's frames are converted into are laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// 8-bit 4:2:0, Y then CbCr interleaved at half width and height: every hardware encoder's input
+    Nv12,
+    /// 10-bit 4:2:0 in 16-bit words (the value in the top 10 bits): HEVC Main 10
+    P010,
+    /// 10-bit 4:2:2 in 16-bit words, CbCr at half width and full height: ProRes 422
+    P210,
+}
+
+impl Layout {
+    pub fn bits(self) -> u32 {
+        match self {
+            Self::Nv12 => 8,
+            Self::P010 | Self::P210 => 10,
+        }
+    }
+
+    /// The formats of the Y and CbCr planes.
+    pub fn formats(self) -> (wgpu::TextureFormat, wgpu::TextureFormat) {
+        use wgpu::TextureFormat as F;
+        match self {
+            Self::Nv12 => (F::R8Unorm, F::Rg8Unorm),
+            Self::P010 | Self::P210 => (F::R16Unorm, F::Rg16Unorm),
+        }
+    }
+
+    /// The CbCr plane's size for a frame of `w` × `h`.
+    pub fn chroma(self, w: u32, h: u32) -> (u32, u32) {
+        match self {
+            Self::P210 => (w / 2, h),
+            _ => (w / 2, h / 2),
+        }
+    }
+
+    /// ffmpeg's name for it.
+    pub fn ffmpeg(self) -> &'static str {
+        match self {
+            Self::Nv12 => "nv12",
+            Self::P010 => "p010le",
+            Self::P210 => "p210le",
         }
     }
 }
@@ -62,6 +117,11 @@ pub struct Settings {
     /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
     /// film.
     pub sound: Option<PathBuf>,
+    /// The colour space the film is written in and tagged with: BT.709 SDR (sRGB-encoded values, as the stage shows
+    /// them) unless set. The frames handed to [`Encoder::frame`] must be drawn in it ([`crate::gpu::Renderer::output`]).
+    pub colour: Output,
+    /// 10 bits for an SDR HEVC film too (HDR and ProRes are always 10-bit).
+    pub ten_bit: bool,
 }
 
 impl Settings {
@@ -75,7 +135,28 @@ impl Settings {
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
             sound: None,
+            colour: Output::Srgb,
+            ten_bit: false,
         }
+    }
+
+    /// The planes its frames are converted into, or why this codec cannot carry this colour.
+    pub fn layout(&self) -> Result<Layout, String> {
+        if self.colour == Output::ExtendedLinear {
+            return Err(
+                "a video is written in sRGB, Display P3, PQ or HLG, not extended linear".into(),
+            );
+        }
+        Ok(match self.codec {
+            Codec::ProRes => Layout::P210,
+            Codec::Hevc if self.ten_bit || self.colour.is_hdr() => Layout::P010,
+            Codec::H264 if self.ten_bit || self.colour.is_hdr() => {
+                return Err(
+                    "H.264 is 8-bit on every hardware encoder: write HDR or 10-bit as HEVC (h265) or ProRes".into(),
+                );
+            }
+            _ => Layout::Nv12,
+        })
     }
 }
 
@@ -100,8 +181,8 @@ impl Prefer {
     }
 }
 
-/// The two NV12 planes of the frame being encoded, on the engine's device: `y` is R8Unorm at the frame's size, `uv`
-/// Rg8Unorm at half its width and height. Both are render attachments.
+/// The two planes of the frame being encoded, on the engine's device, in [`Settings::layout`]'s formats and sizes: `y`
+/// at the frame's size, `uv` at half its width (and half its height, but for 4:2:2). Both are render attachments.
 pub struct Planes {
     pub y: wgpu::TextureView,
     pub uv: wgpu::TextureView,
@@ -115,7 +196,7 @@ pub struct Summary {
     pub bytes: u64,
 }
 
-/// A platform's encoder and muxer, fed NV12 planes on the GPU.
+/// A platform's encoder and muxer, fed Y′CbCr planes on the GPU.
 pub trait Backend {
     /// the encoder by name, as a person would recognise it ("VideoToolbox H.264 (hardware)")
     fn name(&self) -> String;
@@ -139,6 +220,15 @@ pub fn open(
             "{}×{}: 4:2:0 video needs an even width and height",
             s.width, s.height
         ));
+    }
+    let layout = s.layout()?;
+    if layout.bits() > 8
+        && !device.features().contains(
+            wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
+        )
+    {
+        return Err("10-bit video needs 16-bit textures, which this GPU does not offer".into());
     }
     if prefer != Prefer::Ffmpeg {
         #[cfg(target_vendor = "apple")]
@@ -166,27 +256,62 @@ pub struct Encoder {
     y: wgpu::RenderPipeline,
     uv: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    /// what the pass reads besides the frame: the matrix, the bit depth, 4:2:2 or 4:2:0 (nv12.wgsl `Yuv`)
+    params: wgpu::Buffer,
     frames: u64,
 }
 
 impl Encoder {
-    pub fn new(device: &wgpu::Device, backend: Box<dyn Backend>) -> Self {
+    /// The pass for `s`'s colour space and layout ([`Settings::layout`], checked by [`open`]).
+    pub fn new(device: &wgpu::Device, backend: Box<dyn Backend>, s: &Settings) -> Self {
+        let planes = s.layout().unwrap_or(Layout::Nv12);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu nv12"),
             source: wgpu::ShaderSource::Wgsl(include_str!("nv12.wgsl").into()),
         });
+        let (kr, kb) = s.colour.primaries().luma();
+        let params: [f32; 8] = [
+            kr as f32,
+            kb as f32,
+            planes.bits() as f32,
+            0.0,
+            if planes == Layout::P210 { 1.0 } else { 0.0 },
+            0.0,
+            0.0,
+            0.0,
+        ];
+        let params = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("moga-gpu nv12"),
+                contents: bytemuck::cast_slice(&params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            },
+        );
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("moga-gpu nv12"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -220,10 +345,12 @@ impl Encoder {
                 cache: None,
             })
         };
+        let (yf, uvf) = planes.formats();
         Self {
-            y: pipeline("y_fs", wgpu::TextureFormat::R8Unorm),
-            uv: pipeline("uv_fs", wgpu::TextureFormat::Rg8Unorm),
+            y: pipeline("y_fs", yf),
+            uv: pipeline("uv_fs", uvf),
             layout,
+            params,
             backend,
             frames: 0,
         }
@@ -233,7 +360,7 @@ impl Encoder {
         self.backend.name()
     }
 
-    /// Encodes `frame` (a drawn [`crate::gpu::FORMAT`] texture) as frame `n`. Waits for the conversion on the GPU, not
+    /// Encodes `frame` (a drawn [`crate::gpu::Renderer::target`] texture, in the export's colour space) as frame `n`. Waits for the conversion on the GPU, not
     /// for the encoder.
     pub fn frame(
         &mut self,
@@ -247,10 +374,16 @@ impl Encoder {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: self.params.as_entire_binding(),
+                },
+            ],
         });
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("moga-gpu nv12"),
