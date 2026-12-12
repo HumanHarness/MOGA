@@ -20,7 +20,7 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
-import { alpha as iuAlpha, palette as iuPalette, type Palette as IuPalette } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
+import { alpha as iuAlpha, palette as iuPalette, rows, type Palette as IuPalette } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 
 const { values, positionals } = parseArgs({
@@ -897,6 +897,7 @@ const renamed: Record<string, Record<string, string>> = {
   'list-reveal': { start: 'delay' },
   // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
   'section-head': { scale: 'zoom' },
+  'ticker-band': { speed: 'pace' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
 const valued: Record<string, Record<string, (v: unknown) => string>> = {
@@ -964,7 +965,15 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
 }
 
 /** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
-const preformatted = new Set(['section-head.cn', 'shutter-wipe.label']);
+const preformatted = new Set(['section-head.cn', 'shutter-wipe.label', 'ticker-band.run']);
+/** A prop's default in the project's own copy of the component (its schema.json). */
+function schemaDefault(tag: string, prop: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'components', tag, 'schema.json'), 'utf8')).properties?.[prop]?.default;
+  } catch {
+    return undefined;
+  }
+}
 function industrialColours(tag: string, a: (k: string) => unknown): Record<string, string> {
   const pal = (th: 'light' | 'dark') => iuPalette(th, String(a('accent') ?? 'yellow'), String(a('paper') ?? 'neutral'));
   const th = a('theme');
@@ -1004,6 +1013,16 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
   }
   if (tag === 'outline-word') own.line = (p) => iuAlpha(p.ink, Number(a('strength') ?? 0.16));
   const words: Record<string, string> = {};
+  if (tag === 'ticker-band') {
+    // the run as the stage writes it: each item as `//  item  `, repeated to cover the band twice over
+    const items = rows(String(a('items') ?? schemaDefault(tag, 'items') ?? '')).map((r) => r.join(' '));
+    const one = items.map((x) => `//  ${x}  `).join('');
+    const W = Number(a('@w')) || 1920,
+      H = Number(a('@h')) || 40;
+    const copies = Math.max(2, Math.ceil((2 * W) / Math.max(1, one.length * H * 0.5)) + 1);
+    words.run = one.repeat(copies);
+    words.copies = String(copies);
+  }
   if (tag === 'section-head') {
     // the mark lies on the Chinese title when it holds the words, else on the body
     const mark = String(a('mark') ?? '');
@@ -1033,7 +1052,7 @@ function libraryComponent(
   const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
   const names = Object.fromEntries(Object.entries(renamed[tag] ?? {}).map(([k, v]) => [v, k]));
   const attrs: string[] = [];
-  const derived = industrialUi.has(tag) ? industrialColours(tag, (k) => a(n0, k)) : {};
+  const derived = industrialUi.has(tag) ? industrialColours(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k))) : {};
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
@@ -1055,6 +1074,8 @@ function libraryComponent(
       const x = a(n, k);
       // an industrial-ui clock counts frames at the film's rate
       if (x == null && d.name === 'rate' && industrialUi.has(tag)) return fps;
+      // a number the converter works out for it (ticker-band's copies)
+      if (x == null && derived[d.name] != null) return Number(derived[d.name]);
       // and its box, which it anchors itself in (a corner, or an edge)
       if (x == null && (d.name === 'boxW' || d.name === 'boxH') && industrialUi.has(tag))
         return Number(P(n)[d.name === 'boxW' ? 'w' : 'h']) || Number(d.default);
