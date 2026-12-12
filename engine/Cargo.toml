@@ -28,6 +28,7 @@ oxc_allocator = "0.162"
 oxc_parser = "0.162"
 oxc_ast = "0.162"
 oxc_span = "0.162"
+i_overlay = "9.3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # the device's own fonts (Core Text, DirectWrite, fontconfig)

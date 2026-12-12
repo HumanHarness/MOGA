@@ -182,8 +182,14 @@ nodes laid over it.
    agent or a user writes. Custom elements break down, layer by layer, into these kinds, as React components end in
    `div` and `svg`. (The prototype's first path makers are `<Rect>`, `<Ellipse>`, `<Polygon>` and `<Star>`: each builds a curve from
    its parameters, cached by their values, and draws it with the same coverage shader as any path
-   (`engine/fixture/source/stdlib.tsx`). `Box`, `Shape` and `Text` are still built in and draw at once; `Box` keeps
-   its SDF as a fast path for a rounded rectangle, and the `Draw` step comes when paths become values.)
+   (`engine/fixture/source/stdlib.tsx`). Paths are values: `<Union>`, `<Intersect>`, `<Subtract>` and `<Xor>`
+   combine their children's paths (each placed by its own x, y, rotate, scale), `offset` grows or shrinks any path
+   with round corners, and `trimStart`/`trimEnd` cut it by length; the element that holds the result draws it with
+   its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
+   operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
+   a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
+   `Box`, `Shape` and `Text` are still built in and draw at once; `Box` keeps its SDF as a fast path for a rounded
+   rectangle.)
    - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
      Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
      one instanced draw on the GPU. The prototype's first form is `<Repeat count columns gap>`: copies of its children on a

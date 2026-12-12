@@ -50,7 +50,7 @@ pub struct Comp {
 }
 
 #[derive(Default)]
-pub struct PathCache(std::sync::Mutex<HashMap<(Kind, [u64; 6]), Arc<BezPath>>>);
+pub struct PathCache(std::sync::Mutex<HashMap<u64, Arc<BezPath>>>);
 
 impl Clone for PathCache {
     fn clone(&self) -> Self {
@@ -73,23 +73,92 @@ impl PathCache {
         self.len() == 0
     }
 
-    fn get(&self, kind: Kind, p: [f64; 6]) -> Arc<BezPath> {
-        let key = (kind, p.map(f64::to_bits));
+    /// the path for `key` (a hash of everything it is made from), built once
+    fn get(&self, key: u64, build: impl FnOnce() -> BezPath) -> Arc<BezPath> {
+        if let Some(p) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return p.clone();
+        }
+        // built unlocked: a boolean builds its children's paths through the same cache
+        let p = Arc::new(build());
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if m.len() > 4096 {
             m.clear();
         }
-        m.entry(key)
-            .or_insert_with(|| {
-                let path = build(kind, [p[0], p[1], p[2], p[3]]);
-                Arc::new(if p[4] > 0.0 || p[5] < 1.0 {
-                    trim(&path, p[4], p[5])
-                } else {
-                    path
-                })
-            })
-            .clone()
+        m.entry(key).or_insert(p).clone()
     }
+}
+
+fn key_of(parts: &[u64]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut h);
+    h.finish()
+}
+
+const FLAT: f64 = 0.05;
+
+/// a path as polygons, for boolean operations and offsets
+fn contours(path: &BezPath, m: kurbo::Affine) -> Vec<Vec<[f64; 2]>> {
+    let mut out: Vec<Vec<[f64; 2]>> = vec![];
+    kurbo::flatten(m * path.clone(), FLAT, |el| match el {
+        kurbo::PathEl::MoveTo(p) => out.push(vec![[p.x, p.y]]),
+        kurbo::PathEl::LineTo(p) => {
+            if let Some(c) = out.last_mut() {
+                c.push([p.x, p.y])
+            }
+        }
+        _ => {}
+    });
+    out.retain(|c| c.len() >= 3);
+    out
+}
+
+fn from_shapes(shapes: Vec<Vec<Vec<[f64; 2]>>>) -> BezPath {
+    let mut p = BezPath::new();
+    for c in shapes.into_iter().flatten() {
+        for (i, q) in c.iter().enumerate() {
+            if i == 0 {
+                p.move_to((q[0], q[1]))
+            } else {
+                p.line_to((q[0], q[1]))
+            }
+        }
+        p.close_path();
+    }
+    p
+}
+
+/// the union, intersection, difference (from the first) or exclusive or of paths, each already placed
+pub fn boolean(rule: Kind, parts: &[Vec<Vec<[f64; 2]>>]) -> BezPath {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::single::SingleFloatOverlay;
+    let rule = match rule {
+        Kind::Intersect => OverlayRule::Intersect,
+        Kind::Subtract => OverlayRule::Difference,
+        Kind::Xor => OverlayRule::Xor,
+        _ => OverlayRule::Union,
+    };
+    let Some((first, rest)) = parts.split_first() else {
+        return BezPath::new();
+    };
+    let mut acc = first.clone();
+    for next in rest {
+        acc = acc
+            .overlay(next, rule, FillRule::NonZero)
+            .into_iter()
+            .flatten()
+            .collect();
+    }
+    from_shapes(vec![acc])
+}
+
+/// a path grown (or, below zero, shrunk) by `by`, its corners rounded
+pub fn offset(path: &BezPath, by: f64) -> BezPath {
+    use i_overlay::mesh::float::outline::offset::OutlineOffset;
+    use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+    let style = OutlineStyle::new(by).line_join(LineJoin::Round(0.1));
+    from_shapes(contours(path, kurbo::Affine::IDENTITY).outline(&style))
 }
 
 /// The part of a path from `start` to `end`, as fractions of its length (After Effects' trim paths).
@@ -182,6 +251,10 @@ pub enum Kind {
     Ellipse,
     Polygon,
     Star,
+    Union,
+    Intersect,
+    Subtract,
+    Xor,
     Repeat,
     Text,
     Group,
@@ -491,12 +564,14 @@ const SHAPE: &[Spec] = &[
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
-const DRAW: [Spec; 5] = [
+const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
+const DRAW: [Spec; 6] = [
     p("fill", Type::Color, false, None),
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("trimStart", Type::Number, true, Some((0.0, 1.0))),
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
+    p("offset", Type::Number, true, Some((-1e4, 1e4))),
 ];
 const RECT: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -507,6 +582,7 @@ const RECT: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
 ];
 const ELLIPSE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -516,6 +592,7 @@ const ELLIPSE: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
 ];
 const POLYGON: &[Spec] = &[
     p("sides", Type::Number, true, Some((3.0, 256.0))),
@@ -525,6 +602,7 @@ const POLYGON: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
 ];
 const STAR: &[Spec] = &[
     p("points", Type::Number, true, Some((2.0, 256.0))),
@@ -535,6 +613,7 @@ const STAR: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
 ];
 const REPEAT: &[Spec] = &[
     p("count", Type::Number, true, Some((0.0, 100000.0))),
@@ -585,6 +664,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Polygon) => POLYGON,
         Some(Kind::Star) => STAR,
         Some(Kind::Repeat) => REPEAT,
+        Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
     };
@@ -601,6 +681,10 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Polygon" => Some(Kind::Polygon),
         "Star" => Some(Kind::Star),
         "Repeat" => Some(Kind::Repeat),
+        "Union" => Some(Kind::Union),
+        "Intersect" => Some(Kind::Intersect),
+        "Subtract" => Some(Kind::Subtract),
+        "Xor" => Some(Kind::Xor),
         "Text" => Some(Kind::Text),
         "Group" => Some(Kind::Group),
         _ => None,
@@ -615,6 +699,10 @@ const TAGS: &[&str] = &[
     "Polygon",
     "Star",
     "Repeat",
+    "Union",
+    "Intersect",
+    "Subtract",
+    "Xor",
     "Text",
     "Group",
 ];
@@ -879,8 +967,30 @@ impl Compiler<'_> {
                     };
                     let (id, props) = self.attrs(el, Some(kind));
                     let id = id.unwrap_or_default();
-                    let children = if matches!(kind, Kind::Group | Kind::Repeat) {
-                        self.children(el, &id)
+                    let boolean = matches!(
+                        kind,
+                        Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor
+                    );
+                    let children = if matches!(kind, Kind::Group | Kind::Repeat) || boolean {
+                        let children = self.children(el, &id);
+                        if boolean {
+                            for ch in &children {
+                                if !ch.is_path() {
+                                    self.error(
+                                        "not-a-path",
+                                        &format!(
+                                            "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Union, Intersect, Subtract, Xor are)",
+                                            ch.id
+                                        ),
+                                        el.opening_element.span,
+                                        Some(&id),
+                                        None,
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+                        children
                     } else {
                         if el
                             .children
@@ -889,7 +999,7 @@ impl Compiler<'_> {
                         {
                             self.error(
                                 "unexpected-children",
-                                &format!("<{tag}> takes no children; only <Group> and <Repeat> do"),
+                                &format!("<{tag}> takes no children; only <Group>, <Repeat> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
                                 el.span,
                                 Some(&id),
                                 None,
@@ -1843,6 +1953,20 @@ impl From<f64> for At {
 }
 
 impl Node {
+    fn is_path(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Rect
+                | Kind::Ellipse
+                | Kind::Polygon
+                | Kind::Star
+                | Kind::Union
+                | Kind::Intersect
+                | Kind::Subtract
+                | Kind::Xor
+        )
+    }
+
     fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
         let at = at.into();
         match self.props.get(k) {
@@ -1876,6 +2000,106 @@ impl Node {
         }
     }
 
+    /// This element as a path in its own space, and the key it is cached under: its kind and parameter values, then
+    /// its children's keys and places for a boolean, then its offset and trim.
+    fn geometry(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
+        let base = match self.kind {
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
+                let mut key = vec![self.kind as u64];
+                let mut parts = vec![];
+                for ch in &self.children {
+                    let (path, k) = ch.geometry(
+                        At {
+                            dx: 0.0,
+                            dy: 0.0,
+                            ..t
+                        },
+                        paths,
+                    );
+                    let m = crate::placed(
+                        &ch.place(At {
+                            dx: 0.0,
+                            dy: 0.0,
+                            ..t
+                        }),
+                        0.0,
+                        0.0,
+                    );
+                    key.push(k);
+                    key.extend(m.as_coeffs().map(f64::to_bits));
+                    parts.push((path, m));
+                }
+                let key = key_of(&key);
+                let kind = self.kind;
+                (
+                    paths.get(key, || {
+                        let polys: Vec<_> = parts.iter().map(|(p, m)| contours(p, *m)).collect();
+                        boolean(kind, &polys)
+                    }),
+                    key,
+                )
+            }
+            _ => {
+                let p = match self.kind {
+                    Kind::Rect => [
+                        self.num("w", t, 100.0),
+                        self.num("h", t, 100.0),
+                        self.num("radius", t, 0.0),
+                        0.0,
+                    ],
+                    Kind::Ellipse => [self.num("w", t, 100.0), self.num("h", t, 100.0), 0.0, 0.0],
+                    Kind::Polygon => [
+                        self.num("sides", t, 6.0).round(),
+                        self.num("radius", t, 50.0),
+                        0.0,
+                        0.0,
+                    ],
+                    Kind::Star => [
+                        self.num("points", t, 5.0).round(),
+                        self.num("radius", t, 50.0),
+                        self.num("inner", t, 0.5),
+                        0.0,
+                    ],
+                    _ => return (Arc::new(BezPath::new()), 0),
+                };
+                let key = key_of(&[
+                    self.kind as u64,
+                    p[0].to_bits(),
+                    p[1].to_bits(),
+                    p[2].to_bits(),
+                    p[3].to_bits(),
+                ]);
+                let kind = self.kind;
+                (paths.get(key, || build(kind, p)), key)
+            }
+        };
+        let (by, ts, te) = (
+            self.num("offset", t, 0.0),
+            self.num("trimStart", t, 0.0),
+            self.num("trimEnd", t, 1.0),
+        );
+        if by == 0.0 && ts <= 0.0 && te >= 1.0 {
+            return base;
+        }
+        let key = key_of(&[base.1, by.to_bits(), ts.to_bits(), te.to_bits()]);
+        let (path, _) = base;
+        (
+            paths.get(key, || {
+                let grown = if by != 0.0 {
+                    offset(&path, by)
+                } else {
+                    (*path).clone()
+                };
+                if ts > 0.0 || te < 1.0 {
+                    trim(&grown, ts, te)
+                } else {
+                    grown
+                }
+            }),
+            key,
+        )
+    }
+
     fn paint(&self, t: At, paths: &PathCache, items: &mut Vec<Item>) {
         let place = self.place(t);
         match self.kind {
@@ -1904,39 +2128,17 @@ impl Node {
                     stroke_width: self.num("strokeWidth", t, 0.0),
                 })
             }
-            Kind::Rect | Kind::Ellipse | Kind::Polygon | Kind::Star => {
-                let [a, b, c, d] = match self.kind {
-                    Kind::Rect => [
-                        self.num("w", t, 100.0),
-                        self.num("h", t, 100.0),
-                        self.num("radius", t, 0.0),
-                        0.0,
-                    ],
-                    Kind::Ellipse => [self.num("w", t, 100.0), self.num("h", t, 100.0), 0.0, 0.0],
-                    Kind::Polygon => [
-                        self.num("sides", t, 6.0).round(),
-                        self.num("radius", t, 50.0),
-                        0.0,
-                        0.0,
-                    ],
-                    _ => [
-                        self.num("points", t, 5.0).round(),
-                        self.num("radius", t, 50.0),
-                        self.num("inner", t, 0.5),
-                        0.0,
-                    ],
-                };
-                let p = [
-                    a,
-                    b,
-                    c,
-                    d,
-                    self.num("trimStart", t, 0.0),
-                    self.num("trimEnd", t, 1.0),
-                ];
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => {
                 items.push(Item::Geometry {
                     place,
-                    path: paths.get(self.kind, p),
+                    path: self.geometry(t, paths).0,
                     fill: self.str("fill"),
                     stroke: self.str("stroke"),
                     stroke_width: self.num("strokeWidth", t, 2.0),
@@ -2374,5 +2576,40 @@ export default (
         );
         let empty = codes(&src.replace("<Rect id=\"under\" w={100} h={100} fill=\"#f00\" />", ""));
         assert_eq!(empty[0].0, "mask-needs-content", "{empty:?}");
+    }
+
+    #[test]
+    fn paths_combine_and_offset() {
+        let area = |p: &BezPath| kurbo::Shape::area(p).abs();
+        let sq = |x: f64| {
+            contours(
+                &kurbo::Shape::to_path(&kurbo::Rect::new(x, 0.0, x + 10.0, 10.0), 0.1),
+                kurbo::Affine::IDENTITY,
+            )
+        };
+        let (a, b) = (sq(0.0), sq(5.0));
+        assert!((area(&boolean(Kind::Union, &[a.clone(), b.clone()])) - 150.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Intersect, &[a.clone(), b.clone()])) - 50.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Subtract, &[a.clone(), b.clone()])) - 50.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Xor, &[a.clone(), b])) - 100.0).abs() < 1e-6);
+        let square = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 0.0, 10.0, 10.0), 0.1);
+        // grown by 1 with round corners: 10² + 4·10 + π
+        assert!((area(&offset(&square, 1.0)) - (140.0 + std::f64::consts::PI)).abs() < 0.05);
+        assert!((area(&offset(&square, -1.0)) - 64.0).abs() < 1e-6);
+
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Subtract id="ring" fill="#000">
+      <Ellipse id="o" w={100} h={100} />
+      <Text id="oops" text="no" />
+    </Subtract>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert!(
+            out.diagnostics.iter().any(|d| d.code == "not-a-path"),
+            "{:#?}",
+            out.diagnostics
+        );
     }
 }
