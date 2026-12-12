@@ -15,14 +15,11 @@ jobs:
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
       ui: ${{ steps.paths.outputs.ui }}
-      sync: ${{ steps.paths.outputs.sync }}
+      formal: ${{ steps.paths.outputs.formal }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-          sparse-checkout: |
-            scripts
-            test
       - uses: actions/setup-node@v7
         with: { node-version: 26, package-manager-cache: false }
       # For a PR, HEAD is the tested merge commit. A push may span several commits; if its old tip is
@@ -74,26 +71,43 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
-  # The live-sync model (formal/sync/Room.tla) in every order, when the model, the copy or the room changed: each config
-  # gives the result formal/sync/check.mjs expects (about 3 min on 4 cores). The runner image has java; TLC's jar is
-  # cached by its pinned sha256 (formal/tlc.mjs).
-  verify-sync:
+  # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
+  # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
+  # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.
+  formal:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.sync == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.formal != '[]' && needs.changes.outputs.formal != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.changes.outputs.formal) }}
+    name: formal (${{ matrix.model }})
     steps:
       - uses: actions/checkout@v7
-        with:
-          sparse-checkout: |
-            formal
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
-        with: { node-version: 26, package-manager-cache: false }
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
       - uses: actions/cache@v6
         with:
           path: ~/.cache/moga-tla
           key: tla-${{ hashFiles('formal/tlc.mjs') }}
-      - run: java -version && node formal/sync/check.mjs
+      # bake-cache renders a monkey project's frames: Chromium's headless shell and ffmpeg, as the check job
+      - if: ${{ matrix.model == 'bake-cache' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - if: ${{ matrix.model == 'bake-cache' }}
+        id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - if: ${{ matrix.model == 'bake-cache' }}
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: ${{ matrix.model == 'bake-cache' }}
+        run: pnpm exec playwright install --only-shell chromium
+      - run: node formal/${{ matrix.model }}/check.mjs
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: changes
