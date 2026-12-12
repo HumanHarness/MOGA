@@ -231,6 +231,9 @@ pub enum Item {
     },
     /// ends a masked push's mask; its content follows
     MaskEnd,
+    /// inside a push: what is drawn so far under it, copied in (CSS backdrop-filter's backdrop), so its grade and blur
+    /// change what is behind it
+    Backdrop,
     Pop,
 }
 
