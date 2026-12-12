@@ -25,6 +25,7 @@ import type { IconName } from '../ui/icons';
 import { LABELS, LOOK, labelOf, type Label } from '../ui/labels';
 import { MiddleText } from '../ui/middle-text';
 import { RightMenu, type MenuEntries } from '../ui/menu';
+import { afterYes } from '../ui/ask';
 import { Empty } from '../ui/surface';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
@@ -310,6 +311,57 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
     newName.set(track ? (r.name ?? '') : nameOf(r));
     renaming.set(r.id);
   };
+  // a track's place, counted from the bottom as the document keeps them (the rows list the top first)
+  const trackMenu = (): MenuEntries => {
+    const all = (rows()?.rows ?? []).filter((x) => !x.layer);
+    const n = all.length;
+    const at = n - 1 - all.findIndex((x) => x.id === r.id);
+    const name = r.name ?? tr('timeline.track_numbered', { n: at + 1 });
+    const gone = () => void write('delete_track', { track: r.id });
+    return [
+      { type: 'separator' },
+      {
+        label: tr('timeline.track_add_above'),
+        icon: 'plus',
+        onSelect: () => void write('add_track', { at: at + 1 }),
+        testID: `menu-timeline-add-above-${r.id}`,
+      },
+      { label: tr('timeline.track_add_below'), icon: 'plus', onSelect: () => void write('add_track', { at }), testID: `menu-timeline-add-below-${r.id}` },
+      {
+        label: tr('timeline.track_move_up'),
+        icon: 'arrow-up',
+        disabled: at >= n - 1,
+        onSelect: () => void write('move_track', { track: r.id, to: at + 1 }),
+        testID: `menu-timeline-move-up-${r.id}`,
+      },
+      {
+        label: tr('timeline.track_move_down'),
+        icon: 'arrow-down',
+        disabled: at <= 0,
+        onSelect: () => void write('move_track', { track: r.id, to: at - 1 }),
+        testID: `menu-timeline-move-down-${r.id}`,
+      },
+      { type: 'separator' },
+      {
+        label: tr('timeline.track_delete'),
+        icon: 'trash',
+        destructive: true,
+        disabled: n <= 1 || !!r.locked,
+        // an empty track goes at once; one that holds anything asks first, saying how much goes with it
+        onSelect: r.clips.length
+          ? afterYes(
+              {
+                title: tr('timeline.track_delete_title', { name }),
+                body: tr('timeline.track_delete_body', { count: r.clips.length }),
+                action: tr('timeline.track_delete'),
+              },
+              gone,
+            )
+          : gone,
+        testID: `menu-timeline-delete-${r.id}`,
+      },
+    ];
+  };
   // its right-click menu: what a double press and its icon do, for a person who looks for them there
   const menu = (): MenuEntries =>
     r.layer
@@ -317,7 +369,7 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
           { label: tr('timeline.rename'), icon: 'pencil-line', onSelect: startRename, testID: `menu-timeline-rename-${r.id}` },
           { label: tr('timeline.pick_label'), icon: 'palette', onSelect: () => labelling.set(r.id), testID: `menu-timeline-label-${r.id}` },
         ]
-      : [{ label: tr('timeline.rename'), icon: 'pencil-line', onSelect: startRename, testID: `menu-timeline-rename-${r.id}` }];
+      : [{ label: tr('timeline.rename'), icon: 'pencil-line', onSelect: startRename, testID: `menu-timeline-rename-${r.id}` }, ...trackMenu()];
   return (
     <RightMenu items={menu}>
       <View

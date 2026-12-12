@@ -116,7 +116,7 @@ function find(placed: Map<string, Placed>, ref: string): Placed {
 }
 
 /** Refuses when a value this change reads differs between the composition at `base` and now. */
-function checkBase(p: Project, composition: string, base: string | undefined, read: (d: Doc) => unknown) {
+export function checkBase(p: Project, composition: string, base: string | undefined, read: (d: Doc) => unknown) {
   if (base === undefined || base === history.head(p)?.id) return;
   let then: Doc;
   try {
@@ -624,39 +624,6 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         }
       });
       return { elements: done };
-    },
-  }),
-  rpcOperation('set_track', {
-    fr: 'FR1',
-    description:
-      "Set a track composition's track switches, as its track header does: off (nothing on it drawn or heard), solo (while any track is solo, only what is on the solo tracks is drawn and heard), muted (nothing on it heard), locked (the timeline operations refuse to change what is on it), sync (false: ripples and inserts leave it alone), and one track's name. Renders and exports keep them as the preview shows them. A switch set to its default is taken out. base: the version it was worked out on.",
-    mutates: true,
-    run(ctx, i) {
-      const SWITCHES = ['off', 'solo', 'muted', 'locked'] as const;
-      if (!SWITCHES.some((k) => i[k] !== undefined) && i.sync === undefined && i.name === undefined)
-        throw new Error('give a switch (off, solo, muted, locked, sync) or name to set');
-      const raw = ctx.project.get('compositions', i.composition) as Doc;
-      if (!isTrackComposition(raw)) throw new Error('set_track is for track compositions: a layer composition has a row per element (set_layers)');
-      const ids = [...new Set(i.tracks)];
-      for (const id of ids)
-        if (!(raw.tracks ?? []).some((t) => t.id === id)) throw new Error(`no track "${id}" (tracks: ${(raw.tracks ?? []).map((t) => t.id).join(', ')})`);
-      if (i.name !== undefined && ids.length !== 1) throw new Error('name is for one track at a time');
-      mutateComposition(ctx, i.composition, (d) => {
-        checkBase(ctx.project, i.composition, i.base, (doc) => ids.map((id) => (doc.tracks ?? []).find((t) => t.id === id) ?? null));
-        for (const t of (d.tracks ?? []).filter((x) => ids.includes(x.id))) {
-          for (const k of SWITCHES) {
-            if (i[k] === undefined) continue;
-            if (i[k]) t[k] = true;
-            else delete t[k];
-          }
-          if (i.sync === false) t.sync = false;
-          else if (i.sync === true) delete t.sync;
-          const name = i.name?.replace(/\s+/g, ' ').trim();
-          if (name) t.name = name;
-          else if (name === '') delete t.name;
-        }
-      });
-      return { tracks: ids };
     },
   }),
   rpcOperation('move_keyframes', {
