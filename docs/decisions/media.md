@@ -98,9 +98,15 @@ Until projects are TSX themselves, the conversion runs at export time, cached by
 5. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
    tested on BEAR-PC; one interop for both directions (section 2).
 6. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
-   first, ffmpeg's software codecs only for what the hardware cannot do. Linux keeps ffmpeg but asks it for hardware
-   (VA-API or NVDEC to decode, `h264_vaapi` or `h264_nvenc` to encode), falling back to software when that fails.
-   Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes with item 5.
+   first, software only for what the hardware cannot do. Linux keeps the ffmpeg backend and asks it for hardware,
+   frames copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
+   it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264. Lessons from
+   both: a decoder that fails mid-clip hands over to software (FilmCraft's `HybridDecoder`); a probe can promise more
+   than the driver does, so a failed open retries in software; VA-API copy-back needs libva 2.21 or later; render-node
+   numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
+   engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
+   with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
 7. **Smaller fixes**: the float rounding in `ops/references.ts` framesOf (24 fps footage at 60 fps picks still 122 one
    frame early; the engine adds 1e-9 before rounding), agreed with the time evaluation work first; Media Foundation's
    slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
