@@ -1223,8 +1223,12 @@ const ROW: &[Spec] = &[
     DRAW[2],
 ];
 /// how its container sees the elements in it: from (x, y, z), `lens` pixels from the picture plane (0: flat, no
-/// perspective), magnified by `zoom`, turned by `roll`; not drawn itself. The last camera in a container is the one used.
+/// perspective), magnified by `zoom`, turned by `roll`; not drawn itself. Filming from `start` for `duration` (seconds of
+/// its container, default all of it); at each time the last camera in a container that is filming is the one used
+/// (docs/decisions/camera.md, point 1).
 const CAMERA: &[Spec] = &[
+    p("start", Type::Number, false, None),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("lens", Type::Number, true, Some((0.0, 1e6))),
     p("zoom", Type::Number, true, Some((0.0, 1e3))),
     p("roll", Type::Number, true, None),
@@ -5239,20 +5243,20 @@ impl Node {
 fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut Vec<Item>) {
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
-    let flat = camera(children, inner).and_then(|cam| {
+    let flat = filming(children, inner).and_then(|c| {
+        let cam = camera(c, inner);
         if cam.lens > 0.0 {
             inner.cam = Some(cam);
-            inner.cam_prev = (cam.shutter > 0.0)
-                .then(|| {
-                    camera(
-                        children,
-                        At {
-                            t: inner.t - cam.shutter / 360.0 / inner.fps,
-                            ..inner
-                        },
-                    )
-                })
-                .flatten();
+            // the shutter opened a moment ago on this same camera, never on the one filming then (a cut does not smear)
+            inner.cam_prev = (cam.shutter > 0.0).then(|| {
+                camera(
+                    c,
+                    At {
+                        t: inner.t - cam.shutter / 360.0 / inner.fps,
+                        ..inner
+                    },
+                )
+            });
             None
         } else {
             Some(cam)
@@ -5529,10 +5533,17 @@ fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
     out
 }
 
-/// the last camera among a container's elements, at `t` (the container's own time)
-fn camera(children: &[Node], t: At) -> Option<Cam> {
-    let c = children.iter().rev().find(|c| c.kind == Kind::Camera)?;
-    Some(Cam {
+/// the camera filming a container at `t` (its own time): the last one whose `start` .. `start + duration` holds `t`
+fn filming(children: &[Node], t: At) -> Option<&Node> {
+    children.iter().rev().find(|c| {
+        let start = c.num("start", t, 0.0);
+        c.kind == Kind::Camera && t.t >= start && t.t < start + c.num("duration", t, f64::INFINITY)
+    })
+}
+
+/// a camera at `t` (its container's own time)
+fn camera(c: &Node, t: At) -> Cam {
+    Cam {
         x: c.num("x", t, 0.0),
         y: c.num("y", t, 0.0),
         z: c.num("z", t, 0.0),
@@ -5542,7 +5553,7 @@ fn camera(children: &[Node], t: At) -> Option<Cam> {
         shutter: c.num("shutter", t, 0.0),
         aperture: c.num("aperture", t, 0.0),
         focus: c.num("focus", t, 0.0),
-    })
+    }
 }
 
 /// The stage's font families, as display-list.ts names them.
@@ -6243,6 +6254,53 @@ export default (
         for (k, v) in m.as_coeffs().iter().zip([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]) {
             assert!((k - v).abs() < 1e-9, "{m:?}");
         }
+    }
+
+    #[test]
+    fn the_last_camera_filming_at_a_time_is_the_one_used() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200} fps={30} duration={10}>
+    <Camera id="wide" />
+    <Camera id="close" duration={5} zoom={2} />
+    <Rect id="r" x={200} y={100} w={40} h={40} fill="#000" />
+  </Composition>
+);"##;
+        let comp = compile(src).comp.unwrap();
+        let scale = |t: f64| {
+            let mut m = kurbo::Affine::IDENTITY;
+            for i in &comp.frame(t).items {
+                match i {
+                    Item::Push { matrix, .. } => m *= kurbo::Affine::new(*matrix),
+                    Item::Box { .. } => break,
+                    _ => {}
+                }
+            }
+            m.as_coeffs()[0]
+        };
+        assert_eq!(
+            [scale(1.0), scale(4.9), scale(5.0), scale(9.0)],
+            [2.0, 2.0, 1.0, 1.0]
+        );
+    }
+
+    #[test]
+    fn a_cut_between_cameras_does_not_smear_the_first_frame() {
+        // the shutter of the camera filming from 5 s opens on that camera, not on the one moving fast before it
+        let shot = |before: &str| {
+            let src = format!(
+                r##"export default (
+  <Composition id="c" width={{400}} height={{200}} fps={{30}} duration={{10}}>
+    {before}
+    <Camera id="b" start={{5}} x={{200}} y={{100}} lens={{800}} shutter={{180}} />
+    <Rect id="r" x={{200}} y={{100}} w={{40}} h={{40}} fill="#000" />
+  </Composition>
+);"##
+            );
+            format!("{:?}", compile(&src).comp.unwrap().frame(5.0).items)
+        };
+        let after_a_move =
+            shot(r#"<Camera id="a" duration={5} x={t => t * 2000} y={100} lens={800} />"#);
+        assert_eq!(after_a_move, shot(""));
     }
 
     /// The colours of the boxes and lines a frame draws, in the order it draws them.
