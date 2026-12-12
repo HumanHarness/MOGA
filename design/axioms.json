@@ -505,6 +505,7 @@
         "hub/room-meta.ts",
         "hub/room-share.ts",
         "ops/cloud.ts",
+        "ops/cloud-parallel.ts",
         "ops/cloud-renders.ts",
         "ops/cloud-share.ts",
         "ops/media-state.ts",

@@ -23,6 +23,9 @@ import { writeFileAtomic } from './write-atomic.ts';
 import { openFile, SEAL_OVERHEAD, sealChunk, sealOf, type Seal } from './seal.ts';
 import type { Bytes } from '../core/sync-patch.ts';
 import { mogaAgent } from './user-agent.ts';
+import { Effect } from 'effect';
+import { hubTime, inParallel, Transient, withRetry } from './cloud-parallel.ts';
+export { inParallel };
 
 export const CHUNK = 32 * 1024 * 1024;
 export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
@@ -247,14 +250,21 @@ export function manifestOf(dir: string, name: string, o: { cache?: Record<string
   return { manifest: { format: 1, name, files } as Manifest, entries, outside, cache };
 }
 
-async function raw(p: string, init: RequestInit = {}): Promise<{ status: number; body: any }> {
+/** A request to the Hub, given up after `ms` (hubTime) or when `init.signal` aborts. */
+async function raw(p: string, init: RequestInit = {}, ms = hubTime.callMs): Promise<{ status: number; body: any }> {
+  const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
   let res: Response;
+  let text: string;
   try {
-    res = await fetch(hubUrl() + p, { ...init, headers: { ...mogaAgent(), ...authed(), ...init.headers } });
+    res = await fetch(hubUrl() + p, { ...init, signal, headers: { ...mogaAgent(), ...authed(), ...init.headers } });
+    text = await res.text();
   } catch (e) {
-    throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
+    if (init.signal?.aborted) throw new Error('cancelled');
+    const late = (e as Error).name === 'TimeoutError';
+    throw new Transient(
+      late ? `the online library did not answer within ${Math.round(ms / 1000)} s` : `the online library is unreachable (offline?): ${(e as Error).message}`,
+    );
   }
-  const text = await res.text();
   let body: any;
   try {
     body = JSON.parse(text);
@@ -285,22 +295,31 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress, sea
   let bytes = 0;
   const total = lacking.reduce((n, c) => n + Math.min(CHUNK, where.get(c)![0].size - where.get(c)![1] * CHUNK), 0);
   // several at once, as opening does: one after another, each small file waits a whole round trip
-  await inParallel(lacking, openTuning.upAtOnce, async (c) => {
-    if (o.signal?.aborted) throw new Error('cancelled');
-    const [e, i] = where.get(c)!;
-    const b = bytesOf(e, i);
-    for (let attempt = 1; ; attempt++) {
-      const r = await raw(`/v1/chunks/${c}`, { method: 'PUT', body: b as unknown as BodyInit, headers: { 'content-type': 'application/octet-stream' } }).catch(
-        (err: Error) => ({ status: 0, body: { error: err.message } }),
-      );
-      if (r.status === 201) break;
-      if (attempt >= 4 || (r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429))
-        throw new Error(r.body?.error ?? `upload failed (${r.status})`);
-      await new Promise((res) => setTimeout(res, 300 * 2 ** attempt));
-    }
-    bytes += b.length;
-    o.progress?.({ done: bytes, total, message: `${e.rel}: uploading` });
-  });
+  await inParallel(
+    lacking,
+    openTuning.upAtOnce,
+    async (c, signal) => {
+      const [e, i] = where.get(c)!;
+      const b = bytesOf(e, i);
+      // the network, a timeout, 408, 429 and 5xx are tried again (withRetry); another 4xx is the answer
+      const put = async (stop: AbortSignal) => {
+        const r = await raw(
+          `/v1/chunks/${c}`,
+          { method: 'PUT', body: b as unknown as BodyInit, signal: stop, headers: { 'content-type': 'application/octet-stream' } },
+          hubTime.chunkMs,
+        );
+        if (r.status === 201) return;
+        const why = r.body?.error ?? `upload failed (${r.status})`;
+        throw r.status >= 500 || r.status === 408 || r.status === 429 ? new Transient(why) : new Error(why);
+      };
+      await Effect.runPromise(withRetry(put), { signal });
+      bytes += b.length;
+      o.progress?.({ done: bytes, total, message: `${e.rel}: uploading` });
+    },
+    undefined,
+    undefined,
+    o.signal,
+  );
   return { sent: lacking.length, bytes };
 }
 
@@ -463,34 +482,6 @@ export const projectInfo = info;
  * 2.5 s at 24, 1.7 s at 48 and 2.4 s at 96; with 150 ms more latency 12.2 s at 6, 2.8 s at 48. A setting, so a
  * benchmark can try others. */
 export const openTuning = { atOnce: 48, upAtOnce: 8, budget: 256 * 1024 * 1024 };
-/** Runs work on every item, at most n at a time and, past the first, at most `budget` of their sizes at once (a few
- * large files do not all sit in memory together); the first failure stops what has not started and is thrown. */
-export async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>, size: (x: T) => number = () => 0, budget = Infinity) {
-  let next = 0;
-  let failed: unknown = null;
-  let held = 0;
-  let freed: (() => void)[] = [];
-  const worker = async () => {
-    while (failed === null && next < items.length) {
-      const x = items[next++];
-      const w = size(x);
-      while (held > 0 && held + w > budget) await new Promise<void>((r) => freed.push(r));
-      held += w;
-      try {
-        await work(x);
-      } catch (e) {
-        failed ??= e;
-      } finally {
-        held -= w;
-        const wake = freed;
-        freed = [];
-        for (const r of wake) r();
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
-  if (failed !== null) throw failed;
-}
 /** A file of a snapshot, its chunks one after another, checked whole; onBytes hears each new byte of them as it comes (a
  * large file moves a bar while it downloads, not only once it is in). seal opens a sealed project's chunks (seal.ts). */
 export async function fetchFile(
@@ -625,20 +616,21 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
     await inParallel(
       files.filter(([rel]) => rel !== 'moga.json'),
       openTuning.atOnce,
-      async ([rel, f]) => {
+      async ([rel, f], signal) => {
         let counted = 0;
         const count = (n: number) => {
           n = Math.min(n, f.size - counted);
           counted += n;
           all.add(n);
         };
-        writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, { signal: all.signal, onBytes: count, seal }) : new Uint8Array());
+        writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, { signal, onBytes: count, seal }) : new Uint8Array());
         done += f.size;
         all.add(f.size - counted);
         o.progress?.({ done, total, message: rel });
       },
       ([, f]) => f.size,
       openTuning.budget,
+      all.signal,
     );
     all.end();
   } catch (e) {
@@ -717,8 +709,8 @@ export async function cloudPull(
   await inParallel(
     changed.filter(([rel]) => rel !== 'moga.json'),
     openTuning.atOnce,
-    async ([rel, f]) => {
-      const bytes = f.size ? await fetchFile(s.project, rel, f, { ...o, seal }) : new Uint8Array();
+    async ([rel, f], signal) => {
+      const bytes = f.size ? await fetchFile(s.project, rel, f, { ...o, signal, seal }) : new Uint8Array();
       writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(path.join(d, rel)), bytes) : bytes);
       // a file still to come is here now, in the cloud's newer version
       dropLater(d, rel);
@@ -726,6 +718,7 @@ export async function cloudPull(
     },
     ([, f]) => f.size,
     openTuning.budget,
+    o.signal,
   );
   updated.sort();
   const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !r.startsWith('history/'));
