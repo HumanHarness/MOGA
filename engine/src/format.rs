@@ -964,6 +964,20 @@ pub enum Expr {
     /// `num(values[j])`: a number from a list parameter's item (by the list's index and the item's), worked out when
     /// an instance fills the list in and the index is known
     TextAt(TextFn, usize, Box<Expr>),
+    /// `spanOf("line", "word").x` (y, w, h): a run of a text, its box on the line it starts on from the text box's
+    /// top left (a browser's `offsetLeft` … of an inline span); 0 when the text has no such run
+    Span(Arc<str>, SpanText, usize),
+}
+
+/// Which run of a text `spanOf` reads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpanText {
+    /// each looked for after the one before; the last is the run
+    Found(Arc<[String]>),
+    /// a string parameter, by its index, until an instance fills it in
+    Arg(usize),
+    /// item i of a list parameter (by its index), each item before it looked for first
+    Item(usize, Box<Expr>),
 }
 
 /// Where a component's own `duration` and `start` are among an instance's values: its last two, after its parameters
@@ -1094,6 +1108,60 @@ fn laid_of(id: &str, field: usize) -> f64 {
     }
     MEASURING.set(depth);
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+}
+
+/// `spanOf`: of the text `id` (before \u{1} in `key`), the box of the last of the runs after it (each looked for
+/// after the one before), field x, y, w or h.
+fn span_of(key: &str, field: usize) -> f64 {
+    let (id, runs) = key.split_once('\u{1}').unwrap_or((key, ""));
+    let cx = CX.get();
+    let depth = MEASURING.get();
+    if cx.is_null() || depth > 16 {
+        return 0.0;
+    }
+    // SAFETY: as in `laid_of`
+    let cx = unsafe { &*(cx as *const Cx) };
+    fn find<'a>(n: &'a Node, id: &str) -> Option<&'a Node> {
+        if n.id == id {
+            return Some(n);
+        }
+        n.children.iter().find_map(|c| find(c, id))
+    }
+    let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
+    for &(ptr, len, at) in scopes.iter().rev() {
+        // SAFETY: as in `measure_of`
+        let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let at = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            cam_prev: None,
+            ..at
+        };
+        let Some((n, at)) = holder(siblings, id, at) else {
+            continue;
+        };
+        let Some(n) = find(n, id).filter(|n| n.kind == Kind::Text) else {
+            return 0.0;
+        };
+        MEASURING.set(depth + 1);
+        let item = n.text_item(n.place(at), at);
+        MEASURING.set(depth);
+        let Item::Text { text, .. } = &item else {
+            return 0.0;
+        };
+        let mut from = 0;
+        let mut run = None;
+        for w in list_items(runs).into_iter().filter(|w| !w.is_empty()) {
+            let Some(i) = text.get(from..).and_then(|rest| rest.find(w)) else {
+                return 0.0;
+            };
+            run = Some([from + i, from + i + w.len()]);
+            from += i + w.len();
+        }
+        return run.map_or(0.0, |r| cx.span_box(&item, r)[field]);
+    }
+    0.0
 }
 
 /// The element among `nodes` that is `id` or lays it out (the row or column it is directly in), at its own time.
@@ -1420,6 +1488,8 @@ enum Inst {
     Loop(usize, Loop, bool, usize),
     /// pops a progress: an ease from the program's table of eases at it
     Ease(usize),
+    /// a run of a text's box (`Expr::Span`): its id and runs from the table of names, and which of x, y, w, h
+    Span(usize, usize),
 }
 
 impl Program {
@@ -1453,6 +1523,14 @@ impl Program {
                     code.push(Inst::Measure(tb.names.len(), *f));
                     tb.names.push(id.clone());
                 }
+                Expr::Span(id, SpanText::Found(runs), f) => {
+                    code.push(Inst::Span(tb.names.len(), *f));
+                    tb.names.push(Arc::from(format!(
+                        "{id}\u{1}{}",
+                        runs.join(&LIST_SEP.to_string())
+                    )));
+                }
+                Expr::Span(..) => code.push(Inst::Num(0.0)),
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
                 Expr::I => code.push(Inst::I),
@@ -1501,7 +1579,11 @@ impl Program {
             uses_arg: e.has(&|x| {
                 matches!(
                     x,
-                    Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) | Expr::TextAt(..)
+                    Expr::Arg(_)
+                        | Expr::Text(..)
+                        | Expr::Sum(..)
+                        | Expr::TextAt(..)
+                        | Expr::Span(_, SpanText::Arg(_) | SpanText::Item(..), _)
                 )
             }),
             expr: written,
@@ -1516,6 +1598,7 @@ impl Program {
                         Inst::Keys(_)
                             | Inst::Size(..)
                             | Inst::Measure(..)
+                            | Inst::Span(..)
                             | Inst::KeysAt(_)
                             | Inst::Loop(..)
                     )
@@ -1543,6 +1626,7 @@ impl Program {
                 Inst::Keys(k) => st.push(sample_keys(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Measure(k, f) => st.push(measure_of(&self.names[k], f)),
+                Inst::Span(k, f) => st.push(span_of(&self.names[k], f)),
                 Inst::KeysAt(k) => {
                     let at = st.pop().unwrap_or(0.0);
                     st.push(value_at(&self.keys[k], at));
@@ -1719,7 +1803,8 @@ impl Expr {
                 Expr::KeysAt(_, a)
                 | Expr::Ease(_, a)
                 | Expr::Sum(_, _, a)
-                | Expr::TextAt(_, _, a) => a.has(f),
+                | Expr::TextAt(_, _, a)
+                | Expr::Span(_, SpanText::Item(_, a), _) => a.has(f),
                 _ => false,
             }
     }
@@ -1776,6 +1861,27 @@ impl Expr {
             // the instance's own element: its id under the instance's
             Expr::Size(id, f) => Expr::Size(Arc::from(format!("{prefix}/{id}")), *f),
             Expr::Measure(id, f) => Expr::Measure(Arc::from(format!("{prefix}/{id}")), *f),
+            Expr::Span(id, run, f) => {
+                let run = match run {
+                    SpanText::Arg(k) => {
+                        SpanText::Found(Arc::from([texts.get(*k).cloned().unwrap_or_default()]))
+                    }
+                    SpanText::Item(k, at) => {
+                        let list = list_items(texts.get(*k).map_or("", String::as_str));
+                        match at.fill(args, texts, prefix).fold() {
+                            Expr::Num(n) if n >= 0.0 && (n as usize) < list.len() => {
+                                SpanText::Found(
+                                    list[..=n as usize].iter().map(|s| s.to_string()).collect(),
+                                )
+                            }
+                            Expr::Num(_) => SpanText::Found(Arc::from([])),
+                            at => SpanText::Item(*k, Box::new(at)),
+                        }
+                    }
+                    found => found.clone(),
+                };
+                Expr::Span(Arc::from(format!("{prefix}/{id}")), run, *f)
+            }
             e => e.clone(),
         }
     }
@@ -1787,6 +1893,18 @@ impl Expr {
         match self {
             Expr::Size(id, f) if own(id) => Expr::Size(Arc::from(format!("{id}-{n}")), *f),
             Expr::Measure(id, f) if own(id) => Expr::Measure(Arc::from(format!("{id}-{n}")), *f),
+            Expr::Span(id, run, f) => Expr::Span(
+                if own(id) {
+                    Arc::from(format!("{id}-{n}"))
+                } else {
+                    id.clone()
+                },
+                match run {
+                    SpanText::Item(k, a) => SpanText::Item(*k, go(a)),
+                    run => run.clone(),
+                },
+                *f,
+            ),
             Expr::Neg(a) => Expr::Neg(go(a)),
             Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
             Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.copy_ids(own, n)).collect()),
@@ -1840,6 +1958,11 @@ impl Expr {
             Expr::Keys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
+            Expr::Span(id, SpanText::Found(runs), f) => span_of(
+                &format!("{id}\u{1}{}", runs.join(&LIST_SEP.to_string())),
+                *f,
+            ),
+            Expr::Span(..) => 0.0,
             Expr::KeysAt(k, a) => value_at(k, a.eval(t)),
             Expr::Loop(k, how, true, n) => loop_out(k, *how, *n, t),
             Expr::Loop(k, how, false, n) => loop_in(k, *how, *n, t),
@@ -4883,6 +5006,55 @@ impl Compiler<'_, '_> {
                 };
                 Some(Expr::Measure(id, f))
             }
+            // spanOf("line", "word").x: a run of a text's box (x, y, w, h)
+            Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "spanOf")) =>
+            {
+                let Expression::CallExpression(c) = &m.object else {
+                    unreachable!()
+                };
+                let shape = "`spanOf` takes a text's id and a run of it: `spanOf(\"line\", \"word\").x`, `spanOf(\"line\", word)` (a string parameter) or `spanOf(\"line\", marks, i)` (item i of a list, each item before it looked for first)";
+                let args: Vec<&Expression> = c
+                    .arguments
+                    .iter()
+                    .filter_map(|a| a.as_expression().map(unparen))
+                    .collect();
+                let param = |c: &Self, x: &Expression, ty: Type| match x {
+                    Expression::Identifier(o) => c
+                        .scope
+                        .iter()
+                        .position(|d| d.name == o.name.as_str() && d.ty == ty),
+                    _ => None,
+                };
+                let (id, run) = match args[..] {
+                    [Expression::StringLiteral(id), Expression::StringLiteral(w)] => (
+                        id,
+                        SpanText::Found(Arc::from([w.value.as_str().unwrap_or("").to_owned()])),
+                    ),
+                    [Expression::StringLiteral(id), w]
+                        if param(self, w, Type::String).is_some() =>
+                    {
+                        (id, SpanText::Arg(param(self, w, Type::String).unwrap()))
+                    }
+                    [Expression::StringLiteral(id), list, i]
+                        if param(self, list, Type::List).is_some() =>
+                    {
+                        let k = param(self, list, Type::List).unwrap();
+                        (id, SpanText::Item(k, Box::new(self.lower(i, spec, el)?)))
+                    }
+                    _ => return bad(self, shape, c.span, None),
+                };
+                let Some(f) = ["x", "y", "w", "h"]
+                    .iter()
+                    .position(|k| *k == m.property.name.as_str())
+                else {
+                    return bad(self, "`spanOf(…)` has x, y, w and h", m.property.span, None);
+                };
+                Some(Expr::Span(
+                    Arc::from(id.value.as_str().unwrap_or("")),
+                    run,
+                    f,
+                ))
+            }
             // size("id").w: an element's laid-out size (w, h) or where its row lays it (x, y)
             Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "size")) =>
             {
@@ -6193,9 +6365,16 @@ impl Comp {
         any(&self.nodes)
     }
 
-    pub fn frame_with(&self, t: f64, measure: &mut dyn FnMut(&Item) -> [f64; 2]) -> Frame {
+    pub fn frame_with(
+        &self,
+        t: f64,
+        measure: &mut dyn FnMut(&Item, Option<[usize; 2]>) -> [f64; 4],
+    ) -> Frame {
         let cell = std::cell::RefCell::new(measure);
-        self.sampled(t, Some(&|item: &Item| (cell.borrow_mut())(item)))
+        self.sampled(
+            t,
+            Some(&|item: &Item, run: Option<[usize; 2]>| (cell.borrow_mut())(item, run)),
+        )
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
@@ -6261,7 +6440,9 @@ impl Comp {
 }
 
 /// How a text's laid-out size is measured.
-pub type Measure<'a> = dyn Fn(&Item) -> [f64; 2] + 'a;
+/// With a run of its text (bytes from, to): that run's box on the line it starts on, [x, y, w, h] from the text box's
+/// top left; without, [w, h, 0, 0].
+pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
 
 /// What sampling a frame reads besides time: the path cache, and how a text is measured.
 struct Cx<'a> {
@@ -6274,7 +6455,8 @@ impl Cx<'_> {
     /// character an em wide, any other 0.55 em; lines 1.15 em).
     fn text_size(&self, item: &Item) -> [f64; 2] {
         if let Some(m) = self.measure {
-            return m(item);
+            let [w, h, ..] = m(item, None);
+            return [w, h];
         }
         let Item::Text { text, size, w, .. } = item else {
             return [0.0, 0.0];
@@ -6290,6 +6472,30 @@ impl Cx<'_> {
             .fold(0.0, f64::max)
             * size;
         [w.unwrap_or(width), lines.count() as f64 * size * 1.15]
+    }
+
+    /// A run of a text's box ([`Measure`]): by the painter, otherwise estimated as `text_size` does, on one line.
+    fn span_box(&self, item: &Item, run: [usize; 2]) -> [f64; 4] {
+        if let Some(m) = self.measure {
+            return m(item, Some(run));
+        }
+        let Item::Text { text, size, .. } = item else {
+            return [0.0; 4];
+        };
+        let em = |s: &str| {
+            s.chars()
+                .map(|c| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 })
+                .sum::<f64>()
+                * size
+        };
+        let line_start = text[..run[0]].rfind('\n').map_or(0, |i| i + 1);
+        let row = text[..run[0]].matches('\n').count() as f64;
+        [
+            em(&text[line_start..run[0]]),
+            row * size * 1.15,
+            em(&text[run[0]..run[1]]),
+            size * 1.15,
+        ]
     }
 }
 
@@ -6556,8 +6762,9 @@ impl Node {
         match v {
             Param::Expr(p)
                 if p.uses_arg
-                    || p.expr
-                        .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..))) =>
+                    || p.expr.has(&|x| {
+                        matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..))
+                    }) =>
             {
                 Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
             }
@@ -6587,7 +6794,7 @@ impl Node {
                     && !test.uses_u
                     && !test
                         .expr
-                        .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..)))
+                        .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..)))
                 {
                     if test.run(0.0, 0.0) != 0.0 { a } else { b }
                 } else {
@@ -10055,6 +10262,59 @@ export default (
         assert_eq!(
             blink.color("fill", At::from(0.8)).as_deref(),
             Some("#0000ff")
+        );
+    }
+
+    #[test]
+    fn span_of_reads_a_run_of_a_texts_box() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "marker.tsx",
+                r##"export const params = { text: { type: "string", default: "" }, marks: { type: "list", default: [] } };
+export default () => (
+  <Group id="g">
+    <Text id="line" text={text} size={20} />
+    {marks.map((m, i) => (
+      <Rect id="hl" x={(t) => spanOf("line", marks, i).x} y={(t) => spanOf("line", marks, i).y} w={(t) => spanOf("line", m).w} h={(t) => spanOf("line", marks, i).h} fill="#000" />
+    ))}
+  </Group>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Marker from "./marker.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Marker id="a" text={"ab ab\ncd"} marks={["ab", "ab", "cd", "zz"]} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let boxes: Vec<[f64; 4]> = comp
+            .frame(0.0)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { place, w, h, .. } => Some([place.x, place.y, *w, *h]),
+                _ => None,
+            })
+            .collect();
+        // estimated without a painter: 0.55em a letter, lines 1.15em; the second "ab" after the first, "cd" on line 2,
+        // and nothing for a run the text does not have
+        let r = |v: f64| (v * 1000.0).round() / 1000.0;
+        let got: Vec<[f64; 4]> = boxes.iter().map(|b| b.map(r)).collect();
+        assert_eq!(
+            got,
+            [
+                [0.0, 0.0, 22.0, 23.0],
+                [33.0, 0.0, 22.0, 23.0],
+                [0.0, 23.0, 22.0, 23.0],
+                [0.0, 0.0, 0.0, 0.0],
+            ]
         );
     }
 

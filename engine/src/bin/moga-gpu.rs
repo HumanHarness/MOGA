@@ -204,8 +204,8 @@ fn run() -> Result<(), String> {
             .step_by(step)
             .map(|n| Line {
                 n,
-                frame: comp.frame_with(comp.time_of(n as i64), &mut |item| {
-                    painter.measure(item, None)
+                frame: comp.frame_with(comp.time_of(n as i64), &mut |item, span| {
+                    painter.laid(item, span, None)
                 }),
             })
             .collect();

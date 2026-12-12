@@ -148,7 +148,7 @@ impl WebEngine {
         let ids: Vec<String> = serde_json::from_str(ids).map_err(|e| js(&e.to_string()))?;
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         let painter = std::cell::RefCell::new(&mut self.painter);
-        let measure = |item: &crate::scene::Item| painter.borrow_mut().measure(item, None);
+        let measure = |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
         let got = comp.boxes(t, &ids, Some(&measure));
         serde_json::to_string(&got).map_err(|e| js(&e.to_string()))
     }
@@ -157,14 +157,14 @@ impl WebEngine {
     pub fn hit(&mut self, t: f64, x: f64, y: f64) -> Result<String, JsValue> {
         let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
         let painter = std::cell::RefCell::new(&mut self.painter);
-        let measure = |item: &crate::scene::Item| painter.borrow_mut().measure(item, None);
+        let measure = |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
         serde_json::to_string(&comp.hit(t, x, y, Some(&measure))).map_err(|e| js(&e.to_string()))
     }
 
     fn frame_at(&mut self, t: f64) -> Result<Frame, JsValue> {
         let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
         let painter = &mut self.painter;
-        Ok(comp.frame_with(t, &mut |item| painter.measure(item, None)))
+        Ok(comp.frame_with(t, &mut |item, span| painter.laid(item, span, None)))
     }
 
     /// Draws one frame (a display list as JSON) and shows it. Answers the items and glyphs it drew.
