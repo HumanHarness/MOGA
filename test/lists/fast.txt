@@ -8,6 +8,7 @@ test/bake-compression.test.ts
 test/bake-encode.test.ts
 test/bake-key.test.ts
 test/bake-prune.test.ts
+test/bake-rpc.test.ts
 test/beta.test.ts
 test/bundles.test.ts
 test/cache-bar.test.ts

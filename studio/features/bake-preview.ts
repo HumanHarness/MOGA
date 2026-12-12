@@ -11,9 +11,8 @@
 //      Frames painted live are not kept: reading them back from the preview costs what baking them does.
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
-import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
-import { BAKES, base, op } from '../api';
+import { BAKES, base, rpc } from '../api';
 import { composition, lang, mode, playhead, playing, previewRevision, timeline } from '../store';
 import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, bakeWhilePlaying, framePreview, previewMotion, previewScale, sharedThread } from './preview-quality';
@@ -130,8 +129,7 @@ export function bakeAsShown() {
       previewScale: detail,
       ...(language ? { lang: language } : {}),
     };
-    const read = () =>
-      op<{ seconds: number; baked: number[]; keys?: Record<number, string>; frameParts?: PreviewFrames[] }>('bake_status', look, w, gone.signal);
+    const read = () => rpc('bake_status', look, w, gone.signal);
     const queue = (s: number) => {
       /** How many capture views this second's bake paints with: 1 when it started while playing. */
       let views: number | undefined;
@@ -161,14 +159,7 @@ export function bakeAsShown() {
           const began = performance.now();
           const fresh = benchFresh(s);
           try {
-            const r = await op<{
-              baked?: number;
-              kept?: number;
-              skipped?: number;
-              pruned?: boolean;
-              keys?: Record<number, string>;
-              frameParts?: PreviewFrames[];
-            }>(
+            const r = await rpc(
               'bake',
               {
                 ...look,
@@ -187,7 +178,7 @@ export function bakeAsShown() {
             const remaining = r.pruned ? await read().catch(() => null) : null;
             if (!now()) return;
             signal.throwIfAborted();
-            const published = remaining ? remaining.baked.includes(s) : r.keys ? !!r.keys[s] : !r.skipped && (r.baked ?? 0) + (r.kept ?? 0) > 0;
+            const published = remaining ? remaining.baked.includes(s) : r.keys ? !!r.keys[s] : !r.skipped && r.baked + r.kept > 0;
             benchBaked(s, performance.now() - began, published ? 'baked' : 'skipped');
             w.run(() => {
               if (r.pruned) checked(view, remaining?.baked ?? [], true, remaining?.keys);
@@ -255,12 +246,7 @@ export function bakeAsShown() {
       pending = null;
       busy = true;
       try {
-        const r = await op<{ frameParts?: PreviewFrames[]; pruned?: boolean }>(
-          'bake',
-          { ...look, ...target, views: 1, keep: w.run(bakeCache) },
-          w,
-          gone.signal,
-        );
+        const r = await rpc('bake', { ...look, ...target, views: 1, keep: w.run(bakeCache) }, w, gone.signal);
         if (!now() || !r.frameParts) return;
         const remaining = r.pruned ? await read() : null;
         if (!now()) return;
