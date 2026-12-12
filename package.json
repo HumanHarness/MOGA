@@ -102,7 +102,7 @@
     "altcha-lib": "2.10.0",
     "effect": "4.1.7",
     "esbuild": "0.28.2",
-    "fflate": "0.8.2",
+    "fflate": "0.8.4",
     "hono": "4.13.23",
     "pinyin-pro": "3.29.5",
     "pixelmatch": "^5.3.0",
