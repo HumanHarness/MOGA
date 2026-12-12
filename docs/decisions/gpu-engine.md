@@ -347,3 +347,58 @@ and drawing the same frames.
   how close Chinese can get to the stage on each OS.
 - **The pixel oracle.** Frame keys and caches (`core/frame-keyer.ts`) describe pictures; a second backend needs the
   monkey's pixel oracle to run per backend.
+
+## Parameters a person can tune in what an AI wrote (accepted, not built)
+
+An AI writes an effect as TSX; a person tunes it without reading the code. Reference prototype (direction D, the
+parameter panel at the centre): https://claude.ai/artifact/VBG3hdsTPGEBjC79DQhGWK
+
+1. **Declared parameters.** When an AI writes an effect it declares its key numbers as parameters (type, default,
+   range, group, a stable id) through the component `params` interface the format already has.
+2. **Promote a literal.** The compiler lists the literal numbers in expressions and keyframes; a person promotes one to
+   a parameter in one step.
+3. **The panel is the interface.** The Studio shows only that set of parameters (sliders, swatches, curves). Each change
+   is written back to the one value in the TSX it stands for, through the source spans (see "How write-back finds the
+   source").
+4. **Locked by a person.** A parameter a person changed is locked: an AI rewriting the effect keeps its value. An action
+   ("hand back to AI") unlocks it.
+
+Accepted from the prototype: keyframes are written as `kf(t)`, a parameter a person locked carries `locked`, and
+"hand back to AI" unlocks it. (`kf(t)` replaces the `[{ at, value }]` keys the engine reads today; the converter
+follows.)
+
+## Coverage against Caddis's ~180 nodes (accepted plan)
+
+Each category is mapped in the prototype's notes page (link above). Roughly:
+
+- **A third: `t` expressions and code.** Math, time, loops, transforms. No elements of their own.
+- **A third: the TSX standard library.** Components built from the basic elements: shapes, shape operations, point
+  sets, fields, text.
+- **A third: built into the engine, done properly first.** Multi-pass blur, glow, lens blur, motion blur, colour
+  management, video decode and encode, particle simulation, tracking, optical flow.
+
+## Backlog (in order; this list is the record of what is left)
+
+Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and
+clip, compositions as components, audio, the old-project converter (`engine/convert.ts`) and the comparison
+(`engine/compare.ts --source`), motion blur, Gaussian blur, depth of field and per-unit text blur, nested compositions
+keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
+
+1. **moga-promo gaps the converter still reports:** `m3e-icon-button` (like/dislike) as a component from basics;
+   typing and caret; per-unit font weight.
+2. **Morph cost:** cache each Morph's children by their parameters (the poster lost 22% on the Mac: 313 → 244 fps).
+3. **extract taste (`kiko-promo-film` on the Hub, kept unmodified on the Mac at
+   `~/code/moga-bench-projects/kiko-promo-film`):** its 8 project components (pill-headline, kiko-agent, chat-bubble,
+   studio-window, taste-card, web-preview, night-ground) rewritten as TSX from basics; adjustment layers with a LUT
+   (`media/luts/moga-indigo.cube`) as an engine colour operation; the 3D turn of kiko-agent (yaw, pitch).
+4. **Side-by-side videos:** render the old route (`moga still`/render, frame-exact) and the engine from the same
+   project, frame for frame, for both benchmark projects; performance on the Mac (Metal) and BEAR-PC.
+5. **Parameters a person can tune** (section above), then `kf(t)` keys and the converter writing authored eases
+   instead of per-frame keys.
+6. **Engine built-ins from the coverage plan:** glow, lens blur (beyond the Gaussian), colour management, particles,
+   tracking, optical flow.
+7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
+   render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
+   document and the Rust compile step.
+8. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
+   music).

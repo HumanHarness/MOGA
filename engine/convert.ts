@@ -292,7 +292,18 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const fill = fillA ? ' ' + fillA : '',
         stroke = strokeA ? ' ' + strokeA : '';
       const draw = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1)].filter(Boolean);
-      if (drawsPath(p0)) {
+      if (Array.isArray(p0.points) && p0.points.length >= 2) {
+        // a line through points, which may lie in depth
+        if (varies('points')) why('points change over time (kept at their first)');
+        // core draws it as a Catmull-Rom curve through them (core/depth.ts smooth): the points along that curve are written
+        const pts = catmullRom((p0.points as number[][]).map((q) => [0, 1, 2].map((j) => Number(q[j]) || 0)))
+          .map((q) => `[${q.map((v) => num(v)).join(', ')}]`)
+          .join(', ');
+        const sw = A('strokeWidth', 'strokeWidth', 8, N('strokeWidth', 8));
+        // its draw is how much is drawn after drawStart, not where it ends
+        const ends = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1, (n) => Math.min(1, N('drawStart')(n) + N('draw', 1)(n)))];
+        w.line(depth, `<Path id=${id} ${place.join(' ')} points={[${pts}]}${stroke}${stroke ? ` ${sw ?? ''}` : ''} ${ends.filter(Boolean).join(' ')} />`);
+      } else if (drawsPath(p0)) {
         if (varies('w') || varies('h') || varies('d')) why('path data changes over time (kept at its first)');
         const wd = Number(p0.w) || 0,
           ht = Number(p0.h) || 0;
@@ -418,6 +429,25 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     depth--;
   } else if (clip) w.line(--depth, '</Group>');
   if (windowed) w.line(depth - 1, '</Group>');
+}
+
+/** Points along a Catmull-Rom curve through pts, SPAN per span, as core/depth.ts smooth draws a line in depth. */
+function catmullRom(pts: number[][], SPAN = 12): number[][] {
+  if (pts.length < 3) return pts;
+  const out: number[][] = [pts[0]!];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[Math.max(0, i - 1)]!,
+      b = pts[i]!,
+      c = pts[i + 1]!,
+      d = pts[Math.min(pts.length - 1, i + 2)]!;
+    for (let k = 1; k <= SPAN; k++) {
+      const t = k / SPAN,
+        t2 = t * t,
+        t3 = t2 * t;
+      out.push([0, 1, 2].map((j) => 0.5 * (2 * b[j]! + (c[j]! - a[j]!) * t + (2 * a[j]! - 5 * b[j]! + 4 * c[j]! - d[j]!) * t2 + (3 * b[j]! - a[j]! - 3 * c[j]! + d[j]!) * t3)));
+    }
+  }
+  return out;
 }
 
 /** An <m3e-shape>: a morph between two of the library's shapes; where the pair changes, one morph for each stretch. */

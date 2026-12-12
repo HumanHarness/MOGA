@@ -306,6 +306,8 @@ pub enum Value {
     Bool(bool),
     /// SVG path data, parsed once when the source is compiled, and the key it is cached under
     Path(Arc<BezPath>, u64),
+    /// points in space, x y z (z 0 when left out)
+    Points(Arc<Vec<[f64; 3]>>),
 }
 
 #[derive(Debug, Clone)]
@@ -638,6 +640,7 @@ pub enum Type {
     Color,
     Bool,
     PathData,
+    Points,
     Split,
     Align,
     Blend,
@@ -732,9 +735,12 @@ const STAR: &[Spec] = &[
     DRAW[4],
     DRAW[5],
 ];
-/// any outline, as SVG path data, in its own units around (0, 0)
+/// any outline, as SVG path data, in its own units around (0, 0); or a line through `points`, which may lie in depth:
+/// seen through a container's perspective camera each point is projected, and the stroke is as thick as its distance
+/// draws it
 const PATH: &[Spec] = &[
     p("d", Type::PathData, false, None),
+    p("points", Type::Points, false, None),
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -2002,6 +2008,35 @@ impl Compiler<'_, '_> {
             Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
                 self.color_keys(arr, spec, el)
             }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Points => {
+                let mut out = vec![];
+                for e in &arr.elements {
+                    let xs: Option<Vec<f64>> = match e.as_expression().map(unparen) {
+                        Some(Expression::ArrayExpression(q)) => q
+                            .elements
+                            .iter()
+                            .map(|v| v.as_expression().and_then(number))
+                            .collect(),
+                        _ => None,
+                    };
+                    match xs.as_deref() {
+                        Some([x, y]) => out.push([*x, *y, 0.0]),
+                        Some([x, y, z]) => out.push([*x, *y, *z]),
+                        _ => {
+                            self.error(
+                                "bad-points",
+                                &format!("`{}` takes points of two or three numbers", spec.name),
+                                arr.span,
+                                Some(el),
+                                Some(spec.name),
+                                Some("points={[[0, 0], [100, 40, -200]]}".into()),
+                            );
+                            return None;
+                        }
+                    }
+                }
+                Some(Param::Fixed(Value::Points(Arc::new(out))))
+            }
             Expression::ArrayExpression(arr) => {
                 if !spec.keys {
                     self.error(
@@ -2622,6 +2657,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Color => "colour",
         Type::Bool => "true or false",
         Type::PathData => "SVG path data",
+        Type::Points => "a list of points, [x, y] or [x, y, z]",
         Type::Align => "alignment",
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
@@ -2785,6 +2821,20 @@ pub struct Cam {
 }
 
 impl Cam {
+    /// depth-of-field blur (px) of something at depth z (core/depth.ts lensBlur)
+    fn lens_blur(&self, z: f64) -> f64 {
+        if self.aperture <= 0.0 {
+            return 0.0;
+        }
+        let d = self.lens + self.z - z;
+        let df = self.lens + self.z - self.focus;
+        if d <= 0.0 || df <= 0.0 {
+            120.0
+        } else {
+            (self.aperture * self.lens * (1.0 / d - 1.0 / df).abs()).min(120.0)
+        }
+    }
+
     /// where a point at depth z lands: its centre on screen, its scale, and how much of it shows (none once it has
     /// passed the camera)
     fn project(&self, x: f64, y: f64, z: f64, [w, h]: [f64; 2]) -> (f64, f64, f64, f64) {
@@ -2919,7 +2969,9 @@ impl Node {
         } else {
             match (t.cam, t.cam_prev) {
                 (Some(cam), Some(prev))
-                    if !self.bool("fixed") && (self.kind != Kind::Group || self.placed()) =>
+                    if !self.bool("fixed")
+                        && (self.kind != Kind::Group || self.placed())
+                        && self.points().is_none() =>
                 {
                     (cam.shutter, Some(prev))
                 }
@@ -2955,17 +3007,11 @@ impl Node {
             0.0
         };
         let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
+        // a line in depth is blurred piece by piece, each at its own distance
+        let seen = seen && !(self.points().is_some() && t.cam.is_some());
         let z = self.num("z", t, 0.0);
         let lens = match (t.cam, flat) {
-            (Some(cam), _) if seen && cam.aperture > 0.0 => {
-                let d = cam.lens + cam.z - z;
-                let df = cam.lens + cam.z - cam.focus;
-                if d <= 0.0 || df <= 0.0 {
-                    120.0
-                } else {
-                    (cam.aperture * cam.lens * (1.0 / d - 1.0 / df).abs()).min(120.0)
-                }
-            }
+            (Some(cam), _) if seen && cam.aperture > 0.0 => cam.lens_blur(z),
             (None, Some(cam)) if seen && cam.aperture > 0.0 => {
                 (cam.aperture * (z - cam.focus).abs()).min(120.0)
             }
@@ -2973,6 +3019,99 @@ impl Node {
         };
         // blurs one over another spread as the root of their squares
         own.hypot(lens)
+    }
+
+    fn points(&self) -> Option<&Arc<Vec<[f64; 3]>>> {
+        match self.props.get("points") {
+            Some(Param::Fixed(Value::Points(p))) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// A line through points in depth, seen through a perspective camera: each point placed (x, y, z, scale) and
+    /// projected, its stroke as wide as each point's distance draws it, drawn from trimStart to trimEnd of its length in
+    /// space. In pieces along its length (as core/depth.ts paints it), each an outline to fill in the container's units
+    /// with the depth-of-field blur of its own distance.
+    fn line_in_depth(&self, t: At, cam: Cam) -> Vec<(BezPath, f64)> {
+        let pts = self.points().unwrap();
+        let (k, o) = (
+            self.num("scale", t, 1.0),
+            [
+                self.num("x", t, 0.0) + t.dx,
+                self.num("y", t, 0.0) + t.dy,
+                self.num("z", t, 0.0),
+            ],
+        );
+        let world: Vec<[f64; 3]> = pts
+            .iter()
+            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, o[2] + q[2] * k])
+            .collect();
+        if world.len() < 2 {
+            return vec![];
+        }
+        // length along it at each point
+        let mut at = vec![0.0];
+        for w in world.windows(2) {
+            let d = ((w[1][0] - w[0][0]).powi(2)
+                + (w[1][1] - w[0][1]).powi(2)
+                + (w[1][2] - w[0][2]).powi(2))
+            .sqrt();
+            at.push(at.last().unwrap() + d);
+        }
+        let total = *at.last().unwrap();
+        let (a, b) = (
+            self.num("trimStart", t, 0.0).clamp(0.0, 1.0) * total,
+            self.num("trimEnd", t, 1.0).clamp(0.0, 1.0) * total,
+        );
+        if b <= a || total <= 0.0 {
+            return vec![];
+        }
+        let point = |s: f64| {
+            let i = at.partition_point(|&x| x < s).clamp(1, world.len() - 1);
+            let span = at[i] - at[i - 1];
+            let u = if span > 0.0 {
+                ((s - at[i - 1]) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (p, q) = (world[i - 1], world[i]);
+            [
+                p[0] + (q[0] - p[0]) * u,
+                p[1] + (q[1] - p[1]) * u,
+                p[2] + (q[2] - p[2]) * u,
+            ]
+        };
+        let half = self.num("strokeWidth", t, 8.0) * k / 2.0;
+        let n = (total / 60.0).ceil().clamp(1.0, 96.0) as usize;
+        let mut out = vec![];
+        for p in 0..n {
+            let (s0, s1) = (
+                a.max(p as f64 / n as f64 * total),
+                b.min((p + 1) as f64 / n as f64 * total),
+            );
+            if s1 - s0 < 1e-6 {
+                continue;
+            }
+            let mut piece = vec![point(s0)];
+            piece.extend(
+                world
+                    .iter()
+                    .zip(&at)
+                    .filter(|(_, x)| **x > s0 && **x < s1)
+                    .map(|(q, _)| *q),
+            );
+            piece.push(point(s1));
+            let seen: Vec<(f64, f64, f64)> = piece
+                .iter()
+                .map(|q| {
+                    let (x, y, s, v) = cam.project(q[0], q[1], q[2], t.size);
+                    (x, y, if v > 0.0 { half * s } else { 0.0 })
+                })
+                .collect();
+            let mean_z = piece.iter().map(|q| q[2]).sum::<f64>() / piece.len() as f64;
+            out.push((stroke_outline(&seen), cam.lens_blur(mean_z)));
+        }
+        out
     }
 
     /// whether it has a place of its own, rather than its container's
@@ -2985,6 +3124,12 @@ impl Node {
     /// its depth for ordering: its own z, or for a group that is not placed, that of the first of its elements that has
     /// one
     fn depth(&self, t: At) -> Option<f64> {
+        if let Some(pts) = self.points().filter(|p| !p.is_empty()) {
+            // a line in depth stands where its points do, on average
+            let k = self.num("scale", t, 1.0);
+            let mean = pts.iter().map(|q| q[2]).sum::<f64>() / pts.len() as f64;
+            return Some(self.num("z", t, 0.0) + mean * k);
+        }
         if self.props.contains_key("z") {
             return Some(self.num("z", t, 0.0));
         }
@@ -3123,6 +3268,29 @@ impl Node {
         let base = match self.kind {
             Kind::Path => match self.props.get("d") {
                 Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
+                // a line through points, flat: their x and y
+                _ if self.points().is_some() => {
+                    let pts = self.points().unwrap();
+                    let k = key_of(
+                        &pts.iter()
+                            .flat_map(|q| [q[0].to_bits(), q[1].to_bits()])
+                            .collect::<Vec<_>>(),
+                    );
+                    (
+                        paths.get(k, || {
+                            let mut b = BezPath::new();
+                            for (i, q) in pts.iter().enumerate() {
+                                if i == 0 {
+                                    b.move_to((q[0], q[1]));
+                                } else {
+                                    b.line_to((q[0], q[1]));
+                                }
+                            }
+                            b
+                        }),
+                        k,
+                    )
+                }
                 // filled in from a component's parameter: parsed once per text
                 Some(Param::Fixed(Value::Str(d))) => {
                     let k = path_key(d);
@@ -3248,6 +3416,47 @@ impl Node {
                     stroke: None,
                     stroke_width: 0.0,
                 })
+            }
+            Kind::Path if self.points().is_some() && t.cam.is_some() && !self.bool("fixed") => {
+                let Some(stroke) = self.color("stroke", t) else {
+                    return;
+                };
+                let opacity = self.num("opacity", t, 1.0).clamp(0.0, 1.0);
+                let own = self.num("blur", t, 0.0);
+                for (path, lens) in self.line_in_depth(t, t.cam.unwrap()) {
+                    let blur = own.hypot(lens);
+                    if blur > 0.0 {
+                        items.push(Item::Push {
+                            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                            opacity: 1.0,
+                            clip: None,
+                            blend: Default::default(),
+                            mask: None,
+                            streak: None,
+                            blur,
+                        });
+                    }
+                    items.push(Item::Geometry {
+                        place: Place {
+                            x: 0.0,
+                            y: 0.0,
+                            rotate: 0.0,
+                            scale: 1.0,
+                            scale_x: 1.0,
+                            scale_y: 1.0,
+                            anchor_x: Some(0.0),
+                            anchor_y: Some(0.0),
+                            opacity,
+                        },
+                        path: Arc::new(path),
+                        fill: Some(stroke.clone()),
+                        stroke: None,
+                        stroke_width: 0.0,
+                    });
+                    if blur > 0.0 {
+                        items.push(Item::Pop);
+                    }
+                }
             }
             Kind::Rect
             | Kind::Ellipse
@@ -3507,6 +3716,60 @@ fn contents(
     if flat.is_some() {
         items.push(Item::Pop);
     }
+}
+
+/// A stroke through points on screen (x, y, half its width there) as an outline to fill: a quad along each span and a
+/// disc at each point, all wound the same way (positive area), so filling them nonzero joins them.
+fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
+    let mut out = BezPath::new();
+    let disc = |out: &mut BezPath, (x, y, r): (f64, f64, f64)| {
+        if r > 0.0 {
+            let n = (r.sqrt() * 6.0).clamp(12.0, 96.0) as usize;
+            for i in 0..n {
+                let a = i as f64 / n as f64 * std::f64::consts::TAU;
+                let p = (x + r * a.cos(), y + r * a.sin());
+                if i == 0 {
+                    out.move_to(p);
+                } else {
+                    out.line_to(p);
+                }
+            }
+            out.close_path();
+        }
+    };
+    for w in seen.windows(2) {
+        let ((x0, y0, r0), (x1, y1, r1)) = (w[0], w[1]);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len = dx.hypot(dy);
+        if len > 1e-9 && (r0 > 0.0 || r1 > 0.0) {
+            let (nx, ny) = (-dy / len, dx / len);
+            let mut q = [
+                (x0 + nx * r0, y0 + ny * r0),
+                (x1 + nx * r1, y1 + ny * r1),
+                (x1 - nx * r1, y1 - ny * r1),
+                (x0 - nx * r0, y0 - ny * r0),
+            ];
+            let area: f64 = (0..4)
+                .map(|i| {
+                    let (p, n) = (q[i], q[(i + 1) % 4]);
+                    p.0 * n.1 - n.0 * p.1
+                })
+                .sum();
+            if area < 0.0 {
+                q.reverse();
+            }
+            out.move_to(q[0]);
+            for p in &q[1..] {
+                out.line_to(*p);
+            }
+            out.close_path();
+        }
+        disc(&mut out, w[0]);
+    }
+    if let Some(last) = seen.last() {
+        disc(&mut out, *last);
+    }
+    out
 }
 
 /// the last camera among a container's elements, at `t` (the container's own time)
