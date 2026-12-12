@@ -90,6 +90,11 @@ const labelOfRow = (r: TimelineRow): Label =>
   r.layer?.label
     ? labelOf(r.layer.label)
     : (trackLabel({ type: r.layer?.type ?? r.clips[0]?.type, composition: r.layer?.composition ?? null }) ?? labelOf(undefined));
+/** A clip's colour and icon on a track: its own label, else its kind's (or the composition it shows), whatever track it
+ * is on (docs/decisions/timeline.md#any-track). */
+const labelOfClip = (c: RowClip): Label =>
+  c.label ? labelOf(c.label) : (trackLabel({ type: c.type, composition: c.composition ?? null }) ?? labelOf(undefined));
+const iconOfClip = (c: RowClip): IconName => iconOfTrack({ type: c.type, composition: c.composition ?? null });
 const iconOfRow = (r: TimelineRow): IconName => iconOfTrack({ type: r.layer?.type ?? r.clips[0]?.type, composition: r.layer?.composition ?? null });
 
 function TimelinePane() {
@@ -414,7 +419,8 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
       {props.row.clips.map((c) => (
         <Clip
           clip={c}
-          label={labelOfRow(props.row)}
+          label={props.row.layer ? labelOfRow(props.row) : labelOfClip(c)}
+          icon={props.row.layer ? null : iconOfClip(c)}
           locked={locked()}
           inline={!!props.row.layer?.inline}
           x={props.x}
@@ -429,6 +435,8 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
 function Clip(props: {
   clip: RowClip;
   label: Label;
+  /** Its kind's icon, drawn before its name on a track, where any kind goes; a layer's row header has it instead. */
+  icon: IconName | null;
   locked: boolean;
   inline: boolean;
   x: (t: number) => number;
@@ -511,6 +519,11 @@ function Clip(props: {
       onResponderTerminate={terminate}
       testID={`timeline-clip-${c.element}`}
     >
+      <If when={props.icon}>
+        <View class="pr-(--space-1)">
+          <Icon name={props.icon!} size={12} tone={look().onTone} />
+        </View>
+      </If>
       <MiddleText text={c.name ?? c.element} class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`} />
       {/* a composition nested inline trims only at its tail (trim_elements) */}
       <If when={!props.locked}>

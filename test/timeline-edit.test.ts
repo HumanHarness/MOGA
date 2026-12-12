@@ -275,7 +275,13 @@ test("timeline_rows: a track composition's tracks top first with their clips, a 
   await put(
     'rows',
     reel(
-      [shape('b', 3, 5, 'v1'), shape('a', 0, 3, 'v1'), { id: 'm', type: 'audio', start: 0, end: 6, track: 'a1', props: {} }, shape('t', 1, 2, 'v2')],
+      [
+        shape('b', 3, 5, 'v1'),
+        shape('a', 0, 3, 'v1'),
+        { id: 'm', type: 'audio', start: 0, end: 6, track: 'a1', props: {} },
+        { ...shape('t', 1, 2, 'v2'), label: 'red' },
+        { id: 'n', type: 'composition', start: 3, end: 4, track: 'v2', props: { composition: 'other' } },
+      ],
       [
         { id: 'v1', name: '主轨' },
         { id: 'v2', locked: true },
@@ -290,8 +296,16 @@ test("timeline_rows: a track composition's tracks top first with their clips, a 
     r.rows.map((x: any) => [x.label, x.name ?? '', !!x.locked, x.sync !== false, x.clips.map((c: any) => `${c.element}@${c.start}-${c.end}`).join(' ')]),
     [
       ['3', '', false, false, 'm@0-6'],
-      ['2', '', true, true, 't@1-2'],
+      ['2', '', true, true, 't@1-2 n@3-4'],
       ['1', '主轨', false, true, 'a@0-3 b@3-5'],
+    ],
+  );
+  // a clip says its kind, its own label and the composition it shows: a track draws each clip by them, whatever it holds
+  assert.deepEqual(
+    r.rows[1].clips.map((c: any) => [c.type, c.label ?? null, c.composition ?? null]),
+    [
+      ['shape', 'red', null],
+      ['composition', null, 'other'],
     ],
   );
   const l = await run('timeline_rows', { composition: 'layers' });

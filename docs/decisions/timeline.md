@@ -315,6 +315,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   The Studio's clip drag overwrites by default and inserts with Ctrl/⌘ held, as a drop will. `test/timeline-land.test.ts`
   checks that an overwrite leaves every frame outside the span it lands on as it was. The monkey's move entry stays in
   layer compositions, which have no tracks.
+- **Then (TB26).** A clip on a track is drawn in its own colour with its kind's icon ([§7.4](#clips)), not its track's:
+  `timeline_rows` gives each clip its `label` and the composition it shows. The track header's look is being chosen
+  between the [E prototypes](https://claude.ai/artifact/6ghqdAobFnamyWCgmaTb3p).
 
 ## 7. Interactions
 
@@ -363,6 +366,8 @@ seconds; a vertical line shows where.
 
 ### 7.4 How clips are drawn
 
+<a id="clips"></a>
+
 - **Video:** a strip of stills (from the frame cache or the proxy), and along its foot the waveform of its own sound
   ([own sound](#own-sound)), faded when muted; **sound:** its waveform, worked out once on import;
   **composition:** its name and a still of its first frame; **text:** its words. Too narrow: its colour and name only.
@@ -373,6 +378,9 @@ seconds; a vertical line shows where.
   there, or 定格 with `hold`, or a mark at each repeat with `loop`.
 - **Track compositions (Premiere).** Only the part played; while an edge is dragged, the rest of the source shows
   translucent to say how far it can go.
+- **Colour and icon.** A layer's bar is its row's layer label colour, its type icon on the row header. A clip on a
+  track is its own: its `label`, else its kind's (or the composition it shows), with its kind's icon before its name,
+  whatever track it is on, since any kind goes on any track; the track's header has no type icon.
 - **Keyframes.** A row (layer) or a track's picked clip (tracks) opens with its chevron to one row per value ([§7.13](#keyframe-rows)). Keyframes
   belong to the clip and travel with it. Closed, a clip shows small diamonds along its foot. Keyframes left outside a
   trimmed clip are drawn faded outside it.

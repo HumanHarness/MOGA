@@ -133,7 +133,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('timeline_rows', {
     fr: 'FR1',
     description:
-      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends.",
+      "The Studio's timeline panel: a composition's rows, top first, each with its clips (element, type, its label colour and the composition it shows if any, start and end in seconds of the composition). A track composition gives its tracks (numbered from the bottom, with name, off, muted, locked, sync); a layer composition one row per element, in draw order. version: the history commit it was read at, the base of the edits the panel sends.",
     run(ctx, i) {
       const c = ctx.project.compiled({ composition: i.composition });
       const d = ctx.project.get('compositions', i.composition) as Doc;
@@ -144,7 +144,16 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       const top = d.elements ?? [];
       const clip = (el: Layer) => {
         const p = placed.get(el.id)!;
-        return { element: el.id, ...(el.name ? { name: el.name } : {}), type: el.type ?? (el.use ? 'asset' : 'shape'), start: p.from / fps, end: p.to / fps };
+        const shows = el.props?.composition;
+        return {
+          element: el.id,
+          ...(el.name ? { name: el.name } : {}),
+          type: el.type ?? (el.use ? 'asset' : 'shape'),
+          ...(el.label ? { label: el.label } : {}),
+          ...(typeof shows === 'string' && !MG.isGroup(el) ? { composition: shows } : {}),
+          start: p.from / fps,
+          end: p.to / fps,
+        };
       };
       const rows: TimelineRow[] = isTrackComposition(d)
         ? (d.tracks ?? [])
