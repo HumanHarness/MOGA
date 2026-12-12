@@ -72,7 +72,7 @@ hands it in order and taking up a newer list at once. `Pace::Every` (`moga-gpu`'
 the stills will show while one is drawn and encoded, and waits for the one it draws. `Pace::Live` (`moga-play`) follows
 the stage's rule (`runtime/preview-frames.ts`): a moving average of decode time (0.8 old, 0.2 new) sets how far ahead
 reading starts, `ceil(read_ms × fps / 1000)` stills; a frame not back in time is skipped and the last one shown held,
-and the held frame is asked for last, so a paused preview catches up. `Pace::Asked` (the default, `moga-media`) decodes
+and the held frame is asked for last, so a paused preview catches up. A jump (a cut, a seek, going back) never waits: the frame shown stays while the reader seeks, so the drawing thread never waits 150–250 ms on Media Foundation's seek to a keyframe. Only frames the caller let go are decoded again; one still decoding is never started twice (the first Windows run of this decoded a frame twice on every cut and made a film of cuts export 2.5× slower). `Pace::Asked` (the default, `moga-media`) decodes
 on the caller's thread as before. On the web the page decodes, so there is no thread.
 
 The same reader plays the Studio's baked preview frames (`media/baked.rs`): a clip the host names with

@@ -542,19 +542,33 @@ impl Media {
             Source::Asked(d) => (index, Arc::new(d.frame(index)?)),
             #[cfg(not(target_arch = "wasm32"))]
             Source::Ahead(r) => {
-                let held = match (pace, &clip.last) {
-                    // playing on from a frame already shown: read from as far ahead as a decode takes,
-                    (Pace::Live, Some((shown, _))) if *shown < index => {
+                // as many ahead as decode at once, and never fewer than the stage reads ahead
+                let depth = AHEAD.max(r.workers);
+                match (pace, &clip.last) {
+                    (Pace::Live, Some((last, held))) => {
                         let lead = (r.read_ms * rate.num as f64 / rate.den as f64 / 1000.0).ceil()
                             as usize;
-                        // and this one last, which a paused preview, asking for it again, comes to
-                        r.frame_now(index, next(k + lead.max(1)).take(AHEAD).chain([index]))
+                        // playing on: read from as far ahead as a decode takes, and this one last, which a paused
+                        // preview, asking for it again, comes to
+                        let ahead = next(k + lead.max(1)).take(depth).chain([index]);
+                        // after a jump (a cut, a seek, going back), read from the frame asked for
+                        let here = || std::iter::once(index).chain(next(k + 1).take(depth));
+                        let got = if *last < index {
+                            r.frame_now(index, ahead)
+                        } else {
+                            r.frame_now(index, here())
+                        };
+                        match got {
+                            Some(shown) => shown,
+                            // nothing there yet: the frame shown stays while the reader goes there, so the drawing
+                            // thread never waits on a seek
+                            None => {
+                                r.ask(here());
+                                (*last, held.clone())
+                            }
+                        }
                     }
-                    _ => None,
-                };
-                match held {
-                    Some(held) => held,
-                    None => (index, r.frame(index, next(k + 1).take(AHEAD))?),
+                    _ => (index, r.frame(index, next(k + 1).take(depth))?),
                 }
             }
         };
@@ -625,6 +639,54 @@ mod tests {
             assert_eq!(shown(&mut m, k, 60.0), (k / 2) as u8);
         }
         assert_eq!(*decoded.lock().unwrap(), (0..10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn cuts_between_two_places_in_a_clip_decode_each_frame_once() {
+        // twenty cuts of 15 stills, alternating between two runs of the clip: each run decoded once, going back
+        // decoding only frames that were let go, never one still in hand
+        let (mut m, decoded) = counted(500, 1, Pace::Every);
+        for cut in 0..20i64 {
+            let from = if cut % 2 == 0 {
+                10 * cut
+            } else {
+                200 + 10 * cut
+            };
+            for k in from..from + 15 {
+                assert_eq!(shown(&mut m, k, 30.0), k as u8);
+            }
+        }
+        let d = decoded.lock().unwrap();
+        let mut seen = std::collections::HashMap::new();
+        for &i in d.iter() {
+            *seen.entry(i).or_insert(0) += 1;
+        }
+        // frames 10..15 of each even cut are shown again by the next even cut: at most twice each
+        assert!(seen.values().all(|&n| n <= 2), "{seen:?}");
+        assert!(d.len() < 20 * (15 + AHEAD) + 1, "{}", d.len());
+    }
+
+    #[test]
+    fn a_preview_never_waits_on_a_seek() {
+        let (mut m, _) = counted(400, 80, Pace::Live);
+        shown(&mut m, 0, 30.0);
+        for k in 1..5 {
+            shown(&mut m, k, 30.0);
+        }
+        // a cut back to the start and one far ahead: the frame shown stays, at once
+        for k in [0, 300] {
+            let t = std::time::Instant::now();
+            shown(&mut m, k, 30.0);
+            assert!(t.elapsed().as_millis() < 40, "waited {:?}", t.elapsed());
+        }
+        // and the frame asked for comes
+        for _ in 0..50 {
+            if shown(&mut m, 300, 30.0) == (300 % 256) as u8 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("never reached frame 300");
     }
 
     #[test]

@@ -20,7 +20,7 @@ use super::{Backend, Decoder, Error, Frames, Picture, Timing, err};
 struct Queue {
     frames: Vec<usize>,
     at: usize,
-    /// frames taken since the caller last let some go
+    /// frames taken and not yet let go by the caller: decoding, or back and kept
     taken: HashSet<usize>,
     stop: bool,
 }
@@ -77,8 +77,8 @@ pub(super) struct Reader {
     failed: HashMap<usize, Error>,
     /// the list asked for last, so an unchanged one is not sent again
     asked: Vec<usize>,
-    /// the highest frame that came back: one at or below it that is not ready was let go
-    high: Option<usize>,
+    /// whether anything has come back yet
+    started: bool,
     /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest, as
     /// the stage's read-ahead keeps it (runtime/preview-frames.ts)
     pub read_ms: f64,
@@ -109,7 +109,7 @@ impl Reader {
             ready: BTreeMap::new(),
             failed: HashMap::new(),
             asked: Vec::new(),
-            high: None,
+            started: false,
             read_ms: 0.0,
             workers,
         }
@@ -163,12 +163,12 @@ impl Reader {
     }
 
     fn take(&mut self, (i, got, ms): Read) {
-        self.read_ms = if self.high.is_none() {
-            ms
-        } else {
+        self.read_ms = if self.started {
             0.8 * self.read_ms + 0.2 * ms
+        } else {
+            ms
         };
-        self.high = Some(self.high.map_or(i, |h| h.max(i)));
+        self.started = true;
         match got {
             Ok(p) => {
                 self.ready.insert(i, Arc::new(p));
@@ -179,6 +179,27 @@ impl Reader {
         }
     }
 
+    /// Lets go of the frames before `at`: a worker decodes them again if they are asked for again. Frames still
+    /// decoding stay taken, so going back never decodes one twice at once.
+    fn let_go(&mut self, at: usize) {
+        let kept = self.ready.split_off(&at);
+        let gone = std::mem::replace(&mut self.ready, kept);
+        let failed: Vec<usize> = self.failed.keys().copied().filter(|&i| i < at).collect();
+        if gone.is_empty() && failed.is_empty() {
+            return;
+        }
+        for i in &failed {
+            self.failed.remove(i);
+        }
+        let mut q = self.wanted.queue.lock().unwrap();
+        for i in gone.keys().chain(&failed) {
+            q.taken.remove(i);
+        }
+        drop(q);
+        // let the pictures go outside the lock: their buffers go back to a pool
+        drop(gone);
+    }
+
     /// Takes in what came back since.
     fn drain(&mut self) {
         while let Ok(r) = self.read.try_recv() {
@@ -187,19 +208,14 @@ impl Reader {
     }
 
     /// Asks for `frames`, in order, leaving out the ones already back.
-    fn ask(&mut self, frames: impl IntoIterator<Item = usize>) {
+    pub fn ask(&mut self, frames: impl IntoIterator<Item = usize>) {
         let frames: Vec<usize> = frames
             .into_iter()
             .filter(|i| !self.ready.contains_key(i) && !self.failed.contains_key(i))
             .collect();
-        // one at or below the highest that came back, and not kept, was let go: it must be decoded again
-        let forget = frames.iter().any(|&i| self.high.is_some_and(|h| i <= h));
-        if frames != self.asked || forget {
+        if frames != self.asked {
             self.asked.clone_from(&frames);
             let mut q = self.wanted.queue.lock().unwrap();
-            if forget {
-                q.taken.clear();
-            }
             q.frames = frames;
             q.at = 0;
             drop(q);
@@ -215,8 +231,7 @@ impl Reader {
         next: impl IntoIterator<Item = usize>,
     ) -> Result<Arc<Picture>, Error> {
         self.drain();
-        self.ready = self.ready.split_off(&index);
-        self.failed.retain(|&i, _| i >= index);
+        self.let_go(index);
         self.ask(std::iter::once(index).chain(next));
         loop {
             if let Some(p) = self.ready.get(&index) {
@@ -244,8 +259,7 @@ impl Reader {
         self.drain();
         let (&at, p) = self.ready.range(..=index).next_back()?;
         let p = p.clone();
-        self.ready = self.ready.split_off(&at);
-        self.failed.retain(|&i, _| i >= at);
+        self.let_go(at);
         self.ask(next);
         Some((at, p))
     }
