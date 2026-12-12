@@ -61,6 +61,7 @@ import { sweptRows, type Slot } from './switch-sweep';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
 import { clipMenu } from './timeline-clip-menu';
+import { AddButton } from './timeline-add';
 import { DRAG_PX } from './param-looks';
 
 export const TIMELINE = 'timeline';
@@ -177,6 +178,7 @@ function TimelinePane() {
               onPress={() => setParamsView({ snap: !snapping() })}
               testID="timeline-snap"
             />
+            <AddButton />
           </View>
           <View style={{ width: GAP }} />
           <TimeRuler length={length} fps={() => rows()?.fps ?? 30} width={width} x={x} />
