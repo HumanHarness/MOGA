@@ -4,6 +4,7 @@
 //! by `engine/eval-tokens.ts`), so nothing reads JSON at run time.
 
 use super::m3e_colors::COLORS;
+use super::m3e_numbers::NUMBERS;
 
 /// The seed colours a scheme can grow from, the default first (core's `DEFAULT_SEED`).
 pub const SEEDS: [&str; 4] = ["classic-blue", "forest-green", "mist-purple", "warm-amber"];
@@ -74,6 +75,20 @@ pub fn resolve(css: &str, scheme: Scheme, theme: Theme) -> Option<String> {
     }
 }
 
+/// A token that is one number (`md.sys.shape.corner.large` is 16, `md.sys.motion.duration.short-2` is 0.1 s), as an
+/// expression reads it with `token("…")`: the name with or without `md.sys.` and the braces. None for any other name.
+pub fn number(name: &str) -> Option<f64> {
+    let name = reference(name).unwrap_or(name.trim());
+    let find = |n: &str| NUMBERS.binary_search_by(|(k, _)| (*k).cmp(n)).ok();
+    let i = find(name).or_else(|| find(&format!("md.sys.{name}")))?;
+    Some(NUMBERS[i].1)
+}
+
+/// Every number token's name, sorted: what a misspelt one is told to pick from.
+pub fn number_names() -> impl Iterator<Item = &'static str> {
+    NUMBERS.iter().map(|(n, _)| *n)
+}
+
 /// Every colour token's name, sorted: what a misspelt one is told to pick from.
 pub fn names() -> impl Iterator<Item = &'static str> {
     COLORS.iter().map(|(n, _)| *n)
@@ -101,5 +116,15 @@ mod tests {
             Some("md.sys.color.primary")
         );
         assert_eq!(reference("{}"), None);
+    }
+
+    #[test]
+    fn a_number_token_is_read_with_or_without_its_prefix() {
+        assert_eq!(number("md.sys.shape.corner.large"), Some(16.0));
+        assert_eq!(number("shape.corner.large"), Some(16.0));
+        assert_eq!(number("{md.sys.motion.duration.short-2}"), Some(0.1));
+        assert_eq!(number("typescale.body-large.fontSize"), Some(16.0));
+        assert_eq!(number("color.primary"), None);
+        assert!(number_names().is_sorted());
     }
 }

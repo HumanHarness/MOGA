@@ -19,7 +19,7 @@
 //!
 //! A value takes one of three forms: a literal (a number, a string, `true`/`false`), a keyframe list
 //! `[{ at, value, ease?, spring?, in?, out?, handles? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
-//! (arithmetic, `PI` and a few pure functions; shown in the timeline but not draggable). Anything else (a variable, a
+//! (arithmetic, `PI`, a few pure functions and `token("shape.corner.large")`, a token that is a number; shown in the timeline but not draggable). Anything else (a variable, a
 //! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
 //!
 //! A key pins its value at its time; the segment into it eases as the key says (`crate::eval::keys`):
@@ -3017,6 +3017,9 @@ impl Compiler<'_, '_> {
                 if name == "wiggle" {
                     return self.wiggle(c, spec, el);
                 }
+                if name == "token" {
+                    return self.token(c, spec, el);
+                }
                 let text = match name {
                     "len" => Some(TextFn::Len),
                     "empty" => Some(TextFn::Empty),
@@ -3085,11 +3088,70 @@ impl Compiler<'_, '_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, noise, wiggle, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
+                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, noise, wiggle, `token(\"shape.corner.large\")`, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
                 other.span(),
                 None,
             ),
         }
+    }
+
+    /// `token("shape.corner.large")`: a token that is one number (px, seconds, a number), read when compiling.
+    fn token(&mut self, c: &CallExpression, spec: &Spec, el: &str) -> Option<Expr> {
+        let arg = c
+            .arguments
+            .first()
+            .and_then(|a| a.as_expression())
+            .map(unparen);
+        let Some(Expression::StringLiteral(lit)) = arg.filter(|_| c.arguments.len() == 1) else {
+            let msg =
+                "`token` takes one token's name in quotes, as `token(\"shape.corner.large\")`";
+            self.error(
+                "bad-expression",
+                msg,
+                c.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        let written = lit.value.as_str().unwrap_or("");
+        if let Some(v) = tokens::number(written) {
+            return Some(Expr::Num(v));
+        }
+        let bare = tokens::reference(written).unwrap_or(written.trim());
+        let full = if bare.starts_with("md.") {
+            bare.to_owned()
+        } else {
+            format!("md.sys.{bare}")
+        };
+        let (msg, sug) = if tokens::color(&full, Scheme::default(), Theme::Light).is_some() {
+            (
+                format!(
+                    "`{bare}` is a colour, not a number; give it as a colour, as `fill=\"{{{full}}}\"`"
+                ),
+                None,
+            )
+        } else {
+            let names: Vec<&str> = tokens::number_names().collect();
+            let sug = closest(&full, &names)
+                .map(|s| format!("did you mean `{}`?", s.trim_start_matches("md.sys.")));
+            (
+                format!(
+                    "`{bare}` is no token that is a number (a size in px, a duration in seconds, a number)"
+                ),
+                sug,
+            )
+        };
+        self.error(
+            "bad-expression",
+            &msg,
+            lit.span,
+            Some(el),
+            Some(spec.name),
+            sug,
+        );
+        None
     }
 
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
@@ -6040,6 +6102,31 @@ export default (
             Box::new(Expr::T),
         ));
         assert!(!p.uses_t && p.run(3.0, 0.0) == 7.0);
+    }
+
+    #[test]
+    fn a_value_can_read_a_number_token() {
+        let src = FILM.replace(
+            "x={700}",
+            "x={t => token(\"shape.corner.large\") + t * token(\"{md.sys.motion.duration.short-2}\")}",
+        );
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        assert_eq!(out.comp.unwrap().nodes[1].num("x", 10.0, 0.0), 17.0);
+        let said = |x: &str| {
+            let out = compile(&FILM.replace("x={700}", x));
+            let d = &out.diagnostics[0];
+            (d.message.clone(), d.suggestion.clone())
+        };
+        let (m, _) = said("x={t => token(\"color.primary\")}");
+        assert!(
+            m.contains("is a colour") && m.contains("{md.sys.color.primary}"),
+            "{m}"
+        );
+        let (_, sug) = said("x={t => token(\"shape.corner.larg\")}");
+        assert_eq!(sug.as_deref(), Some("did you mean `shape.corner.large`?"));
+        let (m, _) = said("x={t => token(name)}");
+        assert!(m.contains("one token's name in quotes"), "{m}");
     }
 
     #[test]
