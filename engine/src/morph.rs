@@ -63,19 +63,22 @@ impl Prepared {
         }
     }
 
-    /// The outline at `progress`: 0 is the first shape, 1 the second, n − 1 the last.
+    /// The outline at `progress`: 0 is the first shape, 1 the second, n − 1 the last. Past either end it carries
+    /// on the way it was going, as a spring overshoots.
     pub fn at(&self, progress: f64) -> Arc<BezPath> {
         let n = self.shapes.len();
         if n == 0 {
             return Arc::default();
         }
-        let p = progress.clamp(0.0, (n - 1) as f64);
-        let k = (p.floor() as usize).min(n.saturating_sub(2));
-        let f = p - k as f64;
-        if n == 1 || f <= 0.0 {
+        if n == 1 {
+            return self.exact[0].clone();
+        }
+        let k = (progress.floor().max(0.0) as usize).min(n - 2);
+        let f = progress - k as f64;
+        if f == 0.0 {
             return self.exact[k].clone();
         }
-        if f >= 1.0 {
+        if f == 1.0 {
             return self.exact[k + 1].clone();
         }
         let mut out = BezPath::new();

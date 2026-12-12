@@ -278,6 +278,8 @@ pub enum Kind {
     Star,
     Path,
     Morph,
+    Camera,
+    Audio,
     Union,
     Intersect,
     Subtract,
@@ -664,6 +666,10 @@ const PLACE: &[Spec] = &[
     p("rotate", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
+    // depth, for a container's camera: nearer is larger, and drawn over what is farther
+    p("z", Type::Number, true, None),
+    // not seen through the camera: drawn where it is, as on a screen in front of the lens
+    p("fixed", Type::Bool, false, None),
 ];
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
@@ -728,7 +734,7 @@ const PATH: &[Spec] = &[
 ];
 /// one outline turning into the next: its children are paths, `progress` runs from 0 (the first) to n − 1 (the last)
 const MORPH: &[Spec] = &[
-    p("progress", Type::Number, true, Some((0.0, 1e4))),
+    p("progress", Type::Number, true, Some((-1e4, 1e4))),
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -799,6 +805,30 @@ const GROUP: &[Spec] = &[
     p("offset", Type::Number, false, None),
     p("blend", Type::Blend, false, None),
     p("mask", Type::Mask, false, None),
+    // its children's time as a value of its own (a time remap), in place of speed and offset
+    p("time", Type::Number, true, None),
+    // a w × h box from (0, 0), which `clip` keeps its children inside
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("clip", Type::Bool, false, None),
+];
+/// how its container sees the elements in it: from (x, y, z), `lens` pixels from the picture plane (0: flat, no
+/// perspective), magnified by `zoom`, turned by `roll`; not drawn itself. The last camera in a container is the one used.
+const CAMERA: &[Spec] = &[
+    p("lens", Type::Number, true, Some((0.0, 1e6))),
+    p("zoom", Type::Number, true, Some((0.0, 1e3))),
+    p("roll", Type::Number, true, None),
+    p("aperture", Type::Number, true, Some((0.0, 1e3))),
+    p("focus", Type::Number, true, None),
+];
+/// sound: played, not drawn
+const AUDIO: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("start", Type::Number, false, None),
+    p("offset", Type::Number, false, Some((0.0, 1e6))),
+    p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
+    p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
 ];
 
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
@@ -810,6 +840,8 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Star) => STAR,
         Some(Kind::Path) => PATH,
         Some(Kind::Morph) => MORPH,
+        Some(Kind::Camera) => CAMERA,
+        Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Video) => VIDEO,
@@ -829,6 +861,8 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Star" => Some(Kind::Star),
         "Path" => Some(Kind::Path),
         "Morph" => Some(Kind::Morph),
+        "Camera" => Some(Kind::Camera),
+        "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
         "Image" => Some(Kind::Image),
         "Video" => Some(Kind::Video),
@@ -849,6 +883,8 @@ const TAGS: &[&str] = &[
     "Star",
     "Path",
     "Morph",
+    "Camera",
+    "Audio",
     "Repeat",
     "Image",
     "Video",
@@ -1266,18 +1302,11 @@ impl Compiler<'_, '_> {
                         continue;
                     };
                     let out = compile_file(&text, &path, Some(path.clone()), self.project);
-                    let c = if out.comp.is_some() {
-                        self.error(
-                            "not-a-component",
-                            &format!("\"{spec}\" exports a <Composition>; only a component can be placed in another file"),
-                            imp.source.span,
-                            None,
-                            None,
-                            None,
-                        );
-                        None
-                    } else {
-                        out.component.map(Arc::new)
+                    // a composition placed in another is a component of no parameters: a group the composition's size,
+                    // its ground and its elements kept inside it
+                    let c = match out.comp {
+                        Some(comp) => Some(Arc::new(comp.as_component())),
+                        None => out.component.map(Arc::new),
                     };
                     self.out.diagnostics.extend(out.diagnostics);
                     self.project
@@ -2618,13 +2647,12 @@ impl Comp {
     /// The frame at time `t` (seconds): every value sampled, a pure function of `t`.
     pub fn frame(&self, t: f64) -> Frame {
         let mut items = vec![];
-        for n in &self.nodes {
-            let at = At {
-                fps: self.fps,
-                ..t.into()
-            };
-            n.paint(at, &self.paths, &mut items);
-        }
+        let at = At {
+            fps: self.fps,
+            size: [self.width, self.height],
+            ..t.into()
+        };
+        contents(&self.nodes, at, false, &self.paths, &mut items);
         Frame {
             width: self.width,
             height: self.height,
@@ -2644,6 +2672,39 @@ pub struct At {
     pub dy: f64,
     /// the composition's frame rate, which picks a video's still
     pub fps: f64,
+    /// the composition's size, where a camera's centre of view lands
+    pub size: [f64; 2],
+    /// the camera an element is seen through, when its container has one with perspective
+    pub cam: Option<Cam>,
+}
+
+/// A container's camera, as core/depth.ts has it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Cam {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub lens: f64,
+    pub zoom: f64,
+    pub roll: f64,
+}
+
+impl Cam {
+    /// where a point at depth z lands: its centre on screen, its scale, and how much of it shows (none once it has
+    /// passed the camera)
+    fn project(&self, x: f64, y: f64, z: f64, [w, h]: [f64; 2]) -> (f64, f64, f64, f64) {
+        let d = self.lens + self.z - z;
+        let s = self.lens / d * self.zoom;
+        let (sn, cs) = (-self.roll).to_radians().sin_cos();
+        let (dx, dy) = ((x - self.x) * s, (y - self.y) * s);
+        let seen = ((d - 0.05 * self.lens) / (0.2 * self.lens)).clamp(0.0, 1.0);
+        (
+            w / 2.0 + dx * cs - dy * sn,
+            h / 2.0 + dx * sn + dy * cs,
+            s,
+            seen,
+        )
+    }
 }
 
 impl From<f64> for At {
@@ -2652,6 +2713,42 @@ impl From<f64> for At {
             t,
             fps: 30.0,
             ..At::default()
+        }
+    }
+}
+
+impl Comp {
+    fn as_component(self) -> Component {
+        let num = |v: f64| Param::Fixed(Value::Num(v));
+        let mut children = vec![];
+        if let Some(bg) = self.background.filter(|b| b != "transparent") {
+            children.push(Node {
+                id: "ground".into(),
+                kind: Kind::Rect,
+                props: HashMap::from([
+                    ("x", num(self.width / 2.0)),
+                    ("y", num(self.height / 2.0)),
+                    ("w", num(self.width)),
+                    ("h", num(self.height)),
+                    ("fill", Param::Fixed(Value::Str(bg))),
+                ]),
+                children: vec![],
+            });
+        }
+        children.extend(self.nodes);
+        Component {
+            params: vec![],
+            body: vec![Node {
+                id: self.id,
+                kind: Kind::Group,
+                props: HashMap::from([
+                    ("w", num(self.width)),
+                    ("h", num(self.height)),
+                    ("clip", Param::Fixed(Value::Bool(true))),
+                    ("duration", num(self.duration)),
+                ]),
+                children,
+            }],
         }
     }
 }
@@ -2713,6 +2810,7 @@ impl Node {
         let t = At {
             dx: 0.0,
             dy: 0.0,
+            cam: None,
             ..t
         };
         let mut key = vec![self.kind as u64];
@@ -2749,7 +2847,7 @@ impl Node {
     }
 
     fn place(&self, t: At) -> Place {
-        Place {
+        let mut p = Place {
             x: self.num("x", t, 0.0) + t.dx,
             y: self.num("y", t, 0.0) + t.dy,
             rotate: self.num("rotate", t, 0.0),
@@ -2757,7 +2855,21 @@ impl Node {
             anchor_x: None,
             anchor_y: None,
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+        };
+        if let Some(cam) = t.cam
+            && !self.bool("fixed")
+        {
+            let (x, y, s, seen) = cam.project(p.x, p.y, self.num("z", t, 0.0), t.size);
+            p = Place {
+                x,
+                y,
+                rotate: p.rotate - cam.roll,
+                scale: p.scale * s,
+                opacity: p.opacity * seen,
+                ..p
+            };
         }
+        p
     }
 
     /// This element as a path in its own space, and the key it is cached under: its kind and parameter values, then
@@ -2796,12 +2908,7 @@ impl Node {
                 });
                 let progress = self.num("progress", t, 0.0);
                 // only the matching is kept; the blend is a few hundred multiplies a frame
-                let k = progress.clamp(0.0, self.children.len().saturating_sub(1) as f64);
-                let key = if k.fract() == 0.0 {
-                    key_of(&[key, k.to_bits()])
-                } else {
-                    key_of(&[key, progress.to_bits()])
-                };
+                let key = key_of(&[key, progress.to_bits()]);
                 (prepared.at(progress), key)
             }
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
@@ -2944,6 +3051,8 @@ impl Node {
                     stroke_width: self.num("strokeWidth", t, 0.0),
                 })
             }
+            // seen through, or heard: nothing to draw
+            Kind::Camera | Kind::Audio => {}
             Kind::Text => items.push(Item::Text {
                 place,
                 text: self.str("text").unwrap_or_default(),
@@ -2966,8 +3075,11 @@ impl Node {
                 if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
                     return;
                 }
-                let inner_t =
-                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0);
+                let inner_t = if self.props.contains_key("time") {
+                    self.num("time", t, 0.0)
+                } else {
+                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
+                };
                 // a group places its children: T(x, y) · R · S, its opacity over all of them as one
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let k = place.scale;
@@ -2983,10 +3095,13 @@ impl Node {
                     Some("inverse") => Some(MaskMode::Inverse),
                     _ => None,
                 };
+                let clip = self
+                    .bool("clip")
+                    .then(|| [self.num("w", t, 0.0), self.num("h", t, 0.0)]);
                 items.push(Item::Push {
                     matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
                     opacity: place.opacity,
-                    clip: None,
+                    clip,
                     blend,
                     mask,
                 });
@@ -2994,14 +3109,10 @@ impl Node {
                     t: inner_t,
                     dx: 0.0,
                     dy: 0.0,
+                    cam: None,
                     ..t
                 };
-                for (n, ch) in self.children.iter().enumerate() {
-                    ch.paint(inner, paths, items);
-                    if n == 0 && mask.is_some() {
-                        items.push(Item::MaskEnd);
-                    }
-                }
+                contents(&self.children, inner, mask.is_some(), paths, items);
                 items.push(Item::Pop);
             }
             Kind::Repeat => {
@@ -3028,6 +3139,7 @@ impl Node {
                         i: n as f64,
                         dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
                         dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
+                        cam: None,
                         ..t
                     };
                     for ch in &self.children {
@@ -3038,6 +3150,80 @@ impl Node {
             }
         }
     }
+}
+
+/// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
+/// when it is masked.
+fn contents(
+    children: &[Node],
+    mut inner: At,
+    masked: bool,
+    paths: &PathCache,
+    items: &mut Vec<Item>,
+) {
+    // the last camera in it sees its children: with perspective each is placed where its depth projects;
+    // flat, the whole group is moved, turned and zoomed about the frame's centre
+    let flat = camera(children, inner).and_then(|cam| {
+        if cam.lens > 0.0 {
+            inner.cam = Some(cam);
+            None
+        } else {
+            Some(cam)
+        }
+    });
+    if let Some(cam) = flat {
+        let (s, c) = (-cam.roll).to_radians().sin_cos();
+        let (cs, sn) = (c * cam.zoom, s * cam.zoom);
+        let [w, h] = inner.size;
+        items.push(Item::Push {
+            matrix: [
+                cs,
+                sn,
+                -sn,
+                cs,
+                w / 2.0 - (cs * cam.x - sn * cam.y),
+                h / 2.0 - (sn * cam.x + cs * cam.y),
+            ],
+            opacity: 1.0,
+            clip: None,
+            blend: Default::default(),
+            mask: None,
+        });
+    }
+    // depth orders what has it (nearer over farther), the rest keep their order
+    let mut order: Vec<(usize, &Node)> = children.iter().enumerate().collect();
+    if children.iter().any(|c| c.props.contains_key("z")) {
+        order.sort_by_key(|(n, c)| {
+            let z = if c.props.contains_key("z") {
+                (c.num("z", inner, 0.0) * 100.0).round() as i64
+            } else {
+                0
+            };
+            (z, *n)
+        });
+    }
+    for (n, ch) in order {
+        ch.paint(inner, paths, items);
+        if n == 0 && masked {
+            items.push(Item::MaskEnd);
+        }
+    }
+    if flat.is_some() {
+        items.push(Item::Pop);
+    }
+}
+
+/// the last camera among a container's elements, at `t` (the container's own time)
+fn camera(children: &[Node], t: At) -> Option<Cam> {
+    let c = children.iter().rev().find(|c| c.kind == Kind::Camera)?;
+    Some(Cam {
+        x: c.num("x", t, 0.0),
+        y: c.num("y", t, 0.0),
+        z: c.num("z", t, 0.0),
+        lens: c.num("lens", t, 0.0),
+        zoom: c.num("zoom", t, 1.0),
+        roll: c.num("roll", t, 0.0),
+    })
 }
 
 /// The stage's font families, as display-list.ts names them.
@@ -3472,6 +3658,65 @@ export default (
         // and the old built-in shapes are gone: shapes come from paths and components
         let gone = compile(&FILM.replace("<Rect id=\"card\"", "<Box id=\"card\""));
         assert!(gone.diagnostics.iter().any(|d| d.code == "unknown-element"));
+    }
+
+    #[test]
+    fn compositions_nest_with_their_own_time_and_a_camera_sees_depth() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "shot.tsx",
+                r##"export default (
+  <Composition id="shot" width={400} height={200} duration={2} background="#fff">
+    <Rect id="bar" x={200} y={100} w={t => 100 + 100 * t} h={20} fill="#000" />
+  </Composition>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Shot from "./shot.tsx";
+export default (
+  <Composition id="film" width={1000} height={1000}>
+    <Group id="cut" time={t => max(0, t - 1) * 2}>
+      <Shot id="s" />
+    </Group>
+    <Camera id="cam" lens={1000} z={0} />
+    <Rect id="far" x={0} y={0} z={-1000} w={50} h={50} fill="#f00" />
+    <Rect id="near" x={0} y={0} z={500} w={60} h={60} fill="#00f" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let boxes = |t: f64| -> Vec<(f64, f64, f64)> {
+            comp.frame(t)
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Box { w, place, .. } => Some((*w, place.x, place.scale)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // a nested composition draws its ground and its own time: before its start it holds its first frame, then
+        // runs at double speed
+        // (depth orders the far one first, then the nested composition, then the near one)
+        let b = boxes(0.5);
+        assert_eq!(b.iter().map(|b| b.0).collect::<Vec<_>>(), [50.0, 400.0, 100.0, 60.0]);
+        assert_eq!(boxes(1.25)[2].0, 150.0);
+        // and is clipped to its box
+        assert!(comp.frame(0.5).items.iter().any(
+            |i| matches!(i, Item::Push { clip: Some([w, h]), .. } if *w == 400.0 && *h == 200.0)
+        ));
+        // the camera: the far one half size, the near one twice, both at the frame's centre, near drawn last
+        let b = boxes(0.0);
+        let (far, near) = (b[0], b[3]);
+        assert_eq!((far.1, far.2), (500.0, 0.5));
+        assert_eq!((near.1, near.2), (500.0, 2.0));
+        // past its 2 s the nested composition is gone
+        assert_eq!(boxes(3.0).len(), 2);
     }
 
     #[test]
