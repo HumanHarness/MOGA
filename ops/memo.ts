@@ -24,16 +24,25 @@ export function kept<T>(v: T): T {
 const CACHES: Map<string, { sig: string; value: unknown }>[] = [];
 
 /** A cache of values computed from files: `get(key, files, compute)` returns the kept value while none of `files`
- * changed, else computes it again. `files` may be a function, for when which files count is itself read from disk. */
+ * changed, else computes it again. `files` may be a function, for when which files count is itself read from disk.
+ * A computation may write one of its own files (reading a project brings an old file up to date, ops/project.ts get):
+ * then it runs once more on the files as they are now, so the value is kept under what they are and the next call
+ * reuses it, instead of every caller after the first getting a value of its own. */
 export function fileMemo<T>(): (key: string, files: string[] | (() => string[]), compute: () => T) => T {
   const cache = new Map<string, { sig: string; value: unknown }>();
   CACHES.push(cache);
+  const sigOf = (files: string[] | (() => string[])) => (typeof files === 'function' ? files() : files).map((f) => f + '=' + stamp(f)).join('\n');
   return (key, files, compute) => {
-    const sig = (typeof files === 'function' ? files() : files).map((f) => f + '=' + stamp(f)).join('\n');
+    let sig = sigOf(files);
     const hit = cache.get(key);
     if (hit && hit.sig === sig) return hit.value as T;
-    const value = kept(compute());
-    cache.set(key, { sig, value });
+    let value = compute();
+    const after = sigOf(files);
+    if (after !== sig) {
+      sig = after;
+      value = compute();
+    }
+    cache.set(key, { sig, value: kept(value) });
     return value;
   };
 }

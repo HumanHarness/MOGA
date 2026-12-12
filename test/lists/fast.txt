@@ -156,6 +156,7 @@ test/media-later.test.ts
 test/media-machine.test.ts
 test/media-packages.test.ts
 test/media-state.test.ts
+test/memo.test.ts
 test/memory-lease.test.ts
 test/memory.test.ts
 test/migrate.test.ts
