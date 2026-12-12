@@ -22,29 +22,14 @@ import { Segmented } from '../ui/tabs';
 import { PARAM_LOOK } from '../ui/param-look';
 import { POINTER, PRECISE, dragCursor, type Cursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
-import { seek } from './feedback';
 import { valueFocus } from './adjusted';
 import { tokenList } from './choices';
-import { setTimeView, timeFull, trackBox, viewRange } from './preview-time';
+import { curveParam, previewSource, type CurveSource } from './curve-source';
 import { isWhole } from './time-view';
 import { handDrag, PLOT_PAD, plotPinch, plotWheel, type Frame as ZoomFrame, type Range } from './curve-zoom';
 import { hand, HeightGrip, overCurve, Overlay, ZoomTools } from './curve-tools';
 import { bind } from '../scope';
-import {
-  curveHeight,
-  curvesOpen,
-  draft as paramDraft,
-  easeStop,
-  easeStops,
-  filtered,
-  frameOf,
-  lookOf,
-  momentOf,
-  params,
-  rowPlanned,
-  setParamsView,
-  stopHere,
-} from './params';
+import { curveHeight, curvesOpen, easeStop, easeStops, frameOf, lookOf, momentOf, rowPlanned, setParamsView, stopHere } from './params';
 import { lookAt, type RowLook } from './param-looks';
 import {
   activeStops,
@@ -82,14 +67,6 @@ const POINT_HIT = 11;
 /** How near (points) a press must come to the line from a keyframe to its handle to take that handle: a band 12 wide. */
 const LINE_HIT = 6;
 
-/** The value the curve area shows, with its keyframes: the picked chip's, in an element's tab, when it has a move. */
-export const curveParam = computed(() => {
-  const p = params();
-  const name = filtered();
-  const x = p && name ? p.params.find((q) => q.name === name) : undefined;
-  return p && x?.stops && x.stops.length > 1 ? { p, x, key: `${p.element}#${x.name}` } : null;
-});
-
 /** The button that opens and shuts the curve area, on the row of controls under the track: shut and not pressable with
  * 全部 or a value without a move. */
 export function CurveToggle() {
@@ -112,7 +89,7 @@ export function CurveToggle() {
 export function CurveArea() {
   return (
     <If when={shown() && open()}>
-      <CurvePanel />
+      <CurvePanel src={previewSource} />
     </If>
   );
 }
@@ -135,7 +112,8 @@ type HandleAt = { i: number; which: Handle; x: number; y: number; ax: number; ay
 type Win = { from: number; to: number; left: number; width: number };
 const sameWin = (a: Win | null, b: Win | null) => a === b || (!!a && !!b && a.from === b.from && a.to === b.to && a.left === b.left && a.width === b.width);
 
-function CurvePanel() {
+export function CurvePanel(props: { src: CurveSource }) {
+  const src = props.src;
   const width = signal(0);
   const view = signal<CurveView>('value');
   /** The keyframes picked (their places in the value's list), for the value they were picked on. */
@@ -153,19 +131,19 @@ function CurvePanel() {
   const valueZoom = signal<{ key: string; r: Range } | null>(null);
   const panning = signal(false);
 
-  const cur = () => curveParam();
+  const cur = () => src.cur();
   const stops = computed<CurveStop[]>(() => {
     const c = cur();
     const d = draft();
     let all = c?.x.stops ?? [];
     // a value being tuned and not yet written (a keyframe's open value, or the value's row at its keyframe): its
     // keyframe at the playhead takes it at once, so the curve moves with the stage
-    const tuned = c ? paramDraft()[c.x.name] : undefined;
+    const tuned = c ? src.tuned(c) : undefined;
     const here = c && tuned !== undefined ? stopHere(c.p, c.x) : undefined;
     if (here) all = all.map((s) => (s === here ? { ...s, v: tuned } : s));
     return d ? all.map((s) => (d.ts.some((t) => Math.abs(t - s.t) < 1e-6) ? { ...s, ease: d.ease } : s)) : all;
   });
-  const tokens = computed(() => tokenMap(tokenList(valueFocus()?.composition ?? '')));
+  const tokens = computed(() => tokenMap(tokenList(src.target()?.composition ?? '')));
   /** The keyframes compiled: once per change of them (or of the tokens), whatever the playhead does. */
   const sm = computed(() => samplerOf(stops(), tokens()));
   const views = () => viewsOf(stops());
@@ -199,8 +177,8 @@ function CurvePanel() {
     () => {
       const c = cur();
       if (!c) return null;
-      const tb = trackBox();
-      const v = viewRange();
+      const tb = src.track();
+      const v = src.view();
       return { from: v.from - c.p.start, to: v.to - c.p.start, left: tb.x, width: tb.w };
     },
     { equals: sameWin },
@@ -317,7 +295,7 @@ function CurvePanel() {
     [x0, y0, lx, ly] = [p.pageX, p.pageY, e.locationX, e.locationY];
     // the hand held (Space over the area, or its button): the drag moves the plot, from where it is now
     if (hand()) {
-      drag = { kind: 'hand', view: viewRange(), r: g.range };
+      drag = { kind: 'hand', view: src.view(), r: g.range };
       return panning.set(true);
     }
     playing.set(false);
@@ -338,7 +316,7 @@ function CurvePanel() {
     if (pt) {
       drag = null;
       picks.set({ key: g.c.key, ids: [pt.i] });
-      seek(g.c.p.start + g.s[pt.i]!.t);
+      src.seek(g.c.p.start + g.s[pt.i]!.t);
       return;
     }
     // the line from a keyframe to its handle takes the handle too, so one dragged out of sight can be taken back
@@ -353,7 +331,7 @@ function CurvePanel() {
     const p = inContent(e);
     const x = lx + p.pageX - x0,
       y = ly + p.pageY - y0;
-    if (drag.kind === 'hand') return zoomTo(handDrag(x - lx, y - ly, zoomFrame(), drag.view, timeFull(), drag.r));
+    if (drag.kind === 'hand') return zoomTo(handDrag(x - lx, y - ly, zoomFrame(), drag.view, src.full(), drag.r));
     if (drag.kind === 'box') {
       const b = { ...box()!, x1: x, y1: y };
       box.set(b);
@@ -387,7 +365,7 @@ function CurvePanel() {
       draft.set(null);
       frozen.set(null);
     };
-    void (easeStops(c.x.name, d.ts, d.ease) ?? Promise.resolve()).then(done, done);
+    void (easeStops(c.x.name, d.ts, d.ease, src.target()) ?? Promise.resolve()).then(done, done);
   };
   const hover = (x: number, y: number) => {
     const g = geo();
@@ -407,15 +385,15 @@ function CurvePanel() {
   const zoomFrame = (): ZoomFrame => ({ left: win()?.left ?? 0, width: win()?.width ?? 1, top: TOP, bottom: BOTTOM() });
   const zoomTo = (z: { time?: { from: number; to: number }; range?: Range } | null) => {
     if (!z) return;
-    if (z.time) setTimeView(z.time);
+    if (z.time) src.setView(z.time);
     if (z.range) valueZoom.set({ key: `${cur()?.key}:${shownView()}`, r: z.range });
   };
-  const wheel = bind((e: WheelEvent) => zoomTo(plotWheel(e, e.position, zoomFrame(), viewRange(), timeFull(), range())));
-  const pinch = bind((e: PinchEvent) => e.phase !== 'end' && zoomTo(plotPinch(e.delta, e.position, zoomFrame(), viewRange(), timeFull(), range())));
-  const zoomed = () => !!valueZoom() || !isWhole(viewRange(), timeFull());
+  const wheel = bind((e: WheelEvent) => zoomTo(plotWheel(e, e.position, zoomFrame(), src.view(), src.full(), range())));
+  const pinch = bind((e: PinchEvent) => e.phase !== 'end' && zoomTo(plotPinch(e.delta, e.position, zoomFrame(), src.view(), src.full(), range())));
+  const zoomed = () => !!valueZoom() || !isWhole(src.view(), src.full());
   const fit = () => {
     valueZoom.set(null);
-    setTimeView(timeFull());
+    src.setView(src.full());
   };
 
   /** 二次: each picked speed curve made quadratic (one change per distinct result); 三次: its two handles again. */
@@ -434,7 +412,8 @@ function CurvePanel() {
       groups.set(ease.join(), g);
     }
     let chain: Promise<unknown> = Promise.resolve();
-    for (const g of groups.values()) chain = chain.then(() => (g.ts.length === 1 ? easeStop(c.x.name, g.ts[0]!, g.ease) : easeStops(c.x.name, g.ts, g.ease)));
+    for (const g of groups.values())
+      chain = chain.then(() => (g.ts.length === 1 ? easeStop(c.x.name, g.ts[0]!, g.ease, src.target()) : easeStops(c.x.name, g.ts, g.ease, src.target())));
   };
 
   /** The points drawn as diamonds, a view each for tests and the guide's pointer: one per 12 points at most. */
@@ -468,8 +447,8 @@ function CurvePanel() {
           />
         </View>
         <ZoomTools zoomed={zoomed} onFit={fit} />
-        <KeySmooth cur={cur} stops={stops} picked={ids} sampler={sm} ghost={ghost.set} onApplied={() => picks.set({ key: '', ids: [] })} />
-        <CurvePresets name={() => cur()?.x.name ?? null} stops={stops} active={active} tokens={tokens} />
+        <KeySmooth cur={cur} target={src.target} stops={stops} picked={ids} sampler={sm} ghost={ghost.set} onApplied={() => picks.set({ key: '', ids: [] })} />
+        <CurvePresets name={() => cur()?.x.name ?? null} target={src.target} stops={stops} active={active} tokens={tokens} />
       </View>
       <View
         style={{ height: curveHeight(), cursor: hand() ? dragCursor(panning()) : cursor() }}
@@ -507,7 +486,7 @@ function CurvePanel() {
         />
         <Overlay start={() => cur()?.p.start ?? 0} view={shownView} sampler={sm} pl={pl} win={win} box={box} />
         {/* where each diamond and each handle is, and the plot's empty top corner, for tests and the guide's pointer */}
-        <View class="absolute h-px w-px" style={{ left: trackBox().x + 4, top: 4, pointerEvents: 'none' }} testID="curve-plot-corner" />
+        <View class="absolute h-px w-px" style={{ left: src.track().x + 4, top: 4, pointerEvents: 'none' }} testID="curve-plot-corner" />
         <Each of={marked()} key={(q) => q.i}>
           {(q) => <View class="absolute h-px w-px" style={{ left: q().x, top: q().y, pointerEvents: 'none' }} testID={`curve-point-${q().i}`} />}
         </Each>
