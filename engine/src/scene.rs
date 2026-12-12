@@ -254,4 +254,7 @@ pub struct UnitLook {
     /// Gaussian blur, σ in the text's units
     #[serde(default)]
     pub blur: f64,
+    /// its own font weight (a variable face moves smoothly), laid out with it; none: the text's
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
 }

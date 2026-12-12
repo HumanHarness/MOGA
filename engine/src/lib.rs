@@ -628,41 +628,6 @@ impl Painter {
         // quantized as Blink lays out: the strut's ascent and descent (the first available font's, not a fallback's)
         // rounded to whole pixels and the half leading above the baseline floored, so every run sits on the baseline
         // the browser's does
-        let mut b = self.layout.ranged_builder(&mut self.fonts, text, 1.0, true);
-        b.push_default(StyleProperty::FontFamily(FontFamily::Source(
-            s.family.into(),
-        )));
-        b.push_default(StyleProperty::FontSize(s.size));
-        b.push_default(StyleProperty::FontWeight(FontWeight::new(s.weight)));
-        b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
-            1.15,
-        )));
-        // the stage's .layer.text: -0.01em unless the element sets its own (em)
-        b.push_default(StyleProperty::LetterSpacing(
-            s.letter_spacing.unwrap_or(-0.01) as f32 * s.size,
-        ));
-        b.push_default(StyleProperty::Brush(s.brush));
-        if let Some(lang) = s.locale.and_then(|l| parley::Language::parse(l).ok()) {
-            // which face a character falls back to, and its forms (简体, 繁體, 日本語), follow the project's language
-            b.push_default(StyleProperty::Locale(Some(lang)));
-        }
-        if !s.wrap {
-            b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
-        }
-        let mut layout = b.build(text);
-        layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
-        let alignment = match s.align {
-            Some("left") | Some("start") => Alignment::Left,
-            Some("right") | Some("end") => Alignment::Right,
-            _ => Alignment::Center,
-        };
-        // a text with a width is a box of that width with its lines aligned in it; one without is as wide as its
-        // longest line
-        let box_w = s.w.unwrap_or(layout.width() as f64);
-        layout.set_alignment(alignment, AlignmentOptions::default());
-        layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
-        let box_h = layout.height() as f64;
-        let m = parent * placed(place, box_w, box_h);
         // a split text: which unit each byte of it belongs to (none for white space)
         let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
             vec![]
@@ -687,6 +652,61 @@ impl Painter {
             }
             out
         };
+        let mut b = self.layout.ranged_builder(&mut self.fonts, text, 1.0, true);
+        b.push_default(StyleProperty::FontFamily(FontFamily::Source(
+            s.family.into(),
+        )));
+        b.push_default(StyleProperty::FontSize(s.size));
+        b.push_default(StyleProperty::FontWeight(FontWeight::new(s.weight)));
+        b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
+            1.15,
+        )));
+        // the stage's .layer.text: -0.01em unless the element sets its own (em)
+        b.push_default(StyleProperty::LetterSpacing(
+            s.letter_spacing.unwrap_or(-0.01) as f32 * s.size,
+        ));
+        b.push_default(StyleProperty::Brush(s.brush));
+        if let Some(lang) = s.locale.and_then(|l| parley::Language::parse(l).ok()) {
+            // which face a character falls back to, and its forms (简体, 繁體, 日本語), follow the project's language
+            b.push_default(StyleProperty::Locale(Some(lang)));
+        }
+        if !s.wrap {
+            b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
+        }
+        // a weight wave: each unit laid out at its own weight, as a span of its own is in the browser
+        let mut i = 0;
+        while i < text.len() {
+            let w = unit_of
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|u| s.units.get(u)?.weight);
+            let start = i;
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+            if let Some(w) = w {
+                while i < text.len() && unit_of[i].and_then(|u| s.units.get(u)?.weight) == Some(w) {
+                    i += text[i..].chars().next().map_or(1, char::len_utf8);
+                }
+                b.push(
+                    StyleProperty::FontWeight(FontWeight::new(w as f32)),
+                    start..i,
+                );
+            }
+        }
+        let mut layout = b.build(text);
+        layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
+        let alignment = match s.align {
+            Some("left") | Some("start") => Alignment::Left,
+            Some("right") | Some("end") => Alignment::Right,
+            _ => Alignment::Center,
+        };
+        // a text with a width is a box of that width with its lines aligned in it; one without is as wide as its
+        // longest line
+        let box_w = s.w.unwrap_or(layout.width() as f64);
+        layout.set_alignment(alignment, AlignmentOptions::default());
+        layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
+        let box_h = layout.height() as f64;
+        let m = parent * placed(place, box_w, box_h);
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
         for line in layout.lines() {

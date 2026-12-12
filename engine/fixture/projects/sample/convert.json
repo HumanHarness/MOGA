@@ -3,11 +3,6 @@
   "theme": "light",
   "missing": [
     {
-      "composition": "el-logo-charge",
-      "id": "word",
-      "why": "unit weight"
-    },
-    {
       "composition": "el-panel-taste",
       "id": "fb-down",
       "why": "m3e-icon-button pressed state layer (corner only)"

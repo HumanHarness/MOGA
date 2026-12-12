@@ -52,11 +52,41 @@ pub struct Comp {
     pub paths: PathCache,
 }
 
+/// An element's parameters by name. Read many times a frame (every element, every parameter), so hashed with FxHash's
+/// multiply-and-rotate instead of SipHash: the names are the program's own, not an attacker's.
+pub type Props = HashMap<&'static str, Param, std::hash::BuildHasherDefault<Fx>>;
+
+#[derive(Default)]
+pub struct Fx(u64);
+
+impl std::hash::Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut b = [0u8; 8];
+            b[..chunk.len()].copy_from_slice(chunk);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(b))
+                .wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+    fn write_u8(&mut self, i: u8) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
 #[derive(Default)]
 pub struct PathCache(
-    std::sync::Mutex<HashMap<u64, Arc<BezPath>>>,
+    std::sync::Mutex<HashMap<u64, Arc<BezPath>, std::hash::BuildHasherDefault<Fx>>>,
     /// morphs' shapes matched up, keyed by the shapes
-    std::sync::Mutex<HashMap<u64, Arc<crate::morph::Prepared>>>,
+    std::sync::Mutex<HashMap<u64, Arc<crate::morph::Prepared>, std::hash::BuildHasherDefault<Fx>>>,
 );
 
 impl Clone for PathCache {
@@ -295,8 +325,29 @@ pub enum Kind {
 pub struct Node {
     pub id: String,
     pub kind: Kind,
-    pub props: HashMap<&'static str, Param>,
+    pub props: Props,
     pub children: Vec<Node>,
+    /// its outline, kept when nothing under it moves (see `still`)
+    pub memo: Memo,
+}
+
+/// An element's outline, worked out once when neither it nor anything under it changes with time. A copy starts empty.
+#[derive(Default)]
+pub struct Memo(
+    std::sync::OnceLock<bool>,
+    std::sync::OnceLock<(Arc<BezPath>, u64)>,
+);
+
+impl Clone for Memo {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Memo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Memo")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -813,6 +864,7 @@ const TEXT: &[Spec] = &[
     p("unitScale", Type::Number, true, Some((0.0, 100.0))),
     p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
     p("unitBlur", Type::Number, true, Some((0.0, 1e3))),
+    p("unitWeight", Type::Number, true, Some((1.0, 1000.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -1664,6 +1716,7 @@ impl Compiler<'_, '_> {
             kind,
             props,
             children,
+            memo: Memo::default(),
         })
     }
 
@@ -1701,7 +1754,7 @@ impl Compiler<'_, '_> {
                 _ => d.default_text.clone().unwrap_or_default(),
             });
         }
-        let own: HashMap<&'static str, Param> = props
+        let own: Props = props
             .into_iter()
             .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
             .collect();
@@ -1714,6 +1767,7 @@ impl Compiler<'_, '_> {
             id,
             kind: Kind::Group,
             props: own,
+            memo: Memo::default(),
         })
     }
 
@@ -1723,11 +1777,11 @@ impl Compiler<'_, '_> {
         e: &JSXElement,
         kind: Option<Kind>,
         extra: &[Spec],
-    ) -> (Option<String>, HashMap<&'static str, Param>) {
+    ) -> (Option<String>, Props) {
         let mut specs: Vec<&Spec> = specs(kind);
         specs.extend(extra.iter());
         let mut id = None;
-        let mut props = HashMap::new();
+        let mut props = Props::default();
         // the element's id first, so every other finding can name it
         for a in &e.opening_element.attributes {
             if let JSXAttributeItem::Attribute(a) = a
@@ -2873,9 +2927,10 @@ impl Comp {
         let mut children = vec![];
         if let Some(bg) = self.background.filter(|b| b != "transparent") {
             children.push(Node {
+                memo: Memo::default(),
                 id: "ground".into(),
                 kind: Kind::Rect,
-                props: HashMap::from([
+                props: Props::from_iter([
                     ("x", num(self.width / 2.0)),
                     ("y", num(self.height / 2.0)),
                     ("w", num(self.width)),
@@ -2889,9 +2944,10 @@ impl Comp {
         Component {
             params: vec![],
             body: vec![Node {
+                memo: Memo::default(),
                 id: self.id,
                 kind: Kind::Group,
-                props: HashMap::from([
+                props: Props::from_iter([
                     ("w", num(self.width)),
                     ("h", num(self.height)),
                     ("clip", Param::Fixed(Value::Bool(true))),
@@ -2908,6 +2964,7 @@ impl Node {
     /// This element in an instance: its id under the instance's, each parameter it names given the instance's value.
     fn filled(&self, prefix: &str, nums: &[Expr], texts: &[String]) -> Node {
         Node {
+            memo: Memo::default(),
             id: format!("{prefix}/{}", self.id),
             kind: self.kind,
             props: self
@@ -2957,6 +3014,10 @@ impl Node {
                     scale: self.num("unitScale", at, 1.0),
                     opacity: self.num("unitOpacity", at, 1.0),
                     blur: self.num("unitBlur", at, 0.0),
+                    weight: self
+                        .props
+                        .contains_key("unitWeight")
+                        .then(|| self.num("unitWeight", at, 700.0)),
                 }
             })
             .collect()
@@ -3174,8 +3235,9 @@ impl Node {
             cam: None,
             ..t
         };
-        let mut key = vec![self.kind as u64];
-        let mut parts = vec![];
+        let mut key = Vec::with_capacity(1 + self.children.len() * 7);
+        key.push(self.kind as u64);
+        let mut parts = Vec::with_capacity(self.children.len());
         for ch in &self.children {
             let (path, k) = ch.geometry(t, paths);
             let m = crate::placed(&ch.place(t), 0.0, 0.0);
@@ -3270,6 +3332,34 @@ impl Node {
     /// This element as a path in its own space, and the key it is cached under: its kind and parameter values, then
     /// its children's keys and places for a boolean, then its offset and trim.
     fn geometry(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
+        if self.still() {
+            return self.memo.1.get_or_init(|| self.outline(t, paths)).clone();
+        }
+        self.outline(t, paths)
+    }
+
+    /// Whether this element's outline and everything under it (shapes and places) is the same at every time and in
+    /// every copy, so `geometry` can keep it. Its own place and colours don't count: the outline is in its own space.
+    fn still(&self) -> bool {
+        fn fixed(p: &Param) -> bool {
+            match p {
+                Param::Fixed(_) | Param::Colors(_) => true,
+                Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg,
+                Param::Keys(_) | Param::Arg(_) => false,
+            }
+        }
+        *self.memo.0.get_or_init(|| {
+            self.props
+                .iter()
+                .all(|(k, p)| PLACE.iter().any(|s| s.name == *k) || fixed(p))
+                && self
+                    .children
+                    .iter()
+                    .all(|c| c.still() && c.props.values().all(fixed))
+        })
+    }
+
+    fn outline(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
         let base = match self.kind {
             Kind::Path => match self.props.get("d") {
                 Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
@@ -3327,7 +3417,8 @@ impl Node {
                 let progress = self.num("progress", t, 0.0);
                 // only the matching is kept; the blend is a few hundred multiplies a frame
                 let key = key_of(&[key, progress.to_bits()]);
-                (prepared.at(progress), key)
+                // a morph held at one progress (most of a poster's) is blended once
+                (paths.get(key, || (*prepared.at(progress)).clone()), key)
             }
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
                 let (parts, key) = self.placed_children(t, paths);
