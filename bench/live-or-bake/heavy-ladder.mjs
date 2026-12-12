@@ -36,20 +36,20 @@ function motionStep(at, n, step) {
   const els = [];
   for (let i = 0; i < n; i++) {
     const row = spread(i) * (H - 160) + 80;
+    // each shape swings 800 px about its own place (spread over the frame), there and back twice a second: about 27 px
+    // a frame, a long streak (an element's keys are timed from its own start)
+    const c = 200 + spread(i, 0.7548776662) * (W - 400);
     const dir = i % 2 ? 1 : -1;
-    const x0 = dir > 0 ? -100 : W + 100;
+    const keys = [];
+    for (let k = 0; k < STEP * 2; k++) keys.push({ prop: 'x', at: k / 2, dur: 0.5, to: c + (k % 2 ? -1 : 1) * dir * 400, ease: 'inOutSine' });
     els.push({
       id: `motion-${step}-${i}`,
       type: 'shape',
       start: at,
       end: at + STEP,
       motionBlur: true,
-      props: { x: x0, y: row, w: 120, h: 72, fill: hue(i, n), radius: 16 },
-      // crosses the frame in about a second, back and forth, so each frame moves it ~35 px (a long streak)
-      anim: [
-        { prop: 'x', at, dur: STEP / 2, to: W - x0, ease: 'linear' },
-        { prop: 'x', at: at + STEP / 2, dur: STEP / 2, to: x0, ease: 'linear' },
-      ],
+      props: { x: c - dir * 400, y: row, w: 120, h: 72, fill: hue(i, n), radius: 16 },
+      anim: keys,
     });
   }
   return els;
@@ -66,8 +66,8 @@ function blurStep(at, n, step) {
       props: { x: W / 2 + (spread(i) - 0.5) * 200, y: H / 2 + (spread(i, 0.37) - 0.5) * 120, w: W, h: H, fill: hue(i, n), opacity: 0.25, blur: 20 },
       // the blur's radius changes every frame, so no frame can reuse the last one's filtered picture
       anim: [
-        { prop: 'blur', at, dur: STEP / 2, to: 60, ease: 'linear' },
-        { prop: 'blur', at: at + STEP / 2, dur: STEP / 2, to: 20, ease: 'linear' },
+        { prop: 'blur', at: 0, dur: STEP / 2, to: 60, ease: 'linear' },
+        { prop: 'blur', at: STEP / 2, dur: STEP / 2, to: 20, ease: 'linear' },
       ],
     });
   return els;

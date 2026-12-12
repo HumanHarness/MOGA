@@ -353,3 +353,29 @@ cd bench/live-or-bake/codec && CARGO_TARGET_DIR=../../../out/bench/live-or-bake/
 heavy out/bench/live-or-bake/codec-target/release/codec-climb --dir out/bench/live-or-bake/baked-inputs/4k-three-clips@1 --every 15
 UV_THREADPOOL_SIZE=8 heavy node bench/live-or-bake/codec-climb.mjs out/bench/live-or-bake/baked-inputs/4k-three-clips@1 --every 15
 ```
+
+## G. A film made to drop frames: the heavy-second rule checked against known heavy seconds
+
+The promo's heavy seconds (depth of field, 0.1–3.9 s a frame) happen only on the iPad, so on a Mac the rule that finds heavy seconds had nothing to find. [heavy-ladder.mjs](heavy-ladder.mjs) is a film that raises one cost at a time, in 2-second steps, from nothing to far more than a frame allows. Every device then has a step where it starts dropping frames, and the load on either side of that step is known. It is 1920 × 1080, 60 fps, 36 s, and has three ladders:
+
+- 0–12 s, motion blur: 0 / 25 / 50 / 100 / 200 / 400 small shapes swinging 800 px twice a second, each with its own motion blur.
+- 12–24 s, large blur: 0 / 1 / 2 / 4 / 8 / 16 full-frame translucent layers whose blur changes every frame.
+- 24–36 s, depth of field: 4 / 8 / 16 / 32 / 64 / 128 cards spread in depth while the camera's focus sweeps through them.
+
+Each step has a caption ("motion 100"). Nothing in the film is random. `live.mjs --runs heavy-ladder@1,heavy-ladder@1-full` plays it in the stage. Two passes at each motion level, on the Mac mini (1-minute load 1.1). Raw data: [live-heavy-ladder.json](live-heavy-ladder.json).
+
+| Seconds | Step        | Painted / 60, fast (pass 1, 2) |   full | Slowest frames, p95 ms |
+| ------- | ----------- | -----------------------------: | -----: | ---------------------: |
+| 0–1     | motion 0    |                         60, 60 | 60, 60 |                      3 |
+| 2–3     | motion 25   |                          44–47 |  43–47 |                     14 |
+| 4–5     | motion 50   |                          24–26 |  24–25 |                     40 |
+| 6–7     | motion 100  |                          12–13 |  12–13 |                  90–95 |
+| 8–9     | motion 200  |                            6–7 |    6–7 |                194–208 |
+| 10–11   | motion 400  |                            2–3 |      3 |                394–419 |
+| 12      | blur 0      |                          42–43 |  31–32 |                      — |
+| 13–23   | blur 0…16   |                          58–60 |  58–60 |                    2–5 |
+| 24–35   | depth 4…128 |                          58–60 |  59–60 |                    3–6 |
+
+- **On this Mac only the motion ladder is heavy.** The time per frame grows in step with the number of shapes: about 1 ms per shape. The two passes agree to within a frame or two per second, and fast and full motion blur cost the same (every shape is small, and small layers get the multi-tap streak in both). Second 12 drops frames because the 400 shapes of the last step are taken down there. Even 16 full-frame blurred layers or 128 cards in depth of field do not drop frames here. The iPad's depth-of-field seconds are a cost this Mac's WebKit does not have.
+- **Against this known truth, the skip rule misses the four heaviest seconds.** Seconds 2–12 drop more than 10 %. The rule (`record` from studio/features/pace-book.ts, both passes) marks 2–7 and 12 as heavy and misses 8–11. Those seconds painted 2–7 frames. `pacer` in runtime/frame-pace.ts reports a second only if it painted at least `MIN_FRAMES` = 10 frames, which is meant to leave out a second that was jumped into or paused. A second that plays at under 10 fps is therefore never reported, and it is the second that most needs to be baked. The fix belongs in product code, not here: count the frames the clock passed through (`frames + skipped >= MIN_FRAMES`) instead of the frames painted.
+- **As load material:** the motion ladder gives a known, repeatable frame cost from 0 to about 400 ms, in 2-second steps. That makes it a stress film for any device, such as iPad QA, and an answer key for the rule. On a slower device the blur and depth ladders show where its own steps begin.
