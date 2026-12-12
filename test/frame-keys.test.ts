@@ -289,3 +289,34 @@ test('an element that moves only along its path of stops keys each frame by wher
       moved,
     );
 });
+
+test('a video named by its path elsewhere on disk renders again when it is linked or let go: only a linked one is drawn', async () => {
+  const dir = tmpProject();
+  const outside = fs.mkdtempSync(path.join(path.dirname(dir), 'moga-linked-'));
+  const video = path.join(outside, 'take.mp4');
+  fs.writeFileSync(video, 'video bytes');
+  const ctx = createContext(dir);
+  const meta = { width: 64, height: 48, fps: 4, duration: 1 };
+  await registry.run(
+    'put_composition',
+    { name: 'cut', composition: { version: 2, meta, elements: [{ id: 'v', type: 'video', props: { src: video, x: 32, y: 24, w: 64, h: 48 } }] } },
+    ctx,
+  );
+  const references = (list: string[]) => {
+    const f = path.join(dir, 'moga.json');
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), references: list }));
+  };
+  const keys = () => {
+    const c = ctx.project.compiled({ composition: 'cut' });
+    const ns = Array.from({ length: c.frames }, (_, n) => n);
+    return { render: frameKeys(c, ns, { scale: 1, quality: 90, dir }), bake: ns.map(bakeFrameKeyer(c, 'light')) };
+  };
+  const unlinked = keys();
+  references([video]);
+  const linked = keys();
+  assert.equal(changed(unlinked.render, linked.render), unlinked.render.length, 'linked, it is drawn: every frame renders again');
+  assert.equal(changed(unlinked.bake, linked.bake), unlinked.bake.length);
+  references([]);
+  assert.deepEqual(keys(), unlinked, 'let go, it is not drawn, as before it was linked');
+  fs.rmSync(outside, { recursive: true, force: true });
+});

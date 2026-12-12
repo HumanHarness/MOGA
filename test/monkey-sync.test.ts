@@ -166,6 +166,7 @@ for (const seed of SEEDS) {
           two.stop();
         }
         const { label } = await a.step(r, i);
+        if (process.env.MONKEY_TRACE) console.log('TRACE', label);
         // meanwhile the second copy changes the film too (offline, it sends its change when it comes back)
         if (r() < 0.3) await theirs(i);
         if (away > 1) {
