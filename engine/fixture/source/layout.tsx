@@ -4,7 +4,16 @@ export default (
   <Composition id="layout" width={1280} height={720} fps={30} duration={3} background="#f7f8fd">
     <Row id="headline" x={640} y={200} gap={24}>
       <Text id="before" text="读出它的" size={96} weight={600} color="#08090a" />
-      <Rect id="pill" w={[{ at: 0, value: 0 }, { at: 1.5, value: 320 }]} h={108} radius={54} fill="#0f9d63" />
+      <Rect
+        id="pill"
+        w={[
+          { at: 0, value: 0 },
+          { at: 1.5, value: 320 },
+        ]}
+        h={108}
+        radius={54}
+        fill="#0f9d63"
+      />
       <Text id="after" text="品味" size={96} weight={600} color="#08090a" />
     </Row>
     <Column id="chat" x={640} y={480} gap={16} align="start">
