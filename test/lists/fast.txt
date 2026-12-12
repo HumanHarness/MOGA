@@ -13,6 +13,7 @@ test/bake-prune.test.ts
 test/bake-store.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
+test/billing-rpc.test.ts
 test/blur-steps.test.ts
 test/bundles.test.ts
 test/cache-store.test.ts
@@ -147,6 +148,7 @@ test/log.test.ts
 test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
+test/market-rpc.test.ts
 test/mcp.test.ts
 test/media-later.test.ts
 test/media-machine.test.ts
@@ -218,6 +220,7 @@ test/search-words.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
+test/settings-rpc.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts

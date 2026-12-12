@@ -6,7 +6,7 @@
 import { effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Empty } from '../ui/surface';
-import { op, base, inAppStage } from '../api';
+import { rpc, base, inAppStage } from '../api';
 import { mode } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
 import type { HubItem } from './market-items';
@@ -39,10 +39,7 @@ export function ItemStage(props: { i: HubItem; bodyWheel?: BodyWheel; inline?: b
   const own = ownTime();
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const w = here();
-  void op<{ doc: { meta?: { width?: number; height?: number } }; tokens: unknown; duration?: number }>('market_preview', {
-    name: props.i.package.name,
-    item: `${props.i.kind}:${props.i.name}`,
-  }).then(
+  void rpc('market_preview', { name: props.i.package.name, item: `${props.i.kind}:${props.i.name}` }, w).then(
     (r) => w.run(() => doc.set(r)),
     (e: Error) => w.run(() => failed.set(e.message)),
   );

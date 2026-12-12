@@ -7,13 +7,14 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { op } from '../api';
-import { mode, uiLocale } from '../store';
+import { rpc } from '../api';
+import type { RpcInput } from '../../core/operation-rpc.ts';
+import type { Win } from '../scope';
 import { openTeamFlow } from './team-flow';
 import type { OrgPay } from './org-data';
 import { TEAM_MONTH as MONTH } from './team-offer';
 
-type Act = <T>(key: string, run: () => Promise<T>, done?: (r: T) => string) => Promise<T | undefined>;
+type Act = <T>(key: string, run: (w: Win) => Promise<T>, done?: (r: T) => string) => Promise<T | undefined>;
 
 const seatsText = signal('');
 const dateOf = (iso: string | null | undefined) => (iso ?? '').slice(0, 10);
@@ -57,17 +58,11 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
     const n = Math.floor(Number(seatsText()));
     return Number.isFinite(n) && n >= 1 ? n : fresh() ? least() : (b()?.seats ?? least());
   };
-  const checkout = (body: Record<string, unknown>) =>
+  const checkout = (body: Omit<RpcInput<'hub_org_checkout'>, 'id'>) =>
     void props
       .act(
         'checkout',
-        () =>
-          op<{ checkout_url: string }>('hub_org_checkout', {
-            id: o().id,
-            ...body,
-            dark_mode: mode() === 'dark',
-            language: uiLocale(),
-          }),
+        (w) => rpc('hub_org_checkout', { id: o().id, ...body }, w),
         () => tr('orgs.checkout_opened'),
       )
       .then((r) => {
@@ -84,7 +79,7 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
   );
   const portal = () =>
     void props
-      .act('portal', () => op<{ portal_url: string }>('hub_test_portal'))
+      .act('portal', (w) => rpc('hub_test_portal', {}, w))
       .then((r) => {
         if (r?.portal_url) void openUrl(r.portal_url).catch(() => {});
       });
@@ -139,10 +134,7 @@ export function OrgBilling(props: { o: OrgPay; busy: () => string; act: Act; don
                 void props
                   .act(
                     'cancel',
-                    () =>
-                      op<{ until: string | null }>('hub_org_cancel', {
-                        id: o().id,
-                      }),
+                    (w) => rpc('hub_org_cancel', { id: o().id }, w),
                     (r) => tr('orgs.canceled_renewal', { date: dateOf(r.until) }),
                   )
                   .then(props.done)
