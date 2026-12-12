@@ -1,6 +1,7 @@
 # The TSX project format, and how it syncs
 
-Status: **proposed 2026-12-12, for review; nothing here is built.** Part of MOGA 1.0, where the project's source
+Status: part 1 (the format) **proposed 2026-12-12, for review**. Part 2 (sync) **decided 2026-12-12 by VeReach:
+way E**, built in TypeScript with a stand-in parser until the engine's is exposed ([what is built](#built)). Part of MOGA 1.0, where the project's source
 becomes code ([the project is code](gpu-engine.md#the-project-is-code)). This document settles two things the engine
 work left open: the format as a contract for people and agents outside MOGA (part 1), and how a TSX project syncs
 through the cloud edit by edit ([gpu-engine backlog item 8](gpu-engine.md#backlog-in-order-this-list-is-the-record-of-what-is-left), part 2).
@@ -294,7 +295,7 @@ person's, and every copy ends with the same project. For TSX that adds:
 
 <a id="recommend"></a>
 
-## Recommended: the tree syncs, the file is printed (E)
+## Decided: the tree syncs, the file is printed (E)
 
 Each TSX file has a **tree**: its elements by id (tag, attributes, the comment lines above it, children in order), its
 `params` by id, its imports and `meta`. A value the tree cannot read further (an expression, a keyframe list) is kept
@@ -319,17 +320,27 @@ merges: children are an id-keyed array (`#<id>`, order a change of its own), att
 - **Comments are in the tree**: the comment lines above an element are its `lead`, those inside `params` are a
   parameter's; they sync and print like any value. A comment anywhere else (inside an expression, at the end of a
   line) is moved by the printer to the nearest place the tree keeps, and lint says so once.
-- **A file that does not parse is not sent** (rule 2). The copy keeps it on its disk, says "未同步：compositions/launch.tsx
-  第 12 行有错误" in the Studio and answers the same through MCP, and sends it once it parses. A file that parses but
-  has check errors (an unknown attribute) syncs: it is the person's work in progress, and every copy shows the same
-  errors.
+- **A file that does not parse is held** (rule 2). The copy sends nothing of it and writes nothing over it: to sync,
+  the file is still the tree it last had, and the room's changes meanwhile go to that tree. Its status says so
+  (`held`), the Studio shows "未同步：compositions/launch.tsx 第 12 行有错误" and MCP answers the same. Once it parses,
+  what was changed in it is measured from the tree the edit started from and put on top of the tree as it is now, so
+  another copy's change made meanwhile is neither undone nor written over the person's typing; then the file is
+  printed canonically and the change is sent. A file that parses but has check errors (an unknown attribute) syncs:
+  it is the person's work in progress, and every copy shows the same errors.
 - **Concurrent values** follow today's rule: the later change to one attribute wins, and the `over` notice tells both
   sides ([offline](sync.md#offline)). One expression or one attribute's keyframes is one value: two people changing
   different numbers in one expression keep the later one. (Text merge inside a single expression could keep both; it
   is left out until someone asks, because a merged expression can be valid and wrong.)
-- **The same id added on two copies at once** (both agents add `title` under the same parent): the copy whose change
-  lands second has its element renamed (`title-2`) when it takes the room's tree, its references in the file renamed
-  with it, and is told. Without this, the later add would replace the earlier element whole.
+- **The same id added on two copies at once** (both agents add `title` under the same parent): a change that adds an
+  element says so (`add`), and where the room already has another element under that id, the added one goes in
+  beside it under the next free id (`title-2`), on the room and on every copy alike. Without this, the later add
+  would replace the earlier element whole. The copy that added it gives it the new id in what it measures its own
+  edits between too, so an edit it made to its element after adding it lands on it and not on the other (also while
+  the file is held). Ids are unique among an element's children (the parser refuses two), which is where the free id
+  is taken. References to the renamed id elsewhere in the file are not renamed: none exist in 1.0's format.
+- **An id given again after its element was removed** is that element to sync, as in any JSON file: a copy that
+  removed the old one and had not yet heard so removes the new one too (a removal wins over a concurrent edit,
+  [offline](sync.md#offline)).
 - **What the Hub serves from the room** (a cloud project's view, its public link, `read_file` on the remote MCP
   server, the remote MCP engine's file system) prints the tree with the engine's Wasm in the Worker, once per read.
 
@@ -347,8 +358,47 @@ example project before anything ships.
 The room, revisions, joining and catch-up, offline replay, the `over` notice, the reconnect fence and kept copy ids,
 undo per copy, media, chats, presence, end-to-end encryption of documents when it comes (a tree's values are sealed as
 JSON's are), and the formal models in `formal/sync` and `formal/keys`: their subject is changes per property, which is
-what a TSX file becomes. The one new behaviour, renaming a colliding id, gets a case in the sync model before it is
-built.
+what a TSX file becomes. What TSX adds (held files put back on top, an added element beside another) has its own
+model, [below](#checked).
+
+<a id="built"></a>
+
+## What is built
+
+- `core/tsx-tree.ts`: the tree's types and the canonical printer (width 120; attributes id first, then by name, until
+  the engine declares an order per element). Pure: the room and every copy can load it.
+- `ops/tsx-parse.ts`: reads a file into its tree with oxc (`oxc-parser`, the parser the engine itself uses in Rust).
+  A stand-in until the engine exposes `tree(text)` and `print(tree)` to TypeScript; the tree is the contract between
+  them, and the round-trip test over every TSX file of the engine's format is what the engine's printer must pass too.
+- `core/sync-patch.ts`: `add`, `movedAdds` and `relabel`; a TSX file's value is its tree where a parser is set
+  (`parseFile`), its text where none is (the room).
+- `ops/live-tsx.ts`: held files, putting them back on top, canonical bytes, the moves a held file keeps;
+  `ops/live-copy.ts` reads and writes through it. `ops/sync-kinds.ts` has the row `compositions/*.tsx`, live.
+
+<a id="checked"></a>
+
+## How it is checked
+
+- **`formal/tsx/Tsx.tla`** (`pnpm verify:tsx`): two copies, three ids, up to four edits each way: adds under the id
+  every agent picks first, values set, removals, a file breaking and parsing again, every order of sends, answers and
+  hearings. Invariants: every copy ends with the room's tree; no element added and kept is lost; a copy never sends a
+  change to an element it did not touch; an edit is never written over before it was sent, while held too. The
+  correct design passes (50,299 states); four configs each take one piece out and fail as they should: no holding
+  (`NoLostEdit`), no putting back on top (`Meant`), an add over the other (`Meant`), no moving an added element in
+  what the copy measures from (`NoLostEdit`). The model found four bugs in the first version of the code, each now
+  fixed: an edit made after adding an element that went in beside another landed on the other; an element at the old
+  id that was not this copy's was moved; a held file's edit was put back on the wrong element after a move; an added
+  element moved twice (beside another, then back when that one was removed) lost the edit made in between.
+- **`test/tsx-sync-monkey.test.ts`**: every TSX file of the engine's format in the repository (60), three copies, and
+  random combinations of edits on all of them at once: attributes set, elements added (often under `title`, under the
+  root or another element), values of one's own elements changed, removed, children reordered, comments added, the
+  whole file written in another layout, the file left not parsing while edits go on in it and then fixed, sockets
+  dropped. At the end every copy has the same bytes, each file in its canonical layout, nothing held, every element
+  added and kept is there with the last value its copy gave it. Seeded (`SEED`, `SEEDS`, `COPIES`, `STEPS`, `DROPS`).
+  It found a fifth bug the model's abstraction hid: an element added while the file was held, under an id another
+  copy took meanwhile, replaced that copy's element when the file parsed again; it now goes in beside it.
+- **`test/tsx-tree.test.ts`**: the tree loses nothing (printed and read again, the same tree; printed twice, the same
+  bytes) on every TSX file of the engine's format, and the refused constructs are refused.
 
 <a id="ab"></a>
 
@@ -385,10 +435,11 @@ phone stay under one frame (16 ms) for a 50 KB file.
 
 ## Order of work
 
-1. The engine exposes `tree(text)`, `print(tree)` and their diagnostics to TypeScript (native and Wasm), with the
-   round-trip test over every example project and every converted one.
-2. `ops/sync-kinds.ts` gets the TSX row; `ops/live-copy.ts` converts at the edge; a file that does not parse waits.
-3. The id-collision rename, checked in `formal/sync` first.
+1. _Built_: the TSX row in `ops/sync-kinds.ts`; `ops/live-copy.ts` converts at the edge; a file that does not parse
+   is held and put back on top; the same id added twice goes in beside ([what is built](#built), [checked](#checked)).
+2. The engine exposes `tree(text)`, `print(tree)` and their diagnostics to TypeScript (native and Wasm), passing
+   `test/tsx-tree.test.ts`; `ops/tsx-parse.ts` then calls it instead of oxc in TypeScript.
+3. `components/**/*.tsx` joins the row once components are in the format.
 4. The Hub prints trees for its views and the remote MCP engine.
 5. `@moga/format` types, `moga check`, `moga init`, the errors page, and the import gate on every way in.
 

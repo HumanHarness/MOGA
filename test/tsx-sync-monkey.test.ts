@@ -1,0 +1,199 @@
+// Live sync of compositions in TSX under random edits (docs/decisions/tsx-format.md#recommend): every TSX file of the
+// engine's format in the repository, synced between several copies while each changes it at random and at once:
+// attributes set, elements added (several copies under one id, under one parent or another), elements removed and
+// reordered, comments, the whole file written in another layout (as an agent or a person does), the file left not
+// parsing for a while and edited meanwhile, then fixed; sockets dropping. At the end every copy has the same bytes,
+// each file in its canonical layout, nothing held back, every element added and kept is there, and the last value its
+// copy gave it is too. Seeded, so a failing seed replays (SEED=7 runs that one alone): SEEDS=60 COPIES=4 STEPS=60 DROPS=1 for a longer run; FILES=3
+// files per seed, taken in turn so the default seeds cover every file. formal/tsx/Tsx.tla checks the same for every
+// order in a small model.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { LiveSync } from '../ops/live-sync.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { freeId, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
+import { memoryRoom, project, rng, settle, snapshot, tick } from './live-room.ts';
+
+const REPO = path.resolve(import.meta.dirname, '..');
+function engineTsx(): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.tsx')) out.push(p);
+    }
+  };
+  walk(path.join(REPO, 'engine/fixture'));
+  walk(path.join(REPO, 'engine/library'));
+  return out.sort();
+}
+
+const ALL = engineTsx();
+const PER = Number(process.env.FILES ?? 3);
+const SEEDS = Number(process.env.SEEDS ?? Math.ceil(ALL.length / PER));
+const COPIES = Number(process.env.COPIES ?? 3);
+const STEPS = Number(process.env.STEPS ?? 30);
+
+const els = (t: TsxTree): TsxEl[] => {
+  const out: TsxEl[] = [];
+  const walk = (e: TsxEl) => {
+    out.push(e);
+    e.children.forEach(walk);
+  };
+  t.root.forEach(walk);
+  return out;
+};
+/** The file in another layout, as another editor or an agent writes it: tags indented otherwise, blank lines. */
+function relayout(text: string, r: () => number): string {
+  const deep = r() < 0.5;
+  return text
+    .split('\n')
+    .map((l) => {
+      const m = /^(\s*)(<.*)$/.exec(l);
+      if (!m) return l;
+      return (deep ? m[1]! + m[1]! : m[1]!.slice(0, m[1]!.length >> 1)) + m[2]! + (r() < 0.2 ? '\n' : '');
+    })
+    .join('\n');
+}
+
+for (let seed = 1; seed <= SEEDS; seed++) {
+  if (process.env.SEED && Number(process.env.SEED) !== seed) continue;
+  const files = Array.from({ length: PER }, (_, i) => ALL[((seed - 1) * PER + i) % ALL.length]!);
+  const names = files.map((f, i) => `compositions/${i}-${path.basename(f)}`);
+  test(`seed ${seed} (${files.map((f) => path.relative(REPO, f)).join(', ')}): copies end the same and canonical, nothing added and kept is lost`, async () => {
+    const r = rng(seed);
+    const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)]!;
+    const drops = !!process.env.DROPS || seed % 4 === 0;
+    const room = memoryRoom();
+    const start: Record<string, unknown> = { 'moga.json': { name: 'P' } };
+    names.forEach((n, i) => (start[n] = fs.readFileSync(files[i]!, 'utf8')));
+    const copies: LiveSync[] = [];
+    for (let i = 0; i < COPIES; i++) {
+      const c = new LiveSync(project(i === 0 ? start : { 'moga.json': { name: 'empty' } }), 'room-tsx', {
+        token: () => 'good',
+        connect: () => room.connect('good'),
+        gather: 0,
+      });
+      c.start();
+      await settle();
+      copies.push(c);
+    }
+    /** element marker (attr k) -> the copy that added it and keeps it, and the last value (attr v) it gave it */
+    const kept = new Map<string, { copy: number; v: string }>();
+    /** per copy and file: the tree the person is typing into while the file does not parse */
+    const typing = new Map<string, TsxTree>();
+    let n = 0;
+    const put = (k: number, f: string, text: string) => {
+      const p = path.join(copies[k]!.dir, f);
+      fs.writeFileSync(p, text);
+      copies[k]!.noteWrite(p);
+    };
+    for (let step = 0; step < STEPS; step++) {
+      if (drops && r() < 0.05) room.drop();
+      const k = Math.floor(r() * COPIES);
+      const c = copies[k]!;
+      const f = pick(names);
+      const key = `${k} ${f}`;
+      const p = path.join(c.dir, f);
+      if (!fs.existsSync(p)) continue;
+      const broken = typing.get(key);
+      let t: TsxTree;
+      try {
+        t = broken ?? parseTsx(fs.readFileSync(p, 'utf8'));
+      } catch {
+        continue; // written by sync mid-way through another edit: the next step reads it
+      }
+      const all = els(t);
+      const op = r();
+      let layout: 'canon' | 'other' = 'canon';
+      if (op < 0.2) {
+        const e = pick(all);
+        e.attrs[pick(['x', 'y', 'opacity', 'note'])] = `{${Math.floor(r() * 100)}}`;
+      } else if (op < 0.4) {
+        // an element added, often under the id every agent picks first, under the root or another element
+        // (not under an element another copy added, which that copy may remove with what is in it: a removal wins)
+        const parent = r() < 0.6 ? t.root[0]! : pick(all.filter((e) => !e.attrs.k));
+        const mark = `n${seed}_${++n}`;
+        // as an agent names it: `title`, or the next free one where this file has a title already
+        const id = r() < 0.6 ? freeId('title', new Set(all.map((e) => e.id))) : mark;
+        const v = String(Math.floor(r() * 100));
+        parent.children.push({ id, tag: 'Text', attrs: { k: `"${mark}"`, v: `{${v}}`, text: `"${mark}"` }, children: [] });
+        kept.set(mark, { copy: k, v });
+      } else if (op < 0.5) {
+        // a value of an element this copy added and keeps
+        const mine = all.filter((e) => kept.get(e.attrs.k?.slice(1, -1) ?? '')?.copy === k);
+        if (mine.length) {
+          const e = pick(mine);
+          const v = String(Math.floor(r() * 100));
+          e.attrs.v = `{${v}}`;
+          kept.get(e.attrs.k!.slice(1, -1))!.v = v;
+        }
+      } else if (op < 0.58) {
+        const mine = all.filter((e) => kept.get(e.attrs.k?.slice(1, -1) ?? '')?.copy === k);
+        if (mine.length) {
+          const e = pick(mine);
+          for (const x of all) x.children = x.children.filter((y) => y !== e);
+          t.root = t.root.filter((y) => y !== e);
+          kept.delete(e.attrs.k!.slice(1, -1));
+        }
+      } else if (op < 0.66) {
+        const e = pick(all.filter((x) => x.children.length > 1).concat(t.root[0]!));
+        e.children.reverse();
+      } else if (op < 0.72) {
+        const e = pick(all);
+        e.lead = [...(e.lead ?? []), `note ${step}`];
+      } else if (op < 0.82) {
+        layout = 'other';
+      } else if (op < 0.9 && !broken) {
+        typing.set(key, t); // starts typing: the file stops parsing
+      } else if (broken) {
+        typing.delete(key); // done typing: the file parses again
+      }
+      if (process.env.TRACE)
+        console.log(step, k, f, op.toFixed(2), typing.has(key) ? 'typing' : '', [...kept].map(([m, x]) => `${m}@${x.copy}=${x.v}`).join(' '));
+      const text = printTree(t);
+      if (typing.has(key)) put(k, f, `${text}\n<Text id="half`);
+      else put(k, f, layout === 'other' ? relayout(text, r) : text);
+      const wait = Math.floor(r() * 4);
+      for (let i = 0; i < wait; i++) await tick();
+    }
+    // everyone finishes typing
+    for (const [key, t] of typing) {
+      const [k, f] = [Number(key.split(' ')[0]), key.slice(key.indexOf(' ') + 1)];
+      put(k, f, printTree(t));
+    }
+    if (drops) await new Promise((res) => setTimeout(res, 2500));
+    for (let i = 0; i < 60; i++) await tick();
+    for (const c of copies) await c.idle?.();
+    await settle();
+    for (const c of copies)
+      for (const f of c.status().held ?? []) {
+        let why = 'it parses';
+        try {
+          parseTsx(fs.readFileSync(path.join(c.dir, f), 'utf8'));
+        } catch (e) {
+          why = String((e as Error).message ?? e);
+        }
+        assert.fail(`${f} is still held on a copy (${why})`);
+      }
+    const snaps = copies.map((c) => snapshot(c.dir));
+    for (const s of snaps.slice(1)) assert.deepEqual(s, snaps[0], 'copies differ');
+    const found = new Map<string, string>();
+    for (const f of names) {
+      const text = snaps[0]![f] as string | undefined;
+      assert.ok(text !== undefined, `${f} is gone`);
+      const t = parseTsx(text);
+      assert.equal(printTree(t), text, `${f} is not in its canonical layout`);
+      for (const e of els(t)) if (e.attrs.k) found.set(e.attrs.k.slice(1, -1), e.attrs.v?.slice(1, -1) ?? '');
+    }
+    if (process.env.TRACE) for (const a of room.applied) console.log('room', a.rev, JSON.stringify(a.changes).slice(0, 400));
+    for (const [mark, { v }] of kept) {
+      assert.ok(found.has(mark), `element ${mark} added and kept is gone`);
+      assert.equal(found.get(mark), v, `element ${mark}: the last value its copy gave it is lost`);
+    }
+    for (const c of copies) c.stop();
+  });
+}

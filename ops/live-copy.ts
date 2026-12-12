@@ -20,7 +20,6 @@ import {
   diffFiles,
   formatFile,
   isBytes,
-  parseFile,
   readOnly,
   same,
   type Applied,
@@ -35,6 +34,7 @@ import {
   type ToRoom,
 } from '../core/sync-patch.ts';
 import { keepView, syncedBytes, syncedNow } from './sync-kinds.ts';
+import { TsxFiles } from './live-tsx.ts';
 import { hashFile, livePointer, type Cached } from './cloud.ts';
 import { trySealOf } from './seal.ts';
 import { dropLater } from './media-later.ts';
@@ -76,6 +76,7 @@ export class LiveSync {
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
   private stopped = false;
   private dropped = 0;
+  /** TSX files: held while they do not parse, canonical bytes (live-tsx.ts) */ private readonly tsx = new TsxFiles();
   /** values overwritten one way or the other (sync.md#offline) */ private overs = new Overs();
   /** Bytes files on their way here: the room's pointer for each, which reading the file answers meanwhile (so a file
    * not yet here is never taken for one removed here). */
@@ -152,6 +153,7 @@ export class LiveSync {
       rev: this.rev,
       ...(this.shadow ? {} : { joining: true }),
       ...(this.dropped ? { dropped: this.dropped } : {}),
+      ...(this.tsx.held().length ? { held: this.tsx.held() } : {}),
       ...(this.overs.status() ? { over: this.overs.status() } : {}),
       ...(this.uploading ? { uploading: this.uploading } : {}),
       ...(Object.keys(this.incoming).length ? { incoming: { ...this.incoming } } : {}),
@@ -486,13 +488,12 @@ export class LiveSync {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
-          const base = this.pick(here);
-          applyAll(base, sent);
-          const mine = diffFiles(base, this.read(here), here);
-          this.overs.note(overlap(mine, diffFiles(this.shadow, m.files, files), undefined));
+          const base = this.pick(here, sent);
+          const [local, theirs] = [this.read(here), diffFiles(this.shadow, m.files, files)];
           this.shadow = m.files;
-          const next = this.pick(files);
-          if (onWay) applyAll(next, sent);
+          const next = this.pick(files, onWay ? sent : []);
+          const mine = this.tsx.measure(base, local, here, next, sent);
+          this.overs.note(overlap(mine, theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
           this.dropped += mine.length - applyAll(next, mine).length;
           this.writeLocal(files, next, true);
@@ -621,13 +622,8 @@ export class LiveSync {
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
-      const base = this.pick(here);
-      applyAll(base, sent);
-      const mine = diffFiles(base, this.read(here), here);
-      if (m.by !== this.you) {
-        this.overs.note(overlap(mine, m.changes, m.from?.device));
-        this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
-      }
+      const [base, local] = [this.pick(here, sent), this.read(here)];
+      if (m.by !== this.you) this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
       applyAll(shadow, m.changes);
       this.rev = m.rev;
       const next = this.pick(files);
@@ -635,6 +631,8 @@ export class LiveSync {
         this.link = move(this.link, l.s === 'catching' ? { s: 'catching' } : { s: 'idle' });
         this.dropped += m.dropped ?? 0;
       } else applyAll(next, sent);
+      const mine = this.tsx.measure(base, local, here, next, sent);
+      if (m.by !== this.you) this.overs.note(overlap(mine, m.changes, m.from?.device));
       // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
       this.dropped += mine.length - applyAll(next, mine).length;
       // this copy's own change, answered, is already on disk and in its history: nothing to record
@@ -644,10 +642,11 @@ export class LiveSync {
     return took;
   }
 
-  /** A copy of the room's files at these paths. */
-  private pick(files: Iterable<string>): Files {
+  /** A copy of the room's files at these paths, with these changes on top. */
+  private pick(files: Iterable<string>, on: Change[] = []): Files {
     const out: Files = {};
     for (const f of files) if (this.shadow![f] !== undefined) out[f] = structuredClone(this.shadow![f]);
+    applyAll(out, on);
     return out;
   }
 
@@ -656,7 +655,7 @@ export class LiveSync {
     const out: Files = {};
     for (const f of files) {
       try {
-        if (!syncedBytes(f)) out[f] = parseFile(f, fs.readFileSync(path.join(this.dir, f), 'utf8'));
+        if (!syncedBytes(f)) this.tsx.load(out, f, path.join(this.dir, f), this.shadow?.[f]);
         else if (this.fetching.has(f)) out[f] = this.fetching.get(f);
         else if (this.away.has(f) && !fs.existsSync(path.join(this.dir, f))) out[f] = this.away.get(f);
         else out[f] = livePointer(this.dir, f, this.hashes, this.shadow?.[f]);
@@ -766,6 +765,7 @@ export class LiveSync {
     try {
       for (const f of files) {
         if (!this.carries(f) || same(have[f], want[f])) continue;
+        if (!this.tsx.write(f, want[f])) continue; // a TSX file that does not parse: the person's bytes stay
         if (isBytes(have[f])) dropLater(this.dir, f); // a file still to come that the room changed: not that download
         const p = path.join(this.dir, f);
         if (isBytes(want[f])) {
