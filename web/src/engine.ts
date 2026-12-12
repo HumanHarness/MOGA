@@ -7,12 +7,15 @@
 //   ← { ready: true, ms } once MOGA has started, or { failed: message }
 // The stage is a web view of its own on this origin (/p/<id>/runtime/stage.html): what it asks for (/api/stage, the
 // media) goes through the service worker (sw.ts) to this page, as the web version's stage reaches its tab.
+// A model on the local network (a plain-http address) is called by the app, as this https page's web view refuses one
+// (app-net.ts): the app says it can with { can: ['net'] } once this page is ready, and answers each { net: id, … }.
 // MOGA runs in a worker of this page, as in the web version's tab (engine-host.ts): a large media file is read from
 // browser storage a range at a time instead of held in the web view's memory, which iOS ends a web view for. A web view
 // without module workers, or ?engine=page, runs it in the page.
 import { setSource } from '../../core/log.ts';
 import { askEngine, engineInWorker, startEngineWorker, WorkerUnavailable } from './engine-host.ts';
 import { answerHere } from './engine-fetch.ts';
+import { appSends, askApp, fetchVia, heardNet, netTo, stopApp } from './app-net.ts';
 
 type Ask = { id: number; method?: string; url?: string; headers?: Record<string, string>; body?: string; close?: true };
 type Host = { nsh?: { postMessage(s: string): void } };
@@ -62,7 +65,15 @@ async function engine(): Promise<Answer> {
       console.warn(`engine: ${e.message}; MOGA runs in the page`);
     }
   }
-  const [{ start, contextOf, registry }, { server }, { flush, PROJECT }] = await Promise.all([import('./moga.ts'), import('./serve.ts'), import('./store.ts')]);
+  const [{ start, contextOf, registry }, { server }, { flush, PROJECT }, { route }] = await Promise.all([
+    import('./moga.ts'),
+    import('./serve.ts'),
+    import('./store.ts'),
+    import('../../agent/providers.ts'),
+  ]);
+  // MOGA in this page: its plain-http requests go to the app straight from here
+  const viaApp = fetchVia(askApp, stopApp);
+  route.by = (url) => (appSends(url) ? viaApp : null);
   await start();
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   const answer: Answer = (r, to, closed) =>
@@ -106,6 +117,19 @@ function hearWorker(answer: Answer) {
   });
   navigator.serviceWorker.startMessages();
 }
+
+netTo(tell);
+// the app's word on what it sends for this page, heard from the start: it may come before MOGA has started
+addEventListener('message', (e: MessageEvent) => {
+  if (typeof e.data !== 'string') return;
+  let m: unknown;
+  try {
+    m = JSON.parse(e.data);
+  } catch {
+    return;
+  }
+  if (m && typeof m === 'object') heardNet(m);
+});
 
 async function run() {
   const t0 = performance.now();

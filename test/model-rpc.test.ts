@@ -39,8 +39,9 @@ test('model services are set up and a project lists its plugins through HTTP and
   const scoped = `${base}/p/${e.id}`;
   const plain = (at: string, op: string, body?: object) => fetch(`${at}/api/ops/${op}`, { method: 'POST', body: JSON.stringify(body) });
 
-  // a custom service with a model typed by hand: saved and active, the model kept as added, and it still needs a key
-  const set = await (await requestOperation(scoped, 'set_provider', { provider: 'custom', url: 'http://127.0.0.1:9/v1', model: 'my-model' })).json();
+  // a custom service with a model typed by hand: saved and active, the model kept as added, and (https, not a server on
+  // the local network) it still needs a key
+  const set = await (await requestOperation(scoped, 'set_provider', { provider: 'custom', url: 'https://127.0.0.1:9/v1', model: 'my-model' })).json();
   assert.ok(set.ok);
   assert.deepEqual(set.result, { provider: 'custom', model: 'my-model', models: ['my-model'], ready: false, need: 'key' });
   const unknown = await (await plain(scoped, 'set_provider', { provider: 'nobody' })).json();
@@ -51,7 +52,7 @@ test('model services are set up and a project lists its plugins through HTTP and
   assert.ok(listed.ok);
   assert.equal(listed.result.active, 'custom');
   const custom = listed.result.providers.find((p) => p.id === 'custom');
-  assert.deepEqual([custom?.hasKey, custom?.model, custom?.added, custom?.url], [false, 'my-model', ['my-model'], 'http://127.0.0.1:9/v1']);
+  assert.deepEqual([custom?.hasKey, custom?.model, custom?.added, custom?.url], [false, 'my-model', ['my-model'], 'https://127.0.0.1:9/v1']);
   const there = await (await requestOperation(scoped, 'list_providers', {})).json();
   assert.deepEqual(there.ok ? there.result : null, listed.result);
   assert.deepEqual(

@@ -44,6 +44,16 @@ lets a media file be read from OPFS a range at a time (`web/src/node/handles.ts`
 app's engine page runs MOGA in a worker the same way (`engine-host.ts`), turning each of the app's requests into one
 for the worker. `?engine=page` runs MOGA in the page as before.
 
+A model on the person's own network (Ollama or LM Studio on another computer, an OpenAI-compatible address in plain
+http) is the one request the engine page cannot make itself: the page is https, and its web view refuses plain http as
+mixed content. The app sends it instead (`web/src/app-net.ts`, `studio/in-app.ts` `sendFor`): the engine hands it the
+request through the page and gets the whole answer back, which suffices because a model's reply is one JSON body
+(`agent/api-chat.ts`). The app sends only plain-http addresses, never MOGA in the app itself, and says it can
+(`{ can: ['net'] }`) each time the page is ready, so an app from before it could answers with an error that says to
+update it rather than a request left waiting. Such a server needs no key (`keyless` in `agent/providers.ts`). The app
+declares the local network on iOS (`NSLocalNetworkUsageDescription`, `NSAllowsLocalNetworking`) and plain http on
+Android (`usesCleartextTraffic`) in `studio/nsh.json`.
+
 That stage iframe is sandboxed (`sandbox="allow-scripts"`, its page given as `srcdoc`), so its origin is opaque and
 Chrome, with site isolation on as it ships, runs it in a process of its own: a render, a cover or a bake drawing frames
 never holds up the Studio's own thread (measured: a 1 s busy loop in the stage left the page with no gap over 250 ms,
