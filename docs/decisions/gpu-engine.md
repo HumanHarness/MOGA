@@ -544,8 +544,10 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 9. ~~**Engine hooks for baked preview**~~ (built: baked frames are a clip, `Media::insert_frames`, read ahead on several threads; `moga-play --baked … --report`; see [media.md](media.md#preview). The stage's `gpuMs` is not reported yet: it needs timestamp queries) (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
-10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled). A
-    candidate, adopted only after an A/B test (see item 11).
+10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled).
+    Decided (2026-12-13, after 1.0): people may write their own shader components. A shader component goes through the
+    same parameters and import check as any other component. It reads only its own parameters, the time and the
+    picture under it. The details below stay to be settled when it is built.
     1. A person or an AI writes only a `shade(uv)` function; the engine generates the bindings, the time input and the
        entry point. Its declared parameters go to the parameters panel (`defineParams`).
     2. Our compile and lint check parses and validates it with naga, which needs no GPU, so it runs on the server, the

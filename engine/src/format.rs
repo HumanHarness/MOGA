@@ -433,6 +433,8 @@ pub enum Expr {
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
+    /// `c ? a : b`: a where c is true (not 0), else b
+    Cond(Box<Expr>, Box<Expr>, Box<Expr>),
     /// `size("id").w` (h, x, y): an element's size as laid out this frame, and where its row or column lays it (from
     /// the row's centre); 0 until it has been laid out this frame
     Size(Arc<str>, usize),
@@ -470,6 +472,16 @@ pub enum Op {
     Mul,
     Div,
     Rem,
+    /// comparisons give 1 (true) or 0 (false)
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+    /// as JavaScript's on numbers: `a && b` is b when a is true (not 0), else a; `a || b` is a when a is true, else b
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -531,6 +543,8 @@ enum Inst {
     Neg,
     Bin(Op),
     Call(Func),
+    /// pops b, a, c: a where c is true, else b
+    Select,
     /// a laid-out size from the program's table of names, and which of x, y, w, h
     Size(usize, usize),
 }
@@ -569,6 +583,12 @@ impl Program {
                 Expr::Call(f, args) => {
                     args.iter().for_each(|a| emit(a, code, keys, names));
                     code.push(Inst::Call(*f));
+                }
+                Expr::Cond(c, a, b) => {
+                    emit(c, code, keys, names);
+                    emit(a, code, keys, names);
+                    emit(b, code, keys, names);
+                    code.push(Inst::Select);
                 }
             }
         }
@@ -609,6 +629,12 @@ impl Program {
                     let a = st.pop().unwrap_or(0.0);
                     st.push(bin(op, a, b));
                 }
+                Inst::Select => {
+                    let b = st.pop().unwrap_or(0.0);
+                    let a = st.pop().unwrap_or(0.0);
+                    let c = st.pop().unwrap_or(0.0);
+                    st.push(if truthy(c) { a } else { b });
+                }
                 Inst::Call(f) => {
                     let n = FUNCS
                         .iter()
@@ -625,13 +651,39 @@ impl Program {
     }
 }
 
+/// as JavaScript reads a number as a condition: 0 and NaN are false
+fn truthy(v: f64) -> bool {
+    v != 0.0 && !v.is_nan()
+}
+
 fn bin(op: Op, a: f64, b: f64) -> f64 {
+    let yes = |c: bool| if c { 1.0 } else { 0.0 };
     match op {
         Op::Add => a + b,
         Op::Sub => a - b,
         Op::Mul => a * b,
         Op::Div => a / b,
         Op::Rem => a % b,
+        Op::Lt => yes(a < b),
+        Op::Le => yes(a <= b),
+        Op::Gt => yes(a > b),
+        Op::Ge => yes(a >= b),
+        Op::Eq => yes(a == b),
+        Op::Ne => yes(a != b),
+        Op::And => {
+            if truthy(a) {
+                b
+            } else {
+                a
+            }
+        }
+        Op::Or => {
+            if truthy(a) {
+                a
+            } else {
+                b
+            }
+        }
     }
 }
 
@@ -665,6 +717,7 @@ impl Expr {
                 Expr::Neg(a) => a.has(f),
                 Expr::Bin(_, a, b) => a.has(f) || b.has(f),
                 Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
+                Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
                 _ => false,
             }
     }
@@ -676,6 +729,11 @@ impl Expr {
             Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args))),
             Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.fill(args)), Box::new(b.fill(args))),
             Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.fill(args)).collect()),
+            Expr::Cond(c, a, b) => Expr::Cond(
+                Box::new(c.fill(args)),
+                Box::new(a.fill(args)),
+                Box::new(b.fill(args)),
+            ),
             e => e.clone(),
         }
     }
@@ -686,6 +744,11 @@ impl Expr {
             Expr::Neg(a) => Expr::Neg(Box::new(a.fold())),
             Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.fold()), Box::new(b.fold())),
             Expr::Call(f, args) => Expr::Call(*f, args.iter().map(Expr::fold).collect()),
+            // a condition known when compiled leaves only its branch
+            Expr::Cond(c, a, b) => match c.fold() {
+                Expr::Num(v) => return if truthy(v) { a.fold() } else { b.fold() },
+                c => Expr::Cond(Box::new(c), Box::new(a.fold()), Box::new(b.fold())),
+            },
             e => e.clone(),
         };
         let constant = match &e {
@@ -709,6 +772,13 @@ impl Expr {
             Expr::Call(f, args) => {
                 let v: Vec<f64> = args.iter().map(|a| a.eval(t)).collect();
                 call(*f, &v)
+            }
+            Expr::Cond(c, a, b) => {
+                if truthy(c.eval(t)) {
+                    a.eval(t)
+                } else {
+                    b.eval(t)
+                }
             }
         }
     }
@@ -2280,6 +2350,8 @@ impl Compiler<'_, '_> {
             }
             Expression::Identifier(_)
             | Expression::BinaryExpression(_)
+            | Expression::LogicalExpression(_)
+            | Expression::ConditionalExpression(_)
             | Expression::UnaryExpression(_)
             | Expression::CallExpression(_)
             | Expression::StaticMemberExpression(_)
@@ -2503,6 +2575,28 @@ impl Compiler<'_, '_> {
             Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryPlus => {
                 self.lower(&u.argument, spec, el)
             }
+            Expression::LogicalExpression(b)
+                if matches!(b.operator, LogicalOperator::And | LogicalOperator::Or) =>
+            {
+                let op = if b.operator == LogicalOperator::And {
+                    Op::And
+                } else {
+                    Op::Or
+                };
+                let l = self.lower(&b.left, spec, el);
+                let r = self.lower(&b.right, spec, el);
+                Some(Expr::Bin(op, Box::new(l?), Box::new(r?)))
+            }
+            Expression::ConditionalExpression(c) => {
+                let test = self.lower(&c.test, spec, el);
+                let a = self.lower(&c.consequent, spec, el);
+                let b = self.lower(&c.alternate, spec, el);
+                Some(Expr::Cond(Box::new(test?), Box::new(a?), Box::new(b?)))
+            }
+            Expression::UnaryExpression(u) if u.operator == UnaryOperator::LogicalNot => {
+                let a = self.lower(&u.argument, spec, el)?;
+                Some(Expr::Bin(Op::Eq, Box::new(a), Box::new(Expr::Num(0.0))))
+            }
             Expression::BinaryExpression(b) => {
                 let op = match b.operator {
                     BinaryOperator::Addition => Op::Add,
@@ -2510,10 +2604,19 @@ impl Compiler<'_, '_> {
                     BinaryOperator::Multiplication => Op::Mul,
                     BinaryOperator::Division => Op::Div,
                     BinaryOperator::Remainder => Op::Rem,
+                    BinaryOperator::LessThan => Op::Lt,
+                    BinaryOperator::LessEqualThan => Op::Le,
+                    BinaryOperator::GreaterThan => Op::Gt,
+                    BinaryOperator::GreaterEqualThan => Op::Ge,
+                    BinaryOperator::StrictEquality | BinaryOperator::Equality => Op::Eq,
+                    BinaryOperator::StrictInequality | BinaryOperator::Inequality => Op::Ne,
                     o => {
                         return bad(
                             self,
-                            &format!("`{}` is not supported; use + - * / %", o.as_str()),
+                            &format!(
+                                "`{}` is not supported; use + - * / %, comparisons (< <= > >= === !==), && || ! and `c ? a : b`",
+                                o.as_str()
+                            ),
                             b.span,
                             None,
                         );
@@ -2576,7 +2679,7 @@ impl Compiler<'_, '_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
+                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
                 other.span(),
                 None,
             ),
@@ -4887,6 +4990,33 @@ export default (
             Box::new(Expr::Num(std::f64::consts::PI)),
         ));
         assert!(!p.uses_t && p.code.len() == 1);
+    }
+
+    #[test]
+    fn a_value_can_choose_by_a_condition() {
+        let src = FILM.replace(
+            "x={700}",
+            "x={t => t < 1 ? 10 : t >= 2 && t < 3 ? 30 : !(t > 4) || t === 5 ? 20 : 40}",
+        );
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let star = &out.comp.unwrap().nodes[1];
+        let at = |t: f64| star.num("x", t, 0.0);
+        assert_eq!(
+            [at(0.5), at(1.5), at(2.5), at(4.5), at(5.0)],
+            [10.0, 20.0, 30.0, 40.0, 20.0]
+        );
+        // a condition known when compiled leaves only its branch
+        let p = Program::new(&Expr::Cond(
+            Box::new(Expr::Bin(
+                Op::Lt,
+                Box::new(Expr::Num(1.0)),
+                Box::new(Expr::Num(2.0)),
+            )),
+            Box::new(Expr::Num(7.0)),
+            Box::new(Expr::T),
+        ));
+        assert!(!p.uses_t && p.run(3.0, 0.0) == 7.0);
     }
 
     #[test]
