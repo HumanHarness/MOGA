@@ -893,6 +893,8 @@ const renamed: Record<string, Record<string, string>> = {
   'lower-third': { start: 'delay' },
   'end-card': { start: 'delay' },
   'quote-card': { start: 'delay' },
+  // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
+  'section-head': { scale: 'zoom' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
 const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
@@ -919,6 +921,8 @@ const industrialUi = new Set([
   'ticker-band',
   'wide-title',
 ]);
+/** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
+const preformatted = new Set(['section-head.cn', 'shutter-wipe.label']);
 function industrialColours(tag: string, a: (k: string) => unknown): Record<string, string> {
   const pal = (th: 'light' | 'dark') => iuPalette(th, String(a('accent') ?? 'yellow'), String(a('paper') ?? 'neutral'));
   const th = a('theme');
@@ -956,7 +960,14 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     own.tickLine = (p) => iuAlpha(p.ink, 0.55);
     own.hatchLine = (p) => iuAlpha(p.ink, 0.22);
   }
-  return Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)]));
+  const words: Record<string, string> = {};
+  if (tag === 'section-head') {
+    // the mark lies on the Chinese title when it holds the words, else on the body
+    const mark = String(a('mark') ?? '');
+    words.markOn = mark && String(a('cn') ?? '').includes(mark) ? 'cn' : 'body';
+    own.bodyColor = (p) => (a('bodyStyle') === 'bold' ? p.ink : p.ink2);
+  }
+  return { ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])), ...words };
 }
 
 /** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
@@ -983,15 +994,21 @@ function libraryComponent(
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'string' || d.type === 'color') {
-      const raw = a(n0, k) ?? (d.type === 'color' ? derived[d.name] : undefined);
-      const v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));
-      if (v != null && v !== d.default) attrs.push(`${d.name}=${str(v)}`);
+      const raw = a(n0, k) ?? derived[d.name];
+      let v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));
+      // industrial-ui's one-line texts collapse runs of spaces, as its CSS does (white-space: nowrap or pre-line)
+      if (v != null && industrialUi.has(tag) && d.type === 'string' && !preformatted.has(`${tag}.${d.name}`)) v = v.replace(/[ \t]+/g, ' ');
+      // a JSX attribute string takes no escapes: one with a line break is written as an expression
+      if (v != null && v !== d.default) attrs.push(/[\n"\\]/.test(v) ? `${d.name}={${str(v)}}` : `${d.name}=${str(v)}`);
       continue;
     }
     const v = (n: number) => {
       const x = a(n, k);
       // an industrial-ui clock counts frames at the film's rate
       if (x == null && d.name === 'rate' && industrialUi.has(tag)) return fps;
+      // and its box, which it anchors itself in (a corner, or an edge)
+      if (x == null && (d.name === 'boxW' || d.name === 'boxH') && industrialUi.has(tag))
+        return Number(P(n)[d.name === 'boxW' ? 'w' : 'h']) || Number(d.default);
       return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
     };
     const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
@@ -999,7 +1016,8 @@ function libraryComponent(
   }
   const end = Number(l.end) - Number(l.start);
   if (Number.isFinite(end) && end > 0) attrs.push(`duration={${sec(end)}}`);
-  const k = (Number(P(n0).h) || 1080) / 1080;
+  // industrial-ui draws in pixels whatever its box (it reads the box only to anchor itself): never scaled
+  const k = industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
   const Tag = w.import(tagOf(tag), path.relative(out, file));
   if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${str(l.id)} ${[...place, ...attrs].join(' ')} />`);
   else {
