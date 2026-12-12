@@ -84,7 +84,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Bring this project's newest cloud save (from another computer) into this folder. When nothing changed here since the folder last matched the cloud, the changed files are written and removed ones removed (updated, removed). When both changed, nothing here changes: the cloud's newest is opened as another project beside this one (conflict, opened: its id), to compare and keep what you want. current: nothing new. Needs hub_sign_in.",
+      "Bring this project's newest cloud save (from another computer) into this folder. When nothing changed here since the folder last matched the cloud (or only to just what the cloud has), the changed files are written and removed ones removed (updated, removed). When both changed, nothing here changes: the cloud's newest is opened as another project beside this one (conflict, opened: its id), to compare and keep what you want. current: nothing new. Needs hub_sign_in.",
     mutates: true,
     run: (ctx) => cloud.cloudPull(ctx.project.dir, { ...reportTo(ctx), progress: ctx.progress }),
   }),

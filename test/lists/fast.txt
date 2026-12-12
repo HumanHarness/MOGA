@@ -157,6 +157,8 @@ test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
 test/model-rpc.test.ts
+test/monkey-cloud.test.ts
+test/monkey-sync.test.ts
 test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
