@@ -7,9 +7,11 @@ the states of the panels that show them. It is the catalogue the monkey and TLC 
 keyframes. The model is [layers and nodes](tsx-expressions.md#layers-and-nodes); the graph is the
 [graph view](graph-view.md). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
-_Proposed 2026-12-13, not decided. The panel layout is still open: the
-[interaction mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23) shows three (properties in the preview's tab
-column, a properties panel of its own, a bottom panel switching between timeline and graph)._
+_Proposed 2026-12-13. The layout is decided (VeReach, 2026-12-13): layout A of the
+[interaction mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23). Values stay in the preview's tab column, as
+the Studio has them now; the graph view is a panel of its own beside the timeline; the TSX is a read-only panel whose
+lines pick what they write (and the pick shows its lines). The graph draws no stage bands; a person may draw frames
+around boxes. The rest is proposed._
 
 ## 1. Where a value lives
 
@@ -162,6 +164,7 @@ MCP and HTTP. `T` timeline, `P` parameter panel, `G` graph view, `A` an agent's 
 | Remove a fill (make a path) / add one      | P G       | `set_param { value: null }` / `{ value }`                    | the fill has keyframes; the node's consumers would no longer take its type (says which) | node                          |
 | Set several layers' transform at once      | P (multi) | `transform_elements` or `set_param` per layer, one write     | a locked layer                                                                          | Δ, layers                     |
 | Move a box                                 | G         | `place_nodes { composition, element, at }` (graph.json only) |                                                                                         | Δx, Δy                        |
+| Draw, move, resize, rename, delete a frame | G         | `place_nodes { frames }` (graph.json only)                   |                                                                                         | a rect, a title               |
 | Tidy the graph                             | G         | `place_nodes` for every box                                  |                                                                                         |                               |
 | Write the TSX                              | A         | the file, through the [TSX format](tsx-format.md)            | parse error (the whole file)                                                            | the fixture files, mutated    |
 | Undo, redo                                 | all       | `undo`, `redo`                                               |                                                                                         |                               |
@@ -237,7 +240,6 @@ After every operation, and after every file an agent writes that passes lint:
 
 ## 10. Open
 
-- Which of the three layouts ships (or one per window width).
 - Whether a node may feed two consumers (allowed above; Houdini allows it, After Effects' shape groups do not).
 - Whether `order_nodes` should refuse instead of moving an input up when the order would break.
 - Groups of nodes (a collapsed box standing for several, as a component does).

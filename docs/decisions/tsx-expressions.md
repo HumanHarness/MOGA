@@ -209,8 +209,10 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
   - `<Intro space="shared"><Blur /></Intro>`: "a composition in a shared depth space takes no effects; drop `space` to
     give it a picture of its own".
 
-- **In the graph view** a layer's graph is drawn in its stages, left to right: vector, rasterize, pixel, then the
-  transform, matte and blend as one box. A node can be dropped only in a stage that allows it.
+- **In the graph view** the stages are not drawn: boxes go wherever the person puts them, and the stages hold through
+  the ports' types (nothing takes a Pixel back into a vector port; Rasterize is the one box that turns Vector into
+  Pixel). A person may draw frames around boxes, as in Figma; frames, like box places, live only in the graph file.
+  Decided 2026-12-13 by VeReach, replacing stage bands the same day.
 - **Effects on a whole composition.** Per use: nest them under its tag (`<Intro><Blur /></Intro>`), as on a video.
   Every time it is used: an effect at the top of its own file, above every layer, is an adjustment over everything
   below it, as After Effects' adjustment layer is. No separate output node is needed.

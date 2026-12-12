@@ -20,7 +20,7 @@ value kind, operation, lint error and panel state is listed in [nodes](nodes.md)
 Two levels, as the [layers and nodes](tsx-expressions.md#layers-and-nodes) decision has them
 ([prototype](https://claude.ai/artifact/SGF3iTnNSEa8nNeiaXr27V)):
 
-- **A layer's graph** (shown for the selected layer), laid out in its [stages](tsx-expressions.md#layers-and-nodes) (vector, rasterize, pixel, then transform, matte and blend). In the vector stage it fans in: each shape feeds the boolean, copy or layout node that holds it, and every top-level node feeds the layer's Draw node, whose inputs are listed in stacking order. The pixel stage is a chain of effects, with side inputs above their effect. Typed ports: a wire goes only where its type fits ([node kinds](tsx-expressions.md#layers-and-nodes)).
+- **A layer's graph** (shown for the selected layer), laid out freely: the [stages](tsx-expressions.md#layers-and-nodes) are not drawn as bands, the ports' types keep them (a box goes anywhere; a person may draw frames around boxes, kept in the graph file only). In the vector part it fans in: each shape feeds the boolean, copy or layout node that holds it, and every top-level node feeds the layer's Draw node, whose inputs are listed in stacking order. The pixel part is a chain of effects, with side inputs above their effect. Typed ports: a wire goes only where its type fits ([node kinds](tsx-expressions.md#layers-and-nodes)).
 - **The composition's graph**: each layer a box, in stacking order, with the references that cross layers: `prop`
   (a Null as a controller), `parent`, `matte`, an adjustment's `to`, a sound's `level`. No picture wires, since no
   picture crosses layers but a matte.
