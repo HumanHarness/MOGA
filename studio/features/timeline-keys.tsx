@@ -13,6 +13,8 @@ import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
 import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
+import { panelMoments, snapLine } from './timeline-snapping';
+import { SNAP_PX, snapBy } from './timeline-snap';
 import { composition, playhead, refresh, tell } from '../store';
 import { Button as Press } from 'nsh/base';
 import { Hint, IconButton } from '../ui/button';
@@ -171,6 +173,8 @@ function Diamond(props: { id: string; left: number; locked: boolean; per: () => 
   let add = false;
   let was = false;
   let drag: PickedDrag | null = null;
+  let froms: number[] = [];
+  let moments: number[] = [];
   return (
     <View
       class="absolute items-center justify-center"
@@ -188,17 +192,27 @@ function Diamond(props: { id: string; left: number; locked: boolean; per: () => 
         const dx = inContent(e).pageX - x0;
         if (props.locked || (!drag && Math.abs(dx) < DRAG_PX)) return;
         const r = rows();
-        drag ??= { composition: composition() ?? '', picked: keyPicked(), fps: props.fps, version: r?.version ?? null };
-        holdPicked(drag, clampMove(drag.picked, Math.round(dx * props.per() * props.fps)));
+        if (!drag) {
+          drag = { composition: composition() ?? '', picked: keyPicked(), fps: props.fps, version: r?.version ?? null };
+          // the picked ones as they stand, and what they can snap to: the playhead, edges, other keyframes, seconds
+          froms = pickedMoments(drag.picked, props.fps);
+          moments = panelMoments({ playhead: playhead(), skipKeys: drag.picked });
+        }
+        const s = snapBy(froms, Math.round(dx * props.per() * props.fps), props.fps, moments, SNAP_PX * props.per());
+        const by = clampMove(drag.picked, s.by);
+        snapLine.set(by === s.by ? s.at : null);
+        holdPicked(drag, by);
       }}
       onResponderRelease={() => {
         if (drag) void dropPicked(drag);
         else if (add && was) keyPicked.set(pressed(keyPicked(), props.id, true));
         drag = null;
+        snapLine.set(null);
       }}
       onResponderTerminate={() => {
         if (drag) cancelPicked(drag);
         drag = null;
+        snapLine.set(null);
       }}
       accessibilityLabel={on() ? tr('timeline.key_picked') : tr('timeline.key_pick')}
       testID={props.testID}
@@ -265,6 +279,13 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
     </If>
   );
 }
+
+/** The picked keyframes' moments on the composition's clock. */
+const pickedMoments = (picked: ReadonlySet<string>, fps: number) =>
+  [...picked].map(keyOf).flatMap((k) => {
+    const p = keyParams()[k.element];
+    return p ? [p.start + k.frame / fps] : [];
+  });
 
 /** The picked keyframes as they stand on the composition's clock: their element's start plus their frame. */
 const pickedTimes = () => {

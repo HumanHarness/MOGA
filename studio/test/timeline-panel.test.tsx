@@ -2,7 +2,7 @@
 // top first) with their clips; a clip's end dragged left trims it, written once when let go, and the clip stays as
 // short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows;
 // its type icon picks a label colour; its menu renames it, and a long name is cut in the middle; a press on the time
-// ruler moves the playhead; its chevron opens its keyframe rows, whose toggle puts a keyframe in and whose number field sets it, and the keyframe chip
+// ruler moves the playhead, caught by whole seconds while the magnet is on; its chevron opens its keyframe rows, whose toggle puts a keyframe in and whose number field sets it, and the keyframe chip
 // then opens that value alone; its diamond dragged moves it, and Delete takes it out;
 // its name picks all its keyframes, and with two picked a toolbar floats over them. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
@@ -106,6 +106,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(line.x - (ruler.x + ruler.width / 2))).toBeLessThan(ruler.width / 50);
     expect(app.layout('id:timeline-cache-bar')).not.toBeNull();
     await app.screenshot(out(`timeline-panel-ruler-${colorScheme}`));
+
+    // with the magnet on, the playhead dragged a few points past 0:02 is caught there; off, it stays where let go
+    const at2 = (2 / 10.7) * ruler.width + 4 - ruler.width / 2;
+    await app.drag('id:timeline-ruler', { x: at2 });
+    await app.wait(400);
+    const caught = app.layout('id:timeline-playhead')!.x;
+    await app.press('id:timeline-snap');
+    await app.drag('id:timeline-ruler', { x: at2 });
+    await app.wait(400);
+    const free = app.layout('id:timeline-playhead')!.x;
+    expect(Math.abs(free - caught)).toBeGreaterThan(1);
+    expect(Math.abs(free - caught)).toBeLessThan(9);
+    await app.press('id:timeline-snap');
 
     // its chevron opens a keyframe row per value; the toggle puts a keyframe in at the playhead, and the keyframe chip
     // then counts it and opens that value alone (the playhead in intro first, about 1 s)

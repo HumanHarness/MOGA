@@ -215,6 +215,7 @@ test/tags.test.ts
 test/test-lists.test.ts
 test/time-view.test.ts
 test/timeline-edit.test.ts
+test/timeline-snap.test.ts
 test/tokens.test.ts
 test/toolset.test.ts
 test/trail.test.ts

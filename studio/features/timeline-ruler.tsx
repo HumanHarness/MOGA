@@ -10,6 +10,8 @@ import { composition, playhead } from '../store';
 import { inContent } from '../ui/zoom';
 import { bakeView } from './bake-status';
 import { cacheBar, type CacheState, type Stretch } from './cache-bar';
+import { panelMoments, snapLine } from './timeline-snapping';
+import { SNAP_PX, snapNear } from './timeline-snap';
 
 /** The least room between two labelled ticks (px). */
 const LABEL_ROOM = 64;
@@ -55,7 +57,18 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
   };
   let t0 = 0;
   let x0 = 0;
+  // the moments the playhead snaps to while it is dragged, read as the drag starts
+  let moments: number[] = [];
   const held = signal(false);
+  const put = (t: number) => {
+    const s = snapNear(t, moments, (SNAP_PX * props.length()) / Math.max(1, props.width()));
+    snapLine.set(s);
+    playhead.set(frameAt(s ?? t));
+  };
+  const letGo = () => {
+    held.set(false);
+    snapLine.set(null);
+  };
   const stretches = () => cacheBar(bakeView(), composition() ?? '', memory);
   return (
     <View class="flex-1 justify-end" testID="timeline-ruler-area">
@@ -66,11 +79,12 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
           held.set(true);
           t0 = (e.locationX / Math.max(1, props.width())) * props.length();
           x0 = inContent(e).pageX;
-          playhead.set(frameAt(t0));
+          moments = panelMoments({});
+          put(t0);
         }}
-        onResponderMove={(e: GestureResponderEvent) => playhead.set(frameAt(t0 + ((inContent(e).pageX - x0) / Math.max(1, props.width())) * props.length()))}
-        onResponderRelease={() => held.set(false)}
-        onResponderTerminate={() => held.set(false)}
+        onResponderMove={(e: GestureResponderEvent) => put(t0 + ((inContent(e).pageX - x0) / Math.max(1, props.width())) * props.length())}
+        onResponderRelease={letGo}
+        onResponderTerminate={letGo}
         accessibilityLabel={tr('timeline.ruler')}
         testID="timeline-ruler"
       >
