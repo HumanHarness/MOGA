@@ -1,6 +1,6 @@
 // A clip dragged up or down on the web target, in a track composition: the title dragged up lands on the empty track
-// above (move_elements with track), at the same time, written once when let go; dragged down onto the shot under it, it
-// is refused (two on one track) and stays; one undo puts the move back. Pictures land in
+// above (move_elements with track), at the same time, written once when let go; dragged down into the middle of the shot
+// under it, it overwrites that stretch, the shot cut in two around it; one undo puts each back. Pictures land in
 // out/studio-nsh/timeline-move-track-*.png.
 // Against a running `moga serve` on its default port with the demo seeded with `--tracks` (node scripts/studio-seed.ts
 // --tracks), whose `cut` it opens: nsh test --target web test/timeline-move-track.test.tsx
@@ -47,9 +47,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(2000);
     expect(Math.abs(app.layout('id:timeline-clip-title')!.y - before.y)).toBeLessThan(2);
 
-    // down onto track 1, where the first shot already is: refused, it stays on track 2
+    // down onto track 1, into the middle of the first shot: it covers that stretch, the shot cut in two around it
+    const bottom = app.layout('id:timeline-row-v1')!;
     await app.drag('id:timeline-clip-title', { x: 0, y: LANE });
+    await app.waitFor('id:timeline-clip-shot-a-2', { timeout: 5000 });
+    await app.wait(1000);
+    expect(Math.abs(app.layout('id:timeline-clip-title')!.y - bottom.y)).toBeLessThan(4);
+    expect(app.layout('id:timeline-clip-shot-a')!.x + app.layout('id:timeline-clip-shot-a')!.width).toBeLessThan(before.x + 2);
+    expect(Math.abs(app.layout('id:timeline-clip-shot-a-2')!.x - (before.x + before.width))).toBeLessThan(2);
+    await app.screenshot(out(`timeline-move-track-overwrite-${colorScheme}`));
+    await app.keyboard.press('mod+z');
     await app.wait(2000);
+    expect(app.shows('id:timeline-clip-shot-a-2')).toBe(false);
     expect(Math.abs(app.layout('id:timeline-clip-title')!.y - before.y)).toBeLessThan(2);
-    await app.screenshot(out(`timeline-move-track-refused-${colorScheme}`));
   }, 120000);

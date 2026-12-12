@@ -67,6 +67,47 @@ function keyCount(el: Layer, frame: (t: Time) => number): { values: number; fram
 }
 const heard = (el: Layer): boolean => (MG.isGroup(el) ? (el.elements ?? []).some(heard) : SOURCE_KINDS.has(el.type ?? ''));
 
+/** Shows an element from `delta` frames later in its own time, as a head trim does (its caller sets where it starts):
+ * what a video, sound or nested composition plays from (in) moves on by as much, and its moments move back, so every
+ * frame it still shows is what it was. */
+function showFromLater(el: Layer, delta: number, fps: number, fr: (t: Time) => number) {
+  if (SOURCE_KINDS.has(el.type ?? '')) {
+    const rate = Number(el.props?.rate ?? 1);
+    const now = Math.round((Number(el.props?.in ?? 0) + (delta / fps) * rate) * 1000) / 1000;
+    if (now < 0) throw new Error(`"${el.id}" would show its source from before its start (in ${now})`);
+    el.props = { ...el.props, in: now };
+  }
+  const shiftAt = (at: Time | undefined) => timeOf(fr(at ?? 0) - delta, fps);
+  for (const s of el.anim ?? []) s.at = shiftAt(s.at);
+  for (const m of el.motion ?? []) m.at = shiftAt(m.at);
+  if (el.typing) el.typing.at = shiftAt(el.typing.at);
+  for (const s of el.path ?? []) s.at = shiftAt(s.at);
+}
+
+/** The next free id for a part of `id` (a part of a part counts on from the first: a-2 gives a-3), and its number. */
+function partId(id: string, taken: { has(id: string): boolean }): [string, number] {
+  const stem = id.replace(/-\d+$/, '');
+  let n = 2;
+  while (taken.has(`${stem}-${n}`)) n++;
+  return [`${stem}-${n}`, n];
+}
+
+/** The part of a placed element from frame `at` on, as a new element after it (id partId), the element itself ending
+ * there: what split does, without keyframes at the cut (the part's keyframes stay on the clock, so no frame changes). */
+function partFrom(x: Placed, at: number, taken: Set<string>, fps: number, fr: (t: Time) => number): Layer {
+  const [id, n] = partId(x.el.id, taken);
+  taken.add(id);
+  const r = structuredClone(x.el) as Layer;
+  r.id = id;
+  if (x.el.name) r.name = `${x.el.name.replace(/ \d+$/, '')} ${n}`;
+  showFromLater(r, at - x.from, fps, fr);
+  r.start = timeOf(at - x.offset, fps);
+  r.end = timeOf(x.to - x.offset, fps);
+  x.el.end = timeOf(at - x.offset, fps);
+  x.list.splice(x.list.indexOf(x.el) + 1, 0, r);
+  return r;
+}
+
 /** The element named by id or name. */
 function find(placed: Map<string, Placed>, ref: string): Placed {
   const p = placed.get(ref) ?? [...placed.values()].find((x) => x.el.name === ref);
@@ -223,18 +264,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           if (i.edge === 'head') {
             if (MG.isGroup(el))
               throw new Error(`"${el.id}" is a composition nested inline: trim its tail, or nest it as a composition of its own to trim its head`);
-            if (SOURCE_KINDS.has(el.type ?? '')) {
-              const rate = Number(el.props?.rate ?? 1);
-              const was = Number(el.props?.in ?? 0);
-              const now = Math.round((was + (delta / fps) * rate) * 1000) / 1000;
-              if (now < 0) throw new Error(`"${el.id}" would show its source from before its start (in ${now})`);
-              el.props = { ...el.props, in: now };
-            }
-            const shiftAt = (at: Time | undefined) => timeOf(fr(at ?? 0) - delta, fps);
-            for (const s of el.anim ?? []) s.at = shiftAt(s.at);
-            for (const m of el.motion ?? []) m.at = shiftAt(m.at);
-            if (el.typing) el.typing.at = shiftAt(el.typing.at);
-            for (const s of el.path ?? []) s.at = shiftAt(s.at);
+            showFromLater(el, delta, fps, fr);
           }
           // a nested composition shows no more than it has, unless it loops or holds its last frame
           if (el.type === 'composition' && !MG.isGroup(el) && !el.props?.loop && !el.props?.hold) {
@@ -280,7 +310,7 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
   rpcOperation('move_elements', {
     fr: 'FR1',
     description:
-      "Move elements along the timeline as a drag does: all by the same number of frames (by, signed), their keyframes with them; track (track compositions): onto that track too. One change. Refused before the composition's start, on or onto a locked track, on a locked element, for a part of a sequence, or when it would run an element into another on its track. base: the version it was worked out on. Answers each element's new window.",
+      "Move elements along the timeline as a drag does: all by the same number of frames (by, signed), their keyframes with them; track (track compositions): onto that track too. One change. Where one element lands on others of its track (track compositions): overwrite takes out what it covers (trimming what it covers in part, cutting in two what it covers in the middle); insert pushes what is at or after where it lands, on its track and the tracks that sync, later by its length (cutting in two what it lands inside). Refused before the composition's start, on or onto a locked track, on a locked element (or one overwrite or insert would change), for a part of a sequence, or when it would run an element into another on its track. base: the version it was worked out on. Answers each element's new window (and what overwrite or insert changed: taken out, moved).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -294,8 +324,12 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: a layer composition has a row per element');
       if (i.track !== undefined && !trackOf.has(i.track)) throw new Error(`no track "${i.track}" (tracks: ${[...trackOf.keys()].join(', ')})`);
       if (i.track !== undefined && trackOf.get(i.track)!.locked) throw new Error(`${labels.get(i.track)} is locked`);
+      const land = i.overwrite ? 'overwrite' : i.insert ? 'insert' : null;
+      if (i.overwrite && i.insert) throw new Error('overwrite or insert, one of them');
+      if (land && !tracks) throw new Error(`${land} is for track compositions: in a layer composition elements may overlap`);
       const placed = placeAll(raw, fps, bpm, length);
       const ids = [...new Set(i.elements.map((ref) => find(placed, ref).el.id))];
+      if (land && ids.length !== 1) throw new Error(`${land} moves one element at a time`);
       for (const id of ids) {
         const t = placed.get(id)!;
         if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: change its dur (edit_elements)`);
@@ -305,10 +339,13 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         if (t.from + i.by < 0) throw new Error(`"${id}" would start before the composition (${timeOf(t.from + i.by, fps)})`);
       }
       const answer: TimedElement[] = [];
+      const removed: string[] = [];
+      const moved = new Map<string, TimedElement>();
       mutateComposition(ctx, i.composition, (d) => {
+        // landing reads every element where it lands, so it reads them all
         checkBase(ctx.project, i.composition, i.base, (doc) => {
           const ps = placeAll(doc, fps, bpm, length);
-          return ids.map((id) => {
+          return (land ? [...ps.keys()] : ids).map((id) => {
             const p = ps.get(id);
             return p ? [p.from, p.to, p.el.track ?? null, !!p.el.locked] : null;
           });
@@ -323,12 +360,66 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           if (i.track !== undefined) t.el.track = i.track;
           answer.push({ element: id, start: (t.from + i.by) / fps, end: (t.to + i.by) / fps });
         }
+        if (land) {
+          const now = placeAll(d, fps, bpm, length);
+          const me = now.get(ids[0]!)!;
+          const touch = (x: Placed) => {
+            if (x.el.locked) throw new Error(`"${x.el.id}" is locked, and the ${land} would change it`);
+            if (x.el.track !== undefined && trackOf.get(x.el.track)?.locked)
+              throw new Error(`"${x.el.id}" is on ${labels.get(x.el.track)}, which is locked, and the ${land} would change it`);
+          };
+          const taken = new Set(now.keys());
+          const others = [...now.values()].filter((x) => x.list === (d.elements ?? []) && x.el.id !== me.el.id);
+          if (land === 'overwrite') {
+            for (const x of others.filter((o) => o.el.track === me.el.track && o.from < me.to && o.to > me.from)) {
+              touch(x);
+              if (x.from >= me.from && x.to <= me.to) {
+                x.list.splice(x.list.indexOf(x.el), 1);
+                removed.push(x.el.id);
+                continue;
+              }
+              if (x.from >= me.from && MG.isGroup(x.el)) throw new Error(`"${x.el.id}" is a composition nested inline: the overwrite would cover its head`);
+              // covered in the middle: the part after it goes on as its own element
+              if (x.from < me.from && x.to > me.to) {
+                const r = partFrom(x, me.to, taken, fps, fr);
+                moved.set(r.id, { element: r.id, start: me.to / fps, end: x.to / fps });
+              }
+              if (x.from < me.from) x.el.end = timeOf(me.from - x.offset, fps);
+              else {
+                showFromLater(x.el, me.to - x.from, fps, fr);
+                x.el.start = timeOf(me.to - x.offset, fps);
+              }
+              const p = placeAll(d, fps, bpm, length).get(x.el.id)!;
+              moved.set(x.el.id, { element: x.el.id, start: p.from / fps, end: p.to / fps });
+            }
+          } else {
+            const len = me.to - me.from;
+            const pushed = others.filter(
+              (o) => o.to > me.from && (o.el.track === me.el.track || (o.el.track !== undefined && trackOf.get(o.el.track)?.sync !== false)),
+            );
+            for (const x of pushed) {
+              touch(x);
+              if (x.from < me.from) {
+                if (MG.isGroup(x.el)) throw new Error(`"${x.el.id}" is a composition nested inline: the insert would cut it in two`);
+                const r = partFrom(x, me.from, taken, fps, fr);
+                r.start = timeOf(me.from + len - x.offset, fps);
+                r.end = timeOf(x.to + len - x.offset, fps);
+                moved.set(x.el.id, { element: x.el.id, start: x.from / fps, end: me.from / fps });
+                moved.set(r.id, { element: r.id, start: (me.from + len) / fps, end: (x.to + len) / fps });
+              } else {
+                x.el.start = timeOf(x.from + len - x.offset, fps);
+                x.el.end = timeOf(x.to + len - x.offset, fps);
+                moved.set(x.el.id, { element: x.el.id, start: (x.from + len) / fps, end: (x.to + len) / fps });
+              }
+            }
+          }
+        }
         if (tracks) {
           const overlap = trackIssues(d, fr).find((x) => x.rule === 'track/overlap');
-          if (overlap) throw new Error(`${overlap.message}: move them less, or onto a free stretch`);
+          if (overlap) throw new Error(`${overlap.message}: move them less, onto a free stretch, or overwrite or insert`);
         }
       });
-      return { elements: answer };
+      return { elements: answer, ...(removed.length ? { removed } : {}), ...(moved.size ? { moved: [...moved.values()] } : {}) };
     },
   }),
   rpcOperation('delete_elements', {
@@ -452,11 +543,8 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         const here = placed.get(id)!;
         const mine = here.el;
         const taken = new Set(placed.keys());
-        // a part of a part counts on from the first: a-2 split again gives a-3
-        const stem = id.replace(/-\d+$/, '');
-        let n = 2;
-        while (taken.has(`${stem}-${n}`)) n++;
-        added = `${stem}-${n}`;
+        const [part, n] = partId(id, taken);
+        added = part;
         const right = structuredClone(mine) as Layer;
         right.id = added;
         if (mine.name) right.name = `${mine.name.replace(/ \d+$/, '')} ${n}`;

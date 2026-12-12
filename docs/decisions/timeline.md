@@ -305,8 +305,16 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then (TB24).** In a track composition a clip's body dragged up or down goes onto the track under the hand
   (`move_elements { track }`, with the drag along time as before, one write): drawn on that track's lane while held,
   over the other lanes; a locked track takes nothing (the clip stays on its own), and landing on another clip is refused
-  with the operation's words. Rows in a layer composition, and overwrite or insert, are still to come. The seed's
+  with the operation's words (TB25 made it an overwrite). Rows in a layer composition are still to come. The seed's
   `--tracks` adds `cut`, a track composition, for the Studio's test (`studio/test/timeline-move-track.test.tsx`).
+- **Then (TB25).** Landing on other clips (track compositions, one element): `move_elements { overwrite }` takes out
+  what the moved element covers, trims what it covers at one end (a head trim keeps every frame it still shows) and cuts
+  in two what it covers in the middle (the part after is `<id>-N`, as a split names it); `{ insert }` pushes what is at
+  or after where it lands later by its length, on its track and every track that syncs, cutting in two what it lands
+  inside. A locked element in the way refuses either, as does a composition nested inline that would lose its head.
+  The Studio's clip drag overwrites by default and inserts with Ctrl/⌘ held, as a drop will. `test/timeline-land.test.ts`
+  checks that an overwrite leaves every frame outside the span it lands on as it was. The monkey's move entry stays in
+  layer compositions, which have no tracks.
 
 ## 7. Interactions
 

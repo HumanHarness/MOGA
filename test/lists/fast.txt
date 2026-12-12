@@ -217,6 +217,7 @@ test/test-lists.test.ts
 test/time-view.test.ts
 test/timeline-delete.test.ts
 test/timeline-edit.test.ts
+test/timeline-land.test.ts
 test/timeline-move.test.ts
 test/timeline-snap.test.ts
 test/timeline-split.test.ts

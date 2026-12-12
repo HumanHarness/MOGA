@@ -72,17 +72,19 @@ export const dropEdge = (d: EdgeDrag) => held().commit(edgeHeld(d).key);
 /** The drag given up: the clip keeps its edge. */
 export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
 
-/** A clip being dragged along the timeline: which clip, where it started, and the version of the rows it was pressed on. */
-export type MoveDrag = { composition: string; element: string; start: number; fps: number; version: string | null };
+/** A clip being dragged along the timeline: which clip, where it started, the version of the rows it was pressed on, and
+ * whether its composition has tracks (where it lands on others: overwrite, or with Ctrl/⌘ insert). */
+export type MoveDrag = { composition: string; element: string; start: number; fps: number; version: string | null; tracks: boolean };
 
 /** Where a clip is held: `by` seconds along, and in a track composition onto `track` (null: its own), drawn `dy` points
- * down to that track's lane. */
-export type MoveTo = { by: number; track: string | null; dy: number };
+ * down to that track's lane, pushing what it lands on later (insert, Ctrl/⌘ held) instead of covering it. */
+export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean };
 
 /** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
 export const moveDraft = scoped<({ element: string } & MoveTo) | null>(null);
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
+const same = (a: MoveTo, b: MoveTo) => a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert;
 
 /** The `move` adapter: the clip drawn that far over (and onto that track) while held, one move_elements by whole frames
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
@@ -94,12 +96,19 @@ export function moveHeld(d: MoveDrag): Adapter {
     doc: () => STAY,
     draw: (to) => show(to as MoveTo),
     write: (to) => {
-      const { by, track } = to as MoveTo;
+      const { by, track, insert } = to as MoveTo;
       const frames = frameOf(by, d.fps);
       if (!frames && !track) return Promise.resolve(true);
       return rpc(
         'move_elements',
-        { composition: d.composition, elements: [d.element], by: frames, ...(track ? { track } : {}), ...(d.version ? { base: d.version } : {}) },
+        {
+          composition: d.composition,
+          elements: [d.element],
+          by: frames,
+          ...(track ? { track } : {}),
+          ...(d.tracks ? (insert ? { insert: true } : { overwrite: true }) : {}),
+          ...(d.version ? { base: d.version } : {}),
+        },
         w,
       ).then(
         () => true,
@@ -115,8 +124,7 @@ export function moveHeld(d: MoveDrag): Adapter {
     },
     drop: (v) => {
       const now = w.run(() => untracked(moveDraft));
-      const to = v as MoveTo;
-      if (now?.element === d.element && now.by === to.by && now.track === to.track && now.dy === to.dy) show(null);
+      if (now?.element === d.element && same(now, v as MoveTo)) show(null);
     },
     undraw: () => show(null),
   };
