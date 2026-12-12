@@ -780,6 +780,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-text-field') textField(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-chip') chip(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-button') button(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
@@ -1076,6 +1079,223 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
     w.line(depth + 1, '</Group>');
   }
   w.line(depth, '</Group>');
+}
+
+/** Lucide icon strokes as Paths in a `size` box from (x, y), in `stroke` (an attribute), as the kit's icon() draws them. */
+function iconPaths(w: Writer, depth: number, id: string, name: string, x: number, y: number, size: number, stroke: string, why: (s: string) => void) {
+  const { ICONS, ALIASES } = iconButtonKit!;
+  const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
+  if (!nodes) return why(`icon "${name}" not found`);
+  w.line(depth, `<Group id=${str(id)} x={${num(x)}} y={${num(y)}} scale={${num(size / 24)}}>`);
+  (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
+    const d = iconPath(tag, at);
+    if (!d) return why(`icon <${tag}>`);
+    w.line(depth + 1, `<Path id=${str(`p${i}`)} d=${str(d)} ${stroke} strokeWidth={${size >= 32 ? 2.25 : 2}} />`);
+  });
+  w.line(depth, '</Group>');
+}
+
+/**
+ * An <m3e-text-field> from basics, as its component.ts lays it out: the field (a Rect, its border inside it, or a
+ * filled one with a line under it), the label floating up and shrinking as `focused` or a typed value lifts it (on
+ * the surface's colour where it crosses an outlined border), the value typed in (`typed` of its characters) with the
+ * caret after it while focused, blinking on `phase`, an icon and a supporting line.
+ */
+function textField(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-text-field> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
+  const filled = a(n0, 'variant') === 'filled';
+  const label = String(a(n0, 'label') ?? ''),
+    value = String(a(n0, 'value') ?? ''),
+    supporting = String(a(n0, 'supporting') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const W = Number(a(n0, 'width')) || 280;
+  const H = 56 + (supporting ? 4 + 16 : 0);
+  const left = icon ? 52 : 16;
+  const f = (n: number) => clamp(Number(a(n, 'focused')) || 0);
+  const shown = (n: number) => Math.round(clamp(Number(a(n, 'typed')) || 0) * [...value].length);
+  const up = (n: number) => clamp(Math.max(f(n), shown(n) > 0 ? 1 : 0));
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const between = (x: string, y: string) => (n: number) => mixRgba(role(x), role(y), f(n));
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d);
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  const d = depth + 2;
+  if (filled) {
+    w.line(
+      d,
+      `<Rect id="field" x={${num(W / 2)}} y={28} w={${num(W)}} h={56} radiusTopLeft={4} radiusTopRight={4} fill=${str(mixRgba(role('surface-container-highest'), role('surface-container-highest'), 0))} />`,
+    );
+    const lw = (n: number) => lerp(1, 2, f(n));
+    w.line(
+      d,
+      `<Rect id="line" x={${num(W / 2)}} ${T('y', (n) => 56 - lw(n) / 2)} ${T('h', lw)} w={${num(W)}} ${colorAttr('fill', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} />`,
+    );
+  } else {
+    // the border inside the field, as an inset shadow draws it
+    const sw = (n: number) => lerp(1, 2, f(n));
+    w.line(
+      d,
+      `<Rect id="field" x={${num(W / 2)}} y={28} ${T('w', (n) => W - sw(n))} ${T('h', (n) => 56 - sw(n))} radius={4} ${colorAttr('stroke', between('outline', 'primary'), n0, n1, fps, t0)} ${T('strokeWidth', sw)} />`,
+    );
+  }
+  if (icon) iconPaths(w, d, 'icon', icon, 12, 16, 24, `stroke=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))}`, why);
+  // the label: body-large, or body-small once mostly up (its line 24 or 16 px), at a size between
+  const lh = (n: number) => (up(n) > 0.5 ? 16 : 24);
+  const top = (n: number) => (filled ? lerp(16, 8, up(n)) : lerp(16, -9, up(n)));
+  if (!filled)
+    w.line(
+      d,
+      `<Rect id="label-plate" x={(t) => ${num(left)} + size("label").w / 2} w={(t) => size("label").w + 8} ${T('y', (n) => top(n) + lh(n) / 2)} ${T('h', lh)} ${T('opacity', (n) => (up(n) > 0 ? 1 : 0), 1) ?? ''} fill=${str(mixRgba(role('surface'), role('surface'), 0))} />`,
+    );
+  w.line(
+    d,
+    `<Text id="label" text=${str(label)} font="flex" weight={400} ${T('size', (n) => lerp(16, 12, up(n)))} ${colorAttr('color', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} x={(t) => ${num(left)} + size("label").w / 2} ${T('y', (n) => top(n) + lh(n) / 2)} />`,
+  );
+  const vy = (filled ? 24 : 16) + 12;
+  w.line(
+    d,
+    `<Text id="value" text=${str(value)} font="flex" weight={400} size={16} lineHeight={1.5} color=${str(mixRgba(role('on-surface'), role('on-surface'), 0))} ${T('typed', shown, -1) ?? ''} x={(t) => ${num(left)} + size("value").w / 2} y={${vy}} />`,
+  );
+  const caret = (n: number) => (f(n) > 0.5 && Math.floor((Number(a(n, 'phase')) || 0) * 2) % 2 === 0 ? 1 : 0);
+  w.line(
+    d,
+    `<Rect id="caret" w={2} h={20} x={(t) => ${num(left + 2)} + size("value").w} y={${vy}} fill=${str(mixRgba(role('primary'), role('primary'), 0))} ${T('opacity', caret, 1) ?? ''} />`,
+  );
+  if (supporting)
+    w.line(
+      d,
+      `<Text id="supporting" text=${str(supporting)} font="flex" weight={400} size={12} lineHeight={${num(16 / 12)}} color=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => 16 + size("supporting").w / 2} y={68} />`,
+    );
+  w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
+}
+
+/**
+ * An <m3e-chip> from basics, as its component.ts lays it out: a Row 32 high (a filter chip's check, or the icon, in a
+ * box that grows from nothing as `selected` does; the label; an input chip's close icon), on the secondary container
+ * `selected` of the way, its outline fading as it does, with the pressed state layer over it.
+ */
+function chip(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-chip> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const kind = String(a(n0, 'kind') ?? 'assist'),
+    label = String(a(n0, 'label') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const elevated = !!a(n0, 'elevated');
+  if (elevated) why('m3e-chip: the elevated chip is drawn without its shadow');
+  const k = (n: number) => (kind === 'filter' || kind === 'input' ? clamp(Number(a(n, 'selected')) || 0) : 0);
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const clear = (x: number[]) => [x[0]!, x[1]!, x[2]!, 0];
+  const base = elevated ? role('surface-container-low') : null;
+  const bg = (n: number) => {
+    const sc = role('secondary-container');
+    return parseRgba(k(n) > 0 ? mixRgba(base ?? clear(sc), sc, k(n)) : base ? mixRgba(base, base, 0) : 'rgba(0, 0, 0, 0)');
+  };
+  const fg = (n: number) =>
+    parseRgba(
+      k(n) > 0
+        ? mixRgba(role('on-surface-variant'), role('on-secondary-container'), k(n))
+        : mixRgba(role(kind === 'assist' ? 'on-surface' : 'on-surface-variant'), role(kind === 'assist' ? 'on-surface' : 'on-surface-variant'), 0),
+    );
+  const face = (n: number) => mixRgba(bg(n), fg(n), clamp(Number(a(n, 'pressed')) || 0) * 0.1);
+  const lead = kind === 'filter' ? 'check' : icon;
+  const lw = (n: number) => (kind === 'filter' ? 18 * k(n) : icon ? 18 : 0);
+  const gap = (n: number) => (lw(n) > 0 ? 8 * Math.min(1, lw(n) / 18) : 0);
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d) ?? '';
+  const fgA = colorAttr('stroke', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0);
+  const out = colorAttr('stroke', (n) => mixRgba(role('outline-variant'), clear(role('outline-variant')), k(n)), n0, n1, fps, t0);
+  w.line(
+    depth,
+    `<Row id=${str(l.id)} ${place.join(' ')} h={32} align="center" radius={8} ${colorAttr('fill', face, n0, n1, fps, t0) ?? ''} ${elevated ? '' : `${out ?? ''} strokeWidth={1}`} ${T('paddingLeft', (n) => (lw(n) > 0 ? 8 : 16))} paddingRight={${kind === 'input' ? 8 : 16}}>`,
+  );
+  if (lead) {
+    w.line(depth + 1, `<Group id="lead" ${T('w', lw)} h={18} clip>`);
+    iconPaths(w, depth + 2, 'lead-icon', lead, 0, 0, 18, kind === 'assist' ? `stroke=${str(mixRgba(role('primary'), role('primary'), 0))}` : (fgA ?? ''), why);
+    w.line(depth + 1, '</Group>');
+  }
+  w.line(depth + 1, `<Rect id="gap" ${T('w', gap)} h={0} />`);
+  w.line(
+    depth + 1,
+    `<Text id="label" text=${str(label)} font="flex" weight={500} size={14} lineHeight={${num(20 / 14)}} ${colorAttr('color', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0) ?? ''} />`,
+  );
+  if (kind === 'input') {
+    w.line(depth + 1, `<Rect id="close-gap" ${T('w', gap)} h={0} />`);
+    w.line(depth + 1, `<Group id="close" w={18} h={18}>`);
+    iconPaths(w, depth + 2, 'close-icon', 'x', 0, 0, 18, fgA ?? '', why);
+    w.line(depth + 1, '</Group>');
+  }
+  w.line(depth, '</Row>');
+}
+
+/** M3's type roles a button's label takes: size, weight and line. */
+const TYPE_ROLES: Record<string, [number, number, number]> = {
+  'label-large': [14, 500, 20],
+  'title-medium': [16, 500, 24],
+  'headline-small': [24, 400, 32],
+  'headline-large': [32, 400, 40],
+};
+
+/**
+ * An <m3e-button> from basics: a Row its size's height (the icon, then the label in its type role), the corner and
+ * colours toggled `selected` of the way and squished by `pressed`, the hover and press state layers over the face and
+ * its border inside it, as m3e-icon-button is drawn.
+ */
+function button(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-button> (its kit is not in the project)');
+  const { m3e } = iconButtonKit;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const size = String(a(n0, 'size') ?? 's') in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
+  const S = m3e.SIZES[size];
+  const variant = String(a(n0, 'variant') ?? 'filled'),
+    shape = String(a(n0, 'shape') ?? 'round'),
+    toggle = !!a(n0, 'toggle'),
+    label = String(a(n0, 'label') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const sel = (n: number) => Number(a(n, 'selected')) || 0,
+    press = (n: number) => Number(a(n, 'pressed')) || 0,
+    hover = (n: number) => Number(a(n, 'hovered')) || 0;
+  const off = m3e.buttonColors(variant, 0, toggle),
+    on = m3e.buttonColors(variant, 1, toggle);
+  if (off.shadow) why('m3e-button: the elevated button is drawn without its shadow');
+  const mixed = (k: 'bg' | 'fg' | 'border') => {
+    const [x, y] = [String(off[k]), String(on[k])];
+    const a0 = x === 'transparent' ? [...roleColor(c, y).slice(0, 3), 0] : roleColor(c, x);
+    const a1 = y === 'transparent' ? [...roleColor(c, x).slice(0, 3), 0] : roleColor(c, y);
+    return (n: number) => parseRgba(mixRgba(a0, a1, Math.max(0, Math.min(1, sel(n)))));
+  };
+  const solid = (k: 'bg' | 'fg' | 'border') => (n: number) => mixRgba(mixed(k)(n), mixed(k)(n), 0);
+  const face = (n: number) => mixRgba(mixed('bg')(n), mixed('fg')(n), Math.max(0, Math.min(1, hover(n) * 0.08 + press(n) * 0.1)));
+  const radius = attr('radius', (n) => m3e.buttonCorner(size, shape, sel(n), toggle, press(n)), n0, n1, fps, t0, 0);
+  const border = off.border === 'transparent' && on.border === 'transparent' ? null : colorAttr('stroke', solid('border'), n0, n1, fps, t0);
+  const [px, weight, line] = TYPE_ROLES[S.type] ?? TYPE_ROLES['label-large']!;
+  w.line(
+    depth,
+    `<Row id=${str(l.id)} ${place.join(' ')} h={${S.h}} paddingX={${S.pad}} gap={${S.gap}} align="center" ${[radius, colorAttr('fill', face, n0, n1, fps, t0), border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')}>`,
+  );
+  if (icon) {
+    w.line(depth + 1, `<Group id="icon" w={${S.icon}} h={${S.icon}}>`);
+    iconPaths(w, depth + 2, 'icon-art', icon, 0, 0, S.icon, colorAttr('stroke', solid('fg'), n0, n1, fps, t0) ?? '', why);
+    w.line(depth + 1, '</Group>');
+  }
+  if (label)
+    w.line(
+      depth + 1,
+      `<Text id="label" text=${str(label)} font="flex" weight={${weight}} size={${px}} lineHeight={${num(line / px)}} ${colorAttr('color', solid('fg'), n0, n1, fps, t0) ?? ''} />`,
+    );
+  w.line(depth, '</Row>');
 }
 
 /**
