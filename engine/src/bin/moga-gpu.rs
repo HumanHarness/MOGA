@@ -136,19 +136,23 @@ fn run() -> Result<(), String> {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
     };
-    painter.media = Some(moga_gpu::media::Media::new(
-        backend,
-        // a source's pictures and clips are found beside it unless --media says otherwise
-        media_root
-            .or_else(|| {
-                source.as_ref().and_then(|s| {
-                    std::path::Path::new(s)
-                        .parent()
-                        .map(|p| p.to_string_lossy().into_owned())
+    painter.media = Some(
+        moga_gpu::media::Media::new(
+            backend,
+            // a source's pictures and clips are found beside it unless --media says otherwise
+            media_root
+                .or_else(|| {
+                    source.as_ref().and_then(|s| {
+                        std::path::Path::new(s)
+                            .parent()
+                            .map(|p| p.to_string_lossy().into_owned())
+                    })
                 })
-            })
-            .unwrap_or_else(|| ".".into()),
-    ));
+                .unwrap_or_else(|| ".".into()),
+        )
+        // every frame, in order: the next few decode while one is drawn and encoded
+        .pace(moga_gpu::media::Pace::Every),
+    );
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
         && let Some(chars) = &chars

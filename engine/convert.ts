@@ -12,12 +12,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { duration, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
+import { duration, groupsAt, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { seeded } from '../runtime/component-ctx.ts';
+import { eIO, groupLook } from '../runtime/transitions.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -236,23 +237,172 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
   for (const ch of g.children) {
     if (ch.group) {
       const sub = groups.get(ch.group)!;
-      // a group's start is in its container's time, which a group starts at its own start
-      w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(sub.end - sub.start)}}>`);
       if (sub.transform) w.missing.push({ id: sub.id, why: 'group placement' });
-      if (sub.transition) w.missing.push({ id: sub.id, why: 'transition' });
-      // a scene's own ground, as core paints it under its elements; the engine has no transitions yet
+      // a scene's own ground, as core paints it under its elements
       const bg = sub.background === undefined ? undefined : resolve(sub.background, c.tokens, theme);
+      let ground: string | null = null;
       if (sub.camera && bg !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background behind a camera' });
       else if (typeof bg === 'string' && bg !== 'transparent')
-        w.line(
-          depth + 1,
-          `<Rect id=${str(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(bg)} />`,
-        );
+        ground = `<Rect id=${str(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(bg)} />`;
       else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
-      group(w, sub, depth + 1);
-      w.line(depth, '</Group>');
+      transitioned(w, g, sub, depth, ground);
     } else if (ch.layer) layer(w, layers.get(ch.layer)!, g, depth);
   }
+}
+
+/** How a scene looks on one frame of a transition, as runtime/transitions.ts lays it out, in the engine's terms. */
+type Look = {
+  tx: number;
+  slide: number;
+  scale: number;
+  turn: number;
+  perspective: number;
+  originZ: number;
+  op: number;
+  blur: number;
+  world: number;
+  drift: number;
+  glow: number;
+};
+
+/** A transform as groupLook writes one, in the engine's terms: `perspective(p) scale(s) translateZ(−a) rotateY(θ)
+ * translateZ(a)` is a group scaled by s (in x and y, so it commutes with the perspective), turned θ about a pivot a
+ * behind it, seen from p. */
+function lookOf(tr: string): Pick<Look, 'tx' | 'scale' | 'turn' | 'perspective' | 'originZ'> & {
+  hidden: boolean;
+} {
+  let tx = 0,
+    scale = 1;
+  for (const m of tr.matchAll(/translateX\(([-\d.]+)px\)/g)) tx += Number(m[1]);
+  for (const m of tr.matchAll(/(?<![a-zA-Z])scale\(([-\d.]+)\)/g)) scale *= Number(m[1]);
+  const turn = Number(/rotateY\(([-\d.]+)deg\)/.exec(tr)?.[1] ?? 0);
+  const p = Number(/perspective\(([\d.]+)px\)/.exec(tr)?.[1] ?? 0);
+  const originZ = Number(/translateZ\(([-\d.]+)px\)/.exec(tr)?.[1] ?? 0);
+  // a card turned past edge-on shows its back, which is hidden (backface-visibility: hidden)
+  const hidden = Math.cos((turn * Math.PI) / 180) < 0;
+  return { tx, scale, turn, perspective: p, originZ, hidden };
+}
+
+/**
+ * A scene among its siblings, with the transitions it comes in and goes out by (core/core.ts groupsAt, runtime/
+ * transitions.ts groupLook): it plays on past its end for the next one's transition, and while either runs it is
+ * moved, scaled, faded, blurred, burnt to white, or shown through a growing shape, sampled on every frame. A scene
+ * with no transition either way is written as it was.
+ */
+function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: number, ground: string | null) {
+  const c = w.c,
+    fps = c.meta.fps,
+    W = c.meta.width,
+    H = c.meta.height;
+  const sibs = g.children.filter((x) => x.group !== undefined).map((x) => x.group!);
+  const i = sibs.indexOf(sub.id);
+  const next = i + 1 < sibs.length ? c.groups.find((x) => x.id === sibs[i + 1]) : undefined;
+  const outType = next?.transition && next.transition.type !== 'cut' ? next.transition.type : null;
+  const inType = sub.transition && sub.transition.type !== 'cut' && i > 0 ? sub.transition.type : null;
+  const end = outType ? next!.start + (next!.transition!.dur || 0) : sub.end;
+  const z = outType === 'uncover' ? ' z={1}' : '';
+  w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
+  if (!inType && !outType) {
+    if (ground) w.line(depth + 1, ground);
+    group(w, sub, depth + 1);
+    w.line(depth, '</Group>');
+    return;
+  }
+  const n0 = Math.round(sub.start * fps),
+    n1 = Math.max(n0, Math.ceil(end * fps - 1e-6) - 1);
+  const cache = new Map<number, Look & { pin: number; hidden: boolean }>();
+  const at = (n: number) => {
+    let v = cache.get(n);
+    if (v) return v;
+    const live = groupsAt(c, n / fps).find((x) => x.group.id === sub.id);
+    const pin = live?.pin ?? 1;
+    const of = (only?: (t: string | null) => boolean) =>
+      groupLook({
+        inType: only && !only(live?.inType ?? null) ? null : (live?.inType ?? null),
+        outType: only && !only(live?.outType ?? null) ? null : (live?.outType ?? null),
+        pin,
+        pout: live?.pout ?? 0,
+        W,
+        H,
+        fps,
+        inDur: sub.transition?.dur || 0.001,
+        outDur: next?.transition?.dur || 0.001,
+      });
+    const look = of();
+    const placed = lookOf(look.tr);
+    // the slide-show family's move is smeared by motion blur, on a group of its own so no other move is
+    const slide = lookOf(of((t) => t === 'slide' || t === 'cover' || t === 'uncover').tr).tx;
+    const blurOf = (f: string) => Number(/blur\(([\d.]+)px\)/.exec(f)?.[1] ?? 0);
+    const glow = Number(/brightness\(([\d.]+)\)/.exec(look.filter)?.[1] ?? 1) - 1;
+    v = {
+      ...placed,
+      tx: placed.tx - slide,
+      slide,
+      op: placed.hidden ? 0 : look.op,
+      // a moving shot's smear along x is drawn as motion blur (the engine smears along the move itself)
+      blur: blurOf(look.filter) + look.round,
+      world: blurOf(look.worldFilter),
+      drift: look.drift,
+      // contrast(1 − g) brightness(1 + g) takes mid grey to white as a white veil of g does
+      glow,
+      pin,
+    };
+    cache.set(n, v);
+    return v;
+  };
+  const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, sub.start, fallback);
+  let d = depth + 1;
+  const masked = inType === 'iris' || inType === 'split' || inType === 'clock' || inType === 'wipe';
+  if (masked) {
+    w.line(d, `<Group id=${str(`${sub.id}-shown`)} mask="alpha">`);
+    const k = (n: number) => eIO(at(n).pin);
+    const R = Math.hypot(W, H) / 2 + 2;
+    if (inType === 'iris')
+      w.line(d + 1, `<Ellipse id="iris" x={${num(W / 2)}} y={${num(H / 2)}} ${A('w', (n) => 2 * R * k(n))} ${A('h', (n) => 2 * R * k(n))} fill="#000" />`);
+    if (inType === 'split') w.line(d + 1, `<Rect id="split" x={${num(W / 2)}} y={${num(H / 2)}} ${A('w', (n) => (W + 4) * k(n))} h={${H}} fill="#000" />`);
+    if (inType === 'clock') {
+      // a ring as wide as its radius, swept from 12 o'clock: a wedge of the frame
+      const r = R / 2;
+      const ring = `M ${num(W / 2)} ${num(H / 2 - r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 + r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 - r)}`;
+      w.line(d + 1, `<Path id="hand" d=${str(ring)} stroke="#000" strokeWidth={${num(R)}} ${A('trimEnd', k, 1)} />`);
+    }
+    if (inType === 'wipe') {
+      // the edge at x (−10 % to 100 % of the width), solid to its left and fading over the next tenth
+      const edge = (n: number) => (-0.1 + 1.1 * k(n)) * W;
+      w.line(
+        d + 1,
+        `<Rect id="wipe" ${A('x', (n) => edge(n) - 0.45 * W)} y={${num(H / 2)}} w={${num(1.1 * W)}} h={${H}} fill="linear-gradient(90deg, #000 90.909%, transparent)" />`,
+      );
+    }
+    d++;
+  }
+  const look = [
+    A('x', (n) => W / 2 + at(n).tx),
+    `y={${num(H / 2)}}`,
+    A('scale', (n) => at(n).scale, 1),
+    A('rotateY', (n) => at(n).turn, 0),
+    A('perspective', (n) => at(n).perspective, 0),
+    A('originZ', (n) => at(n).originZ, 0),
+    A('opacity', (n) => at(n).op, 1),
+    A('blur', (n) => at(n).blur, 0),
+  ].filter(Boolean);
+  const slides = ['slide', 'cover', 'uncover'].some((t) => t === inType || t === outType);
+  w.line(d, `<Group id=${str(`${sub.id}-look`)} ${look.join(' ')}>`);
+  if (slides) w.line(++d, `<Group id=${str(`${sub.id}-slide`)} ${A('x', (n) => at(n).slide)} motionBlur={180}>`);
+  w.line(d + 1, `<Group id=${str(`${sub.id}-frame`)} x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  if (ground) w.line(d + 2, ground);
+  const world = [A('x', (n) => at(n).drift, 0), A('blur', (n) => at(n).world, 0)].filter(Boolean);
+  w.line(d + 2, `<Group id=${str(`${sub.id}-world`)} ${world.join(' ')}>`);
+  group(w, sub, d + 3);
+  w.line(d + 2, '</Group>');
+  const veil = A('opacity', (n) => Math.max(0, at(n).glow), 1);
+  if ([...Array(n1 - n0 + 1).keys()].some((j) => at(n0 + j).glow > 0.001))
+    w.line(d + 2, `<Rect id=${str(`${sub.id}-burn`)} x={${num(W / 2)}} y={${num(H / 2)}} w={${W}} h={${H}} fill="#fff" ${veil ?? ''} />`);
+  w.line(d + 1, '</Group>');
+  if (slides) w.line(d--, '</Group>');
+  w.line(d, '</Group>');
+  if (masked) w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
 }
 
 /** One element: its window as a group's time range when it is not the whole composition's, then the element. */
@@ -743,7 +893,11 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
     fps = c.meta.fps;
   const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
   const clamp = (v: number) => Math.max(0, Math.min(1, v));
-  const TONES: Record<string, [string, string]> = { green: ['#0f9d63', '#ffffff'], grey: ['#ececee', '#08090a'], black: ['#000000', '#ffffff'] };
+  const TONES: Record<string, [string, string]> = {
+    green: ['#0f9d63', '#ffffff'],
+    grey: ['#ececee', '#08090a'],
+    black: ['#000000', '#ffffff'],
+  };
   const tone = String(a(n0, 'tone') ?? 'grey');
   const [bg, ink] = TONES[tone] ?? TONES.grey!;
   const fs = Number(a(n0, 'fontSize')) || 44;
@@ -797,9 +951,9 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
 }
 
 /**
- * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Its
- * radial gradients (full at the corner, clear at 70% of their radii) are drawn as blurred ellipses, which fall off
- * alike; its 6%-white dot grid (a dot every W/480 px) is left out.
+ * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Each
+ * glow is its radial gradient on a box twice the ground's size centred on its corner, so breathing is a scale about
+ * the corner; its 6%-white dot grid (a dot every W/480 px) is left out.
  */
 function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
   const fps = w.c.meta.fps;
@@ -815,14 +969,14 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
     ['glow-a', -W / 2, H / 2, 0.4, 0.55, 0.8],
     ['glow-b', W / 2, -H / 2, 0.34, 0.46, 0.6],
   ] as const) {
-    // the gradient's radii; an ellipse 0.7 of them across, blurred by a fifth of them, fades as it does
-    const at = [
-      attr('w', (n) => rx * W * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
-      attr('h', (n) => ry * H * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
-      attr('blur', (n) => Math.min(rx * W, ry * H) * b(n) * 0.22, n0, n1, fps, t0),
-      attr('opacity', (n) => Math.min(1, g(n)), n0, n1, fps, t0, 1),
-    ];
-    w.line(depth + 1, `<Ellipse id=${str(id)} x={${num(cx)}} y={${num(cy)}} ${at.join(' ')} fill=${str(`rgba(11, 90, 56, ${alpha})`)} />`);
+    // radial-gradient(rx·b ry·b at the corner, green, transparent 70%): on a box twice as big its radii are half the
+    // shares, and the breathing b scales it about its centre, the corner
+    const at = [attr('scale', b, n0, n1, fps, t0, 1), attr('opacity', (n) => Math.min(1, g(n)), n0, n1, fps, t0, 1)];
+    const fill = `radial-gradient(${num((rx * 100) / 2)}% ${num((ry * 100) / 2)}% at 50% 50%, rgba(11, 90, 56, ${alpha}), transparent 70%)`;
+    w.line(
+      depth + 1,
+      `<Rect id=${str(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${str(fill)} />`,
+    );
   }
   w.line(depth, '</Group>');
 }
@@ -864,8 +1018,6 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     );
     w.line(depth + 2, '</Group>');
   } else {
-    // its gradient (slate → green → slate) is drawn in the green it passes through
-    w.missing.push({ id: l.id, why: 'taste-card top gradient' });
     const colors: string[] = Array.isArray(a(n0, 'colors')) && (a(n0, 'colors') as string[]).length ? (a(n0, 'colors') as string[]) : ['#0f9d63'];
     const px = W * 0.09,
       py = top * 0.05;
@@ -878,7 +1030,10 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     const gap = inner[1]! * 0.05;
     const bh = (inner[1]! - gap * (colors.length - 1)) / colors.length;
     const f = (n: number) => clamp(Number(a(n, 'fill') ?? 1)) * (colors.length + 0.5);
-    w.line(depth + 2, `<Rect id="ground" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} fill="#19815c" />`);
+    w.line(
+      depth + 2,
+      `<Rect id="ground" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} fill="linear-gradient(120deg, #1f2a3a, #19815c 72%, #1f2a3a)" />`,
+    );
     w.line(
       depth + 2,
       `<Row id="paper" x={${num(W / 2)}} y={${num(py + ph / 2)}} w={${num(pw)}} h={${num(ph)}} paddingX={${num(pad[0]!)}} paddingY={${num(pad[1]!)}} gap={${num(pw * 0.06)}} fill="#fff" radius={10} radiusBottomLeft={0} radiusBottomRight={0}>`,
@@ -1126,7 +1281,6 @@ const circlePath = (cx: number, cy: number, r: number) => `M${cx} ${cy - r}a${r}
  * brackets and chips of the colours and the design token found. The black island on top opens (`open`); with `call`
  * 1 it shows a film arriving (avatar, dismiss, accept), at work Kiko (who lands in it as `kiko` goes 0 → 1, `dent`
  * squashing the island) reads behind its glasses, with a label, the colours found so far and a progress ring.
- * The screen's linear gradient and the last picture's radial one are drawn as blurred glows over a flat fill.
  */
 function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
   const fps = w.c.meta.fps;
@@ -1158,7 +1312,6 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   const busy = (n: number) => kv(n) * (1 - call(n)) * (prog(n) < 1 ? 1 : 0);
   const SHOTS = 6;
   const found = (n: number, i: number) => back((prog(n) * SHOTS - i - 0.7) / 0.3);
-  w.missing.push({ id: l.id, why: 'studio-window gradients drawn as glows' });
 
   L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
@@ -1166,10 +1319,11 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   const top = `radiusBottomLeft={0} radiusBottomRight={0}`;
   L(2, `<Rect id="rim" x={${num(W / 2)}} y={${num(H / 2)}} w={${num(W)}} h={${num(H)}} radius={${num(R)}} ${top} fill="#3a3c40" />`);
   L(2, `<Rect id="bezel" x={${num(W / 2)}} y={${num(H / 2 + 1)}} w={${num(W)}} h={${num(H - 2)}} radius={${num(R)}} ${top} fill="#1b1d1f" />`);
-  L(2, `<Row id="screen" x={${num(W / 2)}} y={${num(PAD + SH / 2)}} w={${num(SW)}} h={${num(SH)}} radius={${num(R - PAD)}} ${top} fill="#19815c" clip>`);
+  L(
+    2,
+    `<Row id="screen" x={${num(W / 2)}} y={${num(PAD + SH / 2)}} w={${num(SW)}} h={${num(SH)}} radius={${num(R - PAD)}} ${top} fill="linear-gradient(160deg, #1fa16c, #19815c 55%, #12684a)" clip>`,
+  );
   L(3, `<Group id="glass" w={${num(SW)}} h={${num(SH)}}>`);
-  L(4, `<Ellipse id="light" x={0} y={0} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#1fa16c" blur={${num(SW * 0.12)}} />`);
-  L(4, `<Ellipse id="shade" x={${num(SW)}} y={${num(SH)}} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#12684a" blur={${num(SW * 0.12)}} />`);
 
   // the pictures, three across
   const gx = W * 0.06,
@@ -1221,8 +1375,10 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     );
     L(5, `<Group id="picture" w={${num(cw)}} h={${num(chh)}}>`);
     if (i === 5) {
-      L(6, `<Rect id="night" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} fill="#010d06" />`);
-      L(6, `<Ellipse id="glow" x={0} y={${num(chh)}} w={${num(cw * 0.9)}} h={${num(chh * 1.3)}} fill="#0b5a38" blur={${num(chh * 0.2)}} />`);
+      L(
+        6,
+        `<Rect id="night" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} fill="radial-gradient(60% 80% at 0% 100%, #0b5a38, #010d06 70%)" />`,
+      );
     }
     shapes.forEach(([sx, sy, sw, sh, fill, r, ring], j) => {
       const bw = sw * cw,
@@ -1610,7 +1766,10 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
       const c = proj(at),
         px = proj([at[0] + ex[0], at[1] + ex[1], at[2] + ex[2]]),
         py = proj([at[0] + ey[0], at[1] + ey[1], at[2] + ey[2]]);
-      return { c, m: [px[0] - c[0], px[1] - c[1], py[0] - c[0], py[1] - c[1]] as M2 };
+      return {
+        c,
+        m: [px[0] - c[0], px[1] - c[1], py[0] - c[0], py[1] - c[1]] as M2,
+      };
     };
     return { t, life, wake, look, lookY, R, proj, flat, mid, bob, linear };
   };

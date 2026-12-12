@@ -31,6 +31,8 @@ oxc_span = "0.162"
 i_overlay = "9.3"
 # SVG pictures are parsed into paths and drawn as vectors (no text or system fonts: an SVG's text is reported)
 usvg = { version = "0.51", default-features = false }
+# font files handed in as data (fonts.rs), on the web too
+base64 = "0.22"
 
 # pictures (PNG, JPEG, WebP) decoded in Rust on every platform; video goes through each platform's own decoder
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
@@ -136,9 +138,16 @@ windows = { version = "0.62", features = [
 # the device's own fonts (Core Text, DirectWrite, fontconfig)
 parley = { version = "0.14", default-features = false, features = ["std", "system"] }
 pollster = "1"
-base64 = "0.22"
 winit = "0.30"
 png = "0.18"
+# baked preview frames (src/baked.rs): MOGA's .rgba.z, Zstandard behind a SHA-256 checksum
+zstd = "0.13"
+sha2 = "0.10"
+
+# the Arm SHA-256 instructions, picked at run time where the CPU has them: without them a 4K frame's checksum took
+# 39 ms on an M2 Pro, 7 times Node's (bench/live-or-bake, section E)
+[target.'cfg(all(target_arch = "aarch64", not(windows)))'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

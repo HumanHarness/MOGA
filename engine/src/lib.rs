@@ -10,6 +10,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(target_vendor = "apple")]
 pub mod apple_surface;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod baked;
 pub mod colour;
 pub mod encode;
 pub mod fonts;
@@ -17,6 +19,7 @@ pub mod format;
 pub mod gpu;
 pub mod media;
 pub mod morph;
+pub mod paint;
 pub mod scene;
 pub mod shapes;
 pub mod svg;
@@ -62,6 +65,8 @@ pub struct Prims {
     pub missing: Vec<String>,
     /// The colour look-up tables its grades use, each once ([`GradeOp::lut`] indexes it).
     pub luts: Vec<Arc<media::Cube>>,
+    /// gradient fills laid over their boxes ([`BoxPrim::paint`], [`PathPrim::paint`] index them)
+    pub gradients: Vec<paint::Laid>,
 }
 
 /// A layer's colour grade (core/grade.ts) as the shader applies it.
@@ -136,6 +141,8 @@ pub enum Op {
         streak: Option<[f32; 2]>,
         /// Gaussian blur, standard deviation in screen pixels (0 none)
         blur: f32,
+        /// turned in depth: from the flat layer's frame pixels to where it is seen (3 × 3, row by row)
+        warp: Option<[f64; 9]>,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -153,6 +160,8 @@ pub struct BoxPrim {
     pub fill: Rgba,
     pub stroke: Rgba,
     pub opacity: f32,
+    /// a gradient fill in place of `fill` (an index into [`Prims::gradients`])
+    pub paint: Option<u32>,
 }
 
 /// A box as [`BoxPrim`] draws it, with a picture inside its border, fitted and clipped to its rounded corners.
@@ -186,6 +195,8 @@ pub struct PathPrim {
     /// segment space to frame pixels (a b c d e f): identity for segments flattened in pixels, a placement for a
     /// shared path drawn many times from one set of segments (instancing)
     pub matrix: [f32; 6],
+    /// a gradient fill in place of `fill_color` (an index into [`Prims::gradients`])
+    pub paint: Option<u32>,
 }
 
 const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -272,6 +283,9 @@ impl Painter {
 
     /// The primitives of one frame.
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        if let Some(m) = &mut self.media {
+            m.next_frame();
+        }
         let mut out = Prims {
             width: frame.width.round() as u32,
             height: frame.height.round() as u32,
@@ -298,8 +312,17 @@ impl Painter {
                     mask,
                     streak,
                     blur,
+                    warp,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // the turn, from the flat layer's frame pixels to where it is seen: m · H · m⁻¹
+                    let warp = warp.map(|h| {
+                        let a = m.as_coeffs();
+                        let am = [a[0], a[2], a[4], a[1], a[3], a[5], 0.0, 0.0, 1.0];
+                        let i = m.inverse().as_coeffs();
+                        let ai = [i[0], i[2], i[4], i[1], i[3], i[5], 0.0, 0.0, 1.0];
+                        mul3(&mul3(&am, &h), &ai)
+                    });
                     // a grade's table, read once and kept in the frame's list
                     let grade = grade.as_ref().map(|g| {
                         let lut = g.lut.as_deref().and_then(|src| {
@@ -347,7 +370,8 @@ impl Painter {
                         || mask.is_some()
                         || streak.is_some()
                         || blur > 0.0
-                        || grade.is_some();
+                        || grade.is_some()
+                        || warp.is_some();
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
@@ -365,6 +389,7 @@ impl Painter {
                             mask: *mask,
                             streak,
                             blur,
+                            warp,
                         });
                     }
                     stack.push((m, opens));
@@ -386,10 +411,8 @@ impl Painter {
                     stroke_width,
                 } => {
                     tally.items += 1;
-                    let (fill, stroke) = (
-                        fill.as_deref().and_then(color),
-                        stroke.as_deref().and_then(color),
-                    );
+                    let ((fill, grad), stroke) =
+                        (fill_of(fill.as_deref()), stroke.as_deref().and_then(color));
                     if (fill.is_none() && stroke.is_none())
                         || place.opacity <= 0.0
                         || (stroke.is_none() && (*w <= 0.0 || *h <= 0.0))
@@ -397,8 +420,11 @@ impl Painter {
                         continue;
                     }
                     let most = |r: f64| r.max(0.0).min(w / 2.0).min(h / 2.0) as f32;
+                    let transform = parent * placed(place, *w, *h);
+                    let paint = out.lay(grad.as_ref(), *w, *h, transform);
                     out.ops.push(Op::Box(BoxPrim {
-                        transform: parent * placed(place, *w, *h),
+                        paint,
+                        transform,
                         size: [*w as f32, *h as f32],
                         radius: most(*radius),
                         corners: corners.map(|c| c.map(most)),
@@ -426,10 +452,8 @@ impl Painter {
                     stroke_width,
                 } => {
                     tally.items += 1;
-                    let (fill, stroke) = (
-                        fill.as_deref().and_then(color),
-                        stroke.as_deref().and_then(color),
-                    );
+                    let ((fill, grad), stroke) =
+                        (fill_of(fill.as_deref()), stroke.as_deref().and_then(color));
                     if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
                         continue;
                     }
@@ -452,8 +476,10 @@ impl Painter {
                         continue;
                     };
                     let m = parent * placed(place, *w, *h) * Affine::translate((inset, inset));
+                    let paint = out.lay(grad.as_ref(), w - inset * 2.0, h - inset * 2.0, m);
                     path_prim(
                         &mut out,
+                        paint,
                         m,
                         &path,
                         fill,
@@ -470,14 +496,25 @@ impl Painter {
                     stroke_width,
                 } => {
                     tally.items += 1;
-                    let (fill, stroke) = (
-                        fill.as_deref().and_then(color),
-                        stroke.as_deref().and_then(color),
-                    );
+                    let ((fill, grad), stroke) =
+                        (fill_of(fill.as_deref()), stroke.as_deref().and_then(color));
                     if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
                         continue;
                     }
                     let m = parent * placed(place, 0.0, 0.0);
+                    // a gradient spans the shape's own bounds, as SVG's objectBoundingBox
+                    let paint = match &grad {
+                        Some(_) => {
+                            let b = kurbo::Shape::bounding_box(&**path);
+                            out.lay(
+                                grad.as_ref(),
+                                b.width(),
+                                b.height(),
+                                m * Affine::translate((b.x0, b.y0)),
+                            )
+                        }
+                        None => None,
+                    };
                     let k = m.as_coeffs();
                     let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
                     // instances within a quarter octave of scale share segments, flattened for the larger one
@@ -532,6 +569,7 @@ impl Painter {
                         opacity: place.opacity.min(1.0) as f32,
                         text: false,
                         matrix: k.map(|v| v as f32),
+                        paint,
                     }));
                 }
                 Item::Path {
@@ -547,16 +585,17 @@ impl Painter {
                     let Ok(path) = BezPath::from_svg(d) else {
                         continue;
                     };
-                    let (fill, stroke) = (
-                        fill.as_deref().and_then(color),
-                        stroke.as_deref().and_then(color),
-                    );
+                    let ((fill, grad), stroke) =
+                        (fill_of(fill.as_deref()), stroke.as_deref().and_then(color));
                     if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
                         continue;
                     }
+                    let m = parent * placed(place, *w, *h);
+                    let paint = out.lay(grad.as_ref(), *w, *h, m);
                     path_prim(
                         &mut out,
-                        parent * placed(place, *w, *h),
+                        paint,
+                        m,
                         &path,
                         fill,
                         stroke,
@@ -644,6 +683,7 @@ impl Painter {
                             out.missing.push(format!("{src}: {e}"));
                             if fill.is_some() || stroke.is_some() {
                                 out.ops.push(Op::Box(BoxPrim {
+                                    paint: None,
                                     transform,
                                     size: [*w as f32, *h as f32],
                                     radius,
@@ -1018,12 +1058,14 @@ impl Painter {
                                 mask: None,
                                 streak: None,
                                 blur,
+                                warp: None,
                             });
                         }
                         soft = blur;
                     }
                     let f = flatten(&(at * (*outline).clone()), &mut out.segments);
                     out.ops.push(Op::Path(PathPrim {
+                        paint: None,
                         bounds: bounds_of(&out.segments, &[f]),
                         fill: f,
                         stroke: (0, 0),
@@ -1063,6 +1105,7 @@ impl Painter {
             );
             path_prim(
                 out,
+                None,
                 m,
                 &kurbo::Shape::to_path(&bar, 0.1),
                 Some(s.brush),
@@ -1074,7 +1117,59 @@ impl Painter {
     }
 }
 
-/// A path filled and stroked (as SVG strokes it: centred on the outline, round caps and joins), placed by `m`.
+/// A fill: a colour, or a gradient (with its stops' average standing in as the colour).
+fn fill_of(css: Option<&str>) -> (Option<Rgba>, Option<paint::Gradient>) {
+    match css {
+        Some(c) if paint::Gradient::is_gradient(c) => match paint::Gradient::parse(c) {
+            Ok(g) => (Some(g.average()), Some(g)),
+            Err(_) => (None, None),
+        },
+        Some(c) => (color(c), None),
+        None => (None, None),
+    }
+}
+
+impl Prims {
+    /// A gradient laid over a box w × h that reaches frame pixels through `to_px`; its index.
+    fn lay(&mut self, g: Option<&paint::Gradient>, w: f64, h: f64, to_px: Affine) -> Option<u32> {
+        let g = g?;
+        self.gradients.push(g.lay(w, h, to_px));
+        Some(self.gradients.len() as u32 - 1)
+    }
+}
+
+fn mul3(a: &[f64; 9], b: &[f64; 9]) -> [f64; 9] {
+    let mut o = [0.0; 9];
+    for r in 0..3 {
+        for c in 0..3 {
+            o[r * 3 + c] = (0..3).map(|k| a[r * 3 + k] * b[k * 3 + c]).sum();
+        }
+    }
+    o
+}
+
+/// The inverse of a 3 × 3 map (None when it has none).
+pub fn inv3(m: &[f64; 9]) -> Option<[f64; 9]> {
+    let [a, b, c, d, e, f, g, h, i] = *m;
+    let (ca, cb, cc) = (e * i - f * h, f * g - d * i, d * h - e * g);
+    let det = a * ca + b * cb + c * cc;
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let k = 1.0 / det;
+    Some([
+        ca * k,
+        (c * h - b * i) * k,
+        (b * f - c * e) * k,
+        cb * k,
+        (a * i - c * g) * k,
+        (c * d - a * f) * k,
+        cc * k,
+        (b * g - a * h) * k,
+        (a * e - b * d) * k,
+    ])
+}
+
 fn is_svg(src: &str) -> bool {
     let s = src.split(['?', '#']).next().unwrap_or(src);
     s.len() > 4 && s[s.len() - 4..].eq_ignore_ascii_case(".svg")
@@ -1103,14 +1198,15 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
     };
     let radius = b.radius.max(0.0).min(b.w / 2.0).min(b.h / 2.0);
     let size = [b.w as f32, b.h as f32];
-    if b.fill.is_some() {
+    if let Some(fill) = b.fill {
         out.ops.push(Op::Box(BoxPrim {
+            paint: None,
             transform: m,
             size,
             radius: radius as f32,
             corners: None,
             border: 0.0,
-            fill: b.fill.unwrap(),
+            fill,
             stroke: [0.0; 4],
             opacity: b.opacity,
         }));
@@ -1159,12 +1255,21 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
                 mask: None,
                 streak: None,
                 blur: 0.0,
+                warp: None,
             });
         }
         let opacity = if layer { 1.0 } else { b.opacity };
         for s in &svg.shapes {
+            let paint = s.gradient.as_ref().map(|g| {
+                out.gradients.push(paint::Laid {
+                    from_px: g.from_px * inner.inverse(),
+                    ..g.clone()
+                });
+                out.gradients.len() as u32 - 1
+            });
             path_prim(
                 out,
+                paint,
                 inner,
                 &s.path,
                 s.fill,
@@ -1179,6 +1284,7 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
     }
     if let Some(stroke) = b.stroke {
         out.ops.push(Op::Box(BoxPrim {
+            paint: None,
             transform: m,
             size,
             radius: radius as f32,
@@ -1191,8 +1297,11 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
     }
 }
 
+/// A path filled and stroked (as SVG strokes it: centred on the outline, round caps and joins), placed by `m`.
+#[allow(clippy::too_many_arguments)]
 fn path_prim(
     out: &mut Prims,
+    paint: Option<u32>,
     m: Affine,
     path: &BezPath,
     fill: Option<Rgba>,
@@ -1227,6 +1336,7 @@ fn path_prim(
         opacity,
         text: false,
         matrix: IDENTITY,
+        paint,
     }));
 }
 

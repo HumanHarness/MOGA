@@ -358,7 +358,7 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
-- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: 18 → 0.7, 26 → 0.6).
+- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:
@@ -490,8 +490,9 @@ Required for 1.0, roughly in order (estimates are rough):
 4. Old projects are converted when opened and checked frame by frame; every example and Hub project passes. Drawing
    gaps still to close: gradient fills, the dot grid, per-unit font weight, blend modes, `front` and lines in depth
    sorted piece by piece (2–3 weeks).
-5. Export and video decoding through the engine (the media thread), falling back to Chromium for a project the engine
-   cannot draw (2–3 weeks).
+5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
+   (decided by the owner): the opt-in engine route in `ops/engine-render.ts` becomes the only one, and each of its
+   fallbacks to Chromium (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
 6. Cloud sync of TSX projects by element id (3–4 weeks).
 7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).
 
@@ -499,7 +500,7 @@ Later: parameters panel and `kf(t)`, WGSL shader components, the candidates in i
 built-ins such as glow, particles and tracking, baked preview, GLES/WebGL2, phones.
 
 Before `feature/wgpu` merges into main: main is merged into it first; items 1, 2, 4 and 5 are done (the Studio edits,
-previews and exports in the new format); every example converts and compares frame by frame; CI is green; the
+previews and exports in the new format, with no fallback to Chromium left); every example converts and compares frame by frame; CI is green; the
 release notes say 1.0 is a breaking version and how to migrate.
 
 ## Backlog (in order; this list is the record of what is left)
@@ -537,7 +538,7 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
    their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
    same sync as a person's.
-9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
+9. ~~**Engine hooks for baked preview**~~ (built: baked frames are a clip, `Media::insert_frames`, read ahead on several threads; `moga-play --baked … --report`; see [media.md](media.md#preview). The stage's `gpuMs` is not reported yet: it needs timestamp queries) (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
 10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled). A
