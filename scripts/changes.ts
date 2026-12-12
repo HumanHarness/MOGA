@@ -53,18 +53,60 @@ export const SKIP = {
 const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//];
 export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
 export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
-// what the live-sync model (formal/sync/Room.tla, `pnpm verify:sync`) stands for: the model itself, the copy and the room
-const SYNC = [
-  /^formal\/sync\//,
-  /^\.github\/workflows\/ci\.yml$/,
-  /^scripts\/changes\.ts$/,
-  /^formal\/tlc\.mjs$/,
-  /^ops\/live-/,
-  /^ops\/write-signal\.ts$/,
-  /^ops\/sync-/,
-  /^hub\/room/,
-];
-export const reachesSync = (files: string[] | null) => files === null || files.some((f) => SYNC.some((r) => r.test(f)));
+// The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the
+// code it names (formal/<name>'s files mention the code they stand for, as ops/live-copy.ts), or a changed file that
+// names the model (formal/<name>). A model tied to no code either way runs when the Studio may have changed
+// (reachesUi): they are the Studio's small models, each a few seconds.
+const FORMAL = path.join(REPO, 'formal');
+const CODE = /\b(?:agent|app|cli|core|desktop|engine|hub|mcp|ops|runtime|scripts|server|studio|web)\/[\w./-]+\.(?:ts|tsx|mjs|js|rs|swift)\b/g;
+/** Each model and the code files it names. */
+export function formalModels(): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const d of fs.readdirSync(FORMAL, { withFileTypes: true })) {
+    if (!d.isDirectory() || !fs.existsSync(path.join(FORMAL, d.name, 'check.mjs'))) continue;
+    const code = new Set<string>();
+    for (const f of fs.readdirSync(path.join(FORMAL, d.name), { recursive: true }) as string[]) {
+      const abs = path.join(FORMAL, d.name, f);
+      if (fs.statSync(abs).isFile()) for (const m of fs.readFileSync(abs, 'utf8').matchAll(CODE)) code.add(m[0]);
+    }
+    out.set(d.name, code);
+  }
+  // and the code that names a model
+  let named = '';
+  try {
+    named = execFileSync('git', ['grep', '-l', '-E', '--', 'formal/[a-z][a-z-]*', ':!formal', ':!docs', ':!*.md'], { cwd: REPO, encoding: 'utf8' });
+  } catch {
+    // none, or git cannot say: the models' own names stand
+  }
+  for (const f of named.split('\n').filter((f) => CODE_FILE.test(f)))
+    for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/\bformal\/([a-z][\w-]*)/g)) out.get(m[1])?.add(f);
+  return out;
+}
+/** The models a change reaches, by name (every one when git cannot say). `read`: a changed file's text, or null when
+ * it is gone. */
+export function reachesFormal(files: string[] | null, read: (f: string) => string | null = readHere): string[] {
+  const models = formalModels();
+  const all = [...models.keys()].sort();
+  if (files === null || files.some((f) => f === 'formal/tlc.mjs' || f === '.github/workflows/ci.yml' || f === 'scripts/changes.ts')) return all;
+  const ui = reachesUi(files);
+  const named = new Set<string>();
+  for (const f of files) {
+    if (f.startsWith('formal/') || !CODE_FILE.test(f)) continue;
+    for (const m of (read(f) ?? '').matchAll(/\bformal\/([a-z][\w-]*)/g)) named.add(m[1]);
+  }
+  return all.filter((n) => {
+    const code = models.get(n)!;
+    return files.some((f) => f.startsWith(`formal/${n}/`) || code.has(f)) || named.has(n) || (code.size === 0 && ui);
+  });
+}
+const CODE_FILE = /\.(?:ts|tsx|mjs|js|rs|swift)$/;
+const readHere = (f: string) => {
+  try {
+    return fs.readFileSync(path.join(REPO, f), 'utf8');
+  } catch {
+    return null;
+  }
+};
 
 /** Whether a change to these files can change the step's result (null: git cannot say, so yes). */
 export const reaches = (files: string[] | null, skip: { test: (f: string) => boolean }[]) => files === null || files.some((f) => !skip.some((r) => r.test(f)));
@@ -72,5 +114,5 @@ export const reaches = (files: string[] | null, skip: { test: (f: string) => boo
 if (import.meta.main) {
   const files = changedFiles(process.argv[2]);
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
-  console.log(`ci=${reachesCi(files)}\nui=${reachesUi(files)}\nsync=${reachesSync(files)}`);
+  console.log(`ci=${reachesCi(files)}\nui=${reachesUi(files)}\nformal=${JSON.stringify(reachesFormal(files))}`);
 }
