@@ -13,11 +13,12 @@
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
 //!   moga-gpu --source film.tsx --encode out.mp4 [--encoder auto|hardware|ffmpeg] [--codec h264|h265]
-//!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30]
+//!            [--crf 18 | --quality 0.65 | --bitrate 8000] [--keyframe 2] [--fps 30] [--sound mix.wav]
 //!
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same NV12 frames with libx264/libx265 instead.
-//! `--fps` is for a display list; a source has its own.
+//! `--fps` is for a display list; a source has its own. `--sound` is the film's mixed sound (any file with an audio
+//! track, as long as the film), written beside the picture as AAC.
 //!
 //! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
@@ -370,6 +371,7 @@ struct Export {
     rate: Option<encode::Rate>,
     keyframe: Option<f64>,
     fps: Option<f64>,
+    sound: Option<String>,
 }
 
 impl Export {
@@ -389,6 +391,7 @@ impl Export {
             "--bitrate" => self.rate = Some(encode::Rate::Bitrate(num(value(a)?, a)? as u32)),
             "--keyframe" => self.keyframe = Some(num(value(a)?, a)?),
             "--fps" => self.fps = Some(num(value(a)?, a)?),
+            "--sound" => self.sound = Some(value(a)?),
             _ => return Ok(false),
         }
         Ok(true)
@@ -416,6 +419,7 @@ impl Export {
         if let Some(k) = self.keyframe {
             s.keyframe = k;
         }
+        s.sound = self.sound.as_ref().map(Into::into);
         let prefer = encode::Prefer::parse(self.prefer.as_deref().unwrap_or("auto"))?;
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
         let t0 = Instant::now();

@@ -1,11 +1,11 @@
 //! Video decoded by AVFoundation (macOS and iOS): the platform's own decoder, in the app's own process, so the phone
 //! needs no ffmpeg. An `AVAssetReader` per clip reads the video track as BGRA pixel buffers backed by IOSurfaces (so
-//! the next step can hand them to Metal without a copy, `apple_surface.rs`); for now each frame is copied out.
+//! the renderer samples each one as a Metal texture where the decoder wrote it, `apple_surface.rs`): nothing is copied.
 //!
 //! Frame times come from the track's samples themselves (read once without decoding), so the frame behind each still
 //! is chosen by the same rule as on every other platform (`super::still_frames`).
 
-use super::{Backend, Decoder, Error, Layout, Picture, Timing, err, timing_of};
+use super::{Backend, Decoder, Error, Picture, Surface, Timing, err, timing_of};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
@@ -296,13 +296,13 @@ impl Decoder for Clip {
             if shown < index {
                 continue;
             }
-            return Ok(copy_out(&image, self.turn));
+            return Ok(Picture::on_surface(Surface(image), self.turn));
         }
     }
 }
 
 /// A BGRA pixel buffer's rows, packed.
-fn copy_out(pb: &objc2_core_video::CVPixelBuffer, turn: u8) -> Picture {
+pub(super) fn packed(pb: &objc2_core_video::CVPixelBuffer) -> Vec<u8> {
     unsafe {
         CVPixelBufferLockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly);
     }
@@ -319,5 +319,5 @@ fn copy_out(pb: &objc2_core_video::CVPixelBuffer, turn: u8) -> Picture {
     unsafe {
         CVPixelBufferUnlockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly);
     }
-    Picture::new(w as u32, h as u32, Layout::Bgra8, pixels, turn)
+    pixels
 }

@@ -1,0 +1,164 @@
+# Media: decoding, preview and export of video
+
+Date: 2026-12-12 · Status: decoding and the Apple encoder are on the `feature/wgpu` branch; the rest is the plan below
+
+How the engine reads pictures and video, shows them while a person edits, and writes a film out. The engine itself
+(scene, painter, passes, effects) is [gpu-engine.md](gpu-engine.md); this document owns the two seams beside it,
+`engine/src/media` (decode) and `engine/src/encode` (encode), and how frames cross between them and the GPU. Its
+sections there, [Pictures and video](gpu-engine.md#pictures-and-video) and
+[Export](gpu-engine.md#export-the-platforms-hardware-encoder), keep the measurements; this document keeps the
+decisions, who owns what, and what is left.
+
+## 1. Every platform decodes with its own decoder, behind one seam
+
+<a id="decode-seam"></a>
+_Accepted; built for macOS, Windows and the ffmpeg fallback._
+
+A `media::Backend` opens a clip as a `Decoder` that answers frame _i_; nothing else differs per platform. Which frame a
+still shows is chosen once, in Rust, from the clip's own frame times (`still_frames`), by the rule ffmpeg's fps filter
+uses and `ops/references.ts` (framesOf) gives the stage, so every backend shows the frame a render shows.
+`moga-media` (and `engine/media-check.ts` for the fixtures) holds a backend to ffmpeg's stills frame by frame, forward
+and shuffled.
+
+| platform      | decoder                                    | state                                                                                                                |
+| ------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| macOS, iOS    | AVFoundation, `AVAssetReader` (`apple.rs`) | exact on every fixture; open 13 ms, next frame 0.1–0.4 ms, seek 7–20 ms (M2 Pro)                                     |
+| Windows       | Media Foundation (`windows.rs`)            | exact; HEVC and ProRes fall back to ffmpeg when the system has no decoder; open 0.2–1 s, seek 40–100 ms (i5-12600KF) |
+| Linux, others | an ffmpeg process per clip (`ffmpeg.rs`)   | exact                                                                                                                |
+| Android       | MediaCodec (`android.rs`)                  | stub; mobile is paused                                                                                               |
+| the web       | WebCodecs in the page (`web.rs`)           | the page hands frames in (`Media::insert`)                                                                           |
+
+Why not ffmpeg everywhere: a phone cannot start a process, and the platform's decoder writes into GPU-shareable memory
+that ffmpeg's pipe never can.
+
+## 2. A decoded frame stays where the decoder wrote it
+
+<a id="zero-copy"></a>
+_Accepted; built on Apple._
+
+On Apple a frame is the decoder's own IOSurface-backed BGRA `CVPixelBuffer` (`media::Surface` on `Picture`), and the
+renderer samples it as a Metal texture made on that surface (`apple_surface::texture_from_pixel_buffer`, shared with
+the encoder): no copy to the CPU and none back. The renderer's texture keeps the `Picture` alive, so the buffer does not
+go back to the decoder's pool while the GPU may read it. `Picture::packed` copies the rows out only for what needs bytes
+(`moga-media`'s comparison, a device that is not Metal).
+
+Measured on a Mac mini M2 Pro (macOS 27.2), 300 consecutive frames of one full-frame H.264 clip drawn with no read
+back, against copying each frame out and uploading it: 1080p 575 frames/s against 318 (1.8×), peak resident memory
+54 MB against 153 MB; 4K 288 frames/s against 105 (2.7×), 108–129 MB against 504 MB. The pixels drawn are the same,
+bit for bit, and every fixture still shows the right frame forward and shuffled. A seek still costs far more than the
+next frame (83 ms a frame for a 4K list that jumps, 0.1 ms in order), which is what decoding ahead (section 3) is for.
+
+Windows is next: Media Foundation's DXGI device manager decodes into D3D11 textures, shared into wgpu's D3D12 device;
+the same interop serves the encoder (section 4). Android needs an `AHardwareBuffer` imported into Vulkan through
+wgpu-hal, which wgpu 29 has no API for.
+
+## 3. Preview: the engine decodes ahead; the stage keeps its own policy
+
+<a id="preview"></a>
+_Proposed._
+
+Today the Studio's preview is the stage page: video layers show ffmpeg's stills while paused and WebCodecs frames while
+playing (`runtime/footage.ts`, `runtime/preview-clips.ts`), and the live-or-bake work decides when a stretch is baked.
+The engine's own window (`moga-play`) draws a source to the screen with nothing read back.
+
+For the engine's preview to play video, its `Decoder` decodes ahead of the playhead on a thread of its own, a few frames
+deep, so a seek on Windows (40–100 ms) does not stall the frame that follows. Which frames are worth starting and when
+to give up is the live-or-bake work's policy on the stage side; the engine follows the same rule rather than a second
+one. How the engine's window enters the Studio belongs to the engine ([gpu-engine.md](gpu-engine.md)).
+
+## 4. Export: the engine draws, the platform's hardware encoder writes
+
+<a id="export"></a>
+_Accepted; built on Apple and the ffmpeg fallback._
+
+`engine/src/encode` turns the engine's frame into NV12 (BT.709 limited) on the GPU and hands the planes to the
+platform's encoder: VideoToolbox and AVAssetWriter on Apple with nothing read back, ffmpeg (libx264/libx265) where no
+hardware backend exists yet. Measurements and the CRF to Quality mapping are in
+[gpu-engine.md](gpu-engine.md#export-the-platforms-hardware-encoder).
+
+`render` (`ops/render.ts`) moves to it project by project: a project the engine draws exactly goes through the engine
+and the hardware encoder; anything else keeps today's route (Chromium capture, ffmpeg). The engine draws a project when it converts with `engine/convert.ts` reporting
+nothing missing or approximated, and `moga-gpu --source <tsx> --check` passes with no diagnostics and no missing media.
+Until projects are TSX themselves, the conversion runs at export time, cached by the project's content hash.
+
+## 5. Time is counted in integer ticks, frame rates are fractions
+
+<a id="ticks"></a>
+_Proposed; agreed with the time evaluation work, both sides (Rust and TypeScript) built here._
+
+Today a clip's frame times and a composition's frame rate are `f64` seconds, and which frame a still shows is rounded
+from them. Floating point lands just under a halfway point (24 fps footage at 60 fps, still 122 is 122.4999…), so the
+engine adds 1e-9 before rounding and `ops/references.ts` does not. A composition's `fps` is any decimal: 29.97 is
+stored as 29.97, not the broadcast rate 30000/1001, so a "29.97" export drifts from footage shot at 30000/1001.
+
+Premiere and FilmCraft count time in integer ticks, 254,016,000,000 a second (2¹² · 3⁴ · 5⁶ · 7²). It divides evenly by
+every frame rate in use (23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120: 24000/1001 is 10,594,584,000 ticks a frame),
+by the sample rates (44,100, 48,000, 96,000) and by the containers' time scales (90,000, 600, 15,360, 12,800, 1,000),
+so frame and sample boundaries are exact integers and comparisons need no tolerance. An `i64` holds about 420 days of
+ticks; a JavaScript number holds exact integers up to about 9.8 hours of them.
+
+The proposal:
+
+- A frame rate is a fraction `num/den`. 23.976, 29.97 and 59.94 (as typed, or as stored today) mean 24000/1001,
+  30000/1001 and 60000/1001.
+- Media timing (`media::Timing`) holds ticks, converted once from the container's own integer time stamps; a time scale
+  ticks do not divide (rare, such as 1/2997) is rounded to the nearest tick, once.
+- `still_frames` compares integers: still _k_ starts at `k · den · TICKS / num` and takes the frame by ffmpeg's rule with
+  exact halves, so the 1e-9 goes away; `framesOf` in TypeScript does the same.
+- Exports write the exact fraction as the container's rate, and drop-frame timecode for 29.97, 59.94 and 119.88 (a
+  rate over 1001 whose rounded base is a multiple of 30; 23.976 has none), dropping base / 15 frame numbers a minute.
+- Taken from FilmCraft (`craft-libs` `crates/time`, rev 5de3996): the frame a time falls in is
+  `floor(t · num / (TICKS · den))` and a frame's start `ceil(f · TICKS · den / num)`, with 128-bit products; a decimal
+  rate within 0.005 of a standard one is that fraction; an MP4, which stores only frame durations, gets its rate from
+  the mean of the durations near the median, snapped to a standard fraction within 0.5 % (phone footage stamped in
+  whole milliseconds reads as 30, not 29.94), else `n/1000`. MXF, AVI and Y4M store a fraction and keep it. Which
+  source frame a still shows stays ffmpeg's rule, so renders keep matching.
+- One small Rust module, `engine/src/time.rs`, holds `Rate { num, den }` and the tick helpers. Evaluation takes a
+  frame as (index, rate) and asks for `t = n · den / num` once per frame, so 29.97 never accumulates; eases and keys
+  stay in `f64` seconds, being continuous in `t`. Evaluation's video still (`eval/media.rs`) calls `still_frames`
+  rather than repeating the rule.
+- Compile snaps document times (`"80f"`, seconds, beats) to frames with the same fraction, so a key at `"48f"` lands on
+  the frame's boundary.
+
+## Ownership
+
+- This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`
+  and the picture path in `gpu.rs` (`Kind::Picture`, its textures), `moga-media`, `media-check.ts`,
+  `encode-compare.ts`, and `ops/render.ts`'s engine route.
+- The engine work owns everything else in `engine/` and how its window enters the Studio.
+- The live-or-bake work owns the stage's read-ahead and baked frames (`runtime/preview-frames.ts`,
+  `runtime/frame-budget.ts`, `ops/preview-rgba.ts`, `ops/registry/bake*`).
+- Frame time (section 5) is this work's on both sides: `engine/src/time.rs`, `still_frames`, and in TypeScript
+  `framesOf`, compile's `toFrames` and `fps` in the schema; the time evaluation work uses them. Its rule for read-ahead, which the engine
+  mirrors: keep a running average of how long one read takes, and while playing start reads only for frames at least
+  that far ahead of the playhead; drop reads for frames the playhead has passed.
+
+## Backlog (in order)
+
+1. ~~Zero-copy decode on Apple~~ (section 2).
+2. ~~**Sound in export.**~~ `encode::Settings::sound`, the mix from `ops/sound-mix.ts`: on Apple read as PCM by an
+   AVAssetReader and encoded to AAC by the writer, interleaved with the picture; ffmpeg takes it as a second input.
+   Both write 48 kHz stereo AAC ending with the last frame. In sync to the sample on the Mac mini, at no measurable cost
+   to the hardware path (184 frames/s with and without). Mixing itself still needs ffmpeg; on iOS it will need its own
+   mixer (AVAudioEngine offline, or a Rust one).
+3. **`render` through the engine** (section 4), then the CRF to Quality mapping checked on the example films (so far only
+   on `film.tsx` and `field.tsx`: 18 → 0.7, 26 → 0.6; Quality is coarse below 0.6).
+4. **Decode ahead** (section 3).
+5. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
+   tested on BEAR-PC; one interop for both directions (section 2).
+6. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
+   first, software only for what the hardware cannot do. Linux keeps the ffmpeg backend and asks it for hardware,
+   frames copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
+   into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
+   it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264. Lessons from
+   both: a decoder that fails mid-clip hands over to software (FilmCraft's `HybridDecoder`); a probe can promise more
+   than the driver does, so a failed open retries in software; VA-API copy-back needs libva 2.21 or later; render-node
+   numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
+   engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
+   with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
+7. **Integer ticks and fractional frame rates** (section 5), agreed with the time evaluation work first; this also
+   fixes `ops/references.ts` framesOf picking still 122 one frame early on 24 fps footage at 60 fps.
+8. **Smaller fixes**: Media Foundation's
+   slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
+   ffmpeg (26–30 dB apart in the worst frames).
+9. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
