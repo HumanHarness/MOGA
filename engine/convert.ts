@@ -20,7 +20,13 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
-import { alpha as iuAlpha, palette as iuPalette, rows, type Palette as IuPalette } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
+import {
+  alpha as iuAlpha,
+  bezier as iuBezier,
+  palette as iuPalette,
+  rows,
+  type Palette as IuPalette,
+} from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 
 const { values, positionals } = parseArgs({
@@ -900,6 +906,8 @@ const renamed: Record<string, Record<string, string>> = {
   'spec-table': { scale: 'zoom', step: 'pace' },
   'record-list': { scale: 'zoom', step: 'pace' },
   'boot-readout': { scale: 'zoom', step: 'pace' },
+  'ledger-table': { scale: 'zoom' },
+  'curve-plot': { step: 'pace' },
   'ticker-band': { speed: 'pace' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
@@ -987,6 +995,30 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
       cjkVals: r.map((c) => (cjk(c[2] ?? '') ? (c[2] ?? '') : '')),
     };
   }
+  // ledger-table: its header row, and its cells under it a row at a time, figures in `figs` and words in `words`
+  if (tag === 'ledger-table') {
+    const r = rows(String(a('cells') ?? schemaDefault(tag, 'cells') ?? ''));
+    const nc = Math.max(1, ...r.map((x) => x.length));
+    const body = r.slice(1).flatMap((x) => Array.from({ length: nc }, (_, j) => x[j] ?? ''));
+    const isFigure = (v: string) => /^[\d.,:%/+\-\s]+[A-Za-z%]*\s*[A-Za-z]*$/.test(v.trim()) && /\d/.test(v);
+    const fig = (v: string, j: number) => j % nc > 0 && isFigure(v);
+    return {
+      heads: Array.from({ length: nc }, (_, j) => r[0]?.[j] ?? ''),
+      words: body.map((v, j) => (fig(v, j) ? '' : v)),
+      figs: body.map((v, j) => (fig(v, j) ? v : '')),
+    };
+  }
+  // curve-plot: its curves, `LABEL|中文|curve`, each plotted as the stage plots it, `sz` square (curvePlot)
+  if (tag === 'curve-plot') {
+    const r = rows(String(a('curves') ?? schemaDefault(tag, 'curves') ?? ''));
+    const { sz } = curvePlot(a, r.length);
+    return {
+      labels: r.map((c) => c[0] ?? ''),
+      cns: r.map((c) => c[1] ?? ''),
+      kinds: r.map((c) => (['snap', 'mech', 'ease'].includes(c[2] ?? '') ? c[2]! : 'snap')),
+      paths: r.map((c) => curvePath(c[2] ?? 'snap', sz)),
+    };
+  }
   // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
   if (tag === 'record-list') {
     const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
@@ -1021,6 +1053,23 @@ function specTable(a: (k: string) => unknown, w = 0) {
   const cols = Array.from({ length: nc }, (_, j) => ({ x: lefts[j + off] ?? w, w: widths[j + off] ?? 0 }));
   const kind = (v: string) => (/[\u4e00-\u9fff]/.test(v) && v.length <= 8 ? 'cn' : /^[A-Z][A-Z0-9 /&.+-]*$/.test(v) ? 'en' : 'v');
   return { head, body, cols, kind };
+}
+
+/** curve-plot's square: its plots side by side across the box, 40 apart at 640 wide, at most half its height */
+function curvePlot(a: (k: string) => unknown, n: number) {
+  const W = Number(a('@w')) || 800,
+    H = Number(a('@h')) || 460;
+  const gap = 40 * (W / 640);
+  return { sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5) };
+}
+/** A cubic-bezier easing (snap, mech, ease, or x1,y1,x2,y2) plotted in a square `sz` wide, its start at the bottom left,
+ * at 48 steps across as the stage samples it. */
+function curvePath(curve: string, sz: number): string {
+  const named: Record<string, number[]> = { snap: [0.16, 1, 0.3, 1], mech: [0.7, 0, 0.2, 1], ease: [0.2, 0.7, 0.1, 1] };
+  const nums = curve.split(',').map(Number);
+  const [x1, y1, x2, y2] = nums.length === 4 && nums.every(Number.isFinite) ? nums : (named[curve] ?? named.snap!);
+  const fn = iuBezier(x1!, y1!, x2!, y2!);
+  return Array.from({ length: 49 }, (_, j) => `${j ? 'L' : 'M'}${((j / 48) * sz).toFixed(1)} ${(sz - fn(j / 48) * sz).toFixed(1)}`).join('');
 }
 
 /** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
@@ -1102,6 +1151,10 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
       words[`td${j}`] = String(raw.includes('.') ? Math.min(2, raw.split('.')[1]!.length) : 0);
     }
   }
+  if (tag === 'curve-plot') {
+    const n = rows(String(a('curves') ?? schemaDefault(tag, 'curves') ?? '')).length;
+    words.sz = String(curvePlot(a, n).sz);
+  }
   if (tag === 'section-head') {
     // the mark lies on the Chinese title when it holds the words, else on the body
     const mark = String(a('mark') ?? '');
@@ -1135,7 +1188,8 @@ function libraryComponent(
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
-      const raw = a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => a(n0, k))[d.name] : undefined);
+      const raw =
+        a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k)))[d.name] : undefined);
       const v = Array.isArray(raw) ? raw.map(String) : null;
       if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
       continue;
