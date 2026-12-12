@@ -1,0 +1,490 @@
+# GPU engine
+
+Date: 2026-12-11 · Status: prototype (on the `feature/wgpu` branch, not on main)
+
+## Context
+
+The stage is a web page. The Studio's preview, every render, the web version and the Hub's previews draw a frame with
+Chromium or WebKit's DOM and CSS (`runtime/runtime.ts`). That gives MOGA three things for free: what an LLM writes well
+(HTML, CSS, JSX components), text layout, and one picture in every browser. It also costs what #877 and the
+`bench/studio-metal` trial measured: a WK page on a four-track 4K scene used about twice the CPU per frame of a native
+Metal path, and its frames carry no presentation receipt.
+
+The question asked: can MOGA draw its frames with its own wgpu engine instead, everywhere, including the web, and keep
+what made HTML the right choice for code-to-video?
+
+## What the prototype shows
+
+`engine/` is one Rust crate on wgpu 29 (the version `nsh-gpu` 0.9 uses) with two targets:
+
+- **Native**, no window: `moga-gpu` draws display lists to PNG (Vulkan, Metal or DX12; lavapipe on a machine with no
+  GPU, so it keeps MOGA's headless rule).
+- **Browser**: the same crate compiled to Wasm (`wasm-bindgen`, 3.2 MB, 1.0 MB gzipped) draws into a canvas over
+  WebGPU.
+
+The document is still read by TypeScript. `engine/display-list.ts` samples a composition at a frame with the same core
+the stage uses (`compile`, `groupsAt`, `layerProps`, `cameraProps`, `project`) and hands the engine a flat list of
+boxes, paths, texts and pushes with every value resolved. The engine knows nothing of time, keyframes, springs or
+tokens. This is the "paint" fold of the render plan (`render-graph.md`): one plan, a DOM backend and a GPU backend.
+
+### The renderer is MOGA's own
+
+An earlier version of the prototype drew with Vello. Vello is gone: its colours did not match the stage, and the
+engine has to own every pixel. The renderer (`engine/src/gpu.rs`, `engine/src/shaders.wgsl`) is three small pipelines
+and a present pass:
+
+- **Boxes** are rounded rectangles drawn from a signed distance in the box's own space, so a rotated or scaled box
+  keeps a one-pixel edge. A border is drawn inside the box, as CSS draws it.
+- **Paths and glyphs** are flattened to line segments on the CPU (kurbo, 0.1 px tolerance; strokes expanded with
+  round joins and caps) and each pixel of a path's bounds sums the exact area each segment covers (non-zero winding).
+  This is analytic coverage like Skia's, which is why edges agree with Chromium's. Lyon tessellation with MSAA was the
+  other plan; it gives 4 or 8 coverage levels per pixel where the browser has 256, and needs a resolve. Coverage costs
+  a loop over the path's segments per pixel, so very long paths will need their segments binned into tiles.
+- **Layers**: an opacity or a clip pushes an offscreen texture, drawn back over its parent with the clip's coverage.
+- **The working texture is RGBA16F.** Every pass draws into 16-bit float textures; a present pass writes the frame out
+  as 8-bit sRGB. Blending happens in sRGB-encoded values by default, as a browser composites CSS, so frames match the
+  stage. `Blend::Linear` (`moga-gpu --linear`) linearises colours first and encodes once at the end: light adds up
+  and colours meet without dark fringes, but edges no longer match the stage. Which one a project uses is a later
+  decision; the working texture already has room for linear light and for wide-gamut colour.
+
+Glyph outlines come from skrifa and are cached per font, glyph, size and variation. Colour glyphs (emoji) are not
+drawn yet; they will be textures.
+
+### Fonts
+
+The engine draws with the faces the stage loads, read from the stylesheets `runtime/stage.html` links: fontsource's
+Roboto, Noto Sans SC, Noto Serif and JetBrains Mono, and Google Sans Flex from `runtime/m3e.css`. Each `@font-face` is
+registered with its family, weight, style and unicode-range (`engine/fonts.ts`, Fontique's overrides), so a family
+made of subsets is composed as a browser composes it, and only the subsets the frames use are loaded, as
+`runtime/fonts-load.ts` does for the stage. These shipped faces are the default, so Chinese is drawn the same on every
+machine. A family that no shipped face has is looked up among the device's own fonts (Core Text on macOS, DirectWrite
+on Windows, fontconfig on Linux, through Fontique), with the project's language deciding which CJK forms a fallback
+uses (简体, 繁體, 日本語). The browser build cannot reach device fonts, so there a device family falls back to the
+shipped faces.
+
+Text is laid out by Parley with the stage's `.layer.text` rules (line height 1.15, letter spacing −0.01em, no wrap
+unless a width is set) and quantised as Blink lays text out: the first available font's ascent and descent are
+rounded to whole pixels and the half leading above the baseline is floored, so a line of Chinese and Latin sits on
+the browser's baseline whichever face each character comes from.
+
+### Measured
+
+Measured on 2026-12-11 in a cloud container with no GPU (lavapipe and SwiftShader, so pixels count and speed does
+not). `film` is shapes and Google Sans Flex text with springs on scale, opacity, position and rotation; `zh` is a dark
+panel with a bold Chinese title, a wrapped paragraph of Chinese and English, and a line in a device font:
+
+| Comparison                                       | Frames                   | PSNR         | Pixels off by ≥ 12/255 |
+| ------------------------------------------------ | ------------------------ | ------------ | ---------------------- |
+| Stage (`moga still`, Chromium) vs engine, native | `film` 0, 6, 12 (shapes) | 57.4–60.5 dB | 0.02–0.03 %            |
+| Stage vs engine, native, with text on screen     | `film` 24 … 119          | 44.5–47.0 dB | about 0.2 %            |
+| Stage vs engine, native, Chinese                 | `zh` 0, 30, 89           | 39.6–42.4 dB | 0.3–0.5 %              |
+| Engine native (Vulkan) vs engine Wasm (WebGPU)   | `film` 0, 60, 119        | 70.4–74.3 dB | 0 (worst 1/255)        |
+
+What is left between the stage and the engine is anti-aliasing at glyph edges: the browser hints and positions glyphs
+with FreeType, the engine draws unhinted outlines. Before the shipped faces were registered with their weights, `zh`
+was at 20 dB, because the engine fell back to another Chinese face and the bold title came out regular. In the browser
+build `zh` differs from native in the device-font line only, which the browser build draws with a shipped face.
+
+On a real GPU (Mac mini, Apple M2 Pro, Metal, 1920×1080, 2026-12-11) a frame takes about 3 ms to draw and read
+back, most of it the read back, and 0.1 ms (`film`) to 0.25 ms (`zh`) to turn into GPU primitives on the CPU; the
+engine draws 280–400 frames per second with the machine busy with other work. Linear light costs nothing measurable.
+Start-up is 9–13 ms, 260 ms the first time Metal compiles the pipelines. Against the stage on the same Mac: `film`
+47.1–58.4 dB, `zh` 40.3–42.8 dB, the same as in the container.
+
+**Same scene, same Mac.** On the 1,331-shape motion poster (`pnpm ui:heavy`'s project), on the Mac mini: the DOM
+stage paints 21 frames a second in Chromium and 5.8 in WebKit (iPad profile). The engine, compiling the source itself
+and presenting to a window with nothing read back (`moga-play`, on a generated poster of the same size: 1,331 shapes,
+160,000 segments a frame), draws a frame in 3.1 ms median, 294 frames a second, about 14 times Chromium and 50 times
+WebKit; with vsync it holds the display's 144 Hz with 3.3 ms of CPU a frame. Sampling the source costs 0.5 ms a
+frame, compiling it 12–25 ms once.
+
+On lavapipe (4 CPU cores) the engine draws `film` at 75 frames per second at 1920×1080 with the RGBA16F working
+texture, 85 with an 8-bit one: the cost of 16-bit float blending on a CPU rasteriser, which a GPU does not pay the same
+way. In SwiftShader the browser build plays at the display's rate with 0.4 ms of script per frame.
+
+Of the 1,701 elements and groups in `examples/*` (eight frames of every composition, `node engine/coverage.ts
+examples/*`), the engine draws 985 exactly. The rest, by first reason:
+
+| Left out                                             | Count |
+| ---------------------------------------------------- | ----: |
+| component elements (project code, DOM)               |   317 |
+| clip                                                 |    94 |
+| typing or split text                                 |    83 |
+| motion blur                                          |    68 |
+| group ground                                         |    48 |
+| transitions                                          |    36 |
+| nested composition elements                          |    28 |
+| a path drawn along its length (`draw`)               |    26 |
+| pictures, video, code pages, depth of field, shadows |    13 |
+
+Everything but the first row is a feature of the engine to write (clips, masks and blur are layers and passes; typing
+and split text are glyph ranges; video is an imported texture, IOSurface natively and WebCodecs `VideoFrame` on the
+web). The first row is the real question.
+
+## Pictures and video
+
+Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
+on macOS and iOS, MediaCodec on Android (not written yet), WebCodecs in the page on the web (the page hands frames in),
+and an ffmpeg process as the fallback on Linux and Windows. What is shared is the part that makes frames exact: which
+frame of a clip a still shows is chosen in Rust from the clip's frame times (`still_frames`), by the rule ffmpeg's fps
+filter uses and `ops/references.ts` gives the stage, so every backend shows the frame a render shows. A backend only
+decodes frame _i_. `moga-media` checks one against ffmpeg's stills, frame by frame, forward and shuffled (seeking).
+
+Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. A frame reaches the GPU as bytes uploaded to a
+texture for now; on Apple the decoder already asks for IOSurface-backed BGRA buffers, so the next step hands them to
+Metal without a copy (`apple_surface.rs`, shared with the hardware encoder). wgpu 29 has no import for MediaCodec's
+`AHardwareBuffer`; Android will need a Vulkan import through wgpu-hal or a copy a frame.
+
+A picture is drawn as a box is (fill, rounded corners, border) with the picture fitted inside its border as CSS
+`object-fit` fits it, turned as the file says (a phone video stored on its side). Its data shares the boxes' storage
+buffer: a fifth storage buffer is past what downlevel devices promise.
+
+## The web
+
+The engine runs in the browser as Wasm on WebGPU, which Chrome and Edge (113+), Safari 26 and Firefox (141+ on
+Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 and a Qualcomm or ARM GPU. The engine uses
+storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
+same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
+
+The page compiles and samples the source in Wasm, as natively, and draws into the canvas's preferred format. On the
+Mac mini (M2 Pro) the 1,331-shape poster plays at 194.6 fps in Chromium (5.05 ms of script per frame; the DOM stage
+manages 21 fps) and at WebKit's 72 fps requestAnimationFrame cap (5.58 ms; the DOM stage manages 5.8 fps). Script
+per frame is about twice the native CPU time (2.6 ms); caching segments that do not change between frames and Wasm
+SIMD are where to take it next.
+
+## Components and code: the engine's own element format
+
+The 317 component elements are not made to work. A component that builds its own DOM is not drawn by the engine, and
+the engine grows no DOM compatibility for it. Instead the engine gets an element format of its own that AI writes well,
+and existing components are rewritten into it, by AI, in bulk.
+
+- **What AI writes looks like TSX with a subset of CSS.** Nodes (box, text, path, image, group) with flex layout and
+  the CSS properties the engine draws. It compiles to the engine's own representation in memory (Rust types), which is
+  what the engine evaluates and draws; AI never writes it.
+- **What is not supported fails loudly.** The compiler names the property, the node and what to write instead, and a
+  rendered frame comes back with every check, so an agent can see what it drew and fix it without a person. The
+  rewrite of the existing components is that loop run over each one.
+- **The Code layer.** A layer whose content is such a format file. It declares its parameters as a Blender geometry
+  node group declares its interface: type, default, range, group (for the panel), and a stable id kept apart from the
+  display name. The engine reads which ones vary and which can be keyframed, and shows those as tracks on the layer in the
+  timeline. Keyframes are the AI's to set and the user's to adjust. Parameter ids are stable: when the AI edits the
+  code, keyframes the user set on a parameter stay on it. Inside one layer the AI can write several nodes wired into
+  a small node graph and expose only the parameters it chooses on the layer.
+- **Errors and lint, in Rust.** The format's parser and lint are Rust, in the engine crate, so the same checks run
+  natively, in Wasm and behind MCP. Every error names its line, column and parameter, and what was expected (a type,
+  a range, a list of values). A misspelt name gets "did you mean `xxx`"; an unsupported construct gets the supported
+  way to write it. Small slips (a missing unit, a colour in another notation) are fixed by lint, which says what it
+  changed. Every error and fix is also written as structured JSON, so an agent reads them through MCP and fixes the
+  code itself.
+- **Parameter ids are stable, not permanent.** Stable means an id is never changed by accident; a parameter can still
+  be deleted on purpose. The engine compares the parameter ids of the old and new version of a layer's code to tell
+  what happened:
+  - **Renamed:** only the display name changes; the id and its keyframes stay.
+  - **Deleted:** the id is gone. If it had keyframes, the edit says first how many will be deleted, and it can be
+    undone.
+  - **Type changed:** keyframes are converted where the types allow it (a number to a length, say); otherwise the edit
+    says which keyframes will be cleared.
+  - **Lint warns** when an AI rewrite drops one id and adds another that looks like the same parameter (same name or
+    type, the old one keyframed): the usual way keyframes would be lost by accident.
+- **Effects as shader nodes.** What CSS filters and WebGL code layers do today becomes WGSL passes the engine runs
+  between layers, nodes in the same graph.
+- **WebKit later, as a plugin.** Once the engine is stable, an `html` element (a frozen website, a three.js page) can
+  be drawn by an offscreen WebView baked into a texture and fed into the render graph. Nothing else waits for it.
+
+## The minimal core
+
+The engine starts from the smallest set of things it draws, and everything else is written in the format itself.
+AI's freedom is the point: at bottom everything is a path, so anything can be drawn procedurally, and effects are
+nodes laid over it.
+
+1. **The atoms are kinds of data, not draw calls** (revised after reading Caddis). A path is a geometric value that
+   can be worked on: boolean operations, offset, trim and warp, all before anything is drawn. Text carries its layout
+   result (each line, glyph and its position), so each character can be animated, and text can be turned into a path.
+   Pictures and video are images; shaders make or change images. Fill and stroke are set where a value is drawn, in a
+   `Draw` step, so one path can be drawn many times in different ways. A circle, a rectangle or an M3 shape is a
+   standard library element written in the same language that outputs a path, with the same standing as an element an
+   agent or a user writes. Custom elements break down, layer by layer, into these kinds, as React components end in
+   `div` and `svg`. (The prototype's first path makers are `<Rect>`, `<Ellipse>`, `<Polygon>` and `<Star>`: each builds a curve from
+   its parameters, cached by their values, and draws it with the same coverage shader as any path
+   (`engine/fixture/source/stdlib.tsx`). Paths are values: `<Union>`, `<Intersect>`, `<Subtract>` and `<Xor>`
+   combine their children's paths (each placed by its own x, y, rotate, scale), `offset` grows or shrinks any path
+   with round corners, and `trimStart`/`trimEnd` cut it by length; the element that holds the result draws it with
+   its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
+   operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
+   a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
+   Any other outline is `<Path d>` (SVG path data, parsed once when the source is compiled). There is no built-in
+   house shape: the M3 Expressive shapes are an ordinary component library of paths (`engine/library/m3e`,
+   generated from the component's own code), imported like any component. A plain filled `<Rect>` is drawn by its
+   signed distance, not as a path; that is the renderer's choice, not an element.)
+   - **Morph is a path operation**, not a property of a shape: `<Morph progress>` turns its children, any outlines
+     (path makers, `<Path>`, combiners, groups and placed components of them), into one another in order, 0 the first
+     and n − 1 the last. Each contour is resampled by length, contours pair by size (a missing one grows from a
+     point), and each is turned and started where its points travel least. The matching is kept for each set of
+     shapes; a frame only blends points, and at a whole number the morph draws the child's own path
+     (`engine/fixture/source/morph.tsx`). The poster's 1,331 shapes are 1,331 morphs between library components.
+   - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
+     Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
+     one instanced draw on the GPU. The prototype's first form is `<Repeat count columns gap>`: copies of its children on a
+     grid, each reading its index as `i` in `(t, i) => …` (with `rand(i)` for a scatter that is the same every frame).
+     Copies of one path share one set of segments, flattened once in the path's own units; the path shader places
+     each copy by its matrix (`engine/fixture/source/field.tsx`: 3,520 stars; on the Mac mini (M2 Pro, Metal) 455 fps on screen with 1.8 ms
+     of CPU per frame, and 6.8 ms to draw and read back a 1920 × 1080 frame).
+   - **Containers** are built in: a group or a nested composition, with a time range (start, trim, speed), a blend
+     mode, a mask (by alpha or luma, from any path or layer) and a transform. In the prototype `<Group>` takes `start`, `duration`,
+     `speed` and `offset` (its children see `(t − start) · speed + offset`, and nothing draws outside its range),
+     `blend` (normal, multiply, screen, add, as fixed-function GPU blend states; multiply is exact over an opaque
+     backdrop) and `mask` (alpha, luma, inverse: its first child is the mask, drawn into a layer of its own, and the
+     rest is drawn into the next and laid over through it) (`engine/fixture/source/containers.tsx`).
+2. **Performance.** When one shape is drawn many times, the engine instances it on the GPU on its own. A path built
+   procedurally every frame costs CPU to flatten, which the engine must keep in view (caching by shape, flattening on
+   the GPU). A standard library element written in code is cached by the values of its parameters, not by
+   its source text, so a thousand stars with three distinct sizes flatten three times.
+3. **Imports are static**, at the top of a file, never a path built at run time. Lint draws the whole dependency graph
+   without running anything, and a cycle is an error.
+4. **What can be keyframed.** A value written on a standard library element can be keyframed as it is. A custom
+   element shows only the parameters it declares, so the timeline does not fill with tracks nobody wants.
+
+   In the prototype a component is a file: `export const params = { size: { type: "number", default: 80, min, max,
+   group, id }, color: { type: "color", … } }` and `export default () => (<Group id="root">…</Group>)`, whose values
+   may name a parameter (`w={size * 2.4}`, `fill={color}`, `rotate={t => t * spin}`). Another file places it after
+   `import Badge from "./parts/badge.tsx"` as `<Badge id="b" size={[…keys…]} color="#c94f6d" />`: an instance takes
+   a group's own attributes (place, time, blend, mask) and the declared parameters, each a fixed value, keys or an
+   expression, and nothing else (did-you-mean on a slip). The compiler reads files through a callback, compiles each
+   component once, names the file in diagnostics from it, and reports a cycle with its chain
+   (`a.tsx → b.tsx → a.tsx`). Compiled alone, a component answers its parameters as JSON for the timeline
+   (`engine/fixture/source/badges.tsx`, `parts/badge.tsx`).
+
+5. **A value takes one of three forms**, and the editor treats each its own way: a fixed value (`r: 40`, dragged), a
+   keyframe list (`r: [{ at: 0, value: 40 }, { at: 1, value: 80 }]`, keyed in the timeline), or an expression of `t`
+   (`r: t => 40 + 10 * sin(t)`, shown but not dragged, like an After Effects expression). The
+   prototype compiles all three; an expression may use `t`, `PI`, + - * / %, parentheses and `sin`, `cos`, `abs`,
+   `min`, `max`, `floor`, `pow`, `sqrt`, `clamp`, `mix` (with or without `Math.`), and lint names anything else with a
+   did-you-mean. This follows Blender's driver "simple expressions": a restricted syntax that never runs a script,
+   compiled once to a small stack program (constants folded), and marked by whether it reads `t`. One that does not
+   is the same at every time; lint says to write the number, and a cache can keep it.
+   - **Keyframes follow Caddis's model**: four interpolations per key (hold, linear, smooth, bezier), three handle modes
+     (auto, linked, broken), spatial curves for positions (the path between two keys is itself a curve that can be
+     edited), and named easing presets. The prototype's `ease` names and `spring` become presets on top of that model.
+6. **A frame depends only on `t`.** Nothing is kept from one frame to the next, so any time can be drawn on its own
+   and preview and export agree. An effect that needs state across frames (particles, feedback) is a Solver node. A
+   Solver has a fixed seed and a fixed step, and declares a warm-up time (how long it runs before its first visible
+   frame). Moving back in time recomputes it from the start or from the nearest checkpoint, so a frame comes out the
+   same whichever way the playhead arrived.
+
+This is the starting point. Caddis has been read (point 1, the cache in point 2, the keyframe model in point 5), and
+so have Blender, Unity, Unreal and Godot (the expression syntax in point 5, the Solver in point 6, the parameter
+interface in the Code layer).
+
+**AI edits the file; MCP shows what came of it.** The popular Blender MCP servers, the official one included, make
+every change by running arbitrary Python, and their troubles come from that: security holes, timeouts on the main
+thread, and mistakes from a hidden "current frame". Unity's and Unreal's tools keep splitting (Unreal's official
+server has 830, found only through search). MOGA parses the source and never runs it, so none of that applies; MCP
+reads back diagnostics, values and frames. Its value query is batched: several elements at several times in one
+call (a Unity community server measured 30+ calls falling to 2 or 3 this way).
+
+## The project is code
+
+The project's only source is code, kept like a codebase: compositions, tracks, keyframes, nesting, the timeline,
+media references and what is drawn are all written in one strict format. The engine compiles it in Rust, in the same process
+that draws, to its own representation in memory: no JSON and no strings between the source and the GPU. That
+representation can be written out as JSON for MCP and for debugging, and cached in a binary form, but nobody edits it.
+
+- **A TSX subset, parsed for real.** The Rust side parses it with an existing TSX parser (oxc), lints it and compiles
+  it. The engine runs no JavaScript: it knows the subset, and anything outside it is an error with the line, the
+  column and the supported way to write it.
+- **Two-way editing.** Everything declarative (compositions, tracks, keyframes, nesting, timing) is written as
+  literals that can be written back. When the user drags a keyframe in the timeline, only that value's characters in
+  the source change; formatting and comments stay. A value computed by a loop or a function cannot be dragged. That
+  kind of procedural work goes in a Code layer, and is keyframed only through the parameters it declares.
+- **Every call has a fixed id.** Elements, tracks, keyframes and parameters carry an `id` literal. Lint adds one where
+  it is missing. Edits in either direction are found by id, not by position, so a timeline edit and a code edit can
+  meet in the same file.
+
+### How write-back finds the source: spans, not a reprint
+
+The compiler keeps a source map next to what it compiles. For every value that can be edited it records the id of
+its call, the path to the value (`card/opacity/keyframes/2/value`, say), and the byte span of the literal in the file
+(oxc gives every node a span). A value that is not a literal is recorded as computed, with the span of the
+expression, so the editor shows it and does not let it be dragged.
+
+A timeline edit becomes a list of splices: the new literal printed in the source's own style, written over the old
+span. Adding a keyframe inserts a literal after the last one in the same array. Deleting one removes its span and the
+comma beside it. The file is never reprinted, so formatting, comments and the order of things stay as the author left
+them. After each edit the file is parsed again (cheap with oxc; to be measured on large projects), which refreshes
+every span, so offsets never go stale. If the source changed since the map was made, the edit is applied by id to
+the new parse; if the id is gone, the edit fails and says so.
+
+### What is borrowed from anime.js (5.0.1)
+
+- Each way of writing an animation is expanded when it is compiled into one chain of tweens, so the picture is a pure
+  function of time: any frame can be drawn on its own, in any order.
+- Springs are solved in closed form and expose only `bounce` and `duration`.
+- Randomness takes a seed. `stagger` is a built-in node with a seed.
+- Timeline positions keep anime.js's forms: `'<'`, `'<<+=250'` and labels.
+- A Code layer's parameters go straight into the GPU's uniforms. A vector becomes x, y and z tracks.
+- Not borrowed: guessing types and units at run time, a misspelt ease silently becoming linear, and starting from the
+  current value when no start is written (which makes a frame depend on what came before it). Each of these is a lint
+  error, or takes the default the parameter declares.
+
+### How this relates to the timeline work on the current JSON
+
+Today a project is JSON documents and operations edit them (`ops/`, the MCP and CLI surface). The timeline work on
+`feat/timeline` builds operations and Studio views on that JSON. That work carries over: an operation already says
+what changes by id ("move keyframe 2 of card.opacity to 1.2 s"), and that is the same thing a source edit needs. In
+the code model an operation is applied through the source map as splices instead of as a JSON patch, and the Studio's
+timeline reads the compiled representation plus the map. The operations, their ids and the timeline UI stay; what sits under
+them changes. The new format is a breaking change, planned as MOGA 1.0.0: old projects are not read by the new
+engine. A converter turns a project of today's JSON into the TSX format once, and checks its output by compiling it
+and drawing the same frames.
+
+## Open questions before any further step
+
+- **Speed on real GPUs.** The numbers above come from CPU rasterisers. The next measurement is `moga-gpu` on Metal and
+  the Wasm build in Safari and Chrome on the same Mac, against the WK stage, on the `bench/studio-metal` scenes.
+- **Linear light or browser blending.** The working texture supports both; a project, or the whole product, has to
+  pick one, and linear light gives up matching the DOM stage.
+- **Hinting.** Whether the engine should hint glyphs as FreeType does on Linux, or stay unhinted as macOS draws, decides
+  how close Chinese can get to the stage on each OS.
+- **The pixel oracle.** Frame keys and caches (`core/frame-keyer.ts`) describe pictures; a second backend needs the
+  monkey's pixel oracle to run per backend.
+
+## Parameters a person can tune in what an AI wrote (accepted, not built)
+
+An AI writes an effect as TSX; a person tunes it without reading the code. Reference prototype (direction D, the
+parameter panel at the centre): https://claude.ai/artifact/VBG3hdsTPGEBjC79DQhGWK
+
+1. **Declared parameters.** When an AI writes an effect it declares its key numbers as parameters (type, default,
+   range, group, a stable id) through the component `params` interface the format already has.
+2. **Promote a literal.** The compiler lists the literal numbers in expressions and keyframes; a person promotes one to
+   a parameter in one step.
+3. **The panel is the interface.** The Studio shows only that set of parameters (sliders, swatches, curves). Each change
+   is written back to the one value in the TSX it stands for, through the source spans (see "How write-back finds the
+   source").
+4. **No locks; every step can be undone.** A person and an AI edit the same file the way people share a document:
+   anyone can change anything, and any edit, an AI's included, can be undone. Two light rules keep an AI from quietly
+   undoing a person's tuning: the edit history already records who changed each value, and an AI rewriting an effect
+   keeps the values a person changed unless asked to change them; and each AI edit carries a one-line note that names
+   any value a person had changed, so the person sees at a glance whether to undo it.
+
+Accepted from the prototype: keyframes are written as `kf(t)`. (`kf(t)` replaces the `[{ at, value }]` keys the engine
+reads today; the converter follows.) The prototype's `locked` marker and "hand back to AI" action were dropped in
+favour of point 4.
+
+## Coverage against Caddis's ~180 nodes (accepted plan)
+
+Each category is mapped in the prototype's notes page (link above). Roughly:
+
+- **A third: `t` expressions and code.** Math, time, loops, transforms. No elements of their own.
+- **A third: the TSX standard library.** Components built from the basic elements: shapes, shape operations, point
+  sets, fields, text.
+- **A third: built into the engine, done properly first.** Multi-pass blur, glow, lens blur, motion blur, colour
+  management, video decode and encode, particle simulation, tracking, optical flow.
+
+## Backlog (in order; this list is the record of what is left)
+
+Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and
+clip, compositions as components, audio, the old-project converter (`engine/convert.ts`) and the comparison
+(`engine/compare.ts --source`), motion blur, Gaussian blur, depth of field and per-unit text blur, nested compositions
+keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
+
+1. **moga-promo gaps the converter still reports:** ~~`m3e-icon-button` (like/dislike) from basics~~ (done);
+   ~~typing and caret~~ (done); per-unit font weight.
+2. **Morph cost:** cache each Morph's children by their parameters (the poster lost 22% on the Mac: 313 → 244 fps).
+3. **extract taste (`kiko-promo-film` on the Hub, kept unmodified on the Mac at
+   `~/code/moga-bench-projects/kiko-promo-film`):** its 8 project components (pill-headline, kiko-agent, chat-bubble,
+   studio-window, taste-card, web-preview, night-ground) rewritten as TSX from basics; adjustment layers with a LUT
+   (`media/luts/moga-indigo.cube`) as an engine colour operation; the 3D turn of kiko-agent (yaw, pitch).
+4. **Side-by-side videos:** render the old route (`moga still`/render, frame-exact) and the engine from the same
+   project, frame for frame, for both benchmark projects; performance on the Mac (Metal) and BEAR-PC.
+5. **Parameters a person can tune** (section above), then `kf(t)` keys and the converter writing authored eases
+   instead of per-frame keys.
+6. **Engine built-ins from the coverage plan:** glow, lens blur (beyond the Gaussian), colour management, particles,
+   tracking, optical flow.
+7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
+   render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
+   document and the Rust compile step.
+8. **Syncing TSX projects in the cloud, edit by edit.** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
+   sends changes by property, the last write winning. A whole TSX file synced as one value would lose one person's
+   edit whenever two people change the same file. To weigh: (a) the room syncs the parsed structure, each element and
+   parameter matched by a stable id, and the compiler writes it back to TSX (the spans write-back already uses); (b)
+   the room merges the text collaboratively; (c) a Git-style three-way merge on structure: the shadow (the last
+   version the device and the room agreed on) is the common ancestor, and the merge matches the parsed structure by
+   stable id rather than comparing lines. Edits to different parameters of one element both survive (a line diff
+   conflicts when one person changes the `size` of `<Star size={40} color="red" />` and another its `color`); only one
+   parameter changed twice is a real conflict, settled by the later write winning and the other side told. Text diff
+   is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
+   their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
+   same sync as a person's.
+9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
+   (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
+   stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
+10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled). A
+    candidate, adopted only after an A/B test (see item 11).
+    1. A person or an AI writes only a `shade(uv)` function; the engine generates the bindings, the time input and the
+       entry point. Its declared parameters go to the parameters panel (`defineParams`).
+    2. Our compile and lint check parses and validates it with naga, which needs no GPU, so it runs on the server, the
+       command line and Wasm. An AI gets structured errors: file, line, column, message and span.
+    3. A shader that fails to compile keeps rendering with its last version that compiled.
+    4. The cache key is the source, the generated wrapper, the naga and wgpu versions and the backend together; on
+       Vulkan, wgpu's pipeline cache as well.
+    5. Platforms: iOS through naga to MSL, tested against Metal's limits; Android on Vulkan first, with fewer features
+       when it falls back to GLES; on the web the browser compiles the WGSL, but naga still runs so every platform
+       reports the same errors.
+    6. Code that depends on resolution (`textureLoad`, `textureDimensions`) is discouraged; one that uses it renders at
+       1:1 pixels.
+    7. Optional: import Shadertoy GLSL through naga's GLSL front end.
+    8. Open: Caddis shows no guard against a shader that loops forever beyond the system's GPU timeout; ours is still
+       to be decided.
+11. **Lessons from other wgpu renderers** (a survey of Vello/vello_gpu, Graphite, Bevy, Rerun's re_renderer, rend3, Iced,
+    GPUI, Ruffle and glyphon/cosmic-text, written without reading `engine/`; estimates are theirs, and each point
+    says where the engine stands today).
+
+    **Candidates, not a plan.** Nothing here (or in item 10) is copied as is. Each point is first measured before and
+    after on MOGA's own scenes (the poster, moga-promo, extract taste): frame time on the Mac (Metal) and on a
+    phone-class device, GPU memory, and, for pictures that should not change, the pixel difference or PSNR against
+    today's output. It is adopted only when the gain is clear and worth its cost; otherwise its results are written
+    down here and it is dropped. Each point names the measure that decides it.
+    1. **Data textures for GLES and WebGL2** (1–2 weeks). The pipelines read five storage buffers today (`gpu.rs`
+       bind group 0; pictures already share the boxes' buffer to stay inside downlevel limits). Put the records in an
+       `Rgba32Uint` texture read with `textureLoad` (width a power of two, rows wrapped, at most 4096), as vello_gpu,
+       re_renderer and GPUI do; GPUI shares one record layout between both shaders and pins it with a unit test.
+       Fallback: chunked uniform arrays (at most 4 KiB a block on WebGL2). This is also the web's WebGL2 path: Rerun
+       uses WebGL by default on Firefox and Safari, and Graphite uses WebGL2. Decided by: runs on GLES/WebGL2 at all, then frame time against storage buffers where both run; pixels unchanged.
+    2. **Texture lifetimes in a render graph, reused within a frame** (1–2 weeks). Today the working textures are kept
+       by nesting depth at the frame's size (`Rgba16Float`). Each pass declares its inputs and outputs, intermediate
+       textures are lent from first to last use (rend3) and a pass with no output is dropped; with vello_gpu's
+       odd/even pages by depth and Graphite's 64 px size buckets. Saves the most memory on phones. Decided by: GPU memory on a phone-class device for scenes with nested layers and blur; frame time no worse.
+    3. **A resource pool across frames with a byte budget** (days). Rerun's reference-counted pool: reused the next
+       frame when the description matches, otherwise destroyed a frame later; bytes counted, capped on phones. Not
+       Ruffle's dropping of the offscreen pool every frame. (Pictures already live two frames past their last use.) Decided by: frame time spikes when layers appear and go (scrubbing), and peak GPU memory.
+    4. **Cache keys only on what a subtree reads** (1–2 weeks). Partly done: an outline that reads neither `t` nor `i`
+       is kept on its element (PR 1052), and the path cache is keyed by parameter values. Still to do: the same static
+       check for whole drawn subtrees (Graphite), with a many-entry LRU rather than Graphite's single entry, so
+       scrubbing back and forth doesn't redo work. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
+    5. **GPUI's Slug-style analytic coverage for paths** (2–3 weeks): the CPU bins segments and records each bin's
+       starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
+       and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
+       MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
+    6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
+       current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
+       bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by
+       3σ). GPUI's erf rounded-rectangle blur, so a box's shadow or glow needs no offscreen blur. Decided by: frame time and GPU memory for shadows and glows; PSNR of the erf shadow against today's blurred layer.
+    7. **Two paths for text** (about 1 week). Steady sizes from a glyph atlas (R8 masks plus RGBA colour, evicted by
+       generation before it grows); sizes or rotations that animate, and large text, as outlines (point 5), cached by
+       (font, glyph) whatever the size; subpixel binning off while animating so nothing shimmers. Decided by: frame time on text-heavy scenes, and no visible shimmer in animated sizes (PSNR frame to frame).
+    8. **Pipeline cache and deterministic export** (2–3 days). Pipelines cached by (shader, defines, format, sample
+       count). Preview skips one that isn't ready; export blocks before frame 0 until every known variant is warm
+       (Bevy). Export fixes sample count, tolerances and bin sizes so results don't vary by device. Decided by: time to the first frame of an export, and identical pixels for one export on two devices.
+    9. **Blur** (about 1 week). Downsample, then a separable Gaussian using linear sampling to halve the taps, then
+       upsample; σ in device space; bounds grown before allocating (vello_gpu). Today: a full-resolution separable
+       Gaussian with a stride of σ/8, σ already in screen pixels. Decided by: frame time at large σ and PSNR against today's full-resolution blur.
+    10. **At most 2–4 submissions in flight** (Rerun), and rebuilding GPU resources from the paths kept on the CPU when
+        the device is lost (Bevy) (days). Decided by: latency and frame time under load; recovery after a forced device loss.
+
+    To avoid: compute-based Vello (experimental, no GLES or WebGL); a Bevy-style scheduled render graph; core
+    rasterization built on compute or indirect draws (only as optional fast paths); 8-bit intermediate textures
+    (banding); on tile GPUs, MSAA resolved before tonemapping; embedding vello_gpu as is (it panics, has no masks and
+    no strip cache across frames).
+
+12. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
+    music).

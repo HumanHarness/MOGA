@@ -1,0 +1,4513 @@
+//! MOGA's source format, compiled in process: a TSX subset parsed by oxc into the engine's own types (no JSON between
+//! the source and the GPU), with errors and lint as a person or an agent can act on them, and a source map so an edit
+//! in the timeline is written back into the source as a splice.
+//!
+//! ```tsx
+//! export default (
+//!   <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
+//!     <Rect id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+//!       opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
+//!     <Morph id="star" x={700} y={540} fill="#6b4f8a"
+//!       progress={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]}>
+//!       <Star id="from" points={6} radius={90} inner={0.6} />
+//!       <Ellipse id="to" w={180} h={180} />
+//!     </Morph>
+//!     <Text id="title" text="Frames on the GPU" x={1080} y={500} size={64} color="#2a3a6a" />
+//!   </Composition>
+//! );
+//! ```
+//!
+//! A value takes one of three forms: a literal (a number, a string, `true`/`false`), a keyframe list
+//! `[{ at, value, ease?, spring? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
+//! (arithmetic, `PI` and a few pure functions; shown in the timeline but not draggable). Anything else (a variable, a
+//! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use kurbo::BezPath;
+
+use oxc_allocator::Allocator;
+use oxc_ast::ast::*;
+use oxc_span::{GetSpan, SourceType, Span};
+use serde::Serialize;
+
+use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// what compiles
+
+/// A composition, compiled: the engine's own representation, evaluated at any time by [`Comp::frame`].
+#[derive(Debug, Clone)]
+pub struct Comp {
+    pub id: String,
+    pub width: f64,
+    pub height: f64,
+    pub fps: f64,
+    pub duration: f64,
+    pub background: Option<String>,
+    pub nodes: Vec<Node>,
+    /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
+    /// three sizes are built three times
+    pub paths: PathCache,
+}
+
+/// An element's parameters by name. Read many times a frame (every element, every parameter), so hashed with FxHash's
+/// multiply-and-rotate instead of SipHash: the names are the program's own, not an attacker's.
+pub type Props = HashMap<&'static str, Param, std::hash::BuildHasherDefault<Fx>>;
+
+#[derive(Default)]
+pub struct Fx(u64);
+
+impl std::hash::Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut b = [0u8; 8];
+            b[..chunk.len()].copy_from_slice(chunk);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(b))
+                .wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+    fn write_u8(&mut self, i: u8) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+#[derive(Default)]
+pub struct PathCache(
+    std::sync::Mutex<HashMap<u64, Arc<BezPath>, std::hash::BuildHasherDefault<Fx>>>,
+    /// morphs' shapes matched up, keyed by the shapes
+    std::sync::Mutex<HashMap<u64, Arc<crate::morph::Prepared>, std::hash::BuildHasherDefault<Fx>>>,
+);
+
+impl Clone for PathCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for PathCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PathCache({})", self.len())
+    }
+}
+
+impl PathCache {
+    pub fn len(&self) -> usize {
+        self.0.lock().map_or(0, |m| m.len())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// the shapes of a morph matched up, once for each set of shapes
+    fn morph(&self, key: u64, paths: impl FnOnce() -> Vec<BezPath>) -> Arc<crate::morph::Prepared> {
+        if let Some(p) = self.1.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return p.clone();
+        }
+        let p = Arc::new(crate::morph::Prepared::new(&paths()));
+        let mut m = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 1024 {
+            m.clear();
+        }
+        m.entry(key).or_insert(p).clone()
+    }
+
+    /// the path for `key` (a hash of everything it is made from), built once
+    fn get(&self, key: u64, build: impl FnOnce() -> BezPath) -> Arc<BezPath> {
+        if let Some(p) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return p.clone();
+        }
+        // built unlocked: a boolean builds its children's paths through the same cache
+        let p = Arc::new(build());
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 4096 {
+            m.clear();
+        }
+        m.entry(key).or_insert(p).clone()
+    }
+}
+
+fn path_key(d: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    d.hash(&mut h);
+    h.finish()
+}
+
+fn key_of(parts: &[u64]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut h);
+    h.finish()
+}
+
+const FLAT: f64 = 0.05;
+
+/// a path as polygons, for boolean operations and offsets
+fn contours(path: &BezPath, m: kurbo::Affine) -> Vec<Vec<[f64; 2]>> {
+    let mut out: Vec<Vec<[f64; 2]>> = vec![];
+    kurbo::flatten(m * path.clone(), FLAT, |el| match el {
+        kurbo::PathEl::MoveTo(p) => out.push(vec![[p.x, p.y]]),
+        kurbo::PathEl::LineTo(p) => {
+            if let Some(c) = out.last_mut() {
+                c.push([p.x, p.y])
+            }
+        }
+        _ => {}
+    });
+    out.retain(|c| c.len() >= 3);
+    out
+}
+
+fn from_shapes(shapes: Vec<Vec<Vec<[f64; 2]>>>) -> BezPath {
+    let mut p = BezPath::new();
+    for c in shapes.into_iter().flatten() {
+        for (i, q) in c.iter().enumerate() {
+            if i == 0 {
+                p.move_to((q[0], q[1]))
+            } else {
+                p.line_to((q[0], q[1]))
+            }
+        }
+        p.close_path();
+    }
+    p
+}
+
+/// the union, intersection, difference (from the first) or exclusive or of paths, each already placed
+pub fn boolean(rule: Kind, parts: &[Vec<Vec<[f64; 2]>>]) -> BezPath {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::single::SingleFloatOverlay;
+    let rule = match rule {
+        Kind::Intersect => OverlayRule::Intersect,
+        Kind::Subtract => OverlayRule::Difference,
+        Kind::Xor => OverlayRule::Xor,
+        _ => OverlayRule::Union,
+    };
+    let Some((first, rest)) = parts.split_first() else {
+        return BezPath::new();
+    };
+    let mut acc = first.clone();
+    for next in rest {
+        acc = acc
+            .overlay(next, rule, FillRule::NonZero)
+            .into_iter()
+            .flatten()
+            .collect();
+    }
+    from_shapes(vec![acc])
+}
+
+/// a path grown (or, below zero, shrunk) by `by`, its corners rounded
+pub fn offset(path: &BezPath, by: f64) -> BezPath {
+    use i_overlay::mesh::float::outline::offset::OutlineOffset;
+    use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+    let style = OutlineStyle::new(by).line_join(LineJoin::Round(0.1));
+    from_shapes(contours(path, kurbo::Affine::IDENTITY).outline(&style))
+}
+
+/// The part of a path from `start` to `end`, as fractions of its length (After Effects' trim paths).
+pub fn trim(path: &BezPath, start: f64, end: f64) -> BezPath {
+    use kurbo::{ParamCurve, ParamCurveArclen};
+    const ACC: f64 = 1e-3;
+    let segs: Vec<_> = path.segments().collect();
+    let lens: Vec<f64> = segs.iter().map(|s| s.arclen(ACC)).collect();
+    let total: f64 = lens.iter().sum();
+    let (a, b) = (start.clamp(0.0, 1.0) * total, end.clamp(0.0, 1.0) * total);
+    let mut out = BezPath::new();
+    if b <= a {
+        return out;
+    }
+    let mut at = 0.0;
+    let mut last = None;
+    for (seg, len) in segs.iter().zip(&lens) {
+        let (s0, s1) = (at, at + len);
+        at = s1;
+        if s1 <= a || s0 >= b || *len <= 0.0 {
+            continue;
+        }
+        let t0 = if a > s0 {
+            seg.inv_arclen(a - s0, ACC)
+        } else {
+            0.0
+        };
+        let t1 = if b < s1 {
+            seg.inv_arclen(b - s0, ACC)
+        } else {
+            1.0
+        };
+        let piece = seg.subsegment(t0..t1);
+        if last.is_none_or(|p: kurbo::Point| p.distance(piece.start()) > 1e-9) {
+            out.move_to(piece.start());
+        }
+        match piece {
+            kurbo::PathSeg::Line(l) => out.line_to(l.p1),
+            kurbo::PathSeg::Quad(q) => out.quad_to(q.p1, q.p2),
+            kurbo::PathSeg::Cubic(c) => out.curve_to(c.p1, c.p2, c.p3),
+        }
+        last = Some(piece.end());
+    }
+    out
+}
+
+/// The standard library's path makers, each centred on (0, 0).
+fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
+    use kurbo::Shape as _;
+    let ring = |n: usize, r: &dyn Fn(usize) -> f64| {
+        let mut p = BezPath::new();
+        for i in 0..n {
+            let th = (i as f64 / n as f64) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
+            let pt = (r(i) * th.cos(), r(i) * th.sin());
+            if i == 0 { p.move_to(pt) } else { p.line_to(pt) }
+        }
+        p.close_path();
+        p
+    };
+    match kind {
+        // w, h, radius
+        Kind::Rect => kurbo::RoundedRect::new(
+            -a / 2.0,
+            -b / 2.0,
+            a / 2.0,
+            b / 2.0,
+            c.min(a / 2.0).min(b / 2.0).max(0.0),
+        )
+        .to_path(0.05),
+        // w, h
+        Kind::Ellipse => kurbo::Ellipse::new((0.0, 0.0), (a / 2.0, b / 2.0), 0.0).to_path(0.05),
+        // sides, radius
+        Kind::Polygon => ring(a.round().clamp(3.0, 256.0) as usize, &|_| b),
+        // points, radius, inner (a fraction of radius)
+        Kind::Star => ring(2 * a.round().clamp(2.0, 256.0) as usize, &|i| {
+            if i % 2 == 0 { b } else { b * c }
+        }),
+        _ => {
+            let _ = d;
+            BezPath::new()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Rect,
+    Ellipse,
+    Polygon,
+    Star,
+    Path,
+    Morph,
+    Camera,
+    Audio,
+    Union,
+    Intersect,
+    Subtract,
+    Xor,
+    Repeat,
+    Image,
+    Video,
+    Text,
+    Group,
+}
+
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub id: String,
+    pub kind: Kind,
+    pub props: Props,
+    pub children: Vec<Node>,
+    /// its outline, kept when nothing under it moves (see `still`)
+    pub memo: Memo,
+}
+
+/// An element's outline, worked out once when neither it nor anything under it changes with time. A copy starts empty.
+#[derive(Default)]
+pub struct Memo(
+    std::sync::OnceLock<bool>,
+    std::sync::OnceLock<(Arc<BezPath>, u64)>,
+);
+
+impl Clone for Memo {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Memo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Memo")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Num(f64),
+    Str(String),
+    Bool(bool),
+    /// SVG path data, parsed once when the source is compiled, and the key it is cached under
+    Path(Arc<BezPath>, u64),
+    /// points in space, x y z (z 0 when left out)
+    Points(Arc<Vec<[f64; 3]>>),
+}
+
+#[derive(Debug, Clone)]
+pub enum Param {
+    Fixed(Value),
+    Keys(Vec<Key>),
+    /// `t => 540 + 40 * sin(t * 2)`: drawn every frame, shown in the timeline, not draggable
+    Expr(Program),
+    /// inside a component: a string or colour parameter, by its index, filled in by each instance
+    Arg(usize),
+    /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
+    Colors(Vec<(f64, [f32; 4])>),
+}
+
+/// A parameter a component declares (`export const params = { size: { type: "number", default: 80, … } }`), as a
+/// geometry node group declares its interface. The id is what keyframes attach to; the name can change.
+#[derive(Debug, Clone, Serialize)]
+pub struct ParamDecl {
+    pub id: String,
+    pub name: &'static str,
+    #[serde(rename = "type")]
+    pub ty: Type,
+    pub default: Option<f64>,
+    #[serde(rename = "defaultText", skip_serializing_if = "Option::is_none")]
+    pub default_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+/// A component: its declared parameters and the elements it draws, compiled once and placed by each instance.
+#[derive(Debug, Clone)]
+pub struct Component {
+    pub params: Vec<ParamDecl>,
+    pub body: Vec<Node>,
+}
+
+/// A name that lives as long as the program: parameter names are keys of a node's props, as built-in names are.
+fn intern(s: &str) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = NAMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = set.get(s) {
+        return n;
+    }
+    let n: &'static str = Box::leak(s.to_owned().into_boxed_str());
+    set.insert(n);
+    n
+}
+
+/// A value computed from `t` (seconds). Plain arithmetic and a few pure functions, so a frame still depends on `t` alone.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    Num(f64),
+    T,
+    /// the index of the copy being drawn, inside `<Repeat>`; 0 elsewhere
+    I,
+    /// a component's declared parameter, by its index; replaced by the value an instance gives it
+    Arg(usize),
+    /// a keyframed value an instance gave a parameter
+    Keys(Arc<Vec<Key>>),
+    Neg(Box<Expr>),
+    Bin(Op, Box<Expr>, Box<Expr>),
+    Call(Func, Vec<Expr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Func {
+    Sin,
+    Cos,
+    Abs,
+    Min,
+    Max,
+    Floor,
+    Pow,
+    Sqrt,
+    Clamp,
+    Mix,
+    /// a number in [0, 1) that depends only on its argument: `rand(i)` scatters copies the same way every frame
+    Rand,
+}
+
+/// name, function, how many arguments
+const FUNCS: &[(&str, Func, usize)] = &[
+    ("sin", Func::Sin, 1),
+    ("cos", Func::Cos, 1),
+    ("abs", Func::Abs, 1),
+    ("min", Func::Min, 2),
+    ("max", Func::Max, 2),
+    ("floor", Func::Floor, 1),
+    ("pow", Func::Pow, 2),
+    ("sqrt", Func::Sqrt, 1),
+    ("clamp", Func::Clamp, 3),
+    ("mix", Func::Mix, 3),
+    ("rand", Func::Rand, 1),
+];
+
+/// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
+/// a few instructions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Program {
+    code: Vec<Inst>,
+    keys: Vec<Arc<Vec<Key>>>,
+    /// as written, for an instance to put its values in
+    expr: Expr,
+    /// reads a component's parameter, so it is only complete inside an instance
+    pub uses_arg: bool,
+    /// false when the value is the same at every time, so a cache keyed on parameters can keep it
+    pub uses_t: bool,
+    /// reads `i`, so each copy in a `<Repeat>` gets its own value
+    pub uses_i: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Inst {
+    Num(f64),
+    T,
+    I,
+    /// a keyframe list from the program's table
+    Keys(usize),
+    Neg,
+    Bin(Op),
+    Call(Func),
+}
+
+impl Program {
+    pub fn new(e: &Expr) -> Program {
+        fn emit(e: &Expr, code: &mut Vec<Inst>, keys: &mut Vec<Arc<Vec<Key>>>) {
+            match e {
+                Expr::Num(n) => code.push(Inst::Num(*n)),
+                Expr::T => code.push(Inst::T),
+                Expr::I => code.push(Inst::I),
+                // unfilled: the parameter's place holds nothing
+                Expr::Arg(_) => code.push(Inst::Num(0.0)),
+                Expr::Keys(k) => {
+                    code.push(Inst::Keys(keys.len()));
+                    keys.push(k.clone());
+                }
+                Expr::Neg(a) => {
+                    emit(a, code, keys);
+                    code.push(Inst::Neg);
+                }
+                Expr::Bin(op, a, b) => {
+                    emit(a, code, keys);
+                    emit(b, code, keys);
+                    code.push(Inst::Bin(*op));
+                }
+                Expr::Call(f, args) => {
+                    args.iter().for_each(|a| emit(a, code, keys));
+                    code.push(Inst::Call(*f));
+                }
+            }
+        }
+        let written = e.clone();
+        let e = e.fold();
+        let (mut code, mut keys) = (vec![], vec![]);
+        emit(&e, &mut code, &mut keys);
+        Program {
+            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_))),
+            expr: written,
+            keys,
+            uses_t: code.contains(&Inst::T) || code.iter().any(|i| matches!(i, Inst::Keys(_))),
+            uses_i: code.contains(&Inst::I),
+            code,
+        }
+    }
+
+    pub fn run(&self, t: f64, i: f64) -> f64 {
+        let mut st: Vec<f64> = Vec::with_capacity(8);
+        for inst in &self.code {
+            match *inst {
+                Inst::Num(n) => st.push(n),
+                Inst::T => st.push(t),
+                Inst::I => st.push(i),
+                Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
+                Inst::Neg => {
+                    let a = st.pop().unwrap_or(0.0);
+                    st.push(-a);
+                }
+                Inst::Bin(op) => {
+                    let b = st.pop().unwrap_or(0.0);
+                    let a = st.pop().unwrap_or(0.0);
+                    st.push(bin(op, a, b));
+                }
+                Inst::Call(f) => {
+                    let n = FUNCS
+                        .iter()
+                        .find(|(_, g, _)| *g == f)
+                        .map_or(1, |(.., n)| *n);
+                    let at = st.len().saturating_sub(n);
+                    let v = call(f, &st[at..]);
+                    st.truncate(at);
+                    st.push(v);
+                }
+            }
+        }
+        st.pop().unwrap_or(0.0)
+    }
+}
+
+fn bin(op: Op, a: f64, b: f64) -> f64 {
+    match op {
+        Op::Add => a + b,
+        Op::Sub => a - b,
+        Op::Mul => a * b,
+        Op::Div => a / b,
+        Op::Rem => a % b,
+    }
+}
+
+fn call(f: Func, a: &[f64]) -> f64 {
+    match f {
+        Func::Sin => a[0].sin(),
+        Func::Cos => a[0].cos(),
+        Func::Abs => a[0].abs(),
+        Func::Min => a[0].min(a[1]),
+        Func::Max => a[0].max(a[1]),
+        Func::Floor => a[0].floor(),
+        Func::Pow => a[0].powf(a[1]),
+        Func::Sqrt => a[0].sqrt(),
+        Func::Clamp => a[0].clamp(a[1].min(a[2]), a[2].max(a[1])),
+        Func::Mix => a[0] + (a[1] - a[0]) * a[2],
+        Func::Rand => {
+            // splitmix64 of the argument at a thousandth's resolution
+            let mut z = ((a[0] * 1000.0).round() as i64 as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            (z >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+}
+
+impl Expr {
+    fn has(&self, f: &dyn Fn(&Expr) -> bool) -> bool {
+        f(self)
+            || match self {
+                Expr::Neg(a) => a.has(f),
+                Expr::Bin(_, a, b) => a.has(f) || b.has(f),
+                Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
+                _ => false,
+            }
+    }
+
+    /// with each parameter replaced by the value an instance gave it
+    fn fill(&self, args: &[Expr]) -> Expr {
+        match self {
+            Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
+            Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args))),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.fill(args)), Box::new(b.fill(args))),
+            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.fill(args)).collect()),
+            e => e.clone(),
+        }
+    }
+
+    /// constant parts worked out once, at compile time
+    fn fold(&self) -> Expr {
+        let e = match self {
+            Expr::Neg(a) => Expr::Neg(Box::new(a.fold())),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.fold()), Box::new(b.fold())),
+            Expr::Call(f, args) => Expr::Call(*f, args.iter().map(Expr::fold).collect()),
+            e => e.clone(),
+        };
+        let constant = match &e {
+            Expr::Neg(a) => matches!(**a, Expr::Num(_)),
+            Expr::Bin(_, a, b) => matches!(**a, Expr::Num(_)) && matches!(**b, Expr::Num(_)),
+            Expr::Call(_, args) => args.iter().all(|a| matches!(a, Expr::Num(_))),
+            _ => false,
+        };
+        if constant { Expr::Num(e.eval(0.0)) } else { e }
+    }
+
+    pub fn eval(&self, t: f64) -> f64 {
+        match self {
+            Expr::Num(n) => *n,
+            Expr::T => t,
+            Expr::I | Expr::Arg(_) => 0.0,
+            Expr::Keys(k) => sample(k, t),
+            Expr::Neg(a) => -a.eval(t),
+            Expr::Bin(op, a, b) => bin(*op, a.eval(t), b.eval(t)),
+            Expr::Call(f, args) => {
+                let v: Vec<f64> = args.iter().map(|a| a.eval(t)).collect();
+                call(*f, &v)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Key {
+    pub at: f64,
+    pub value: f64,
+    pub ease: Ease,
+}
+
+/// How a segment arrives at its key. A spring is solved in closed form, so any time can be drawn on its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ease {
+    Linear,
+    In,
+    Out,
+    InOut,
+    Spring { bounce: f64, duration: f64 },
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// what each element takes
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Type {
+    Number,
+    String,
+    Color,
+    Bool,
+    PathData,
+    Points,
+    Split,
+    Align,
+    Blend,
+    Mask,
+    Fit,
+}
+
+#[derive(Clone, Copy)]
+struct Spec {
+    name: &'static str,
+    ty: Type,
+    /// can be keyframed
+    keys: bool,
+    range: Option<(f64, f64)>,
+}
+
+const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) -> Spec {
+    Spec {
+        name,
+        ty,
+        keys,
+        range,
+    }
+}
+
+const PLACE: &[Spec] = &[
+    p("x", Type::Number, true, None),
+    p("y", Type::Number, true, None),
+    p("rotate", Type::Number, true, None),
+    p("scale", Type::Number, true, Some((0.0, 100.0))),
+    // a stretch along its own x or y, on top of scale
+    p("scaleX", Type::Number, true, Some((-1e4, 1e4))),
+    p("scaleY", Type::Number, true, Some((-1e4, 1e4))),
+    p("opacity", Type::Number, true, Some((0.0, 1.0))),
+    // depth, for a container's camera: nearer is larger, and drawn over what is farther
+    p("z", Type::Number, true, None),
+    // not seen through the camera: drawn where it is, as on a screen in front of the lens
+    p("fixed", Type::Bool, false, None),
+    // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
+    p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
+    // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
+    p("blur", Type::Number, true, Some((0.0, 1e3))),
+];
+const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
+const DRAW: [Spec; 6] = [
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("trimStart", Type::Number, true, Some((0.0, 1.0))),
+    p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
+    p("offset", Type::Number, true, Some((-1e4, 1e4))),
+];
+const RECT: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+const ELLIPSE: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+const POLYGON: &[Spec] = &[
+    p("sides", Type::Number, true, Some((3.0, 256.0))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+const STAR: &[Spec] = &[
+    p("points", Type::Number, true, Some((2.0, 256.0))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("inner", Type::Number, true, Some((0.0, 1.0))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+/// any outline, as SVG path data, in its own units around (0, 0); or a line through `points`, which may lie in depth:
+/// seen through a container's perspective camera each point is projected, and the stroke is as thick as its distance
+/// draws it
+const PATH: &[Spec] = &[
+    p("d", Type::PathData, false, None),
+    p("points", Type::Points, false, None),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+/// one outline turning into the next: its children are paths, `progress` runs from 0 (the first) to n − 1 (the last)
+const MORPH: &[Spec] = &[
+    p("progress", Type::Number, true, Some((-1e4, 1e4))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
+const IMAGE: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("fit", Type::Fit, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+];
+/// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
+/// clip, at `speed`
+const VIDEO: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("fit", Type::Fit, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("start", Type::Number, false, None),
+    p("offset", Type::Number, false, Some((0.0, 1e6))),
+    p("speed", Type::Number, false, Some((0.0, 100.0))),
+];
+const REPEAT: &[Spec] = &[
+    p("count", Type::Number, true, Some((0.0, 100000.0))),
+    p("columns", Type::Number, true, Some((1.0, 100000.0))),
+    p("gap", Type::Number, true, None),
+    p("gapY", Type::Number, true, None),
+];
+const TEXT: &[Spec] = &[
+    p("text", Type::String, false, None),
+    p("font", Type::String, false, None),
+    p("size", Type::Number, true, Some((1.0, 2000.0))),
+    p("weight", Type::Number, false, Some((1.0, 1000.0))),
+    p("color", Type::Color, false, None),
+    p("align", Type::Align, false, None),
+    p("w", Type::Number, false, Some((0.0, 1e5))),
+    p("wrap", Type::Bool, false, None),
+    p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+    // typed out: how many of its characters show (a fraction: the last one fading in), the rest taking no room unless
+    // `hold`; and a caret after the last one shown, at this opacity
+    p("typed", Type::Number, true, Some((0.0, 1e6))),
+    p("hold", Type::Bool, false, None),
+    p("caret", Type::Number, true, Some((0.0, 1.0))),
+    // a text animator: split into "chars" or "words", each unit reads unitY, unitScale, unitOpacity and unitBlur `stagger`
+    // seconds after the one before
+    p("split", Type::Split, false, None),
+    p("stagger", Type::Number, false, Some((-60.0, 60.0))),
+    p("unitY", Type::Number, true, None),
+    p("unitScale", Type::Number, true, Some((0.0, 100.0))),
+    p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
+    p("unitBlur", Type::Number, true, Some((0.0, 1e3))),
+    p("unitWeight", Type::Number, true, Some((1.0, 1000.0))),
+];
+const COMP: &[Spec] = &[
+    p("width", Type::Number, false, Some((1.0, 16384.0))),
+    p("height", Type::Number, false, Some((1.0, 16384.0))),
+    p("fps", Type::Number, false, Some((1.0, 240.0))),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
+    p("background", Type::Color, false, None),
+];
+const EASES: &[&str] = &["linear", "in", "out", "inOut"];
+const ALIGNS: &[&str] = &["left", "center", "right"];
+const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
+const MASKS: &[&str] = &["alpha", "luma", "inverse"];
+const SPLITS: &[&str] = &["chars", "words"];
+/// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
+/// time), a blend mode, and a mask (its first child)
+const GROUP: &[Spec] = &[
+    p("start", Type::Number, false, None),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
+    p("speed", Type::Number, false, Some((-100.0, 100.0))),
+    p("offset", Type::Number, false, None),
+    p("blend", Type::Blend, false, None),
+    p("mask", Type::Mask, false, None),
+    // its children's time as a value of its own (a time remap), in place of speed and offset
+    p("time", Type::Number, true, None),
+    // its children seen only on frames of this rate, as a composition keeps its own frames inside another
+    p("fps", Type::Number, false, Some((0.0, 1000.0))),
+    // a w × h box from (0, 0), which `clip` keeps its children inside
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("clip", Type::Bool, false, None),
+];
+/// how its container sees the elements in it: from (x, y, z), `lens` pixels from the picture plane (0: flat, no
+/// perspective), magnified by `zoom`, turned by `roll`; not drawn itself. The last camera in a container is the one used.
+const CAMERA: &[Spec] = &[
+    p("lens", Type::Number, true, Some((0.0, 1e6))),
+    p("zoom", Type::Number, true, Some((0.0, 1e3))),
+    p("roll", Type::Number, true, None),
+    p("aperture", Type::Number, true, Some((0.0, 1e3))),
+    p("focus", Type::Number, true, None),
+    // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
+    p("shutter", Type::Number, false, Some((0.0, 720.0))),
+];
+/// sound: played, not drawn
+const AUDIO: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("start", Type::Number, false, None),
+    p("offset", Type::Number, false, Some((0.0, 1e6))),
+    p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
+    p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
+];
+
+fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
+    let own: &[Spec] = match kind {
+        None => COMP,
+        Some(Kind::Rect) => RECT,
+        Some(Kind::Ellipse) => ELLIPSE,
+        Some(Kind::Polygon) => POLYGON,
+        Some(Kind::Star) => STAR,
+        Some(Kind::Path) => PATH,
+        Some(Kind::Morph) => MORPH,
+        Some(Kind::Camera) => CAMERA,
+        Some(Kind::Audio) => AUDIO,
+        Some(Kind::Repeat) => REPEAT,
+        Some(Kind::Image) => IMAGE,
+        Some(Kind::Video) => VIDEO,
+        Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
+        Some(Kind::Text) => TEXT,
+        Some(Kind::Group) => GROUP,
+    };
+    let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
+    place.iter().chain(own.iter()).collect()
+}
+
+fn tag_kind(tag: &str) -> Option<Kind> {
+    match tag {
+        "Rect" => Some(Kind::Rect),
+        "Ellipse" => Some(Kind::Ellipse),
+        "Polygon" => Some(Kind::Polygon),
+        "Star" => Some(Kind::Star),
+        "Path" => Some(Kind::Path),
+        "Morph" => Some(Kind::Morph),
+        "Camera" => Some(Kind::Camera),
+        "Audio" => Some(Kind::Audio),
+        "Repeat" => Some(Kind::Repeat),
+        "Image" => Some(Kind::Image),
+        "Video" => Some(Kind::Video),
+        "Union" => Some(Kind::Union),
+        "Intersect" => Some(Kind::Intersect),
+        "Subtract" => Some(Kind::Subtract),
+        "Xor" => Some(Kind::Xor),
+        "Text" => Some(Kind::Text),
+        "Group" => Some(Kind::Group),
+        _ => None,
+    }
+}
+const TAGS: &[&str] = &[
+    "Composition",
+    "Rect",
+    "Ellipse",
+    "Polygon",
+    "Star",
+    "Path",
+    "Morph",
+    "Camera",
+    "Audio",
+    "Repeat",
+    "Image",
+    "Video",
+    "Union",
+    "Intersect",
+    "Subtract",
+    "Xor",
+    "Text",
+    "Group",
+];
+
+// ---------------------------------------------------------------------------------------------------------------------
+// diagnostics
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// One finding, where it is and what to do about it; written to MCP as it is (`serde_json`).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostic {
+    /// the file it is in, when it is not the one compiled (a component it imports)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    pub severity: Severity,
+    /// stable, for an agent to act on: `unknown-prop`, `not-literal`, `missing-id`, `out-of-range`…
+    pub code: &'static str,
+    pub message: String,
+    pub line: u32,
+    pub column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub element: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// "did you mean", or the supported way to write it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+    /// a fix lint applied to the source (`fixed` holds the source after every fix)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Splice>,
+}
+
+/// Bytes `start..end` of the source replaced by `text`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Splice {
+    pub start: u32,
+    pub end: u32,
+    pub text: String,
+}
+
+/// What a value in the source is, for an editor: where its literal is, so a timeline edit becomes a splice.
+#[derive(Debug, Clone, Serialize)]
+pub struct Editable {
+    /// `card/opacity`, `card/opacity/keys/1/value`, `card/opacity/keys/1/at`
+    pub path: String,
+    pub start: u32,
+    pub end: u32,
+    /// a `t => …` expression: shown, but an editor edits it as text rather than by dragging
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub computed: bool,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Output {
+    #[serde(skip)]
+    pub comp: Option<Comp>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub editable: Vec<Editable>,
+    /// the source with lint's fixes applied, when there were any
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<String>,
+    /// when the file is a component: the parameters it declares, as the timeline shows them
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<ParamDecl>,
+    #[serde(skip)]
+    pub component: Option<Component>,
+}
+
+impl Output {
+    pub fn errors(&self) -> usize {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .count()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// compiling
+
+/// Parses, checks and compiles `source`, a file with no imports. The composition is there when there are no errors.
+pub fn compile(source: &str) -> Output {
+    compile_files("main.tsx", &|p| {
+        (p == "main.tsx").then(|| source.to_owned())
+    })
+}
+
+/// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
+/// None when there is no such file). Imports are static and relative (`import Badge from "./badge.tsx"`); a cycle is an
+/// error. A file whose default export is a component (not a `<Composition>`) compiles on its own too: its declared
+/// parameters come back in `params`.
+pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Output {
+    let project = std::cell::RefCell::new(Project {
+        read,
+        done: HashMap::new(),
+        chain: vec![],
+    });
+    let Some(source) = read(entry) else {
+        let mut out = Output::default();
+        out.diagnostics.push(Diagnostic {
+            file: Some(entry.into()),
+            severity: Severity::Error,
+            code: "missing-file",
+            message: format!("there is no file at {entry}"),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            element: None,
+            param: None,
+            expected: None,
+            suggestion: None,
+            fix: None,
+        });
+        return out;
+    };
+    compile_file(&source, entry, None, &project)
+}
+
+struct Project<'r> {
+    read: &'r dyn Fn(&str) -> Option<String>,
+    /// components compiled so far, by path (None when they failed)
+    done: HashMap<String, Option<Arc<Component>>>,
+    /// the files being compiled, outermost first: an import of one of them is a cycle
+    chain: Vec<String>,
+}
+
+/// `file` names the file in diagnostics when it is not the entry.
+fn compile_file(
+    source: &str,
+    path: &str,
+    file: Option<String>,
+    project: &std::cell::RefCell<Project<'_>>,
+) -> Output {
+    let alloc = Allocator::default();
+    let parsed = oxc_parser::Parser::new(&alloc, source, SourceType::tsx()).parse();
+    let mut c = Compiler {
+        src: source,
+        lines: line_starts(source),
+        out: Output::default(),
+        fixes: vec![],
+        file,
+        path: path.to_owned(),
+        project,
+        components: HashMap::new(),
+        scope: vec![],
+    };
+    for d in parsed.diagnostics.errors() {
+        let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
+        let mut diag = c.diag(
+            Severity::Error,
+            "syntax",
+            d.message.to_string(),
+            Span::new(at, at),
+        );
+        diag.suggestion = d.help.as_ref().map(|h| h.to_string());
+        c.out.diagnostics.push(diag);
+    }
+    if c.out.errors() == 0 {
+        project.borrow_mut().chain.push(path.to_owned());
+        c.imports(&parsed.program);
+        let mut root = None;
+        let mut params = None;
+        for st in &parsed.program.body {
+            match st {
+                Statement::ExportDefaultDeclaration(d) => root = Some(&d.declaration),
+                Statement::ExportDeclaration(n) => {
+                    if let Declaration::VariableDeclaration(v) = &n.declaration {
+                        for d in &v.declarations {
+                            if matches!(&d.id, BindingPattern::BindingIdentifier(b) if b.name == "params")
+                            {
+                                params = d.init.as_ref().map(unparen);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        match root {
+            Some(ExportDefaultDeclarationKind::FunctionDeclaration(f)) => {
+                let body = f.body.as_ref().and_then(|b| {
+                    b.statements.iter().find_map(|s| match s {
+                        Statement::ReturnStatement(r) => r.argument.as_ref().map(unparen),
+                        _ => None,
+                    })
+                });
+                c.component(params, body, f.span);
+            }
+            Some(d) => match d.as_expression().map(unparen) {
+                Some(Expression::JSXElement(e)) => {
+                    if params.is_some() {
+                        c.error("params-on-composition", "`params` belongs to a component; a composition takes none", e.span, None, None, None);
+                    }
+                    c.out.comp = c.comp(e)
+                }
+                Some(Expression::ArrowFunctionExpression(f)) => {
+                    let body = f.body.as_expression().map(unparen).or_else(|| {
+                        f.body.as_function_body().and_then(|b| {
+                            b.statements.iter().find_map(|s| match s {
+                                Statement::ReturnStatement(r) => r.argument.as_ref().map(unparen),
+                                _ => None,
+                            })
+                        })
+                    });
+                    c.component(params, body, f.span);
+                }
+                Some(other) => c.error(
+                    "not-composition",
+                    "the default export must be a <Composition> element, or a component: `export default (props) => (<Group …>…</Group>)`",
+                    other.span(),
+                    None,
+                    None,
+                    None,
+                ),
+                None => {}
+            },
+            None => c.error(
+                "no-export",
+                "nothing is exported: write `export default (<Composition …>…</Composition>);`",
+                Span::new(0, 0),
+                None,
+                None,
+                None,
+            ),
+        }
+        project.borrow_mut().chain.pop();
+    }
+    if !c.fixes.is_empty() {
+        c.out.fixed = Some(apply(source, &c.fixes));
+    }
+    if c.out.errors() > 0 {
+        c.out.comp = None;
+        c.out.component = None;
+    }
+    c.out
+}
+
+fn unparen<'b, 'a>(e: &'b Expression<'a>) -> &'b Expression<'a> {
+    match e {
+        Expression::ParenthesizedExpression(p) => unparen(&p.expression),
+        e => e,
+    }
+}
+
+/// `from`'s folder joined with a relative `spec`, `.` and `..` worked out.
+fn resolve(from: &str, spec: &str) -> String {
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for seg in spec.split('/') {
+        match seg {
+            "." | "" => {}
+            ".." => {
+                if parts.last().is_some_and(|p| *p != "..") && !parts.is_empty() {
+                    parts.pop();
+                } else {
+                    parts.push("..");
+                }
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+struct Compiler<'s, 'r> {
+    src: &'s str,
+    lines: Vec<u32>,
+    out: Output,
+    fixes: Vec<Splice>,
+    file: Option<String>,
+    path: String,
+    project: &'s std::cell::RefCell<Project<'r>>,
+    /// imported components, by the name this file gives them
+    components: HashMap<String, Arc<Component>>,
+    /// inside a component: the parameters it declares, which its elements' values may name
+    scope: Vec<ParamDecl>,
+}
+
+impl Compiler<'_, '_> {
+    fn line_col(&self, offset: u32) -> (u32, u32) {
+        let line = self.lines.partition_point(|&s| s <= offset).max(1) - 1;
+        let start = self.lines[line] as usize;
+        let col = self.src[start..offset as usize].chars().count();
+        (line as u32 + 1, col as u32 + 1)
+    }
+
+    fn diag(
+        &self,
+        severity: Severity,
+        code: &'static str,
+        message: String,
+        span: Span,
+    ) -> Diagnostic {
+        let (line, column) = self.line_col(span.start);
+        let (end_line, end_column) = self.line_col(span.end);
+        Diagnostic {
+            file: self.file.clone(),
+            severity,
+            code,
+            message,
+            line,
+            column,
+            end_line,
+            end_column,
+            element: None,
+            param: None,
+            expected: None,
+            suggestion: None,
+            fix: None,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn error(
+        &mut self,
+        code: &'static str,
+        message: &str,
+        span: Span,
+        element: Option<&str>,
+        param: Option<&str>,
+        suggestion: Option<String>,
+    ) {
+        let mut d = self.diag(Severity::Error, code, message.to_string(), span);
+        d.element = element.map(str::to_owned);
+        d.param = param.map(str::to_owned);
+        d.suggestion = suggestion;
+        self.out.diagnostics.push(d);
+    }
+
+    /// `import Badge from "./badge.tsx"`: each import compiled (once per project) and named for this file's elements.
+    fn imports(&mut self, program: &oxc_ast::ast::Program<'_>) {
+        for st in &program.body {
+            let Statement::ImportDeclaration(imp) = st else {
+                continue;
+            };
+            let spec = imp.source.value.as_str().unwrap_or("").to_owned();
+            let local = imp.specifiers.as_ref().and_then(|ss| {
+                ss.iter().find_map(|s| match s {
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(d) => {
+                        Some(d.local.name.to_string())
+                    }
+                    _ => None,
+                })
+            });
+            let Some(local) = local else {
+                self.error(
+                    "bad-import",
+                    "import a component by its default export: `import Badge from \"./badge.tsx\"`",
+                    imp.span,
+                    None,
+                    None,
+                    None,
+                );
+                continue;
+            };
+            if !(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx") {
+                self.error(
+                    "bad-import",
+                    &format!("\"{spec}\" is not a relative path to a .tsx file; imports are static and relative"),
+                    imp.source.span,
+                    None,
+                    None,
+                    Some(format!("\"./{}.tsx\"", local.to_lowercase())),
+                );
+                continue;
+            }
+            let path = resolve(&self.path, &spec);
+            let chain = self.project.borrow().chain.clone();
+            if let Some(at) = chain.iter().position(|p| *p == path) {
+                let mut cycle = chain[at..].to_vec();
+                cycle.push(path.clone());
+                self.error(
+                    "import-cycle",
+                    &format!("importing \"{spec}\" closes a cycle: {}", cycle.join(" → ")),
+                    imp.source.span,
+                    None,
+                    None,
+                    Some("move what both files need into a third file that imports neither".into()),
+                );
+                continue;
+            }
+            let done = self.project.borrow().done.get(&path).cloned();
+            let component = match done {
+                Some(c) => c,
+                None => {
+                    let text = (self.project.borrow().read)(&path);
+                    let Some(text) = text else {
+                        self.error(
+                            "missing-file",
+                            &format!("there is no file at {path}"),
+                            imp.source.span,
+                            None,
+                            None,
+                            None,
+                        );
+                        continue;
+                    };
+                    let out = compile_file(&text, &path, Some(path.clone()), self.project);
+                    // a composition placed in another is a component of no parameters: a group the composition's size,
+                    // its ground and its elements kept inside it
+                    let c = match out.comp {
+                        Some(comp) => Some(Arc::new(comp.as_component())),
+                        None => out.component.map(Arc::new),
+                    };
+                    self.out.diagnostics.extend(out.diagnostics);
+                    self.project
+                        .borrow_mut()
+                        .done
+                        .insert(path.clone(), c.clone());
+                    c
+                }
+            };
+            if let Some(c) = component {
+                self.components.insert(local, c);
+            }
+        }
+    }
+
+    /// A component file: `export const params = {…}` and `export default (props) => (<Group …>…</Group>)`.
+    fn component(&mut self, params: Option<&Expression>, body: Option<&Expression>, span: Span) {
+        if let Some(p) = params {
+            self.scope = self.params(p);
+        }
+        let Some(Expression::JSXElement(root)) = body else {
+            self.error(
+                "not-composition",
+                "a component returns one element: `(props) => (<Group id=\"root\">…</Group>)`",
+                body.map_or(span, |b| b.span()),
+                None,
+                None,
+                None,
+            );
+            return;
+        };
+        let body: Vec<Node> = self.element(root, "component").into_iter().collect();
+        self.out.params = self.scope.clone();
+        self.out.component = Some(Component {
+            params: self.scope.clone(),
+            body,
+        });
+    }
+
+    /// `{ size: { type: "number", default: 80, min: 0, max: 400, group: "Look", id: "size" }, … }`
+    fn params(&mut self, x: &Expression) -> Vec<ParamDecl> {
+        let Expression::ObjectExpression(o) = x else {
+            self.error(
+                "bad-params",
+                "params is an object: `{ size: { type: \"number\", default: 80 } }`",
+                x.span(),
+                None,
+                None,
+                None,
+            );
+            return vec![];
+        };
+        let mut out: Vec<ParamDecl> = vec![];
+        for prop in &o.properties {
+            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                self.error(
+                    "bad-params",
+                    "write each parameter out; a spread is not allowed",
+                    prop.span(),
+                    None,
+                    None,
+                    None,
+                );
+                continue;
+            };
+            let Some(name) = prop.key.static_name() else {
+                continue;
+            };
+            let name = name.display().to_string();
+            if matches!(name.as_str(), "t" | "i" | "PI")
+                || specs(Some(Kind::Group)).iter().any(|s| s.name == name)
+            {
+                self.error(
+                    "bad-params",
+                    &format!("`{name}` is taken (by time, the copy index, PI, or a group's own attribute); name the parameter otherwise"),
+                    prop.key.span(),
+                    None,
+                    Some(&name),
+                    None,
+                );
+                continue;
+            }
+            let Expression::ObjectExpression(d) = unparen(&prop.value) else {
+                self.error(
+                    "bad-params",
+                    &format!(
+                        "`{name}` is described by an object: {{ type: \"number\", default: 0 }}"
+                    ),
+                    prop.value.span(),
+                    None,
+                    Some(&name),
+                    None,
+                );
+                continue;
+            };
+            let mut decl = ParamDecl {
+                id: name.clone(),
+                name: intern(&name),
+                ty: Type::Number,
+                default: None,
+                default_text: None,
+                min: None,
+                max: None,
+                group: None,
+            };
+            for f in &d.properties {
+                let ObjectPropertyKind::ObjectProperty(f) = f else {
+                    continue;
+                };
+                let key = f
+                    .key
+                    .static_name()
+                    .map(|k| k.display().to_string())
+                    .unwrap_or_default();
+                let text = match unparen(&f.value) {
+                    Expression::StringLiteral(s) => s.value.as_str().map(str::to_owned),
+                    _ => None,
+                };
+                match key.as_str() {
+                    "type" => {
+                        decl.ty = match text.as_deref() {
+                            Some("number") => Type::Number,
+                            Some("color") => Type::Color,
+                            Some("string") => Type::String,
+                            other => {
+                                let got = other.unwrap_or("");
+                                let sug = closest(got, &["number", "color", "string"])
+                                    .map(|n| format!("did you mean \"{n}\"?"));
+                                self.error("bad-params", &format!("a parameter's type is number, color or string, not \"{got}\""), f.value.span(), None, Some(&name), sug);
+                                Type::Number
+                            }
+                        }
+                    }
+                    "default" => {
+                        decl.default = number(&f.value);
+                        decl.default_text = text;
+                    }
+                    "min" => decl.min = number(&f.value),
+                    "max" => decl.max = number(&f.value),
+                    "group" => decl.group = text,
+                    "id" => match text {
+                        Some(id) if !id.is_empty() => decl.id = id,
+                        _ => self.error(
+                            "bad-params",
+                            "a parameter's id is a non-empty string",
+                            f.value.span(),
+                            None,
+                            Some(&name),
+                            None,
+                        ),
+                    },
+                    other => {
+                        let sug = closest(other, &["type", "default", "min", "max", "group", "id"])
+                            .map(|n| format!("did you mean `{n}`?"));
+                        self.error("bad-params", &format!("a parameter takes type, default, min, max, group and id, not `{other}`"), f.key.span(), None, Some(&name), sug);
+                    }
+                }
+            }
+            if out.iter().any(|p| p.id == decl.id) {
+                self.error(
+                    "bad-params",
+                    &format!("two parameters share the id \"{}\"", decl.id),
+                    prop.span,
+                    None,
+                    Some(&name),
+                    None,
+                );
+            }
+            out.push(decl);
+        }
+        out
+    }
+
+    /// How an instance's attributes are checked: a group's own, then the component's parameters.
+    fn instance_specs(c: &Component) -> Vec<Spec> {
+        c.params
+            .iter()
+            .map(|d| Spec {
+                name: d.name,
+                ty: d.ty,
+                keys: d.ty == Type::Number,
+                range: match (d.min, d.max) {
+                    (None, None) => None,
+                    (lo, hi) => Some((lo.unwrap_or(f64::MIN), hi.unwrap_or(f64::MAX))),
+                },
+            })
+            .collect()
+    }
+
+    fn comp(&mut self, e: &JSXElement) -> Option<Comp> {
+        let tag = tag_name(e);
+        if tag != "Composition" {
+            self.error(
+                "not-composition",
+                &format!("the default export must be a <Composition>, not <{tag}>"),
+                e.opening_element.span,
+                None,
+                None,
+                None,
+            );
+            return None;
+        }
+        let (id, props) = self.attrs(e, None, &[]);
+        let num = |k: &str, d: f64| match props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => *v,
+            _ => d,
+        };
+        let background = match props.get("background") {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
+            _ => None,
+        };
+        let nodes = self.children(e, id.as_deref().unwrap_or("composition"));
+        Some(Comp {
+            id: id.unwrap_or_default(),
+            width: num("width", 1920.0),
+            height: num("height", 1080.0),
+            fps: num("fps", 30.0),
+            duration: num("duration", 5.0),
+            background,
+            nodes,
+            paths: PathCache::default(),
+        })
+    }
+
+    fn children(&mut self, e: &JSXElement, parent: &str) -> Vec<Node> {
+        let mut nodes = vec![];
+        for ch in &e.children {
+            match ch {
+                JSXChild::Text(t) if t.value.trim().is_empty() => {}
+                // a comment: {/* … */}
+                JSXChild::ExpressionContainer(c)
+                    if matches!(c.expression, JSXExpression::EmptyExpression(_)) => {}
+                JSXChild::Element(el) => nodes.extend(self.element(el, parent)),
+                other => {
+                    self.error("not-literal", "only elements can be children here; a computed child belongs in a Code layer", other.span(), Some(parent), None, None);
+                }
+            }
+        }
+        nodes
+    }
+
+    /// One element and what it holds.
+    fn element(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
+        let tag = tag_name(el);
+        if let Some(c) = self.components.get(&tag).cloned() {
+            return self.instance(el, &tag, &c);
+        }
+        let Some(kind) = tag_kind(&tag) else {
+            let mut names: Vec<&str> = TAGS.to_vec();
+            names.extend(self.components.keys().map(String::as_str));
+            let suggestion = closest(&tag, &names).map(|t| format!("did you mean <{t}>?"));
+            self.error(
+                "unknown-element",
+                &format!("<{tag}> is not an element the engine draws (inside `{parent}`)"),
+                el.opening_element.name.span(),
+                None,
+                None,
+                suggestion,
+            );
+            return None;
+        };
+        let (id, props) = self.attrs(el, Some(kind), &[]);
+        let id = id.unwrap_or_default();
+        let boolean = matches!(
+            kind,
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+        );
+        let children = if matches!(kind, Kind::Group | Kind::Repeat) || boolean {
+            let children = self.children(el, &id);
+            if boolean {
+                for ch in &children {
+                    if !ch.is_path() {
+                        self.error(
+                                "not-a-path",
+                                &format!(
+                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, and groups or components of them are)",
+                                    ch.id
+                                ),
+                                el.opening_element.span,
+                                Some(&id),
+                                None,
+                                None,
+                            );
+                    }
+                }
+            }
+            children
+        } else {
+            if el
+                .children
+                .iter()
+                .any(|c| !matches!(c, JSXChild::Text(t) if t.value.trim().is_empty()))
+            {
+                self.error(
+                        "unexpected-children",
+                        &format!("<{tag}> takes no children; only <Group>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
+                        el.span,
+                        Some(&id),
+                        None,
+                        Some(if kind == Kind::Text {
+                            "write the words as text=\"…\"".into()
+                        } else {
+                            "wrap them in a <Group>".into()
+                        }),
+                    );
+            }
+            vec![]
+        };
+        if props.contains_key("mask") && children.len() < 2 {
+            self.error(
+                "mask-needs-content",
+                "a masked group's first child is the mask; what it shows comes after it",
+                el.opening_element.span,
+                Some(&id),
+                Some("mask"),
+                Some("put the mask shape first, then what it reveals".into()),
+            );
+        }
+        Some(Node {
+            id,
+            kind,
+            props,
+            children,
+            memo: Memo::default(),
+        })
+    }
+
+    /// A component placed: a group (with a group's own attributes) holding the component's elements, each value that
+    /// names a parameter filled in with what this instance gives it.
+    fn instance(&mut self, el: &JSXElement, tag: &str, c: &Component) -> Option<Node> {
+        let extra = Self::instance_specs(c);
+        let (id, props) = self.attrs(el, Some(Kind::Group), &extra);
+        let id = id.unwrap_or_default();
+        if el
+            .children
+            .iter()
+            .any(|ch| !matches!(ch, JSXChild::Text(t) if t.value.trim().is_empty()))
+        {
+            self.error(
+                "unexpected-children",
+                &format!("<{tag}> is a component and takes no children; give it its parameters"),
+                el.span,
+                Some(&id),
+                None,
+                None,
+            );
+        }
+        let mut nums = vec![];
+        let mut texts = vec![];
+        for d in &c.params {
+            nums.push(match props.get(d.name) {
+                Some(Param::Fixed(Value::Num(v))) => Expr::Num(*v),
+                Some(Param::Keys(k)) => Expr::Keys(Arc::new(k.clone())),
+                Some(Param::Expr(p)) => p.expr.clone(),
+                _ => Expr::Num(d.default.unwrap_or(0.0)),
+            });
+            texts.push(match props.get(d.name) {
+                Some(Param::Fixed(Value::Str(s))) => s.clone(),
+                _ => d.default_text.clone().unwrap_or_default(),
+            });
+        }
+        let own: Props = props
+            .into_iter()
+            .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
+            .collect();
+        Some(Node {
+            children: c
+                .body
+                .iter()
+                .map(|n| n.filled(&id, &nums, &texts))
+                .collect(),
+            id,
+            kind: Kind::Group,
+            props: own,
+            memo: Memo::default(),
+        })
+    }
+
+    /// The attributes of an element, checked against what it takes.
+    fn attrs(
+        &mut self,
+        e: &JSXElement,
+        kind: Option<Kind>,
+        extra: &[Spec],
+    ) -> (Option<String>, Props) {
+        let mut specs: Vec<&Spec> = specs(kind);
+        specs.extend(extra.iter());
+        let mut id = None;
+        let mut props = Props::default();
+        // the element's id first, so every other finding can name it
+        for a in &e.opening_element.attributes {
+            if let JSXAttributeItem::Attribute(a) = a
+                && attr_name(a) == "id"
+            {
+                match &a.value {
+                    Some(JSXAttributeValue::StringLiteral(s))
+                        if !s.value.as_str().unwrap_or("").is_empty() =>
+                    {
+                        id = s.value.as_str().map(str::to_owned)
+                    }
+                    _ => self.error(
+                        "bad-id",
+                        "an id is a non-empty string: id=\"card\"",
+                        a.span,
+                        None,
+                        Some("id"),
+                        None,
+                    ),
+                }
+            }
+        }
+        let tag = tag_name(e);
+        if id.is_none() {
+            let mut d = self.diag(
+                Severity::Error,
+                "missing-id",
+                format!(
+                    "<{tag}> has no id; every element needs one, so edits and keyframes can find it"
+                ),
+                e.opening_element.span,
+            );
+            d.suggestion = Some(format!("add id=\"{}\"", tag.to_lowercase()));
+            self.out.diagnostics.push(d);
+        }
+        let el = id.clone().unwrap_or_else(|| tag.clone());
+        for a in &e.opening_element.attributes {
+            let a = match a {
+                JSXAttributeItem::Attribute(a) => a,
+                JSXAttributeItem::SpreadAttribute(s) => {
+                    self.error(
+                        "not-literal",
+                        "a spread is not allowed: write each attribute",
+                        s.span,
+                        Some(&el),
+                        None,
+                        None,
+                    );
+                    continue;
+                }
+            };
+            let name = attr_name(a);
+            if name == "id" {
+                continue;
+            }
+            let Some(spec) = specs.iter().find(|s| s.name == name) else {
+                let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
+                let suggestion = closest(&name, &names)
+                    .map(|n| format!("did you mean `{n}`?"))
+                    .or_else(|| Some(format!("<{tag}> takes {}", names.join(", "))));
+                self.error(
+                    "unknown-prop",
+                    &format!("<{tag}> has no `{name}`"),
+                    a.name.span(),
+                    Some(&el),
+                    Some(&name),
+                    suggestion,
+                );
+                continue;
+            };
+            let path = format!("{el}/{name}");
+            let param = match &a.value {
+                None if spec.ty == Type::Bool => Some(Param::Fixed(Value::Bool(true))),
+                None => {
+                    self.error(
+                        "missing-value",
+                        &format!("`{name}` needs a value"),
+                        a.span,
+                        Some(&el),
+                        Some(&name),
+                        None,
+                    );
+                    None
+                }
+                Some(JSXAttributeValue::StringLiteral(s)) => {
+                    self.string(s.value.as_str().unwrap_or(""), s.span, spec, &el, &path)
+                }
+                Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                    match c.expression.as_expression() {
+                        Some(x) => self.expr(unparen(x), spec, &el, &path),
+                        None => {
+                            self.error(
+                                "missing-value",
+                                &format!("`{name}` is empty"),
+                                c.span,
+                                Some(&el),
+                                Some(&name),
+                                None,
+                            );
+                            None
+                        }
+                    }
+                }
+                Some(other) => {
+                    self.error(
+                        "not-literal",
+                        &format!("`{name}` takes a literal, not an element"),
+                        other.span(),
+                        Some(&el),
+                        Some(&name),
+                        None,
+                    );
+                    None
+                }
+            };
+            if let Some(param) = param {
+                props.insert(spec.name, param);
+            }
+        }
+        (id, props)
+    }
+
+    /// A string attribute: a string, a colour, a shape or an alignment, or a number written as a string (lint fixes
+    /// `"12px"` and `"12"` to `{12}`).
+    fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        match spec.ty {
+            Type::Number => {
+                let n = v.trim().trim_end_matches("px").trim().parse::<f64>();
+                match n {
+                    Ok(n) => {
+                        let text = format!("{{{}}}", fmt_num(n));
+                        let mut d = self.diag(
+                            Severity::Warning,
+                            "number-as-string",
+                            format!("`{}` is a number: wrote {text} for \"{v}\"", spec.name),
+                            span,
+                        );
+                        d.element = Some(el.into());
+                        d.param = Some(spec.name.into());
+                        d.fix = Some(Splice {
+                            start: span.start,
+                            end: span.end,
+                            text: text.clone(),
+                        });
+                        self.fixes.push(d.fix.clone().unwrap());
+                        self.out.diagnostics.push(d);
+                        self.check_range(n, span, spec, el);
+                        self.out.editable.push(Editable {
+                            path: path.into(),
+                            start: span.start,
+                            end: span.end,
+                            computed: false,
+                        });
+                        Some(Param::Fixed(Value::Num(n)))
+                    }
+                    Err(_) => {
+                        self.type_error(span, spec, el, &format!("\"{v}\""));
+                        None
+                    }
+                }
+            }
+            Type::Bool => {
+                self.type_error(span, spec, el, &format!("\"{v}\""));
+                None
+            }
+            Type::Color
+                if crate::color(v).is_none()
+                    && ::color::parse_color(v.trim()).is_err()
+                    && v != "none" =>
+            {
+                self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
+                None
+            }
+            Type::PathData => match BezPath::from_svg(v) {
+                Ok(p) => Some(Param::Fixed(Value::Path(Arc::new(p), path_key(v)))),
+                Err(e) => {
+                    self.error(
+                        "bad-path",
+                        &format!("`{}` is not SVG path data: {e}", spec.name),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("write it as an SVG <path d>: M 0 0 L 100 0 C 120 0 … Z".into()),
+                    );
+                    None
+                }
+            },
+            Type::Blend | Type::Mask | Type::Fit | Type::Split => {
+                let (names, what) = match spec.ty {
+                    Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
+                    Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
+                    Type::Split => (SPLITS, "split is chars or words"),
+                    _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
+                };
+                if names.contains(&v) {
+                    return Some(Param::Fixed(Value::Str(v.to_owned())));
+                }
+                let suggestion = closest(v, names).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "bad-value",
+                    &format!("{what}, not \"{v}\""),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+                None
+            }
+            Type::Align if !ALIGNS.contains(&v) => {
+                let suggestion = closest(v, ALIGNS).map(|n| format!("did you mean \"{n}\"?"));
+                self.error(
+                    "bad-value",
+                    &format!("align is left, center or right, not \"{v}\""),
+                    span,
+                    Some(el),
+                    Some(spec.name),
+                    suggestion,
+                );
+                None
+            }
+            _ => Some(Param::Fixed(Value::Str(v.to_owned()))),
+        }
+    }
+
+    fn type_error(&mut self, span: Span, spec: &Spec, el: &str, got: &str) {
+        let mut d = self.diag(
+            Severity::Error,
+            "wrong-type",
+            format!("`{}` is a {}, not {got}", spec.name, type_name(spec.ty)),
+            span,
+        );
+        d.element = Some(el.into());
+        d.param = Some(spec.name.into());
+        d.expected = Some(type_name(spec.ty).into());
+        self.out.diagnostics.push(d);
+    }
+
+    fn check_range(&mut self, n: f64, span: Span, spec: &Spec, el: &str) {
+        if let Some((lo, hi)) = spec.range
+            && !(lo..=hi).contains(&n)
+        {
+            let mut d = self.diag(
+                Severity::Error,
+                "out-of-range",
+                format!(
+                    "`{}` is {} here; it goes from {} to {}",
+                    spec.name,
+                    fmt_num(n),
+                    fmt_num(lo),
+                    fmt_num(hi)
+                ),
+                span,
+            );
+            d.element = Some(el.into());
+            d.param = Some(spec.name.into());
+            d.expected = Some(format!("{}..{}", fmt_num(lo), fmt_num(hi)));
+            self.out.diagnostics.push(d);
+        }
+    }
+
+    fn expr(&mut self, x: &Expression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        if let Some(n) = number(x) {
+            if spec.ty != Type::Number {
+                self.type_error(x.span(), spec, el, &format!("the number {}", fmt_num(n)));
+                return None;
+            }
+            self.check_range(n, x.span(), spec, el);
+            self.out.editable.push(Editable {
+                path: path.into(),
+                start: x.span().start,
+                end: x.span().end,
+                computed: false,
+            });
+            return Some(Param::Fixed(Value::Num(n)));
+        }
+        match x {
+            Expression::StringLiteral(s) => {
+                self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+            }
+            Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
+                Some(Param::Fixed(Value::Bool(b.value)))
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
+                self.color_keys(arr, spec, el)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Points => {
+                let mut out = vec![];
+                for e in &arr.elements {
+                    let xs: Option<Vec<f64>> = match e.as_expression().map(unparen) {
+                        Some(Expression::ArrayExpression(q)) => q
+                            .elements
+                            .iter()
+                            .map(|v| v.as_expression().and_then(number))
+                            .collect(),
+                        _ => None,
+                    };
+                    match xs.as_deref() {
+                        Some([x, y]) => out.push([*x, *y, 0.0]),
+                        Some([x, y, z]) => out.push([*x, *y, *z]),
+                        _ => {
+                            self.error(
+                                "bad-points",
+                                &format!("`{}` takes points of two or three numbers", spec.name),
+                                arr.span,
+                                Some(el),
+                                Some(spec.name),
+                                Some("points={[[0, 0], [100, 40, -200]]}".into()),
+                            );
+                            return None;
+                        }
+                    }
+                }
+                Some(Param::Fixed(Value::Points(Arc::new(out))))
+            }
+            Expression::ArrayExpression(arr) => {
+                if !spec.keys {
+                    self.error(
+                        "not-keyframeable",
+                        &format!("`{}` cannot be keyframed", spec.name),
+                        arr.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("give it one value".into()),
+                    );
+                    return None;
+                }
+                self.keys(arr, spec, el, path)
+            }
+            Expression::ArrowFunctionExpression(f) if spec.ty == Type::Number && spec.keys => {
+                self.arrow(f, spec, el, path)
+            }
+            // inside a component, a value may name a parameter
+            Expression::Identifier(id)
+                if spec.ty != Type::Number
+                    && self.scope.iter().any(|d| d.name == id.name.as_str()) =>
+            {
+                let k = self
+                    .scope
+                    .iter()
+                    .position(|d| d.name == id.name.as_str())
+                    .unwrap();
+                let d = &self.scope[k];
+                if d.ty != spec.ty && !(spec.ty == Type::String && d.ty == Type::Color) {
+                    self.type_error(
+                        id.span,
+                        spec,
+                        el,
+                        &format!("the {} parameter `{}`", type_name(d.ty), d.name),
+                    );
+                    return None;
+                }
+                Some(Param::Arg(k))
+            }
+            Expression::Identifier(_)
+            | Expression::BinaryExpression(_)
+            | Expression::UnaryExpression(_)
+            | Expression::CallExpression(_)
+            | Expression::StaticMemberExpression(_)
+                if !self.scope.is_empty() && spec.ty == Type::Number =>
+            {
+                if !spec.keys {
+                    self.error(
+                        "not-keyframeable",
+                        &format!(
+                            "`{}` takes a fixed number; it cannot follow a parameter",
+                            spec.name
+                        ),
+                        x.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let program = Program::new(&self.lower(x, spec, el)?);
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: x.span().start,
+                    end: x.span().end,
+                    computed: true,
+                });
+                Some(Param::Expr(program))
+            }
+            _ => {
+                let what = match x {
+                    Expression::Identifier(_) => "a variable",
+                    Expression::CallExpression(_) => "a call",
+                    Expression::TemplateLiteral(_) => "a template string",
+                    Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
+                        "a function (only keyframeable numbers take `t => …`)"
+                    }
+                    _ => "a computed value",
+                };
+                self.error(
+                    "not-literal",
+                    &format!("`{}` must be written as a literal, not {what}", spec.name),
+                    x.span(),
+                    Some(el),
+                    Some(spec.name),
+                    Some("write the value itself, or move the computation into a Code layer and keyframe its declared parameter".into()),
+                );
+                None
+            }
+        }
+    }
+
+    /// `t => expr`, with one parameter named `t` and an expression body
+    fn arrow(
+        &mut self,
+        f: &ArrowFunctionExpression,
+        spec: &Spec,
+        el: &str,
+        path: &str,
+    ) -> Option<Param> {
+        let params = &f.params.items;
+        let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
+        let ok = match params.len() {
+            1 => named(0, "t"),
+            2 => named(0, "t") && named(1, "i"),
+            _ => false,
+        };
+        if !ok || f.params.rest.is_some() {
+            self.error(
+                "bad-expression",
+                &format!(
+                    "`{}` takes `t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index)",
+                    spec.name
+                ),
+                f.params.span,
+                Some(el),
+                Some(spec.name),
+                Some("t => …".into()),
+            );
+            return None;
+        }
+        let body = match f.body.as_expression() {
+            Some(x) => x,
+            None => {
+                self.error(
+                    "bad-expression",
+                    "write the expression itself after `=>`, without braces or `return`",
+                    f.body.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            }
+        };
+        let program = Program::new(&self.lower(body, spec, el)?);
+        if !program.uses_t && !program.uses_i && !program.uses_arg {
+            let mut d = self.diag(
+                Severity::Warning,
+                "constant-expression",
+                format!(
+                    "`{}` does not use `t`, so it is the same at every time; write the number",
+                    spec.name
+                ),
+                f.span,
+            );
+            d.element = Some(el.into());
+            d.param = Some(spec.name.into());
+            d.suggestion = Some(fmt_num(program.run(0.0, 0.0)));
+            self.out.diagnostics.push(d);
+        }
+        self.out.editable.push(Editable {
+            path: path.into(),
+            start: f.span.start,
+            end: f.span.end,
+            computed: program.uses_t || program.uses_i || program.uses_arg,
+        });
+        Some(Param::Expr(program))
+    }
+
+    fn lower(&mut self, x: &Expression, spec: &Spec, el: &str) -> Option<Expr> {
+        let bad = |c: &mut Self, msg: &str, span: Span, sug: Option<String>| {
+            c.error("bad-expression", msg, span, Some(el), Some(spec.name), sug);
+            None
+        };
+        match x {
+            Expression::NumericLiteral(n) => Some(Expr::Num(n.value)),
+            Expression::ParenthesizedExpression(p) => self.lower(&p.expression, spec, el),
+            Expression::Identifier(i) if i.name == "t" => Some(Expr::T),
+            Expression::Identifier(i) if i.name == "i" => Some(Expr::I),
+            Expression::Identifier(i) if i.name == "PI" => Some(Expr::Num(std::f64::consts::PI)),
+            Expression::Identifier(i) if self.scope.iter().any(|d| d.name == i.name.as_str()) => {
+                let k = self
+                    .scope
+                    .iter()
+                    .position(|d| d.name == i.name.as_str())
+                    .unwrap();
+                if self.scope[k].ty != Type::Number {
+                    return bad(
+                        self,
+                        &format!(
+                            "`{}` is a {} parameter; only number parameters can be computed with",
+                            i.name,
+                            type_name(self.scope[k].ty)
+                        ),
+                        i.span,
+                        None,
+                    );
+                }
+                Some(Expr::Arg(k))
+            }
+            Expression::StaticMemberExpression(m)
+                if matches!(&m.object, Expression::Identifier(o) if o.name == "Math")
+                    && m.property.name == "PI" =>
+            {
+                Some(Expr::Num(std::f64::consts::PI))
+            }
+            Expression::Identifier(i) => {
+                let mut names = vec!["t", "i", "PI"];
+                names.extend(self.scope.iter().map(|d| d.name));
+                let sug = closest(&i.name, &names).map(|s| format!("did you mean `{s}`?"));
+                bad(
+                    self,
+                    &format!(
+                        "`{}` is not known here; an expression sees only `t` (seconds), `i` (the copy's index), `PI` and a component's declared parameters",
+                        i.name
+                    ),
+                    i.span,
+                    sug,
+                )
+            }
+            Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
+                Some(Expr::Neg(Box::new(self.lower(&u.argument, spec, el)?)))
+            }
+            Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryPlus => {
+                self.lower(&u.argument, spec, el)
+            }
+            Expression::BinaryExpression(b) => {
+                let op = match b.operator {
+                    BinaryOperator::Addition => Op::Add,
+                    BinaryOperator::Subtraction => Op::Sub,
+                    BinaryOperator::Multiplication => Op::Mul,
+                    BinaryOperator::Division => Op::Div,
+                    BinaryOperator::Remainder => Op::Rem,
+                    o => {
+                        return bad(
+                            self,
+                            &format!("`{}` is not supported; use + - * / %", o.as_str()),
+                            b.span,
+                            None,
+                        );
+                    }
+                };
+                let l = self.lower(&b.left, spec, el);
+                let r = self.lower(&b.right, spec, el);
+                Some(Expr::Bin(op, Box::new(l?), Box::new(r?)))
+            }
+            Expression::CallExpression(c) => {
+                let name = match &c.callee {
+                    Expression::Identifier(i) => Some(i.name.as_str()),
+                    Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::Identifier(o) if o.name == "Math") => {
+                        Some(m.property.name.as_str())
+                    }
+                    _ => None,
+                };
+                let Some(name) = name else {
+                    return bad(
+                        self,
+                        "call a function by its name, such as `sin(t)`",
+                        c.callee.span(),
+                        None,
+                    );
+                };
+                let Some(&(_, f, n)) = FUNCS.iter().find(|(k, ..)| *k == name) else {
+                    let names: Vec<&str> = FUNCS.iter().map(|(k, ..)| *k).collect();
+                    let sug = closest(name, &names).map(|s| format!("did you mean `{s}`?"));
+                    return bad(
+                        self,
+                        &format!(
+                            "`{name}` is not a function here; there are {}",
+                            names.join(", ")
+                        ),
+                        c.callee.span(),
+                        sug,
+                    );
+                };
+                if c.arguments.len() != n {
+                    return bad(
+                        self,
+                        &format!(
+                            "`{name}` takes {n} argument{}, not {}",
+                            if n == 1 { "" } else { "s" },
+                            c.arguments.len()
+                        ),
+                        c.span,
+                        None,
+                    );
+                }
+                let mut args = vec![];
+                let mut ok = true;
+                for a in &c.arguments {
+                    match a.as_expression().and_then(|a| self.lower(a, spec, el)) {
+                        Some(e) => args.push(e),
+                        None => ok = false,
+                    }
+                }
+                ok.then_some(Expr::Call(f, args))
+            }
+            other => bad(
+                self,
+                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses and the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand",
+                other.span(),
+                None,
+            ),
+        }
+    }
+
+    /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
+    /// `[{ at: 0, value: "#fff" }, { at: 1, value: "rgba(0, 0, 0, 0.5)" }]`
+    fn color_keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str) -> Option<Param> {
+        let mut out = vec![];
+        for item in &arr.elements {
+            let (mut at, mut value) = (None, None);
+            if let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) {
+                for prop in &o.properties {
+                    let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                        continue;
+                    };
+                    let v = unparen(&prop.value);
+                    match key_name(&prop.key).as_str() {
+                        "at" => at = number(v),
+                        "value" => {
+                            if let Expression::StringLiteral(s) = v {
+                                let css = s.value.as_str().unwrap_or("");
+                                value = Some(crate::color(css).unwrap_or([0.0; 4]));
+                                if crate::color(css).is_none()
+                                    && ::color::parse_color(css.trim()).is_err()
+                                    && css != "none"
+                                {
+                                    self.error(
+                                        "bad-color",
+                                        &format!("`{css}` is not a colour"),
+                                        s.span,
+                                        Some(el),
+                                        Some(spec.name),
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            match (at, value) {
+                (Some(a), Some(v)) => out.push((a, v)),
+                _ => {
+                    self.error(
+                        "bad-keyframe",
+                        "a colour keyframe is { at: 0.5, value: \"#b0bff4\" }",
+                        item.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Some(Param::Colors(out))
+    }
+
+    fn keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        let mut keys = vec![];
+        let mut ok = true;
+        for (i, item) in arr.elements.iter().enumerate() {
+            let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) else {
+                self.error(
+                    "bad-keyframe",
+                    "a keyframe is an object: { at: 0.5, value: 1 }",
+                    item.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                ok = false;
+                continue;
+            };
+            let (mut at, mut value, mut ease) = (None, None, Ease::Linear);
+            for prop in &o.properties {
+                let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                    self.error(
+                        "not-literal",
+                        "a spread is not allowed in a keyframe",
+                        prop.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    ok = false;
+                    continue;
+                };
+                let key = key_name(&prop.key);
+                let v = unparen(&prop.value);
+                let kp = format!("{path}/keys/{i}/{key}");
+                match key.as_str() {
+                    "at" | "value" => match number(v) {
+                        Some(n) => {
+                            self.out.editable.push(Editable {
+                                path: kp,
+                                start: v.span().start,
+                                end: v.span().end,
+                                computed: false,
+                            });
+                            if key == "at" {
+                                at = Some(n);
+                            } else {
+                                self.check_range(n, v.span(), spec, el);
+                                value = Some(n);
+                            }
+                        }
+                        None => {
+                            self.error(
+                                "not-literal",
+                                &format!("a keyframe's `{key}` is a number literal"),
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                        }
+                    },
+                    "ease" => match v {
+                        Expression::StringLiteral(s) => {
+                            let name = s.value.as_str().unwrap_or("");
+                            ease = match name {
+                                "linear" => Ease::Linear,
+                                "in" => Ease::In,
+                                "out" => Ease::Out,
+                                "inOut" => Ease::InOut,
+                                _ => {
+                                    // never silently linear
+                                    let suggestion = closest(name, EASES).map(|n| format!("did you mean \"{n}\"?")).or_else(|| Some("linear, in, out, inOut, or spring: { bounce, duration }".into()));
+                                    self.error(
+                                        "unknown-ease",
+                                        &format!("there is no ease \"{name}\""),
+                                        s.span,
+                                        Some(el),
+                                        Some(spec.name),
+                                        suggestion,
+                                    );
+                                    ok = false;
+                                    Ease::Linear
+                                }
+                            };
+                        }
+                        _ => {
+                            self.error(
+                                "not-literal",
+                                "an ease is a name: \"out\"",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                        }
+                    },
+                    "spring" => match self.spring(v, el, spec) {
+                        Some(s) => ease = s,
+                        None => ok = false,
+                    },
+                    other => {
+                        let suggestion = closest(other, &["at", "value", "ease", "spring"])
+                            .map(|n| format!("did you mean `{n}`?"));
+                        self.error(
+                            "unknown-prop",
+                            &format!("a keyframe has no `{other}`"),
+                            prop.key.span(),
+                            Some(el),
+                            Some(spec.name),
+                            suggestion,
+                        );
+                        ok = false;
+                    }
+                }
+            }
+            match (at, value) {
+                (Some(at), Some(value)) => keys.push(Key { at, value, ease }),
+                _ => {
+                    // no start read from "wherever it was": every key says where and what
+                    let missing = if at.is_none() { "at" } else { "value" };
+                    self.error(
+                        "bad-keyframe",
+                        &format!("this keyframe has no `{missing}`"),
+                        o.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("{ at: 0.5, value: 1 }".into()),
+                    );
+                    ok = false;
+                }
+            }
+        }
+        if keys.is_empty() && ok {
+            self.error(
+                "bad-keyframe",
+                "an empty keyframe list",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                Some("give it one value instead".into()),
+            );
+            return None;
+        }
+        if keys.windows(2).any(|w| w[1].at < w[0].at) {
+            self.error(
+                "bad-keyframe",
+                "keyframes go in order of `at`",
+                arr.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        }
+        ok.then_some(Param::Keys(keys))
+    }
+
+    fn spring(&mut self, v: &Expression, el: &str, spec: &Spec) -> Option<Ease> {
+        let Expression::ObjectExpression(o) = v else {
+            self.error(
+                "not-literal",
+                "a spring is { bounce: 0.3, duration: 0.8 }",
+                v.span(),
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        let (mut bounce, mut duration) = (0.0, 0.5);
+        for prop in &o.properties {
+            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                continue;
+            };
+            let key = key_name(&prop.key);
+            let Some(n) = number(unparen(&prop.value)) else {
+                self.error(
+                    "not-literal",
+                    &format!("a spring's `{key}` is a number literal"),
+                    prop.value.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            };
+            match key.as_str() {
+                "bounce" if (0.0..1.0).contains(&n) => bounce = n,
+                "duration" if n > 0.0 && n <= 60.0 => duration = n,
+                "bounce" | "duration" => {
+                    let range = if key == "bounce" {
+                        "0 to below 1"
+                    } else {
+                        "above 0 to 60 s"
+                    };
+                    self.error(
+                        "out-of-range",
+                        &format!("a spring's {key} is {}; it goes from {range}", fmt_num(n)),
+                        prop.value.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                other => {
+                    let suggestion = closest(other, &["bounce", "duration"])
+                        .map(|n| format!("did you mean `{n}`?"))
+                        .or_else(|| Some("a spring takes only bounce and duration".into()));
+                    self.error(
+                        "unknown-prop",
+                        &format!("a spring has no `{other}`"),
+                        prop.key.span(),
+                        Some(el),
+                        Some(spec.name),
+                        suggestion,
+                    );
+                    return None;
+                }
+            }
+        }
+        Some(Ease::Spring { bounce, duration })
+    }
+}
+
+fn tag_name(e: &JSXElement) -> String {
+    match &e.opening_element.name {
+        JSXElementName::Identifier(i) => i.name.to_string(),
+        JSXElementName::IdentifierReference(i) => i.name.to_string(),
+        other => format!("{other:?}").chars().take(24).collect(),
+    }
+}
+
+fn attr_name(a: &JSXAttribute) -> String {
+    match &a.name {
+        JSXAttributeName::Identifier(i) => i.name.to_string(),
+        JSXAttributeName::NamespacedName(n) => format!("{}:{}", n.namespace.name, n.name.name),
+    }
+}
+
+fn key_name(k: &PropertyKey) -> String {
+    match k {
+        PropertyKey::StaticIdentifier(i) => i.name.to_string(),
+        PropertyKey::StringLiteral(s) => s.value.as_str().unwrap_or("").to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn number(x: &Expression) -> Option<f64> {
+    match x {
+        Expression::NumericLiteral(n) => Some(n.value),
+        Expression::UnaryExpression(u) if u.operator == UnaryOperator::UnaryNegation => {
+            number(unparen(&u.argument)).map(|n| -n)
+        }
+        Expression::ParenthesizedExpression(p) => number(&p.expression),
+        _ => None,
+    }
+}
+
+fn type_name(t: Type) -> &'static str {
+    match t {
+        Type::Number => "number",
+        Type::String => "string",
+        Type::Color => "colour",
+        Type::Bool => "true or false",
+        Type::PathData => "SVG path data",
+        Type::Points => "a list of points, [x, y] or [x, y, z]",
+        Type::Align => "alignment",
+        Type::Blend => "blend mode",
+        Type::Mask => "mask mode",
+        Type::Fit => "fit",
+        Type::Split => "split",
+    }
+}
+
+fn fmt_num(n: f64) -> String {
+    let s = format!("{n}");
+    s.strip_suffix(".0").map(str::to_owned).unwrap_or(s)
+}
+
+fn line_starts(s: &str) -> Vec<u32> {
+    std::iter::once(0)
+        .chain(s.match_indices('\n').map(|(i, _)| i as u32 + 1))
+        .collect()
+}
+
+/// The closest of `names` to `s`, if it is close enough to be a slip.
+fn closest<S: AsRef<str>>(s: &str, names: &[S]) -> Option<String> {
+    let lower = s.to_lowercase();
+    names
+        .iter()
+        .map(|n| (levenshtein(&lower, &n.as_ref().to_lowercase()), n.as_ref()))
+        .filter(|(d, n)| {
+            *d <= (n.len() / 3).max(1) || n.to_lowercase().starts_with(&lower) && lower.len() >= 2
+        })
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n.to_owned())
+}
+
+/// Edit distance, a swap of two neighbours counting as one edit (`otu` is one from `out`).
+fn levenshtein(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        d[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+/// The source with `splices` applied (they must not overlap).
+pub fn apply(source: &str, splices: &[Splice]) -> String {
+    let mut s: Vec<&Splice> = splices.iter().collect();
+    s.sort_by_key(|x| x.start);
+    let mut out = String::with_capacity(source.len());
+    let mut at = 0usize;
+    for x in s {
+        out.push_str(&source[at..x.start as usize]);
+        out.push_str(&x.text);
+        at = x.end as usize;
+    }
+    out.push_str(&source[at..]);
+    out
+}
+
+/// A timeline edit written back into the source: the literal at `path` replaced by `value`, nothing else touched.
+/// Answers the new source, or why not (the value is not a literal the editor may change).
+pub fn write_back(source: &str, path: &str, value: f64) -> Result<String, String> {
+    let out = compile(source);
+    let e = out
+        .editable
+        .iter()
+        .find(|e| e.path == path)
+        .ok_or_else(|| format!("`{path}` is not a value written in the source"))?;
+    Ok(apply(
+        source,
+        &[Splice {
+            start: e.start,
+            end: e.end,
+            text: fmt_num(value),
+        }],
+    ))
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// evaluating
+
+impl Comp {
+    /// Every character the composition's texts use: what its faces must cover.
+    pub fn chars(&self) -> String {
+        fn walk(nodes: &[Node], out: &mut String) {
+            for n in nodes {
+                if let Some(Param::Fixed(Value::Str(t))) = n.props.get("text") {
+                    out.push_str(t);
+                }
+                walk(&n.children, out);
+            }
+        }
+        let mut s = String::new();
+        walk(&self.nodes, &mut s);
+        s
+    }
+
+    /// The frame at time `t` (seconds): every value sampled, a pure function of `t`.
+    pub fn frame(&self, t: f64) -> Frame {
+        let mut items = vec![];
+        let at = At {
+            fps: self.fps,
+            size: [self.width, self.height],
+            ..t.into()
+        };
+        contents(&self.nodes, at, false, &self.paths, &mut items);
+        Frame {
+            width: self.width,
+            height: self.height,
+            ground: self.background.clone(),
+            lang: None,
+            items,
+        }
+    }
+}
+
+/// Where a value is read: at time `t`, for copy `i` of a `<Repeat>`, which sits `dx`, `dy` from its centre.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct At {
+    pub t: f64,
+    pub i: f64,
+    pub dx: f64,
+    pub dy: f64,
+    /// the composition's frame rate, which picks a video's still
+    pub fps: f64,
+    /// the composition's size, where a camera's centre of view lands
+    pub size: [f64; 2],
+    /// the camera an element is seen through, when its container has one with perspective
+    pub cam: Option<Cam>,
+    /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
+    pub cam_prev: Option<Cam>,
+}
+
+/// A container's camera, as core/depth.ts has it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Cam {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub lens: f64,
+    pub zoom: f64,
+    pub roll: f64,
+    /// how long its shutter is open, in degrees of a frame (0: no motion blur)
+    pub shutter: f64,
+    /// depth of field: the blur (px) of something infinitely far when the focus is at life size
+    pub aperture: f64,
+    /// the depth in focus
+    pub focus: f64,
+}
+
+impl Cam {
+    /// depth-of-field blur (px) of something at depth z (core/depth.ts lensBlur)
+    fn lens_blur(&self, z: f64) -> f64 {
+        if self.aperture <= 0.0 {
+            return 0.0;
+        }
+        let d = self.lens + self.z - z;
+        let df = self.lens + self.z - self.focus;
+        if d <= 0.0 || df <= 0.0 {
+            120.0
+        } else {
+            (self.aperture * self.lens * (1.0 / d - 1.0 / df).abs()).min(120.0)
+        }
+    }
+
+    /// where a point at depth z lands: its centre on screen, its scale, and how much of it shows (none once it has
+    /// passed the camera)
+    fn project(&self, x: f64, y: f64, z: f64, [w, h]: [f64; 2]) -> (f64, f64, f64, f64) {
+        let d = self.lens + self.z - z;
+        let s = self.lens / d * self.zoom;
+        let (sn, cs) = (-self.roll).to_radians().sin_cos();
+        let (dx, dy) = ((x - self.x) * s, (y - self.y) * s);
+        let seen = ((d - 0.05 * self.lens) / (0.2 * self.lens)).clamp(0.0, 1.0);
+        (
+            w / 2.0 + dx * cs - dy * sn,
+            h / 2.0 + dx * sn + dy * cs,
+            s,
+            seen,
+        )
+    }
+}
+
+impl From<f64> for At {
+    fn from(t: f64) -> At {
+        At {
+            t,
+            fps: 30.0,
+            ..At::default()
+        }
+    }
+}
+
+impl Comp {
+    fn as_component(self) -> Component {
+        let num = |v: f64| Param::Fixed(Value::Num(v));
+        let mut children = vec![];
+        if let Some(bg) = self.background.filter(|b| b != "transparent") {
+            children.push(Node {
+                memo: Memo::default(),
+                id: "ground".into(),
+                kind: Kind::Rect,
+                props: Props::from_iter([
+                    ("x", num(self.width / 2.0)),
+                    ("y", num(self.height / 2.0)),
+                    ("w", num(self.width)),
+                    ("h", num(self.height)),
+                    ("fill", Param::Fixed(Value::Str(bg))),
+                ]),
+                children: vec![],
+            });
+        }
+        children.extend(self.nodes);
+        Component {
+            params: vec![],
+            body: vec![Node {
+                memo: Memo::default(),
+                id: self.id,
+                kind: Kind::Group,
+                props: Props::from_iter([
+                    ("w", num(self.width)),
+                    ("h", num(self.height)),
+                    ("clip", Param::Fixed(Value::Bool(true))),
+                    ("duration", num(self.duration)),
+                    ("fps", num(self.fps)),
+                ]),
+                children,
+            }],
+        }
+    }
+}
+
+impl Node {
+    /// This element in an instance: its id under the instance's, each parameter it names given the instance's value.
+    fn filled(&self, prefix: &str, nums: &[Expr], texts: &[String]) -> Node {
+        Node {
+            memo: Memo::default(),
+            id: format!("{prefix}/{}", self.id),
+            kind: self.kind,
+            props: self
+                .props
+                .iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        Param::Expr(p) if p.uses_arg => {
+                            Param::Expr(Program::new(&p.expr.fill(nums)))
+                        }
+                        Param::Arg(i) => {
+                            Param::Fixed(Value::Str(texts.get(*i).cloned().unwrap_or_default()))
+                        }
+                        v => v.clone(),
+                    };
+                    (*k, v)
+                })
+                .collect(),
+            children: self
+                .children
+                .iter()
+                .map(|c| c.filled(prefix, nums, texts))
+                .collect(),
+        }
+    }
+
+    /// a split text's units, each at its own time
+    fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
+        let Some(split) = self.str("split") else {
+            return vec![];
+        };
+        let text = self.str("text").unwrap_or_default();
+        let n = if split == "words" {
+            text.split_whitespace().count()
+        } else {
+            text.chars().filter(|c| !c.is_whitespace()).count()
+        };
+        let each = self.num("stagger", t, 1.0 / 30.0);
+        (0..n)
+            .map(|i| {
+                let at = At {
+                    t: t.t - i as f64 * each,
+                    ..t
+                };
+                crate::scene::UnitLook {
+                    dy: self.num("unitY", at, 0.0),
+                    scale: self.num("unitScale", at, 1.0),
+                    opacity: self.num("unitOpacity", at, 1.0),
+                    blur: self.num("unitBlur", at, 0.0),
+                    weight: self
+                        .props
+                        .contains_key("unitWeight")
+                        .then(|| self.num("unitWeight", at, 700.0)),
+                }
+            })
+            .collect()
+    }
+
+    /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
+    /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
+    fn streak(&self, t: At) -> Option<[f64; 2]> {
+        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+            return None;
+        }
+        let own = self.num("motionBlur", t, 0.0);
+        let (angle, prev_cam) = if own > 0.0 {
+            (own, t.cam_prev.or(t.cam))
+        } else {
+            match (t.cam, t.cam_prev) {
+                (Some(cam), Some(prev))
+                    if !self.bool("fixed")
+                        && (self.kind != Kind::Group || self.placed())
+                        && self.points().is_none() =>
+                {
+                    (cam.shutter, Some(prev))
+                }
+                _ => return None,
+            }
+        };
+        let now = self.place(t);
+        let then = self.place(At {
+            t: t.t - angle / 360.0 / t.fps,
+            cam: t.cam.and(prev_cam),
+            ..t
+        });
+        let (dx, dy) = (now.x - then.x, now.y - then.y);
+        let len = dx.hypot(dy);
+        if len < 1.0 {
+            return None;
+        }
+        // as the stage: a streak longer than 300 px is cut to it
+        let k = (300.0 / len).min(1.0);
+        Some([dx * k, dy * k])
+    }
+
+    /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
+    /// that sees it (core/depth.ts lensBlur; a flat camera blurs `aperture` px for each unit of z away from focus).
+    fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
+        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+            return 0.0;
+        }
+        let own = self.num("blur", t, 0.0);
+        let own = if own > 0.0 {
+            own * self.place(t).scale.abs()
+        } else {
+            0.0
+        };
+        let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
+        // a line in depth is blurred piece by piece, each at its own distance
+        let seen = seen && !(self.points().is_some() && t.cam.is_some());
+        let z = self.num("z", t, 0.0);
+        let lens = match (t.cam, flat) {
+            (Some(cam), _) if seen && cam.aperture > 0.0 => cam.lens_blur(z),
+            (None, Some(cam)) if seen && cam.aperture > 0.0 => {
+                (cam.aperture * (z - cam.focus).abs()).min(120.0)
+            }
+            _ => 0.0,
+        };
+        // blurs one over another spread as the root of their squares
+        own.hypot(lens)
+    }
+
+    fn points(&self) -> Option<&Arc<Vec<[f64; 3]>>> {
+        match self.props.get("points") {
+            Some(Param::Fixed(Value::Points(p))) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// A line through points in depth, seen through a perspective camera: each point placed (x, y, z, scale) and
+    /// projected, its stroke as wide as each point's distance draws it, drawn from trimStart to trimEnd of its length in
+    /// space. In pieces along its length (as core/depth.ts paints it), each an outline to fill in the container's units
+    /// with the depth-of-field blur of its own distance.
+    fn line_in_depth(&self, t: At, cam: Cam) -> Vec<(BezPath, f64)> {
+        let pts = self.points().unwrap();
+        let (k, o) = (
+            self.num("scale", t, 1.0),
+            [
+                self.num("x", t, 0.0) + t.dx,
+                self.num("y", t, 0.0) + t.dy,
+                self.num("z", t, 0.0),
+            ],
+        );
+        let world: Vec<[f64; 3]> = pts
+            .iter()
+            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, o[2] + q[2] * k])
+            .collect();
+        if world.len() < 2 {
+            return vec![];
+        }
+        // length along it at each point
+        let mut at = vec![0.0];
+        for w in world.windows(2) {
+            let d = ((w[1][0] - w[0][0]).powi(2)
+                + (w[1][1] - w[0][1]).powi(2)
+                + (w[1][2] - w[0][2]).powi(2))
+            .sqrt();
+            at.push(at.last().unwrap() + d);
+        }
+        let total = *at.last().unwrap();
+        let (a, b) = (
+            self.num("trimStart", t, 0.0).clamp(0.0, 1.0) * total,
+            self.num("trimEnd", t, 1.0).clamp(0.0, 1.0) * total,
+        );
+        if b <= a || total <= 0.0 {
+            return vec![];
+        }
+        let point = |s: f64| {
+            let i = at.partition_point(|&x| x < s).clamp(1, world.len() - 1);
+            let span = at[i] - at[i - 1];
+            let u = if span > 0.0 {
+                ((s - at[i - 1]) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (p, q) = (world[i - 1], world[i]);
+            [
+                p[0] + (q[0] - p[0]) * u,
+                p[1] + (q[1] - p[1]) * u,
+                p[2] + (q[2] - p[2]) * u,
+            ]
+        };
+        let half = self.num("strokeWidth", t, 8.0) * k / 2.0;
+        let n = (total / 60.0).ceil().clamp(1.0, 96.0) as usize;
+        let mut out = vec![];
+        for p in 0..n {
+            let (s0, s1) = (
+                a.max(p as f64 / n as f64 * total),
+                b.min((p + 1) as f64 / n as f64 * total),
+            );
+            if s1 - s0 < 1e-6 {
+                continue;
+            }
+            let mut piece = vec![point(s0)];
+            piece.extend(
+                world
+                    .iter()
+                    .zip(&at)
+                    .filter(|(_, x)| **x > s0 && **x < s1)
+                    .map(|(q, _)| *q),
+            );
+            piece.push(point(s1));
+            let seen: Vec<(f64, f64, f64)> = piece
+                .iter()
+                .map(|q| {
+                    let (x, y, s, v) = cam.project(q[0], q[1], q[2], t.size);
+                    (x, y, if v > 0.0 { half * s } else { 0.0 })
+                })
+                .collect();
+            let mean_z = piece.iter().map(|q| q[2]).sum::<f64>() / piece.len() as f64;
+            out.push((stroke_outline(&seen), cam.lens_blur(mean_z)));
+        }
+        out
+    }
+
+    /// whether it has a place of its own, rather than its container's
+    fn placed(&self) -> bool {
+        ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
+            .iter()
+            .any(|k| self.props.contains_key(k))
+    }
+
+    /// its depth for ordering: its own z, or for a group that is not placed, that of the first of its elements that has
+    /// one
+    fn depth(&self, t: At) -> Option<f64> {
+        if let Some(pts) = self.points().filter(|p| !p.is_empty()) {
+            // a line in depth stands where its points do, on average
+            let k = self.num("scale", t, 1.0);
+            let mean = pts.iter().map(|q| q[2]).sum::<f64>() / pts.len() as f64;
+            return Some(self.num("z", t, 0.0) + mean * k);
+        }
+        if self.props.contains_key("z") {
+            return Some(self.num("z", t, 0.0));
+        }
+        if self.kind == Kind::Group && !self.placed() {
+            return self.children.iter().find_map(|c| c.depth(t));
+        }
+        None
+    }
+
+    /// an outline: a path maker, a path combiner, or a group (a placed component too) of nothing but outlines
+    fn is_path(&self) -> bool {
+        match self.kind {
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => true,
+            Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
+            _ => false,
+        }
+    }
+
+    /// each child as a path, in this element's space, and a key for all of them
+    fn placed_children(
+        &self,
+        t: At,
+        paths: &PathCache,
+    ) -> (Vec<(Arc<BezPath>, kurbo::Affine)>, Vec<u64>) {
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            ..t
+        };
+        let mut key = Vec::with_capacity(1 + self.children.len() * 7);
+        key.push(self.kind as u64);
+        let mut parts = Vec::with_capacity(self.children.len());
+        for ch in &self.children {
+            let (path, k) = ch.geometry(t, paths);
+            let m = crate::placed(&ch.place(t), 0.0, 0.0);
+            key.push(k);
+            key.extend(m.as_coeffs().map(f64::to_bits));
+            parts.push((path, m));
+        }
+        (parts, key)
+    }
+
+    fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
+        let at = at.into();
+        match self.props.get(k) {
+            Some(Param::Fixed(Value::Num(v))) => *v,
+            Some(Param::Keys(keys)) => sample(keys, at.t),
+            Some(Param::Expr(p)) => p.run(at.t, at.i),
+            _ => d,
+        }
+    }
+
+    /// a colour at `t`: as written, or between two colour keys
+    fn color(&self, k: &str, t: At) -> Option<String> {
+        match self.props.get(k) {
+            Some(Param::Colors(keys)) => {
+                let i = keys.iter().rposition(|(at, _)| *at <= t.t);
+                let c = match i {
+                    None => keys.first()?.1,
+                    Some(i) => match keys.get(i + 1) {
+                        None => keys[i].1,
+                        Some(b) => {
+                            let a = &keys[i];
+                            let u = ((t.t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0) as f32;
+                            std::array::from_fn(|n| a.1[n] + (b.1[n] - a.1[n]) * u)
+                        }
+                    },
+                };
+                if c[3] <= 0.0 {
+                    return Some("transparent".into());
+                }
+                let un = |v: f32| ((v / c[3]).clamp(0.0, 1.0) * 255.0).round();
+                Some(format!(
+                    "rgba({}, {}, {}, {})",
+                    un(c[0]),
+                    un(c[1]),
+                    un(c[2]),
+                    c[3]
+                ))
+            }
+            _ => self.str(k),
+        }
+    }
+
+    fn str(&self, k: &str) -> Option<String> {
+        match self.props.get(k) {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
+            _ => None,
+        }
+    }
+
+    fn bool(&self, k: &str) -> bool {
+        matches!(self.props.get(k), Some(Param::Fixed(Value::Bool(true))))
+    }
+
+    fn place(&self, t: At) -> Place {
+        let mut p = Place {
+            x: self.num("x", t, 0.0) + t.dx,
+            y: self.num("y", t, 0.0) + t.dy,
+            rotate: self.num("rotate", t, 0.0),
+            scale: self.num("scale", t, 1.0),
+            scale_x: self.num("scaleX", t, 1.0),
+            scale_y: self.num("scaleY", t, 1.0),
+            anchor_x: None,
+            anchor_y: None,
+            opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+        };
+        if let Some(cam) = t.cam
+            && !self.bool("fixed")
+        {
+            let (x, y, s, seen) = cam.project(p.x, p.y, self.num("z", t, 0.0), t.size);
+            p = Place {
+                x,
+                y,
+                rotate: p.rotate - cam.roll,
+                scale: p.scale * s,
+                opacity: p.opacity * seen,
+                ..p
+            };
+        }
+        p
+    }
+
+    /// This element as a path in its own space, and the key it is cached under: its kind and parameter values, then
+    /// its children's keys and places for a boolean, then its offset and trim.
+    fn geometry(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
+        if self.still() {
+            return self.memo.1.get_or_init(|| self.outline(t, paths)).clone();
+        }
+        self.outline(t, paths)
+    }
+
+    /// Whether this element's outline and everything under it (shapes and places) is the same at every time and in
+    /// every copy, so `geometry` can keep it. Its own place and colours don't count: the outline is in its own space.
+    fn still(&self) -> bool {
+        fn fixed(p: &Param) -> bool {
+            match p {
+                Param::Fixed(_) | Param::Colors(_) => true,
+                Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg,
+                Param::Keys(_) | Param::Arg(_) => false,
+            }
+        }
+        *self.memo.0.get_or_init(|| {
+            self.props
+                .iter()
+                .all(|(k, p)| PLACE.iter().any(|s| s.name == *k) || fixed(p))
+                && self
+                    .children
+                    .iter()
+                    .all(|c| c.still() && c.props.values().all(fixed))
+        })
+    }
+
+    fn outline(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
+        let base = match self.kind {
+            Kind::Path => match self.props.get("d") {
+                Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
+                // a line through points, flat: their x and y
+                _ if self.points().is_some() => {
+                    let pts = self.points().unwrap();
+                    let k = key_of(
+                        &pts.iter()
+                            .flat_map(|q| [q[0].to_bits(), q[1].to_bits()])
+                            .collect::<Vec<_>>(),
+                    );
+                    (
+                        paths.get(k, || {
+                            let mut b = BezPath::new();
+                            for (i, q) in pts.iter().enumerate() {
+                                if i == 0 {
+                                    b.move_to((q[0], q[1]));
+                                } else {
+                                    b.line_to((q[0], q[1]));
+                                }
+                            }
+                            b
+                        }),
+                        k,
+                    )
+                }
+                // filled in from a component's parameter: parsed once per text
+                Some(Param::Fixed(Value::Str(d))) => {
+                    let k = path_key(d);
+                    (paths.get(k, || BezPath::from_svg(d).unwrap_or_default()), k)
+                }
+                _ => (Arc::new(BezPath::new()), 0),
+            },
+            // a group's outlines together, each where the group places it
+            Kind::Group => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                (
+                    paths.get(key, || {
+                        let mut out = BezPath::new();
+                        for (p, m) in &parts {
+                            out.extend(*m * (**p).clone());
+                        }
+                        out
+                    }),
+                    key,
+                )
+            }
+            Kind::Morph => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                let prepared = paths.morph(key, || {
+                    parts.iter().map(|(p, m)| *m * (**p).clone()).collect()
+                });
+                let progress = self.num("progress", t, 0.0);
+                // only the matching is kept; the blend is a few hundred multiplies a frame
+                let key = key_of(&[key, progress.to_bits()]);
+                // a morph held at one progress (most of a poster's) is blended once
+                (paths.get(key, || (*prepared.at(progress)).clone()), key)
+            }
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                let kind = self.kind;
+                (
+                    paths.get(key, || {
+                        let polys: Vec<_> = parts.iter().map(|(p, m)| contours(p, *m)).collect();
+                        boolean(kind, &polys)
+                    }),
+                    key,
+                )
+            }
+            _ => {
+                let p = match self.kind {
+                    Kind::Rect => [
+                        self.num("w", t, 100.0),
+                        self.num("h", t, 100.0),
+                        self.num("radius", t, 0.0),
+                        0.0,
+                    ],
+                    Kind::Ellipse => [self.num("w", t, 100.0), self.num("h", t, 100.0), 0.0, 0.0],
+                    Kind::Polygon => [
+                        self.num("sides", t, 6.0).round(),
+                        self.num("radius", t, 50.0),
+                        0.0,
+                        0.0,
+                    ],
+                    Kind::Star => [
+                        self.num("points", t, 5.0).round(),
+                        self.num("radius", t, 50.0),
+                        self.num("inner", t, 0.5),
+                        0.0,
+                    ],
+                    _ => return (Arc::new(BezPath::new()), 0),
+                };
+                let key = key_of(&[
+                    self.kind as u64,
+                    p[0].to_bits(),
+                    p[1].to_bits(),
+                    p[2].to_bits(),
+                    p[3].to_bits(),
+                ]);
+                let kind = self.kind;
+                (paths.get(key, || build(kind, p)), key)
+            }
+        };
+        let (by, ts, te) = (
+            self.num("offset", t, 0.0),
+            self.num("trimStart", t, 0.0),
+            self.num("trimEnd", t, 1.0),
+        );
+        if by == 0.0 && ts <= 0.0 && te >= 1.0 {
+            return base;
+        }
+        let key = key_of(&[base.1, by.to_bits(), ts.to_bits(), te.to_bits()]);
+        let (path, _) = base;
+        (
+            paths.get(key, || {
+                let grown = if by != 0.0 {
+                    offset(&path, by)
+                } else {
+                    (*path).clone()
+                };
+                if ts > 0.0 || te < 1.0 {
+                    trim(&grown, ts, te)
+                } else {
+                    grown
+                }
+            }),
+            key,
+        )
+    }
+
+    fn paint(&self, t: At, paths: &PathCache, items: &mut Vec<Item>) {
+        let place = self.place(t);
+        match self.kind {
+            // a plain rounded rectangle is drawn by its distance field, not as a path
+            Kind::Rect
+                if self.color("stroke", t).is_none()
+                    && self.num("offset", t, 0.0) == 0.0
+                    && self.num("trimStart", t, 0.0) <= 0.0
+                    && self.num("trimEnd", t, 1.0) >= 1.0 =>
+            {
+                items.push(Item::Box {
+                    place,
+                    w: self.num("w", t, 100.0),
+                    h: self.num("h", t, 100.0),
+                    radius: self.num("radius", t, 0.0),
+                    fill: self.color("fill", t),
+                    stroke: None,
+                    stroke_width: 0.0,
+                })
+            }
+            Kind::Path if self.points().is_some() && t.cam.is_some() && !self.bool("fixed") => {
+                let Some(stroke) = self.color("stroke", t) else {
+                    return;
+                };
+                let opacity = self.num("opacity", t, 1.0).clamp(0.0, 1.0);
+                let own = self.num("blur", t, 0.0);
+                for (path, lens) in self.line_in_depth(t, t.cam.unwrap()) {
+                    let blur = own.hypot(lens);
+                    if blur > 0.0 {
+                        items.push(Item::Push {
+                            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                            opacity: 1.0,
+                            clip: None,
+                            blend: Default::default(),
+                            mask: None,
+                            streak: None,
+                            blur,
+                        });
+                    }
+                    items.push(Item::Geometry {
+                        place: Place {
+                            x: 0.0,
+                            y: 0.0,
+                            rotate: 0.0,
+                            scale: 1.0,
+                            scale_x: 1.0,
+                            scale_y: 1.0,
+                            anchor_x: Some(0.0),
+                            anchor_y: Some(0.0),
+                            opacity,
+                        },
+                        path: Arc::new(path),
+                        fill: Some(stroke.clone()),
+                        stroke: None,
+                        stroke_width: 0.0,
+                    });
+                    if blur > 0.0 {
+                        items.push(Item::Pop);
+                    }
+                }
+            }
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => {
+                items.push(Item::Geometry {
+                    place,
+                    path: self.geometry(t, paths).0,
+                    fill: self.color("fill", t),
+                    stroke: self.color("stroke", t),
+                    stroke_width: self.num("strokeWidth", t, 2.0),
+                });
+            }
+            Kind::Image => items.push(Item::Image {
+                place,
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                src: self.str("src").unwrap_or_default(),
+                fit: self.str("fit"),
+                radius: self.num("radius", t, 0.0),
+                fill: self.color("fill", t),
+                stroke: self.color("stroke", t),
+                stroke_width: self.num("strokeWidth", t, 0.0),
+            }),
+            Kind::Video => {
+                let start = self.num("start", t, 0.0);
+                let local =
+                    self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
+                items.push(Item::Video {
+                    place,
+                    w: self.num("w", t, 100.0),
+                    h: self.num("h", t, 100.0),
+                    src: self.str("src").unwrap_or_default(),
+                    still: (local * t.fps + 1e-9).floor() as i64,
+                    fps: t.fps,
+                    fit: self.str("fit"),
+                    radius: self.num("radius", t, 0.0),
+                    fill: self.color("fill", t),
+                    stroke: self.color("stroke", t),
+                    stroke_width: self.num("strokeWidth", t, 0.0),
+                })
+            }
+            // seen through, or heard: nothing to draw
+            Kind::Camera | Kind::Audio => {}
+            Kind::Text => items.push(Item::Text {
+                place,
+                text: self.str("text").unwrap_or_default(),
+                family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
+                size: self.num("size", t, 48.0),
+                weight: self.num("weight", t, 700.0),
+                color: self.color("color", t).unwrap_or_else(|| "#000".into()),
+                align: self.str("align"),
+                w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
+                wrap: self.bool("wrap"),
+                letter_spacing: self
+                    .props
+                    .get("letterSpacing")
+                    .map(|_| self.num("letterSpacing", t, 0.0)),
+                units: self.units(t),
+                split: self.str("split"),
+                typed: self.props.get("typed").map(|_| self.num("typed", t, 0.0)),
+                hold: self.bool("hold"),
+                caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
+            }),
+            Kind::Group => {
+                // a group's own time: nothing outside [start, start + duration), its children at
+                // (t − start) · speed + offset
+                let start = self.num("start", t, 0.0);
+                if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
+                    return;
+                }
+                let inner_t = if self.props.contains_key("time") {
+                    self.num("time", t, 0.0)
+                } else {
+                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
+                };
+                let fps = self.num("fps", t, 0.0);
+                let (inner_t, inner_fps) = if fps > 0.0 {
+                    ((inner_t * fps + 1e-6).floor() / fps, fps)
+                } else {
+                    (inner_t, t.fps)
+                };
+                // a group places its children: T(x, y) · R · S, its opacity over all of them as one
+                let (s, c) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                let blend = match self.str("blend").as_deref() {
+                    Some("multiply") => LayerBlend::Multiply,
+                    Some("screen") => LayerBlend::Screen,
+                    Some("add") => LayerBlend::Add,
+                    _ => LayerBlend::Normal,
+                };
+                let mask = match self.str("mask").as_deref() {
+                    Some("alpha") => Some(MaskMode::Alpha),
+                    Some("luma") => Some(MaskMode::Luma),
+                    Some("inverse") => Some(MaskMode::Inverse),
+                    _ => None,
+                };
+                let clip = self
+                    .bool("clip")
+                    .then(|| [self.num("w", t, 0.0), self.num("h", t, 0.0)]);
+                // a group that is not placed itself (no x, y, z, rotate or scale) is only a container of time, mask
+                // or blend: what it holds is still seen by the camera outside it
+                let through = t.cam.filter(|_| !self.placed());
+                let matrix = if through.is_some() {
+                    [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+                } else {
+                    [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
+                };
+                items.push(Item::Push {
+                    matrix,
+                    opacity: if through.is_some() {
+                        self.num("opacity", t, 1.0).clamp(0.0, 1.0)
+                    } else {
+                        place.opacity
+                    },
+                    clip,
+                    blend,
+                    mask,
+                    streak: None,
+                    blur: 0.0,
+                });
+                let inner = At {
+                    t: inner_t,
+                    fps: inner_fps,
+                    dx: 0.0,
+                    dy: 0.0,
+                    cam: through,
+                    cam_prev: through.and(t.cam_prev),
+                    ..t
+                };
+                contents(&self.children, inner, mask.is_some(), paths, items);
+                items.push(Item::Pop);
+            }
+            Kind::Repeat => {
+                // copies of its children on a grid around its place; each copy reads its index as `i`
+                let (s, c) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                items.push(Item::Push {
+                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                });
+                let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
+                let cols =
+                    (self.num("columns", t, count as f64).round() as usize).clamp(1, count.max(1));
+                let rows = count.div_ceil(cols);
+                let (gx, gy) = (self.num("gap", t, 100.0), self.num("gapY", t, f64::NAN));
+                let gy = if gy.is_nan() { gx } else { gy };
+                for n in 0..count {
+                    let (col, row) = ((n % cols) as f64, (n / cols) as f64);
+                    let at = At {
+                        t: t.t,
+                        i: n as f64,
+                        dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
+                        dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
+                        cam: None,
+                        ..t
+                    };
+                    for ch in &self.children {
+                        ch.paint(at, paths, items);
+                    }
+                }
+                items.push(Item::Pop);
+            }
+        }
+    }
+}
+
+/// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
+/// when it is masked.
+fn contents(
+    children: &[Node],
+    mut inner: At,
+    masked: bool,
+    paths: &PathCache,
+    items: &mut Vec<Item>,
+) {
+    // the last camera in it sees its children: with perspective each is placed where its depth projects;
+    // flat, the whole group is moved, turned and zoomed about the frame's centre
+    let flat = camera(children, inner).and_then(|cam| {
+        if cam.lens > 0.0 {
+            inner.cam = Some(cam);
+            inner.cam_prev = (cam.shutter > 0.0)
+                .then(|| {
+                    camera(
+                        children,
+                        At {
+                            t: inner.t - cam.shutter / 360.0 / inner.fps,
+                            ..inner
+                        },
+                    )
+                })
+                .flatten();
+            None
+        } else {
+            Some(cam)
+        }
+    });
+    if let Some(cam) = flat {
+        let (s, c) = (-cam.roll).to_radians().sin_cos();
+        let (cs, sn) = (c * cam.zoom, s * cam.zoom);
+        let [w, h] = inner.size;
+        items.push(Item::Push {
+            matrix: [
+                cs,
+                sn,
+                -sn,
+                cs,
+                w / 2.0 - (cs * cam.x - sn * cam.y),
+                h / 2.0 - (sn * cam.x + cs * cam.y),
+            ],
+            opacity: 1.0,
+            clip: None,
+            blend: Default::default(),
+            mask: None,
+            streak: None,
+            blur: 0.0,
+        });
+    }
+    // depth orders what has it (nearer over farther), the rest keep their order
+    let mut order: Vec<(usize, &Node)> = children.iter().enumerate().collect();
+    let depths: Vec<Option<f64>> = children.iter().map(|c| c.depth(inner)).collect();
+    if depths.iter().any(Option::is_some) {
+        order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
+    }
+    for (n, ch) in order {
+        let mask = n == 0 && masked;
+        let streak = (!mask).then(|| ch.streak(inner)).flatten();
+        let blur = ch.blur(inner, flat);
+        let layer = streak.is_some() || blur > 0.0;
+        if layer {
+            items.push(Item::Push {
+                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+                blend: Default::default(),
+                mask: None,
+                streak,
+                blur,
+            });
+        }
+        ch.paint(inner, paths, items);
+        if layer {
+            items.push(Item::Pop);
+        }
+        if n == 0 && masked {
+            items.push(Item::MaskEnd);
+        }
+    }
+    if flat.is_some() {
+        items.push(Item::Pop);
+    }
+}
+
+/// A stroke through points on screen (x, y, half its width there) as an outline to fill: a quad along each span and a
+/// disc at each point, all wound the same way (positive area), so filling them nonzero joins them.
+fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
+    let mut out = BezPath::new();
+    let disc = |out: &mut BezPath, (x, y, r): (f64, f64, f64)| {
+        if r > 0.0 {
+            let n = (r.sqrt() * 6.0).clamp(12.0, 96.0) as usize;
+            for i in 0..n {
+                let a = i as f64 / n as f64 * std::f64::consts::TAU;
+                let p = (x + r * a.cos(), y + r * a.sin());
+                if i == 0 {
+                    out.move_to(p);
+                } else {
+                    out.line_to(p);
+                }
+            }
+            out.close_path();
+        }
+    };
+    for w in seen.windows(2) {
+        let ((x0, y0, r0), (x1, y1, r1)) = (w[0], w[1]);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len = dx.hypot(dy);
+        if len > 1e-9 && (r0 > 0.0 || r1 > 0.0) {
+            let (nx, ny) = (-dy / len, dx / len);
+            let mut q = [
+                (x0 + nx * r0, y0 + ny * r0),
+                (x1 + nx * r1, y1 + ny * r1),
+                (x1 - nx * r1, y1 - ny * r1),
+                (x0 - nx * r0, y0 - ny * r0),
+            ];
+            let area: f64 = (0..4)
+                .map(|i| {
+                    let (p, n) = (q[i], q[(i + 1) % 4]);
+                    p.0 * n.1 - n.0 * p.1
+                })
+                .sum();
+            if area < 0.0 {
+                q.reverse();
+            }
+            out.move_to(q[0]);
+            for p in &q[1..] {
+                out.line_to(*p);
+            }
+            out.close_path();
+        }
+        disc(&mut out, w[0]);
+    }
+    if let Some(last) = seen.last() {
+        disc(&mut out, *last);
+    }
+    out
+}
+
+/// the last camera among a container's elements, at `t` (the container's own time)
+fn camera(children: &[Node], t: At) -> Option<Cam> {
+    let c = children.iter().rev().find(|c| c.kind == Kind::Camera)?;
+    Some(Cam {
+        x: c.num("x", t, 0.0),
+        y: c.num("y", t, 0.0),
+        z: c.num("z", t, 0.0),
+        lens: c.num("lens", t, 0.0),
+        zoom: c.num("zoom", t, 1.0),
+        roll: c.num("roll", t, 0.0),
+        shutter: c.num("shutter", t, 0.0),
+        aperture: c.num("aperture", t, 0.0),
+        focus: c.num("focus", t, 0.0),
+    })
+}
+
+/// The stage's font families, as display-list.ts names them.
+fn family(font: &str) -> String {
+    match font {
+        "sans" => "Roboto, 'Noto Sans SC', sans-serif".into(),
+        "serif" => "'Noto Serif', 'Noto Sans SC', serif".into(),
+        "mono" => "'JetBrains Mono', 'Noto Sans SC', monospace".into(),
+        "flex" => "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif".into(),
+        other => format!("\"{other}\", 'Noto Sans SC', sans-serif"),
+    }
+}
+
+/// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
+pub fn sample(keys: &[Key], t: f64) -> f64 {
+    let Some(first) = keys.first() else {
+        return 0.0;
+    };
+    if t <= first.at {
+        return first.value;
+    }
+    // the segment that is running: the last key whose start has passed
+    let i = keys.iter().rposition(|k| k.at <= t).unwrap_or(0);
+    let (a, b) = match keys.get(i + 1) {
+        Some(b) => (&keys[i], b),
+        // past the last key: a spring may still be settling into it
+        None if i > 0 && matches!(keys[i].ease, Ease::Spring { .. }) => (&keys[i - 1], &keys[i]),
+        None => return keys[i].value,
+    };
+    let span = (b.at - a.at).max(1e-9);
+    let k = match b.ease {
+        Ease::Linear => ((t - a.at) / span).clamp(0.0, 1.0),
+        Ease::In => ((t - a.at) / span).clamp(0.0, 1.0).powi(3),
+        Ease::Out => 1.0 - (1.0 - ((t - a.at) / span).clamp(0.0, 1.0)).powi(3),
+        Ease::InOut => {
+            let u = ((t - a.at) / span).clamp(0.0, 1.0);
+            if u < 0.5 {
+                4.0 * u * u * u
+            } else {
+                1.0 - (-2.0 * u + 2.0).powi(3) / 2.0
+            }
+        }
+        Ease::Spring { bounce, duration } => spring(t - a.at, bounce, duration),
+    };
+    a.value + (b.value - a.value) * k
+}
+
+/// A spring from 0 to 1 at rest, `t` seconds in: closed form, so no frame depends on the one before. `duration` is
+/// the period of its swing, `bounce` how much of it is left undamped (0 none, towards 1 more).
+pub fn spring(t: f64, bounce: f64, duration: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    let w = std::f64::consts::TAU / duration;
+    let z = (1.0 - bounce).clamp(0.0, 1.0);
+    if z >= 1.0 {
+        return 1.0 - (-w * t).exp() * (1.0 + w * t);
+    }
+    let wd = w * (1.0 - z * z).sqrt();
+    1.0 - (-z * w * t).exp() * ((wd * t).cos() + (z * w / wd) * (wd * t).sin())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILM: &str = r##"// a card fades in, a star morphs
+export default (
+  <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
+    <Rect id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+      opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
+    {/* the star */}
+    <Morph id="star" x={700} y={540} fill="#6b4f8a"
+      progress={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]}>
+      <Star id="from" points={6} radius={90} inner={0.6} />
+      <Ellipse id="to" w={180} h={180} />
+    </Morph>
+    <Group id="titles" x={1080} y={500}>
+      <Text id="title" text="Frames on the GPU" size={64} color="#2a3a6a" />
+    </Group>
+  </Composition>
+);
+"##;
+
+    #[test]
+    fn compiles_and_draws_a_frame() {
+        let out = compile(FILM);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        assert_eq!(comp.nodes.len(), 3);
+        let f = comp.frame(0.3);
+        assert_eq!(f.items.len(), 5);
+        let Item::Box { place, .. } = &f.items[0] else {
+            panic!()
+        };
+        assert!(
+            place.opacity > 0.5 && place.opacity < 1.0,
+            "{}",
+            place.opacity
+        );
+    }
+
+    #[test]
+    fn errors_say_where_and_what_to_write() {
+        let src = FILM
+            .replace("radius={28}", "radus={28}")
+            .replace("ease: \"out\"", "ease: \"otu\"")
+            .replace("<Ellipse id=\"to\"", "<Elipse id=\"to\"")
+            .replace("x={700}", "x={pos}");
+        let out = compile(&src);
+        let codes: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(out.comp.is_none());
+        assert!(
+            codes.contains(&("unknown-prop", Some("did you mean `radius`?".into()))),
+            "{codes:?}"
+        );
+        assert!(
+            codes.contains(&("unknown-ease", Some("did you mean \"out\"?".into()))),
+            "{codes:?}"
+        );
+        assert!(
+            codes.contains(&("unknown-element", Some("did you mean <Ellipse>?".into()))),
+            "{codes:?}"
+        );
+        assert!(codes.iter().any(|c| c.0 == "not-literal"), "{codes:?}");
+        let d = out
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "unknown-prop")
+            .unwrap();
+        assert_eq!(
+            (d.line, d.element.as_deref(), d.param.as_deref()),
+            (4, Some("card"), Some("radus"))
+        );
+        // and they are what an agent reads
+        assert!(
+            serde_json::to_string(&out)
+                .unwrap()
+                .contains("\"code\":\"unknown-prop\"")
+        );
+    }
+
+    #[test]
+    fn lint_fixes_a_number_written_as_a_string() {
+        let out = compile(&FILM.replace("w={640}", "w=\"640px\""));
+        assert_eq!(out.errors(), 0);
+        assert!(out.fixed.unwrap().contains("w={640}"));
+    }
+
+    #[test]
+    fn every_element_needs_an_id() {
+        let out = compile(&FILM.replace("<Rect id=\"card\"", "<Rect"));
+        assert!(out.diagnostics.iter().any(|d| d.code == "missing-id"));
+    }
+
+    #[test]
+    fn a_timeline_edit_changes_only_that_literal() {
+        let edited = write_back(FILM, "card/opacity/keys/1/at", 0.75).unwrap();
+        assert!(edited.contains("{ at: 0.75, value: 1, ease: \"out\" }"));
+        assert!(edited.contains("// a card fades in") && edited.contains("{/* the star */}"));
+        assert_eq!(edited.len(), FILM.len() + 1);
+        assert!(write_back(FILM, "card/fill", 1.0).is_err());
+    }
+
+    #[test]
+    fn springs_settle_and_overshoot() {
+        assert_eq!(spring(0.0, 0.3, 0.8), 0.0);
+        assert!((spring(10.0, 0.3, 0.8) - 1.0).abs() < 1e-6);
+        assert!((0..60).any(|i| spring(i as f64 * 0.05, 0.3, 0.8) > 1.0));
+        assert!((0..100).all(|i| spring(i as f64 * 0.05, 0.0, 0.8) <= 1.0 + 1e-12));
+    }
+
+    #[test]
+    fn a_value_can_be_an_expression_of_t() {
+        let src = FILM.replace(
+            "x={700}",
+            "x={t => 700 + 40 * Math.sin(t * PI)} rotate={t => clamp(t * 90, 0, 45)}",
+        );
+        let out = compile(&src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let e = out.editable.iter().find(|e| e.path == "star/x").unwrap();
+        assert!(e.computed);
+        assert!(src[e.start as usize..e.end as usize].starts_with("t =>"));
+        let star = &out.comp.unwrap().nodes[1];
+        assert!((star.num("x", 0.5, 0.0) - 740.0).abs() < 1e-9);
+        assert_eq!(star.num("rotate", 1.0, 0.0), 45.0);
+        let p = Program::new(&Expr::Bin(
+            Op::Mul,
+            Box::new(Expr::Num(2.0)),
+            Box::new(Expr::Num(std::f64::consts::PI)),
+        ));
+        assert!(!p.uses_t && p.code.len() == 1);
+    }
+
+    #[test]
+    fn expressions_say_what_they_may_use() {
+        let src = FILM.replace("x={700}", "x={t => sn(t) + time}");
+        let out = compile(&src);
+        let got: Vec<_> = out
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(
+            got.contains(&("bad-expression", Some("did you mean `sin`?".into()))),
+            "{got:?}"
+        );
+        assert!(
+            got.contains(&("bad-expression", None)) || got.len() == 2,
+            "{got:?}"
+        );
+        let src = FILM.replace("fill=\"#6b4f8a\"", "fill={t => t}");
+        assert_eq!(compile(&src).diagnostics[0].code, "not-literal");
+    }
+
+    #[test]
+    fn stdlib_paths_are_cached_by_their_parameters() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Star id="a" x={50} points={5} radius={20} inner={0.4} fill="#000" />
+    <Star id="b" x={150} points={5} radius={20} inner={0.4} fill="#000" />
+    <Polygon id="p" sides={6} radius={20} rotate={t => t * 90} fill="#000" />
+    <Rect id="r" w={40} h={20} radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} stroke="#000" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        comp.frame(0.0);
+        assert_eq!(comp.paths.len(), 3, "two equal stars share one path");
+        comp.frame(0.5);
+        assert_eq!(
+            comp.paths.len(),
+            4,
+            "rotating does not rebuild; a new radius does"
+        );
+        let f = comp.frame(0.0);
+        let Item::Geometry { path, .. } = &f.items[0] else {
+            panic!()
+        };
+        assert_eq!(path.elements().len(), 11);
+    }
+
+    #[test]
+    fn trim_keeps_the_fraction_of_the_length() {
+        use kurbo::{ParamCurveArclen, Shape as _};
+        let len = |p: &BezPath| p.segments().map(|s| s.arclen(1e-6)).sum::<f64>();
+        let ring = kurbo::Circle::new((0.0, 0.0), 10.0).to_path(1e-3);
+        let part = trim(&ring, 0.25, 0.75);
+        assert!((len(&part) / len(&ring) - 0.5).abs() < 1e-3);
+        assert!(trim(&ring, 0.5, 0.5).is_empty());
+    }
+
+    #[test]
+    fn repeat_draws_copies_that_share_one_path() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={400}>
+    <Repeat id="field" x={200} y={200} count={12} columns={4} gap={80}>
+      <Star id="s" points={5} radius={20} inner={0.4} rotate={(t, i) => i * 30 + t * 90}
+        y={(t, i) => 10 * sin(t + i)} opacity={(t, i) => 0.4 + 0.6 * rand(i)} fill="#000" />
+    </Repeat>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let f = comp.frame(0.5);
+        let stars: Vec<_> = f
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                Item::Geometry { place, path, .. } => Some((place, path)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stars.len(), 12);
+        assert_eq!(comp.paths.len(), 1);
+        assert_eq!(stars[0].0.x, -120.0);
+        assert_eq!(stars[5].0.rotate, 5.0 * 30.0 + 45.0);
+        assert!(Arc::ptr_eq(stars[0].1, stars[11].1));
+        assert_ne!(stars[1].0.opacity, stars[2].0.opacity);
+    }
+
+    #[test]
+    fn groups_are_containers_with_time_blend_and_mask() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Group id="late" start={1} duration={2} speed={2} offset={0.5} blend="screen">
+      <Rect id="bar" w={t => t * 10} h={10} fill="#000" />
+    </Group>
+    <Group id="masked" mask="luma">
+      <Ellipse id="hole" w={50} h={50} fill="#fff" />
+      <Rect id="under" w={100} h={100} fill="#f00" />
+    </Group>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        // before its start, only the masked group draws: push, mask, end, content, pop
+        let f = comp.frame(0.5);
+        let kinds: Vec<_> = f
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Push { mask, blend, .. } => format!("push {mask:?} {blend:?}"),
+                Item::MaskEnd => "end".into(),
+                Item::Pop => "pop".into(),
+                _ => "draw".into(),
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            ["push Some(Luma) Normal", "draw", "end", "draw", "pop"]
+        );
+        // at 1.5 s the late group is half a second in, at double speed, from 0.5: its children see 1.5
+        let f = comp.frame(1.5);
+        // (a plain rectangle, so drawn by its distance field)
+        let Item::Box { w, .. } = &f.items[1] else {
+            panic!("{:?}", f.items[1])
+        };
+        assert!((w - 15.0).abs() < 1e-6, "{w}");
+        assert!(comp.frame(3.0).items.len() == 5);
+
+        let codes = |src: &str| -> Vec<_> {
+            compile(src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code, d.suggestion.clone()))
+                .collect()
+        };
+        let typo = codes(&src.replace("mask=\"luma\"", "mask=\"lumma\""));
+        assert!(
+            typo.contains(&("bad-value", Some("did you mean \"luma\"?".into()))),
+            "{typo:?}"
+        );
+        let empty = codes(&src.replace("<Rect id=\"under\" w={100} h={100} fill=\"#f00\" />", ""));
+        assert_eq!(empty[0].0, "mask-needs-content", "{empty:?}");
+    }
+
+    #[test]
+    fn paths_combine_and_offset() {
+        let area = |p: &BezPath| kurbo::Shape::area(p).abs();
+        let sq = |x: f64| {
+            contours(
+                &kurbo::Shape::to_path(&kurbo::Rect::new(x, 0.0, x + 10.0, 10.0), 0.1),
+                kurbo::Affine::IDENTITY,
+            )
+        };
+        let (a, b) = (sq(0.0), sq(5.0));
+        assert!((area(&boolean(Kind::Union, &[a.clone(), b.clone()])) - 150.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Intersect, &[a.clone(), b.clone()])) - 50.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Subtract, &[a.clone(), b.clone()])) - 50.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Xor, &[a.clone(), b])) - 100.0).abs() < 1e-6);
+        let square = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 0.0, 10.0, 10.0), 0.1);
+        // grown by 1 with round corners: 10² + 4·10 + π
+        assert!((area(&offset(&square, 1.0)) - (140.0 + std::f64::consts::PI)).abs() < 0.05);
+        assert!((area(&offset(&square, -1.0)) - 64.0).abs() < 1e-6);
+
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Subtract id="ring" fill="#000">
+      <Ellipse id="o" w={100} h={100} />
+      <Text id="oops" text="no" />
+    </Subtract>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert!(
+            out.diagnostics.iter().any(|d| d.code == "not-a-path"),
+            "{:#?}",
+            out.diagnostics
+        );
+    }
+
+    #[test]
+    fn any_outlines_morph_into_one_another() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "lib/blob.tsx",
+                r##"export const params = { size: { type: "number", default: 100 } };
+export default () => (<Group id="root" scale={size / 100}><Path id="outline" d="M-50 0 C-50 -60 50 -60 50 0 C50 60 -50 60 -50 0 Z" /></Group>);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Blob from "./lib/blob.tsx";
+export default (
+  <Composition id="c" width={400} height={400}>
+    <Morph id="m" x={200} y={200} fill="#000" progress={t => t}>
+      <Rect id="square" w={100} h={100} />
+      <Blob id="blob" size={200} />
+      <Path id="tri" d="M0 -50 L50 50 L-50 50 Z" />
+    </Morph>
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let path_at = |t: f64| match &comp.frame(t).items[0] {
+            Item::Geometry { path, .. } => path.clone(),
+            other => panic!("{other:?}"),
+        };
+        let size = |t: f64| kurbo::Shape::bounding_box(path_at(t).as_ref()).width();
+        // the square at 0, the component (a placed group, at twice its size) at 1, the triangle at 2
+        assert!((size(0.0) - 100.0).abs() < 1e-6);
+        assert!((size(1.0) - 200.0).abs() < 1e-6, "{}", size(1.0));
+        assert!((size(2.0) - 100.0).abs() < 1e-6);
+        let half = size(0.5);
+        assert!(half > 100.0 && half < 200.0, "{half}");
+        // at rest the shape is the very path a lone element would draw, so it is drawn like one
+        assert!(Arc::ptr_eq(&path_at(1.0), &path_at(1.0)));
+
+        // path data is checked where it is written; a morph takes only outlines
+        let bad = compile(
+            r##"export default (
+  <Composition id="c" width={400} height={400}>
+    <Path id="p" d="M0 0 Q" fill="#000" />
+    <Morph id="m"><Rect id="r" /><Text id="t" text="no" /></Morph>
+  </Composition>
+);"##,
+        );
+        let codes: Vec<_> = bad.diagnostics.iter().map(|d| (d.code, d.line)).collect();
+        assert!(codes.contains(&("bad-path", 3)), "{codes:?}");
+        assert!(codes.contains(&("not-a-path", 4)), "{codes:?}");
+        // and the old built-in shapes are gone: shapes come from paths and components
+        let gone = compile(&FILM.replace("<Rect id=\"card\"", "<Box id=\"card\""));
+        assert!(gone.diagnostics.iter().any(|d| d.code == "unknown-element"));
+    }
+
+    #[test]
+    fn compositions_nest_with_their_own_time_and_a_camera_sees_depth() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "shot.tsx",
+                r##"export default (
+  <Composition id="shot" width={400} height={200} duration={2} background="#fff">
+    <Rect id="bar" x={200} y={100} w={t => 100 + 100 * t} h={20} fill="#000" />
+  </Composition>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Shot from "./shot.tsx";
+export default (
+  <Composition id="film" width={1000} height={1000}>
+    <Group id="cut" time={t => max(0, t - 1) * 2}>
+      <Shot id="s" />
+    </Group>
+    <Camera id="cam" lens={1000} z={0} />
+    <Rect id="far" x={0} y={0} z={-1000} w={50} h={50} fill="#f00" />
+    <Rect id="near" x={0} y={0} z={500} w={60} h={60} fill="#00f" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let boxes = |t: f64| -> Vec<(f64, f64, f64)> {
+            comp.frame(t)
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Box { w, place, .. } => Some((*w, place.x, place.scale)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // a nested composition draws its ground and its own time: before its start it holds its first frame, then
+        // runs at double speed
+        // (depth orders the far one first, then the nested composition, then the near one)
+        let b = boxes(0.5);
+        assert_eq!(
+            b.iter().map(|b| b.0).collect::<Vec<_>>(),
+            [50.0, 400.0, 100.0, 60.0]
+        );
+        assert_eq!(boxes(1.25)[2].0, 150.0);
+        // and is clipped to its box
+        assert!(comp.frame(0.5).items.iter().any(
+            |i| matches!(i, Item::Push { clip: Some([w, h]), .. } if *w == 400.0 && *h == 200.0)
+        ));
+        // the camera: the far one half size, the near one twice, both at the frame's centre, near drawn last
+        let b = boxes(0.0);
+        let (far, near) = (b[0], b[3]);
+        assert_eq!((far.1, far.2), (500.0, 0.5));
+        assert_eq!((near.1, near.2), (500.0, 2.0));
+        // past its 2 s the nested composition is gone
+        assert_eq!(boxes(3.0).len(), 2);
+    }
+
+    #[test]
+    fn components_are_imported_and_placed_with_their_parameters() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "parts/dot.tsx",
+                r##"export const params = {
+  size: { type: "number", default: 10, min: 0, max: 100, group: "Shape", id: "p-size" },
+  color: { type: "color", default: "#000" },
+};
+export default () => (<Group id="root"><Ellipse id="disc" w={size * 2} h={size * 2} fill={color} rotate={t => t * size} /></Group>);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Dot from "./parts/dot.tsx";
+export default (
+  <Composition id="c" width={200} height={200}>
+    <Dot id="a" x={50} size={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} color="#f00" opacity={0.5} />
+    <Dot id="b" x={150} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        assert_eq!(comp.nodes[0].children[0].children[0].id, "a/disc");
+        let f = comp.frame(0.5);
+        let geo: Vec<_> = f
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry {
+                    place, path, fill, ..
+                } => Some((
+                    place.rotate,
+                    kurbo::Shape::bounding_box(path.as_ref()).width(),
+                    fill.clone(),
+                )),
+                _ => None,
+            })
+            .collect();
+        // a: size keyed 10 → 30, 20 at 0.5 s; b: the default, 10
+        assert_eq!(geo[0], (10.0, 40.0, Some("#f00".into())));
+        assert_eq!(geo[1].1, 20.0);
+        assert_eq!(geo[1].2.as_deref(), Some("#000"));
+
+        // the component alone: its interface, as the timeline shows it
+        let alone = compile_files("parts/dot.tsx", &read);
+        assert_eq!(alone.params[0].id, "p-size");
+        assert_eq!(alone.params[1].ty, Type::Color);
+
+        // a misspelt parameter, a missing file, a cycle
+        let mut bad = files.clone();
+        let typo = files["main.tsx"].replace("color=\"#f00\"", "colr=\"#f00\"");
+        bad.insert("main.tsx", &typo);
+        let read = |p: &str| bad.get(p).map(|s| s.to_string());
+        let codes: Vec<_> = compile_files("main.tsx", &read)
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(
+            codes.contains(&("unknown-prop", Some("did you mean `color`?".into()))),
+            "{codes:?}"
+        );
+
+        let cyc: HashMap<&str, &str> = HashMap::from([
+            (
+                "main.tsx",
+                "import A from \"./a.tsx\";\nexport default (<Composition id=\"c\"><A id=\"a\" /></Composition>);",
+            ),
+            (
+                "a.tsx",
+                "import B from \"./b.tsx\";\nexport default () => (<Group id=\"r\"><B id=\"b\" /></Group>);",
+            ),
+            (
+                "b.tsx",
+                "import A from \"./a.tsx\";\nexport default () => (<Group id=\"r\"><A id=\"a\" /></Group>);",
+            ),
+        ]);
+        let read = |p: &str| cyc.get(p).map(|s| s.to_string());
+        let d = compile_files("main.tsx", &read).diagnostics;
+        let cycle = d
+            .iter()
+            .find(|d| d.code == "import-cycle")
+            .expect("a cycle");
+        assert_eq!(cycle.file.as_deref(), Some("b.tsx"));
+        assert!(
+            cycle.message.contains("a.tsx → b.tsx → a.tsx"),
+            "{}",
+            cycle.message
+        );
+        let read = |p: &str| (p == "main.tsx").then(|| files["main.tsx"].to_string());
+        assert!(
+            compile_files("main.tsx", &read)
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "missing-file")
+        );
+    }
+
+    #[test]
+    fn a_video_picks_its_still_from_time() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={25}>
+    <Video id="v" src="clip.mp4" w={100} h={100} start={0.5} offset={1} speed={2} fit="contain" />
+    <Image id="p" src="pic.png" w={100} h={100} fit="cover" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let still = |t: f64| match &comp.frame(t).items[0] {
+            Item::Video { still, fps, .. } => (*still, *fps),
+            other => panic!("{other:?}"),
+        };
+        // before it starts it holds `offset`; then (offset + (t − start) · speed) · fps
+        assert_eq!(still(0.0), (25, 25.0));
+        assert_eq!(still(1.5), (75, 25.0));
+        let typo = compile(&src.replace("fit=\"cover\"", "fit=\"cuver\""));
+        assert!(
+            typo.diagnostics
+                .iter()
+                .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
+        );
+    }
+}

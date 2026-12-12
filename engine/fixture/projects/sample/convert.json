@@ -1,0 +1,11 @@
+{
+  "composition": "moga-promo",
+  "theme": "light",
+  "missing": [
+    {
+      "composition": "el-panel-taste",
+      "id": "fb-down",
+      "why": "m3e-icon-button pressed state layer (corner only)"
+    }
+  ]
+}

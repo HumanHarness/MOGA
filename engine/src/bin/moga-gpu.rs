@@ -1,0 +1,334 @@
+//! Draws frames from a display list file (one JSON frame per line, `engine/display-list.ts` writes it) with wgpu, with
+//! no window: each to a PNG, and how long each step took.
+//!
+//!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts] [--linear]
+//!   moga-gpu --source film.tsx [--from 0 --to 119] [--check] …
+//!
+//! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
+//! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors.
+//!
+//! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
+//! `--no-device-fonts`. `--linear` blends in linear light instead of as the browser does (engine/src/gpu.rs Blend).
+//!
+//! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
+//!
+//! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
+//! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
+//! `--media-backend ffmpeg|avfoundation`.
+
+use std::time::Instant;
+
+use moga_gpu::gpu::{self, Renderer};
+use moga_gpu::scene::Frame;
+use moga_gpu::{FaceInfo, Painter, format};
+
+/// A face as engine/fonts.ts lists it: its file, its @font-face family and unicode-range.
+#[derive(serde::Deserialize)]
+struct Face {
+    file: String,
+    family: String,
+    ranges: Vec<(u32, u32)>,
+    weight: Option<f32>,
+    #[serde(default)]
+    italic: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct Line {
+    n: u64,
+    #[serde(flatten)]
+    frame: Frame,
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("moga-gpu: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let mut no_device_fonts = false;
+    let mut linear = false;
+    let (mut frames, mut faces, mut out, mut repeat, mut json) =
+        (None, None::<String>, None, 0usize, false);
+    let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
+    let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--frames" => frames = args.next(),
+            "--source" => source = args.next(),
+            "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+            "--to" => to = args.next().and_then(|v| v.parse().ok()),
+            "--check" => check = true,
+            "--faces" => faces = args.next(),
+            "--out" => out = args.next(),
+            "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
+            "--json" => json = true,
+            "--no-device-fonts" => no_device_fonts = true,
+            "--linear" => linear = true,
+            "--media" => media_root = args.next(),
+            "--media-backend" => media_backend = args.next(),
+            _ => return Err(format!("unknown argument {a}")),
+        }
+    }
+    // a source file is compiled here, in process, and sampled here: nothing in between
+    let mut compile_ms = None;
+    let mut chars = None::<String>;
+    let mut sample_ms = None;
+    let list: Vec<Line> = if let Some(src) = &source {
+        let t = Instant::now();
+        let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
+        compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
+        if check || compiled.errors() > 0 {
+            // what an agent reads: every finding with its line, column, element and parameter
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&compiled).map_err(|e| e.to_string())?
+            );
+            if compiled.errors() > 0 {
+                std::process::exit(2);
+            }
+            if check {
+                return Ok(());
+            }
+        }
+        let comp = compiled.comp.ok_or("nothing compiled")?;
+        chars = Some(comp.chars());
+        let last = to.unwrap_or(((comp.duration * comp.fps).ceil() as u64).saturating_sub(1));
+        let t = Instant::now();
+        let list: Vec<Line> = (from..=last)
+            .map(|n| Line {
+                n,
+                frame: comp.frame(n as f64 / comp.fps),
+            })
+            .collect();
+        sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
+        list
+    } else {
+        let frames = frames.ok_or("--frames <file> or --source <file.tsx> is required")?;
+        let text = std::fs::read_to_string(&frames).map_err(|e| format!("{frames}: {e}"))?;
+        text.lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("{frames}: {e}"))?
+    };
+    if list.is_empty() {
+        return Err("no frames".into());
+    }
+
+    let mut painter = Painter::new(!no_device_fonts);
+    let backend = match &media_backend {
+        Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
+        None => moga_gpu::media::native(),
+    };
+    painter.media = Some(moga_gpu::media::Media::new(
+        backend,
+        // a source's pictures and clips are found beside it unless --media says otherwise
+        media_root
+            .or_else(|| {
+                source.as_ref().and_then(|s| {
+                    std::path::Path::new(s)
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
+            })
+            .unwrap_or_else(|| ".".into()),
+    ));
+    // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
+    if faces.is_none()
+        && let Some(chars) = &chars
+    {
+        let start = source
+            .as_deref()
+            .map(std::path::Path::new)
+            .and_then(|p| p.canonicalize().ok());
+        let runtime = start
+            .iter()
+            .flat_map(|p| p.ancestors())
+            .chain(
+                std::env::current_dir()
+                    .ok()
+                    .iter()
+                    .flat_map(|p| p.ancestors())
+                    .collect::<Vec<_>>(),
+            )
+            .map(|d| d.join("runtime"))
+            .find(|r| r.join("stage.html").exists());
+        if let Some(runtime) = runtime {
+            let all = moga_gpu::fonts::stage_faces(&runtime)?;
+            moga_gpu::fonts::add_used(&mut painter, &all, chars)?;
+        }
+    }
+    if let Some(list) = &faces {
+        let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
+        let faces: Vec<Face> = serde_json::from_str(&text).map_err(|e| format!("{list}: {e}"))?;
+        for f in &faces {
+            let bytes = std::fs::read(&f.file).map_err(|e| format!("{}: {e}", f.file))?;
+            painter.add_font(
+                &bytes,
+                FaceInfo {
+                    family: Some(&f.family),
+                    ranges: &f.ranges,
+                    weight: f.weight,
+                    italic: f.italic,
+                },
+            )?;
+        }
+    }
+
+    let t0 = Instant::now();
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
+    let info = adapter.get_info();
+    let mut gpu = Renderer::new(device, queue);
+    if linear {
+        gpu.blend = gpu::Blend::Linear;
+    }
+    let init_ms = t0.elapsed().as_secs_f64() * 1e3;
+
+    let (w, h) = (
+        list[0].frame.width.round() as u32,
+        list[0].frame.height.round() as u32,
+    );
+    let target = gpu.target(w, h);
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    if let Some(dir) = &out {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
+    }
+
+    // one pass with every frame read back (and written when --out is given), timed step by step
+    let mut rows = vec![];
+    for line in &list {
+        let a = Instant::now();
+        let (prims, tally) = painter.paint(&line.frame);
+        for m in &prims.missing {
+            eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
+        }
+        let b = Instant::now();
+        gpu.draw(&prims, &view);
+        let pixels = read_back(&gpu, &target, w, h)?;
+        let c = Instant::now();
+        if let Some(dir) = &out {
+            write_png(&format!("{dir}/{:05}.png", line.n), w, h, &pixels)?;
+        }
+        rows.push((
+            line.n,
+            (b - a).as_secs_f64() * 1e3,
+            (c - b).as_secs_f64() * 1e3,
+            tally,
+        ));
+    }
+
+    // throughput: draw every frame again, waiting for the GPU once per frame but reading nothing back
+    let mut thr = None;
+    if repeat > 0 {
+        let a = Instant::now();
+        for _ in 0..repeat {
+            for line in &list {
+                let (prims, _) = painter.paint(&line.frame);
+                gpu.draw(&prims, &view);
+                gpu.device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .map_err(|e| format!("poll: {e}"))?;
+            }
+        }
+        let n = (repeat * list.len()) as f64;
+        thr = Some(n / a.elapsed().as_secs_f64());
+    }
+
+    let med = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let encode = med(rows.iter().map(|r| r.1).collect());
+    let draw = med(rows.iter().map(|r| r.2).collect());
+    if json {
+        let frames: Vec<_> = rows.iter().map(|(n, e, d, t)| serde_json::json!({ "n": n, "encodeMs": e, "drawReadMs": d, "items": t.items, "glyphs": t.glyphs, "segments": t.segments })).collect();
+        let report = serde_json::json!({
+            "adapter": { "name": info.name, "backend": format!("{:?}", info.backend), "type": format!("{:?}", info.device_type), "driver": info.driver },
+            "size": [w, h], "compileMs": compile_ms, "sampleMs": sample_ms, "initMs": init_ms, "medianEncodeMs": encode, "medianDrawReadMs": draw, "framesPerSecond": thr, "frames": frames,
+        });
+        println!("{report}");
+    } else {
+        println!(
+            "adapter: {} ({:?}, {:?})",
+            info.name, info.backend, info.device_type
+        );
+        println!(
+            "{} frames of {w}×{h}; device and pipelines ready in {init_ms:.0} ms",
+            list.len()
+        );
+        println!("median per frame: encode {encode:.2} ms, draw + read back {draw:.2} ms");
+        if let Some(fps) = thr {
+            println!("throughput, no read back: {fps:.1} frames/s");
+        }
+    }
+    Ok(())
+}
+
+/// Copies the texture to a buffer and waits for it: rows padded to 256 bytes, as wgpu needs them, then unpadded.
+fn read_back(gpu: &Renderer, texture: &wgpu::Texture, w: u32, h: u32) -> Result<Vec<u8>, String> {
+    let row = w * 4;
+    let padded = row.div_ceil(256) * 256;
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("moga-gpu read back"),
+        size: (padded * h) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    enc.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: None,
+            },
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    gpu.queue.submit([enc.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("poll: {e}"))?;
+    let data = slice.get_mapped_range();
+    let mut out = Vec::with_capacity((row * h) as usize);
+    for y in 0..h as usize {
+        out.extend_from_slice(&data[y * padded as usize..y * padded as usize + row as usize]);
+    }
+    // the frame is premultiplied; a PNG is not
+    for px in out.chunks_exact_mut(4) {
+        let a = px[3] as u32;
+        if a > 0 && a < 255 {
+            for c in &mut px[..3] {
+                *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn write_png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().map_err(|e| format!("{path}: {e}"))?;
+    writer
+        .write_image_data(rgba)
+        .map_err(|e| format!("{path}: {e}"))
+}

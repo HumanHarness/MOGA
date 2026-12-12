@@ -1,0 +1,1110 @@
+//! MOGA's frames drawn on the GPU: a prototype of a wgpu backend for the render plan
+//! (`docs/decisions/render-graph.md`, `docs/decisions/gpu-engine.md`).
+//!
+//! The crate has two halves. [`Painter`] turns a [`scene::Frame`] into [`Prims`] on the CPU: fonts, text layout, glyph
+//! outlines and every path flattened to line segments in frame pixels. [`gpu::Renderer`] draws those with MOGA's own
+//! wgpu pipelines (`shaders.wgsl`): boxes by their signed distance, paths and glyphs by the exact area each covers of
+//! each pixel, faded or clipped groups in layers of their own. Natively the frame is read back to PNG (`moga-gpu`); in
+//! the browser the same crate compiled to Wasm draws into a canvas over WebGPU (`web.rs`).
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fonts;
+pub mod format;
+pub mod gpu;
+pub mod media;
+pub mod morph;
+pub mod scene;
+pub mod shapes;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Stroke};
+use parley::fontique::{
+    Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache, UnicodeRangeSet,
+};
+use parley::{
+    Alignment, AlignmentOptions, FontContext, FontFamily, FontWeight, LayoutContext, LineHeight,
+    PositionedLayoutItem, StyleProperty, TextWrapMode,
+};
+use scene::{Frame, Item, Place};
+use skrifa::MetadataProvider;
+use skrifa::instance::{LocationRef, NormalizedCoord, Size};
+use skrifa::outline::{DrawSettings, OutlinePen};
+
+/// How far a flattened curve may stray from the true one, in frame pixels.
+const TOLERANCE: f64 = 0.1;
+
+/// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
+pub type Rgba = [f32; 4];
+
+/// What the GPU draws for one frame, in paint order.
+#[derive(Default)]
+pub struct Prims {
+    pub width: u32,
+    pub height: u32,
+    /// The frame's ground, premultiplied; transparent when the composition has none.
+    pub ground: Rgba,
+    pub ops: Vec<Op>,
+    /// Every path's and glyph's line segments, in frame pixels: x0, y0, x1, y1.
+    pub segments: Vec<[f32; 4]>,
+    /// The pictures and video frames the frame draws, each once ([`PicturePrim::picture`] indexes it).
+    pub pictures: Vec<Arc<media::Picture>>,
+    /// Pictures and clips it could not draw, and why: their box is drawn without them.
+    pub missing: Vec<String>,
+}
+
+pub enum Op {
+    /// A box: its fill under a border drawn inside its edge, corners rounded (CSS border-box).
+    Box(BoxPrim),
+    /// A filled region (and a stroke over it): ranges of `segments`, both filled nonzero.
+    Path(PathPrim),
+    /// A box showing a picture or a video frame.
+    Picture(PicturePrim),
+    /// Everything up to the matching `Pop` is drawn into a layer of its own, then laid over what is under it at
+    /// `opacity`, inside `clip` (a w × h box placed by the affine) when there is one.
+    Push {
+        opacity: f32,
+        clip: Option<(Affine, [f32; 2])>,
+        blend: scene::LayerBlend,
+        mask: Option<scene::MaskMode>,
+        /// motion blur, in screen pixels
+        streak: Option<[f32; 2]>,
+        /// Gaussian blur, standard deviation in screen pixels (0 none)
+        blur: f32,
+    },
+    /// a masked push's mask is done; what follows is its content
+    MaskEnd,
+    Pop,
+}
+
+pub struct BoxPrim {
+    /// From the box's own space to frame pixels.
+    pub transform: Affine,
+    pub size: [f32; 2],
+    pub radius: f32,
+    pub border: f32,
+    pub fill: Rgba,
+    pub stroke: Rgba,
+    pub opacity: f32,
+}
+
+/// A box as [`BoxPrim`] draws it, with a picture inside its border, fitted and clipped to its rounded corners.
+pub struct PicturePrim {
+    pub transform: Affine,
+    pub size: [f32; 2],
+    pub radius: f32,
+    pub border: f32,
+    pub fill: Rgba,
+    pub stroke: Rgba,
+    pub opacity: f32,
+    /// Index into [`Prims::pictures`].
+    pub picture: u32,
+    /// The box's own space to the picture's texture coordinates (a b c d e f): its fit, and its turn.
+    pub uv: [f32; 6],
+    /// Where in the box the picture lies (x0, y0, x1, y1), before the border clips it.
+    pub dest: [f32; 4],
+}
+
+pub struct PathPrim {
+    /// The pixels it may touch: x0, y0, x1, y1.
+    pub bounds: [f32; 4],
+    pub fill: (u32, u32),
+    pub stroke: (u32, u32),
+    pub fill_color: Rgba,
+    pub stroke_color: Rgba,
+    pub opacity: f32,
+    /// segment space to frame pixels (a b c d e f): identity for segments flattened in pixels, a placement for a
+    /// shared path drawn many times from one set of segments (instancing)
+    pub matrix: [f32; 6],
+}
+
+const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+/// What a frame costs on the CPU before the GPU sees it.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Tally {
+    pub items: usize,
+    pub glyphs: usize,
+    pub segments: usize,
+}
+
+/// A glyph's outline at a size and a place in its font's variation space, kept between frames: a text that stays on
+/// screen is outlined once.
+#[derive(Hash, PartialEq, Eq, Clone)]
+struct GlyphKey {
+    font: u64,
+    index: u32,
+    glyph: u32,
+    size: u32,
+    coords: Vec<i16>,
+}
+
+/// Fonts, text layout and the frame's primitives. Holds no GPU state, so it runs anywhere.
+pub struct Painter {
+    fonts: FontContext,
+    layout: LayoutContext<Rgba>,
+    outlines: HashMap<GlyphKey, Arc<BezPath>>,
+    /// Where pictures and video frames come from; none draws their boxes only.
+    pub media: Option<media::Media>,
+}
+
+impl Painter {
+    /// A painter with the faces it is given and, when `device_fonts`, the device's own (the web has none to offer).
+    pub fn new(device_fonts: bool) -> Self {
+        let collection = Collection::new(CollectionOptions {
+            shared: false,
+            system_fonts: device_fonts,
+        });
+        Self {
+            fonts: FontContext {
+                collection,
+                source_cache: SourceCache::default(),
+            },
+            layout: LayoutContext::new(),
+            outlines: HashMap::new(),
+            media: None,
+        }
+    }
+
+    /// Adds a face (TTF, OTF or WOFF2), under `family` when given (an @font-face's own name) and only for the code
+    /// points in `ranges` when there are any (its unicode-range: a family made of subsets, as a browser composes it).
+    /// Answers the families it registered.
+    pub fn add_font(&mut self, bytes: &[u8], face: FaceInfo<'_>) -> Result<Vec<String>, String> {
+        let FaceInfo {
+            family,
+            ranges,
+            weight,
+            italic,
+        } = face;
+        let data = if bytes.starts_with(b"wOF2") {
+            wuff::decompress_woff2(bytes).map_err(|e| format!("woff2: {e:?}"))?
+        } else {
+            bytes.to_vec()
+        };
+        let range =
+            (!ranges.is_empty()).then(|| UnicodeRangeSet::new(ranges.iter().map(|&(a, b)| a..=b)));
+        let over = FontInfoOverride {
+            family_name: family,
+            unicode_range: range.as_ref(),
+            weight: weight.map(FontWeight::new),
+            style: italic.then_some(parley::FontStyle::Italic),
+            ..Default::default()
+        };
+        let families = self
+            .fonts
+            .collection
+            .register_fonts(Blob::new(Arc::new(data)), Some(over));
+        Ok(families
+            .iter()
+            .filter_map(|(id, _)| self.fonts.collection.family_name(*id).map(str::to_owned))
+            .collect())
+    }
+
+    /// The primitives of one frame.
+    pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        let mut out = Prims {
+            width: frame.width.round() as u32,
+            height: frame.height.round() as u32,
+            ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
+            ..Default::default()
+        };
+        let mut tally = Tally::default();
+        // a standard library path drawn more than once this frame is flattened once: (path, stroke width, scale
+        // bucket) → its fill and stroke ranges, in the path's own units
+        let mut shared: HashMap<(usize, u64, i32), ((u32, u32), (u32, u32))> = HashMap::new();
+        // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
+        let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
+        let locale = frame.lang.as_deref();
+        for item in &frame.items {
+            let parent = stack.last().unwrap().0;
+            match item {
+                Item::Push {
+                    matrix,
+                    opacity,
+                    clip,
+                    blend,
+                    mask,
+                    streak,
+                    blur,
+                } => {
+                    let m = parent * Affine::new(*matrix);
+                    // in screen pixels, scaled as the layer is
+                    let blur = {
+                        let k = m.as_coeffs();
+                        (*blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32
+                    };
+                    let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
+                    // in screen pixels: the move turned and scaled as the container is
+                    let streak = streak
+                        .map(|[dx, dy]| {
+                            let k = parent.as_coeffs();
+                            [
+                                (k[0] * dx + k[2] * dy) as f32,
+                                (k[1] * dx + k[3] * dy) as f32,
+                            ]
+                        })
+                        .filter(|[x, y]| x.hypot(*y) >= 1.0);
+                    // a layer only where it changes something: each one costs a pass and a texture
+                    let opens = *opacity < 1.0
+                        || clip.is_some()
+                        || *blend != scene::LayerBlend::Normal
+                        || mask.is_some()
+                        || streak.is_some()
+                        || blur > 0.0;
+                    if opens {
+                        out.ops.push(Op::Push {
+                            opacity: opacity.clamp(0.0, 1.0) as f32,
+                            clip: clip.map(|[w, h]| (m, [w as f32, h as f32])),
+                            blend: *blend,
+                            mask: *mask,
+                            streak,
+                            blur,
+                        });
+                    }
+                    stack.push((m, opens));
+                }
+                Item::MaskEnd => out.ops.push(Op::MaskEnd),
+                Item::Pop => {
+                    if stack.len() > 1 && stack.pop().unwrap().1 {
+                        out.ops.push(Op::Pop);
+                    }
+                }
+                Item::Box {
+                    place,
+                    w,
+                    h,
+                    radius,
+                    fill,
+                    stroke,
+                    stroke_width,
+                } => {
+                    tally.items += 1;
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                        continue;
+                    }
+                    out.ops.push(Op::Box(BoxPrim {
+                        transform: parent * placed(place, *w, *h),
+                        size: [*w as f32, *h as f32],
+                        radius: radius.max(0.0).min(w / 2.0).min(h / 2.0) as f32,
+                        border: if stroke.is_some() {
+                            stroke_width.max(0.0) as f32
+                        } else {
+                            0.0
+                        },
+                        fill: fill.unwrap_or([0.0; 4]),
+                        stroke: stroke.unwrap_or([0.0; 4]),
+                        opacity: place.opacity.min(1.0) as f32,
+                    }));
+                }
+                Item::Shape {
+                    place,
+                    w,
+                    h,
+                    from,
+                    to,
+                    morph,
+                    rotation,
+                    ends,
+                    fill,
+                    stroke,
+                    stroke_width,
+                } => {
+                    tally.items += 1;
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                        continue;
+                    }
+                    // as the component's SVG: the outline inset by half its stroke, inside the w × h box
+                    let sw = if stroke.is_some() {
+                        stroke_width.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let inset = (sw / 2.0).min(w.min(*h) / 2.0);
+                    let Some(path) = shapes::outline(
+                        from,
+                        to,
+                        *morph,
+                        w - inset * 2.0,
+                        h - inset * 2.0,
+                        *rotation,
+                        *ends,
+                    ) else {
+                        continue;
+                    };
+                    let m = parent * placed(place, *w, *h) * Affine::translate((inset, inset));
+                    path_prim(
+                        &mut out,
+                        m,
+                        &path,
+                        fill,
+                        stroke,
+                        sw,
+                        place.opacity.min(1.0) as f32,
+                    );
+                }
+                Item::Geometry {
+                    place,
+                    path,
+                    fill,
+                    stroke,
+                    stroke_width,
+                } => {
+                    tally.items += 1;
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                        continue;
+                    }
+                    let m = parent * placed(place, 0.0, 0.0);
+                    let k = m.as_coeffs();
+                    let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
+                    // instances within a quarter octave of scale share segments, flattened for the larger one
+                    let bucket = (scale.log2() * 4.0).ceil() as i32;
+                    let tol = TOLERANCE / 2f64.powf(bucket as f64 / 4.0);
+                    let key = (
+                        Arc::as_ptr(path) as usize,
+                        if stroke.is_some() {
+                            stroke_width.to_bits()
+                        } else {
+                            u64::MAX
+                        },
+                        bucket,
+                    );
+                    let (f, s) = *shared.entry(key).or_insert_with(|| {
+                        let f = flatten_tol(path, tol, false, &mut out.segments);
+                        let s = if key.1 == u64::MAX {
+                            (0, 0)
+                        } else {
+                            let style = Stroke::new(*stroke_width)
+                                .with_caps(kurbo::Cap::Round)
+                                .with_join(kurbo::Join::Round);
+                            let outline =
+                                kurbo::stroke(path.iter(), &style, &Default::default(), tol);
+                            flatten_tol(&outline, tol, false, &mut out.segments)
+                        };
+                        (f, s)
+                    });
+                    let local = bounds_of(&out.segments, &[f, s]);
+                    let r = Rect::new(
+                        local[0] as f64,
+                        local[1] as f64,
+                        local[2] as f64,
+                        local[3] as f64,
+                    );
+                    let mut px = Rect::new(f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                    for c in [(r.x0, r.y0), (r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1)] {
+                        px = px.union_pt(m * Point::from(c));
+                    }
+                    let px = px.inflate(1.0, 1.0);
+                    out.ops.push(Op::Path(PathPrim {
+                        bounds: [
+                            px.x0.floor() as f32,
+                            px.y0.floor() as f32,
+                            px.x1.ceil() as f32,
+                            px.y1.ceil() as f32,
+                        ],
+                        fill: if fill.is_some() { f } else { (0, 0) },
+                        stroke: if stroke.is_some() { s } else { (0, 0) },
+                        fill_color: fill.unwrap_or([0.0; 4]),
+                        stroke_color: stroke.unwrap_or([0.0; 4]),
+                        opacity: place.opacity.min(1.0) as f32,
+                        matrix: k.map(|v| v as f32),
+                    }));
+                }
+                Item::Path {
+                    place,
+                    w,
+                    h,
+                    d,
+                    fill,
+                    stroke,
+                    stroke_width,
+                } => {
+                    tally.items += 1;
+                    let Ok(path) = BezPath::from_svg(d) else {
+                        continue;
+                    };
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                        continue;
+                    }
+                    path_prim(
+                        &mut out,
+                        parent * placed(place, *w, *h),
+                        &path,
+                        fill,
+                        stroke,
+                        *stroke_width,
+                        place.opacity.min(1.0) as f32,
+                    );
+                }
+                Item::Image {
+                    place,
+                    w,
+                    h,
+                    src,
+                    fit,
+                    radius,
+                    fill,
+                    stroke,
+                    stroke_width,
+                }
+                | Item::Video {
+                    place,
+                    w,
+                    h,
+                    src,
+                    fit,
+                    radius,
+                    fill,
+                    stroke,
+                    stroke_width,
+                    ..
+                } => {
+                    tally.items += 1;
+                    if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
+                        continue;
+                    }
+                    let got = match (&mut self.media, item) {
+                        (None, _) => Err(media::Error("no media to draw from".into())),
+                        (Some(m), Item::Video { still, fps, .. }) => m.still(src, *still, *fps),
+                        (Some(m), _) => m.picture(src),
+                    };
+                    let (fill, stroke) = (
+                        fill.as_deref().and_then(color),
+                        stroke.as_deref().and_then(color),
+                    );
+                    let border = if stroke.is_some() {
+                        stroke_width.max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let transform = parent * placed(place, *w, *h);
+                    let radius = radius.max(0.0).min(w / 2.0).min(h / 2.0) as f32;
+                    let opacity = place.opacity.min(1.0) as f32;
+                    let pic = match got {
+                        Ok(p) => p,
+                        Err(e) => {
+                            out.missing.push(format!("{src}: {e}"));
+                            if fill.is_some() || stroke.is_some() {
+                                out.ops.push(Op::Box(BoxPrim {
+                                    transform,
+                                    size: [*w as f32, *h as f32],
+                                    radius,
+                                    border: border as f32,
+                                    fill: fill.unwrap_or([0.0; 4]),
+                                    stroke: stroke.unwrap_or([0.0; 4]),
+                                    opacity,
+                                }));
+                            }
+                            continue;
+                        }
+                    };
+                    let (uv, dest) =
+                        fitted(&pic, fit.as_deref().unwrap_or("cover"), *w, *h, border);
+                    let index = match out.pictures.iter().position(|q| q.id == pic.id) {
+                        Some(i) => i,
+                        None => {
+                            out.pictures.push(pic);
+                            out.pictures.len() - 1
+                        }
+                    };
+                    out.ops.push(Op::Picture(PicturePrim {
+                        transform,
+                        size: [*w as f32, *h as f32],
+                        radius,
+                        border: border as f32,
+                        fill: fill.unwrap_or([0.0; 4]),
+                        stroke: stroke.unwrap_or([0.0; 4]),
+                        opacity,
+                        picture: index as u32,
+                        uv,
+                        dest,
+                    }));
+                }
+                Item::Text {
+                    place,
+                    text,
+                    family,
+                    size,
+                    weight,
+                    color: c,
+                    align,
+                    w,
+                    wrap,
+                    letter_spacing,
+                    units,
+                    split,
+                    typed,
+                    hold,
+                    caret,
+                } => {
+                    tally.items += 1;
+                    let Some(brush) = color(c) else { continue };
+                    if place.opacity <= 0.0 {
+                        continue;
+                    }
+                    let style = TextStyle {
+                        text,
+                        family,
+                        size: *size as f32,
+                        weight: *weight as f32,
+                        brush,
+                        align: align.as_deref(),
+                        w: *w,
+                        wrap: *wrap,
+                        letter_spacing: *letter_spacing,
+                        locale,
+                        units,
+                        words: split.as_deref() == Some("words"),
+                        typed: *typed,
+                        hold: *hold,
+                        caret: *caret as f32,
+                    };
+                    self.text(&mut out, &mut tally, parent, place, style);
+                }
+            }
+        }
+        // a push left open by a list that ends early still closes
+        while stack.len() > 1 {
+            if stack.pop().unwrap().1 {
+                out.ops.push(Op::Pop);
+            }
+        }
+        tally.segments = out.segments.len();
+        (out, tally)
+    }
+
+    /// Lays out a text as the stage's `.layer.text` lays it out and adds each glyph as a filled outline.
+    fn text(
+        &mut self,
+        out: &mut Prims,
+        tally: &mut Tally,
+        parent: Affine,
+        place: &Place,
+        s: TextStyle,
+    ) {
+        // typed out: the characters not yet typed take no room (unless held), so a centred line grows from its centre
+        let typed = s.typed.map(|n| n.max(0.0));
+        let text = match typed {
+            Some(n) if !s.hold => {
+                let k = n.ceil() as usize;
+                &s.text[..s
+                    .text
+                    .char_indices()
+                    .nth(k)
+                    .map_or(s.text.len(), |(i, _)| i)]
+            }
+            _ => s.text,
+        };
+        // each byte's character index, for a typed text
+        let char_at: Vec<usize> = if typed.is_some() {
+            let mut v = vec![0; text.len() + 1];
+            for (ci, (i, ch)) in text.char_indices().enumerate() {
+                v[i..i + ch.len_utf8()].fill(ci);
+            }
+            v
+        } else {
+            vec![]
+        };
+        // where the caret goes: after the last glyph shown (its right edge and baseline, in the text's space)
+        let mut caret_at: Option<(f64, f64)> = None;
+        // quantized as Blink lays out: the strut's ascent and descent (the first available font's, not a fallback's)
+        // rounded to whole pixels and the half leading above the baseline floored, so every run sits on the baseline
+        // the browser's does
+        // a split text: which unit each byte of it belongs to (none for white space)
+        let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
+            vec![]
+        } else {
+            let mut out = vec![None; text.len() + 1];
+            let (mut n, mut in_word) = (0usize, false);
+            for (i, ch) in text.char_indices() {
+                if ch.is_whitespace() {
+                    if in_word {
+                        n += 1;
+                    }
+                    in_word = false;
+                    continue;
+                }
+                if s.words {
+                    in_word = true;
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                } else {
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                    n += 1;
+                }
+            }
+            out
+        };
+        let mut b = self.layout.ranged_builder(&mut self.fonts, text, 1.0, true);
+        b.push_default(StyleProperty::FontFamily(FontFamily::Source(
+            s.family.into(),
+        )));
+        b.push_default(StyleProperty::FontSize(s.size));
+        b.push_default(StyleProperty::FontWeight(FontWeight::new(s.weight)));
+        b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
+            1.15,
+        )));
+        // the stage's .layer.text: -0.01em unless the element sets its own (em)
+        b.push_default(StyleProperty::LetterSpacing(
+            s.letter_spacing.unwrap_or(-0.01) as f32 * s.size,
+        ));
+        b.push_default(StyleProperty::Brush(s.brush));
+        if let Some(lang) = s.locale.and_then(|l| parley::Language::parse(l).ok()) {
+            // which face a character falls back to, and its forms (简体, 繁體, 日本語), follow the project's language
+            b.push_default(StyleProperty::Locale(Some(lang)));
+        }
+        if !s.wrap {
+            b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
+        }
+        // a weight wave: each unit laid out at its own weight, as a span of its own is in the browser
+        let mut i = 0;
+        while i < text.len() {
+            let w = unit_of
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|u| s.units.get(u)?.weight);
+            let start = i;
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+            if let Some(w) = w {
+                while i < text.len() && unit_of[i].and_then(|u| s.units.get(u)?.weight) == Some(w) {
+                    i += text[i..].chars().next().map_or(1, char::len_utf8);
+                }
+                b.push(
+                    StyleProperty::FontWeight(FontWeight::new(w as f32)),
+                    start..i,
+                );
+            }
+        }
+        let mut layout = b.build(text);
+        layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
+        let alignment = match s.align {
+            Some("left") | Some("start") => Alignment::Left,
+            Some("right") | Some("end") => Alignment::Right,
+            _ => Alignment::Center,
+        };
+        // a text with a width is a box of that width with its lines aligned in it; one without is as wide as its
+        // longest line
+        let box_w = s.w.unwrap_or(layout.width() as f64);
+        layout.set_alignment(alignment, AlignmentOptions::default());
+        layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
+        let box_h = layout.height() as f64;
+        let m = parent * placed(place, box_w, box_h);
+        // the blur of the layer the glyphs are going into now (0: none open)
+        let mut soft = 0.0f32;
+        for line in layout.lines() {
+            let lw = line.metrics().advance as f64;
+            let first = line.items().find_map(|i| match i {
+                PositionedLayoutItem::GlyphRun(g) => Some(g.offset() as f64),
+                _ => None,
+            });
+            let dx = match alignment {
+                Alignment::Left => 0.0,
+                Alignment::Right => box_w - lw,
+                _ => (box_w - lw) / 2.0,
+            } - first.unwrap_or(0.0);
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else {
+                    continue;
+                };
+                let r = run.run();
+                let font = r.font();
+                let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
+                let brush = run.style().brush;
+                // each glyph's place in the text, for a split text's units
+                let starts: Vec<(usize, f32)> = if unit_of.is_empty() && char_at.is_empty() {
+                    vec![]
+                } else {
+                    r.visual_clusters()
+                        .flat_map(|c| {
+                            let (at, adv) = (c.text_range().start, c.advance());
+                            c.glyphs().map(move |_| (at, adv))
+                        })
+                        .collect()
+                };
+                for (gi, g) in run.positioned_glyphs().enumerate() {
+                    tally.glyphs += 1;
+                    let key = GlyphKey {
+                        font: font.data.id(),
+                        index: font.index,
+                        glyph: g.id,
+                        size: r.font_size().to_bits(),
+                        coords: coords.clone(),
+                    };
+                    let outline = self
+                        .outlines
+                        .entry(key)
+                        .or_insert_with(|| {
+                            Arc::new(outline(
+                                font.data.as_ref(),
+                                font.index,
+                                g.id,
+                                r.font_size(),
+                                &coords,
+                            ))
+                        })
+                        .clone();
+                    if outline.elements().is_empty() {
+                        continue;
+                    }
+                    let mut at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
+                    let mut opacity = place.opacity.min(1.0);
+                    if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
+                        let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
+                        if ci >= n.ceil() {
+                            continue;
+                        }
+                        // the one typing in fades up from 15%, as the stage draws it
+                        let a = (n - ci).clamp(0.0, 1.0);
+                        opacity *= if a < 1.0 { a.max(0.15) } else { 1.0 };
+                        let right = g.x as f64 + dx + g.advance as f64;
+                        if caret_at.is_none_or(|(x, y)| (g.y as f64) > y || right > x) {
+                            caret_at = Some((right, g.y as f64));
+                        }
+                    }
+                    let mut blur = 0.0f32;
+                    if let Some(&(byte, adv)) = starts.get(gi)
+                        && let Some(look) = unit_of
+                            .get(byte)
+                            .copied()
+                            .flatten()
+                            .and_then(|u| s.units.get(u))
+                    {
+                        // scaled about the middle of its advance, half way up the em box
+                        let (cx, cy) = (adv as f64 / 2.0, -(s.size as f64) * 0.35);
+                        at = at
+                            * Affine::translate((cx, cy + look.dy))
+                            * Affine::scale(look.scale)
+                            * Affine::translate((-cx, -cy));
+                        opacity *= look.opacity.clamp(0.0, 1.0);
+                        let k = m.as_coeffs();
+                        blur = (look.blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32;
+                        blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
+                    }
+                    if opacity <= 0.0 {
+                        continue;
+                    }
+                    // glyphs in a row as soft as one another share one blurred layer
+                    if blur != soft {
+                        if soft > 0.0 {
+                            out.ops.push(Op::Pop);
+                        }
+                        if blur > 0.0 {
+                            out.ops.push(Op::Push {
+                                opacity: 1.0,
+                                clip: None,
+                                blend: scene::LayerBlend::Normal,
+                                mask: None,
+                                streak: None,
+                                blur,
+                            });
+                        }
+                        soft = blur;
+                    }
+                    let f = flatten(&(at * (*outline).clone()), &mut out.segments);
+                    out.ops.push(Op::Path(PathPrim {
+                        bounds: bounds_of(&out.segments, &[f]),
+                        fill: f,
+                        stroke: (0, 0),
+                        fill_color: brush,
+                        stroke_color: [0.0; 4],
+                        opacity: opacity as f32,
+                        matrix: IDENTITY,
+                    }));
+                }
+            }
+        }
+        if soft > 0.0 {
+            out.ops.push(Op::Pop);
+        }
+        // the caret (the stage's .caret): 0.07em wide and 1em tall, 0.04em after the text, its foot 0.12em under the
+        // baseline, in the text's colour
+        if typed.is_some() && s.caret > 0.0 {
+            let em = s.size as f64;
+            let (x, y) = caret_at.unwrap_or_else(|| {
+                let x = match alignment {
+                    Alignment::Left => 0.0,
+                    Alignment::Right => box_w,
+                    _ => box_w / 2.0,
+                };
+                let base = layout
+                    .lines()
+                    .next()
+                    .map_or(em * 0.9, |l| l.metrics().baseline as f64);
+                (x, base)
+            });
+            let bar = kurbo::Rect::new(
+                x + 0.04 * em,
+                y + 0.12 * em - em,
+                x + 0.11 * em,
+                y + 0.12 * em,
+            );
+            path_prim(
+                out,
+                m,
+                &kurbo::Shape::to_path(&bar, 0.1),
+                Some(s.brush),
+                None,
+                0.0,
+                (place.opacity.min(1.0) as f32) * s.caret,
+            );
+        }
+    }
+}
+
+/// A path filled and stroked (as SVG strokes it: centred on the outline, round caps and joins), placed by `m`.
+fn path_prim(
+    out: &mut Prims,
+    m: Affine,
+    path: &BezPath,
+    fill: Option<Rgba>,
+    stroke: Option<Rgba>,
+    stroke_width: f64,
+    opacity: f32,
+) {
+    let f = fill
+        .map(|_| flatten(&(m * path.clone()), &mut out.segments))
+        .unwrap_or((0, 0));
+    let s = stroke
+        .map(|_| {
+            let style = Stroke::new(stroke_width)
+                .with_caps(kurbo::Cap::Round)
+                .with_join(kurbo::Join::Round);
+            let k = m.as_coeffs();
+            let outline = kurbo::stroke(
+                path.iter(),
+                &style,
+                &Default::default(),
+                TOLERANCE / k[0].hypot(k[1]).max(1e-6),
+            );
+            flatten(&(m * outline), &mut out.segments)
+        })
+        .unwrap_or((0, 0));
+    out.ops.push(Op::Path(PathPrim {
+        bounds: bounds_of(&out.segments, &[f, s]),
+        fill: f,
+        stroke: s,
+        fill_color: fill.unwrap_or([0.0; 4]),
+        stroke_color: stroke.unwrap_or([0.0; 4]),
+        opacity,
+        matrix: IDENTITY,
+    }));
+}
+
+/// How a stylesheet's @font-face names a face: its family, unicode-range, weight (absent for a variable face that
+/// covers a range of weights) and style.
+#[derive(Default, Clone, Copy)]
+pub struct FaceInfo<'a> {
+    pub family: Option<&'a str>,
+    pub ranges: &'a [(u32, u32)],
+    pub weight: Option<f32>,
+    pub italic: bool,
+}
+
+struct TextStyle<'a> {
+    text: &'a str,
+    family: &'a str,
+    size: f32,
+    weight: f32,
+    brush: Rgba,
+    align: Option<&'a str>,
+    w: Option<f64>,
+    wrap: bool,
+    letter_spacing: Option<f64>,
+    locale: Option<&'a str>,
+    units: &'a [crate::scene::UnitLook],
+    words: bool,
+    typed: Option<f64>,
+    hold: bool,
+    caret: f32,
+}
+
+/// A glyph's outline at `size` px, y down, its origin on the baseline.
+fn outline(data: &[u8], index: u32, glyph: u32, size: f32, coords: &[i16]) -> BezPath {
+    struct Pen(BezPath);
+    impl OutlinePen for Pen {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.move_to((x as f64, -y as f64));
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.line_to((x as f64, -y as f64));
+        }
+        fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+            self.0
+                .quad_to((cx as f64, -cy as f64), (x as f64, -y as f64));
+        }
+        fn curve_to(&mut self, c0x: f32, c0y: f32, c1x: f32, c1y: f32, x: f32, y: f32) {
+            self.0.curve_to(
+                (c0x as f64, -c0y as f64),
+                (c1x as f64, -c1y as f64),
+                (x as f64, -y as f64),
+            );
+        }
+        fn close(&mut self) {
+            self.0.close_path();
+        }
+    }
+    let mut pen = Pen(BezPath::new());
+    let Ok(font) = skrifa::FontRef::from_index(data, index) else {
+        return pen.0;
+    };
+    let coords: Vec<NormalizedCoord> = coords
+        .iter()
+        .map(|&c| NormalizedCoord::from_bits(c))
+        .collect();
+    if let Some(g) = font.outline_glyphs().get(skrifa::GlyphId::new(glyph)) {
+        let _ = g.draw(
+            DrawSettings::unhinted(Size::new(size), LocationRef::new(&coords)),
+            &mut pen,
+        );
+    }
+    pen.0
+}
+
+/// Flattens a path in frame pixels into line segments appended to `segs`; answers their range. Every subpath is
+/// closed, as a fill closes it; horizontal segments cover nothing and are left out.
+fn flatten(path: &BezPath, segs: &mut Vec<[f32; 4]>) -> (u32, u32) {
+    flatten_tol(path, TOLERANCE, true, segs)
+}
+
+/// `drop_flat`: leave out horizontal segments, which cover nothing, only when the segments are already in pixels (a
+/// shared path may be rotated).
+fn flatten_tol(
+    path: &BezPath,
+    tolerance: f64,
+    drop_flat: bool,
+    segs: &mut Vec<[f32; 4]>,
+) -> (u32, u32) {
+    let start = segs.len() as u32;
+    let (mut first, mut last) = (Point::ZERO, Point::ZERO);
+    let edge = |segs: &mut Vec<[f32; 4]>, a: Point, b: Point| {
+        if a != b && (!drop_flat || a.y != b.y) {
+            segs.push([a.x as f32, a.y as f32, b.x as f32, b.y as f32]);
+        }
+    };
+    kurbo::flatten(path.iter(), tolerance, |el| match el {
+        PathEl::MoveTo(p) => {
+            edge(segs, last, first);
+            first = p;
+            last = p;
+        }
+        PathEl::LineTo(p) => {
+            edge(segs, last, p);
+            last = p;
+        }
+        PathEl::ClosePath => {
+            edge(segs, last, first);
+            last = first;
+        }
+        _ => {}
+    });
+    edge(segs, last, first);
+    (start, segs.len() as u32 - start)
+}
+
+/// The pixels a set of segment ranges may touch, a pixel wider each way for the edges' partial coverage.
+fn bounds_of(segs: &[[f32; 4]], ranges: &[(u32, u32)]) -> [f32; 4] {
+    let mut r = Rect::new(f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &(s, n) in ranges {
+        for g in &segs[s as usize..(s + n) as usize] {
+            r = r
+                .union_pt((g[0] as f64, g[1] as f64))
+                .union_pt((g[2] as f64, g[3] as f64));
+        }
+    }
+    if r.x0 > r.x1 {
+        return [0.0; 4];
+    }
+    let r = r.inflate(1.0, 1.0);
+    [
+        r.x0.floor() as f32,
+        r.y0.floor() as f32,
+        r.x1.ceil() as f32,
+        r.y1.ceil() as f32,
+    ]
+}
+
+/// The stage's `.layer` transform: `translate(x, y) translate(-50%, -50%) rotate() scale()` and the anchor's offset,
+/// about the box's centre (CSS's transform-origin), which comes to T(x, y) · R · S · T(−anchor).
+/// Where a picture lies in a w × h box with a border, fitted as CSS `object-fit` fits it (centred), and the map from
+/// the box's space to its texture coordinates, turned as the picture is shown: (uv affine, dest x0 y0 x1 y1).
+pub fn fitted(
+    pic: &media::Picture,
+    fit: &str,
+    w: f64,
+    h: f64,
+    border: f64,
+) -> ([f32; 6], [f32; 4]) {
+    let (sw, sh) = pic.shown();
+    let (sw, sh) = (sw.max(1) as f64, sh.max(1) as f64);
+    let (cw, ch) = ((w - 2.0 * border).max(0.0), (h - 2.0 * border).max(0.0));
+    let (kx, ky) = match fit {
+        "fill" => (cw / sw, ch / sh),
+        "contain" => {
+            let k = (cw / sw).min(ch / sh);
+            (k, k)
+        }
+        "none" => (1.0, 1.0),
+        "scale-down" => {
+            let k = (cw / sw).min(ch / sh).min(1.0);
+            (k, k)
+        }
+        _ => {
+            let k = (cw / sw).max(ch / sh);
+            (k, k)
+        }
+    };
+    let (dw, dh) = ((sw * kx).max(1e-6), (sh * ky).max(1e-6));
+    let (x0, y0) = (border + (cw - dw) / 2.0, border + (ch - dh) / 2.0);
+    // box space to the shown picture's (u', v') in 0..1
+    let shown = Affine::new([1.0 / dw, 0.0, 0.0, 1.0 / dh, -x0 / dw, -y0 / dh]);
+    // the shown picture to the stored one: a quarter turn clockwise shows stored (u, v) at (1 − v, u)
+    let turn = match pic.turn {
+        1 => Affine::new([0.0, -1.0, 1.0, 0.0, 0.0, 1.0]),
+        2 => Affine::new([-1.0, 0.0, 0.0, -1.0, 1.0, 1.0]),
+        3 => Affine::new([0.0, 1.0, -1.0, 0.0, 1.0, 0.0]),
+        _ => Affine::IDENTITY,
+    };
+    let k = (turn * shown).as_coeffs();
+    (
+        k.map(|x| x as f32),
+        [x0 as f32, y0 as f32, (x0 + dw) as f32, (y0 + dh) as f32],
+    )
+}
+
+pub fn placed(p: &Place, w: f64, h: f64) -> Affine {
+    let ax = p.anchor_x.unwrap_or(w / 2.0);
+    let ay = p.anchor_y.unwrap_or(h / 2.0);
+    Affine::translate((p.x, p.y))
+        * Affine::rotate(p.rotate.to_radians())
+        * Affine::scale_non_uniform(p.scale * p.scale_x, p.scale * p.scale_y)
+        * Affine::translate((-ax, -ay))
+}
+
+/// A CSS colour (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, names), sRGB-encoded and premultiplied, as a
+/// browser composites it. None for `transparent` and anything that is not a colour.
+pub fn color(css: &str) -> Option<Rgba> {
+    let c = color::parse_color(css.trim()).ok()?;
+    let [r, g, b, a] = c.to_alpha_color::<color::Srgb>().components;
+    if a <= 0.0 {
+        return None;
+    }
+    Some([r * a, g * a, b * a, a])
+}

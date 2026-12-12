@@ -1,0 +1,102 @@
+[package]
+name = "moga-gpu"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Prototype: MOGA's frames drawn by its own wgpu pipelines, natively and in the browser over WebGPU."
+
+[workspace]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# wgpu 29: the version nsh-gpu 0.9 draws its GPU views with, so the engine can share the Studio's device
+wgpu = "29"
+bytemuck = { version = "1", features = ["derive"] }
+# text layout and font matching only; the engine rasterises glyph outlines itself
+parley = { version = "0.14", default-features = false, features = ["std"] }
+skrifa = "0.50"
+# geometry: SVG path parsing, flattening, stroke outlines
+kurbo = "0.13"
+# CSS colour parsing
+color = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wuff = "0.2"
+oxc_allocator = "0.162"
+oxc_parser = "0.162"
+oxc_ast = "0.162"
+oxc_span = "0.162"
+i_overlay = "9.3"
+
+# pictures (PNG, JPEG, WebP) decoded in Rust on every platform; video goes through each platform's own decoder
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+# video decoding through AVFoundation (macOS and iOS); the same objc2 0.6 family wgpu-hal 29 draws Metal with
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSDictionary",
+  "NSError",
+  "NSString",
+  "NSURL",
+  "NSValue",
+  "NSObject",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFDictionary", "CFString", "CFNumber", "CFCGTypes"] }
+objc2-core-media = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2",
+  "objc2-core-video",
+  "CMBase",
+  "CMTime",
+  "CMTimeRange",
+  "CMSampleBuffer",
+  "CMFormatDescription",
+  "CMSync",
+] }
+objc2-core-video = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2",
+  "CVBase",
+  "CVBuffer",
+  "CVImageBuffer",
+  "CVPixelBuffer",
+  "CVReturn",
+  "CVPixelFormatDescription",
+] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-core-media",
+  "objc2-core-foundation",
+  "AVAsset",
+  "AVAssetReader",
+  "AVAssetReaderOutput",
+  "AVAssetTrack",
+  "AVAssetTrackSegment",
+  "AVMediaFormat",
+  "AVTime",
+  "AVAsynchronousKeyValueLoading",
+] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# the device's own fonts (Core Text, DirectWrite, fontconfig)
+parley = { version = "0.14", default-features = false, features = ["std", "system"] }
+pollster = "1"
+base64 = "0.22"
+winit = "0.30"
+png = "0.18"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+console_error_panic_hook = "0.1"
+futures-channel = "0.3"
+
+[profile.release]
+debug = false

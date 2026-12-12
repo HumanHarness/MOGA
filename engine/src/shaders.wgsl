@@ -1,0 +1,269 @@
+// MOGA's own pipelines. Every colour is sRGB-encoded and premultiplied, and blending is `one, one - src alpha` on an
+// 8-bit target, which is how a browser composites CSS: what the stage shows is what these draw.
+//
+// Three kinds of quad, each covering only the pixels it may touch:
+// - a box: coverage from its rounded rectangle's signed distance, in its own space (any rotation or scale);
+// - a path (shapes, strokes, glyphs): coverage as the exact area of each pixel inside the outline, summed over its
+//   line segments (nonzero), so an edge is antialiased as a box filter would and no tile, atlas or MSAA is needed;
+// - a layer: a group drawn on its own texture, laid over what is under it at its opacity, inside its clip.
+
+struct View {
+  size: vec2<f32>,
+  // x: 1 when the working texture holds linear light (Blend::Linear), so the present pass encodes it to sRGB
+  space: vec2<f32>,
+};
+
+struct BoxPrim {
+  inv: vec4<f32>,     // frame pixels to the box's space: a b c d
+  inv_t: vec4<f32>,   // e f, box units per pixel, opacity
+  bounds: vec4<f32>,  // pixels it may touch: x0 y0 x1 y1
+  size: vec4<f32>,    // w h radius border
+  fill: vec4<f32>,
+  stroke: vec4<f32>,
+  uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d
+  uv_t: vec4<f32>,    // e f
+  dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
+};
+
+struct PathPrim {
+  bounds: vec4<f32>,
+  ranges: vec4<u32>,  // fill start, fill count, stroke start, stroke count
+  fill: vec4<f32>,
+  stroke: vec4<f32>,
+  extra: vec4<f32>,   // opacity
+  m: vec4<f32>,       // segment space to pixels: a b c d
+  mt: vec4<f32>,      // e f
+};
+
+struct LayerPrim {
+  inv: vec4<f32>,     // frame pixels to the clip's space
+  inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
+  bounds: vec4<f32>,
+  clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
+  streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
+};
+
+@group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<storage, read> boxes: array<BoxPrim>;
+@group(0) @binding(2) var<storage, read> paths: array<PathPrim>;
+@group(0) @binding(3) var<storage, read> segs: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read> layers: array<LayerPrim>;
+@group(1) @binding(0) var layer_tex: texture_2d<f32>;
+@group(2) @binding(0) var mask_tex: texture_2d<f32>;
+
+struct Out {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) @interpolate(flat) index: u32,
+};
+
+fn corner(bounds: vec4<f32>, v: u32) -> vec4<f32> {
+  // two triangles: 0 1 2, 2 1 3
+  let k = array<vec2<f32>, 6>(vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0));
+  let p = mix(bounds.xy, bounds.zw, k[v]);
+  return vec4(p.x / view.size.x * 2.0 - 1.0, 1.0 - p.y / view.size.y * 2.0, 0.0, 1.0);
+}
+
+fn to_local(inv: vec4<f32>, inv_t: vec4<f32>, p: vec2<f32>) -> vec2<f32> {
+  return vec2(inv.x * p.x + inv.z * p.y + inv_t.x, inv.y * p.x + inv.w * p.y + inv_t.y);
+}
+
+// signed distance to a w × h box from its own (0, 0) corner, corners rounded by r: negative inside
+fn rounded(p: vec2<f32>, size: vec2<f32>, r: f32) -> f32 {
+  let half = size * 0.5;
+  let q = abs(p - half) - half + vec2(r);
+  return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+fn coverage(sd: f32, aa: f32) -> f32 {
+  return clamp(0.5 - sd / aa, 0.0, 1.0);
+}
+
+@vertex
+fn box_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+  return Out(corner(boxes[i].bounds, v), i);
+}
+
+@fragment
+fn box_fs(in: Out) -> @location(0) vec4<f32> {
+  let b = boxes[in.index];
+  let p = to_local(b.inv, b.inv_t, in.pos.xy);
+  let aa = b.inv_t.z;
+  let outer = coverage(rounded(p, b.size.xy, b.size.z), aa);
+  var color = b.fill * outer;
+  let border = b.size.w;
+  if (border > 0.0) {
+    // CSS: the fill reaches the outer edge, the border lies over it inside the edge, its inner corners r − border
+    let inner_size = b.size.xy - vec2(2.0 * border);
+    var inner = 0.0;
+    if (inner_size.x > 0.0 && inner_size.y > 0.0) {
+      inner = coverage(rounded(p - vec2(border), inner_size, max(b.size.z - border, 0.0)), aa);
+    }
+    let ring = max(outer - inner, 0.0);
+    color = b.fill * inner + (b.stroke + b.fill * (1.0 - b.stroke.a)) * ring;
+  }
+  return color * b.inv_t.w;
+}
+
+// ∫ over a segment's height of how much of [c − 1, c] lies right of it: x runs linearly from xa to xb over height h
+fn right_of(c: f32, xa: f32, xb: f32, h: f32) -> f32 {
+  let dx = xb - xa;
+  if (abs(dx) < 1e-4) {
+    return h * clamp(c - 0.5 * (xa + xb), 0.0, 1.0);
+  }
+  return h * (antiderivative(xb, c) - antiderivative(xa, c)) / dx;
+}
+
+// G with G'(x) = clamp(c − x, 0, 1)
+fn antiderivative(x: f32, c: f32) -> f32 {
+  let u = x - (c - 1.0);
+  if (u <= 0.0) {
+    return u;
+  }
+  if (u >= 1.0) {
+    return 0.5;
+  }
+  return u - 0.5 * u * u;
+}
+
+// how much of the pixel whose top left corner is px lies inside the segments' outline, nonzero
+fn area(px: vec2<f32>, start: u32, count: u32, m: vec4<f32>, mt: vec2<f32>) -> f32 {
+  var acc = 0.0;
+  for (var i = start; i < start + count; i++) {
+    let s = segs[i];
+    var a = vec2(m.x * s.x + m.z * s.y, m.y * s.x + m.w * s.y) + mt;
+    var b = vec2(m.x * s.z + m.z * s.w, m.y * s.z + m.w * s.w) + mt;
+    var dir = 1.0;
+    if (a.y > b.y) {
+      let t = a;
+      a = b;
+      b = t;
+      dir = -1.0;
+    }
+    let y0 = max(a.y, px.y);
+    let y1 = min(b.y, px.y + 1.0);
+    if (y1 <= y0) {
+      continue;
+    }
+    // wholly right of the pixel: covers none of it
+    if (min(a.x, b.x) >= px.x + 1.0) {
+      continue;
+    }
+    let k = (b.x - a.x) / (b.y - a.y);
+    let xa = a.x + k * (y0 - a.y);
+    let xb = a.x + k * (y1 - a.y);
+    // relative to the pixel's left edge, so large coordinates keep their precision
+    acc += dir * right_of(1.0, xa - px.x, xb - px.x, y1 - y0);
+  }
+  return min(abs(acc), 1.0);
+}
+
+@vertex
+fn path_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+  return Out(corner(paths[i].bounds, v), i);
+}
+
+@fragment
+fn path_fs(in: Out) -> @location(0) vec4<f32> {
+  let p = paths[in.index];
+  let px = floor(in.pos.xy);
+  var color = vec4(0.0);
+  if (p.ranges.y > 0u) {
+    color = p.fill * area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
+  }
+  if (p.ranges.w > 0u) {
+    let s = p.stroke * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
+    color = s + color * (1.0 - s.a);
+  }
+  return color * p.extra.x;
+}
+
+@vertex
+fn layer_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+  return Out(corner(layers[i].bounds, v), i);
+}
+
+@fragment
+fn layer_fs(in: Out) -> @location(0) vec4<f32> {
+  return layer_color(in);
+}
+
+fn layer_color(in: Out) -> vec4<f32> {
+  let l = layers[in.index];
+  var k = l.inv_t.w;
+  if (l.clip.z > 0.0) {
+    k = k * coverage(rounded(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, 0.0), l.inv_t.z);
+  }
+  if (l.streak.z < 1.5) {
+    return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+  }
+  // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
+  let n = i32(l.streak.z);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  var sum = vec4(0.0);
+  for (var i = 0; i < n; i++) {
+    let u = f32(i) / f32(n - 1) - 0.5;
+    let at = vec2<i32>(floor(in.pos.xy - l.streak.xy * u));
+    if (all(at >= vec2(0)) && all(at < size)) {
+      sum += textureLoad(layer_tex, at, 0);
+    }
+  }
+  return sum / f32(n) * k;
+}
+
+// One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
+@fragment
+fn blur_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let n = i32(l.streak.w);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let s = l.streak.z;
+  var sum = vec4(0.0);
+  var total = 0.0;
+  for (var i = -n; i <= n; i++) {
+    let d = l.streak.xy * f32(i);
+    let w = exp(-dot(d, d) / (2.0 * s * s));
+    total += w;
+    let at = vec2<i32>(floor(in.pos.xy + d));
+    if (all(at >= vec2(0)) && all(at < size)) {
+      sum += textureLoad(layer_tex, at, 0) * w;
+    }
+  }
+  return sum / total;
+}
+
+@fragment
+fn masked_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let m = textureLoad(mask_tex, vec2<i32>(in.pos.xy), 0);
+  var k = m.a;
+  if (l.clip.w > 2.5) {
+    k = 1.0 - m.a;
+  } else if (l.clip.w > 1.5) {
+    k = dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));
+  }
+  return layer_color(in) * k;
+}
+
+// The present pass: the working texture (RGBA16F) onto the output (8-bit, sRGB-encoded), one triangle over the frame.
+@vertex
+fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+  let p = vec2<f32>(f32((v << 1u) & 2u), f32(v & 2u));
+  return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+fn encode(c: f32) -> f32 {
+  if (c <= 0.0031308) {
+    return c * 12.92;
+  }
+  return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+@fragment
+fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
+  if (view.space.x < 0.5 || c.a <= 0.0) {
+    return c;
+  }
+  let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
+  return vec4<f32>(vec3(encode(rgb.r), encode(rgb.g), encode(rgb.b)) * c.a, c.a);
+}

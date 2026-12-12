@@ -1,0 +1,216 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "GPU engine fixture",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 4,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "card",
+      "type": "shape",
+      "props": {
+        "x": 960,
+        "y": 560,
+        "w": 1280,
+        "h": 640,
+        "radius": 48,
+        "fill": "{md.sys.color.primary-container}"
+      },
+      "anim": [
+        {
+          "prop": "scale",
+          "from": 0.6,
+          "to": 1,
+          "at": 0,
+          "dur": 0.8,
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "opacity",
+          "from": 0,
+          "to": 1,
+          "at": 0,
+          "dur": 0.4,
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        }
+      ]
+    },
+    {
+      "id": "ring",
+      "type": "shape",
+      "props": {
+        "x": 520,
+        "y": 560,
+        "w": 220,
+        "h": 220,
+        "radius": 110,
+        "stroke": "{md.sys.color.primary}",
+        "strokeWidth": 14
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": -90,
+          "to": 0,
+          "at": 0.3,
+          "dur": 1.2,
+          "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+        }
+      ]
+    },
+    {
+      "id": "star",
+      "type": "shape",
+      "props": {
+        "kind": "star",
+        "sides": 5,
+        "inner": 0.45,
+        "radius": 6,
+        "x": 520,
+        "y": 560,
+        "w": 150,
+        "h": 150,
+        "fill": "{md.sys.color.tertiary}"
+      },
+      "anim": [
+        {
+          "prop": "rotate",
+          "from": 0,
+          "to": 144,
+          "at": 0.4,
+          "dur": 2.4,
+          "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+        },
+        {
+          "prop": "scale",
+          "from": 0,
+          "to": 1,
+          "at": 0.4,
+          "dur": 0.7,
+          "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+        }
+      ]
+    },
+    {
+      "id": "pill",
+      "type": "shape",
+      "props": {
+        "x": 1180,
+        "y": 700,
+        "w": 520,
+        "h": 96,
+        "radius": 48,
+        "fill": "{md.sys.color.primary}"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "from": 1500,
+          "to": 1180,
+          "at": 0.8,
+          "dur": 0.9,
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "opacity",
+          "from": 0,
+          "to": 1,
+          "at": 0.8,
+          "dur": 0.3,
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        }
+      ]
+    },
+    {
+      "id": "blob",
+      "type": "shape",
+      "props": {
+        "kind": "ellipse",
+        "x": 1560,
+        "y": 300,
+        "w": 260,
+        "h": 180,
+        "fill": "{md.sys.color.secondary-container}",
+        "opacity": 0.8
+      },
+      "anim": [
+        {
+          "prop": "y",
+          "from": 260,
+          "to": 330,
+          "at": 0,
+          "dur": 4,
+          "ease": { "curve": "inOutSine", "dur": 4 }
+        }
+      ]
+    },
+    {
+      "id": "title",
+      "type": "text",
+      "props": {
+        "text": "Frames on the GPU",
+        "font": "flex",
+        "fontSize": 104,
+        "fontWeight": 700,
+        "color": "{md.sys.color.on-primary-container}",
+        "x": 1180,
+        "y": 500,
+        "align": "left"
+      },
+      "anim": [
+        {
+          "prop": "y",
+          "from": 540,
+          "to": 500,
+          "at": 0.5,
+          "dur": 0.8,
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "opacity",
+          "from": 0,
+          "to": 1,
+          "at": 0.5,
+          "dur": 0.4,
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        }
+      ]
+    },
+    {
+      "id": "label",
+      "type": "text",
+      "props": {
+        "text": "wgpu, drawn by our own shaders",
+        "font": "flex",
+        "fontSize": 40,
+        "fontWeight": 500,
+        "color": "{md.sys.color.on-primary}",
+        "x": 1180,
+        "y": 700
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "from": 1500,
+          "to": 1180,
+          "at": 0.8,
+          "dur": 0.9,
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "opacity",
+          "from": 0,
+          "to": 1,
+          "at": 0.8,
+          "dur": 0.3,
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        }
+      ]
+    }
+  ]
+}

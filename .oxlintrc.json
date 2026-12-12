@@ -10,6 +10,9 @@
     "es2024": true
   },
   "ignorePatterns": [
+    "engine/fixture/source/**/*.tsx",
+    "engine/library/**/*.tsx",
+    "engine/fixture/projects/**",
     ".agents/**",
     ".claude/**",
     "examples/**/media/**",

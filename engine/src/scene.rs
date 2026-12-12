@@ -1,0 +1,260 @@
+//! One frame as the engine draws it: a flat list of items in paint order, every value already sampled at that frame
+//! (keyframes, springs, tokens and the theme are resolved on the TypeScript side, `engine/display-list.ts`). The engine
+//! knows nothing of time or of the document: what it is given is what it draws.
+
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Frame {
+    pub width: f64,
+    pub height: f64,
+    /// The composition's ground as a CSS colour; none draws a transparent frame.
+    #[serde(default)]
+    pub ground: Option<String>,
+    /// The project's language (BCP 47): which face a character falls back to, and its forms.
+    #[serde(default)]
+    pub lang: Option<String>,
+    pub items: Vec<Item>,
+}
+
+/// Where an element stands, as the stage's CSS places a `.layer`: its box's anchor (its centre unless `anchorX`/`anchorY`
+/// say otherwise, in px of its own box) at (`x`, `y`), turned by `rotate` degrees and scaled by `scale` about it.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub rotate: f64,
+    #[serde(default = "one")]
+    pub scale: f64,
+    /// a stretch along its own x and y, on top of `scale`
+    #[serde(default = "one")]
+    pub scale_x: f64,
+    #[serde(default = "one")]
+    pub scale_y: f64,
+    #[serde(default)]
+    pub anchor_x: Option<f64>,
+    #[serde(default)]
+    pub anchor_y: Option<f64>,
+    #[serde(default = "one")]
+    pub opacity: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+fn two() -> f64 {
+    2.0
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Item {
+    /// A box: `fill` under a `stroke` drawn inside its edge, its corners rounded by `radius` (CSS border-box).
+    #[serde(rename_all = "camelCase")]
+    Box {
+        place: Place,
+        w: f64,
+        h: f64,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// A path built by the format's standard library (`<Rect>`, `<Ellipse>`, `<Polygon>`, `<Star>`), centred on its
+    /// place, already a curve: nothing between the source and the GPU is a string.
+    #[serde(skip)]
+    Geometry {
+        place: Place,
+        path: std::sync::Arc<kurbo::BezPath>,
+        fill: Option<String>,
+        stroke: Option<String>,
+        stroke_width: f64,
+    },
+    /// An SVG path in its w × h box (a shape's kind or its `d`), its stroke centred on the outline as SVG draws it.
+    #[serde(rename_all = "camelCase")]
+    Path {
+        place: Place,
+        w: f64,
+        h: f64,
+        d: String,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// An M3 Expressive shape as `<m3e-shape>` draws it (engine/src/shapes.rs): `from` morphed `morph` of the way to
+    /// `to`, turned `rotation`, inset by half its stroke, the stroke centred on the outline.
+    #[serde(rename_all = "camelCase")]
+    Shape {
+        place: Place,
+        w: f64,
+        h: f64,
+        from: String,
+        to: String,
+        #[serde(default)]
+        morph: f64,
+        #[serde(default)]
+        rotation: f64,
+        #[serde(default)]
+        ends: bool,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default)]
+        stroke_width: f64,
+    },
+    /// A line of text (or a paragraph wrapped to `w`), laid out by Parley as the stage's `.layer.text` lays it out:
+    /// `line-height: 1.15`, `white-space: nowrap` unless `wrap`, `letterSpacing` in em.
+    #[serde(rename_all = "camelCase")]
+    Text {
+        place: Place,
+        text: String,
+        /// A CSS font-family list.
+        family: String,
+        size: f64,
+        #[serde(default = "weight")]
+        weight: f64,
+        color: String,
+        #[serde(default)]
+        align: Option<String>,
+        #[serde(default)]
+        w: Option<f64>,
+        #[serde(default)]
+        wrap: bool,
+        #[serde(default)]
+        letter_spacing: Option<f64>,
+        /// The text's units (its characters, or its words with `split: "words"`), each moved, scaled and faded on its
+        /// own: one per unit that is not white space, in order. Empty: the text is drawn whole.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        units: Vec<UnitLook>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        split: Option<String>,
+        /// typed out: how many characters show (the last fading in); the rest take no room unless `hold`
+        #[serde(default)]
+        typed: Option<f64>,
+        #[serde(default)]
+        hold: bool,
+        /// a caret after the last character shown, at this opacity
+        #[serde(default)]
+        caret: f64,
+    },
+    /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
+    /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
+    /// drawn inside the edge over it. `src` is a path, relative to the project's folder.
+    #[serde(rename_all = "camelCase")]
+    Image {
+        place: Place,
+        w: f64,
+        h: f64,
+        src: String,
+        #[serde(default)]
+        fit: Option<String>,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// A video clip, drawn as an image is: the frame it shows at still `still` of a composition at `fps`, chosen as
+    /// `moga still` chooses it (`media::still_frames`). The still is worked out from the layer's `in`, `start` and
+    /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
+    #[serde(rename_all = "camelCase")]
+    Video {
+        place: Place,
+        w: f64,
+        h: f64,
+        src: String,
+        still: i64,
+        fps: f64,
+        #[serde(default)]
+        fit: Option<String>,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// Everything up to the matching `pop` is drawn through `matrix` (a, b, c, d, e, f as in CSS `matrix()`), at
+    /// `opacity`, and inside the `clip` box (w, h in the pushed space) when there is one: a camera, a group, a nested
+    /// composition.
+    #[serde(rename_all = "camelCase")]
+    Push {
+        matrix: [f64; 6],
+        #[serde(default = "one")]
+        opacity: f64,
+        #[serde(default)]
+        clip: Option<[f64; 2]>,
+        /// how the layer is laid over what is under it
+        #[serde(default)]
+        blend: LayerBlend,
+        /// when set, the items up to the matching `MaskEnd` are the mask, and only what follows it is shown, through
+        /// that mask
+        #[serde(default)]
+        mask: Option<MaskMode>,
+        /// motion blur: the layer averaged along this move (in its container's units), centred on where it is now,
+        /// as a shutter open while it moved
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        streak: Option<[f64; 2]>,
+        /// Gaussian blur, standard deviation in its own units (CSS `filter: blur()`)
+        #[serde(default)]
+        blur: f64,
+    },
+    /// ends a masked push's mask; its content follows
+    MaskEnd,
+    Pop,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerBlend {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Add,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MaskMode {
+    /// shown where the mask is opaque
+    Alpha,
+    /// shown where the mask is bright
+    Luma,
+    /// shown where the mask is not
+    Inverse,
+}
+
+fn weight() -> f64 {
+    700.0
+}
+
+/// How one unit of a split text is drawn: moved down by `dy`, scaled by `scale` about its middle, at `opacity`.
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize, PartialEq)]
+pub struct UnitLook {
+    pub dy: f64,
+    pub scale: f64,
+    pub opacity: f64,
+    /// Gaussian blur, σ in the text's units
+    #[serde(default)]
+    pub blur: f64,
+    /// its own font weight (a variable face moves smoothly), laid out with it; none: the text's
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
+}

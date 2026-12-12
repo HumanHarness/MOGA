@@ -1,0 +1,109 @@
+// Draws frames with the engine's Wasm build in Chromium over WebGPU, reads each back from the GPU and compares it with
+// the native build's PNG of the same display list: one crate, two targets, the same pixels. Then plays the list for a few seconds and says how
+// many frames a second the tab showed.
+//
+//   node engine/web/check.ts --out <dir that engine/compare.ts or frames.ts + moga-gpu wrote> --frames 0,60 [--play 5]
+//   node engine/web/check.ts --source stdlib.tsx --out <dir> --frames 0,45 [--fps 30] [--play 5]
+//     a source in engine/fixture/source, compiled and sampled in Wasm, against <dir>/gpu from
+//     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the page still needs <dir>/fonts
+//
+// Headless Chromium on a machine with no GPU draws WebGPU with SwiftShader (on the CPU): pixels are meaningful there,
+// speed is not.
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { chromium } from 'playwright';
+import { PNG } from 'pngjs';
+import { serve } from './serve.ts';
+
+const { values } = parseArgs({
+  options: {
+    out: { type: 'string', default: 'engine/out' },
+    frames: { type: 'string' },
+    play: { type: 'string', default: '0' },
+    port: { type: 'string', default: '5190' },
+    headed: { type: 'boolean' },
+    source: { type: 'string' },
+    fps: { type: 'string', default: '30' },
+  },
+});
+const out = path.resolve(values.out!);
+const server = await serve(Number(values.port), out);
+const browser = await chromium.launch({
+  headless: !values.headed,
+  args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader', '--ignore-gpu-blocklist'],
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1920, height: 1080 },
+    deviceScaleFactor: 1,
+  });
+  const logs: string[] = [];
+  page.on('console', (m) => logs.push(m.text()));
+  page.on('pageerror', (e) => logs.push(String(e)));
+  const rows = [];
+  for (const n of (values.frames ?? '0').split(',').map(Number)) {
+    const query = values.source ? `source=${values.source}&t=${n / Number(values.fps)}` : `frame=${n}`;
+    await page.goto(`http://localhost:${values.port}/?${query}`);
+    await page.waitForFunction(() => (window as any).moga, null, {
+      timeout: 120_000,
+    });
+    const { pixels, ...state } = await page.evaluate(() => (window as any).moga);
+    if (state.error) throw new Error(`frame ${n}: ${state.error}\n${logs.join('\n')}`);
+    const native = PNG.sync.read(fs.readFileSync(path.join(out, 'gpu', `${String(n).padStart(5, '0')}.png`)));
+    const shot = new PNG({ width: native.width, height: native.height });
+    Buffer.from(pixels, 'base64').copy(shot.data);
+    fs.mkdirSync(path.join(out, 'web'), { recursive: true });
+    fs.writeFileSync(path.join(out, 'web', `${String(n).padStart(5, '0')}.png`), PNG.sync.write(shot));
+    let se = 0,
+      off = 0,
+      worst = 0;
+    for (let i = 0; i < shot.data.length; i += 4) {
+      let w = 0;
+      for (let k = 0; k < 3; k++) {
+        const d = shot.data[i + k]! - native.data[i + k]!;
+        se += d * d;
+        w = Math.max(w, Math.abs(d));
+      }
+      worst = Math.max(worst, w);
+      if (w >= 12) off++;
+    }
+    const mse = se / ((shot.data.length / 4) * 3);
+    rows.push({
+      frame: n,
+      psnr: mse ? +(10 * Math.log10((255 * 255) / mse)).toFixed(2) : 'identical',
+      offShare: +(off / (shot.data.length / 4)).toFixed(5),
+      worst,
+      ...state,
+    });
+  }
+  let play = null;
+  if (Number(values.play) > 0) {
+    await page.goto(`http://localhost:${values.port}/?${values.source ? `source=${values.source}&` : ''}play`);
+    await page.waitForTimeout(Number(values.play) * 1000);
+    play = await page.evaluate(() => (window as any).moga);
+  }
+  const adapter = await page.evaluate(async () => {
+    const a = await (navigator as any).gpu?.requestAdapter();
+    return a ? (a.info ?? {}) : null;
+  });
+  if (logs.length) console.error(logs.slice(0, 20).join('\n'));
+  console.log(
+    JSON.stringify(
+      {
+        adapter: adapter && {
+          vendor: adapter.vendor,
+          architecture: adapter.architecture,
+          description: adapter.description,
+        },
+        frames: rows,
+        play,
+      },
+      null,
+      2,
+    ),
+  );
+} finally {
+  await browser.close();
+  server.close();
+}
