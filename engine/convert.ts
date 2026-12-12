@@ -266,7 +266,8 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     const cam = g.camera;
     const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
     // a focus that follows an element ("@hero") is that element's depth when it starts there (checked on every frame
-    // below, as all authored keys are), until the engine reads focus="@id"
+    // below, as all authored keys are); written as focus="@hero" instead when it follows one element all along and
+    // that element is the camera's sibling, as the engine finds it (checked once the group is written)
     const zOf = (v: unknown, at: number) => {
       const id = typeof v === 'string' ? FOCUS_REF.exec(v)?.[1] : undefined;
       return id === undefined ? v : (zAt(c, id, at) ?? 0);
@@ -294,8 +295,27 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     ].filter(Boolean);
     const shutter = Number(p(n0).motionBlur) || 0;
     if (shutter) a.push(`shutter={${num(shutter)}}`);
+    const follows = cam.anim.some((s) => s.prop === 'focus') ? undefined : FOCUS_REF.exec(String(cam.props.focus ?? ''))?.[1];
+    if (follows !== undefined) {
+      const at = w.lines.length;
+      w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
+      children(w, g, depth);
+      // the one element of that id, written beside the camera
+      const mine = w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${str(follows)}`));
+      if (mine.length === 1 && mine[0].startsWith('  '.repeat(depth) + '<')) {
+        const aimed = [...a.filter((x) => !x?.startsWith('focus=')), `focus=${str('@' + follows)}`];
+        w.lines[at] = '  '.repeat(depth) + `<Camera id="camera" ${aimed.join(' ')} />`;
+      }
+      return;
+    }
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
   }
+  children(w, g, depth);
+}
+
+/** What a group holds, painted in order: its ground, then its scenes and elements. */
+function children(w: Writer, g: CompiledGroup, depth: number) {
+  const c = w.c;
   // a group that names a ground paints it over the whole frame, under what it holds and not moved by its camera
   const ground = g.parent !== null && g.background ? resolve(g.background, c.tokens, theme) : undefined;
   if (typeof ground === 'string' && ground !== 'transparent')
