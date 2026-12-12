@@ -55,7 +55,7 @@ wgpu-hal, which wgpu 29 has no API for.
 ## 3. Preview: the engine decodes ahead; the stage keeps its own policy
 
 <a id="preview"></a>
-_Proposed._
+_Accepted; built._
 
 Today the Studio's preview is the stage page: video layers show ffmpeg's stills while paused and WebCodecs frames while
 playing (`runtime/footage.ts`, `runtime/preview-clips.ts`), and the live-or-bake work decides when a stretch is baked.
@@ -65,6 +65,15 @@ For the engine's preview to play video, its `Decoder` decodes ahead of the playh
 deep, so a seek on Windows (40–100 ms) does not stall the frame that follows. Which frames are worth starting and when
 to give up is the live-or-bake work's policy on the stage side; the engine follows the same rule rather than a second
 one. How the engine's window enters the Studio belongs to the engine ([gpu-engine.md](gpu-engine.md)).
+
+Built in `engine/src/media/ahead.rs`, chosen per `Media` by its `Pace`. Each clip gets a thread that opens the decoder
+and is the only one to use it (Media Foundation's objects stay on their thread), decoding a list of frames the caller
+hands it in order and taking up a newer list at once. `Pace::Every` (`moga-gpu`'s exports) asks for the next 6 frames
+the stills will show while one is drawn and encoded, and waits for the one it draws. `Pace::Live` (`moga-play`) follows
+the stage's rule (`runtime/preview-frames.ts`): a moving average of decode time (0.8 old, 0.2 new) sets how far ahead
+reading starts, `ceil(read_ms × fps / 1000)` stills; a frame not back in time is skipped and the last one shown held,
+and the held frame is asked for last, so a paused preview catches up. `Pace::Asked` (the default, `moga-media`) decodes
+on the caller's thread as before. On the web the page decodes, so there is no thread.
 
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 
@@ -159,7 +168,7 @@ The proposal:
    the same fidelity. At equal VMAF VideoToolbox spends about 20 % more bytes than libx264 (27 % on the el films); that
    is the encoder, not the mapping. Oddities seen: the slideshow at Quality 0.33 to 0.35 writes a file larger than at
    0.75, and its PSNR sticks near 55 dB from 0.55 to 0.65 (a few poorly coded frames) while VMAF stays smooth.
-4. **Decode ahead** (section 3).
+4. ~~**Decode ahead**~~ (section 3): exports draw the same frames, byte for byte, as before.
 5. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
    tested on BEAR-PC; one interop for both directions (section 2).
 6. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
