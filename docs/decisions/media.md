@@ -85,8 +85,9 @@ Built in `ops/engine-render.ts`, opt-in while the engine is a prototype: with `M
 built, `render` tries the engine for an H.264 or H.265 MP4 of a whole composition (no transparency, crop, scale or
 language version) and says on stderr why it fell back to Chromium otherwise. The conversion is cached under
 `out/engine/<composition>-<hash>/`, keyed by the compiled composition, theme and converter. Sound is mixed in afterwards
-as for a Chromium render. Today `examples/sample` and the transitions slideshow go through it; the other examples miss
-components.
+as for a Chromium render. Today `examples/sample` goes through it (about 2× faster than Chromium on the Mac mini,
+VideoToolbox at CRF 18 losing no more than x264 does); the transitions slideshow falls back for its transitions, and the
+other examples miss components.
 
 ## 5. Time is counted in integer ticks, frame rates are fractions
 

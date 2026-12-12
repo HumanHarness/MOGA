@@ -41,3 +41,41 @@ test('only an H.264 or H.265 MP4 of a whole composition goes through the engine'
     assert.ok(engineRefusal(ask({ out: '/p/out/film.mov' })));
   });
 });
+
+test("a scene's own background is drawn, and a transition the engine lacks sends the film to Chromium", async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-convert-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const scene = (id: string, start: number, extra: object) => ({
+    id,
+    type: 'composition',
+    start,
+    end: start + 1,
+    background: '#123456',
+    elements: [{ id: `${id}-t`, type: 'text', props: { text: 'hi', x: 50, y: 50, color: '#fff' } }],
+    ...extra,
+  });
+  const film = (second: object) => ({
+    version: 2,
+    meta: { width: 100, height: 100, fps: 30, background: '#000000' },
+    elements: [scene('a', 0, {}), scene('b', 1, second)],
+  });
+  const run = (doc: object) => {
+    fs.writeFileSync(path.join(dir, 'compositions', 'f.json'), JSON.stringify(doc));
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-converted-'));
+    const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return {
+      tsx: fs.readFileSync(path.join(out, 'f.tsx'), 'utf8'),
+      missing: (JSON.parse(fs.readFileSync(path.join(out, 'convert.json'), 'utf8')) as { missing: { why: string }[] }).missing,
+    };
+  };
+  const plain = run(film({}));
+  assert.deepEqual(plain.missing, []);
+  assert.match(plain.tsx, /<Rect id="a-ground" x=\{50\} y=\{50\} w=\{100\} h=\{100\} fill="#123456" \/>/);
+  assert.deepEqual(
+    run(film({ transition: { type: 'fade', dur: 0.5 } })).missing.map((m) => m.why),
+    ['transition'],
+  );
+});
