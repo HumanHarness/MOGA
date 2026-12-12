@@ -1204,9 +1204,16 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
         }
         let opacity = if layer { 1.0 } else { b.opacity };
         for s in &svg.shapes {
+            let paint = s.gradient.as_ref().map(|g| {
+                out.gradients.push(paint::Laid {
+                    from_px: g.from_px * inner.inverse(),
+                    ..g.clone()
+                });
+                out.gradients.len() as u32 - 1
+            });
             path_prim(
                 out,
-                None,
+                paint,
                 inner,
                 &s.path,
                 s.fill,
