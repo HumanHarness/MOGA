@@ -28,6 +28,7 @@ import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop
 import { checkGrading, launchChromium } from './chromium.ts';
 import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
+import { orEngine } from './engine-render.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
@@ -417,13 +418,11 @@ export class Renderer extends JobRunner {
   }
 
   videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
-    // the video is written beside its name and moved there once whole: a render that fails or is cancelled leaves
-    // no half a file, and two renders of one file (one from the command line, say) never write into each other
+    // written beside its name, moved there once whole: a failed render leaves no half a file, two never collide
     const ext = path.extname(o.out);
     const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, ext)}.${process.pid}-${++partials}.partial${ext}`);
     return Effect.gen({ self: this }, function* () {
-      // a render wants the memory: the pages kept for the next still go first
-      yield* Effect.promise(() => this.dropKept());
+      yield* Effect.promise(() => this.dropKept()); // a render wants the memory: pages kept for the next still go first
       const c = this.project.compiled(target);
       const range = o.range ?? MG.frameRange(c);
       const fast = !!o.fast;
@@ -433,7 +432,7 @@ export class Renderer extends JobRunner {
       const files: (string | undefined)[] = Array.from({ length: total });
       let wake: (() => void) | null = null;
       let failed = false;
-      const { r, encoded } = yield* Effect.scoped(
+      const chromium = Effect.scoped(
         Effect.gen({ self: this }, function* () {
           const crop = frameCrop(c.meta.width, c.meta.height, o.scale ?? 1, o.crop);
           const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, { alpha: o.alpha, crop });
@@ -480,6 +479,7 @@ export class Renderer extends JobRunner {
           return { r, encoded };
         }),
       );
+      const { r, encoded } = yield* orEngine({ ...o, dir: this.project.dir, target, compiled: c, range, out: partial }, chromium);
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
       if (c.meta.sounds?.length)
         yield* attempt('sound', async () =>

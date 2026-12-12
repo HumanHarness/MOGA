@@ -81,6 +81,14 @@ and the hardware encoder; anything else keeps today's route (Chromium capture, f
 nothing missing or approximated, and `moga-gpu --source <tsx> --check` passes with no diagnostics and no missing media.
 Until projects are TSX themselves, the conversion runs at export time, cached by the project's content hash.
 
+Built in `ops/engine-render.ts`, opt-in while the engine is a prototype: with `MOGA_ENGINE_RENDER=1` and `moga-gpu`
+built, `render` tries the engine for an H.264 or H.265 MP4 of a whole composition (no transparency, crop, scale or
+language version) and says on stderr why it fell back to Chromium otherwise. The conversion is cached under
+`out/engine/<composition>-<hash>/`, keyed by the compiled composition, theme and converter. Sound is mixed in afterwards
+as for a Chromium render. Today `examples/sample` goes through it (about 2× faster than Chromium on the Mac mini,
+VideoToolbox at CRF 18 losing no more than x264 does); the transitions slideshow falls back for its transitions, and the
+other examples miss components.
+
 ## 5. Time is counted in integer ticks, frame rates are fractions
 
 <a id="ticks"></a>
@@ -144,7 +152,7 @@ The proposal:
    Both write 48 kHz stereo AAC ending with the last frame. In sync to the sample on the Mac mini, at no measurable cost
    to the hardware path (184 frames/s with and without). Mixing itself still needs ffmpeg; on iOS it will need its own
    mixer (AVAudioEngine offline, or a Rust one).
-3. **`render` through the engine** (section 4), then the CRF to Quality mapping checked on the example films (so far only
+3. ~~**`render` through the engine**~~ (section 4, opt-in), then the CRF to Quality mapping checked on the example films (so far only
    on `film.tsx` and `field.tsx`: 18 → 0.7, 26 → 0.6; Quality is coarse below 0.6).
 4. **Decode ahead** (section 3).
 5. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
