@@ -130,10 +130,11 @@ frame of a clip a still shows is chosen in Rust from the clip's frame times (`st
 filter uses and `ops/references.ts` gives the stage, so every backend shows the frame a render shows. A backend only
 decodes frame _i_. `moga-media` checks one against ffmpeg's stills, frame by frame, forward and shuffled (seeking).
 
-Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. A frame reaches the GPU as bytes uploaded to a
-texture for now; on Apple the decoder already asks for IOSurface-backed BGRA buffers, so the next step hands them to
-Metal without a copy (`apple_surface.rs`, shared with the hardware encoder). wgpu 29 has no import for MediaCodec's
-`AHardwareBuffer`; Android will need a Vulkan import through wgpu-hal or a copy a frame.
+Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. On Apple a video frame is sampled as a Metal
+texture made on the decoder's own IOSurface (`apple_surface.rs`, shared with the hardware encoder), with nothing
+copied; elsewhere it is uploaded as bytes for now. wgpu 29 has no import for MediaCodec's `AHardwareBuffer`; Android
+will need a Vulkan import through wgpu-hal or a copy a frame. Decisions, ownership and what is left for decoding,
+preview and export are in [media.md](media.md).
 
 A picture is drawn as a box is (fill, rounded corners, border) with the picture fitted inside its border as CSS
 `object-fit` fits it, turned as the file says (a phone video stored on its side). Its data shares the boxes' storage
@@ -355,8 +356,9 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   retain count (drawing into a buffer it was still reading stalled the GPU).
 - **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
-- Next: NVENC or Media Foundation on Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an
-  `AHardwareBuffer` imported into Vulkan), WebCodecs in the browser. Sound is not muxed yet.
+- Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
+  Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
+  in the browser.
 - Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: 18 → 0.7, 26 → 0.6).
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded

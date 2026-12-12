@@ -7,7 +7,7 @@
 //!
 //! | platform        | video                                  | frames reach the GPU as                       |
 //! | --------------- | -------------------------------------- | --------------------------------------------- |
-//! | macOS, iOS      | AVFoundation (`apple.rs`)              | BGRA from a CVPixelBuffer (IOSurface-backed)  |
+//! | macOS, iOS      | AVFoundation (`apple.rs`)              | the decoder's IOSurface, as a Metal texture   |
 //! | Windows         | Media Foundation (`windows.rs`)        | BGRA bytes                                    |
 //! | Linux           | an ffmpeg process (`ffmpeg.rs`)        | RGBA bytes                                    |
 //! | Android         | MediaCodec (`android.rs`, not yet)     | to be decided: Vulkan import or a copy        |
@@ -16,6 +16,7 @@
 //! Pictures (PNG, JPEG, WebP) are decoded in Rust (`image`) on every platform; a backend may decode them itself
 //! instead (HEIC through ImageIO, say) by overriding [`Backend::open_picture`].
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -63,14 +64,29 @@ pub enum Layout {
 pub struct Picture {
     /// Unique for every picture decoded in this process, so the renderer keeps one texture per picture.
     pub id: u64,
-    /// The size of `pixels`, before `turn`.
+    /// Its size, before `turn`.
     pub width: u32,
     pub height: u32,
     pub layout: Layout,
+    /// Its rows, packed; empty when it is on a `surface` (read it through [`Picture::packed`]).
     pub pixels: Vec<u8>,
     /// Quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side).
     pub turn: u8,
+    /// The decoder's own IOSurface-backed buffer (BGRA), which the renderer samples as a Metal texture with nothing
+    /// copied.
+    #[cfg(target_vendor = "apple")]
+    pub surface: Option<Surface>,
 }
+
+/// A decoded frame left where the decoder wrote it: a BGRA, IOSurface-backed, Metal-compatible pixel buffer.
+#[cfg(target_vendor = "apple")]
+pub struct Surface(pub objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>);
+
+// A pixel buffer is reference counted by Core Foundation, which is thread safe, and is only read once decoded.
+#[cfg(target_vendor = "apple")]
+unsafe impl Send for Surface {}
+#[cfg(target_vendor = "apple")]
+unsafe impl Sync for Surface {}
 
 impl Picture {
     pub fn new(width: u32, height: u32, layout: Layout, pixels: Vec<u8>, turn: u8) -> Self {
@@ -82,7 +98,31 @@ impl Picture {
             layout,
             pixels,
             turn: turn % 4,
+            #[cfg(target_vendor = "apple")]
+            surface: None,
         }
+    }
+
+    /// A frame left on the decoder's pixel buffer, with nothing copied out.
+    #[cfg(target_vendor = "apple")]
+    pub fn on_surface(surface: Surface, turn: u8) -> Self {
+        use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetWidth};
+        let (w, h) = (
+            CVPixelBufferGetWidth(&surface.0),
+            CVPixelBufferGetHeight(&surface.0),
+        );
+        let mut p = Self::new(w as u32, h as u32, Layout::Bgra8, Vec::new(), turn);
+        p.surface = Some(surface);
+        p
+    }
+
+    /// Its rows, packed, `layout` 4 bytes a pixel: copied off its surface when it is on one.
+    pub fn packed(&self) -> Cow<'_, [u8]> {
+        #[cfg(target_vendor = "apple")]
+        if let Some(s) = &self.surface {
+            return Cow::Owned(apple::packed(&s.0));
+        }
+        Cow::Borrowed(&self.pixels)
     }
 
     /// The size it is shown at: its own, turned.

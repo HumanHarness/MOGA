@@ -162,6 +162,9 @@ enum Kind {
 /// A picture's texture on the GPU, kept while frames draw it.
 struct Texture {
     _texture: wgpu::Texture,
+    /// what it was made from: a texture on a decoder's buffer aliases that buffer, which must not go back to the
+    /// decoder while the GPU may read it
+    _source: std::sync::Arc<crate::media::Picture>,
     group: wgpu::BindGroup,
     /// the last frame that drew it
     used: u64,
@@ -887,38 +890,10 @@ impl Renderer {
                 t.used = frame;
                 continue;
             }
-            let size = wgpu::Extent3d {
-                width: pic.width.max(1),
-                height: pic.height.max(1),
-                depth_or_array_layers: 1,
+            let texture = match self.shared_texture(pic) {
+                Some(t) => t,
+                None => self.uploaded(pic),
             };
-            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("moga-gpu picture"),
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                // the bytes as they are, sRGB-encoded: sampled and blended as a browser does (the shader linearises
-                // them when the frame blends in linear light)
-                format: match pic.layout {
-                    crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
-                    crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
-                },
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            if pic.width > 0 && pic.height > 0 {
-                self.queue.write_texture(
-                    texture.as_image_copy(),
-                    &pic.pixels,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(pic.width * 4),
-                        rows_per_image: Some(pic.height),
-                    },
-                    size,
-                );
-            }
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.group2,
@@ -939,12 +914,62 @@ impl Renderer {
                 pic.id,
                 Texture {
                     _texture: texture,
+                    _source: pic.clone(),
                     group,
                     used: frame,
                 },
             );
         }
         self.textures.retain(|_, t| t.used + 2 > frame);
+    }
+
+    /// A texture on the picture's own decoded buffer, when it is on one this device can sample: nothing copied.
+    #[cfg(target_vendor = "apple")]
+    fn shared_texture(&self, pic: &crate::media::Picture) -> Option<wgpu::Texture> {
+        let s = pic.surface.as_ref()?;
+        crate::apple_surface::texture_from_pixel_buffer(&self.device, &s.0, 0)
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn shared_texture(&self, _: &crate::media::Picture) -> Option<wgpu::Texture> {
+        None
+    }
+
+    /// A new texture holding a copy of the picture's pixels.
+    fn uploaded(&self, pic: &crate::media::Picture) -> wgpu::Texture {
+        let size = wgpu::Extent3d {
+            width: pic.width.max(1),
+            height: pic.height.max(1),
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("moga-gpu picture"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // the bytes as they are, sRGB-encoded: sampled and blended as a browser does (the shader linearises
+            // them when the frame blends in linear light)
+            format: match pic.layout {
+                crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
+                crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
+            },
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        if pic.width > 0 && pic.height > 0 {
+            self.queue.write_texture(
+                texture.as_image_copy(),
+                &pic.packed(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pic.width * 4),
+                    rows_per_image: Some(pic.height),
+                },
+                size,
+            );
+        }
+        texture
     }
 
     /// Keeps a layer texture for each depth up to `depth`, at the frame's size.

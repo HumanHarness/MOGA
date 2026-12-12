@@ -58,6 +58,10 @@ pub struct Settings {
     pub rate: Rate,
     /// seconds between keyframes
     pub keyframe: f64,
+    /// The film's sound, already mixed (`ops/sound-mix.ts`): a file whose first audio track is written beside the
+    /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
+    /// film.
+    pub sound: Option<PathBuf>,
 }
 
 impl Settings {
@@ -70,6 +74,7 @@ impl Settings {
             codec: Codec::H264,
             rate: Rate::Crf(18.0),
             keyframe: 2.0,
+            sound: None,
         }
     }
 }
