@@ -587,8 +587,8 @@
     "token"
   ],
   "packages": {
-    "$comment": "Packages only these DPs may import. Effect stays in the render pipeline; the kernel stays dependency-free.",
-    "effect": ["DP4"],
+    "$comment": "Packages only these DPs may import. Effect where processes, transfers and connections need bounds, cancellation and cleanup (decision 0011); the kernel stays dependency-free.",
+    "effect": ["DP4", "DP8", "DP16", "DP17"],
     "playwright": ["DP4"],
     "@modelcontextprotocol/sdk": ["DP6"],
     "@anthropic-ai/claude-agent-sdk": ["DP8"]
