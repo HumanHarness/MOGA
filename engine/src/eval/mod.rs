@@ -6,9 +6,11 @@
 //! - [`ease`]: springs, CSS cubic beziers, the named curves
 //! - [`keys`]: a keyframed number at `t` (hold, linear, smooth, bezier; handles; the presets)
 //! - [`path`]: a position along a motion path, its timing kept apart from its curve
+//! - [`expr`]: what an expression reads of time: `loopOut`, `loopIn`, `valueAt`, `ease(name, s)`
 //! - [`tokens`]: colour tokens (`"{md.sys.color.primary}"`) in a composition's scheme, light or dark
 
 pub mod ease;
+pub mod expr;
 pub mod keys;
 pub mod path;
 pub mod tokens;
