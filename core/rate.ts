@@ -61,3 +61,42 @@ export function nearestFrame(units: number, timeBase: Rate, fps: number): number
   const f = (2n * a + d) / (2n * d);
   return Number(n < 0n ? -f : f);
 }
+
+/** Drop-frame timecode is for 29.97, 59.94 and 119.88: a rate over 1001 whose rounded base is a multiple of 30 (23.976
+ * has none). It skips base / 15 frame numbers at each minute but every tenth, so the clock keeps to real time. */
+export function dropFrame(fps: number): boolean {
+  const r = rateOf(fps);
+  return r.den === 1001 && Math.round(r.num / r.den) % 30 === 0;
+}
+
+/** Frame `f` as timecode at `fps`: HH:MM:SS:FF, or HH:MM:SS;FF in drop-frame (29.97 frame 107892 is 01:00:00;00). */
+export function timecode(f: number, fps: number): string {
+  const r = rateOf(fps);
+  const base = Math.ceil(r.num / r.den);
+  let n = Math.max(0, Math.floor(f));
+  const drop = dropFrame(fps);
+  if (drop) {
+    const skip = base / 15,
+      perMinute = base * 60 - skip,
+      perTen = perMinute * 10 + skip;
+    const tens = Math.floor(n / perTen),
+      rest = n % perTen;
+    n += skip * 9 * tens + (rest > skip ? skip * Math.floor((rest - skip) / perMinute) : 0);
+  }
+  const ff = n % base,
+    s = Math.floor(n / base);
+  const two = (x: number) => String(x).padStart(2, '0');
+  return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}${drop ? ';' : ':'}${two(ff)}`;
+}
+
+/** The frame rate of footage from ffprobe's average (`30000/1001`, or a rate averaged from rounded time stamps such as
+ * `2997/100`): a standard rate within 0.5 %, else the average to a thousandth; to three decimals, as fps is written. */
+export function footageFps(avg: string | undefined): number | undefined {
+  const [a, b] = String(avg ?? '')
+    .split('/')
+    .map(Number);
+  const fps = b ? a / b : a;
+  if (!(fps >= 1 && fps <= 240)) return undefined;
+  const r = rateOf(fps, fps * 0.005);
+  return +(r.num / r.den).toFixed(3);
+}
