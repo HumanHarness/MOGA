@@ -3,31 +3,21 @@
 // most 64 GiB (MOGA_FOOTAGE_CACHE_MB sets it). The whole disk, not what is free, so the cache never shrinks from its own
 // growth. Every still is made again when it is asked for, so going is safe; a clip's stills go together, the one used
 // longest ago first, and never one asked for in the last IN_USE_MS (a render reading it, the stage playing it). The
-// same budget holds across every project this process opened.
+// budget is decided with every other cache's (ops/disk-budget.ts). Several processes make and play stills of the same
+// folder (the Studio, each agent's MCP server, the CLI), so before letting any go a sweep counts the folder again from
+// the disk, and a clip another process used lately (its folder's time) stays; what a killed process was writing goes.
 import fs from 'node:fs';
 import path from 'node:path';
+import { footageBudget, IN_USE_MS, leftBehind } from './disk-budget.ts';
 
-const GIB = 1024 ** 3;
-/** A clip's stills asked for this recently are in use: never swept. */
-export const IN_USE_MS = 5 * 60_000;
+export { footageBudget, IN_USE_MS };
 /** Swept down to this share of the budget, so the next few stretches do not sweep again at once. */
 const DOWN_TO = 0.9;
 
-/** The bytes the stills may take on the disk holding `dir`: 10 % of its size, rounded down to 256 MiB, 4–64 GiB. */
-export function footageBudget(dir: string): number {
-  const mb = Number(process.env.MOGA_FOOTAGE_CACHE_MB);
-  if (mb > 0) return mb * 1024 ** 2;
-  let total = 0;
-  try {
-    const s = fs.statfsSync(dir);
-    total = s.blocks * s.bsize;
-  } catch {}
-  if (!total) return 4 * GIB;
-  const tenth = Math.floor(total / 10 / (256 * 1024 ** 2)) * 256 * 1024 ** 2;
-  return Math.min(64 * GIB, Math.max(4 * GIB, tenth));
-}
-
 type Clip = { bytes: number; used: number };
+/** How long this process's count of a folder stands before a sweep counts it again from the disk, for what the others added. */
+const RECOUNT_MS = 10 * 60_000;
+const recounted = new Map<string, number>();
 /** Each out/footage folder this process knows of: its clips' folders, with their bytes and when each was last asked. */
 const roots = new Map<string, Map<string, Clip>>();
 /** What a clip's stills going asks of the code that made them (forgetting a list of its stills). */
@@ -36,11 +26,15 @@ export function onClipGone(fn: (out: string) => void) {
   onGone = fn;
 }
 
-const sizeOf = (d: string) => {
+/** A clip folder's bytes; a temporary file or stretch no process is finishing goes (leftBehind). */
+const sizeOf = (d: string, now = Date.now()) => {
   let n = 0;
   for (const e of fs.readdirSync(d, { withFileTypes: true })) {
     const f = path.join(d, e.name);
-    n += e.isDirectory() ? sizeOf(f) : (fs.statSync(f, { throwIfNoEntry: false })?.size ?? 0);
+    const st = fs.statSync(f, { throwIfNoEntry: false });
+    if (!st) continue;
+    if (leftBehind(e.name, st.mtimeMs, now)) fs.rmSync(f, { recursive: true, force: true });
+    else n += e.isDirectory() ? sizeOf(f, now) : st.size;
   }
   return n;
 };
@@ -84,8 +78,15 @@ export function addedToClip(out: string, bytes: number, now = Date.now()): strin
 
 /** Sweeps one out/footage folder down under its budget; the clip folders it removed. */
 export function sweep(root: string, now = Date.now(), budget = footageBudget(root)): string[] {
+  const sum = (m: Map<string, Clip>) => [...m.values()].reduce((n, c) => n + c.bytes, 0);
+  if (sum(clipsOf(root)) <= budget && now - (recounted.get(root) ?? now) < RECOUNT_MS) return [];
+  // over by this process's count, or not counted for a while: count again from the disk, keeping each clip's later use
+  recounted.set(root, now);
+  const known = roots.get(root)!;
+  roots.delete(root);
   const clips = clipsOf(root);
-  let total = [...clips.values()].reduce((n, c) => n + c.bytes, 0);
+  for (const [d, c] of clips) c.used = Math.max(c.used, known.get(d)?.used ?? 0);
+  let total = sum(clips);
   if (total <= budget) return [];
   const gone: string[] = [];
   for (const [d, c] of [...clips].sort((a, b) => a[1].used - b[1].used)) {
@@ -107,4 +108,5 @@ export function sweep(root: string, now = Date.now(), budget = footageBudget(roo
 /** Forgets what is known of the folders (tests). */
 export function forgetFootage() {
   roots.clear();
+  recounted.clear();
 }

@@ -1,6 +1,7 @@
-// get_composition, new_composition, set_format, import_item, delete_composition, delete_asset and delete_reference over
-// HTTP and the Studio's Hono client, the calls the format dialog and the library make: each reads or writes the project
-// of the request URL, answers what it made, copied or deleted, and keeps its refusals' words.
+// get_composition, new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and
+// delete_reference over HTTP and the Studio's Hono client, the calls the format dialog, the library and the Studio's window
+// tests make: each reads or writes the project of the request URL, answers what it made, copied or deleted, and keeps its
+// refusals' words.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,6 +48,22 @@ test('the format dialog and the library make, read, resize, copy in and delete t
     assert.match(nowhere.error, /^no element "nope" in teaser \(elements: intro, /);
     const named = await (await plain(base, 'get_composition', { name: 'bad name!' })).json();
     assert.equal(named.error, 'invalid input for get_composition: name must match pattern "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"');
+
+    // a whole document is written into the project the URL names, made or replaced; one without elements or scenes is refused
+    const doc = { version: 2, meta: { width: 640, height: 360, fps: 30, duration: 2 }, elements: [] };
+    const put = await (await requestOperation(scoped, 'put_composition', { name: 'whole', composition: doc })).json();
+    assert.deepEqual(put.ok ? [put.result.meta?.width, put.result.elements] : null, [640, []]);
+    const again = await (
+      await requestOperation(scoped, 'put_composition', { name: 'whole', composition: { ...doc, meta: { ...doc.meta, width: 320 } } })
+    ).json();
+    assert.deepEqual(again.ok ? again.result.meta?.width : null, 320);
+    assert.ok(other.project.list('compositions').includes('whole'));
+    assert.ok(!ctx.project.list('compositions').includes('whole'));
+    const hollow = await (await plain(scoped, 'put_composition', { name: 'whole', composition: { meta: doc.meta } })).json();
+    assert.deepEqual(
+      [hollow.ok, hollow.error],
+      [false, "invalid input for put_composition: composition must have required property 'elements', or must have required property 'scenes'"],
+    );
 
     // its format changes in the same project; a frame rate past 120 is refused by the schema
     const squared = await (await requestOperation(scoped, 'set_format', { composition: 'fresh', format: 'square' })).json();

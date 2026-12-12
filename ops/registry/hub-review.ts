@@ -154,70 +154,41 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
       return review.plan(i.user, Object.keys(set).length ? set : undefined);
     },
   },
-  {
-    name: 'hub_checkout',
+  rpcOperation('hub_checkout', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       'Subscribe to a MOGA Hub plan with real money (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD; renews by card until cancelled). Answers a Waffo Pancake checkout URL for the person to pay at; their plan changes once Waffo confirms payment. Only offered when hub_me says checkout: true (the Hub has opened sales to this account). One subscription at a time: cancel (hub_cancel_plan) and subscribe again once it ends. Needs hub_sign_in.',
-    input: {
-      type: 'object',
-      required: ['plan', 'interval'],
-      properties: {
-        plan: { type: 'string', enum: ['plus', 'pro', 'studio'] },
-        interval: { type: 'string', enum: ['monthly', 'yearly'] },
-        success_url: { type: 'string', description: 'Optional absolute https:// redirect URL after payment' },
-        dark_mode: { type: 'boolean', description: 'Show the hosted checkout page in dark mode' },
-        language: { type: 'string', description: 'Optional checkout UI language (e.g. en, zh-Hans, ja-JP)' },
-      },
-    },
     positional: ['plan', 'interval'],
     run: (_ctx, i) => billing.checkout({ plan: i.plan, interval: i.interval, success_url: i.success_url, dark_mode: i.dark_mode, language: i.language }),
-  },
-  {
-    name: 'hub_cancel_plan',
+  }),
+  rpcOperation('hub_cancel_plan', {
     writes: true,
     openWorld: true,
     destructive: true,
     fr: 'FR1',
     description:
       'Stop your MOGA Hub subscription renewing: your plan lasts until its paid period ends, then you are on Free. No refund. Take it back in the payment portal (hub_billing_portal) before it ends. Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
     run: () => billing.cancelPlan(),
-  },
-  {
-    name: 'hub_billing_portal',
+  }),
+  rpcOperation('hub_billing_portal', {
     openWorld: true,
     fr: 'FR1',
     description:
       'A link into the payment portal for your MOGA Hub subscription: change the card, see receipts and invoices, take a cancellation back. The link signs you in once; do not share it. Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
     run: () => billing.billingPortal(),
-  },
-  {
-    name: 'hub_test_checkout',
+  }),
+  rpcOperation('hub_test_checkout', {
     writes: true,
     openWorld: true,
     fr: 'FR1',
     description:
       'Start a Waffo Pancake Test Mode checkout for your personal MOGA Hub plan (plus: $6/mo or $60/yr, pro: $12/mo or $120/yr, studio: $24/mo or $240/yr, USD): a subscription that renews by card (interval), or a period paid once (months: 1, 3 or 12; the way to pay with WeChat Pay; renewed by hand). One way at a time. A higher plan during a prepaid period costs the days left and keeps its end; a lower one waits for it to end. To change a running subscription use hub_test_change. Bound server-side to your signed-in Hub account with no Pancake trial (MOGA grants its own 14-day Plus trial). Test-only. Check status with hub_me. Needs hub_sign_in.',
-    input: {
-      type: 'object',
-      required: ['plan'],
-      properties: {
-        plan: { type: 'string', enum: ['plus', 'pro', 'studio'] },
-        interval: { type: 'string', enum: ['monthly', 'yearly'], description: 'A subscription' },
-        months: { type: 'number', enum: [1, 3, 12], description: 'A period paid once, instead of interval' },
-        success_url: { type: 'string', description: 'Optional absolute https:// redirect URL after payment' },
-        dark_mode: { type: 'boolean', description: 'Show the hosted checkout page in dark mode' },
-        language: { type: 'string', description: 'Optional checkout UI language (e.g. en, zh-Hans, ja-JP)' },
-      },
-    },
     positional: ['plan', 'interval'],
     run: (_ctx, i) =>
       billing.testCheckout({ plan: i.plan, interval: i.interval, months: i.months, success_url: i.success_url, dark_mode: i.dark_mode, language: i.language }),
-  },
+  }),
   {
     name: 'hub_test_change',
     writes: true,
@@ -244,13 +215,11 @@ export const HUB_REVIEW_OPERATIONS: Operation[] = [
     input: { type: 'object', properties: {} },
     run: () => billing.testCancel(),
   },
-  {
-    name: 'hub_test_portal',
+  rpcOperation('hub_test_portal', {
     openWorld: true,
     fr: 'FR1',
     description:
       'A link into the Test Mode payment portal: change the card, see receipts, take a cancellation back. The link signs you in once; do not share it. Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
     run: () => billing.testPortal(),
-  },
+  }),
 ];

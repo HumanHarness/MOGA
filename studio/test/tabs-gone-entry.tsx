@@ -2,7 +2,7 @@
 // and pins the first; and F7, which deletes the second the way an agent would (the operation, outside the library), so
 // tabs-gone.test.tsx sees both ways a deleted composition's tab closes.
 import { keymap } from 'nsh';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { loadProject, openTab } from '../store';
 import { pin } from '../features/pins';
 import '../App';
@@ -15,8 +15,8 @@ const doc = (text: string) => ({
 });
 
 async function seed() {
-  await op('put_composition', { name: 'gone-a', composition: doc('甲') });
-  await op('put_composition', { name: 'gone-b', composition: doc('乙') });
+  await rpc('put_composition', { name: 'gone-a', composition: doc('甲') });
+  await rpc('put_composition', { name: 'gone-b', composition: doc('乙') });
   await loadProject();
   openTab({ kind: 'composition', name: 'teaser' });
   openTab({ kind: 'composition', name: 'gone-a' });

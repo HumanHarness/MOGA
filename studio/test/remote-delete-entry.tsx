@@ -3,7 +3,7 @@
 // second composition removed and the project's settings written in the same moment, so remote-delete.test.tsx sees its
 // tab close (#600); and F8, which renames it in the same way, so its tab stays under the new name.
 import { keymap } from 'nsh';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { info, loadProject, openTab } from '../store';
 import '../App';
 
@@ -16,8 +16,8 @@ const doc = (text: string) => ({
 
 async function seed() {
   await rpc('delete_composition', { name: 'renamed-b' }).catch(() => {});
-  await op('put_composition', { name: 'gone-a', composition: doc('甲') });
-  await op('put_composition', { name: 'gone-b', composition: doc('乙') });
+  await rpc('put_composition', { name: 'gone-a', composition: doc('甲') });
+  await rpc('put_composition', { name: 'gone-b', composition: doc('乙') });
   await loadProject();
   openTab({ kind: 'composition', name: 'teaser' });
   openTab({ kind: 'composition', name: 'gone-a' });

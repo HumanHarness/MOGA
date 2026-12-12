@@ -691,21 +691,19 @@ export async function cloudPull(
   s.cache = now.cache;
   saveState(s);
   const mine = Object.fromEntries(Object.entries(now.manifest.files).map(([r, f]) => [r, f.sha256]));
+  const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
   // version history grows by itself with every change (history.ts): it is not what decides whether this folder
-  // changed, and its files are only ever added to, so a pull adds the cloud's and removes none of this folder's
-  const work = (files: Record<string, string>) =>
-    JSON.stringify(
-      Object.entries(files)
-        .filter(([r]) => !r.startsWith('history/'))
-        .sort(),
-    );
-  const changedHere = work(mine) !== work(s.baseFiles);
+  // changed, and its files are only ever added to, so a pull adds the cloud's and removes none of this folder's. A
+  // file changed here to just what the cloud now has (both computers found a moved file, and wrote the media table the
+  // same way) is no conflict either.
+  const changedHere = [...new Set([...Object.keys(mine), ...Object.keys(s.baseFiles)])].some(
+    (r) => !r.startsWith('history/') && mine[r] !== s.baseFiles[r] && mine[r] !== theirs.files[r]?.sha256,
+  );
   // open: false (auto sync) leaves both as they are, for the person to choose
   if (changedHere)
     return o.open === false
       ? { conflict: true, theirs: p.latest }
       : { conflict: true, theirs: p.latest, opened: await cloudOpen(s.project, { ...o, snapshot: p.latest, name: `${p.name} (cloud)` }) };
-  const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
   const updated: string[] = [];
   const changed = Object.entries(theirs.files).filter(([rel, f]) => mine[rel] !== f.sha256);
   // their moga.json first, never sealed: it says how the rest of their save is sealed (seal.ts)

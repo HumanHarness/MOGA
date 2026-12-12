@@ -25,7 +25,7 @@ import { DiagnosticsPage } from './diagnostics';
 import { BetaPage, beta, betaBuild } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
-import { rpc, op, server, DEFAULT_SERVER, WEB } from '../api';
+import { rpc, server, DEFAULT_SERVER, WEB } from '../api';
 import { defaultEngine, engineLabel, engines, info, lang, loadProject, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { section, settingsOpen, type Section } from './settings-open';
@@ -326,14 +326,14 @@ const MEMORY_CAPS = [0, 2, 4, 8, 16];
 /** The memory cap (ops/memory.ts set_memory), as the engine keeps it in the MOGA home. */
 function MemoryPick() {
   const cap = signal<number | null>(null);
-  void op<{ cap: number }>('memory').then((m) => cap.set(m.cap));
+  void rpc('memory', {}).then((m) => cap.set(m.cap));
   const items = MEMORY_CAPS.map((g) => ({ value: String(g), label: g ? `${g} GB` : tr('settings.memory_auto') }));
   return (
     <Segmented
       value={String(cap() ?? 0)}
       onChange={(v) => {
         cap.set(Number(v));
-        void op('set_memory', { gib: Number(v) });
+        void rpc('set_memory', { gib: Number(v) });
       }}
       items={items}
       testID="settings-memory"

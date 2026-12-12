@@ -47,6 +47,7 @@ import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
+import { frameCache, frameCacheDir } from './cache-store.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
@@ -2090,21 +2091,20 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Free disk space the project does not need: the frame cache, temporary renders, previews, and library files no example points at. Reports what it removed (or would, with dry_run), how many bytes, and broken links: linked reference videos whose file is gone. Examples, their clips and finished renders are kept.',
+      'Free disk space the project does not need: the frame cache (but frames a render is using now), temporary renders, previews, and library files no example points at. Reports what it removed (or would, with dry_run), how many bytes, and broken links: linked reference videos whose file is gone. Examples, their clips and finished renders are kept.',
     mutates: true,
     input: { type: 'object', properties: { dry_run: { type: 'boolean', default: false } } },
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      const targets = [
-        path.join(ctx.outDir, 'cache'),
-        path.join(ctx.outDir, 'tmp'),
-        path.join(ctx.outDir, 'preview'),
-        ...lib.orphans().map((f) => path.join(ctx.project.dir, f)),
-      ].filter((f) => fs.existsSync(f));
-      const bytes = targets.reduce((n, f) => n + sizeOf(f), 0);
-      if (!i.dry_run) for (const f of targets) fs.rmSync(f, { recursive: true, force: true });
+      // the frame cache keeps what a render running now uses, here or in another process (ops/cache-store.ts)
+      const frames = await frameCache(ctx.project.dir).clear(i.dry_run);
+      const targets = ['tmp', 'preview'].map((d) => path.join(ctx.outDir, d)).concat(lib.orphans().map((f) => path.join(ctx.project.dir, f)));
+      const gone = targets.filter((f) => fs.existsSync(f));
+      const bytes = gone.reduce((n, f) => n + sizeOf(f), frames.freed);
+      if (!i.dry_run) for (const f of gone) fs.rmSync(f, { recursive: true, force: true });
       const broken = ((ctx.project.config.references ?? []) as string[]).filter((l) => !fs.existsSync(path.resolve(ctx.project.dir, l)));
-      return { [i.dry_run ? 'would_remove' : 'removed']: targets.map((f) => rel(ctx, f)), bytes, broken_links: broken };
+      const listed = [...(frames.removed ? [frameCacheDir(ctx.project.dir)] : []), ...gone].map((f) => rel(ctx, f));
+      return { [i.dry_run ? 'would_remove' : 'removed']: listed, bytes, broken_links: broken };
     },
   },
   rpcOperation('reference_frame', {
@@ -3030,13 +3030,10 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'undo_state',
     fr: 'FR1',
-    description: 'What undo would take back and what redo would put back now (their messages), or null.',
+    description:
+      'What undo would take back and what redo would put back now (their messages), or null. Files changed outside MOGA since the last change are what undo takes back first, and leave nothing to redo.',
     input: { type: 'object', properties: {} },
-    run: (ctx) => {
-      const { done, undone } = history.stacks(ctx.project);
-      const brief = (c?: history.Commit) => (c ? { id: c.id, message: c.message, op: c.op, author: c.author.kind } : null);
-      return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
-    },
+    run: (ctx) => history.undoState(ctx.project),
   },
   rpcOperation('snapshot', {
     writes: true,

@@ -9,7 +9,8 @@ import { openUrl, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { HubBilling, HubPlan } from '../../core/types';
-import { op } from '../api';
+import { rpc } from '../api';
+import { here } from '../scope';
 import { mode, tell, uiLocale } from '../store';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -45,17 +46,14 @@ const busyBilling = signal(false);
 const GRACE_DAYS = 7;
 
 async function startCheckout(plan: PaidPlan, live: boolean) {
+  const w = here();
   busyPlan.set(plan);
   checkoutError.set('');
   try {
-    const r = await op<{ checkout_url: string }>(live ? 'hub_checkout' : 'hub_test_checkout', {
-      plan,
-      interval: interval(),
-      dark_mode: mode() === 'dark',
-      language: uiLocale(),
-    });
+    const look = { plan, interval: interval(), dark_mode: mode() === 'dark', language: uiLocale() };
+    const r = await (live ? rpc('hub_checkout', look, w) : rpc('hub_test_checkout', look, w));
     void openUrl(r.checkout_url).catch(() => {});
-    tell(tr(live ? 'plan.live_checkout_opened' : 'plan.checkout_opened'));
+    w.run(() => tell(tr(live ? 'plan.live_checkout_opened' : 'plan.checkout_opened')));
   } catch (e) {
     checkoutError.set((e as Error).message);
   } finally {
@@ -64,13 +62,16 @@ async function startCheckout(plan: PaidPlan, live: boolean) {
 }
 
 async function billingAct(name: 'hub_billing_portal' | 'hub_cancel_plan', done?: () => void) {
+  const w = here();
   busyBilling.set(true);
   checkoutError.set('');
   try {
-    const r = await op<{ portal_url?: string; until?: string | null }>(name, {});
-    if (r.portal_url) void openUrl(r.portal_url).catch(() => {});
-    else tell(tr('plan.canceled_now', { date: r.until ? dateOf(r.until) : '' }));
-    done?.();
+    if (name === 'hub_billing_portal') void openUrl((await rpc(name, {}, w)).portal_url).catch(() => {});
+    else {
+      const r = await rpc(name, {}, w);
+      w.run(() => tell(tr('plan.canceled_now', { date: r.until ? dateOf(r.until) : '' })));
+    }
+    w.run(() => done?.());
   } catch (e) {
     checkoutError.set((e as Error).message);
   } finally {

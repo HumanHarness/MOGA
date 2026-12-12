@@ -53,6 +53,9 @@ export function frameBudget(w: number, h: number, fps: number, nav?: Parameters<
   return { tier, bytes, frames, scale };
 }
 
+/** What a budget becomes on this device after its page was ended while playing: halved once for each time, up to three. */
+export const afterKills = (bytes: number) => bytes / 2 ** num(STEP);
+
 /** A baked stretch is playing: if the page is ended now, the next one holds less. */
 export function bakedPlaying() {
   put(LIVE, 1);

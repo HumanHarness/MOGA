@@ -3,10 +3,9 @@
 // which the stage reads a few seconds at a time by byte range and plays as it reads (runtime/sound.ts). An hour of
 // sound is 1.4 GB decoded; the page holds a few seconds of it, not the whole file. As WeftCut's audio conform and the
 // media caches of After Effects and Premiere: one decode, then exact windows by sample.
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpeg, FfmpegError, runFfmpeg } from './ffmpeg.ts';
 import { addedToClip, usedClip } from './footage-cache.ts';
 
 export const RATE = 48000;
@@ -32,25 +31,21 @@ export function conformSound(dir: string, f: string): Promise<Conformed> {
   }
   let p = making.get(out);
   if (p) return p;
-  p = new Promise<Conformed>((ok, fail) => {
+  p = (async () => {
     fs.mkdirSync(out, { recursive: true });
     const tmp = `${pcm}.${process.pid}.part`;
-    const c = spawn(ffmpeg(), ['-v', 'error', '-y', '-i', f, '-vn', '-ac', String(CHANNELS), '-ar', String(RATE), '-f', 'f32le', tmp]);
-    let err = '';
-    c.stderr.on('data', (d) => (err += d));
-    c.on('error', fail);
-    c.on('close', (code) => {
-      if (code) {
-        fs.rmSync(tmp, { force: true });
-        // a video with no sound of its own: no samples, kept as such so it is not decoded again
-        if (/does not contain any stream|matches no streams/i.test(err)) fs.writeFileSync(tmp, '');
-        else return fail(new Error(`ffmpeg: ${err.trim() || `exit ${code}`}`));
-      }
-      fs.renameSync(tmp, pcm);
-      addedToClip(out, fs.statSync(pcm).size);
-      ok(described(pcm));
-    });
-  }).finally(() => making.delete(out));
+    try {
+      await runFfmpeg(ffmpeg(), ['-v', 'error', '-y', '-i', f, '-vn', '-ac', String(CHANNELS), '-ar', String(RATE), '-f', 'f32le', tmp]);
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      // a video with no sound of its own: no samples, kept as such so it is not decoded again
+      if (!(e instanceof FfmpegError && /does not contain any stream|matches no streams/i.test(e.message))) throw e;
+      fs.writeFileSync(tmp, '');
+    }
+    fs.renameSync(tmp, pcm);
+    addedToClip(out, fs.statSync(pcm).size);
+    return described(pcm);
+  })().finally(() => making.delete(out));
   making.set(out, p);
   return p;
 }

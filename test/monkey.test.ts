@@ -5,6 +5,8 @@
 // this process kept (ops/memo.ts), so a value kept past a change of what it was made from shows too. Keys equal to a
 // cold project's can still both miss an input; test/monkey-pixels.test.ts checks them against rendered pixels.
 import { test } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { forgetReusedFrameKeys } from '../core/frame-keyer.ts';
@@ -13,6 +15,7 @@ import type { Compiled } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { clearMemos } from '../ops/memo.ts';
+import { registry } from '../ops/registry.ts';
 import { DOMAIN, KINDS, OPERATIONS } from './monkey/catalogue.ts';
 import { monkeyProject, random } from './monkey/project.ts';
 
@@ -53,17 +56,45 @@ for (const seed of SEEDS) {
         return { bake: ns.map(bakeFrameKeyer(c, 'light')), render: frameKeys(c, ns, { scale: 1, quality: 97, alpha: true, dir: p.dir }) };
       };
       const seen = new Map<string, string>();
+      // The tracked files (compositions, assets, moga.json and its tokens) at each version, by commit (row 11).
+      const at = new Map<string, string>();
+      const head = async () => ((await registry.run('history', { limit: 1 }, p.ctx)) as { id: string; parent: string | null }[])[0]!;
+      at.set((await head()).id, p.tracked());
+      const french = () => fs.existsSync(path.join(p.dir, 'locales', 'fr.json'));
+      let last = JSON.stringify(keysOf(p.ctx.project.compiled({ composition: 'film' })));
       for (let i = 0; i < 400; i++) {
-        const { operation, label } = await p.step(r, i);
+        const { operation, label, step } = await p.step(r, i);
+        // each step as it runs, by hand: MONKEY_TRACE=1
+        if (process.env.MONKEY_TRACE) console.log('TRACE', label);
+        // a restore makes the files what they were at that version (or just before it)
+        const asked = step.input as { commit?: string; before?: boolean; element?: string };
+        if (step.op === 'restore' && !asked.element) {
+          const c = (await registry.run('history', {}, p.ctx)) as { id: string; parent: string | null }[];
+          const version = asked.before ? c.find((x) => x.id === asked.commit)!.parent! : asked.commit!;
+          if (at.has(version)) assert.equal(p.tracked(), at.get(version), `${label}: the files are not what they were at ${version}`);
+        }
+        // the files a version made, as it made them (a file saved by hand afterwards is not that version's)
+        const now = (await head()).id;
+        if (!at.has(now)) at.set(now, p.tracked());
         tally[`${operation.category}.${operation.name}`] = (tally[`${operation.category}.${operation.name}`] ?? 0) + 1;
-        const warm = JSON.stringify(keysOf(p.ctx.project.compiled({ composition: 'film' })));
+        // the film, and the film in French once there are translations (row 13)
+        const films = (ctx: typeof p.ctx) =>
+          JSON.stringify([
+            keysOf(ctx.project.compiled({ composition: 'film' })),
+            ...(french() ? [keysOf(ctx.project.compiled({ composition: 'film', lang: 'fr' }))] : []),
+          ]);
+        const warm = films(p.ctx);
         // Cold: no frame key, compiled composition or other kept value of this process (ops/memo.ts) is reused.
         forgetReusedFrameKeys();
         clearMemos();
-        const cold = JSON.stringify(keysOf(createContext(p.dir).project.compiled({ composition: 'film' })));
+        const cold = films(createContext(p.dir));
         assert.equal(warm, cold, `${label}: kept keys differ from a cold project's`);
+        // an edit that must not change a frame left the film's keys as they were
+        const film = JSON.stringify(JSON.parse(cold)[0]);
+        if (operation.silent) assert.equal(film, last, `${label}: changed the film's keys, and must not`);
+        last = film;
         // Warm the kept keys with this revision again, so the next operation reuses them.
-        keysOf(p.ctx.project.compiled({ composition: 'film' }));
+        films(p.ctx);
         const files = p.files();
         const before = seen.get(files);
         if (before !== undefined) assert.equal(cold, before, `${label}: the same files gave other keys`);

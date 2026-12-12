@@ -5,6 +5,7 @@ import * as MG from './core.ts';
 import { focusRefs, hiddenByProps, onCard, spaceOf } from './depth.ts';
 import { placementKey } from './placement.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from './types.ts';
+import { drawnMeta } from './labels.ts';
 
 // The stage reads these properties from layerProps for placement. Keep the static document and
 // the evaluated values separate so a long track (or a Code page) is never serialized per frame.
@@ -302,7 +303,7 @@ function windowReuse(c: Compiled, o: Keying, theme: string) {
   const { layers, ...rest } = g;
   // groupKeys reads every element's kind, stacking and card links, wherever it shows. They belong to every stretch.
   const shape = layers.map((l) => [l.id, l.type, !!l.fixed, l.card ?? null]);
-  const root = o.hash([FRAME_REUSE_VERSION, o.head, theme, o.codeScale ?? null, c.frames, c.meta, c.tokens, c.doc.components ?? null, rest, shape]);
+  const root = o.hash([FRAME_REUSE_VERSION, o.head, theme, o.codeScale ?? null, c.frames, drawnMeta(c.meta), c.tokens, c.doc.components ?? null, rest, shape]);
   const cardIds = new Set(layers.flatMap((l) => (l.card ? [l.card] : [])));
   // A kept placement evaluates with the snapshot's tokens and clock only, so it holds no compiled snapshot alive.
   const clock = { meta: c.meta, tokens: c.tokens } as Compiled;

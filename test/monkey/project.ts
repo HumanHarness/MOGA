@@ -7,8 +7,9 @@ import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
-import { CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS } from './fixture.ts';
-import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
+import { ASSETS, CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS, SITES } from './fixture.ts';
+import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Past, type Rand, type State, type Step } from './catalogue.ts';
+import { TEMPLATE } from './asset-ops.ts';
 import type { Layer } from '../../core/types.ts';
 
 export function random(seed: number): Rand {
@@ -51,12 +52,29 @@ export async function monkeyProject(media: Media) {
   fs.mkdirSync(path.join(dir, 'sites', 'demo', 'img'), { recursive: true });
   PIECES.forEach((p, k) => fs.writeFileSync(path.join(dir, 'sites', 'demo', 'html', k ? `piece${k + 1}.html` : 'piece.html'), p));
   fs.writeFileSync(path.join(dir, 'sites', 'demo', 'img', 'dot.png'), bytes['pic2.png']!);
+  // two kept sites with design values: one the film's colours can name, one nothing uses (row 13)
+  for (const [name, site] of Object.entries(SITES)) {
+    fs.mkdirSync(path.join(dir, 'sites', name), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sites', name, 'site.json'), JSON.stringify(site));
+  }
   const ctx = createContext(dir);
   await registry.run('put_component', { tag: 'mk-chip', code: CHIPS[0], schema: SCHEMAS[0] }, ctx);
   await registry.run('put_component', { tag: 'mk-dot', code: DOT, schema: SCHEMAS[1] }, ctx);
+  for (const [name, versions] of Object.entries(ASSETS)) await registry.run('put_asset', { name, asset: versions[0] }, ctx);
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);
   await registry.run('put_composition', { name: ROOT, composition: film }, ctx);
+  // A clip template (a second of child) and the bundles import_item brings in, written outside the project.
+  const example = (await registry.run(
+    'mark_example',
+    { verdict: 'good', scope: 'range', composition: 'child', from: 0, to: 1, note: 'a clip', still: false, clip: false },
+    ctx,
+  )) as { id: string };
+  await registry.run('promote_example', { id: example.id, name: TEMPLATE }, ctx);
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-bundles-'));
+  await registry.run('export_item', { kind: 'composition', name: 'other', to: out }, ctx);
+  await registry.run('export_item', { kind: 'asset', name: 'badge', to: out }, ctx);
+  const bundles = { composition: path.join(out, 'other.moga'), asset: path.join(out, 'badge.moga') };
   // Undo never takes the fixture back: undoing its first change would delete the film, which no step may.
   const setup = new Set(((await registry.run('history', { limit: 20 }, ctx)) as { id: string }[]).map((c) => c.id));
   const read = (name: string) => fs.readFileSync(path.join(dir, 'compositions', name + '.json'), 'utf8');
@@ -89,6 +107,60 @@ export async function monkeyProject(media: Media) {
     if (text) walk(JSON.parse(text), []);
     return refs.sort();
   };
+  /** The project's assets by name, with each one's kind. */
+  const assets = () =>
+    Object.fromEntries(
+      fs
+        .readdirSync(path.join(dir, 'assets'))
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => [f.slice(0, -5), (JSON.parse(fs.readFileSync(path.join(dir, 'assets', f), 'utf8')) as { type: string }).type]),
+    );
+  /** The last few changes since the project was made, with the elements each changed. */
+  const past = async (): Promise<Past[]> => {
+    const commits = ((await registry.run('history', { limit: 6 }, ctx)) as { id: string }[]).filter((c) => !setup.has(c.id)).slice(0, 4);
+    return Promise.all(
+      commits.map(async (c) => ({ id: c.id, units: ((await registry.run('changes', { commit: c.id }, ctx)) as { units: Past['units'] }).units })),
+    );
+  };
+  /** The files history keeps (compositions, assets, moga.json and the project's tokens), as one string. */
+  const tracked = () =>
+    [
+      ...names().map((n) => n + '\n' + read(n)),
+      ...Object.keys(assets()).map((n) => n + '\n' + fs.readFileSync(path.join(dir, 'assets', n + '.json'), 'utf8')),
+      fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'),
+      tokenFile(),
+    ].join('\0');
+  /** What the library holds besides documents, and the texts the compositions show (row 13). */
+  const library = (docs: Record<string, Doc>): State['library'] => {
+    const json = (f: string) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    const list = (d: string) => (fs.existsSync(path.join(dir, d)) ? fs.readdirSync(path.join(dir, d)) : []);
+    const kept = list('library/examples').map((f) => json(`library/examples/${f}`) as { id: string; status?: string; composition?: string; on?: string });
+    const texts = new Set<string>();
+    const walk = (x: unknown) => {
+      if (Array.isArray(x)) x.forEach(walk);
+      else if (x && typeof x === 'object')
+        for (const [k, v] of Object.entries(x)) {
+          if (k === 'text' && typeof v === 'string' && v.trim()) texts.add(v);
+          else walk(v);
+        }
+    };
+    walk(Object.values(docs));
+    return {
+      notes: kept
+        .filter((x) => x.status !== undefined)
+        .map((x) => ({ id: x.id, ...(x.composition ? { composition: x.composition } : {}), ...(x.on ? { on: x.on } : {}) })),
+      examples: kept.filter((x) => x.status === undefined).map((x) => x.id),
+      chats: list('chats')
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => f.slice(0, -5)),
+      folders: fs.existsSync(path.join(dir, 'library/folders.json')) ? (json('library/folders.json').folders as string[]) : [],
+      codebases: ((json('moga.json').codebases ?? []) as { name: string }[]).map((c) => c.name),
+      documents: list('documents').filter((d) => fs.existsSync(path.join(dir, 'documents', d, 'document.json'))),
+      sites: list('sites').filter((d) => fs.existsSync(path.join(dir, 'sites', d, 'site.json'))),
+      texts: [...texts].sort(),
+      strings: fs.existsSync(path.join(dir, 'locales/fr.json')) ? Object.keys(json('locales/fr.json')).sort() : [],
+    };
+  };
   const table = () => {
     const f = path.join(dir, 'library', 'media.json');
     return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as State['table']) : {};
@@ -108,8 +180,10 @@ export async function monkeyProject(media: Media) {
         fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'),
         tokenFile(),
         JSON.stringify(table()),
+        // the taste (its colours and motion presets) and the French the film is also drawn in
+        ...['TASTE.md', 'locales/fr.json'].map((f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '')),
         // the project's components and kept sites, by what they hold and their stamps
-        ...['components', 'sites'].flatMap((d) =>
+        ...['components', 'sites', 'assets'].flatMap((d) =>
           (fs.readdirSync(path.join(dir, d), { recursive: true }) as string[])
             .sort()
             .filter((f) => fs.statSync(path.join(dir, d, f)).isFile())
@@ -123,33 +197,48 @@ export async function monkeyProject(media: Media) {
           return `${f}=${st.size}-${Math.round(st.mtimeMs)}`;
         }),
       ].join('\0'),
+    tracked,
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
       const history = (await registry.run('undo_state', {}, ctx)) as { undo: { id: string } | null; redo: unknown };
+      const docs = Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc]));
       const s: State = {
-        docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])),
+        docs,
+        library: library(docs),
         table: table(),
         // the files media steps act on (not the scripts a page loads, which import_file does not take)
         files: mediaFiles().filter((f) => !f.endsWith('.js')),
         tokens: ownTokens(),
+        assets: assets(),
+        bundles,
+        held: ['assets', 'library/templates']
+          .flatMap((d) => (fs.existsSync(path.join(dir, d)) ? fs.readdirSync(path.join(dir, d)).map((f) => fs.readFileSync(path.join(dir, d, f), 'utf8')) : []))
+          .join('\n'),
         // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
         missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
         variants,
         undoable: history.undo && !setup.has(history.undo.id) ? 1 : 0,
+        past: await past(),
         redoable: history.redo ? 1 : 0,
       };
       const next = nextStep(s, r);
       const { operation, element, step } = next;
       const label = `step ${i} ${operation.category}.${operation.name}${element ? ' on ' + element.id : ''}: ${JSON.stringify(step.input, (k, v) => (k === 'data' ? `<${String(v).length} base64>` : v))}`;
+      const was = operation.refused && tracked();
       try {
         if (step.op === OUTSIDE) outside(dir, step.input as Outside);
         else await registry.run(step.op, step.input, ctx);
       } catch (e) {
+        // a refusal it must meet, and one that changed nothing, is a step too
+        if (operation.refused?.test((e as Error).message) && tracked() === was) return { ...next, label: `${label} (refused, as it must be)` };
         throw new Error(`${label} was refused: ${(e as Error).message}`, { cause: e });
       }
       return { ...next, label };
     },
-    remove: () => fs.rmSync(dir, { recursive: true, force: true }),
+    remove: () => {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(out, { recursive: true, force: true });
+    },
   };
 }
 
@@ -158,6 +247,7 @@ function outside(dir: string, o: Outside) {
   if ('write' in o) {
     // a file written again under its name, padded to another size, so its stamp changes within a millisecond too
     const f = path.join(dir, o.write);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
     const data = Buffer.from(o.data, 'base64');
     const was = fs.statSync(f, { throwIfNoEntry: false })?.size;
     fs.writeFileSync(f, Buffer.concat([data, Buffer.from(data.length === was ? ' ' : '')]));

@@ -16,7 +16,7 @@
 // F7 deletes it.
 // F3 writes it with its angle hand-keyed at 20 moments a little off a smooth swing (key-smooth.test.tsx); F7 deletes it.
 import { keymap, Storage } from 'nsh';
-import { rpc, op } from '../api';
+import { rpc } from '../api';
 import { st } from '../features/preview-stage';
 import { loadProject, openTab, playhead } from '../store';
 import { timeZoom, viewRange } from '../features/preview-time';
@@ -230,38 +230,38 @@ const VIDEO_TRACK = {
 keymap.bind(
   {
     'shift+f5': () =>
-      void op('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
+      void rpc('put_composition', { name: 'params-video-track', composition: VIDEO_TRACK })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-video-track##talk' })),
     'shift+f10': () =>
-      void op('put_composition', { name: 'params-video', composition: VIDEO })
+      void rpc('put_composition', { name: 'params-video', composition: VIDEO })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-video##talk' })),
     'shift+f6': () =>
-      void op('put_composition', { name: 'params-graded', composition: GRADED })
+      void rpc('put_composition', { name: 'params-graded', composition: GRADED })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-graded##spinner' })),
     // the adjustment element's own tab: its grade as values (params.test.tsx)
     'shift+f3': () => void openTab({ kind: 'doc', name: 'layer:params-graded##grade' }),
     'shift+f9': () =>
-      void op('put_composition', { name: 'params-shapes', composition: SHAPES })
+      void rpc('put_composition', { name: 'params-shapes', composition: SHAPES })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-shapes##star' })),
     f10: () =>
-      void op('put_composition', { name: 'params-baked', composition: BAKED })
+      void rpc('put_composition', { name: 'params-baked', composition: BAKED })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-baked##spinner' })),
     f11: () => void rpc('delete_composition', { name: 'params-baked' }).then(() => loadProject()),
     f9: () =>
-      void op('put_composition', { name: 'params-dense', composition: DENSE })
+      void rpc('put_composition', { name: 'params-dense', composition: DENSE })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-dense##spinner' })),
     f3: () =>
-      void op('put_composition', { name: 'params-jitter', composition: JITTER })
+      void rpc('put_composition', { name: 'params-jitter', composition: JITTER })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-jitter##spinner' })),
     f6: () =>
-      void op('put_composition', { name: 'params-demo', composition: DEMO })
+      void rpc('put_composition', { name: 'params-demo', composition: DEMO })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'doc', name: 'layer:params-demo##spinner' }))
         .then(watchStage),

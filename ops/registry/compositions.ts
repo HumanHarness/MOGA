@@ -63,25 +63,19 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return put;
     },
   },
-  {
-    name: 'put_composition',
+  rpcOperation('put_composition', {
     idempotent: true,
     fr: 'FR1',
     description:
       'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and each composition is an independent definition in compositions/<name>.json. Place it with a composition element that names it. In a project using independent files, a tree submitted in one call writes each embedded definition to its own file. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['name', 'composition'],
-      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] }, tags: TAGS_INPUT },
-    },
     positional: ['name'],
     run: (ctx, i) => {
-      const doc = mutateComposition(ctx, i.name, () => i.composition, true);
+      const doc = mutateComposition(ctx, i.name, () => i.composition as unknown as Doc, true);
       tagMade(ctx.project, 'composition', i.name, i.tags);
       return doc;
     },
-  },
+  }),
   rpcOperation('new_composition', {
     fr: 'FR1',
     description:
@@ -457,7 +451,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
+      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too; null removes one). Values may be token refs like "{md.sys.color.primary}".',
     mutates: true,
     input: {
       type: 'object',
@@ -484,7 +478,10 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         for (const x of each) {
           const l = elementOf(d, x.element);
           if (CAMERA.test(x.element)) cameraEdit(x, d);
-          l.props = { ...l.props, ...x.props };
+          // null removes a prop, as edit_elements takes it
+          const props: Record<string, unknown> = { ...l.props, ...x.props };
+          for (const [k, v] of Object.entries(x.props ?? {})) if (v === null) delete props[k];
+          l.props = props as Layer['props'];
         }
       });
     },

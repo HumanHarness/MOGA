@@ -1,7 +1,7 @@
 // A test-only entry: the app, plus F6, which writes a portrait (9:16) composition and opens it in a tab, and F7, which
 // deletes it again (the seeded project has only landscape ones; preview-top.test.tsx looks at where its frame stands).
 import { keymap } from 'nsh';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { closeTab, loadProject, openTab, tabs } from '../store';
 import '../App';
 
@@ -14,7 +14,7 @@ const TALL = {
 keymap.bind(
   {
     f6: () =>
-      void op('put_composition', { name: 'tall-demo', composition: TALL })
+      void rpc('put_composition', { name: 'tall-demo', composition: TALL })
         .then(() => loadProject())
         .then(() => openTab({ kind: 'composition', name: 'tall-demo' })),
     // its tab closes first, so nothing asks for it once it is gone

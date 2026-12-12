@@ -7,6 +7,7 @@ import { compile, pathAt, type Doc, type Layer } from '../core/core.ts';
 import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
+import { registry } from '../ops/registry.ts';
 import { tmpProject } from './helpers.ts';
 
 const keysOf = (dir: string, composition: string) => {
@@ -171,6 +172,34 @@ test('an edited nested composition renders again where it shows, and nowhere els
   edit('el-frame-long');
   const deep = at(direct, keys());
   assert.ok(deep.length > 0 && deep.every((n) => n >= 120), `${deep.length} frames, from ${deep[0]}`);
+});
+
+test("a composition's colour label and icon render nothing again: the film's, a nested one's, an inline group's", async () => {
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  const run = (name: string, input: Record<string, unknown>) => registry.run(name, input, ctx);
+  const meta = { width: 64, height: 48, fps: 4, duration: 2 };
+  await run('put_composition', { name: 'inner', composition: { meta, elements: [{ id: 'dot', type: 'shape', props: { x: 8, y: 8, w: 8, h: 8 } }] } });
+  await run('put_composition', {
+    name: 'film',
+    composition: {
+      meta,
+      elements: [
+        { id: 'nest', type: 'composition', props: { composition: 'inner' } },
+        { id: 'box', type: 'composition', elements: [{ id: 'bar', type: 'shape', props: { x: 30, y: 20, w: 20, h: 4 } }] },
+      ],
+    },
+  });
+  const keys = () => {
+    const c = ctx.project.compiled({ composition: 'film' });
+    const ns = Array.from({ length: c.frames }, (_, n) => n);
+    return { render: frameKeys(c, ns, { scale: 1, quality: 90, dir }), bake: ns.map(bakeFrameKeyer(c, 'light')) };
+  };
+  const before = keys();
+  await run('set_label', { composition: 'film', label: 'red', icon: 'star' });
+  await run('set_label', { composition: 'inner', label: 'teal', icon: 'zap' });
+  await run('set_label', { composition: 'film', element: 'box', label: 'amber', icon: 'gift' });
+  assert.deepEqual(keys(), before);
 });
 
 test('a nested composition counts only on the frames it can be seen on (its keyframed opacity above 0)', () => {
