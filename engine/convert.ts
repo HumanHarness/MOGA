@@ -301,8 +301,64 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     ].filter(Boolean);
     const shutter = Number(p(n0).motionBlur) || 0;
     if (shutter) a.push(`shutter={${num(shutter)}}`);
+    const live = liveFocus(c, cam, g, n0, n1, eye, (n) => eye(n) - (Number(p(n).focus) || 0));
+    const at = w.lines.length;
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
+    if (live) {
+      children(w, g, depth);
+      // every element it reads is written beside the camera, once, where the engine's depthOf finds it
+      const beside = live.ids.every((id) => {
+        const mine = w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${str(id)}`));
+        return mine.length === 1 && mine[0]!.startsWith('  '.repeat(depth) + '<');
+      });
+      if (beside) {
+        const rest = a.filter((x) => !x?.startsWith('focusDistance='));
+        w.lines[at] = '  '.repeat(depth) + `<Camera id="camera" ${[...rest, `focusDistance={${live.keys}}`].join(' ')} />`;
+      }
+      return;
+    }
   }
+  children(w, g, depth);
+}
+
+/**
+ * A camera whose focus follows elements all along ("@title", then a pull to "@hero"), as live keys reading
+ * depthOf("id") on each frame (docs/decisions/camera.md, point 4a): its keys as authored, each element's key reading
+ * where it is, when they draw every frame as core does. Null when any focus is a number or the keys draw otherwise.
+ */
+function liveFocus(c: Compiled, cam: CompiledLayer, g: CompiledGroup, n0: number, n1: number, eye: (n: number) => number, drawn: (n: number) => number) {
+  const segs = cam.anim.filter((s) => s.prop === 'focus');
+  const values = [segs.length && segs[0]!.from !== undefined ? segs[0]!.from : cam.props.focus, ...segs.flatMap((s) => [s.from, s.to])].filter(
+    (v) => v !== undefined,
+  );
+  const refs = values.map((v) => (typeof v === 'string' ? FOCUS_REF.exec(v)?.[1] : undefined));
+  if (!values.length || refs.some((r) => r === undefined)) return null;
+  const ids = [...new Set(refs as string[])];
+  // each element stands in as a number no depth has, then reads where it is
+  const stand = (id: string) => 1e9 + ids.indexOf(id);
+  const as = (v: unknown) => (typeof v === 'string' ? stand(FOCUS_REF.exec(v)![1]!) : v) as CompiledLayer['props'][string];
+  const keyed: CompiledLayer = {
+    ...cam,
+    props: { ...cam.props, focus: as(cam.props.focus) },
+    anim: cam.anim.map((s) =>
+      s.prop === 'focus' ? { ...s, from: s.from === undefined ? undefined : (as(s.from) as typeof s.from), to: as(s.to) as typeof s.to } : s,
+    ),
+  };
+  const keys = authoredKeys(keyed, 'focus', c, theme, g.start);
+  if (!keys) return null;
+  const fps = c.meta.fps;
+  for (let n = n0; n <= n1; n++) {
+    const now: Key[] = keys.map((k) => (k.value >= 1e9 ? { ...k, value: eye(n) - (zAt(c, ids[k.value - 1e9]!, n / fps) ?? 0) } : k));
+    if (Math.abs(sampleKeys(now, n / fps - g.start) - drawn(n)) > tolerance('focusDistance')) return null;
+  }
+  let text = writeKeys(keys);
+  ids.forEach((id, i) => (text = text.replaceAll(`value: ${1e9 + i}`, `value: depthOf(${str(id)})`)));
+  return { ids, keys: text };
+}
+
+/** What a group holds, painted in order: its ground, then its scenes and elements. */
+function children(w: Writer, g: CompiledGroup, depth: number) {
+  const c = w.c;
   // a group that names a ground paints it over the whole frame, under what it holds and not moved by its camera
   const ground = g.parent !== null && g.background ? resolve(g.background, c.tokens, theme) : undefined;
   if (typeof ground === 'string' && ground !== 'transparent')

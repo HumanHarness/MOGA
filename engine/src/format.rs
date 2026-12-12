@@ -582,6 +582,33 @@ impl Drop for Scope {
     }
 }
 
+/// What live keys read (`depthOf("hero")`, `positionOf("hero").x`), each (id, field) once; a key holds its index.
+static LIVE: std::sync::Mutex<Vec<(Arc<str>, usize)>> = std::sync::Mutex::new(Vec::new());
+
+fn live_index(id: &Arc<str>, field: usize) -> u32 {
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let i = live
+        .iter()
+        .position(|(n, f)| n == id && *f == field)
+        .unwrap_or_else(|| {
+            live.push((id.clone(), field));
+            live.len() - 1
+        });
+    i as u32
+}
+
+/// Keyframes at `t`, their live keys read on this frame.
+fn sample_keys(keys: &[Key], t: f64) -> f64 {
+    crate::eval::keys::sample_live(keys, t, &|i, _| {
+        let m = LIVE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(i as usize)
+            .cloned();
+        m.map_or(0.0, |(id, f)| measure_of(&id, f))
+    })
+}
+
 /// `positionOf("id").x` (field 0, 1, 2 for x, y, z) or `depthOf("id")` (3) this frame: the element found in the
 /// nearest container being drawn that holds it, at that container's time; 0 when none does.
 fn measure_of(id: &str, field: usize) -> f64 {
@@ -877,7 +904,7 @@ impl Program {
                 Inst::I => st.push(i),
                 Inst::U => st.push(unit[0]),
                 Inst::Units => st.push(unit[1]),
-                Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
+                Inst::Keys(k) => st.push(sample_keys(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Measure(k, f) => st.push(measure_of(&self.names[k], f)),
                 Inst::KeysAt(k) => {
@@ -1068,7 +1095,7 @@ impl Expr {
             Expr::Num(n) => *n,
             Expr::T => t,
             Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) => 0.0,
-            Expr::Keys(k) => sample(k, t),
+            Expr::Keys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
             Expr::KeysAt(k, a) => value_at(k, a.eval(t)),
@@ -4010,6 +4037,7 @@ impl Compiler<'_, '_> {
             let (mut at, mut value, mut ease) = (None, None, Ease::Linear);
             let (mut input, mut out, mut mode) = (None, None, None);
             let (mut point, mut path_in, mut path_out) = (None, None, None);
+            let mut live = None;
             for prop in &o.properties {
                 let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                     self.error(
@@ -4108,6 +4136,33 @@ impl Compiler<'_, '_> {
                                 value = Some(n);
                             }
                         }
+                        // a live key: `value: depthOf("hero")` or `positionOf("hero").x`, read on each frame
+                        None if key == "value"
+                            && matches!(
+                                v,
+                                Expression::CallExpression(_)
+                                    | Expression::StaticMemberExpression(_)
+                            ) =>
+                        {
+                            match self.lower(v, spec, el) {
+                                Some(Expr::Measure(id, f)) => {
+                                    value = Some(0.0);
+                                    live = Some(live_index(&id, f));
+                                }
+                                Some(_) => {
+                                    self.error(
+                                        "bad-keyframe",
+                                        "a key's `value` is a number or one measure read on each frame",
+                                        v.span(),
+                                        Some(el),
+                                        Some(spec.name),
+                                        Some("depthOf(\"hero\") or positionOf(\"hero\").x; anything more goes in an expression".into()),
+                                    );
+                                    ok = false;
+                                }
+                                None => ok = false,
+                            }
+                        }
                         None => {
                             self.error(
                                 "not-literal",
@@ -4191,6 +4246,7 @@ impl Compiler<'_, '_> {
                     });
                     key.input = input.unwrap_or_default();
                     key.out = out.unwrap_or_default();
+                    key.live = live;
                     keys.push(key);
                     points.push((point.unwrap_or_default(), path_in, path_out));
                 }
@@ -5536,7 +5592,7 @@ impl Node {
     fn num_when(&self, k: &str, t: f64, i: f64, unit: [f64; 2], d: f64) -> f64 {
         match self.prop(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
-            Some(Param::Keys(keys)) => sample(keys, t),
+            Some(Param::Keys(keys)) => sample_keys(keys, t),
             Some(Param::Expr(p)) => p.run_unit(t, i, unit),
             Some(_) => d,
             // x, y and z are read off a position moving along a path (which they never stand beside)
@@ -7754,6 +7810,57 @@ export default (
         assert!(got[0].1.contains("a → c → b → a"), "{}", got[0].1);
         let got = codes(r##"<Camera id="cam" lens="0mm" />"##);
         assert_eq!(got[0].0, "bad-lens");
+    }
+
+    #[test]
+    fn a_live_key_follows_one_element_then_eases_over_to_another() {
+        // in focus: the title until 1 s, then over to the hero by 3 s; the hero moves back meanwhile
+        let src = r##"export default (
+  <Composition id="c" width={1280} height={720} fps={30} duration={4}>
+    <Camera id="cam" x={640} y={360} lens={1000} aperture={20} focusDistance={[{ at: 0, value: depthOf("title") }, { at: 1, value: depthOf("title") }, { at: 3, value: depthOf("hero"), ease: "smooth" }]} />
+    <Rect id="title" x={640} y={360} z={-200} w={200} h={200} fill="#e33" />
+    <Rect id="hero" x={640} y={360} z={[{ at: 0, value: -500 }, { at: 4, value: -900 }]} w={200} h={200} fill="#33e" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let cam = |t: f64| {
+            let at = At {
+                size: [1280.0, 720.0],
+                ..t.into()
+            };
+            let scope = Scope::enter(&comp.nodes, at);
+            let cam = super::camera(&comp.nodes[0], &comp.nodes, at);
+            drop(scope);
+            cam
+        };
+        let sharp = |t: f64, z: f64| {
+            let c = cam(t);
+            c.lens_blur(c.depth_z(640.0, 360.0, z))
+        };
+        assert!(sharp(0.5, -200.0) < 1e-9);
+        // at 3 s the hero is at -800, and stays in focus as it goes on back
+        assert!(sharp(3.0, -800.0) < 1e-9);
+        assert!(sharp(3.5, -850.0) < 1e-9);
+        // halfway over, halfway between where both are then (the hero at -700): smooth is symmetric
+        assert!(sharp(2.0, -450.0) < 1e-9, "{}", sharp(2.0, -450.0));
+        // a key's value is a number or one measure
+        let got = compile(&src.replace(
+            r#"value: depthOf("hero")"#,
+            r#"value: depthOf("hero") + 10"#,
+        ));
+        assert!(
+            got.diagnostics.iter().any(|d| d.code == "bad-keyframe"),
+            "{:#?}",
+            got.diagnostics
+        );
+        let got = compile(&src.replace(r#"value: depthOf("hero")"#, r#"value: depthOf("hreo")"#));
+        assert!(
+            got.diagnostics.iter().any(|d| d.code == "unknown-ref"),
+            "{:#?}",
+            got.diagnostics
+        );
     }
 
     #[test]
