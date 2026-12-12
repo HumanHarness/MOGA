@@ -1,11 +1,13 @@
 // Model providers a person brings their own key for (DP8): the `api` engine runs a conversation on whichever one they
 // set up, in the desktop Studio and on the web alike. Every provider here speaks the OpenAI chat completions protocol
 // with tool calls (Anthropic and Gemini through their compatibility endpoints), so one loop (api-chat.ts) serves all.
-// The choice and the keys are kept in the MOGA home (providers.json), never in a project.
+// The choice is kept in the MOGA home (providers.json), never in a project; the keys in the system's store for secrets
+// where this computer has one (secrets.ts), else in that file.
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from '../ops/projects.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
+import { accountOf, forget, isMarker, keep, reveal, secretStore } from './secrets.ts';
 
 /** The custom services after the first (`custom`): a person may keep several OpenAI-compatible addresses (a model on
  * each of two computers of their network, and one in the cloud), each with its own key and model. */
@@ -311,16 +313,39 @@ export function addModel(s: ProviderSettings, p: Provider, model: string, listed
 }
 
 const file = () => path.join(home(), 'providers.json');
-export function readProviders(): ProviderSettings {
+/** The file as it is, its keys as it keeps them (markers where the system's store has them: secrets.ts). */
+function readFile(): ProviderSettings {
   try {
     return { keys: {}, models: {}, ...JSON.parse(fs.readFileSync(file(), 'utf8')) };
   } catch {
     return { keys: {}, models: {} };
   }
 }
+/** The settings with every key as it is (read from the system's store where the file keeps a marker); a key the store
+ * no longer has is left out, so the service asks for it again. A key still in plain text is moved into the store. */
+export function readProviders(): ProviderSettings {
+  const s = readFile();
+  const keys: ProviderSettings['keys'] = {};
+  let plain = false;
+  for (const [id, kept] of Object.entries(s.keys) as [ProviderId, string][]) {
+    if (!kept) continue;
+    const key = reveal(accountOf(home(), id), kept);
+    if (key) keys[id] = key;
+    plain ||= !isMarker(kept);
+  }
+  const out = { ...s, keys };
+  if (plain && secretStore()) writeProviders(out);
+  return out;
+}
+/** Writes the settings, each key into the system's store where there is one (the file keeps a marker in its place);
+ * a key gone since the last write is taken out of the store too. */
 export function writeProviders(s: ProviderSettings) {
+  const was = readFile().keys;
+  const keys: ProviderSettings['keys'] = {};
+  for (const [id, key] of Object.entries(s.keys) as [ProviderId, string][]) if (key) keys[id] = keep(accountOf(home(), id), key);
+  for (const [id, kept] of Object.entries(was) as [ProviderId, string][]) if (isMarker(kept) && !keys[id]) forget(accountOf(home(), id));
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  writeFileAtomic(file(), JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
+  writeFileAtomic(file(), JSON.stringify({ ...s, keys }, null, 2) + '\n', { mode: 0o600 });
 }
 
 /** Where requests for a provider go: its own URL, or on the web the relay for the ones a page cannot call. `by`: who

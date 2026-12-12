@@ -65,8 +65,12 @@ out-of-process iframes; there the stage still shares the page's thread.
 The agent is the `api` engine (`agent/providers.ts`, `agent/api-chat.ts`): one OpenAI-compatible tool-calling loop on
 the person's own key for DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini or any compatible URL. It is the
 same on the desktop (tools from the MCP server) and on the web (tools from the registry in the tab), and is set up in
-Settings › Agent, or on the web's first screen. The key is kept in the MOGA home (`providers.json`), which on the web
-is browser storage.
+Settings › Agent, or on the web's first screen. The choice is kept in the MOGA home (`providers.json`), which on the
+web is browser storage. On the desktop the key itself goes into the system's store for secrets (`agent/secrets.ts`:
+macOS's keychain, Windows' DPAPI, Linux's Secret Service where one runs), and the file keeps a marker in its place,
+because a plain file in the home is readable by anything running as the person, and a backup or a synced folder copies
+it. Where there is no store (the web version, the phone app's engine page, a server with no keyring, or
+`MOGA_KEY_STORE=file`) the key stays in the file as before.
 
 On the web the first screen is the conversation and the preview: set up a model service (or look at the sample
 project first), then pick an example site (Hacker News, Shopify, Shopee) or paste one's own. The Control Rail shows a

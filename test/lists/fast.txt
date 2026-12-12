@@ -225,6 +225,7 @@ test/sample-package.test.ts
 test/sampler.test.ts
 test/scene-ci.test.ts
 test/search-words.test.ts
+test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
