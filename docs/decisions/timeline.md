@@ -263,8 +263,11 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   at the playhead, the earliest there and the rest as far after as they were (`paste_keyframes { keys, at }`, one
   change, over any keyframe on those frames), onto the elements they came from, and picks them; `elements` pastes them
   onto others instead (an agent's, for now). ⌘C is not bound: it stays the system's copy of selected text, so the
-  toolbar's button copies. Still to come: the toolbar's curve area, and `locked` refused by the timeline operations
-  still to come.
+  toolbar's button copies.
+- **Then (TB17).** The floating toolbar's 曲线 opens the curve area under the preview's play bar
+  ([studio.md](studio.md#curve-area)) on the value most of the picked keyframes are on: that element's values open in
+  the elements list, its chip on the value. Nothing is picked, so no card covers the timeline. Dimmed while no picked
+  value has two keyframes. A curve area under the lanes for several values at once is still to settle.
 
 ## 7. Interactions
 

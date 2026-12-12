@@ -31,6 +31,7 @@ import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './ke
 import {
   cancelPicked,
   copyPickedKeys,
+  curveOfPicked,
   deletePickedKeys,
   dropPicked,
   easePicked,
@@ -42,6 +43,8 @@ import {
   type PickedDrag,
 } from './held-picked';
 import { DRAG_PX } from './param-looks';
+import { toggleValues, valuesOpen } from './adjusted';
+import { keyFilter, setParamsView } from './params';
 
 export type KeyParam = ElementParams['params'][number];
 
@@ -393,8 +396,18 @@ const pickedTimes = () => {
   });
 };
 
+/** The curve area under the play bar opened on one value of an element: its values open (as its row's chevron in the
+ * elements list does, nothing picked, so no card covers the timeline), its chip on that value. */
+function openCurve(element: string, name: string) {
+  const row = { composition: composition() ?? '', scene: '', layer: element };
+  if (!valuesOpen(row)) toggleValues(row);
+  keyFilter.set(name);
+  setParamsView({ curves: true });
+}
+
 /** With two or more keyframes picked, a toolbar floats over the lanes above them: their ease (the one they share, else
- * 自定义), copy (⌘V pastes them at the playhead) and delete. `left` places it on the panel from a moment on the composition's clock. */
+ * 自定义), the curve (the play bar's curve area on the value most of them are on), copy (⌘V pastes them at the
+ * playhead) and delete. `left` places it on the panel from a moment on the composition's clock. */
 export function KeyToolbar(props: { left: (t: number) => number }) {
   const w = here();
   const ks = () => pickedTimes();
@@ -421,6 +434,17 @@ export function KeyToolbar(props: { left: (t: number) => number }) {
           label={tr('preview.params_ease')}
           size="sm"
           testID="timeline-key-ease"
+        />
+        <IconButton
+          icon="spline"
+          label={curveOfPicked() ? tr('timeline.keys_curve') : tr('timeline.keys_curve_off')}
+          size="sm"
+          disabled={!curveOfPicked()}
+          onPress={() => {
+            const c = curveOfPicked();
+            if (c) openCurve(c.element, c.name);
+          }}
+          testID="timeline-key-curve"
         />
         <IconButton icon="copy" label={tr('timeline.keys_copy')} size="sm" onPress={() => void copyPickedKeys()} testID="timeline-key-copy" />
         <IconButton icon="trash" label={tr('timeline.keys_delete')} size="sm" onPress={() => void deletePickedKeys(w)} testID="timeline-key-delete" />
