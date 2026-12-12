@@ -81,6 +81,8 @@ struct LayerData {
     inv_t: [f32; 4],
     bounds: [f32; 4],
     clip: [f32; 4],
+    /// motion blur: the move (x, y, screen px) and how many copies along it
+    streak: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -97,6 +99,50 @@ struct Open {
     layer: LayerData,
     mode: usize,
     stage: Stage,
+    /// Gaussian blur, standard deviation in screen px
+    blur: f32,
+    /// what has been drawn into it so far, in frame px (empty until something is)
+    area: [f32; 4],
+}
+
+const EMPTY: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+
+fn union(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
+fn meet(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+        a[2].min(b[2]),
+        a[3].min(b[3]),
+    ]
+}
+
+fn inflate(a: [f32; 4], x: f32, y: f32) -> [f32; 4] {
+    [
+        (a[0] - x).floor(),
+        (a[1] - y).floor(),
+        (a[2] + x).ceil(),
+        (a[3] + y).ceil(),
+    ]
+}
+
+fn is_empty(a: [f32; 4]) -> bool {
+    a[0] >= a[2] || a[1] >= a[3]
+}
+
+/// What a draw covers adds to the layer it goes into.
+fn grow(open: &mut [Open], b: [f32; 4]) {
+    if let Some(o) = open.last_mut() {
+        o.area = union(o.area, b);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -109,11 +155,16 @@ enum Kind {
     Masked(usize, usize),
     /// a picture, sampled from the texture of this picture id
     Picture(u64),
+    /// one direction of a Gaussian blur, read from the texture at this depth
+    Blur(usize),
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
 struct Texture {
     _texture: wgpu::Texture,
+    /// what it was made from: a texture on a decoder's buffer aliases that buffer, which must not go back to the
+    /// decoder while the GPU may read it
+    _source: std::sync::Arc<crate::media::Picture>,
     group: wgpu::BindGroup,
     /// the last frame that drew it
     used: u64,
@@ -137,6 +188,7 @@ pub struct Renderer {
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
     pictures: wgpu::RenderPipeline,
+    blur: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// pictures' textures by picture id
@@ -320,6 +372,7 @@ impl Renderer {
         let layers = blends.map(|b| pipeline(&with_layer, "layer_vs", "layer_fs", WORK, b));
         let masked = blends.map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b));
         let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
+        let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
         let present = pipeline(&with_layer, "present_vs", "present_fs", output, None);
         let present_target = (output != FORMAT)
             .then(|| pipeline(&with_layer, "present_vs", "present_fs", FORMAT, None));
@@ -333,6 +386,7 @@ impl Renderer {
             layers,
             masked,
             pictures,
+            blur,
             group2,
             sampler,
             textures: HashMap::new(),
@@ -421,6 +475,16 @@ impl Renderer {
                         .inflate(1.0, 1.0);
                     let (i, t) = coeffs(inv);
                     add(&mut passes, Kind::Box, boxes.len() as u32);
+                    let bounds = clamp_bounds(
+                        [
+                            rect.x0.floor() as f32,
+                            rect.y0.floor() as f32,
+                            rect.x1.ceil() as f32,
+                            rect.y1.ceil() as f32,
+                        ],
+                        full,
+                    );
+                    grow(&mut open, bounds);
                     boxes.push(BoxData {
                         inv: i,
                         inv_t: [t[0], t[1], (1.0 / scale) as f32, b.opacity],
@@ -457,6 +521,18 @@ impl Renderer {
                     let (i, t) = coeffs(inv);
                     let id = prims.pictures[b.picture as usize].id;
                     add(&mut passes, Kind::Picture(id), boxes.len() as u32);
+                    grow(
+                        &mut open,
+                        clamp_bounds(
+                            [
+                                rect.x0.floor() as f32,
+                                rect.y0.floor() as f32,
+                                rect.x1.ceil() as f32,
+                                rect.y1.ceil() as f32,
+                            ],
+                            full,
+                        ),
+                    );
                     boxes.push(BoxData {
                         inv: i,
                         inv_t: [t[0], t[1], (1.0 / scale) as f32, b.opacity],
@@ -483,6 +559,7 @@ impl Renderer {
                         continue;
                     }
                     add(&mut passes, Kind::Path, paths.len() as u32);
+                    grow(&mut open, bounds);
                     paths.push(PathData {
                         bounds,
                         ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
@@ -498,6 +575,8 @@ impl Renderer {
                     clip,
                     blend: mode,
                     mask,
+                    streak,
+                    blur,
                 } => {
                     let l = match clip {
                         Some((m, [cw, ch])) => {
@@ -522,6 +601,7 @@ impl Renderer {
                                     full,
                                 ),
                                 clip: [*cw, *ch, 1.0, 0.0],
+                                streak: [0.0; 4],
                             }
                         }
                         None => LayerData {
@@ -529,9 +609,26 @@ impl Renderer {
                             inv_t: [0.0, 0.0, 1.0, *opacity],
                             bounds: full,
                             clip: [0.0; 4],
+                            streak: [0.0; 4],
                         },
                     };
                     let mut l = l;
+                    if let Some([dx, dy]) = streak {
+                        // a copy every pixel or two along the move, up to 64
+                        let taps = (dx.hypot(*dy) / 1.5).ceil().clamp(2.0, 64.0);
+                        l.streak = [*dx, *dy, taps, 0.0];
+                        // it reaches half the move either way
+                        let (hx, hy) = (dx.abs() / 2.0 + 1.0, dy.abs() / 2.0 + 1.0);
+                        l.bounds = clamp_bounds(
+                            [
+                                (l.bounds[0] - hx).floor(),
+                                (l.bounds[1] - hy).floor(),
+                                (l.bounds[2] + hx).ceil(),
+                                (l.bounds[3] + hy).ceil(),
+                            ],
+                            full,
+                        );
+                    }
                     l.clip[3] = match mask {
                         None => 0.0,
                         Some(MaskMode::Alpha) => 1.0,
@@ -540,6 +637,8 @@ impl Renderer {
                     };
                     open.push(Open {
                         layer: l,
+                        blur: *blur,
+                        area: EMPTY,
                         mode: *mode as usize,
                         stage: if mask.is_some() {
                             Stage::Mask
@@ -559,6 +658,7 @@ impl Renderer {
                         let o = open.last().unwrap();
                         open.push(Open {
                             stage: Stage::Content,
+                            area: EMPTY,
                             ..*o
                         });
                         passes.push(Pass {
@@ -580,14 +680,50 @@ impl Renderer {
                         // a mask with no content shows nothing
                         Stage::Mask => None,
                     };
+                    // it shows only around what was drawn into it: as far as the blur reaches, and half the streak
+                    let reach = 3.0 * o.blur;
+                    let mut l = o.layer;
+                    let spread = inflate(
+                        o.area,
+                        reach + l.streak[0].abs() / 2.0 + 1.0,
+                        reach + l.streak[1].abs() / 2.0 + 1.0,
+                    );
+                    l.bounds = meet(l.bounds, spread);
+                    let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
+                    if shows && o.blur > 0.0 {
+                        // separable: across into the free texture one deeper, then down back into its own
+                        let region = clamp_bounds(inflate(o.area, reach, reach), full);
+                        let (n, step) = blur_taps(o.blur);
+                        for (from, to, dir) in [
+                            (depth, depth + 1, [step, 0.0]),
+                            (depth + 1, depth, [0.0, step]),
+                        ] {
+                            passes.push(Pass {
+                                depth: to,
+                                clear: Some([0.0; 4]),
+                                draws: vec![(
+                                    Kind::Blur(from),
+                                    layers.len() as u32..layers.len() as u32 + 1,
+                                )],
+                            });
+                            layers.push(LayerData {
+                                inv: [0.0; 4],
+                                inv_t: [0.0; 4],
+                                bounds: region,
+                                clip: [0.0; 4],
+                                streak: [dir[0], dir[1], o.blur, n],
+                            });
+                        }
+                    }
                     passes.push(Pass {
                         depth: open.len(),
                         clear: None,
                         draws: vec![],
                     });
-                    if let Some(kind) = kind {
+                    if let (true, Some(kind)) = (shows, kind) {
                         add(&mut passes, kind, layers.len() as u32);
-                        layers.push(o.layer);
+                        layers.push(l);
+                        grow(&mut open, l.bounds);
                     }
                 }
             }
@@ -709,6 +845,10 @@ impl Renderer {
                         rp.set_pipeline(&self.pictures);
                         rp.set_bind_group(1, &self.textures[id].group, &[]);
                     }
+                    Kind::Blur(d) => {
+                        rp.set_pipeline(&self.blur);
+                        rp.set_bind_group(1, &self.stack[*d].1, &[]);
+                    }
                 }
                 rp.draw(0..6, range.clone());
             }
@@ -750,38 +890,10 @@ impl Renderer {
                 t.used = frame;
                 continue;
             }
-            let size = wgpu::Extent3d {
-                width: pic.width.max(1),
-                height: pic.height.max(1),
-                depth_or_array_layers: 1,
+            let texture = match self.shared_texture(pic) {
+                Some(t) => t,
+                None => self.uploaded(pic),
             };
-            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("moga-gpu picture"),
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                // the bytes as they are, sRGB-encoded: sampled and blended as a browser does (the shader linearises
-                // them when the frame blends in linear light)
-                format: match pic.layout {
-                    crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
-                    crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
-                },
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            if pic.width > 0 && pic.height > 0 {
-                self.queue.write_texture(
-                    texture.as_image_copy(),
-                    &pic.pixels,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(pic.width * 4),
-                        rows_per_image: Some(pic.height),
-                    },
-                    size,
-                );
-            }
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
                 layout: &self.group2,
@@ -802,12 +914,62 @@ impl Renderer {
                 pic.id,
                 Texture {
                     _texture: texture,
+                    _source: pic.clone(),
                     group,
                     used: frame,
                 },
             );
         }
         self.textures.retain(|_, t| t.used + 2 > frame);
+    }
+
+    /// A texture on the picture's own decoded buffer, when it is on one this device can sample: nothing copied.
+    #[cfg(target_vendor = "apple")]
+    fn shared_texture(&self, pic: &crate::media::Picture) -> Option<wgpu::Texture> {
+        let s = pic.surface.as_ref()?;
+        crate::apple_surface::texture_from_pixel_buffer(&self.device, &s.0, 0)
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn shared_texture(&self, _: &crate::media::Picture) -> Option<wgpu::Texture> {
+        None
+    }
+
+    /// A new texture holding a copy of the picture's pixels.
+    fn uploaded(&self, pic: &crate::media::Picture) -> wgpu::Texture {
+        let size = wgpu::Extent3d {
+            width: pic.width.max(1),
+            height: pic.height.max(1),
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("moga-gpu picture"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // the bytes as they are, sRGB-encoded: sampled and blended as a browser does (the shader linearises
+            // them when the frame blends in linear light)
+            format: match pic.layout {
+                crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
+                crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
+            },
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        if pic.width > 0 && pic.height > 0 {
+            self.queue.write_texture(
+                texture.as_image_copy(),
+                &pic.packed(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pic.width * 4),
+                    rows_per_image: Some(pic.height),
+                },
+                size,
+            );
+        }
+        texture
     }
 
     /// Keeps a layer texture for each depth up to `depth`, at the frame's size.
@@ -831,6 +993,13 @@ impl Renderer {
             self.stack.push((t, g));
         }
     }
+}
+
+/// How many taps a blur takes either side, and how far apart (px): out to 3σ, at most 24, never under a pixel apart.
+/// A Gaussian sampled every σ/8 loses nothing it would show.
+fn blur_taps(sigma: f32) -> (f32, f32) {
+    let step = (sigma / 8.0).max(1.0);
+    ((3.0 * sigma / step).ceil().max(1.0), step)
 }
 
 /// An affine's a b c d and e f, as the shader reads them.

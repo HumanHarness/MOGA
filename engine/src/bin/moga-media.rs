@@ -1,7 +1,7 @@
 //! Checks a media backend against what renders show: for each still of a clip at a frame rate, the frame the backend
 //! decodes (engine/src/media) beside the still ffmpeg's fps filter makes (what `moga still` and renders paint).
 //!
-//!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation] [--stills N] [--shuffle] [--out dir]
+//!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation|mediafoundation] [--stills N] [--shuffle] [--out dir]
 //!
 //! For each still it finds which of the reference stills around it the decoded frame looks most like: that must be
 //! the still itself, or the backend shows the wrong frame. PSNR says how alike they are (a backend that converts
@@ -118,7 +118,7 @@ fn run() -> Result<(), String> {
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "clip": clip,
-            "backend": m.backend(),
+            "backend": m.clip_backend(&src).map_err(|e| e.to_string())?,
             "fps": fps,
             "size": [w, h],
             "frames": timing.times.len(),
@@ -182,6 +182,7 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
     let (w, h) = (p.width as usize, p.height as usize);
     let (sw, sh) = p.shown();
     let (sw, sh) = (sw as usize, sh as usize);
+    let pixels = p.packed();
     let mut out = vec![0u8; sw * sh * 3];
     for y in 0..sh {
         for x in 0..sw {
@@ -193,7 +194,7 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
                 _ => (x, y),
             };
             let i = (v * w + u) * 4;
-            let px = &p.pixels[i..i + 4];
+            let px = &pixels[i..i + 4];
             let rgb = match p.layout {
                 Layout::Rgba8 => [px[0], px[1], px[2]],
                 Layout::Bgra8 => [px[2], px[1], px[0]],

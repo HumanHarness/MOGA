@@ -141,9 +141,10 @@ impl WebEngine {
         self.read(&frame).await
     }
 
-    fn frame_at(&self, t: f64) -> Result<Frame, JsValue> {
+    fn frame_at(&mut self, t: f64) -> Result<Frame, JsValue> {
         let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
-        Ok(comp.frame(t))
+        let painter = &mut self.painter;
+        Ok(comp.frame_with(t, &mut |item| painter.measure(item, None)))
     }
 
     /// Draws one frame (a display list as JSON) and shows it. Answers the items and glyphs it drew.

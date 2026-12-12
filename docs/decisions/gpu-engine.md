@@ -125,15 +125,16 @@ web). The first row is the real question.
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
 on macOS and iOS, MediaCodec on Android (not written yet), WebCodecs in the page on the web (the page hands frames in),
-and an ffmpeg process as the fallback on Linux and Windows. What is shared is the part that makes frames exact: which
+Media Foundation on Windows, and an ffmpeg process as the fallback on Linux. What is shared is the part that makes frames exact: which
 frame of a clip a still shows is chosen in Rust from the clip's frame times (`still_frames`), by the rule ffmpeg's fps
 filter uses and `ops/references.ts` gives the stage, so every backend shows the frame a render shows. A backend only
 decodes frame _i_. `moga-media` checks one against ffmpeg's stills, frame by frame, forward and shuffled (seeking).
 
-Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. A frame reaches the GPU as bytes uploaded to a
-texture for now; on Apple the decoder already asks for IOSurface-backed BGRA buffers, so the next step hands them to
-Metal without a copy (`apple_surface.rs`, shared with the hardware encoder). wgpu 29 has no import for MediaCodec's
-`AHardwareBuffer`; Android will need a Vulkan import through wgpu-hal or a copy a frame.
+Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. On Apple a video frame is sampled as a Metal
+texture made on the decoder's own IOSurface (`apple_surface.rs`, shared with the hardware encoder), with nothing
+copied; elsewhere it is uploaded as bytes for now. wgpu 29 has no import for MediaCodec's `AHardwareBuffer`; Android
+will need a Vulkan import through wgpu-hal or a copy a frame. Decisions, ownership and what is left for decoding,
+preview and export are in [media.md](media.md).
 
 A picture is drawn as a box is (fill, rounded corners, border) with the picture fitted inside its border as CSS
 `object-fit` fits it, turned as the file says (a phone video stored on its side). Its data shares the boxes' storage
@@ -212,8 +213,16 @@ nodes laid over it.
    its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
    operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
    a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
-   `Box`, `Shape` and `Text` are still built in and draw at once; `Box` keeps its SDF as a fast path for a rounded
-   rectangle.)
+   Any other outline is `<Path d>` (SVG path data, parsed once when the source is compiled). There is no built-in
+   house shape: the M3 Expressive shapes are an ordinary component library of paths (`engine/library/m3e`,
+   generated from the component's own code), imported like any component. A plain filled `<Rect>` is drawn by its
+   signed distance, not as a path; that is the renderer's choice, not an element.)
+   - **Morph is a path operation**, not a property of a shape: `<Morph progress>` turns its children, any outlines
+     (path makers, `<Path>`, combiners, groups and placed components of them), into one another in order, 0 the first
+     and n − 1 the last. Each contour is resampled by length, contours pair by size (a missing one grows from a
+     point), and each is turned and started where its points travel least. The matching is kept for each set of
+     shapes; a frame only blends points, and at a whole number the morph draws the child's own path
+     (`engine/fixture/source/morph.tsx`). The poster's 1,331 shapes are 1,331 morphs between library components.
    - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
      Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
      one instanced draw on the GPU. The prototype's first form is `<Repeat count columns gap>`: copies of its children on a
@@ -329,6 +338,47 @@ them changes. The new format is a breaking change, planned as MOGA 1.0.0: old pr
 engine. A converter turns a project of today's JSON into the TSX format once, and checks its output by compiling it
 and drawing the same frames.
 
+## Export: the platform's hardware encoder
+
+Export leaves ffmpeg on every platform that has a hardware encoder, which is every platform MOGA ships on, and the
+only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/encode`, beside the decoding seam
+(`engine/src/media`):
+
+- The engine draws a frame into its Rgba8Unorm output, as for the screen and PNGs. A WGSL pass (`encode/nv12.wgsl`)
+  turns it into NV12, BT.709 limited range (chroma the mean of each 2×2 block), written straight into two planes the
+  backend lends (`Backend::planes`); the backend encodes them (`submit`) and muxes them (`finish`). NV12 is what
+  VideoToolbox, NVENC, Media Foundation and MediaCodec all take, so the colour conversion is ours, the same on every
+  platform, and the files are tagged BT.709.
+- **Apple** (`encode/apple.rs`, macOS and iOS): the planes are IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
+  on the engine's Metal device (`apple_surface.rs`, shared with decoding); VideoToolbox (hardware only, H.264 High or
+  HEVC Main) encodes them and AVAssetWriter writes the MP4. Nothing is read back to the CPU. A ring of 8 buffers; one is
+  busy from its submit until VideoToolbox's callback for that frame, since the encoder's hold on a buffer shows in no
+  retain count (drawing into a buffer it was still reading stalled the GPU).
+- **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
+  hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
+- Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
+  Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
+  in the browser.
+- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: 18 → 0.7, 26 → 0.6).
+
+Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
+with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:
+
+| film.tsx                                  | PSNR dB (worst) | SSIM    | kbps | frames/s (draw + encode) |
+| ----------------------------------------- | --------------- | ------- | ---- | ------------------------ |
+| today's step: RGB → ffmpeg libx264 CRF 18 | 48.10 (46.74)   | 0.99888 | 319  | 369 (encode only)        |
+| NV12 → libx264 CRF 18                     | 48.26 (47.14)   | 0.99912 | 321  | 130 (read back)          |
+| NV12 → VideoToolbox H.264, Quality 0.7    | 48.00 (46.83)   | 0.99881 | 386  | 149                      |
+| NV12 → VideoToolbox HEVC, Quality 0.7     | 48.32 (47.45)   | 0.99882 | 317  | 150                      |
+| NV12 → libx264 CRF 26                     | 45.04 (42.63)   | 0.99758 | 184  | 128                      |
+| NV12 → VideoToolbox H.264, Quality 0.6    | 45.87 (44.46)   | 0.99795 | 271  | 161                      |
+| NV12 → VideoToolbox H.264, Quality 0.5    | 40.38 (39.58)   | 0.99596 | 192  | 165                      |
+
+On `field.tsx` (dense detail, ~50 Mbps) VideoToolbox H.264 at Quality 0.7 scores 30.28 dB / 0.939 at 49 Mbps against
+29.18 dB / 0.920 at 55 Mbps for today's step, and HEVC 30.44 dB at 47 Mbps, at 156–166 frames/s. At final quality the
+hardware encoder matches libx264; at draft (CRF 26 → Quality 0.6) it needs about 45% more bits for the same fidelity, since Quality's scale is coarse below 0.6 (0.5 loses 5 dB).
+These are short fixtures; the mapping should be checked on the example films before `render` uses it.
+
 ## Open questions before any further step
 
 - **Speed on real GPUs.** The numbers above come from CPU rasterisers. The next measurement is `moga-gpu` on Metal and
@@ -339,3 +389,207 @@ and drawing the same frames.
   how close Chinese can get to the stage on each OS.
 - **The pixel oracle.** Frame keys and caches (`core/frame-keyer.ts`) describe pictures; a second backend needs the
   monkey's pixel oracle to run per backend.
+
+## Parameters a person can tune in what an AI wrote (accepted, not built)
+
+An AI writes an effect as TSX; a person tunes it without reading the code. Reference prototype (direction D, the
+parameter panel at the centre): https://claude.ai/artifact/VBG3hdsTPGEBjC79DQhGWK
+
+1. **Declared parameters.** When an AI writes an effect it declares its key numbers as parameters (type, default,
+   range, group, a stable id) through the component `params` interface the format already has.
+2. **Promote a literal.** The compiler lists the literal numbers in expressions and keyframes; a person promotes one to
+   a parameter in one step.
+3. **The panel is the interface.** The Studio shows only that set of parameters (sliders, swatches, curves). Each change
+   is written back to the one value in the TSX it stands for, through the source spans (see "How write-back finds the
+   source").
+4. **No locks; every step can be undone.** A person and an AI edit the same file the way people share a document:
+   anyone can change anything, and any edit, an AI's included, can be undone. Two light rules keep an AI from quietly
+   undoing a person's tuning: the edit history already records who changed each value, and an AI rewriting an effect
+   keeps the values a person changed unless asked to change them; and each AI edit carries a one-line note that names
+   any value a person had changed, so the person sees at a glance whether to undo it.
+
+Accepted from the prototype: keyframes are written as `kf(t)`. (`kf(t)` replaces the `[{ at, value }]` keys the engine
+reads today; the converter follows.) The prototype's `locked` marker and "hand back to AI" action were dropped in
+favour of point 4.
+
+## Coverage against Caddis's ~180 nodes (accepted plan)
+
+Each category is mapped in the prototype's notes page (link above). Roughly:
+
+- **A third: `t` expressions and code.** Math, time, loops, transforms. No elements of their own.
+- **A third: the TSX standard library.** Components built from the basic elements: shapes, shape operations, point
+  sets, fields, text.
+- **A third: built into the engine, done properly first.** Multi-pass blur, glow, lens blur, motion blur, colour
+  management, video decode and encode, particle simulation, tracking, optical flow.
+
+## Layout: a row that hugs what it holds (accepted, being built)
+
+Seven of extract taste's components (pill headline, chat bubble, studio window, …) let the browser measure text and
+set things side by side. The format had no layout: every place was a fixed number. Two references:
+
+- **Figma auto layout**: a frame lays its children along one axis with a gap and padding; each axis of the frame is
+  _hug_ (as small as its children plus padding), _fixed_ or _fill_ (a child takes the space left); min and max bound
+  it. The frame itself draws a fill and corners, so a bubble is just a frame around a text.
+- **Caddis**: the Text node outputs its measured `width`, `height` and `lineCount`, which drive other nodes (its own
+  example: a rectangle sized to the text behind it). Its Layout node is a grid of tracks (shares, pixels, or driven by
+  a measured size) whose gutters _collapse_ with a track that animates to zero, so neighbours slide over without a gap
+  snapping shut. ([Text](https://caddis-docs.pages.dev/nodes/text), [Layout](https://caddis-docs.pages.dev/nodes/layout))
+
+What MOGA takes, as basic building blocks:
+
+1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`),
+   `justify` along the axis (start, center, end; start by default) and `align` across it (center by default). The
+   container hugs its children unless given `w`/`h`, and can draw `fill`, `stroke` and `radius` behind them, so a bubble
+   is a Row around a Text. Each child is laid by its box before its own scale and turn (as CSS lays out before
+   transforms), and keeps its `x`/`y` as a nudge from where it is laid. A child that takes the space left (Figma's
+   fill) comes later, with a scene that needs it.
+2. **Sizes are measured when the frame is drawn**: a Text's size comes from its laid-out glyphs at that frame, so a
+   translated or edited text still fits, and a child whose width or opacity animates moves its neighbours every frame.
+3. **Gaps collapse** (Caddis): a child as wide as zero takes its gap with it, so a pill growing from nothing parts the
+   words smoothly.
+4. **Bind to a measured size** (next): an expression can read an element's measured size, `size("title").w`, so anything
+   (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
+   an element reads sizes measured before it.
+
+Not taken: grids with spanning cells, constraints solving, wrapping rows (later, if a scene needs them).
+
+## Backlog (in order; this list is the record of what is left)
+
+Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and
+clip, compositions as components, audio, the old-project converter (`engine/convert.ts`) and the comparison
+(`engine/compare.ts --source`), motion blur, Gaussian blur, depth of field and per-unit text blur, nested compositions
+keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
+
+1. **moga-promo gaps the converter still reports:** ~~`m3e-icon-button` (like/dislike) from basics~~ (done);
+   ~~typing and caret~~ (done); per-unit font weight.
+2. **Morph cost:** cache each Morph's children by their parameters (the poster lost 22% on the Mac: 313 → 244 fps).
+3. **extract taste (`kiko-promo-film` on the Hub, kept unmodified on the Mac at
+   `~/code/moga-bench-projects/kiko-promo-film`):** its 8 project components (pill-headline, kiko-agent, chat-bubble,
+   studio-window, taste-card, web-preview, night-ground) rewritten as TSX from basics; adjustment layers with a LUT
+   (`media/luts/moga-indigo.cube`) as an engine colour operation; the 3D turn of kiko-agent (yaw, pitch).
+4. **Side-by-side videos:** render the old route (`moga still`/render, frame-exact) and the engine from the same
+   project, frame for frame, for both benchmark projects; performance on the Mac (Metal) and BEAR-PC.
+5. **Parameters a person can tune** (section above), then `kf(t)` keys and the converter writing authored eases
+   instead of per-frame keys.
+6. **Engine built-ins from the coverage plan:** glow, lens blur (beyond the Gaussian), colour management, particles,
+   tracking, optical flow.
+7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
+   render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
+   document and the Rust compile step.
+8. **Syncing TSX projects in the cloud, edit by edit.** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
+   sends changes by property, the last write winning. A whole TSX file synced as one value would lose one person's
+   edit whenever two people change the same file. To weigh: (a) the room syncs the parsed structure, each element and
+   parameter matched by a stable id, and the compiler writes it back to TSX (the spans write-back already uses); (b)
+   the room merges the text collaboratively; (c) a Git-style three-way merge on structure: the shadow (the last
+   version the device and the room agreed on) is the common ancestor, and the merge matches the parsed structure by
+   stable id rather than comparing lines. Edits to different parameters of one element both survive (a line diff
+   conflicts when one person changes the `size` of `<Star size={40} color="red" />` and another its `color`); only one
+   parameter changed twice is a real conflict, settled by the later write winning and the other side told. Text diff
+   is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
+   their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
+   same sync as a person's.
+9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
+   (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
+   stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
+10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled). A
+    candidate, adopted only after an A/B test (see item 11).
+    1. A person or an AI writes only a `shade(uv)` function; the engine generates the bindings, the time input and the
+       entry point. Its declared parameters go to the parameters panel (`defineParams`).
+    2. Our compile and lint check parses and validates it with naga, which needs no GPU, so it runs on the server, the
+       command line and Wasm. An AI gets structured errors: file, line, column, message and span.
+    3. A shader that fails to compile keeps rendering with its last version that compiled.
+    4. The cache key is the source, the generated wrapper, the naga and wgpu versions and the backend together; on
+       Vulkan, wgpu's pipeline cache as well.
+    5. Platforms: iOS through naga to MSL, tested against Metal's limits; Android on Vulkan first, with fewer features
+       when it falls back to GLES; on the web the browser compiles the WGSL, but naga still runs so every platform
+       reports the same errors.
+    6. Code that depends on resolution (`textureLoad`, `textureDimensions`) is discouraged; one that uses it renders at
+       1:1 pixels.
+    7. Optional: import Shadertoy GLSL through naga's GLSL front end.
+    8. Open: Caddis shows no guard against a shader that loops forever beyond the system's GPU timeout; ours is still
+       to be decided.
+11. **Lessons from other wgpu renderers** (a survey of Vello/vello_gpu, Graphite, Bevy, Rerun's re_renderer, rend3, Iced,
+    GPUI, Ruffle and glyphon/cosmic-text, written without reading `engine/`; estimates are theirs, and each point
+    says where the engine stands today).
+
+    **Candidates, not a plan.** Nothing here (or in item 10) is copied as is. Each point is first measured before and
+    after on MOGA's own scenes (the poster, moga-promo, extract taste): frame time on the Mac (Metal) and on a
+    phone-class device, GPU memory, and, for pictures that should not change, the pixel difference or PSNR against
+    today's output. It is adopted only when the gain is clear and worth its cost; otherwise its results are written
+    down here and it is dropped. Each point names the measure that decides it.
+    1. **Data textures for GLES and WebGL2** (1–2 weeks). The pipelines read five storage buffers today (`gpu.rs`
+       bind group 0; pictures already share the boxes' buffer to stay inside downlevel limits). Put the records in an
+       `Rgba32Uint` texture read with `textureLoad` (width a power of two, rows wrapped, at most 4096), as vello_gpu,
+       re_renderer and GPUI do; GPUI shares one record layout between both shaders and pins it with a unit test.
+       Fallback: chunked uniform arrays (at most 4 KiB a block on WebGL2). This is also the web's WebGL2 path: Rerun
+       uses WebGL by default on Firefox and Safari, and Graphite uses WebGL2. Decided by: runs on GLES/WebGL2 at all, then frame time against storage buffers where both run; pixels unchanged.
+    2. **Texture lifetimes in a render graph, reused within a frame** (1–2 weeks). Today the working textures are kept
+       by nesting depth at the frame's size (`Rgba16Float`). Each pass declares its inputs and outputs, intermediate
+       textures are lent from first to last use (rend3) and a pass with no output is dropped; with vello_gpu's
+       odd/even pages by depth and Graphite's 64 px size buckets. Saves the most memory on phones. Decided by: GPU memory on a phone-class device for scenes with nested layers and blur; frame time no worse.
+    3. **A resource pool across frames with a byte budget** (days). Rerun's reference-counted pool: reused the next
+       frame when the description matches, otherwise destroyed a frame later; bytes counted, capped on phones. Not
+       Ruffle's dropping of the offscreen pool every frame. (Pictures already live two frames past their last use.) Decided by: frame time spikes when layers appear and go (scrubbing), and peak GPU memory.
+    4. **Cache keys only on what a subtree reads** (1–2 weeks). Partly done: an outline that reads neither `t` nor `i`
+       is kept on its element (PR 1052), and the path cache is keyed by parameter values. Still to do: the same static
+       check for whole drawn subtrees (Graphite), with a many-entry LRU rather than Graphite's single entry, so
+       scrubbing back and forth doesn't redo work. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
+    5. **GPUI's Slug-style analytic coverage for paths** (2–3 weeks): the CPU bins segments and records each bin's
+       starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
+       and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
+       MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
+    6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
+       current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
+       bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by
+       3σ). GPUI's erf rounded-rectangle blur, so a box's shadow or glow needs no offscreen blur. Decided by: frame time and GPU memory for shadows and glows; PSNR of the erf shadow against today's blurred layer.
+    7. **Two paths for text** (about 1 week). Steady sizes from a glyph atlas (R8 masks plus RGBA colour, evicted by
+       generation before it grows); sizes or rotations that animate, and large text, as outlines (point 5), cached by
+       (font, glyph) whatever the size; subpixel binning off while animating so nothing shimmers. Decided by: frame time on text-heavy scenes, and no visible shimmer in animated sizes (PSNR frame to frame).
+    8. **Pipeline cache and deterministic export** (2–3 days). Pipelines cached by (shader, defines, format, sample
+       count). Preview skips one that isn't ready; export blocks before frame 0 until every known variant is warm
+       (Bevy). Export fixes sample count, tolerances and bin sizes so results don't vary by device. Decided by: time to the first frame of an export, and identical pixels for one export on two devices.
+    9. **Blur** (about 1 week). Downsample, then a separable Gaussian using linear sampling to halve the taps, then
+       upsample; σ in device space; bounds grown before allocating (vello_gpu). Today: a full-resolution separable
+       Gaussian with a stride of σ/8, σ already in screen pixels. Decided by: frame time at large σ and PSNR against today's full-resolution blur.
+    10. **At most 2–4 submissions in flight** (Rerun), and rebuilding GPU resources from the paths kept on the CPU when
+        the device is lost (Bevy) (days). Decided by: latency and frame time under load; recovery after a forced device loss.
+
+    To avoid: compute-based Vello (experimental, no GLES or WebGL); a Bevy-style scheduled render graph; core
+    rasterization built on compute or indirect draws (only as optional fast paths); 8-bit intermediate textures
+    (banding); on tile GPUs, MSAA resolved before tonemapping; embedding vello_gpu as is (it panics, has no masks and
+    no strip cache across frames).
+
+12. **Lessons from EffectCraft and FilmCraft** (ArtCraft's open-source Rust + wgpu compositor and editor: video tools,
+    closer to MOGA than the renderers in item 11). Candidates under the same rule as item 11: each is A/B tested on
+    MOGA's own scenes first and adopted only for a clear gain; none of this has been run here, and the figures are
+    their own. Lines up with the live-or-bake work. Their shared ground: a CPU reference renderer checks the GPU's
+    output (to about 1/255), time is in whole ticks, every cache is named by a content hash.
+    1. **Baked results named by stable segments plus a relative-time content hash.** Segments cut where an element
+       appears or goes, or at a transition; only properties that change pixels are hashed, with times relative to the
+       segment's start; undo and moving everything in time keep the cache. Decided by: cache hit rate after an edit,
+       share of baked frames reused after an undo, frames rebaked per edit.
+    2. **Bake by each segment's estimated cost**, calibrated per device: bake past k × the frame time (FilmCraft uses
+       k = 1.5). Decided by: dropped frames, bake time and disk used, precision and recall of the estimate against
+       measured drops.
+    3. **Static analysis of the TSX sorts each element as static, moving only in its place, or changing in content.**
+       EffectCraft keeps a hand-written TIME_DEPENDENT list; ours comes from the AST (the `uses_t` flags already
+       exist), with a test that every built-in reading time is marked. Decided by: GPU time per frame, offscreen
+       passes, cache memory; the whole film's per-frame difference must be 0.
+    4. **A cheap reference renderer and GPU comparison tests guard export**: lavapipe or WARP running the same wgpu
+       path first; thresholds like p99 ≤ 6/255 and mean < 1.5/255, tighter for 16-bit; scratch textures filled with
+       NaN under test. Decided by: PSNR, p99 and maximum difference against the reference on Mac, iOS, Android and
+       Wasm; bugs caught.
+    5. **Export takes one fixed render path and is byte-for-byte reproducible**: no per-frame choice of path; batch
+       splits and interleaving fixed; hardware encoding an explicit option. For bit-identical results across platforms,
+       a deterministic libm on the CPU side (inferred), otherwise a table per platform. Decided by: equal hashes of two
+       exports, pixel difference across devices, export time and peak memory with overlap on.
+    6. **Preview stand-ins**: only an older result of the same time and the same options stands in, never another
+       time; while a parameter is dragged the latest finished result shows, and results arriving out of order never
+       step the picture back. Decided by: input-to-pixel latency, time stalled, visibly wrong frames (must be 0).
+    7. **Playback scheduling**: start only frames that can still make it, cancel those the playhead has passed, draft
+       quality only while playing. Decided by: dropped frames, time to first frame, time from pause to the exact
+       picture, power and heat on phones.
+    8. **Wasm**: content-keyed delayed readback, multi-pass convergence (only where the web needs a readback within a
+       frame). Decided by: passes per frame, time per frame, difference from native.
+13. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
+    music).
