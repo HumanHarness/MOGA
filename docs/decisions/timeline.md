@@ -383,6 +383,9 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   the wgpu engine's next), the gestures are pure (`core/transform-gesture.ts`), and the drag is a held value
   (`studio/features/held-transform.ts`). A motion path drawn on the frame is TB36; `studio/test/transform-box.test.tsx`
   moves the headline of `intro` on the frame and undoes it.
+- **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
+  each keyframe by its ease, the shapes of the prototype; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
+  scale beside its linear X.
 
 ## 7. Interactions
 
@@ -638,7 +641,11 @@ track cannot be deleted.
 
 - **What they are.** Under an open layer, one row per value it can animate (position, scale, rotation, opacity, its
   params…), in the order of its tab; values with keyframes first when opened by the keyframe chip. The lane draws the
-  value's keyframes as diamonds, and a faint line between two keyframes.
+  value's keyframes, and a faint line between two keyframes.
+- **Their shape.** As in After Effects, a keyframe's shape says how the value moves on either side of it, from the ease
+  of the segment that reaches it, or for the first keyframe the segment that leaves it (`core/key-shape.ts`): a sharp
+  diamond for linear, a rounded diamond for an ease (a curve, a cubic Bézier, a spring), a square for hold, a circle for
+  smooth (auto Bézier). The same shapes in the timeline's rows and on the preview panel's keyframe row.
 - **Their header.** Indented under the layer, the value's name and its current value as a number field, then, instead
   of layer row switches: `‹` (previous keyframe of this value), the **keyframe toggle** (filled when a keyframe sits at
   the playhead, hollow otherwise) and `›` (next). An arrow with nothing that way is dimmed.
