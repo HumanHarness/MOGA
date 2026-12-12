@@ -407,10 +407,11 @@ What MOGA takes, as basic building blocks:
    translated or edited text still fits, and a child whose width or opacity animates moves its neighbours every frame.
 3. **Gaps collapse** (Caddis): a child as wide as zero takes its gap with it, so a pill growing from nothing parts the
    words smoothly.
-4. **Bind to a measured size** (next): an expression can read an element's measured size, `size("title").w`, so anything
-   (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
-   an element reads sizes measured before it.
-
+4. **Bind to a measured size** (built): an expression reads `size("id").w` and `.h` (an element's laid-out size) and
+   `.x`, `.y` (where its row or column lays it, from the row's centre), as Caddis wires Text.width, so anything (a Rect,
+   a line, a character standing in a slot) follows a text that grows or is translated. Read in paint order: an
+   element reads what was laid out before it this frame, 0 before that. Keyframes can be written inside an expression
+   (`size("pill").x * [{ at: 0, value: 0 }, …]`) to compute with a value that changes over time.
 5. **A counter** (built): a Text's `value` is written where its text says `{}`, rounded to `digits` places, so a
    progress ring's 0% → 100% is one keyframed number, not a hundred texts.
 

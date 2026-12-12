@@ -708,7 +708,7 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const shows = accent !== 'transparent' || colors.length > 1;
   w.line(
     depth + 1,
-    `<Row id="pill" ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${str(accent)}` : ''}>`,
+    `<Row id=${str(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${str(accent)}` : ''}>`,
   );
   if (shows)
     colors.forEach((col, j) => {
@@ -1635,27 +1635,27 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
 
   const W = Number(P(n0).w) || 100,
     H = Number(P(n0).h) || 100;
-  // slotOf: stand in a pill headline's slot, shifted sideways by where its line puts it (worked out from the words'
-  // widths here, as the engine guesses them: to be bound to the measured line)
-  let slot = 0;
+  // slotOf: stand in a pill headline's slot, shifted sideways by where its line lays the pill, as measured this frame
+  // (size("<line>-pill").x, from the line's centre), and eased in and out of it by slotMix
+  let slotLine = '';
   if (a(n0, 'slotOf')) {
     const line = w.c.groups.flatMap((g) => g.layers).find((x) => (x as any).props?.attrs?.slotId === a(n0, 'slotOf'));
-    const la = (line as any)?.props?.attrs ?? {};
-    const fsz = Number(la.fontSize) || 100,
-      tr = Number(la.tracking ?? -0.03);
-    const wide = (s: unknown) => {
-      const t = String(s ?? '').replace(/​/g, '');
-      return guessWidth(t, fsz) + Array.from(t).length * tr * fsz;
-    };
-    if (line) {
-      slot = (wide(la.before) - wide(la.after)) / 2;
-      why('kiko-agent slotOf estimated from the words');
-    } else why(`kiko-agent slotOf "${a(n0, 'slotOf')}" not found`);
+    if (line) slotLine = line.id;
+    else why(`kiko-agent slotOf "${a(n0, 'slotOf')}" not found`);
   }
-  const slotX = (n: number) => (slot + nm(n, 'slotBase')) * clamp(nm(n, 'slotMix', 1)) * (100 / W);
+  const inner = (s: string | null, d: string) => (s ? s.slice(s.indexOf('{') + 1, -1) : d);
+  const slotAttr = slotLine
+    ? `x={(t) => (size(${str(`${slotLine}-pill`)}).x + ${inner(
+        attr('v', (n) => nm(n, 'slotBase'), n0, n1, fps, t0),
+        '0',
+      )}) * ${inner(
+        attr('v', (n) => clamp(nm(n, 'slotMix', 1)), n0, n1, fps, t0),
+        '1',
+      )} * ${num(100 / W)}}`
+    : '';
   L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="box" x={${num(-W / 2)}} y={${num(-H / 2)}} scaleX={${num(W / 100)}} scaleY={${num(H / 100)}}>`);
-  L(2, `<Group id="slot" ${A('x', slotX, 0)}>`);
+  L(2, `<Group id="slot" ${slotAttr}>`);
   // the disc behind it
   const disc = (n: number) => clamp(nm(n, 'disc'));
   if ([...Array(n1 - n0 + 1).keys()].some((k) => disc(n0 + k) > 0.01))

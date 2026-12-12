@@ -433,6 +433,32 @@ pub enum Expr {
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
+    /// `size("id").w` (h, x, y): an element's size as laid out this frame, and where its row or column lays it (from
+    /// the row's centre); 0 until it has been laid out this frame
+    Size(Arc<str>, usize),
+}
+
+thread_local! {
+    /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
+    static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
+}
+
+/// An element's place and size as laid out so far this frame (`size("id")`).
+fn laid_of(id: &str, field: usize) -> f64 {
+    LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+}
+
+fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
+    LAID.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(Arc::from(id)).or_insert([0.0; 4]);
+        if let Some([px, py]) = x {
+            e[0] = px;
+            e[1] = py;
+        }
+        e[2] = size[0];
+        e[3] = size[1];
+    });
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -481,6 +507,8 @@ const FUNCS: &[(&str, Func, usize)] = &[
 pub struct Program {
     code: Vec<Inst>,
     keys: Vec<Arc<Vec<Key>>>,
+    /// the elements it reads the laid-out size of
+    names: Vec<Arc<str>>,
     /// as written, for an instance to put its values in
     expr: Expr,
     /// reads a component's parameter, so it is only complete inside an instance
@@ -501,12 +529,23 @@ enum Inst {
     Neg,
     Bin(Op),
     Call(Func),
+    /// a laid-out size from the program's table of names, and which of x, y, w, h
+    Size(usize, usize),
 }
 
 impl Program {
     pub fn new(e: &Expr) -> Program {
-        fn emit(e: &Expr, code: &mut Vec<Inst>, keys: &mut Vec<Arc<Vec<Key>>>) {
+        fn emit(
+            e: &Expr,
+            code: &mut Vec<Inst>,
+            keys: &mut Vec<Arc<Vec<Key>>>,
+            names: &mut Vec<Arc<str>>,
+        ) {
             match e {
+                Expr::Size(id, f) => {
+                    code.push(Inst::Size(names.len(), *f));
+                    names.push(id.clone());
+                }
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
                 Expr::I => code.push(Inst::I),
@@ -517,29 +556,34 @@ impl Program {
                     keys.push(k.clone());
                 }
                 Expr::Neg(a) => {
-                    emit(a, code, keys);
+                    emit(a, code, keys, names);
                     code.push(Inst::Neg);
                 }
                 Expr::Bin(op, a, b) => {
-                    emit(a, code, keys);
-                    emit(b, code, keys);
+                    emit(a, code, keys, names);
+                    emit(b, code, keys, names);
                     code.push(Inst::Bin(*op));
                 }
                 Expr::Call(f, args) => {
-                    args.iter().for_each(|a| emit(a, code, keys));
+                    args.iter().for_each(|a| emit(a, code, keys, names));
                     code.push(Inst::Call(*f));
                 }
             }
         }
         let written = e.clone();
         let e = e.fold();
-        let (mut code, mut keys) = (vec![], vec![]);
-        emit(&e, &mut code, &mut keys);
+        let (mut code, mut keys, mut names) = (vec![], vec![], vec![]);
+        emit(&e, &mut code, &mut keys, &mut names);
         Program {
             uses_arg: e.has(&|x| matches!(x, Expr::Arg(_))),
             expr: written,
             keys,
-            uses_t: code.contains(&Inst::T) || code.iter().any(|i| matches!(i, Inst::Keys(_))),
+            names,
+            // a laid-out size changes as the frame does, as time does
+            uses_t: code.contains(&Inst::T)
+                || code
+                    .iter()
+                    .any(|i| matches!(i, Inst::Keys(_) | Inst::Size(..))),
             uses_i: code.contains(&Inst::I),
             code,
         }
@@ -553,6 +597,7 @@ impl Program {
                 Inst::T => st.push(t),
                 Inst::I => st.push(i),
                 Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
+                Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Neg => {
                     let a = st.pop().unwrap_or(0.0);
                     st.push(-a);
@@ -656,6 +701,7 @@ impl Expr {
             Expr::T => t,
             Expr::I | Expr::Arg(_) => 0.0,
             Expr::Keys(k) => sample(k, t),
+            Expr::Size(id, f) => laid_of(id, *f),
             Expr::Neg(a) => -a.eval(t),
             Expr::Bin(op, a, b) => bin(*op, a.eval(t), b.eval(t)),
             Expr::Call(f, args) => {
@@ -2358,6 +2404,53 @@ impl Compiler<'_, '_> {
                 }
                 Some(Expr::Arg(k))
             }
+            // size("id").w: an element's laid-out size (w, h) or where its row lays it (x, y)
+            Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "size")) =>
+            {
+                let Expression::CallExpression(c) = &m.object else {
+                    unreachable!()
+                };
+                let id = match c
+                    .arguments
+                    .first()
+                    .and_then(|a| a.as_expression())
+                    .map(unparen)
+                {
+                    Some(Expression::StringLiteral(s)) if c.arguments.len() == 1 => {
+                        s.value.as_str().unwrap_or("").to_owned()
+                    }
+                    _ => {
+                        return bad(
+                            self,
+                            "`size` takes an element's id, as `size(\"title\").w`",
+                            c.span,
+                            None,
+                        );
+                    }
+                };
+                let Some(f) = ["x", "y", "w", "h"]
+                    .iter()
+                    .position(|k| *k == m.property.name.as_str())
+                else {
+                    return bad(
+                        self,
+                        "`size(…)` has x, y (where its row lays it), w and h",
+                        m.property.span,
+                        None,
+                    );
+                };
+                Some(Expr::Size(Arc::from(id.as_str()), f))
+            }
+            // keyframes inside an expression: a value that changes over time, to compute with
+            Expression::ArrayExpression(arr) => {
+                let before = self.out.editable.len();
+                let k = self.keys(arr, spec, el, "");
+                self.out.editable.truncate(before);
+                match k? {
+                    Param::Keys(k) => Some(Expr::Keys(Arc::new(k))),
+                    _ => None,
+                }
+            }
             Expression::StaticMemberExpression(m)
                 if matches!(&m.object, Expression::Identifier(o) if o.name == "Math")
                     && m.property.name == "PI" =>
@@ -2457,7 +2550,7 @@ impl Compiler<'_, '_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses and the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand",
+                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
                 other.span(),
                 None,
             ),
@@ -2911,6 +3004,8 @@ impl Comp {
     }
 
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
+        // nothing is laid out yet this frame: size("id") reads 0 until its row lays it
+        LAID.with(|m| m.borrow_mut().clear());
         let mut items = vec![];
         let at = At {
             fps: self.fps,
@@ -3794,9 +3889,12 @@ impl Node {
                     + sz[cross] / 2.0
                     - centre[cross];
                 pos += sz[main];
+                // size("id"): where it is laid (its box's centre, from the row's centre) and how big
+                lay(&c.id, Some([o[0] + centre[0], o[1] + centre[1]]), *sz);
                 (*c, o)
             })
             .collect();
+        lay(&self.id, None, size);
         (slots, size)
     }
 
@@ -4715,6 +4813,28 @@ export default (
             })
             .collect();
         assert_eq!(kinds, ["grade 0 0.5", "draw", "pop", "draw"]);
+    }
+
+    #[test]
+    fn an_expression_reads_where_a_row_lays_an_element() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Row id="line" x={200} y={100} gap={10}>
+      <Rect id="a" w={100} h={20} fill="#000" />
+      <Rect id="slot" w={40} h={20} fill="#000" />
+    </Row>
+    <Rect id="follow" x={(t) => size("slot").x * [{ at: 0, value: 0 }, { at: 1, value: 2 }]} y={(t) => size("line").w} w={4} h={4} fill="#000" />
+  </Composition>
+);"##;
+        let r = compile(src);
+        assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+        let comp = r.comp.unwrap();
+        let last = |t: f64| match comp.frame(t).items.last() {
+            Some(Item::Box { place, .. }) => (place.x, place.y),
+            i => panic!("{i:?}"),
+        };
+        // the row is 150 wide; the slot's centre (130) is 55 right of the row's (75); the factor is 1 at t = 0.5
+        assert_eq!(last(0.5), (55.0, 150.0));
     }
 
     #[test]
