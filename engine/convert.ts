@@ -219,7 +219,8 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
   for (const ch of g.children) {
     if (ch.group) {
       const sub = groups.get(ch.group)!;
-      w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start)}} duration={${num(sub.end - sub.start)}}>`);
+      // a group's start is in its container's time, which a group starts at its own start
+      w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(sub.end - sub.start)}}>`);
       if (sub.transform) w.missing.push({ id: sub.id, why: 'group placement' });
       group(w, sub, depth + 1);
       w.line(depth, '</Group>');
@@ -247,7 +248,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     };
   const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d);
   if (windowed) {
-    w.line(depth, `<Group id=${str(l.id + '@time')} start={${num(n0 / fps)}} duration={${num((n1 + 1 - n0) / fps)}} offset={${num(n0 / fps - l.start)}}>`);
+    w.line(
+      depth,
+      `<Group id=${str(l.id + '@time')} start={${num(n0 / fps - g.start)}} duration={${num((n1 + 1 - n0) / fps)}} offset={${num(n0 / fps - l.start)}}>`,
+    );
     depth++;
   }
   const p0 = P(n0);
@@ -468,6 +472,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -741,6 +746,37 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
   }
   w.line(depth + 1, '</Row>');
   w.line(depth, '</Row>');
+}
+
+/**
+ * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Its
+ * radial gradients (full at the corner, clear at 70% of their radii) are drawn as blurred ellipses, which fall off
+ * alike; its 6%-white dot grid (a dot every W/480 px) is left out.
+ */
+function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const W = Number(P(n0).w) || 1920,
+    H = Number(P(n0).h) || 1080;
+  const g = (n: number) => Math.max(0, Number(a(n, 'glow') ?? 1));
+  const b = (n: number) => 1 + 0.04 * Math.sin((n / fps - t0) * 1.3);
+  w.missing.push({ id: l.id, why: 'night-ground dot grid' });
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Rect id="ground" w={${num(W)}} h={${num(H)}} fill="#010d06" />`);
+  for (const [id, cx, cy, rx, ry, alpha] of [
+    ['glow-a', -W / 2, H / 2, 0.4, 0.55, 0.8],
+    ['glow-b', W / 2, -H / 2, 0.34, 0.46, 0.6],
+  ] as const) {
+    // the gradient's radii; an ellipse 0.7 of them across, blurred by a fifth of them, fades as it does
+    const at = [
+      attr('w', (n) => rx * W * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
+      attr('h', (n) => ry * H * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
+      attr('blur', (n) => Math.min(rx * W, ry * H) * b(n) * 0.22, n0, n1, fps, t0),
+      attr('opacity', (n) => Math.min(1, g(n)), n0, n1, fps, t0, 1),
+    ];
+    w.line(depth + 1, `<Ellipse id=${str(id)} x={${num(cx)}} y={${num(cy)}} ${at.join(' ')} fill=${str(`rgba(11, 90, 56, ${alpha})`)} />`);
+  }
+  w.line(depth, '</Group>');
 }
 
 /** Points along a Catmull-Rom curve through pts, SPAN per span, as core/depth.ts smooth draws a line in depth. */
