@@ -128,6 +128,12 @@ Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 a
 storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
 same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
 
+The page compiles and samples the source in Wasm, as natively, and draws into the canvas's preferred format. On the
+Mac mini (M2 Pro) the 1,331-shape poster plays at 194.6 fps in Chromium (5.05 ms of script per frame; the DOM stage
+manages 21 fps) and at WebKit's 72 fps requestAnimationFrame cap (5.58 ms; the DOM stage manages 5.8 fps). Script
+per frame is about twice the native CPU time (2.6 ms); caching segments that do not change between frames and Wasm
+SIMD are where to take it next.
+
 ## Components and code: the engine's own element format
 
 The 317 component elements are not made to work. A component that builds its own DOM is not drawn by the engine, and
