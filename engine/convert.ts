@@ -266,7 +266,7 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     const cam = g.camera;
     const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
     // a focus that follows an element ("@hero") is that element's depth when it starts there (checked on every frame
-    // below, as all authored keys are), until the engine reads focus="@id"
+    // below, as all authored keys are), until it is written as a live key reading depthOf("id")
     const zOf = (v: unknown, at: number) => {
       const id = typeof v === 'string' ? FOCUS_REF.exec(v)?.[1] : undefined;
       return id === undefined ? v : (zAt(c, id, at) ?? 0);
@@ -282,15 +282,22 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
       : cam;
     // its keys as the author wrote them, when they draw every frame as core does
     const C = (k: string, d: number, f: Track) => attr(k, f, n0, n1, fps, g.start, d, authoredKeys(keyed, k, c, theme, g.start));
+    // the engine's camera stands at its eye, `lens` in front of core's z (life size at z 0), and focuses a distance
+    // ahead of that eye (docs/decisions/camera.md, points 2 and 4); the authored keys carry over when the lens holds
+    const lens = (n: number) => Number(p(n).lens) || 0;
+    let held: number | null = lens(n0);
+    for (let n = n0; n <= n1 && held !== null; n++) if (lens(n) !== held) held = null;
+    const eye = (n: number) => (Number(p(n).z) || 0) + lens(n);
+    const zKeys = held === null ? null : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({ ...k, value: k.value + held! })) ?? null);
     const a = [
       C('x', 0, (n) => Number(p(n).x) || 0),
       C('y', 0, (n) => Number(p(n).y) || 0),
-      C('z', 0, (n) => Number(p(n).z) || 0),
-      C('lens', 0, (n) => Number(p(n).lens) || 0),
+      attr('z', eye, n0, n1, fps, g.start, held ?? undefined, zKeys),
+      C('lens', 0, lens),
       C('zoom', 1, (n) => (p(n).zoom === undefined ? 1 : Number(p(n).zoom))),
       C('roll', 0, (n) => Number(p(n).roll) || 0),
       C('aperture', 0, (n) => Number(p(n).aperture) || 0),
-      C('focus', 0, (n) => Number(p(n).focus) || 0),
+      attr('focusDistance', (n) => eye(n) - (Number(p(n).focus) || 0), n0, n1, fps, g.start, held ?? undefined, null),
     ].filter(Boolean);
     const shutter = Number(p(n0).motionBlur) || 0;
     if (shutter) a.push(`shutter={${num(shutter)}}`);
