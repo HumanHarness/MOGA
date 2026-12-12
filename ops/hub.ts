@@ -197,11 +197,10 @@ export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`,
 /** One package as info gives it, with what this project has of it: the package (imported, as search says) and, of a
  * bundle's items, each one brought in (imported), and what hub_import takes to bring just that one in (import). */
 export async function infoFor(p: Project, name: string) {
-  const r = await info(name);
+  const { items, ...r } = await info(name);
   const rec = bundleRecords(p)[r.name];
   const own = Object.entries(records(p)).find(([, x]) => x.name === r.name);
   const imported = own ? { tag: own[0], version: own[1].version } : rec ? { tag: rec.folder, version: rec.version } : undefined;
-  const items = r.items;
   return {
     ...r,
     ...(imported ? { imported } : {}),

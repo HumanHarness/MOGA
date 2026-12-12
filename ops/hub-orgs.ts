@@ -1,6 +1,7 @@
 // Organizations on MOGA Hub (hub/orgs.ts, docs/decisions/hub.md#organizations), as this computer asks for them: a space
 // several people share, with its members, invitations, roles, seats and use. The operations are registry/orgs.ts.
 import { authed, call, token } from './hub.ts';
+import type { TestCheckoutResult } from './hub-billing.ts';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 /** One of your organizations, as the list shows it. */
@@ -67,7 +68,7 @@ const at = (id: string) => `/v1/orgs/${encodeURIComponent(id)}`;
 export const orgs = () => send<{ orgs: OrgCard[] }>('/v1/me/orgs', 'GET');
 export const org = (id: string) => send<Org>(at(id), 'GET');
 export const createOrg = (name: string, buy: OrgBuy = {}) => send<Org & { checkout: unknown; note?: string }>('/v1/orgs', 'POST', { name, ...buy });
-export const orgCheckout = (id: string, buy: OrgBuy) => send<Record<string, unknown>>(`${at(id)}/checkout`, 'POST', buy);
+export const orgCheckout = (id: string, buy: OrgBuy) => send<TestCheckoutResult>(`${at(id)}/checkout`, 'POST', buy);
 export const orgCancel = (id: string) => send<{ id: string; canceling: true; until: string | null }>(`${at(id)}/cancel`, 'POST', {});
 export const renameOrg = (id: string, name: string) => send<Org>(at(id), 'PATCH', { name });
 export const deleteOrg = (id: string) => send<{ id: string; deleted: true }>(at(id), 'DELETE');

@@ -44,6 +44,8 @@ import { shareInputs, type ShareResults } from './share-rpc.ts';
 import { cloudRenderInputs, type CloudRenderResults } from './cloud-renders-rpc.ts';
 import { usageInputs, type UsageResults } from './usage-rpc.ts';
 import { orgInputs, type OrgResults } from './org-rpc.ts';
+import { billingInputs, type BillingResults } from './billing-rpc.ts';
+import { marketInputs, type MarketResults } from './market-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
@@ -52,6 +54,7 @@ import { frameInputs, type FrameResults } from './frame-rpc.ts';
 import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
 import { chatTurnInputs, type ChatTurnResults } from './chat-turn-rpc.ts';
 import { modelInputs, type ModelResults } from './model-rpc.ts';
+import { settingsInputs, type SettingsResults } from './settings-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -111,6 +114,8 @@ export const rpcInputs = {
   ...cloudRenderInputs,
   ...usageInputs,
   ...orgInputs,
+  ...billingInputs,
+  ...marketInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
@@ -119,6 +124,7 @@ export const rpcInputs = {
   ...chatStoreInputs,
   ...chatTurnInputs,
   ...modelInputs,
+  ...settingsInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -333,6 +339,8 @@ export type RpcResults = CurvePresetResults &
   CloudRenderResults &
   UsageResults &
   OrgResults &
+  BillingResults &
+  MarketResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
@@ -341,6 +349,7 @@ export type RpcResults = CurvePresetResults &
   ChatStoreResults &
   ChatTurnResults &
   ModelResults &
+  SettingsResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {

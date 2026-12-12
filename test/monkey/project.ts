@@ -8,7 +8,7 @@ import type { Doc } from '../../core/types.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
 import { ASSETS, CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS } from './fixture.ts';
-import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
+import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Past, type Rand, type State, type Step } from './catalogue.ts';
 import { TEMPLATE } from './asset-ops.ts';
 import type { Layer } from '../../core/types.ts';
 
@@ -110,6 +110,21 @@ export async function monkeyProject(media: Media) {
         .filter((f) => f.endsWith('.json'))
         .map((f) => [f.slice(0, -5), (JSON.parse(fs.readFileSync(path.join(dir, 'assets', f), 'utf8')) as { type: string }).type]),
     );
+  /** The last few changes since the project was made, with the elements each changed. */
+  const past = async (): Promise<Past[]> => {
+    const commits = ((await registry.run('history', { limit: 6 }, ctx)) as { id: string }[]).filter((c) => !setup.has(c.id)).slice(0, 4);
+    return Promise.all(
+      commits.map(async (c) => ({ id: c.id, units: ((await registry.run('changes', { commit: c.id }, ctx)) as { units: Past['units'] }).units })),
+    );
+  };
+  /** The files history keeps (compositions, assets, moga.json and the project's tokens), as one string. */
+  const tracked = () =>
+    [
+      ...names().map((n) => n + '\n' + read(n)),
+      ...Object.keys(assets()).map((n) => n + '\n' + fs.readFileSync(path.join(dir, 'assets', n + '.json'), 'utf8')),
+      fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'),
+      tokenFile(),
+    ].join('\0');
   const table = () => {
     const f = path.join(dir, 'library', 'media.json');
     return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as State['table']) : {};
@@ -144,6 +159,7 @@ export async function monkeyProject(media: Media) {
           return `${f}=${st.size}-${Math.round(st.mtimeMs)}`;
         }),
       ].join('\0'),
+    tracked,
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
       const history = (await registry.run('undo_state', {}, ctx)) as { undo: { id: string } | null; redo: unknown };
@@ -162,15 +178,19 @@ export async function monkeyProject(media: Media) {
         missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
         variants,
         undoable: history.undo && !setup.has(history.undo.id) ? 1 : 0,
+        past: await past(),
         redoable: history.redo ? 1 : 0,
       };
       const next = nextStep(s, r);
       const { operation, element, step } = next;
       const label = `step ${i} ${operation.category}.${operation.name}${element ? ' on ' + element.id : ''}: ${JSON.stringify(step.input, (k, v) => (k === 'data' ? `<${String(v).length} base64>` : v))}`;
+      const was = operation.refused && tracked();
       try {
         if (step.op === OUTSIDE) outside(dir, step.input as Outside);
         else await registry.run(step.op, step.input, ctx);
       } catch (e) {
+        // a refusal it must meet, and one that changed nothing, is a step too
+        if (operation.refused?.test((e as Error).message) && tracked() === was) return { ...next, label: `${label} (refused, as it must be)` };
         throw new Error(`${label} was refused: ${(e as Error).message}`, { cause: e });
       }
       return { ...next, label };

@@ -15,7 +15,7 @@ import { Icon } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { CircularProgress } from '../ui/progress';
 import { LOOK } from '../ui/labels';
-import { op } from '../api';
+import { rpc } from '../api';
 import { ask as cachedAsk, kept } from '../query';
 import { launching, mode, refresh, tell } from '../store';
 import { bind, here } from '../scope';
@@ -85,11 +85,12 @@ export type Items = {
 export const keyOf = (i: HubItem) => i.sha256 ?? `${i.package.name} ${i.kind}:${i.name}`;
 
 async function searchItems(m: Items, next = false) {
+  const w = here();
   const ask = next ? m.asked.n : ++m.asked.n;
   const offset = next ? (m.found()?.length ?? 0) : 0;
   const f = m.filter();
   const input = {
-    ...(isMediaFilter(f) ? { kind: 'media', ...MEDIA_FILTERS[f] } : f === 'any' ? {} : { kind: f }),
+    ...(isMediaFilter(f) ? { kind: 'media' as const, ...MEDIA_FILTERS[f] } : f === 'any' ? {} : { kind: f }),
     query: m.q().trim(),
     sort: m.sort(),
     limit: m.limit,
@@ -107,7 +108,7 @@ async function searchItems(m: Items, next = false) {
   const before = next ? undefined : kept<{ items: HubItem[] }>(key);
   if (before) show(before);
   try {
-    const r = await cachedAsk(key, () => op<{ items: HubItem[] }>('hub_items', input));
+    const r = await cachedAsk(key, () => rpc('hub_items', input, w));
     if (ask !== m.asked.n) return;
     show(r);
   } catch (e) {

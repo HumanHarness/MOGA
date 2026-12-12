@@ -16,7 +16,7 @@ import { LinearProgress } from '../ui/progress';
 import { Picture } from '../ui/surface';
 import { fraction, hubJob, openProjectFromHub, size, status, stopJob, type Job } from './imports';
 import { concentric } from '../ui/shape';
-import { rpc, op, WEB } from '../api';
+import { rpc, WEB } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
@@ -26,7 +26,7 @@ import { exportProject, packProject } from './projects';
 import { openProjectSettings } from './project-settings';
 import { startPublishWhole } from './publish';
 import { sharePublicly } from './public-share';
-import type { HubCard } from './online';
+import type { HubCard, HubSort } from './online';
 import { OFFICIAL_SAMPLES, officialSample } from './sample';
 import { RightMenu } from '../ui/menu';
 import { cloudMenu, exploreMenu } from './launch-menus';
@@ -193,7 +193,7 @@ type Discover = (typeof DISCOVER)[number]['id'];
 const discover = signal<Discover>('picks');
 /** The hot tag 发现项目 is narrowed to ('' none). */
 const exploreTag = signal('');
-const SORT: Record<Discover, string> = { picks: 'downloads', hot: 'hot', rising: 'rising', updated: 'updated', opens: 'downloads' };
+const SORT: Record<Discover, HubSort> = { picks: 'downloads', hot: 'hot', rising: 'rising', updated: 'updated', opens: 'downloads' };
 /** A page of 发现项目: as many as a row or two of cards. */
 const PAGE = 8;
 /** The person's cloud projects shown before 更多. */
@@ -205,7 +205,7 @@ export type Mine = { projects: OwnCard[]; used: number; quota: number | null };
 const exploreKey = () => ['hub_search', 'project', discover(), exploreTag()] as const;
 /** One page of the Marketplace's projects in the order picked; the official samples are pinned apart (below). */
 const explorePage = (by: Discover, tag: string) => (offset: number) =>
-  op<{ packages: HubCard[] }>('hub_search', { kind: 'project', sort: SORT[by], limit: PAGE, ...(offset ? { offset } : {}), ...(tag ? { tag } : {}) }).then(
+  rpc('hub_search', { kind: 'project', sort: SORT[by], limit: PAGE, ...(offset ? { offset } : {}), ...(tag ? { tag } : {}) }).then(
     (r) => (r.packages.length && (hubHas.set(true), 0), r.packages),
   );
 /** The Marketplace's projects, page by page, kept per filter: a filter picked again shows its pages at once. */
@@ -230,7 +230,7 @@ function loadExplore() {
 export const loadDiscover = () => {
   const name = officialSample();
   pinnedSample.to(['hub_info', name], () =>
-    op<HubCard>('hub_info', { name }).then(
+    rpc('hub_info', { name }).then(
       (c) => (hubHas.set(true), c),
       () => null,
     ),
