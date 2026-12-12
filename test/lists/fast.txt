@@ -175,6 +175,7 @@ test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
 test/near.test.ts
+test/node-edits.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
