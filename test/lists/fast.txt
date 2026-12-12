@@ -108,6 +108,7 @@ test/industrial-ui.test.ts
 test/inertia.test.ts
 test/infra-cost.test.ts
 test/isolate.test.ts
+test/key-pick.test.ts
 test/keyframe-sync.test.ts
 test/kinetic-type.test.ts
 test/labels.test.ts

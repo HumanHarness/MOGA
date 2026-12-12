@@ -1,9 +1,11 @@
 // The timeline's operations (docs/decisions/timeline.md §5): each writes the times a gesture on the timeline means,
 // in one commit, and keeps the invariants of §3. Part of the operation registry (DP6); inputs in core/timeline-edit-rpc.ts.
-import { mutateComposition } from './editing.ts';
+import { elementOf, mutateComposition, paramTarget } from './editing.ts';
+import { elementParams, paramSegments, type Stop } from '../../core/params.ts';
 import { MG, type Project } from '../project.ts';
 import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
+import type { Context } from '../context.ts';
 import { isTrackComposition, trackIssues, trackLabels } from '../../core/tracks.ts';
 import type { TimedElement, TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Time } from '../../core/types.ts';
@@ -310,4 +312,80 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       return { elements: done };
     },
   }),
+  rpcOperation('move_keyframes', {
+    fr: 'FR1',
+    description:
+      "Move keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start), all by the same number of frames (by, signed). Several values and elements in one change. Refused onto a keyframe of the same value that does not move, earlier to before the element's start, or on a locked element. base: the version it was worked out on.",
+    mutates: true,
+    run: (ctx, i) =>
+      keyframesEdit(ctx, i.composition, i.keys, i.base, (stops, ts, fps, where) => {
+        const f = (t: number) => Math.round(t * fps);
+        const moving = new Set(ts.map(f));
+        const stay = stops.filter((s) => !moving.has(f(s.t)));
+        const moved = stops.filter((s) => moving.has(f(s.t))).map((s) => ({ ...s, t: (f(s.t) + i.by) / fps }));
+        for (const m of moved) {
+          if (m.t < 0 && i.by < 0) throw new Error(`${where}: a keyframe would move before the element's start`);
+          if (stay.some((s) => f(s.t) === f(m.t))) throw new Error(`${where}: a keyframe would land on another at ${m.t.toFixed(3)} s`);
+        }
+        return [...stay, ...moved].sort((a, b) => a.t - b.t);
+      }),
+  }),
+  rpcOperation('delete_keyframes', {
+    fr: 'FR1',
+    description:
+      "Delete keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start). Several values and elements in one change; a value left with none rests where it was set. Refused on a locked element. base: the version it was worked out on.",
+    mutates: true,
+    run: (ctx, i) =>
+      keyframesEdit(ctx, i.composition, i.keys, i.base, (stops, ts, fps) => {
+        const gone = new Set(ts.map((t) => Math.round(t * fps)));
+        return stops.filter((s) => !gone.has(Math.round(s.t * fps)));
+      }),
+  }),
 ];
+
+/** Rewrites the keyframes of the values `keys` name, each value's at once (`next` from its stops and its picked
+ * moments), in one change. Every named keyframe must be there. */
+function keyframesEdit(
+  ctx: Context,
+  composition: string,
+  keys: { element: string; value: string; t: number }[],
+  base: string | undefined,
+  next: (stops: Stop[], ts: number[], fps: number, where: string) => Stop[],
+) {
+  const raw = ctx.project.get('compositions', composition) as Doc;
+  const c = ctx.project.compiled({ composition });
+  const fps = c.meta.fps;
+  const ids = MG.elementNames(raw);
+  const by = new Map<string, Map<string, number[]>>();
+  for (const k of keys) {
+    const id = ids.get(k.element) ?? k.element;
+    const vs = by.get(id) ?? by.set(id, new Map()).get(id)!;
+    vs.set(k.value, [...(vs.get(k.value) ?? []), k.t]);
+  }
+  checkBase(ctx.project, composition, base, (doc) => [...by.keys()].map((id) => MG.findElement(doc, id)?.el.anim ?? null));
+  const plans = [...by].map(([id, values]) => {
+    const el = elementOf(raw, id);
+    if (el.locked) throw new Error(`"${id}" is locked: unlock it first (set_layers locked false)`);
+    const l = paramTarget(c, id, raw);
+    const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
+    const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, fps, c.tokens, [], el.anim);
+    return {
+      id,
+      changes: [...values].map(([name, ts]) => {
+        const p = params.find((x) => x.name === name);
+        if (!p?.keyable) throw new Error(`"${id}" has no keyframed value "${name}"`);
+        const stops = ('stops' in p ? (p.stops as Stop[]) : []) ?? [];
+        for (const t of ts) if (!stops.some((s) => Math.round(s.t * fps) === Math.round(t * fps))) throw new Error(`"${id}" ${name} has no keyframe at ${t} s`);
+        return { prop: p.prop, stops: next(stops, ts, fps, `"${id}" ${name}`) };
+      }),
+    };
+  });
+  mutateComposition(ctx, composition, (d) => {
+    for (const plan of plans) {
+      const el = elementOf(d, plan.id);
+      for (const ch of plan.changes) el.anim = [...(el.anim ?? []).filter((g) => g.prop !== ch.prop), ...paramSegments(ch.prop, ch.stops)];
+      if (!el.anim?.length) delete el.anim;
+    }
+  });
+  return { keys: keys.length };
+}
