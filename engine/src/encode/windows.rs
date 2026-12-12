@@ -334,7 +334,7 @@ impl Sound {
         }
     }
 
-    /// Writes the samples that start before `until` (ticks); the film ends at `end`, where the sound is cut.
+    /// Writes the samples that end by `until` (ticks); the film ends at `end`, where the sound is cut.
     fn write(&mut self, writer: &IMFSinkWriter, until: i64, end: i64) -> Result<(), String> {
         let first = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
         let bytes_per_tick = (AUDIO_RATE * 2 * AUDIO_CHANNELS) as f64 / TICKS as f64;
@@ -363,7 +363,10 @@ impl Sound {
                     self.done = true;
                     break;
                 }
-                if at >= until {
+                // a sample that runs past the frame written is held for a later one (the resampled samples of a wav
+                // are long: written whole, the last ran 117 ms past the film's end on BEAR-PC); at the film's end it
+                // is cut below
+                if at + length > until && until < end {
                     self.held = Some(sample);
                     break;
                 }
