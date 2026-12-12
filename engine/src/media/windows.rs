@@ -7,16 +7,18 @@
 //!
 //! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
-use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, err, timing_of};
+use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
 use std::path::Path;
 use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{
-    IMF2DBuffer, IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALID_POSITION,
-    MF_E_TOPO_CODEC_NOT_FOUND, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
-    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
-    MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFCreateAttributes, MFCreateMediaType,
-    MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFStartup, MFVideoFormat_RGB32,
+    IMF2DBuffer, IMF2DBuffer2, IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader,
+    MF_E_INVALID_POSITION, MF_E_TOPO_CODEC_NOT_FOUND, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_VIDEO_ROTATION,
+    MF_MT_YUV_MATRIX, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+    MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+    MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION,
+    MF2DBuffer_LockFlags_Read, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
+    MFMediaType_Video, MFSTARTUP_FULL, MFStartup, MFVideoFormat_NV12, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -100,6 +102,16 @@ fn reader(path: &Path, decode: bool) -> Result<IMFSourceReader, Open> {
     }
 }
 
+/// The part of a frame shown (MF_MT_MINIMUM_DISPLAY_APERTURE, an MFVideoArea: offsets, then width and height), when
+/// the type says.
+fn aperture(t: &IMFMediaType) -> Option<(u32, u32)> {
+    let mut area = [0u8; 16];
+    unsafe { t.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut area, None) }.ok()?;
+    let w = i32::from_le_bytes(area[8..12].try_into().ok()?);
+    let h = i32::from_le_bytes(area[12..16].try_into().ok()?);
+    Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?))
+}
+
 fn frame_size(t: &IMFMediaType) -> Result<(u32, u32), Error> {
     let v = unsafe { t.GetUINT64(&MF_MT_FRAME_SIZE) }.map_err(mf)?;
     Ok(((v >> 32) as u32, v as u32))
@@ -157,7 +169,16 @@ impl Backend for MediaFoundation {
                 .collect(),
         );
         // the advanced video processor turns the picture upright itself (MF_MT_VIDEO_ROTATION): no turn is left to do
-        let size = frame_size(&unsafe { decode.GetCurrentMediaType(STREAM) }.map_err(mf)?)?;
+        let nv12 = as_nv12(&decode);
+        let now = unsafe { decode.GetCurrentMediaType(STREAM) }.map_err(mf)?;
+        let size = frame_size(&now)?;
+        // an NV12 frame may be stored taller than it is shown (1088 rows for 1080): the rows shown
+        let size = match aperture(&now) {
+            Some((w, h)) if nv12.is_some() && w <= size.0 && h <= size.1 && w > 0 && h > 0 => {
+                (w & !1, h & !1)
+            }
+            _ => size,
+        };
         Ok(Box::new(Clip {
             reader: decode,
             start,
@@ -166,7 +187,42 @@ impl Backend for MediaFoundation {
             size,
             next: Some(0),
             pool: Pool::default(),
+            nv12,
         }))
+    }
+}
+
+/// Asks the reader for NV12 (`Layout::Nv12`, turned into RGB on the GPU) instead of RGB32, where that keeps the picture
+/// as it was: a clip not turned (the video processor turns RGB32 upright), in limited range. 3 MB a 1080p frame to copy
+/// and upload instead of 8, and no conversion on the CPU. Its matrix as the decoder says; unsaid, BT.709 from 720 lines
+/// up, as the video processor's own conversion took it. None, the reader left at RGB32.
+fn as_nv12(r: &IMFSourceReader) -> Option<YuvMatrix> {
+    unsafe {
+        let native = r.GetNativeMediaType(STREAM, 0).ok()?;
+        if native.GetUINT32(&MF_MT_VIDEO_ROTATION).unwrap_or(0) != 0
+            || native.GetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE).unwrap_or(2) == 1
+        {
+            return None;
+        }
+        let t = MFCreateMediaType().ok()?;
+        t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).ok()?;
+        t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12).ok()?;
+        if r.SetCurrentMediaType(STREAM, None, &t).is_err() {
+            // back to RGB32, which worked
+            let t = MFCreateMediaType().ok()?;
+            t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).ok()?;
+            t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).ok()?;
+            let _ = r.SetCurrentMediaType(STREAM, None, &t);
+            return None;
+        }
+        let now = r.GetCurrentMediaType(STREAM).ok()?;
+        let (_, h) = frame_size(&now).ok()?;
+        Some(match now.GetUINT32(&MF_MT_YUV_MATRIX).unwrap_or(0) {
+            2 => YuvMatrix::Bt601,
+            1 => YuvMatrix::Bt709,
+            _ if h >= 720 => YuvMatrix::Bt709,
+            _ => YuvMatrix::Bt601,
+        })
     }
 }
 
@@ -181,6 +237,8 @@ struct Clip {
     /// buffers of frames let go, to decode the next into: a 1080p frame is 8 MB, and a new one zeroed here and freed on
     /// the drawing thread each frame cost that thread 1.7 ms on BEAR-PC
     pool: Pool,
+    /// the reader puts out NV12 in this matrix ([`as_nv12`]), else RGB32
+    nv12: Option<YuvMatrix>,
 }
 
 /// Which frame a presentation time is: the nearest one.
@@ -215,7 +273,74 @@ impl Clip {
         Ok(())
     }
 
+    /// An NV12 sample's planes, packed: its Y′ rows, then its CbCr rows, which start after the rows the decoder
+    /// allocated (often more than shown: 1088 for 1080).
+    fn copy_out_nv12(&self, sample: &IMFSample, matrix: YuvMatrix) -> Result<Picture, Error> {
+        let (w, h) = (self.size.0 as usize, self.size.1 as usize);
+        let layout = Layout::Nv12(matrix);
+        let mut pixels = self.pool.take(layout.bytes(w as u32, h as u32));
+        let (cw, ch) = (w.div_ceil(2) * 2, h.div_ceil(2));
+        unsafe {
+            let buf = sample.ConvertToContiguousBuffer().map_err(mf)?;
+            let (mut scan0, mut pitch, mut start, mut len) =
+                (std::ptr::null_mut(), 0i32, std::ptr::null_mut(), 0u32);
+            let b2 = buf.cast::<IMF2DBuffer2>().ok();
+            let (base, pitch, len) = match &b2 {
+                Some(b2) => {
+                    b2.Lock2DSize(
+                        MF2DBuffer_LockFlags_Read,
+                        &mut scan0,
+                        &mut pitch,
+                        &mut start,
+                        &mut len,
+                    )
+                    .map_err(mf)?;
+                    (
+                        scan0,
+                        pitch,
+                        len as usize - scan0.offset_from(start) as usize,
+                    )
+                }
+                None => {
+                    buf.Lock(&mut scan0, None, Some(&mut len)).map_err(mf)?;
+                    (scan0, w as i32, len as usize)
+                }
+            };
+            let unlock = || {
+                let _ = match &b2 {
+                    Some(b2) => b2.Unlock2D(),
+                    None => buf.Unlock(),
+                };
+            };
+            let p = pitch as usize;
+            // the luma rows the buffer holds: two thirds of its rows
+            let rows = len / p.max(1) * 2 / 3;
+            if pitch <= 0 || p < w || rows < h || rows * p + ch * p > len {
+                unlock();
+                return Err(err(format!(
+                    "Media Foundation: an NV12 frame of {w}×{h} in {len} bytes at pitch {pitch}"
+                )));
+            }
+            for y in 0..h {
+                let row = std::slice::from_raw_parts(base.add(y * p), w);
+                pixels[y * w..(y + 1) * w].copy_from_slice(row);
+            }
+            let chroma = base.add(rows * p);
+            for y in 0..ch {
+                let row = std::slice::from_raw_parts(chroma.add(y * p), cw);
+                pixels[w * h + y * cw..w * h + (y + 1) * cw].copy_from_slice(row);
+            }
+            unlock();
+        }
+        let mut p = Picture::new(self.size.0, self.size.1, layout, pixels, self.turn);
+        p.pool = Some(self.pool.clone());
+        Ok(p)
+    }
+
     fn copy_out(&self, sample: &IMFSample) -> Result<Picture, Error> {
+        if let Some(m) = self.nv12 {
+            return self.copy_out_nv12(sample, m);
+        }
         let (w, h) = self.size;
         let (w, h) = (w as usize, h as usize);
         let mut pixels = self.pool.take(w * h * 4);

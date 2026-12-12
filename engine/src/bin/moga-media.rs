@@ -201,6 +201,8 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
                 Layout::Bgra8 => [px[2], px[1], px[0]],
                 // the top byte of each 16-bit channel
                 Layout::Rgba16 => [px[1], px[3], px[5]],
+                // luma only: enough to see the frame
+                Layout::Nv12(_) => [px[0]; 3],
             };
             out[(y * sw + x) * 3..(y * sw + x) * 3 + 3].copy_from_slice(&rgb);
         }

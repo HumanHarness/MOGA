@@ -209,6 +209,8 @@ pub struct Renderer {
     /// textures pictures were copied into and no longer drawn, to copy the next ones of their size into: a video's
     /// frames come one a frame, and making a texture for each cost about a millisecond at 1080p
     spare: Vec<wgpu::Texture>,
+    /// the pass that turns NV12 frames into RGB, made when the first comes
+    yuv: Option<crate::yuv::Yuv>,
     frame: u64,
     /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
@@ -422,6 +424,7 @@ impl Renderer {
             sampler,
             textures: HashMap::new(),
             spare: Vec::new(),
+            yuv: None,
             frame: 0,
             presents,
             shader,
@@ -1120,6 +1123,9 @@ impl Renderer {
 
     /// A texture holding a copy of the picture's pixels: a spare one of its size and format, or a new one.
     fn uploaded(&mut self, pic: &crate::media::Picture) -> wgpu::Texture {
+        if let crate::media::Layout::Nv12(matrix) = pic.layout {
+            return self.yuv_texture(pic, matrix);
+        }
         let format = match pic.layout {
             crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
             crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
@@ -1133,16 +1139,18 @@ impl Renderer {
                 wgpu::TextureFormat::Rgba16Unorm
             }
             crate::media::Layout::Rgba16 => wgpu::TextureFormat::Rgba16Float,
+            crate::media::Layout::Nv12(_) => unreachable!("converted above"),
         };
         let size = wgpu::Extent3d {
             width: pic.width.max(1),
             height: pic.height.max(1),
             depth_or_array_layers: 1,
         };
-        let spare = self
-            .spare
-            .iter()
-            .rposition(|t| t.format() == format && t.size() == size);
+        let spare = self.spare.iter().rposition(|t| {
+            t.format() == format
+                && t.size() == size
+                && t.usage() == wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST
+        });
         let texture = match spare {
             Some(i) => self.spare.swap_remove(i),
             None => self.device.create_texture(&wgpu::TextureDescriptor {
@@ -1182,6 +1190,41 @@ impl Renderer {
                 size,
             );
         }
+        texture
+    }
+
+    /// An NV12 frame, turned into RGB on the GPU (`crate::yuv`), in a spare texture of its size or a new one.
+    fn yuv_texture(
+        &mut self,
+        pic: &crate::media::Picture,
+        matrix: crate::media::YuvMatrix,
+    ) -> wgpu::Texture {
+        use crate::yuv::Yuv;
+        let size = wgpu::Extent3d {
+            width: pic.width.max(1),
+            height: pic.height.max(1),
+            depth_or_array_layers: 1,
+        };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let spare = self
+            .spare
+            .iter()
+            .rposition(|t| t.format() == format && t.size() == size && t.usage() == Yuv::TARGET);
+        let texture = match spare {
+            Some(i) => self.spare.swap_remove(i),
+            None => self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("moga-gpu picture"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: Yuv::TARGET,
+                view_formats: &[],
+            }),
+        };
+        let yuv = self.yuv.get_or_insert_with(|| Yuv::new(&self.device));
+        yuv.convert(&self.device, &self.queue, pic, matrix, &texture);
         texture
     }
 
