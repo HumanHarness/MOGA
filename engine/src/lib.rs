@@ -180,6 +180,9 @@ pub struct PathPrim {
     pub fill_color: Rgba,
     pub stroke_color: Rgba,
     pub opacity: f32,
+    /// A glyph's outline: in linear light its edge coverage is remapped so text keeps the weight a browser draws it
+    /// at (see shaders.wgsl `text_coverage`).
+    pub text: bool,
     /// segment space to frame pixels (a b c d e f): identity for segments flattened in pixels, a placement for a
     /// shared path drawn many times from one set of segments (instancing)
     pub matrix: [f32; 6],
@@ -527,6 +530,7 @@ impl Painter {
                         fill_color: fill.unwrap_or([0.0; 4]),
                         stroke_color: stroke.unwrap_or([0.0; 4]),
                         opacity: place.opacity.min(1.0) as f32,
+                        text: false,
                         matrix: k.map(|v| v as f32),
                     }));
                 }
@@ -1026,6 +1030,7 @@ impl Painter {
                         fill_color: brush,
                         stroke_color: [0.0; 4],
                         opacity: opacity as f32,
+                        text: true,
                         matrix: IDENTITY,
                     }));
                 }
@@ -1220,6 +1225,7 @@ fn path_prim(
         fill_color: fill.unwrap_or([0.0; 4]),
         stroke_color: stroke.unwrap_or([0.0; 4]),
         opacity,
+        text: false,
         matrix: IDENTITY,
     }));
 }

@@ -1,14 +1,14 @@
 //! Draws frames from a display list file (one JSON frame per line, `engine/display-list.ts` writes it) with wgpu, with
 //! no window: each to a PNG, and how long each step took.
 //!
-//!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts] [--linear]
+//!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts]
 //!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
 //! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
 //! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors.
 //!
 //! The faces listed are drawn first; a family they do not have is looked up among the device's own fonts unless
-//! `--no-device-fonts`. `--linear` blends in linear light instead of as the browser does (engine/src/gpu.rs Blend).
+//! `--no-device-fonts`.
 //!
 //! `--repeat N` draws the whole list N more times without reading pixels back, for a throughput figure.
 //!
@@ -63,7 +63,6 @@ fn main() {
 fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let mut no_device_fonts = false;
-    let mut linear = false;
     let mut colour = moga_gpu::colour::Output::Srgb;
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
@@ -85,7 +84,6 @@ fn run() -> Result<(), String> {
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--json" => json = true,
             "--no-device-fonts" => no_device_fonts = true,
-            "--linear" => linear = true,
             "--colour" | "--color" => {
                 colour = moga_gpu::colour::Output::parse(&args.next().unwrap_or_default())?
             }
@@ -215,9 +213,6 @@ fn run() -> Result<(), String> {
     let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, None))?;
     let info = adapter.get_info();
     let mut gpu = Renderer::new(device, queue);
-    if linear {
-        gpu.blend = gpu::Blend::Linear;
-    }
     gpu.output = colour;
     let init_ms = t0.elapsed().as_secs_f64() * 1e3;
 

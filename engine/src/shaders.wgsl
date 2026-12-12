@@ -1,7 +1,7 @@
 // MOGA's own pipelines. Every colour is premultiplied and in the working colour space (engine/src/colour.rs): linear
-// light on BT.709 primaries, unbounded, held sRGB-encoded (mirrored about 0) unless the frame blends in linear light.
-// Blending is `one, one - src alpha`, which with sRGB-encoded values is how a browser composites CSS: what the stage
-// shows is what these draw. The present pass converts the frame to its output (sRGB, Display P3, PQ, HLG).
+// light on BT.709 primaries, unbounded. Blending is `one, one - src alpha` on those linear values, so light adds up
+// and colours meet without dark fringes; a glyph's edge coverage is remapped to keep its browser weight
+// (text_coverage). The present pass converts the frame to its output (sRGB, Display P3, PQ, HLG).
 //
 // Three kinds of quad, each covering only the pixels it may touch:
 // - a box: coverage from its rounded rectangle's signed distance, in its own space (any rotation or scale);
@@ -11,8 +11,7 @@
 
 struct View {
   size: vec2<f32>,
-  // x: 1 when the working texture holds linear light (Blend::Linear), 0 when it holds sRGB-encoded values
-  space: vec2<f32>,
+  pad: vec2<f32>,
   // the output (colour.rs Output::uniform): x its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG), y 1 when it is 8-bit
   // sRGB, which takes the working values as they are
   out: vec4<f32>,
@@ -39,7 +38,7 @@ struct PathPrim {
   ranges: vec4<u32>,  // fill start, fill count, stroke start, stroke count
   fill: vec4<f32>,
   stroke: vec4<f32>,
-  extra: vec4<f32>,   // opacity
+  extra: vec4<f32>,   // opacity, 1 for a glyph
   m: vec4<f32>,       // segment space to pixels: a b c d
   mt: vec4<f32>,      // e f
 };
@@ -191,13 +190,32 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
   let px = floor(in.pos.xy);
   var color = vec4(0.0);
   if (p.ranges.y > 0u) {
-    color = p.fill * area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
+    var c = area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
+    if (p.extra.y > 0.5) {
+      c = text_coverage(c, p.fill);
+    }
+    color = p.fill * c;
   }
   if (p.ranges.w > 0u) {
     let s = p.stroke * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
     color = s + color * (1.0 - s.a);
   }
   return color * p.extra.x;
+}
+
+// A glyph edge blended in linear light looks lighter than a browser draws it: dark text on light thins, light text
+// on dark thickens. Remap its coverage so that dark text on white and light text on black come out exactly as the
+// browser's sRGB-encoded blend would, and colours between take a mix weighted by the text's own lightness (the
+// luminance-dependent glyph gamma Skia and DirectWrite apply, for the same reason).
+fn text_coverage(c: f32, fill: vec4<f32>) -> f32 {
+  if (fill.a <= 0.0 || c <= 0.0 || c >= 1.0) {
+    return c;
+  }
+  let y = dot(max(fill.rgb / fill.a, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+  let e = clamp(to_display(vec3(y)).x, 0.0, 1.0);
+  let dark = 1.0 - to_linear(vec3(1.0 - c)).x;
+  let light = to_linear(vec3(c)).x;
+  return mix(dark, light, smoothstep(0.25, 0.75, e));
 }
 
 @vertex
@@ -256,11 +274,8 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.grade2.w <= 0.0 || s.a <= 0.0) {
     return s;
   }
-  // premultiplied: grade the colour, keep the coverage; a frame blended in linear light is graded as display values
-  var rgb = s.rgb / s.a;
-  if (view.space.x > 0.5) {
-    rgb = to_display(clamp(rgb, vec3(0.0), vec3(1.0)));
-  }
+  // premultiplied: grade the colour, keep the coverage; graded as display values (core/grade.ts)
+  let rgb = to_display(clamp(s.rgb / s.a, vec3(0.0), vec3(1.0)));
   var c = to_linear(rgb) * l.grade.xyz * l.grade.w;
   c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(l.grade2.x));
   let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -269,11 +284,7 @@ fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
   if (l.lut.y > 1.5) {
     d = mix(d, clamp(lut(l, d), vec3(0.0), vec3(1.0)), l.grade2.z);
   }
-  var out = mix(rgb, d, l.grade2.w);
-  if (view.space.x > 0.5) {
-    out = to_linear(out);
-  }
-  return vec4(out * s.a, s.a);
+  return vec4(to_linear(mix(rgb, d, l.grade2.w)) * s.a, s.a);
 }
 
 // One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
@@ -322,19 +333,12 @@ fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  if (view.out.y > 0.5) {
-    if (view.space.x < 0.5 || c.a <= 0.0) {
-      return c;
-    }
-    let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
-    return vec4<f32>(to_display(rgb) * c.a, c.a);
-  }
   if (c.a <= 0.0) {
     return vec4(0.0);
   }
-  var w = c.rgb / c.a;
-  if (view.space.x < 0.5) {
-    w = to_linear(w);
+  if (view.out.y > 0.5) {
+    let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
+    return vec4<f32>(to_display(rgb) * c.a, c.a);
   }
-  return vec4<f32>(from_working(w) * c.a, c.a);
+  return vec4<f32>(from_working(c.rgb / c.a) * c.a, c.a);
 }

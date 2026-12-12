@@ -75,7 +75,7 @@ With no GPU, wgpu needs a software Vulkan driver (`apt install mesa-vulkan-drive
 draws WebGPU with SwiftShader. Both are CPU rasterisers: their pixels count, their speed does not.
 
 `moga-gpu` looks up a family that no shipped face has among the device's own fonts; `--no-device-fonts` turns that
-off (and skips the font scan at start). `--linear` blends in linear light instead of as the browser does.
+off (and skips the font scan at start).
 
 Colour ([the decision](../docs/decisions/colour.md)): `--colour p3|pq|hlg` draws frames in Display P3 or HDR (16-bit
 PNGs tagged with cICP; with `--encode`, HEVC Main 10 or `--codec prores`, tagged, HDR10 metadata on PQ); `moga-play

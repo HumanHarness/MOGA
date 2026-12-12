@@ -31,15 +31,11 @@ fn picture_fs(in: Out) -> @location(0) vec4<f32> {
   let uv = vec2(b.uv.x * p.x + b.uv.z * p.y + b.uv_t.x, b.uv.y * p.x + b.uv.w * p.y + b.uv_t.y);
   var c = textureSampleLevel(picture_tex, picture_sampler, uv, 0.0);
   // into the working space from the picture's own colour (uv_t.zw: its transfer and primaries, colour.rs
-  // Source::ids); an sRGB one is drawn as it is, linearised when the frame blends in linear light
+  // Source::ids); an sRGB one is linearised
   let src = b.uv_t.zw;
   if (src.x > 0.5 || src.y > 0.5) {
-    var w = source_to_working(c.rgb, src);
-    if (view.space.x < 0.5) {
-      w = to_display(w);
-    }
-    c = vec4(w, c.a);
-  } else if (view.space.x > 0.5) {
+    c = vec4(source_to_working(c.rgb, src), c.a);
+  } else {
     c = vec4(to_linear(c.rgb), c.a);
   }
   let pic = vec4(c.rgb * c.a, c.a) * inner * dest;

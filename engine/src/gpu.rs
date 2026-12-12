@@ -19,21 +19,10 @@ pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// 16-bit float, so blending loses nothing and linear light has room.
 pub const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// What blending happens in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Blend {
-    /// sRGB-encoded values blended as they are, as a browser composites CSS: frames match the stage.
-    #[default]
-    Srgb,
-    /// Linear light: colours are linearised before they are drawn and encoded once at the end. Physically right
-    /// (no dark fringes where colours meet, light adds up), but edges and soft gradients differ from the stage.
-    Linear,
-}
-
-/// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) as `blend`
-/// draws it.
-fn space(c: Rgba, blend: Blend) -> Rgba {
-    if blend == Blend::Srgb || c[3] <= 0.0 {
+/// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) in the
+/// working space: linear light, where every frame blends (docs/decisions/colour.md#blending).
+fn space(c: Rgba) -> Rgba {
+    if c[3] <= 0.0 {
         return c;
     }
     let lin = |v: f32| {
@@ -211,8 +200,6 @@ pub struct Renderer {
     presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     shader: wgpu::ShaderModule,
     with_layer: wgpu::PipelineLayout,
-    /// what blending happens in; sRGB unless set
-    pub blend: Blend,
     /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
     /// textures in its format.
     pub output: Output,
@@ -424,7 +411,6 @@ impl Renderer {
             presents,
             shader,
             with_layer,
-            blend: Blend::Srgb,
             output: Output::Srgb,
             stack: vec![],
             stack_size: (0, 0),
@@ -529,10 +515,9 @@ impl Renderer {
             .collect();
         self.frame += 1;
         self.upload(prims);
-        let blend = self.blend;
         let mut passes = vec![Pass {
             depth: 0,
-            clear: Some(space(prims.ground, blend)),
+            clear: Some(space(prims.ground)),
             draws: vec![],
         }];
         // what each open layer is laid over its parent with
@@ -585,8 +570,8 @@ impl Renderer {
                             full,
                         ),
                         size: [b.size[0], b.size[1], b.radius, b.border],
-                        fill: space(b.fill, blend),
-                        stroke: space(b.stroke, blend),
+                        fill: space(b.fill),
+                        stroke: space(b.stroke),
                         // a box draws no picture: its uv holds each corner's radius
                         uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: [0.0; 4],
@@ -634,8 +619,8 @@ impl Renderer {
                             full,
                         ),
                         size: [b.size[0], b.size[1], b.radius, b.border],
-                        fill: space(b.fill, blend),
-                        stroke: space(b.stroke, blend),
+                        fill: space(b.fill),
+                        stroke: space(b.stroke),
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
                         uv_t: {
                             let [tf, prim] = prims.pictures[b.picture as usize].colour.ids();
@@ -654,9 +639,9 @@ impl Renderer {
                     paths.push(PathData {
                         bounds,
                         ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
-                        fill: space(p.fill_color, blend),
-                        stroke: space(p.stroke_color, blend),
-                        extra: [p.opacity, 0.0, 0.0, 0.0],
+                        fill: space(p.fill_color),
+                        stroke: space(p.stroke_color),
+                        extra: [p.opacity, if p.text { 1.0 } else { 0.0 }, 0.0, 0.0],
                         m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
                         mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
                     });
@@ -841,16 +826,7 @@ impl Renderer {
         // the frame's data goes into buffers kept from frame to frame, grown when a frame needs more: a browser
         // runs out of room for mapped buffers when each frame makes its own
         let mut view_size = [0.0f32; 20];
-        view_size[..4].copy_from_slice(&[
-            w as f32,
-            h as f32,
-            if self.blend == Blend::Linear {
-                1.0
-            } else {
-                0.0
-            },
-            0.0,
-        ]);
+        view_size[..2].copy_from_slice(&[w as f32, h as f32]);
         view_size[4..].copy_from_slice(&self.output.uniform());
         let data: [&[u8]; 5] = [
             bytemuck::cast_slice(&view_size),

@@ -42,10 +42,9 @@ and a present pass:
   a loop over the path's segments per pixel, so very long paths will need their segments binned into tiles.
 - **Layers**: an opacity or a clip pushes an offscreen texture, drawn back over its parent with the clip's coverage.
 - **The working texture is RGBA16F.** Every pass draws into 16-bit float textures; a present pass writes the frame out
-  as 8-bit sRGB. Blending happens in sRGB-encoded values by default, as a browser composites CSS, so frames match the
-  stage. `Blend::Linear` (`moga-gpu --linear`) linearises colours first and encodes once at the end: light adds up
-  and colours meet without dark fringes, but edges no longer match the stage. Which one a project uses is a later
-  decision; the working texture already has room for linear light and for wide-gamut colour.
+  as 8-bit sRGB (or Display P3 or HDR). Blending happens in linear light, encoded once at the end: light adds up and
+  colours meet without dark fringes. Blurs, glows and coloured edges differ slightly from the Chromium stage, which
+  MOGA is leaving ([colour.md#blending](colour.md#blending)).
 
 Glyph outlines come from skrifa and are cached per font, glyph, size and variation. Colour glyphs (emoji) are not
 drawn yet; they will be textures.
@@ -383,9 +382,6 @@ These are short fixtures; the mapping should be checked on the example films bef
 
 - **Speed on real GPUs.** The numbers above come from CPU rasterisers. The next measurement is `moga-gpu` on Metal and
   the Wasm build in Safari and Chrome on the same Mac, against the WK stage, on the `bench/studio-metal` scenes.
-- **Linear light or browser blending.** The working texture supports both; a project, or the whole product, has to
-  pick one, and linear light gives up matching the DOM stage. The working colour space, outputs and the A/B are
-  [colour.md](colour.md#blending).
 - **Hinting.** Whether the engine should hint glyphs as FreeType does on Linux, or stay unhinted as macOS draws, decides
   how close Chinese can get to the stage on each OS.
 - **The pixel oracle.** Frame keys and caches (`core/frame-keyer.ts`) describe pictures; a second backend needs the

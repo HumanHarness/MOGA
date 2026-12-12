@@ -1,7 +1,7 @@
 # Colour: the engine's working colour space
 
-Date: 2026-12-12 · Status: built on the `feature/wgpu` branch for the engine (preview and export); which blending a
-project gets by default waits on an A/B decision (section 3). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
+Date: 2026-12-12 · Status: built on the `feature/wgpu` branch for the engine (preview and export); blending is
+linear light only, decided after the A/B (section 3). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
 How MOGA's own wgpu engine handles colour from the moment a picture, clip or colour enters a frame to the moment the
 frame leaves for a screen, a PNG or a video file. The Chromium route is not changed and will not be: the engine
@@ -29,9 +29,8 @@ past reference white is over 1. Premultiplied.
 - Why 1.0 at 203 cd/m²: the graphics white of an HDR film (BT.2408), so titles and UI land where HDR mastering puts
   them, and SDR content needs no scaling.
 
-How values are held depends on the blending (section 3): under browser blending (the default) the working texture holds
-the same values sRGB-encoded, mirrored about 0 as CSS Color 4 extends sRGB, so nothing outside [0, 1] is lost; under
-linear blending it holds them linear. The present pass converts to the output either way.
+The working texture holds these values linear, and every frame blends in them (section 3). A CSS colour is linearised
+on the way in with sRGB's curve mirrored about 0, as CSS Color 4 extends sRGB, so nothing outside [0, 1] is lost.
 
 ## 2. In from the source's own tags, out to the target's space at the end
 
@@ -75,8 +74,8 @@ HDR highlights show where the display can. Without `--hdr`, or with no such surf
 
 Measured (lavapipe, `engine/colour-check.ts`):
 
-- Every default frame is unchanged: 84 PNGs of four fixtures, browser and linear blending, and a 60-frame H.264
-  export are byte-identical to before.
+- Before blending changed (section 3), every frame was unchanged by this work: 84 PNGs of four fixtures, browser and
+  linear blending, and a 60-frame H.264 export were byte-identical to before.
 - `film.tsx` drawn as P3, PQ and HLG PNGs and converted back to sRGB with the standards' own formulas lands within
   1.5 levels of 255 of the sRGB frame.
 - The P3, PQ, HLG and ProRes files, decoded by ffmpeg with the matrix they are tagged with, match the engine's own
@@ -84,34 +83,53 @@ Measured (lavapipe, `engine/colour-check.ts`):
 - Footage: a PQ clip drawn into an sRGB frame comes out at 39 dB against the original (8.9 dB before, when its PQ values
   were shown as sRGB); HLG 42 dB, P3 45 dB, ProRes PQ 40 dB, SDR 44 dB.
 
-## 3. Blending: the browser's way by default, linear light per project (A/B pending)
+## 3. Blending: linear light only, with text kept at its browser weight
 
 <a id="blending"></a>
-_Proposed. Both are built (`gpu::Blend`, `moga-gpu --linear`); the default is the open question._
+_Accepted (2026-12-13, after the A/B)._
 
-Blending in linear light is physically right: light adds up, colours meet without dark fringes, a blur of a light
-source keeps its energy. Browser blending (on sRGB-encoded values) is what the DOM stage, Figma and After Effects' default
-do, and what MOGA's films are designed on. Measured on the same frames:
+Every frame blends in linear light: light adds up, colours meet without dark fringes, a blur of a light source keeps
+its energy, and HDR and wide gamut need no second path. There is no browser-blending switch. MOGA is leaving the
+Chromium stage, so frames are not held to match it, and a second blending mode would be a second look to test, explain
+and keep forever. Caddis does the same (always linear; its working space is Linear Rec.709, as ours is). After Effects
+and EffectCraft make it a project setting, off by default, which is how a project ends up looking different in two
+places.
+
+What changes against the stage (A/B before text compensation, `ab-field-stars.png`, `ab-blur-text.png`):
 
 - `examples/sample` (el-ch1, el-ch2, el-panel-compare, every 30th frame): 0.00–0.09 levels of 255 apart on average.
 - A field of half-transparent stars on navy: 8.3 levels apart on average, 59 at most; the translucent stars are
-  much brighter in linear light (`ab-field-stars.png`).
-- Blurred dark text on a light ground: 3.3 on average, 56 at most; it lightens and thins in linear light
-  (`ab-blur-text.png`).
+  brighter.
+- Blurred dark text on a light ground: 3.3 on average, 56 at most; the blur spreads as light does.
 
-The proposal: browser blending stays the default, so no project changes look, and a project chooses linear light
-(a `meta` field, when the document carries it). The person decides after the A/B.
+**Text keeps its weight.** Anti-aliased glyph edges blended in linear light make dark text on light thinner and light
+text on dark bolder: in the A/B, 14 px dark text kept 82 % of its ink and light text grew to 118 %. So a glyph's edge
+coverage `c` is remapped (`text_coverage` in `shaders.wgsl`) to what the browser's sRGB blend would give:
+`1 − lin(1 − c)` for dark text, `lin(c)` for light text, mixed by the text colour's own lightness (smoothstep over
+0.25–0.75 of its encoded luminance). Dark text on white and light text on black then come out as the browser draws them;
+colours between, on whatever ground, land close. This is the luminance-dependent glyph gamma Skia and DirectWrite
+apply for the same reason. Ink measured against browser blending (`ab-text-*.png`):
+
+| Text                      | Linear | Linear + compensation |
+| ------------------------- | -----: | --------------------: |
+| #1a1a1a on white, 14 px   |   82 % |                 104 % |
+| #1a1a1a on white, 18 px   |   85 % |                 103 % |
+| #777 on white, 18 px      |   93 % |                  96 % |
+| red on white, 18 px       |   88 % |                  94 % |
+| #f5f5f5 on dark, 14 px    |  118 % |                  97 % |
+| light blue on dark, 18 px |  114 % |                  97 % |
+
+Only glyphs are compensated: a shape's edge, a blur and a glow blend as light.
 
 ## Backlog (in order)
 
-1. **The blending default** (section 3), after the person sees the A/B.
-2. **`render` takes the colour**: `encode.colour` (`sdr`, `p3`, `pq`, `hlg`) on the engine route, which a Chromium
+1. **`render` takes the colour**: `encode.colour` (`sdr`, `p3`, `pq`, `hlg`) on the engine route, which a Chromium
    render refuses; ProRes through the engine route.
-3. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
+2. **Decoders read the tags on Apple and Windows**: AVFoundation into 16-bit half float (`kCVPixelFormatType_64RGBAHalf`)
    with its tags passed through, Media Foundation the same; checked on the Mac mini against the ffmpeg backend.
-4. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.
-5. **Tone mapping** HDR footage into SDR outputs (BT.2408's EETF, or ITU-R BT.2446), A/B first.
-6. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
+3. **Run the Apple encoder paths** (HEVC Main 10, ProRes, PQ metadata) on the Mac mini.
+4. **Tone mapping** HDR footage into SDR outputs (BT.2408's EETF, or ITU-R BT.2446), A/B first.
+5. **Grades in the working space**: `<Grade>` works on sRGB display values clipped to [0, 1], so HDR highlights under
    a grade are clipped; a LUT stays display-referred.
-7. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
-8. **Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.
+6. **Pictures' own profiles**: a PNG's cICP or iCCP and a JPEG's or HEIC's ICC profile read on decode.
+7. **Content light levels** for HDR10 (MaxCLL, MaxFALL) measured over the film as it is drawn.
