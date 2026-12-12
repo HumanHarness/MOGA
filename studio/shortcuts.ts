@@ -21,6 +21,7 @@ import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
 import { deletePickedKeys } from './features/held-picked';
+import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
@@ -253,6 +254,15 @@ export const ACTIONS: Action[] = [
     },
     keys: 'h',
     run: toggleHide,
+  },
+  {
+    id: 'snap',
+    get label() {
+      return tr('shortcut.snap');
+    },
+    // the magnet (the play bar's and the timeline's): drags stop at the playhead, edges, keyframes and whole seconds
+    keys: 's',
+    run: () => setParamsView({ snap: !snapping() }),
   },
   {
     id: 'delete',

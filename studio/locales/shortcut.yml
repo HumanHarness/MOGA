@@ -291,6 +291,16 @@ shortcut.hide:
   de: 'Auswahl in der Vorschau ausblenden oder zeigen'
   fr: 'Masquer la sélection dans l’aperçu, ou l’afficher'
   pt: 'Ocultar a seleção na prévia, ou mostrá-la'
+shortcut.snap:
+  en: 'Turn snapping on or off'
+  zh: '开关吸附'
+  zh-Hant: '開關吸附'
+  ja: 'スナップのオン / オフ'
+  ko: '맞추기 켜기 / 끄기'
+  es: 'Activar o desactivar el ajuste'
+  de: 'Einrasten ein- oder ausschalten'
+  fr: 'Activer ou désactiver l’aimantation'
+  pt: 'Ativar ou desativar o ajuste'
 shortcut.delete:
   en: 'Delete what is picked from the composition'
   zh: '从合成里删除选中的元素'
