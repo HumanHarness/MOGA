@@ -57,6 +57,18 @@ export function parseTsx(text: string): TsxTree {
   const hasComment = (start: number, end: number) => comments.some((c) => c.start >= start && c.end <= end);
   const src = (n: Node) => text.slice(n.start, n.end);
 
+  /** `items.map((item, i) => <… />)`: the list, the function's parameters as written, and the element it draws. */
+  const mapped = (x: Node): { list: string; params: string; body: Node } | null => {
+    const f = x.type === 'CallExpression' ? x.arguments?.[0] : null;
+    const m = x.callee;
+    if (!f || f.type !== 'ArrowFunctionExpression' || m?.type !== 'MemberExpression' || m.computed) return null;
+    if (m.object.type !== 'Identifier' || m.property.name !== 'map' || x.arguments.length !== 1) return null;
+    let body = f.expression ? f.body : null;
+    while (body?.type === 'ParenthesizedExpression') body = body.expression;
+    if (body?.type !== 'JSXElement' || f.params.some((p: Node) => p.type !== 'Identifier')) return null;
+    return { list: m.object.name, params: f.params.map((p: Node) => p.name as string).join(', '), body };
+  };
+
   const el = (n: Node, lead: string[]): TsxEl => {
     const o = n.openingElement as Node;
     if (o.name.type !== 'JSXIdentifier') throw new TsxError('unknown-element', 'an element is named by one identifier', o.start);
@@ -91,7 +103,29 @@ export function parseTsx(text: string): TsxTree {
         pending.push(...before(c.end));
         continue;
       }
-      if (c.type !== 'JSXElement') throw new TsxError('unsupported-child', 'a child is an element; computed children are not the format', c.start);
+      const map = c.type === 'JSXExpressionContainer' ? mapped(c.expression as Node) : null;
+      if (map) {
+        // `{items.map((item, i) => <… />)}`: its one element, under a `{map}` node that names the list and the function's
+        // parameters
+        const lead = [...pending, ...before(c.start)];
+        const body = el(map.body, before(map.body.start));
+        inside(map.body.end, c.end);
+        pending = [];
+        children.push({
+          id: `{map}${map.list}`,
+          tag: '{map}',
+          attrs: { list: map.list, params: map.params },
+          ...(lead.length ? { lead } : {}),
+          children: [body],
+        });
+        continue;
+      }
+      if (c.type !== 'JSXElement')
+        throw new TsxError(
+          'unsupported-child',
+          'a child is an element or `{list.map((item, i) => <… />)}`; other computed children are not the format',
+          c.start,
+        );
       const child = el(c, [...pending, ...before(c.start)]);
       pending = [];
       children.push(child);
