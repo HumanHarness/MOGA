@@ -72,6 +72,7 @@ test/export-rpc.test.ts
 test/feedback-events.test.ts
 test/feedback-export.test.ts
 test/feedback-share.test.ts
+test/ffmpeg-run.test.ts
 test/file-paths.test.ts
 test/files.test.ts
 test/film-allow.test.ts

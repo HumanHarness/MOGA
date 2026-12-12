@@ -6,11 +6,11 @@
 import type { Media, MediaKind, Reference } from '../core/library.ts';
 export type { MediaKind, Reference } from '../core/library.ts';
 import { addedToClip, onClipGone, usedClip } from './footage-cache.ts';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { relPath } from './rel.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -226,16 +226,7 @@ function onTheWay(out: string, i: number) {
     if (dir === out && i >= from && i < to) return p;
   }
 }
-const run = (cmd: string, args: string[]) =>
-  new Promise<string>((ok, fail) => {
-    const p = spawn(cmd, args);
-    const out: Buffer[] = [];
-    let err = '';
-    p.stdout.on('data', (d) => out.push(d));
-    p.stderr.on('data', (d) => (err += d));
-    p.on('error', fail);
-    p.on('close', (code) => (code ? fail(new Error(`${cmd}: ${err.trim()}`)) : ok(Buffer.concat(out).toString())));
-  });
+const run = (cmd: string, args: string[]) => runFfmpeg(cmd, args);
 // a few runs at a time; a scrub asks for many stretches, and the latest ask goes first
 const RUNS = 3;
 let running = 0;
