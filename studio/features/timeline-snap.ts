@@ -65,3 +65,22 @@ export function snapBy(froms: readonly number[], by: number, fps: number, moment
   }
   return { by: best.by, at: best.at };
 }
+
+/**
+ * Where a clip `len` seconds long, dragged to start at `want`, may start on a track holding `others` (docs/decisions/
+ * timeline.md#move): where it is wanted when nothing is there, else stopped against the nearest edge it ran into, after
+ * the clip before or before the clip after, whichever is nearer; never before 0. A drag never covers a clip: null when
+ * no gap near enough holds it (the clip then stays). Times in whole frames of `fps`.
+ */
+export function stopAtNeighbours(want: number, len: number, others: readonly { start: number; end: number }[], fps: number): number | null {
+  const f = (t: number) => Math.round(t * fps);
+  const L = f(len);
+  const xs = others.map((o) => [f(o.start), f(o.end)] as const);
+  const free = (s: number) => s >= 0 && xs.every(([a, b]) => s + L <= a || s >= b);
+  const w = Math.max(0, f(want));
+  if (free(w)) return w / fps;
+  const hit = xs.filter(([a, b]) => w < b && w + L > a);
+  const cands = hit.flatMap(([a, b]) => [b, a - L]).filter(free);
+  if (!cands.length) return null;
+  return cands.reduce((p, s) => (Math.abs(s - w) < Math.abs(p - w) ? s : p)) / fps;
+}

@@ -28,3 +28,18 @@ test('picked keyframes moved together land where the nearest of them snaps', () 
   assert.deepEqual(snapBy([0.3, 0.8], 5, 30, [0, 1, 2], 0.1), { by: 6, at: 1 });
   assert.deepEqual(snapBy([0.3], 5, 30, [2], 0.1), { by: 5, at: null });
 });
+
+test('a dragged clip stops against the clip it runs into, and never covers one', async () => {
+  const { stopAtNeighbours } = await import('../studio/features/timeline-snap.ts');
+  const others = [
+    { start: 0, end: 3 },
+    { start: 5, end: 8 },
+  ];
+  assert.equal(stopAtNeighbours(3.2, 1, others, 10), 3.2, 'a free spot: where it is wanted');
+  assert.equal(stopAtNeighbours(4.5, 1, others, 10), 4, 'run into the clip after: its end at that clip start');
+  assert.equal(stopAtNeighbours(2.6, 1, others, 10), 3, 'run into the clip before: its start at that clip end');
+  assert.equal(stopAtNeighbours(5.8, 1, others, 10), 4, 'dragged deep into a clip: the nearer gap edge');
+  assert.equal(stopAtNeighbours(7.5, 1, others, 10), 8);
+  assert.equal(stopAtNeighbours(2, 3, others, 10), null, 'no gap near enough holds it: it stays');
+  assert.equal(stopAtNeighbours(-1, 1, [], 10), 0, 'never before 0');
+});

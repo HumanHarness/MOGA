@@ -139,6 +139,31 @@ export const timelineEditInputs = {
       sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
     },
   },
+  paste_elements: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      composition: { ...editFields.composition, description: 'The composition the copies go into' },
+      base: editFields.base,
+      from: { type: 'string', description: 'The composition the elements are in (default: the same one, as a duplicate)' },
+      elements: { ...editFields.elements, description: 'Element ids or names to copy (top-level), keeping their times to each other' },
+      at: {
+        type: 'number',
+        minimum: 0,
+        description: 'Seconds where the earliest copy starts (default: where the last of them ends, as ⌘D duplicates)',
+      },
+      track: { type: 'string', description: 'Track compositions: the track every copy goes on (default: each its own track, when the target has it)' },
+      overwrite: {
+        type: 'boolean',
+        description: 'Track compositions: a copy that lands on others of its track takes out what it covers (trims, cuts in two)',
+      },
+      free: {
+        type: 'boolean',
+        description:
+          'Track compositions: a copy that lands on others of its track goes up to the nearest track free at its time, onto a new track on top when none is; nothing is covered (the Studio pastes so)',
+      },
+    },
+  },
   add_track: {
     type: 'object',
     required: ['composition'],
@@ -284,6 +309,7 @@ export type TimelineEditResults = {
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   set_track: { tracks: string[] };
+  paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
   add_track: { track: string; tracks: string[] };
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };

@@ -1,0 +1,137 @@
+// Copies of elements on the timeline (docs/decisions/timeline.md §5): a duplicate (⌘D), and a copy pasted at the
+// playhead, also into another composition (⌘C, ⌘V). Part of the operation registry (DP6); inputs in
+// core/timeline-edit-rpc.ts.
+import { mutateComposition } from './editing.ts';
+import { MG } from '../project.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
+import { isTrackComposition, trackIssues, trackLabels } from '../../core/tracks.ts';
+import { checkBase, find, overwriteUnder, partId, placeAll, timeOf, type Placed } from './timeline-edit.ts';
+import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
+import type { Doc, Layer, Time } from '../../core/types.ts';
+
+/** Every id in a list of elements, nested ones too. */
+const idsIn = (list: Layer[], out = new Set<string>()): Set<string> => {
+  for (const l of list) {
+    out.add(l.id);
+    if (l.elements) idsIn(l.elements, out);
+  }
+  return out;
+};
+
+/** A copy of an element, its nested elements too, each keeping its id where the target has none such, else a new one
+ * (partId, so shot-a gives shot-a-2). */
+function copyOf(el: Layer, taken: Set<string>): Layer {
+  const c = structuredClone(el);
+  const renew = (l: Layer) => {
+    const id = taken.has(l.id) ? partId(l.id, taken)[0] : l.id;
+    taken.add(id);
+    l.id = id;
+    for (const k of l.elements ?? []) renew(k);
+  };
+  renew(c);
+  return c;
+}
+
+export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
+  rpcOperation('paste_elements', {
+    fr: 'FR1',
+    description:
+      'Copy elements into a composition (the same one, as a duplicate, or another: from), as ⌘D and ⌘C ⌘V on the timeline do: new elements with new ids, their keyframes with them, keeping their times to each other, the earliest at at (seconds; default where the last of them ends). Media, assets and nested compositions they use are referenced, never copied. Track compositions: each goes on its own track (or track); one that lands on another element of its track is refused, unless free moves it up to the nearest track free for it (a new track on top when none is), as the Studio pastes, or overwrite takes out what it covers. base: the version it was worked out on. Answers each copy and what overwrite changed.',
+    mutates: true,
+    run(ctx, i) {
+      const target = ctx.project.get('compositions', i.composition) as Doc;
+      const fromName = i.from ?? i.composition;
+      const source = fromName === i.composition ? target : (ctx.project.get('compositions', fromName) as Doc);
+      const c = ctx.project.compiled({ composition: i.composition });
+      const { fps, bpm } = c.meta;
+      const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
+      const length = target.meta?.duration !== undefined ? fr(target.meta.duration) : c.frames;
+      const srcPlaced = placeAll(source, fps, bpm, length);
+      const picked = [...new Map(i.elements.map((ref) => [find(srcPlaced, ref).el.id, find(srcPlaced, ref)])).values()];
+      for (const p of picked) {
+        if (p.list !== (source.elements ?? [])) throw new Error(`"${p.el.id}" is inside a group: copy the group`);
+        if (p.inSequence) throw new Error(`"${p.el.id}" is a part of a sequence: its time is its place in the sequence`);
+      }
+      const tracks = isTrackComposition(target);
+      const trackOf = new Map((target.tracks ?? []).map((t) => [t.id, t]));
+      const labels = trackLabels(target.tracks ?? []);
+      if (i.overwrite && i.free) throw new Error('overwrite or free, one of them');
+      if ((i.track !== undefined || i.overwrite || i.free) && !tracks)
+        throw new Error('track, overwrite and free are for track compositions: in a layer composition elements may overlap');
+      const onto = (el: Layer) => {
+        const id = i.track ?? el.track;
+        if (id === undefined || !trackOf.has(id))
+          throw new Error(`"${el.id}" has no track in ${i.composition}: give track (tracks: ${[...trackOf.keys()].join(', ')})`);
+        if (trackOf.get(id)!.locked) throw new Error(`${labels.get(id)} is locked`);
+        return id;
+      };
+      const earliest = Math.min(...picked.map((p) => p.from));
+      const at = i.at !== undefined ? Math.round(i.at * fps) : Math.max(...picked.map((p) => p.to));
+      const shift = at - earliest;
+      const answer: TimedElement[] = [];
+      const removed: string[] = [];
+      const moved = new Map<string, TimedElement>();
+      mutateComposition(ctx, i.composition, (d) => {
+        // a copy lands on what is there, so with tracks it reads every element
+        checkBase(ctx.project, i.composition, i.base, (doc) =>
+          tracks ? [...placeAll(doc, fps, bpm, length).values()].map((p) => [p.el.id, p.from, p.to, p.el.track ?? null]) : (doc.elements ?? []).length,
+        );
+        const list = (d.elements ??= []);
+        const taken = idsIn(list);
+        const copies = picked.map((p) => {
+          const el = copyOf(p.el, taken);
+          el.start = timeOf(p.from + shift, fps);
+          if (p.el.end !== undefined) el.end = timeOf(p.to + shift, fps);
+          if (tracks) el.track = onto(p.el);
+          else delete el.track;
+          return el;
+        });
+        // a duplicate draws just above what it copies; a paste from elsewhere on top
+        const last = fromName === i.composition ? Math.max(...picked.map((p) => list.findIndex((l) => l.id === p.el.id))) : list.length - 1;
+        list.splice(last + 1, 0, ...copies);
+        for (const el of copies) {
+          const p = placeAll(d, fps, bpm, length).get(el.id)!;
+          answer.push({ element: el.id, start: p.from / fps, end: p.to / fps });
+        }
+        if (!tracks) return;
+        if (i.overwrite) {
+          const mine = new Set(copies.map((x) => x.id));
+          const touch = (x: Placed) => {
+            if (x.el.locked) throw new Error(`"${x.el.id}" is locked, and the overwrite would change it`);
+            if (x.el.track !== undefined && trackOf.get(x.el.track)?.locked) throw new Error(`"${x.el.id}" is on ${labels.get(x.el.track)}, which is locked`);
+          };
+          for (const el of copies) {
+            const now = placeAll(d, fps, bpm, length);
+            const others = [...now.values()].filter((x) => x.list === list && !mine.has(x.el.id));
+            overwriteUnder(d, now.get(el.id)!, others, { fps, bpm, length, fr, taken, touch, removed, moved });
+          }
+        }
+        if (i.free) {
+          // a copy that lands on another goes up to the nearest track free for it, else onto a new track on top
+          const trackList = d.tracks ?? [];
+          for (const el of copies) {
+            const p = placeAll(d, fps, bpm, length).get(el.id)!;
+            const clear = (track: string) =>
+              [...placeAll(d, fps, bpm, length).values()].every(
+                (x) => x.list !== list || x.el.id === el.id || x.el.track !== track || x.to <= p.from || x.from >= p.to,
+              );
+            if (clear(el.track!)) continue;
+            const up = trackList.slice(trackList.findIndex((t) => t.id === el.track) + 1).find((t) => !t.locked && clear(t.id));
+            if (up) el.track = up.id;
+            else {
+              const ids = new Set(trackList.map((t) => t.id));
+              let k = trackList.length + 1;
+              while (ids.has(`v${k}`)) k++;
+              trackList.push({ id: `v${k}` });
+              d.tracks = trackList;
+              el.track = `v${k}`;
+            }
+          }
+        }
+        const overlap = trackIssues(d, fr).find((x) => x.rule === 'track/overlap');
+        if (overlap) throw new Error(`${overlap.message}: paste at another time or track, or overwrite what is there`);
+      });
+      return { elements: answer, ...(removed.length ? { removed } : {}), ...(moved.size ? { moved: [...moved.values()] } : {}) };
+    },
+  }),
+];

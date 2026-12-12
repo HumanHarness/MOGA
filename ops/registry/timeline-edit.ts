@@ -17,7 +17,7 @@ export class Conflict extends Error {
 }
 
 /** An element found in a document, with its window on the composition's clock in frames. */
-type Placed = {
+export type Placed = {
   el: Layer;
   list: Layer[];
   offset: number;
@@ -27,7 +27,7 @@ type Placed = {
 };
 
 /** Every element of a document (groups too), each with where it starts and ends on the composition's clock (frames). */
-function placeAll(doc: Doc, fps: number, bpm: number | undefined, length: number): Map<string, Placed> {
+export function placeAll(doc: Doc, fps: number, bpm: number | undefined, length: number): Map<string, Placed> {
   const out = new Map<string, Placed>();
   const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
   const walk = (list: Layer[], offset: number, end: number, inSequence: boolean) => {
@@ -43,7 +43,7 @@ function placeAll(doc: Doc, fps: number, bpm: number | undefined, length: number
 }
 
 /** A time in frames as the document writes it: seconds when that is exact to the millisecond, else "<n>f". */
-const timeOf = (frames: number, fps: number): Time => {
+export const timeOf = (frames: number, fps: number): Time => {
   const s = frames / fps;
   return Math.abs(s * 1000 - Math.round(s * 1000)) < 1e-6 ? Math.round(s * 1000) / 1000 : `${frames}f`;
 };
@@ -85,7 +85,7 @@ function showFromLater(el: Layer, delta: number, fps: number, fr: (t: Time) => n
 }
 
 /** The next free id for a part of `id` (a part of a part counts on from the first: a-2 gives a-3), and its number. */
-function partId(id: string, taken: { has(id: string): boolean }): [string, number] {
+export function partId(id: string, taken: { has(id: string): boolean }): [string, number] {
   const stem = id.replace(/-\d+$/, '');
   let n = 2;
   while (taken.has(`${stem}-${n}`)) n++;
@@ -108,8 +108,49 @@ function partFrom(x: Placed, at: number, taken: Set<string>, fps: number, fr: (t
   return r;
 }
 
+/** What an overwrite takes out under `me`, on its track: what it covers whole goes, what it covers in part is trimmed,
+ * what it covers in the middle is cut in two (the part after it a new element). `touch` refuses what may not change. */
+export function overwriteUnder(
+  d: Doc,
+  me: Placed,
+  others: Placed[],
+  o: {
+    fps: number;
+    bpm: number | undefined;
+    length: number;
+    fr: (t: Time) => number;
+    taken: Set<string>;
+    touch: (x: Placed) => void;
+    removed: string[];
+    moved: Map<string, TimedElement>;
+  },
+) {
+  const { fps, bpm, length, fr, taken, touch, removed, moved } = o;
+  for (const x of others.filter((y) => y.el.track === me.el.track && y.from < me.to && y.to > me.from)) {
+    touch(x);
+    if (x.from >= me.from && x.to <= me.to) {
+      x.list.splice(x.list.indexOf(x.el), 1);
+      removed.push(x.el.id);
+      continue;
+    }
+    if (x.from >= me.from && MG.isGroup(x.el)) throw new Error(`"${x.el.id}" is a composition nested inline: the overwrite would cover its head`);
+    // covered in the middle: the part after it goes on as its own element
+    if (x.from < me.from && x.to > me.to) {
+      const r = partFrom(x, me.to, taken, fps, fr);
+      moved.set(r.id, { element: r.id, start: me.to / fps, end: x.to / fps });
+    }
+    if (x.from < me.from) x.el.end = timeOf(me.from - x.offset, fps);
+    else {
+      showFromLater(x.el, me.to - x.from, fps, fr);
+      x.el.start = timeOf(me.to - x.offset, fps);
+    }
+    const p = placeAll(d, fps, bpm, length).get(x.el.id)!;
+    moved.set(x.el.id, { element: x.el.id, start: p.from / fps, end: p.to / fps });
+  }
+}
+
 /** The element named by id or name. */
-function find(placed: Map<string, Placed>, ref: string): Placed {
+export function find(placed: Map<string, Placed>, ref: string): Placed {
   const p = placed.get(ref) ?? [...placed.values()].find((x) => x.el.name === ref);
   if (!p) throw new Error(`no element "${ref}" in the composition (elements: ${[...placed.keys()].slice(0, 30).join(', ')})`);
   return p;
@@ -380,29 +421,8 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           };
           const taken = new Set(now.keys());
           const others = [...now.values()].filter((x) => x.list === (d.elements ?? []) && x.el.id !== me.el.id);
-          if (land === 'overwrite') {
-            for (const x of others.filter((o) => o.el.track === me.el.track && o.from < me.to && o.to > me.from)) {
-              touch(x);
-              if (x.from >= me.from && x.to <= me.to) {
-                x.list.splice(x.list.indexOf(x.el), 1);
-                removed.push(x.el.id);
-                continue;
-              }
-              if (x.from >= me.from && MG.isGroup(x.el)) throw new Error(`"${x.el.id}" is a composition nested inline: the overwrite would cover its head`);
-              // covered in the middle: the part after it goes on as its own element
-              if (x.from < me.from && x.to > me.to) {
-                const r = partFrom(x, me.to, taken, fps, fr);
-                moved.set(r.id, { element: r.id, start: me.to / fps, end: x.to / fps });
-              }
-              if (x.from < me.from) x.el.end = timeOf(me.from - x.offset, fps);
-              else {
-                showFromLater(x.el, me.to - x.from, fps, fr);
-                x.el.start = timeOf(me.to - x.offset, fps);
-              }
-              const p = placeAll(d, fps, bpm, length).get(x.el.id)!;
-              moved.set(x.el.id, { element: x.el.id, start: p.from / fps, end: p.to / fps });
-            }
-          } else {
+          if (land === 'overwrite') overwriteUnder(d, me, others, { fps, bpm, length, fr, taken, touch, removed, moved });
+          else {
             const len = me.to - me.from;
             const pushed = others.filter(
               (o) => o.to > me.from && (o.el.track === me.el.track || (o.el.track !== undefined && trackOf.get(o.el.track)?.sync !== false)),

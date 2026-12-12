@@ -577,7 +577,7 @@ person does with the same call:
 | ---------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------ |
 | Drag an edge                             | `edit_elements` (`start`/`end`; the head also moves `in`)                                     | exists                   |
 | Drag an edge with ripple                 | `edit_elements { ripple }`                                                                    | new argument             |
-| Move, or to another track                | `edit_elements` (`start`, `end`, `track`); what it lands on is cut away (overwrite)           | `track`, `overwrite` new |
+| Move, or to another track                | `edit_elements` (`start`, `end`, `track`); stops at the clip it runs into, never covers it    | `track`, `overwrite` new |
 | Slip (Alt-drag a video or a composition) | `edit_elements` (`in`)                                                                        | exists                   |
 | Split at the playhead (B)                | `split_element { element, at }`: the second half's `in` moves on, keyframes divide at the cut | new                      |
 | Delete / ripple delete                   | `delete_elements { ripple }`                                                                  | `ripple` new             |
