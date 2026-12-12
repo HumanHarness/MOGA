@@ -37,3 +37,26 @@ export function clampMove(picked: ReadonlySet<string>, by: number): number {
   const first = Math.min(...[...picked].map((id) => keyOf(id).frame));
   return Math.max(by, -Math.max(0, first)) || 0;
 }
+
+/** A row of the timeline panel's lanes, top first, as a box drawn over them reads it: its height and, for a keyframe
+ * row, its element, value, the element's start (composition seconds) and its keyframes' frames from that start. */
+export type LaneSlot = { h: number; key?: { element: string; name: string; start: number; frames: readonly number[] } };
+
+/** The keyframes inside a box drawn over the lanes, from `y0` to `y1` down them (points from the top of the first row)
+ * and `t0` to `t1` on the composition's clock: those of every keyframe row the box overlaps, across values and layers. */
+export function keysInBox(slots: readonly LaneSlot[], fps: number, y0: number, y1: number, t0: number, t1: number): Set<string> {
+  const [top, bottom] = y0 <= y1 ? [y0, y1] : [y1, y0];
+  const [from, to] = t0 <= t1 ? [t0, t1] : [t1, t0];
+  const out = new Set<string>();
+  let y = 0;
+  for (const s of slots) {
+    const k = s.key;
+    if (k && y < bottom && y + s.h > top)
+      for (const f of k.frames) {
+        const t = k.start + f / fps;
+        if (t >= from - 1e-9 && t <= to + 1e-9) out.add(keyId({ element: k.element, name: k.name, frame: f }));
+      }
+    y += s.h;
+  }
+  return out;
+}

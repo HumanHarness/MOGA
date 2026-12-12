@@ -184,7 +184,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:timeline-key-delete');
     await app.wait(2000);
     expect(app.layout('id:timeline-key-intro-scale-0')).toBeNull();
-    for (let i = 0; i < 5; i++) {
+    // back again, nothing picked: a box drawn from the lane's empty middle across both keyframes picks them
+    await app.keyboard.press('mod+z');
+    await app.waitFor('id:timeline-key-intro-scale-1', { timeout: 10000 });
+    expect(app.layout('id:timeline-key-toolbar')).toBeNull();
+    const lane = app.layout('id:timeline-key-lane-intro-scale')!;
+    const ks = [app.layout('id:timeline-key-intro-scale-0')!, app.layout('id:timeline-key-intro-scale-1')!].map((k) => k.x + k.width / 2);
+    const mid = lane.x + lane.width / 2;
+    expect(ks.every((k) => Math.abs(k - mid) > 16)).toBe(true);
+    const far = ks.every((k) => k < mid) ? Math.min(...ks) - 12 : Math.max(...ks) + 12;
+    await app.drag('id:timeline-key-lane-intro-scale', { x: far - mid, y: lane.height / 2 + 4 });
+    await app.waitFor('id:timeline-key-toolbar', { timeout: 3000 });
+    expect(app.layout('id:timeline-key-box')).toBeNull();
+    await app.wait(400);
+    await app.screenshot(out(`timeline-panel-key-box-${colorScheme}`));
+    for (let i = 0; i < 4; i++) {
       await app.keyboard.press('mod+z');
       await app.wait(1500);
     }

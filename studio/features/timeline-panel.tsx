@@ -30,7 +30,9 @@ import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
 import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
-import { KeyChip, KeyHeader, KeyLane, KeyToolbar, keyRowsOf, toggleOpen } from './timeline-keys';
+import { KeyChip, KeyHeader, KeyLane, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { keyBox } from './held-picked';
+import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
 import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
@@ -97,6 +99,12 @@ function TimelinePane() {
   };
   // the rows top first as the headers lay them out, for a drag down a switch column
   const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.layer ? r.id : null, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
+  // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
+  const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
+  const box = () => {
+    const b = keyBox();
+    return b && { left: Math.min(b.x0, b.x1), top: Math.min(b.y0, b.y1), width: Math.abs(b.x1 - b.x0), height: Math.abs(b.y1 - b.y0) };
+  };
   return (
     <If
       when={composition() && rows()?.rows.length}
@@ -142,15 +150,19 @@ function TimelinePane() {
                 ))}
               </View>
               <HeaderGap />
-              <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)} testID="timeline-lanes">
+              <View class="relative flex-1" onLayout={(e) => width.set(e.bounds.size.width)} testID="timeline-lanes">
                 {shown().map((r) => (
                   <>
                     <Lane row={r} x={x} per={() => length() / Math.max(1, width())} />
                     {keyRowsOf(r).map((k) => (
-                      <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} />
+                      <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} lanes={lanes} />
                     ))}
                   </>
                 ))}
+                {/* a box being drawn to pick the keyframes inside it */}
+                <If when={box()}>
+                  <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...box()!, pointerEvents: 'none' }} testID="timeline-key-box" />
+                </If>
               </View>
             </View>
           </Scroll>
