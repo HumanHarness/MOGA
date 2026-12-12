@@ -207,6 +207,9 @@ pub enum Item {
         /// border-radius)
         #[serde(default)]
         corners: Option<[f64; 4]>,
+        /// when set, the layer is colour graded as it is laid down (an adjustment: everything drawn before it)
+        #[serde(default)]
+        grade: Option<Grade>,
         /// how the layer is laid over what is under it
         #[serde(default)]
         blend: LayerBlend,
@@ -225,6 +228,31 @@ pub enum Item {
     /// ends a masked push's mask; its content follows
     MaskEnd,
     Pop,
+}
+
+/// A colour grade, as core/grade.ts defines it: white balance and exposure in linear light, contrast about mid grey,
+/// saturation against Rec. 709 luma, back to display values, then the LUT (.cube, display values in), and `mix` (the
+/// element's opacity) mixes the graded picture over the untouched one. Neutral values change nothing.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grade {
+    #[serde(default)]
+    pub exposure: f64,
+    #[serde(default)]
+    pub contrast: f64,
+    #[serde(default = "one")]
+    pub saturation: f64,
+    #[serde(default)]
+    pub temperature: f64,
+    #[serde(default)]
+    pub tint: f64,
+    /// a .cube file, found as pictures are
+    #[serde(default)]
+    pub lut: Option<String>,
+    #[serde(default = "one")]
+    pub lut_mix: f64,
+    #[serde(default = "one")]
+    pub mix: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]

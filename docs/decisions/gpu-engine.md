@@ -416,6 +416,16 @@ What MOGA takes, as basic building blocks:
 
 Not taken: grids with spanning cells, constraints solving, wrapping rows (later, if a scene needs them).
 
+## Grade: an adjustment as an element (built)
+
+`<Grade>` grades everything drawn before it in its container, as an After Effects adjustment layer and the old
+`adjustment` element do: `exposure`, `contrast`, `saturation`, `temperature`, `tint`, a `.cube` `lut` taken `lutMix` of
+the way, and its `opacity` mixing the graded picture over the untouched one. The maths is core/grade.ts's, step for step
+(GRADE_GLSL), on display values; a frame checked against `gradePixel` matches within one 8-bit step. What it grades is
+drawn into a layer of its own and graded as that layer is laid down; the table rides in the segments buffer, since a
+stage has only four storage buffers on every GPU. Not yet: the master `curve`, and LUTs on the web (its media is not
+wired yet).
+
 ## Backlog (in order; this list is the record of what is left)
 
 Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and

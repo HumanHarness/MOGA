@@ -321,6 +321,7 @@ pub enum Kind {
     Group,
     Row,
     Column,
+    Grade,
 }
 
 #[derive(Debug, Clone)]
@@ -955,6 +956,19 @@ const CAMERA: &[Spec] = &[
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
 ];
+/// an adjustment (After Effects' adjustment layer): grades everything drawn before it in its container, as
+/// core/grade.ts does: `exposure` (stops), `contrast` (-1 to 1), `saturation` (0 to 2), `temperature` and `tint` (-1 to
+/// 1), a `.cube` `lut` (display values in) taken `lutMix` of the way; its `opacity` mixes the graded picture over the
+/// untouched one. It covers the whole frame and has no box of its own.
+const GRADE: &[Spec] = &[
+    p("exposure", Type::Number, true, Some((-8.0, 8.0))),
+    p("contrast", Type::Number, true, Some((-1.0, 1.0))),
+    p("saturation", Type::Number, true, Some((0.0, 2.0))),
+    p("temperature", Type::Number, true, Some((-1.0, 1.0))),
+    p("tint", Type::Number, true, Some((-1.0, 1.0))),
+    p("lut", Type::String, false, None),
+    p("lutMix", Type::Number, true, Some((0.0, 1.0))),
+];
 /// sound: played, not drawn
 const AUDIO: &[Spec] = &[
     p("src", Type::String, false, None),
@@ -983,6 +997,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
         Some(Kind::Row | Kind::Column) => ROW,
+        Some(Kind::Grade) => GRADE,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     place.iter().chain(own.iter()).collect()
@@ -1009,6 +1024,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Group" => Some(Kind::Group),
         "Row" => Some(Kind::Row),
         "Column" => Some(Kind::Column),
+        "Grade" => Some(Kind::Grade),
         _ => None,
     }
 }
@@ -3130,7 +3146,7 @@ impl Node {
     /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
     /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
     fn streak(&self, t: At) -> Option<[f64; 2]> {
-        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+        if matches!(self.kind, Kind::Camera | Kind::Audio | Kind::Grade) {
             return None;
         }
         let own = self.num("motionBlur", t, 0.0);
@@ -3167,7 +3183,7 @@ impl Node {
     /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
     /// that sees it (core/depth.ts lensBlur; a flat camera blurs `aperture` px for each unit of z away from focus).
     fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
-        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+        if matches!(self.kind, Kind::Camera | Kind::Audio | Kind::Grade) {
             return 0.0;
         }
         let own = self.num("blur", t, 0.0);
@@ -3607,6 +3623,20 @@ impl Node {
         Some(names.map(|k| self.num(k, t, r)))
     }
 
+    /// An adjustment's grade at `t`.
+    fn grade(&self, t: At) -> crate::scene::Grade {
+        crate::scene::Grade {
+            exposure: self.num("exposure", t, 0.0),
+            contrast: self.num("contrast", t, 0.0),
+            saturation: self.num("saturation", t, 1.0),
+            temperature: self.num("temperature", t, 0.0),
+            tint: self.num("tint", t, 0.0),
+            lut: self.str("lut"),
+            lut_mix: self.num("lutMix", t, 1.0),
+            mix: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+        }
+    }
+
     /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
     fn text(&self, t: At) -> String {
         let text = self.str("text").unwrap_or_default();
@@ -3709,7 +3739,7 @@ impl Node {
         let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
             .children
             .iter()
-            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio))
+            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio | Kind::Grade))
             .map(|c| {
                 let (size, centre) = c.extent(t, cx);
                 (c, size, centre)
@@ -3805,6 +3835,7 @@ impl Node {
                             opacity: 1.0,
                             clip: None,
                             corners: None,
+                            grade: None,
                             blend: Default::default(),
                             mask: None,
                             streak: None,
@@ -3881,7 +3912,7 @@ impl Node {
                 })
             }
             // seen through, or heard: nothing to draw
-            Kind::Camera | Kind::Audio => {}
+            Kind::Camera | Kind::Audio | Kind::Grade => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
@@ -3907,6 +3938,7 @@ impl Node {
                     corners: self
                         .bool("clip")
                         .then(|| self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4])),
+                    grade: None,
                     blend: Default::default(),
                     mask: None,
                     streak: None,
@@ -4000,6 +4032,7 @@ impl Node {
                     },
                     clip,
                     corners: None,
+                    grade: None,
                     blend,
                     mask,
                     streak: None,
@@ -4026,6 +4059,7 @@ impl Node {
                     opacity: place.opacity,
                     clip: None,
                     corners: None,
+                    grade: None,
                     blend: Default::default(),
                     mask: None,
                     streak: None,
@@ -4097,6 +4131,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             opacity: 1.0,
             clip: None,
             corners: None,
+            grade: None,
             blend: Default::default(),
             mask: None,
             streak: None,
@@ -4109,7 +4144,31 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     if depths.iter().any(Option::is_some) {
         order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
     }
+    // each adjustment grades what is drawn before it: a layer for each opens before the first element, the last
+    // adjustment's outermost, and closes, graded, where it stands
+    let grades: Vec<&Node> = order
+        .iter()
+        .map(|(_, c)| *c)
+        .filter(|c| c.kind == Kind::Grade)
+        .collect();
+    for g in grades.iter().rev() {
+        items.push(Item::Push {
+            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            opacity: 1.0,
+            clip: None,
+            corners: None,
+            grade: Some(g.grade(inner)),
+            blend: Default::default(),
+            mask: None,
+            streak: None,
+            blur: 0.0,
+        });
+    }
     for (n, ch) in order {
+        if ch.kind == Kind::Grade {
+            items.push(Item::Pop);
+            continue;
+        }
         let mask = n == 0 && masked;
         let streak = (!mask).then(|| ch.streak(inner)).flatten();
         let blur = ch.blur(inner, flat);
@@ -4120,6 +4179,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 opacity: 1.0,
                 clip: None,
                 corners: None,
+                grade: None,
                 blend: Default::default(),
                 mask: None,
                 streak,
@@ -4143,6 +4203,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 opacity: 1.0,
                 clip: None,
                 corners: None,
+                grade: None,
                 blend: Default::default(),
                 mask: None,
                 streak: None,
@@ -4631,6 +4692,29 @@ export default (
         for (k, v) in m.as_coeffs().iter().zip([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]) {
             assert!((k - v).abs() < 1e-9, "{m:?}");
         }
+    }
+
+    #[test]
+    fn a_grade_takes_in_what_is_drawn_before_it() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Rect id="a" w={10} h={10} fill="#0f0" />
+    <Grade id="g" saturation={0} opacity={0.5} />
+    <Rect id="b" w={10} h={10} fill="#0f0" />
+  </Composition>
+);"##;
+        let f = compile(src).comp.unwrap().frame(0.0);
+        let kinds: Vec<String> = f
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Push { grade: Some(g), .. } => format!("grade {} {}", g.saturation, g.mix),
+                Item::Push { .. } => "push".into(),
+                Item::Pop => "pop".into(),
+                _ => "draw".into(),
+            })
+            .collect();
+        assert_eq!(kinds, ["grade 0 0.5", "draw", "pop", "draw"]);
     }
 
     #[test]

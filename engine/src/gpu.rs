@@ -85,6 +85,14 @@ struct LayerData {
     corners: [f32; 4],
     /// motion blur: the move (x, y, screen px) and how many copies along it
     streak: [f32; 4],
+    /// a grade: white balance gains (linear) and 2^exposure
+    grade: [f32; 4],
+    /// contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: no grade)
+    grade2: [f32; 4],
+    /// the LUT: where its entries start in the LUT buffer, its size (0: none)
+    lut: [f32; 4],
+    lut_min: [f32; 4],
+    lut_max: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -439,6 +447,22 @@ impl Renderer {
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
+        // the frame's colour tables go after its path segments, in the same buffer (a stage has only four storage
+        // buffers everywhere), one after another (rgb, red fastest); each starts where its entries do
+        let mut table: Vec<[f32; 4]> = if prims.luts.is_empty() {
+            vec![]
+        } else {
+            prims.segments.clone()
+        };
+        let luts: Vec<(usize, &crate::media::Cube)> = prims
+            .luts
+            .iter()
+            .map(|c| {
+                let at = table.len();
+                table.extend(c.data.iter().map(|[r, g, b]| [*r, *g, *b, 0.0]));
+                (at, &**c)
+            })
+            .collect();
         self.frame += 1;
         self.upload(prims);
         let blend = self.blend;
@@ -573,6 +597,7 @@ impl Renderer {
                 Op::Push {
                     opacity,
                     clip,
+                    grade,
                     blend: mode,
                     mask,
                     streak,
@@ -603,6 +628,7 @@ impl Renderer {
                                 clip: [*cw, *ch, 1.0, 0.0],
                                 corners: *radii,
                                 streak: [0.0; 4],
+                                ..bytemuck::Zeroable::zeroed()
                             }
                         }
                         None => LayerData {
@@ -612,9 +638,19 @@ impl Renderer {
                             clip: [0.0; 4],
                             corners: [0.0; 4],
                             streak: [0.0; 4],
+                            ..bytemuck::Zeroable::zeroed()
                         },
                     };
                     let mut l = l;
+                    if let Some(g) = grade {
+                        l.grade = [g.wb[0], g.wb[1], g.wb[2], g.gain];
+                        l.grade2 = [g.contrast, g.saturation, g.lut_mix, g.mix];
+                        if let Some((at, c)) = g.lut.and_then(|i| luts.get(i)) {
+                            l.lut = [*at as f32, c.size as f32, 0.0, 0.0];
+                            l.lut_min = [c.min[0], c.min[1], c.min[2], 0.0];
+                            l.lut_max = [c.max[0], c.max[1], c.max[2], 0.0];
+                        }
+                    }
                     if let Some([dx, dy]) = streak {
                         // a copy every pixel or two along the move, up to 64
                         let taps = (dx.hypot(*dy) / 1.5).ceil().clamp(2.0, 64.0);
@@ -715,6 +751,7 @@ impl Renderer {
                                 clip: [0.0; 4],
                                 corners: [0.0; 4],
                                 streak: [dir[0], dir[1], o.blur, n],
+                                ..bytemuck::Zeroable::zeroed()
                             });
                         }
                     }
@@ -750,7 +787,11 @@ impl Renderer {
             bytemuck::cast_slice(&view_size),
             bytemuck::cast_slice(&boxes),
             bytemuck::cast_slice(&paths),
-            bytemuck::cast_slice(&prims.segments),
+            bytemuck::cast_slice(if prims.luts.is_empty() {
+                &prims.segments
+            } else {
+                &table
+            }),
             bytemuck::cast_slice(&layers),
         ];
         let mut grown = self.group.is_none();

@@ -497,6 +497,22 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else why(`component <${p0.tag}>`);
       break;
     }
+    case 'adjustment': {
+      // grades everything drawn before it in its container, as core/grade.ts does
+      const g = [
+        A('opacity', 'opacity', 1, (n) => (P(n).opacity === undefined ? 1 : Number(P(n).opacity))),
+        A('exposure'),
+        A('contrast'),
+        A('saturation', 'saturation', 1, (n) => (P(n).saturation === undefined ? 1 : Number(P(n).saturation))),
+        A('temperature'),
+        A('tint'),
+        A('lutMix', 'lutMix', 1, (n) => (P(n).lutMix === undefined ? 1 : Number(P(n).lutMix))),
+        p0.lut ? `lut=${str(media(String(p0.lut)))}` : '',
+      ].filter(Boolean);
+      if (p0.curve) why('adjustment curve');
+      w.line(depth, `<Grade id=${id} ${g.join(' ')} />`);
+      break;
+    }
     default:
       why(`${l.type} element`);
   }

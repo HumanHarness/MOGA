@@ -42,6 +42,11 @@ struct LayerPrim {
   clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
   corners: vec4<f32>, // the clip's radii: top left, top right, bottom right, bottom left
   streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
+  grade: vec4<f32>,   // a colour grade: white balance gains (linear), 2^exposure
+  grade2: vec4<f32>,  // contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: none)
+  lut: vec4<f32>,     // where the LUT's entries start in segs (after the segments), its size (0: none)
+  lut_min: vec4<f32>,
+  lut_max: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -203,7 +208,7 @@ fn layer_color(in: Out) -> vec4<f32> {
     k = k * coverage(rounded4(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, l.corners), l.inv_t.z);
   }
   if (l.streak.z < 1.5) {
-    return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+    return graded(l, textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0)) * k;
   }
   // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
   let n = i32(l.streak.z);
@@ -217,6 +222,55 @@ fn layer_color(in: Out) -> vec4<f32> {
     }
   }
   return sum / f32(n) * k;
+}
+
+// A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
+// light, contrast about 18 % grey, saturation against Rec. 709 luma, back to display values, then the LUT, and the
+// graded picture mixed over the untouched one.
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+  return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+}
+fn to_display(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
+}
+fn lut_at(l: LayerPrim, p: vec3<i32>) -> vec3<f32> {
+  let n = i32(l.lut.y);
+  return segs[i32(l.lut.x) + (p.z * n + p.y) * n + p.x].rgb;
+}
+fn lut(l: LayerPrim, d: vec3<f32>) -> vec3<f32> {
+  let n = l.lut.y;
+  let at = clamp((d - l.lut_min.xyz) / (l.lut_max.xyz - l.lut_min.xyz), vec3(0.0), vec3(1.0)) * (n - 1.0);
+  let i0 = min(floor(at), vec3(n - 2.0));
+  let f = at - i0;
+  let p = vec3<i32>(i0);
+  let x00 = mix(lut_at(l, p), lut_at(l, p + vec3(1, 0, 0)), f.x);
+  let x10 = mix(lut_at(l, p + vec3(0, 1, 0)), lut_at(l, p + vec3(1, 1, 0)), f.x);
+  let x01 = mix(lut_at(l, p + vec3(0, 0, 1)), lut_at(l, p + vec3(1, 0, 1)), f.x);
+  let x11 = mix(lut_at(l, p + vec3(0, 1, 1)), lut_at(l, p + vec3(1, 1, 1)), f.x);
+  return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
+  if (l.grade2.w <= 0.0 || s.a <= 0.0) {
+    return s;
+  }
+  // premultiplied: grade the colour, keep the coverage; a frame blended in linear light is graded as display values
+  var rgb = s.rgb / s.a;
+  if (view.space.x > 0.5) {
+    rgb = to_display(clamp(rgb, vec3(0.0), vec3(1.0)));
+  }
+  var c = to_linear(rgb) * l.grade.xyz * l.grade.w;
+  c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(l.grade2.x));
+  let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = y + (c - y) * l.grade2.y;
+  var d = clamp(to_display(clamp(c, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0));
+  if (l.lut.y > 1.5) {
+    d = mix(d, clamp(lut(l, d), vec3(0.0), vec3(1.0)), l.grade2.z);
+  }
+  var out = mix(rgb, d, l.grade2.w);
+  if (view.space.x > 0.5) {
+    out = to_linear(out);
+  }
+  return vec4(out * s.a, s.a);
 }
 
 // One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.

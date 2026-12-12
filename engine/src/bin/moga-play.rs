@@ -167,6 +167,7 @@ impl App {
                 opacity: 1.0,
                 clip: None,
                 corners: None,
+                grade: None,
                 blend: Default::default(),
                 mask: None,
             },

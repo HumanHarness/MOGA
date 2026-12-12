@@ -230,6 +230,8 @@ pub struct Media {
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// pictures a host handed in (the web's page decodes with WebCodecs): by src and still
     given: HashMap<(String, i64), Arc<Picture>>,
+    /// colour look-up tables (.cube), read once; a host may hand one in ([`Media::insert_lut`])
+    luts: HashMap<String, Result<Arc<Cube>, Error>>,
 }
 
 impl Media {
@@ -240,6 +242,7 @@ impl Media {
             clips: HashMap::new(),
             pictures: HashMap::new(),
             given: HashMap::new(),
+            luts: HashMap::new(),
         }
     }
 
@@ -320,6 +323,92 @@ impl Media {
     }
 }
 
+impl Media {
+    /// A .cube file's text the host read itself (the web's page fetches it), for `src`.
+    pub fn insert_lut(&mut self, src: &str, text: &str) {
+        self.luts
+            .insert(src.to_owned(), Cube::parse(text).map(Arc::new));
+    }
+
+    /// A colour look-up table (.cube), read once.
+    pub fn lut(&mut self, src: &str) -> Result<Arc<Cube>, Error> {
+        if !self.luts.contains_key(src) {
+            let got = std::fs::read_to_string(self.path(src))
+                .map_err(|e| err(format!("{src}: {e}")))
+                .and_then(|t| Cube::parse(&t))
+                .map(Arc::new);
+            self.luts.insert(src.to_owned(), got);
+        }
+        self.luts[src].clone()
+    }
+}
+
+/// A 3D colour look-up table as a .cube file gives it (Adobe / Resolve): size³ RGB triples, red fastest, and the input
+/// range. Its input is display values, as core/grade.ts reads it.
+#[derive(Debug)]
+pub struct Cube {
+    pub id: u64,
+    pub size: u32,
+    pub data: Vec<[f32; 3]>,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl Cube {
+    /// Reads a .cube file. A 1D LUT, a size outside 2–128 or a wrong count is an error (as core/grade.ts parseCube).
+    pub fn parse(text: &str) -> Result<Cube, Error> {
+        let (mut size, mut min, mut max) = (0u32, [0.0f32; 3], [1.0f32; 3]);
+        let mut data = Vec::new();
+        let three = |rest: &[&str]| -> Result<[f32; 3], Error> {
+            let v: Vec<f32> = rest
+                .iter()
+                .take(3)
+                .map(|x| x.parse().unwrap_or(f32::NAN))
+                .collect();
+            match v[..] {
+                [a, b, c] if v.iter().all(|x| x.is_finite()) => Ok([a, b, c]),
+                _ => Err(err("the LUT has a value that is not a number")),
+            }
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            match parts[0] {
+                "TITLE" => {}
+                "LUT_3D_SIZE" => size = parts.get(1).and_then(|x| x.parse().ok()).unwrap_or(0),
+                "LUT_1D_SIZE" => return Err(err("a 1D LUT (LUT_1D_SIZE): export it as 3D")),
+                "DOMAIN_MIN" => min = three(&parts[1..])?,
+                "DOMAIN_MAX" => max = three(&parts[1..])?,
+                k if k.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c)) => {
+                    data.push(three(&parts)?)
+                }
+                _ => {}
+            }
+        }
+        if !(2..=128).contains(&size) {
+            return Err(err(format!("LUT_3D_SIZE must be 2 to 128 (found {size})")));
+        }
+        if data.len() != (size as usize).pow(3) {
+            return Err(err(format!(
+                "a {size}³ LUT has {} rows; this one has {}",
+                size.pow(3),
+                data.len()
+            )));
+        }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Ok(Cube {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            size,
+            data,
+            min,
+            max,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +418,18 @@ mod tests {
             times: (0..n).map(|i| i as f64 / fps).collect(),
             end: n as f64 / fps,
         }
+    }
+
+    #[test]
+    fn a_cube_is_read_red_fastest() {
+        let text =
+            "TITLE \"t\"\nLUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        let c = Cube::parse(text).unwrap();
+        assert_eq!(
+            (c.size, c.data[1], c.data[2]),
+            (2, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+        );
+        assert!(Cube::parse("LUT_3D_SIZE 2\n0 0 0\n").is_err());
     }
 
     #[test]
