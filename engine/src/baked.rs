@@ -1,10 +1,20 @@
-//! MOGA's baked preview frames (`out/baked/frames/<key>.rgba.z`, written by ops/preview-rgba.ts): a SHA-256 of the
-//! file's name and payload, then the payload. The payload is a Zstandard frame of the RGBA pixels, or `MUP1`, a
-//! little-endian width and a Zstandard frame of each row's 32-bit pixel differences from the row above.
+//! MOGA's baked preview frames (`out/baked/frames/<key>.rgba.z`, written by ops/preview-rgba.ts), in either layout:
+//!
+//! - MOG2: `MOG2`, an XXH3-128 (canonical, big-endian) of the file's name and every byte from 20 on, then the width,
+//!   flags (bit 0: each pixel stored as its difference from the one above) and chunk count as u32 LE, each chunk's
+//!   packed length as u32 LE, then the chunks: chunk k is a Zstandard frame of rows floor(k·rows/n) to
+//!   floor((k+1)·rows/n), predicted on its own (its first row as it is), so the chunks of a frame decode on several
+//!   threads at once (`Frame::band`, `Decoder::chunk`).
+//! - before it: a SHA-256 of the name and the payload, then a Zstandard frame of the pixels, or `MUP1`, a width and a
+//!   Zstandard frame of each pixel's difference from the one above. One chunk.
+
+use std::ops::Range;
 
 use sha2::{Digest, Sha256};
+use xxhash_rust::xxh3::Xxh3Default;
 
-const MAGIC: &[u8; 4] = b"MUP1";
+const MUP1: &[u8; 4] = b"MUP1";
+const MOG2: &[u8; 4] = b"MOG2";
 
 /// Why a frame gave no pixels.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,8 +50,110 @@ pub fn decode_timed(
     Ok(px)
 }
 
-/// Decodes frame after frame on one thread, keeping its Zstandard context, into buffers the caller keeps: no
-/// allocation per frame (a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first written).
+/// One chunk of a frame: its packed bytes, and the bytes of the pixels it fills.
+struct Chunk {
+    packed: Range<usize>,
+    out: Range<usize>,
+}
+
+/// A frame whose checksum holds, its chunks found: each decodes on its own (`Decoder::chunk`).
+pub struct Frame<'a> {
+    bytes: &'a [u8],
+    /// pixels a row, when each pixel is stored as its difference from the one above
+    predicted: Option<usize>,
+    chunks: Vec<Chunk>,
+}
+
+/// Checks the frame read from the file named `name` and finds its chunks, for `size` bytes of pixels.
+pub fn open<'a>(name: &str, bytes: &'a [u8], size: usize) -> Result<Frame<'a>, Miss> {
+    let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    if bytes.len() >= 32 && &bytes[..4] == MOG2 {
+        let mut h = Xxh3Default::new();
+        h.update(name.as_bytes());
+        h.update(&bytes[20..]);
+        if h.digest128().to_be_bytes() != bytes[4..20] {
+            return Err(Miss::Corrupt);
+        }
+        let (width, flags, n) = (u32_at(20), u32_at(24), u32_at(28));
+        let rows = if width > 0 && size.is_multiple_of(4 * width) {
+            size / (4 * width)
+        } else {
+            0
+        };
+        if n == 0
+            || (width > 0 && (rows == 0 || n > rows))
+            || (width == 0 && n != 1)
+            || bytes.len() < 32 + 4 * n
+        {
+            return Err(Miss::Unreadable);
+        }
+        let mut at = 32 + 4 * n;
+        let mut chunks = Vec::with_capacity(n);
+        for k in 0..n {
+            let len = u32_at(32 + 4 * k);
+            let out = if width > 0 {
+                (k * rows / n) * width * 4..((k + 1) * rows / n) * width * 4
+            } else {
+                0..size
+            };
+            if at + len > bytes.len() {
+                return Err(Miss::Unreadable);
+            }
+            chunks.push(Chunk {
+                packed: at..at + len,
+                out,
+            });
+            at += len;
+        }
+        let predicted = (flags & 1 == 1 && width > 0).then_some(width);
+        return Ok(Frame {
+            bytes,
+            predicted,
+            chunks,
+        });
+    }
+    if bytes.len() < 32 {
+        return Err(Miss::Corrupt);
+    }
+    let mut h = Sha256::new();
+    h.update(name.as_bytes());
+    h.update(&bytes[32..]);
+    if h.finalize().as_slice() != &bytes[..32] {
+        return Err(Miss::Corrupt);
+    }
+    let packed = &bytes[32..];
+    let (predicted, from) = if packed.len() >= 8 && &packed[..4] == MUP1 {
+        let width = u32_at(36);
+        if width == 0 || !size.is_multiple_of(4 * width) {
+            return Err(Miss::Unreadable);
+        }
+        (Some(width), 40)
+    } else {
+        (None, 32)
+    };
+    Ok(Frame {
+        bytes,
+        predicted,
+        chunks: vec![Chunk {
+            packed: from..bytes.len(),
+            out: 0..size,
+        }],
+    })
+}
+
+impl Frame<'_> {
+    /// How many chunks it has.
+    pub fn chunks(&self) -> usize {
+        self.chunks.len()
+    }
+
+    /// The bytes of the frame's pixels that chunk `k` fills.
+    pub fn band(&self, k: usize) -> Range<usize> {
+        self.chunks[k].out.clone()
+    }
+}
+
+/// Decodes on one thread, keeping its Zstandard context, into buffers the caller keeps.
 pub struct Decoder {
     zstd: zstd::bulk::Decompressor<'static>,
 }
@@ -59,7 +171,36 @@ impl Decoder {
         }
     }
 
-    /// Decodes into `out`, exactly the frame's size; times its steps into `steps`.
+    /// Decodes chunk `k` of `frame` into `out`, exactly its `band`; times it into `steps` (adding).
+    pub fn chunk(
+        &mut self,
+        frame: &Frame,
+        k: usize,
+        out: &mut [u8],
+        steps: &mut Steps,
+    ) -> Result<(), Miss> {
+        let c = &frame.chunks[k];
+        if out.len() != c.out.len() {
+            return Err(Miss::Unreadable);
+        }
+        let t = std::time::Instant::now();
+        let n = self
+            .zstd
+            .decompress_to_buffer(&frame.bytes[c.packed.clone()], out)
+            .map_err(|_| Miss::Unreadable)?;
+        if n != out.len() {
+            return Err(Miss::Unreadable);
+        }
+        steps.zstd += t.elapsed().as_secs_f64() * 1e3;
+        let t = std::time::Instant::now();
+        if let Some(width) = frame.predicted {
+            unfilter(out, width);
+        }
+        steps.unfilter += t.elapsed().as_secs_f64() * 1e3;
+        Ok(())
+    }
+
+    /// Checks and decodes the whole frame into `out`, exactly the frame's size, chunk after chunk on this thread.
     pub fn decode_into(
         &mut self,
         name: &str,
@@ -67,43 +208,15 @@ impl Decoder {
         out: &mut [u8],
         steps: &mut Steps,
     ) -> Result<(), Miss> {
-        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
-        let size = out.len();
         let t = std::time::Instant::now();
-        if bytes.len() < 32 {
-            return Err(Miss::Corrupt);
+        let frame = open(name, bytes, out.len())?;
+        steps.checksum = t.elapsed().as_secs_f64() * 1e3;
+        steps.zstd = 0.0;
+        steps.unfilter = 0.0;
+        for k in 0..frame.chunks() {
+            let band = frame.band(k);
+            self.chunk(&frame, k, &mut out[band], steps)?;
         }
-        let (sum, packed) = bytes.split_at(32);
-        let mut h = Sha256::new();
-        h.update(name.as_bytes());
-        h.update(packed);
-        if h.finalize().as_slice() != sum {
-            return Err(Miss::Corrupt);
-        }
-        steps.checksum = ms(t);
-        let filtered = packed.len() >= 8 && &packed[..4] == MAGIC;
-        let width = if filtered {
-            u32::from_le_bytes(packed[4..8].try_into().unwrap()) as usize
-        } else {
-            0
-        };
-        if filtered && (width == 0 || !size.is_multiple_of(4 * width)) {
-            return Err(Miss::Unreadable);
-        }
-        let t = std::time::Instant::now();
-        let n = self
-            .zstd
-            .decompress_to_buffer(if filtered { &packed[8..] } else { packed }, out)
-            .map_err(|_| Miss::Unreadable)?;
-        if n != size {
-            return Err(Miss::Unreadable);
-        }
-        steps.zstd = ms(t);
-        let t = std::time::Instant::now();
-        if filtered {
-            unfilter(out, width);
-        }
-        steps.unfilter = ms(t);
         Ok(())
     }
 }
@@ -160,7 +273,7 @@ mod tests {
                 .to_le_bytes()
             })
             .collect();
-        let mut payload = MAGIC.to_vec();
+        let mut payload = MUP1.to_vec();
         payload.extend((w as u32).to_le_bytes());
         payload.extend(zstd::bulk::compress(&delta, 1).unwrap());
         let mup = file("b.rgba.z", &payload);
@@ -170,5 +283,35 @@ mod tests {
             decode("b.rgba.z", &mup, px.len() - 4),
             Err(Miss::Unreadable)
         );
+    }
+
+    /// Frames ops/preview-rgba.ts wrote (64×40: one varied, predicted; one flat, stored as it is): the two
+    /// implementations agree on the layout and the XXH3-128.
+    #[test]
+    fn reads_mog2_frames_node_wrote() {
+        let (w, h) = (64, 40);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/baked");
+        for (name, px) in [
+            (format!("{}.rgba.z", "a".repeat(64)), pixels(w, h)),
+            (format!("{}.rgba.z", "b".repeat(64)), vec![103u8; w * h * 4]),
+        ] {
+            let bytes = std::fs::read(dir.join(&name)).unwrap();
+            assert_eq!(&bytes[..4], MOG2);
+            let frame = open(&name, &bytes, px.len()).unwrap();
+            assert_eq!(frame.chunks(), 8);
+            assert_eq!(decode(&name, &bytes, px.len()).unwrap(), px);
+            // the chunks on their own, in any order
+            let mut out = vec![0u8; px.len()];
+            let mut d = Decoder::new();
+            for k in (0..8).rev() {
+                let band = frame.band(k);
+                d.chunk(&frame, k, &mut out[band], &mut Steps::default())
+                    .unwrap();
+            }
+            assert_eq!(out, px);
+            let mut bad = bytes.clone();
+            *bad.last_mut().unwrap() ^= 1;
+            assert_eq!(decode(&name, &bad, px.len()).err(), Some(Miss::Corrupt));
+        }
     }
 }
