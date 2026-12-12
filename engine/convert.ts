@@ -716,7 +716,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         `align=${str(String(p0.align || 'center'))}`,
         p0.w ? `w={${num(Number(p0.w))}}` : '',
         p0.wrap ? 'wrap' : '',
-        p0.letterSpacing !== undefined ? `letterSpacing={${num(Number(p0.letterSpacing))}}` : '',
+        // keyed tracking (a tracking-in) moves; unset it is the stage's -0.01em
+        A('letterSpacing', 'letterSpacing', -0.01),
         p0.font ? `font=${str(String(p0.font))}` : '',
         ...units,
         ...typing,

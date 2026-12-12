@@ -1231,6 +1231,10 @@ pub enum Func {
     Rand,
     /// smooth noise in about [-1, 1] along x, the same for the same seed every run (Perlin's, in one dimension)
     Noise,
+    /// `hash(a, b)`: a number in [0, 1) from two integers, as the motion packs' `hash` (kinetic.ts) gives it
+    Hash,
+    /// `seeded(seed, n)`: draw n (from 0) of mulberry32 seeded with `seed`, as the packs' `rng(seed)` gives in turn
+    Seeded,
 }
 
 /// name, function, how many arguments
@@ -1247,6 +1251,8 @@ const FUNCS: &[(&str, Func, usize)] = &[
     ("mix", Func::Mix, 3),
     ("rand", Func::Rand, 1),
     ("noise", Func::Noise, 2),
+    ("hash", Func::Hash, 2),
+    ("seeded", Func::Seeded, 2),
 ];
 
 /// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
@@ -1529,6 +1535,34 @@ fn call(f: Func, a: &[f64]) -> f64 {
             // a one-dimensional gradient noise reaches ±0.5: doubled, it spans about [-1, 1]
             (2.0 * v).clamp(-1.0, 1.0)
         }
+        Func::Hash => {
+            let (a, b) = (int32(a[0]), int32(a[1]));
+            let mut x =
+                a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_add(0x632b_e5ab).wrapping_mul(0x85eb_ca6b);
+            x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
+            x = (x ^ (x >> 12)).wrapping_mul(0x297a_2d39);
+            (x ^ (x >> 15)) as f64 / 4_294_967_296.0
+        }
+        Func::Seeded => {
+            let seed = match int32(a[0]) {
+                0 => 1,
+                s => s,
+            };
+            let n = a[1].max(0.0).floor() as u32;
+            let s = seed.wrapping_add(0x6d2b_79f5u32.wrapping_mul(n.wrapping_add(1)));
+            let mut t = (s ^ (s >> 15)).wrapping_mul(s | 1);
+            t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
+            (t ^ (t >> 14)) as f64 / 4_294_967_296.0
+        }
+    }
+}
+
+/// A number as JavaScript's `x | 0` and `x >>> 0` take it: whole, modulo 2^32.
+fn int32(x: f64) -> u32 {
+    if x.is_finite() {
+        (x.trunc().rem_euclid(4_294_967_296.0)) as u32
+    } else {
+        0
     }
 }
 
@@ -1918,6 +1952,29 @@ const TEXT: &[Spec] = &[
     p("mark", Type::String, false, None),
     p("markColor", Type::Color, false, None),
     p("markProgress", Type::Number, true, Some((0.0, 1.0))),
+    // how thick its line is, times its own: 0 colours the run with no line
+    p("markLine", Type::Number, true, Some((0.0, 10.0))),
+    // "line" (a line under the run, the run turning to markColor) or "fill" (a highlighter: a box of markColor growing
+    // behind it, 0.06em past each end, its words turning to markText once the box is half way)
+    p("markStyle", Type::String, false, None),
+    p("markText", Type::Color, false, None),
+    // its width on the face's wdth axis, in % (CSS font-stretch)
+    p("stretch", Type::Number, true, Some((25.0, 400.0))),
+    // figures all one width (CSS font-variant-numeric: tabular-nums)
+    p("tabular", Type::Bool, false, None),
+    // in capitals (CSS text-transform: uppercase)
+    p("upper", Type::Bool, false, None),
+    // its glyphs outlined (CSS -webkit-text-stroke); color="transparent" leaves them hollow
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e3))),
+    // a unit shown as another character: `unitGlyph` k ≥ 0 shows glyphs[k] in its place (a decode's scramble), -1 its
+    // own character, -2 nothing
+    p("glyphs", Type::String, false, None),
+    p("unitGlyph", Type::Number, true, None),
+    // each unit turned about the horizontal line through its origin, in degrees (a flip in), through perspective(6em)
+    p("unitRotateX", Type::Number, true, None),
+    // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
+    p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -3931,7 +3988,11 @@ impl Compiler<'_, '_> {
                     .position(|d| d.name == id.name.as_str())
                     .unwrap();
                 let d = &self.scope[k];
-                if d.ty != spec.ty && !(spec.ty == Type::String && d.ty == Type::Color) {
+                // a string parameter may be SVG path data (`d={mark}`), checked when an instance gives it
+                if d.ty != spec.ty
+                    && !(spec.ty == Type::String && d.ty == Type::Color)
+                    && !(spec.ty == Type::PathData && d.ty == Type::String)
+                {
                     self.type_error(
                         id.span,
                         spec,
@@ -6105,7 +6166,18 @@ impl Node {
                             Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
                         }
                         Param::Arg(i) => {
-                            Param::Fixed(Value::Str(texts.get(*i).cloned().unwrap_or_default()))
+                            let v = texts.get(*i).cloned().unwrap_or_default();
+                            let path = specs(Some(self.kind))
+                                .iter()
+                                .any(|s| s.name == *k && s.ty == Type::PathData);
+                            match path.then(|| BezPath::from_svg(&v)) {
+                                Some(Ok(p)) => Param::Fixed(Value::Path(Arc::new(p), path_key(&v))),
+                                Some(Err(_)) => Param::Fixed(Value::Path(
+                                    Arc::new(BezPath::new()),
+                                    path_key(""),
+                                )),
+                                None => Param::Fixed(Value::Str(v)),
+                            }
                         }
                         v => v.clone(),
                     };
@@ -6212,6 +6284,8 @@ impl Node {
             "unitOpacity",
             "unitBlur",
             "unitWeight",
+            "unitGlyph",
+            "unitRotateX",
         ]
         .iter()
         .any(|k| matches!(self.prop(k), Some(Param::Expr(p)) if p.uses_u));
@@ -6231,6 +6305,14 @@ impl Node {
                         .props
                         .contains_key("unitWeight")
                         .then(|| self.num("unitWeight", at, 700.0)),
+                    rotate_x: self
+                        .props
+                        .contains_key("unitRotateX")
+                        .then(|| self.num("unitRotateX", at, 0.0)),
+                    glyph: self
+                        .props
+                        .contains_key("unitGlyph")
+                        .then(|| self.num("unitGlyph", at, -1.0).floor().clamp(-2.0, 1e6) as i32),
                 }
             })
             .collect()
@@ -6946,6 +7028,11 @@ impl Node {
     /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
     fn text(&self, t: At) -> String {
         let text = self.str("text").unwrap_or_default();
+        let text = if self.bool("upper") {
+            text.to_uppercase()
+        } else {
+            text
+        };
         if !self.props.contains_key("value") {
             return text;
         }
@@ -6989,6 +7076,19 @@ impl Node {
             }),
             mark_color: self.color("markColor", t),
             mark_progress: self.num("markProgress", t, 1.0).clamp(0.0, 1.0),
+            stretch: self.prop("stretch").map(|_| self.num("stretch", t, 100.0)),
+            tabular: self.bool("tabular"),
+            stroke: self.color("stroke", t),
+            stroke_width: self.num("strokeWidth", t, 1.0).max(0.0),
+            glyphs: self.str("glyphs").filter(|g| !g.is_empty()),
+            mark_line: self
+                .prop("markLine")
+                .map(|_| self.num("markLine", t, 1.0).max(0.0)),
+            unit_origin_y: self
+                .prop("unitOriginY")
+                .map(|_| self.num("unitOriginY", t, 0.5)),
+            mark_fill: self.str("markStyle").as_deref() == Some("fill"),
+            mark_text: self.color("markText", t),
         }
     }
 
@@ -9383,6 +9483,77 @@ export default (
             .unwrap()
             .num("h", At::default(), 0.0);
         assert_eq!(h, 2.0);
+    }
+
+    #[test]
+    fn a_string_parameter_draws_as_path_data() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "logo.tsx",
+                r##"export const params = { mark: { type: "string", default: "M0 0 L10 0 L10 10 Z" } };
+export default () => (<Path id="p" d={mark} fill="#000" />);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Logo from "./logo.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Logo id="a" />
+    <Logo id="b" mark="M0 0 L40 0 L40 40 L0 40 Z" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let width = |i: usize| match comp.nodes[i].children[0].props.get("d") {
+            Some(Param::Fixed(Value::Path(p, _))) => kurbo::Shape::bounding_box(&**p).width(),
+            other => panic!("path data, not {other:?}"),
+        };
+        assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn hash_and_seeded_give_the_packs_numbers() {
+        // from kinetic.ts hash() and kit.ts rng(), run in Node
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} {b}");
+        close(call(Func::Hash, &[3.0, 7.0]), 0.024642112432047725);
+        close(call(Func::Hash, &[-5.0, 123456.0]), 0.9938423680141568);
+        close(call(Func::Hash, &[0.0, 0.0]), 0.6089126321021467);
+        close(call(Func::Seeded, &[42.0, 0.0]), 0.6011037519201636);
+        close(call(Func::Seeded, &[42.0, 1.0]), 0.44829055899754167);
+        close(call(Func::Seeded, &[42.0, 2.0]), 0.8524657934904099);
+        close(call(Func::Seeded, &[0.0, 0.0]), 0.6270739405881613);
+    }
+
+    #[test]
+    fn a_text_takes_capitals_figures_of_one_width_a_stretch_and_an_outline() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Text id="a" text="Big 01" upper tabular stretch={125} color="transparent" stroke="#111" strokeWidth={2} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let n = &comp.nodes[0];
+        let Item::Text {
+            text,
+            stretch,
+            tabular,
+            stroke,
+            stroke_width,
+            ..
+        } = n.text_item(n.place(At::default()), At::default())
+        else {
+            panic!("a text");
+        };
+        assert_eq!(text, "BIG 01");
+        assert_eq!((stretch, tabular, stroke_width), (Some(125.0), true, 2.0));
+        assert!(stroke.is_some());
     }
 
     #[test]

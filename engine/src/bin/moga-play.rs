@@ -387,7 +387,8 @@ fn run() -> Result<(), String> {
                 .find(|r| r.join("stage.html").exists())
         });
     if let Some(runtime) = runtime {
-        let faces = moga_gpu::fonts::stage_faces(&runtime)?;
+        let mut faces = moga_gpu::fonts::stage_faces(&runtime)?;
+        faces.extend(moga_gpu::fonts::library_faces(&runtime));
         moga_gpu::fonts::add_used(&mut painter, &faces, &comp.chars())?;
     }
 
