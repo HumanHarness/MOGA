@@ -27,6 +27,7 @@ import { anchorValue } from '../../core/placement.ts';
 import { paramLayerOf } from '../../core/compiled-layers.ts';
 import { operation, rpcOperation, type In, type Operation } from '../operation.ts';
 import { TIMELINE_EDIT_OPERATIONS } from './timeline-edit.ts';
+import { TIMELINE_TRACK_OPERATIONS } from './timeline-tracks-edit.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -699,6 +700,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
   },
   // the timeline's operations (trim_elements and the ones to come), listed with the elements' own
   ...TIMELINE_EDIT_OPERATIONS,
+  ...TIMELINE_TRACK_OPERATIONS,
 ];
 
 /** The elements beside the one with this id (its group's), or undefined when it is not there. */

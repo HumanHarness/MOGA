@@ -101,3 +101,45 @@ test('set_track refuses a layer composition, a track it does not have, a name fo
   await assert.rejects(run('set_track', { composition: 'flat', tracks: ['v1'], off: true }), /track compositions/);
   assert.ok(history.head(ctx.project));
 });
+
+test('add_track, move_track, delete_track: the track list, what is on a track goes with it, one undo each', async () => {
+  await put();
+  const order = () => read('tr').tracks!.map((t) => t.id);
+  const added = await run('add_track', { composition: 'tr', at: 1, name: '  字幕  ' });
+  assert.equal(added.track, 'v4');
+  assert.deepEqual(order(), ['v1', 'v4', 'v2', 'a1']);
+  assert.equal(track('tr', 'v4').name, '字幕');
+  assert.equal((await run('add_track', { composition: 'tr' })).track, 'v5', 'on top by default, with an id not taken');
+  assert.deepEqual(order(), ['v1', 'v4', 'v2', 'a1', 'v5']);
+  await assert.rejects(run('add_track', { composition: 'tr', at: 9 }), /past the top/);
+
+  await run('move_track', { composition: 'tr', track: 'v2', to: 0 });
+  assert.deepEqual(order(), ['v2', 'v1', 'v4', 'a1', 'v5']);
+  assert.deepEqual(drawn(), ['b', 'a'], 'a lower track draws first: b now under a');
+  await assert.rejects(run('move_track', { composition: 'tr', track: 'v2', to: 5 }), /past the top/);
+  await assert.rejects(run('move_track', { composition: 'tr', track: 'zz', to: 0 }), /no track "zz"/);
+
+  await run('set_track', { composition: 'tr', tracks: ['v2'], locked: true });
+  await assert.rejects(run('delete_track', { composition: 'tr', track: 'v2' }), /locked/);
+  await run('set_track', { composition: 'tr', tracks: ['v2'], locked: false });
+  const gone = await run('delete_track', { composition: 'tr', track: 'v2' });
+  assert.deepEqual(gone.removed, ['b', 'c']);
+  assert.deepEqual(order(), ['v1', 'v4', 'a1', 'v5']);
+  assert.deepEqual(
+    read('tr').elements!.map((e) => e.id),
+    ['a', 's'],
+  );
+  await run('undo', {});
+  assert.deepEqual(order(), ['v2', 'v1', 'v4', 'a1', 'v5'], 'one undo brings the track and what was on it back');
+  assert.deepEqual(
+    read('tr')
+      .elements!.map((e) => e.id)
+      .sort(),
+    ['a', 'b', 'c', 's'],
+  );
+
+  await run('put_composition', { name: 'one', composition: { version: 2, meta, timeline: 'tracks', tracks: [{ id: 'v1' }], elements: [] } });
+  await assert.rejects(run('delete_track', { composition: 'one', track: 'v1' }), /last/);
+  await run('put_composition', { name: 'lay', composition: { version: 2, meta, elements: [] } });
+  await assert.rejects(run('add_track', { composition: 'lay' }), /track compositions/);
+});

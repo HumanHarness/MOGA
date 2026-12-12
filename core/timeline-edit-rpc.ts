@@ -139,6 +139,39 @@ export const timelineEditInputs = {
       sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
     },
   },
+  add_track: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      at: {
+        type: 'integer',
+        minimum: 0,
+        description: 'Where it goes, counted from the bottom: 0 under every track, the number of tracks (the default) on top',
+      },
+      name: { type: 'string', description: 'Its name (left out: called by its number)' },
+    },
+  },
+  move_track: {
+    type: 'object',
+    required: ['composition', 'track', 'to'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      track: { type: 'string', description: 'The track (id) to move; what is on it goes with it' },
+      to: { type: 'integer', minimum: 0, description: 'Its place after the move, counted from the bottom (0: the bottom track)' },
+    },
+  },
+  delete_track: {
+    type: 'object',
+    required: ['composition', 'track'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      track: { type: 'string', description: 'The track (id) to delete, with everything on it' },
+    },
+  },
   move_keyframes: {
     type: 'object',
     required: ['composition', 'keys', 'by'],
@@ -251,6 +284,9 @@ export type TimelineEditResults = {
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   set_track: { tracks: string[] };
+  add_track: { track: string; tracks: string[] };
+  move_track: { tracks: string[] };
+  delete_track: { tracks: string[]; removed: string[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
