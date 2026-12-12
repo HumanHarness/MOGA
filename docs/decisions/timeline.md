@@ -291,6 +291,14 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   element or run two into each other; in a layer composition it deletes as Delete does. The monkey's trim entry
   deletes now and then while the composition keeps a few elements, and cuts only where both parts keep a quarter
   second.
+- **Then (TB22).** A clip's body dragged sideways moves it (`move_elements { elements, by, track? }`, the `move`
+  adapter in `studio/features/held-timing.ts`): claimed once the pointer has moved a few points, drawn that far over
+  while held (the playhead stays), caught by a moment near either edge while the magnet is on, whole frames, never
+  before the start; one write when let go, against the rows' version. A press that does not move still picks it. Its
+  keyframes go with it (they are from its start). The operation also takes a track in a track composition and refuses
+  a locked track or element, a part of a sequence, and a move that would run it into another on its track; dragging
+  onto another track in the Studio, and overwrite or insert, are still to come. The monkey's move entry moves by
+  frames this way half the time in a layer composition.
 
 ## 7. Interactions
 

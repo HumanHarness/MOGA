@@ -28,7 +28,7 @@ import { Empty } from '../ui/surface';
 import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
-import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
+import { cancelEdge, cancelMove, dropEdge, dropMove, edgeDraft, holdEdge, holdMove, moveDraft, type EdgeDrag, type MoveDrag } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
 import { KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import { keyBox } from './held-picked';
@@ -40,6 +40,7 @@ import { SNAP_PX, snapNear } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
+import { DRAG_PX } from './param-looks';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -395,13 +396,59 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
 
 function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boolean; x: (t: number) => number; per: () => number }) {
   const c = props.clip;
+  /** How far the clip is drawn over while its body is dragged. */
+  const shift = () => {
+    const m = moveDraft();
+    return m?.element === c.element ? m.by : 0;
+  };
   const start = () => {
     const d = edgeDraft();
-    return d?.element === c.element && d.edge === 'head' ? d.at : c.start;
+    return (d?.element === c.element && d.edge === 'head' ? d.at : c.start) + shift();
   };
   const end = () => {
     const d = edgeDraft();
-    return d?.element === c.element && d.edge === 'tail' ? d.at : c.end;
+    return (d?.element === c.element && d.edge === 'tail' ? d.at : c.end) + shift();
+  };
+  // its body dragged sideways moves it (move_elements), caught by a moment near either edge; a press that does not
+  // move picks it
+  let x0 = 0;
+  let drag: MoveDrag | null = null;
+  let moving = false;
+  let moments: number[] = [];
+  const grant = (e: GestureResponderEvent) => {
+    const r = rows();
+    x0 = inContent(e).pageX;
+    moving = false;
+    drag = r && !props.locked ? { composition: composition(), element: c.element, start: c.start, fps: r.fps, version: r.version } : null;
+    moments = drag ? panelMoments({ playhead: playhead(), skipClip: c.element }) : [];
+  };
+  const move = (e: GestureResponderEvent) => {
+    if (!drag) return;
+    const dx = inContent(e).pageX - x0;
+    if (!moving && Math.abs(dx) < DRAG_PX) return;
+    moving = true;
+    const raw = dx * props.per();
+    const reach = SNAP_PX * props.per();
+    const head = snapNear(c.start + raw, moments, reach);
+    const tail = snapNear(c.end + raw, moments, reach);
+    const by =
+      head !== null && (tail === null || Math.abs(head - c.start - raw) <= Math.abs(tail - c.end - raw)) ? head - c.start : tail !== null ? tail - c.end : raw;
+    snapLine.set(head !== null && by === head - c.start ? head : tail !== null && by === tail - c.end ? tail : null);
+    // whole frames, never before the composition's start
+    holdMove(drag, Math.max(-c.start, Math.round(by * drag.fps) / drag.fps));
+  };
+  const release = () => {
+    if (drag && moving) void dropMove(drag);
+    else pickLayer('', c.element);
+    drag = null;
+    moving = false;
+    snapLine.set(null);
+  };
+  const terminate = () => {
+    if (drag && moving) cancelMove(drag);
+    drag = null;
+    moving = false;
+    snapLine.set(null);
   };
   const picked = () => selection()?.layer === c.element;
   const look = () => LOOK[props.label];
@@ -410,7 +457,10 @@ function Clip(props: { clip: RowClip; label: Label; locked: boolean; inline: boo
       class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().fill : look().fillSoft}`}
       style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())) }}
       onStartShouldSetResponder={() => true}
-      onResponderRelease={() => pickLayer('', c.element)}
+      onResponderGrant={grant}
+      onResponderMove={move}
+      onResponderRelease={release}
+      onResponderTerminate={terminate}
       testID={`timeline-clip-${c.element}`}
     >
       <MiddleText text={c.name ?? c.element} class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`} />

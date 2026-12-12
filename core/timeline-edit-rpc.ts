@@ -70,6 +70,15 @@ export const timelineEditInputs = {
       },
     },
   },
+  move_elements: {
+    type: 'object',
+    required: ['composition', 'elements', 'by'],
+    properties: {
+      ...editFields,
+      by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
+      track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
+    },
+  },
   delete_elements: {
     type: 'object',
     required: ['composition', 'elements'],
@@ -221,6 +230,7 @@ export type TimelineEditResults = {
   set_layers: { elements: string[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
+  move_elements: { elements: TimedElement[] };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };
   delete_keyframes: { keys: number };

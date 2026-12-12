@@ -277,6 +277,60 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       return answer;
     },
   }),
+  rpcOperation('move_elements', {
+    fr: 'FR1',
+    description:
+      "Move elements along the timeline as a drag does: all by the same number of frames (by, signed), their keyframes with them; track (track compositions): onto that track too. One change. Refused before the composition's start, on or onto a locked track, on a locked element, for a part of a sequence, or when it would run an element into another on its track. base: the version it was worked out on. Answers each element's new window.",
+    mutates: true,
+    run(ctx, i) {
+      const raw = ctx.project.get('compositions', i.composition) as Doc;
+      const c = ctx.project.compiled({ composition: i.composition });
+      const { fps, bpm } = c.meta;
+      const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
+      const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
+      const tracks = isTrackComposition(raw);
+      const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
+      const labels = trackLabels(raw.tracks ?? []);
+      if (i.track !== undefined && !tracks) throw new Error('track is for track compositions: a layer composition has a row per element');
+      if (i.track !== undefined && !trackOf.has(i.track)) throw new Error(`no track "${i.track}" (tracks: ${[...trackOf.keys()].join(', ')})`);
+      if (i.track !== undefined && trackOf.get(i.track)!.locked) throw new Error(`${labels.get(i.track)} is locked`);
+      const placed = placeAll(raw, fps, bpm, length);
+      const ids = [...new Set(i.elements.map((ref) => find(placed, ref).el.id))];
+      for (const id of ids) {
+        const t = placed.get(id)!;
+        if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: change its dur (edit_elements)`);
+        if (tracks && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: move the group on its track`);
+        if (t.el.track !== undefined && trackOf.get(t.el.track)?.locked) throw new Error(`"${id}" is on ${labels.get(t.el.track)}, which is locked`);
+        if (t.el.locked) throw new Error(`"${id}" is locked: unlock it first (set_layers locked false)`);
+        if (t.from + i.by < 0) throw new Error(`"${id}" would start before the composition (${timeOf(t.from + i.by, fps)})`);
+      }
+      const answer: TimedElement[] = [];
+      mutateComposition(ctx, i.composition, (d) => {
+        checkBase(ctx.project, i.composition, i.base, (doc) => {
+          const ps = placeAll(doc, fps, bpm, length);
+          return ids.map((id) => {
+            const p = ps.get(id);
+            return p ? [p.from, p.to, p.el.track ?? null, !!p.el.locked] : null;
+          });
+        });
+        const ps = placeAll(d, fps, bpm, length);
+        for (const id of ids) {
+          const t = ps.get(id)!;
+          if (i.by) {
+            t.el.start = timeOf(t.from + i.by - t.offset, fps);
+            if (t.el.end !== undefined) t.el.end = timeOf(t.to + i.by - t.offset, fps);
+          }
+          if (i.track !== undefined) t.el.track = i.track;
+          answer.push({ element: id, start: (t.from + i.by) / fps, end: (t.to + i.by) / fps });
+        }
+        if (tracks) {
+          const overlap = trackIssues(d, fr).find((x) => x.rule === 'track/overlap');
+          if (overlap) throw new Error(`${overlap.message}: move them less, or onto a free stretch`);
+        }
+      });
+      return { elements: answer };
+    },
+  }),
   rpcOperation('delete_elements', {
     fr: 'FR1',
     description:

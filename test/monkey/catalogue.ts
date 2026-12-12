@@ -333,6 +333,11 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (_, e) => !!e,
     make: (s, e, r) => {
       const shift = pick(r, [-0.5, -0.25, 0.25, 0.5]);
+      // half the time as the timeline drags it (move_elements, whole frames), in a layer composition where nothing
+      // stands in its way
+      const by = Math.round(shift * Number(s.doc.meta!.fps));
+      if (!s.doc.timeline && !e!.locked && sec(e!.start) + shift >= 0 && typeof e!.start !== 'string' && r() < 0.5)
+        return { op: 'move_elements', input: { composition: s.name, elements: [e!.id], by } };
       const start = Math.max(0, sec(e!.start) + shift);
       const end = Math.min(length(s), endOf(s, e!) + (start - sec(e!.start)));
       return edit(s, e!, { start, end: Math.max(start + 0.25, end) });
