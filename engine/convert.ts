@@ -893,6 +893,9 @@ const renamed: Record<string, Record<string, string>> = {
   'end-card': { start: 'delay' },
   'quote-card': { start: 'delay' },
   'stat-tile': { start: 'delay' },
+  'countdown-flip': { start: 'delay' },
+  'logo-draw': { start: 'delay' },
+  'url-reveal': { start: 'delay' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
 const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
