@@ -8,6 +8,7 @@ import { rpcOperation, type Operation } from '../operation.ts';
 import { CURVE_PRESET_OPERATIONS } from './curve-presets.ts';
 import * as projects from '../projects.ts';
 import { memoryState, setMemoryCap } from '../memory.ts';
+import { poolState } from '../memory-lease.ts';
 import { recordActivity, usageReport } from '../usage.ts';
 import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
@@ -29,8 +30,8 @@ export const HOME_OPERATIONS: Operation[] = [
   rpcOperation('memory', {
     fr: 'FR1',
     description:
-      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window), and how many pages paint at once for a render (`render_workers`, unless render is given workers), a desktop bake (`bake_pages`) and the web version's bake (`web_bake_stages`). `available` is the GiB the device has free now; below `reserve`, every page of a job but its first pauses until memory is back.",
-    run: () => memoryState(),
+      "How much memory MOGA may use on this device, and what that allows: `cap` the GiB a person set (0: MOGA decides, half of the machine's), `machine` its GiB, `budget` the GiB used (1.5 of it kept for the Studio's window), and how many pages paint at once for a render (`render_workers`, unless render is given workers), a desktop bake (`bake_pages`) and the web version's bake (`web_bake_stages`). `available` is the GiB the device has free now; below `reserve`, every page of a job but its first pauses until memory is back. `pool` is the GiB every render page, bake page and Mac capture view of this process draws from, and `held` what they hold now: a job takes another page only while the pool has its share, so a render, a bake and the capture running at once share one budget.",
+    run: () => ({ ...memoryState(), ...poolState() }),
   }),
   rpcOperation('set_memory', {
     writes: true,

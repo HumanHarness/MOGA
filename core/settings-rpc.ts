@@ -78,6 +78,9 @@ export type MemoryState = {
   web_bake_stages: number;
   available?: number;
   reserve: number;
+  /** GiB every render page, bake page and Mac capture view of this process draws from, and what they hold now. */
+  pool?: number;
+  held?: number;
 };
 /** How much an assignment's model thinks. */
 export type Thinking = 'off' | 'low' | 'medium' | 'high';

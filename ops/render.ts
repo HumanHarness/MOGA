@@ -26,7 +26,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
-import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
+import { drained, JobRunner, leasePages, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 import { frameCache, frameCacheDir } from './cache-store.ts';
 export { RenderError };
@@ -364,7 +364,6 @@ export class Renderer extends JobRunner {
       const todo = [...new Map(missing.map((x) => [x.key, x])).values()];
       let done = frames.length - missing.length;
       o.onFrame?.(done, frames.length);
-      const n = Math.max(1, Math.min(o.workers, Math.ceil(todo.length / 10)));
       // workers take the next frame in order, so frames are finished about in order and the encoder can follow them
       let next = 0,
         rendered = 0;
@@ -391,7 +390,8 @@ export class Renderer extends JobRunner {
           }),
         ).pipe(Effect.retry(Schedule.recurs(1))); // a crashed page gets one fresh page
       };
-      if (todo.length) yield* Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
+      const run = (n: number) => Effect.all([...Array(n).keys()].map(renderWorker), { concurrency: n, discard: true });
+      if (todo.length) yield* Effect.scoped(Effect.flatMap(leasePages('page', Math.min(o.workers, Math.ceil(todo.length / 10))), run));
       if (rendered) yield* Effect.promise(() => cache.settle().catch(() => undefined));
       o.onFrame?.(frames.length, frames.length);
       return { files: keys.map(file), rendered, cached: frames.length - rendered };
