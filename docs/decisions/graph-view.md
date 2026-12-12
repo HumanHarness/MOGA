@@ -12,7 +12,8 @@ node-based procedural rendering, with one difference: the source stays TSX, and 
   lower level, for changing a key step inside, the way one sometimes edits an expression and sometimes only the values
   it reads.
 
-The timeline owns when (an element's time range and keyframes); the graph owns how data flows, as in Caddis.
+The timeline owns when (an element's time range and keyframes); the graph owns how data flows, as in Caddis. Every node,
+value kind, operation, lint error and panel state is listed in [nodes](nodes.md) (proposed).
 
 ## What the graph shows
 
