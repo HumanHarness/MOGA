@@ -897,7 +897,11 @@ const renamed: Record<string, Record<string, string>> = {
   'section-head': { scale: 'zoom' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
-const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
+const valued: Record<string, Record<string, (v: unknown) => string>> = {
+  'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` },
+  // a picture the project names, from where the converted file is
+  'screen-card': { src: (v) => (v ? media(String(v)) : '') },
+};
 
 /** @moga/industrial-ui's components (examples/industrial-ui): their colours are the pack's palette for the
  * instance's `theme` (auto follows the film: light-dark), `accent` and `paper`, worked out here and passed as colour
@@ -921,6 +925,35 @@ const industrialUi = new Set([
   'ticker-band',
   'wide-title',
 ]);
+/** A picture's size in pixels from its header (PNG, JPEG, WebP), or null. */
+function pictureSize(file: string): { w: number; h: number } | null {
+  let b: Buffer;
+  try {
+    b = fs.readFileSync(file);
+  } catch {
+    return null;
+  }
+  if (b.readUInt32BE(0) === 0x89504e47) return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
+    const kind = b.toString('ascii', 12, 16);
+    if (kind === 'VP8X') return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+    if (kind === 'VP8L') {
+      const v = b.readUInt32LE(21);
+      return { w: (v & 0x3fff) + 1, h: ((v >> 14) & 0x3fff) + 1 };
+    }
+    return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 9 < b.length;) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1]!;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+
 /** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
 const preformatted = new Set(['section-head.cn', 'shutter-wipe.label']);
 function industrialColours(tag: string, a: (k: string) => unknown): Record<string, string> {
@@ -1009,6 +1042,12 @@ function libraryComponent(
       // and its box, which it anchors itself in (a corner, or an edge)
       if (x == null && (d.name === 'boxW' || d.name === 'boxH') && industrialUi.has(tag))
         return Number(P(n)[d.name === 'boxW' ? 'w' : 'h']) || Number(d.default);
+      // and the size of the picture it shows (screen-card), which it lays out at its own width
+      if (x == null && (d.name === 'imageW' || d.name === 'imageH') && industrialUi.has(tag)) {
+        const src = a(n0, 'src');
+        const size = src ? pictureSize(path.resolve(out, media(String(src)))) : null;
+        return size ? size[d.name === 'imageW' ? 'w' : 'h'] : Number(d.default);
+      }
       return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
     };
     const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
