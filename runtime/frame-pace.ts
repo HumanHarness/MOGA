@@ -11,7 +11,8 @@
  * the gaps between them (ms, for reading only). */
 export type SecondPace = { second: number; frames: number; skipped: number; p95Ms: number };
 
-/** Fewer frames than this in a second (a jump into it, a pause): too few to say how it plays. */
+/** Fewer frames than this passed by the clock in a second (a jump into it, a pause): too few to say how it plays.
+ * Counted as painted plus skipped: a second so heavy it paints 2 of its 60 frames is the one most worth hearing of. */
 export const MIN_FRAMES = 10;
 
 /** The 95th percentile of `ms` (at least one value). */
@@ -31,7 +32,8 @@ export function pacer(fps: number, emit: (p: SecondPace) => void) {
   let skipped = 0;
   let gaps: number[] = [];
   const flush = () => {
-    if (second >= 0 && frames >= MIN_FRAMES) emit({ second, frames, skipped, p95Ms: gaps.length ? Math.round(p95(gaps) * 10) / 10 : 0 });
+    if (second >= 0 && frames > 0 && frames + skipped >= MIN_FRAMES)
+      emit({ second, frames, skipped, p95Ms: gaps.length ? Math.round(p95(gaps) * 10) / 10 : 0 });
     frames = skipped = 0;
     gaps = [];
   };
