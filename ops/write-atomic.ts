@@ -4,8 +4,9 @@
 // the new one, never a part.
 import fs from 'node:fs';
 
-/** Who hears each file written here, by its path: a file replaced by a rename is one Linux's recursive fs.watch stops
- * reporting, so live sync, following a conversation as it is saved, hears it here (ops/live-sync.ts writes). */
+/** Who hears each file this process writes, by its path (here, and a document through disk-guard.ts noteWrite): a
+ * folder's watcher drops events (a Mac's in a burst) and stops reporting a file replaced by a rename (Linux), so live
+ * sync hears this process's own writes here, on every system alike (ops/live-sync.ts writes). */
 export const atomicWrites = new Set<(file: string) => void>();
 
 export function writeFileAtomic(file: string, data: string, options: { mode?: number } = {}) {

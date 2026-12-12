@@ -51,6 +51,22 @@ const EXPECT = {
   // before: it came back under a new id with nothing on its way, so the room never fenced the old id's numbers and the
   // change still on the wire landed after the copy had measured it again (Knows is left out: it breaks at once)
   Forget: 'Once or Kept violated',
+  // the folder's watcher may drop any of an edit's events (a Mac's FSEvents in a burst, an edit outside MOGA): the
+  // code looks at every synced file's stamp before it sends, every RESCAN_MS, and before what the room sends is
+  // measured against what changed here (ops/live-stamps.ts), so no edit is written over and every one arrives
+  // (Converge, under fairness)
+  DeafFull: 'pass',
+  // ...also across a copy that quits and starts again (it compares every file with what it agreed), and a room that
+  // fails and answers "retry"
+  DeafQuit: 'pass',
+  DeafFail: 'pass',
+  // before: only a file's own event marked it changed, so an unreported edit was written over by the room's next one
+  Deaf: 'Kept violated',
+  // #1058: the stamps looked at only before a send, after something else was heard: the room's change, heard first,
+  // still wrote over the edit...
+  DeafSend: 'Kept violated',
+  // ...and an edit whose every event was dropped waited for good (nothing else heard, nothing sent)
+  DeafLate: 'temporal violated',
 };
 
 check(here, 'Room', EXPECT);

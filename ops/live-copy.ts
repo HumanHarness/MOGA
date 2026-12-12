@@ -74,7 +74,7 @@ export class LiveSync {
   private socket: Socket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** a write the folder's watcher never reported, found by its stamp (live-stamps.ts) */
-  private stamps = new FileStamps(() => [this.dir, this.localPaths()]);
+  private stamps = new FileStamps(() => [this.dir, this.localPaths(), (f) => this.away.has(f) || this.fetching.has(f)]);
   private retry = 0;
   /** the room's `retry` answers in a row */ private refusals = 0;
   /** the wait for the room's answer to the change on its way (live-answer.ts) */ private watch = new AnswerWatch();
@@ -136,7 +136,7 @@ export class LiveSync {
 
   start() {
     this.stopped = false;
-    this.stamps.reset();
+    this.stamps.reset(() => this.schedule(), this.o.rescan);
     this.open();
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
@@ -144,6 +144,7 @@ export class LiveSync {
   }
   stop() {
     this.stopped = true;
+    this.stamps.stop();
     this.watch.clear();
     this.turns.stop();
     const s = this.socket;
@@ -277,7 +278,7 @@ export class LiveSync {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      if (!this.writing && !this.o.share) for (const f of this.stamps.changed((f) => this.away.has(f) || this.fetching.has(f))) this.dirty.add(f);
+      if (!this.writing && !this.o.share) for (const f of this.stamps.changed()) this.dirty.add(f);
       this.queue(() => this.flush());
     }, this.o.gather ?? 30);
   }
@@ -473,6 +474,7 @@ export class LiveSync {
           for (const f of this.localPaths()) this.dirty.add(f);
         } else {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
+          for (const f of this.stamps.changed()) this.dirty.add(f); // a write the watcher never reported is a change here
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
           const base = this.pick(here);
@@ -615,6 +617,7 @@ export class LiveSync {
       if (this.link !== l) return;
       took = true;
       const sent = flight?.changes ?? [];
+      for (const f of this.stamps.changed()) this.dirty.add(f); // else a write the watcher missed is overwritten here
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too

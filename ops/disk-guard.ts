@@ -7,6 +7,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { stamp } from './memo.ts';
+import { atomicWrites } from './write-atomic.ts';
 
 const seen = new AsyncLocalStorage<{ dir: string; files: Map<string, string> }>();
 
@@ -47,4 +48,6 @@ export function checkWrite(file: string): void {
 export function noteWrite(file: string): void {
   const s = seen.getStore();
   if (s) s.files.set(file, stamp(file));
+  // live sync hears it here, whatever the folder's watcher reports (ops/live-stamps.ts)
+  for (const f of atomicWrites) f(file);
 }
