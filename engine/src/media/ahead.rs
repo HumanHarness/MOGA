@@ -22,6 +22,8 @@ struct Queue {
     at: usize,
     /// frames taken and not yet let go by the caller: decoding, or back and kept
     taken: HashSet<usize>,
+    /// the frame the playhead waits on: decoded with [`Decoder::urgent`]
+    urgent: Option<usize>,
     stop: bool,
 }
 
@@ -32,8 +34,8 @@ struct Wanted {
 }
 
 impl Wanted {
-    /// The next frame to decode, waiting for one; None once the reader is dropped.
-    fn take(&self) -> Option<usize> {
+    /// The next frame to decode, and whether the playhead waits on it; None once the reader is dropped.
+    fn take(&self) -> Option<(usize, bool)> {
         let mut q = self.queue.lock().unwrap();
         loop {
             if q.stop {
@@ -42,7 +44,8 @@ impl Wanted {
             while let Some(&i) = q.frames.get(q.at) {
                 q.at += 1;
                 if q.taken.insert(i) {
-                    return Some(i);
+                    let urgent = q.urgent == Some(i);
+                    return Some((i, urgent));
                 }
             }
             q = self.more.wait(q).unwrap();
@@ -55,9 +58,13 @@ type Read = (usize, Result<Picture, Error>, f64);
 
 /// A worker's loop: take a frame, decode it, hand it back.
 fn work(mut decoder: Box<dyn Decoder>, wanted: &Wanted, put: &Sender<Read>) {
-    while let Some(i) = wanted.take() {
+    while let Some((i, urgent)) = wanted.take() {
         let t = Instant::now();
-        let got = decoder.frame(i);
+        let got = if urgent {
+            decoder.urgent(i)
+        } else {
+            decoder.frame(i)
+        };
         if put
             .send((i, got, t.elapsed().as_secs_f64() * 1000.0))
             .is_err()
@@ -211,6 +218,11 @@ impl Reader {
         drop(gone);
     }
 
+    /// The playhead waits on frame `index`: when a worker takes it, it decodes it as fast as it can.
+    pub fn urge(&mut self, index: usize) {
+        self.wanted.queue.lock().unwrap().urgent = Some(index);
+    }
+
     /// Frames a coming cut will show (replacing the ones pinned before): decoded behind the ones asked for, and kept
     /// until one of them is shown, so the cut does not wait on a seek.
     pub fn pin(&mut self, frames: Vec<usize>) {
@@ -271,6 +283,9 @@ impl Reader {
         self.drain();
         self.let_go(index);
         self.ask(std::iter::once(index).chain(next));
+        if !self.ready.contains_key(&index) {
+            self.urge(index);
+        }
         loop {
             if let Some(p) = self.ready.get(&index) {
                 let p = p.clone();

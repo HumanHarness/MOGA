@@ -82,7 +82,7 @@ frame from the same list: a 4K frame takes about 32 ms on one thread and is due 
 decoded into buffers kept for reuse (`Pool`: a picture gives its buffer back when the renderer lets go of it), which
 saves the page faults of 33 MB of fresh memory a frame (about 14 % of a decode on an x86 container, but only 0.1–0.3 ms of a 31 ms 4K decode on the Mac mini). `moga-play --baked frames.txt` plays
 them so, and `--report` writes a line a frame: the frame due, the frame shown, sampling and encoding time, and the
-decode average. The decode itself is tuned by the live-or-bake work on `moga-baked`, its bench.
+decode average. The decode itself is tuned by the live-or-bake work on `moga-baked`, its bench. A frame the playhead waits on (a seek, a clip's first frame, a frame blocked on in an export) is marked urgent in the reader's queue, and the worker that takes it calls `Decoder::urgent`, which for a MOG2 baked frame spreads its 8 chunks over the machine's threads (4K in about 6 ms on the Mac mini against 34 ms on one); frames read ahead in order stay one a worker, so steady playback does not oversubscribe.
 
 ## 4. Export: the engine draws, the platform's hardware encoder writes
 

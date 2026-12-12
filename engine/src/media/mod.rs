@@ -228,6 +228,11 @@ pub trait Decoder {
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
+    /// Frame `index` when the playhead is waiting on it (a seek, a clip's first frame): as soon as it can be, on more
+    /// threads than one where its decoding splits (baked frames' chunks).
+    fn urgent(&mut self, index: usize) -> Result<Picture, Error> {
+        self.frame(index)
+    }
 }
 
 /// Frames that decode each on its own (baked preview frames): several decoded at once, each by a decoder of its own.
@@ -705,6 +710,7 @@ impl Media {
                             // thread never waits on a seek
                             None => {
                                 r.ask(here());
+                                r.urge(index);
                                 (*last, held.clone())
                             }
                         }
