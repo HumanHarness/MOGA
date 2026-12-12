@@ -551,6 +551,9 @@ impl Painter {
                     letter_spacing,
                     units,
                     split,
+                    typed,
+                    hold,
+                    caret,
                 } => {
                     tally.items += 1;
                     let Some(brush) = color(c) else { continue };
@@ -570,6 +573,9 @@ impl Painter {
                         locale,
                         units,
                         words: split.as_deref() == Some("words"),
+                        typed: *typed,
+                        hold: *hold,
+                        caret: *caret as f32,
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -594,12 +600,59 @@ impl Painter {
         place: &Place,
         s: TextStyle,
     ) {
+        // typed out: the characters not yet typed take no room (unless held), so a centred line grows from its centre
+        let typed = s.typed.map(|n| n.max(0.0));
+        let text = match typed {
+            Some(n) if !s.hold => {
+                let k = n.ceil() as usize;
+                &s.text[..s
+                    .text
+                    .char_indices()
+                    .nth(k)
+                    .map_or(s.text.len(), |(i, _)| i)]
+            }
+            _ => s.text,
+        };
+        // each byte's character index, for a typed text
+        let char_at: Vec<usize> = if typed.is_some() {
+            let mut v = vec![0; text.len() + 1];
+            for (ci, (i, ch)) in text.char_indices().enumerate() {
+                v[i..i + ch.len_utf8()].fill(ci);
+            }
+            v
+        } else {
+            vec![]
+        };
+        // where the caret goes: after the last glyph shown (its right edge and baseline, in the text's space)
+        let mut caret_at: Option<(f64, f64)> = None;
         // quantized as Blink lays out: the strut's ascent and descent (the first available font's, not a fallback's)
         // rounded to whole pixels and the half leading above the baseline floored, so every run sits on the baseline
         // the browser's does
-        let mut b = self
-            .layout
-            .ranged_builder(&mut self.fonts, s.text, 1.0, true);
+        // a split text: which unit each byte of it belongs to (none for white space)
+        let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
+            vec![]
+        } else {
+            let mut out = vec![None; text.len() + 1];
+            let (mut n, mut in_word) = (0usize, false);
+            for (i, ch) in text.char_indices() {
+                if ch.is_whitespace() {
+                    if in_word {
+                        n += 1;
+                    }
+                    in_word = false;
+                    continue;
+                }
+                if s.words {
+                    in_word = true;
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                } else {
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                    n += 1;
+                }
+            }
+            out
+        };
+        let mut b = self.layout.ranged_builder(&mut self.fonts, text, 1.0, true);
         b.push_default(StyleProperty::FontFamily(FontFamily::Source(
             s.family.into(),
         )));
@@ -620,7 +673,27 @@ impl Painter {
         if !s.wrap {
             b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
         }
-        let mut layout = b.build(s.text);
+        // a weight wave: each unit laid out at its own weight, as a span of its own is in the browser
+        let mut i = 0;
+        while i < text.len() {
+            let w = unit_of
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|u| s.units.get(u)?.weight);
+            let start = i;
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+            if let Some(w) = w {
+                while i < text.len() && unit_of[i].and_then(|u| s.units.get(u)?.weight) == Some(w) {
+                    i += text[i..].chars().next().map_or(1, char::len_utf8);
+                }
+                b.push(
+                    StyleProperty::FontWeight(FontWeight::new(w as f32)),
+                    start..i,
+                );
+            }
+        }
+        let mut layout = b.build(text);
         layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
         let alignment = match s.align {
             Some("left") | Some("start") => Alignment::Left,
@@ -634,30 +707,6 @@ impl Painter {
         layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
         let box_h = layout.height() as f64;
         let m = parent * placed(place, box_w, box_h);
-        // a split text: which unit each byte of it belongs to (none for white space)
-        let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
-            vec![]
-        } else {
-            let mut out = vec![None; s.text.len() + 1];
-            let (mut n, mut in_word) = (0usize, false);
-            for (i, ch) in s.text.char_indices() {
-                if ch.is_whitespace() {
-                    if in_word {
-                        n += 1;
-                    }
-                    in_word = false;
-                    continue;
-                }
-                if s.words {
-                    in_word = true;
-                    out[i..i + ch.len_utf8()].fill(Some(n));
-                } else {
-                    out[i..i + ch.len_utf8()].fill(Some(n));
-                    n += 1;
-                }
-            }
-            out
-        };
         // the blur of the layer the glyphs are going into now (0: none open)
         let mut soft = 0.0f32;
         for line in layout.lines() {
@@ -680,7 +729,7 @@ impl Painter {
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let brush = run.style().brush;
                 // each glyph's place in the text, for a split text's units
-                let starts: Vec<(usize, f32)> = if unit_of.is_empty() {
+                let starts: Vec<(usize, f32)> = if unit_of.is_empty() && char_at.is_empty() {
                     vec![]
                 } else {
                     r.visual_clusters()
@@ -717,6 +766,19 @@ impl Painter {
                     }
                     let mut at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
                     let mut opacity = place.opacity.min(1.0);
+                    if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
+                        let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
+                        if ci >= n.ceil() {
+                            continue;
+                        }
+                        // the one typing in fades up from 15%, as the stage draws it
+                        let a = (n - ci).clamp(0.0, 1.0);
+                        opacity *= if a < 1.0 { a.max(0.15) } else { 1.0 };
+                        let right = g.x as f64 + dx + g.advance as f64;
+                        if caret_at.is_none_or(|(x, y)| (g.y as f64) > y || right > x) {
+                            caret_at = Some((right, g.y as f64));
+                        }
+                    }
                     let mut blur = 0.0f32;
                     if let Some(&(byte, adv)) = starts.get(gi)
                         && let Some(look) = unit_of
@@ -771,6 +833,38 @@ impl Painter {
         }
         if soft > 0.0 {
             out.ops.push(Op::Pop);
+        }
+        // the caret (the stage's .caret): 0.07em wide and 1em tall, 0.04em after the text, its foot 0.12em under the
+        // baseline, in the text's colour
+        if typed.is_some() && s.caret > 0.0 {
+            let em = s.size as f64;
+            let (x, y) = caret_at.unwrap_or_else(|| {
+                let x = match alignment {
+                    Alignment::Left => 0.0,
+                    Alignment::Right => box_w,
+                    _ => box_w / 2.0,
+                };
+                let base = layout
+                    .lines()
+                    .next()
+                    .map_or(em * 0.9, |l| l.metrics().baseline as f64);
+                (x, base)
+            });
+            let bar = kurbo::Rect::new(
+                x + 0.04 * em,
+                y + 0.12 * em - em,
+                x + 0.11 * em,
+                y + 0.12 * em,
+            );
+            path_prim(
+                out,
+                m,
+                &kurbo::Shape::to_path(&bar, 0.1),
+                Some(s.brush),
+                None,
+                0.0,
+                (place.opacity.min(1.0) as f32) * s.caret,
+            );
         }
     }
 }
@@ -837,6 +931,9 @@ struct TextStyle<'a> {
     locale: Option<&'a str>,
     units: &'a [crate::scene::UnitLook],
     words: bool,
+    typed: Option<f64>,
+    hold: bool,
+    caret: f32,
 }
 
 /// A glyph's outline at `size` px, y down, its origin on the baseline.

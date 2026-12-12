@@ -3,59 +3,9 @@
   "theme": "light",
   "missing": [
     {
-      "composition": "el-logo-charge",
-      "id": "word",
-      "why": "unit weight"
-    },
-    {
-      "composition": "el-panel-vague-hold",
-      "id": "in-t0",
-      "why": "typing (drawn whole)"
-    },
-    {
-      "composition": "el-panel-vague-hold",
-      "id": "in-t1",
-      "why": "typing (drawn whole)"
-    },
-    {
-      "composition": "el-panel-vague-hold",
-      "id": "in-t2",
-      "why": "typing (drawn whole)"
-    },
-    {
-      "composition": "el-panel-chat",
-      "id": "in-t",
-      "why": "typing (drawn whole)"
-    },
-    {
-      "composition": "el-panel-circle",
-      "id": "fb-up",
-      "why": "component <m3e-icon-button>"
-    },
-    {
-      "composition": "el-panel-circle",
-      "id": "fb-down",
-      "why": "component <m3e-icon-button>"
-    },
-    {
-      "composition": "el-panel-circle",
-      "id": "fb-fn",
-      "why": "typing (drawn whole)"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "fb-up",
-      "why": "component <m3e-icon-button>"
-    },
-    {
       "composition": "el-panel-taste",
       "id": "fb-down",
-      "why": "component <m3e-icon-button>"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "fb-fn",
-      "why": "typing (drawn whole)"
+      "why": "m3e-icon-button pressed state layer (corner only)"
     }
   ]
 }

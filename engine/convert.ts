@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { duration, layerProps, nestedTime, resolve } from '../core/core.ts';
+import { duration, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
@@ -33,7 +33,17 @@ const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3
 const media = (src: string) => path.relative(out, path.resolve(dir, src.replace(/^\.?\//, '')));
 
 /** how far a written value may stray from the frame it stands for */
-const TOLERANCE: Record<string, number> = { opacity: 0.002, scale: 0.0005, progress: 0.002, trimStart: 0.001, trimEnd: 0.001, volume: 0.002, time: 0.0005 };
+const TOLERANCE: Record<string, number> = {
+  opacity: 0.002,
+  scale: 0.0005,
+  progress: 0.002,
+  trimStart: 0.001,
+  trimEnd: 0.001,
+  volume: 0.002,
+  time: 0.0005,
+  typed: 0.005,
+  caret: 0.01,
+};
 const tolerance = (prop: string) => TOLERANCE[prop] ?? 0.05;
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
 const str = (s: string) => JSON.stringify(s);
@@ -330,7 +340,41 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       break;
     }
     case 'text': {
-      if (l.typing || p0.caret || p0.typed !== undefined) why('typing (drawn whole)');
+      // typed out (core: cadenced typing, or a typed share) with its caret: how many characters show, the one typing in
+      // fading over TYPE_FADE_FRAMES, the caret solid while typing and blinking half a second on and off while it waits
+      const typing: string[] = [];
+      let typedAny = !!l.typing,
+        caretAny = false;
+      for (let n = n0; n <= n1; n++) {
+        typedAny ||= P(n).typed !== undefined && P(n).typed !== null && P(n).typed !== '';
+        caretAny ||= !!P(n).caret;
+      }
+      if (typedAny || caretAny) {
+        const chars = Array.from(String(p0.text ?? ''));
+        const beats = l.typing ? typeTimes(String(p0.text ?? ''), l.typing, fps) : null;
+        const lt = (n: number) => n / fps - l.start;
+        const typed = (n: number): number => {
+          if (beats) {
+            const k = beats.filter((b) => b <= lt(n) + 1e-9).length;
+            if (!k) return 0;
+            return k - 1 + Math.max(0, Math.min(1, ((lt(n) - beats[k - 1]!) * fps) / TYPE_FADE_FRAMES));
+          }
+          const share = P(n).typed;
+          if (share === undefined || share === null || share === '') return chars.length;
+          return Math.round(Math.max(0, Math.min(1, Number(share))) * chars.length);
+        };
+        typing.push(attr('typed', typed, n0, n1, fps, t0, -1) ?? '');
+        if (p0.hold === true) typing.push('hold');
+        if (caretAny) {
+          const on = (n: number) => {
+            if (!P(n).caret) return 0;
+            const k = typed(n);
+            const busy = beats ? k > 0 && lt(n) < beats[beats.length - 1]! + 2 / fps : k > 0 && k < chars.length;
+            return busy || Math.floor(lt(n) * 2) % 2 === 0 ? 1 : 0;
+          };
+          typing.push(attr('caret', on, n0, n1, fps, t0, 0) ?? '');
+        }
+      }
       // a split text: each unit plays the same move, one stagger after another (core/core.ts unitDelays)
       const units: string[] = [];
       if (p0.split && !l.typing && !p0.caret && p0.typed === undefined) {
@@ -346,7 +390,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
           const a = A(k, name, d, N(k, d));
           if (a) units.push(a);
         }
-        if (varies('char:fontWeight')) why('unit weight');
+        // a weight wave: each unit at its own weight, unset units at the text's
+        const base = Number(p0.fontWeight) || 700;
+        const wave = A('char:fontWeight', 'unitWeight', base, N('char:fontWeight', base));
+        if (wave) units.push(wave);
       }
       const a = [
         A('fontSize', 'size', 16),
@@ -358,6 +405,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         p0.letterSpacing !== undefined ? `letterSpacing={${num(Number(p0.letterSpacing))}}` : '',
         p0.font ? `font=${str(String(p0.font))}` : '',
         ...units,
+        ...typing,
       ].filter(Boolean);
       w.line(depth, `<Text id=${id} text=${str(String(p0.text ?? ''))} ${[...place, ...a].join(' ')} />`);
       break;
@@ -417,6 +465,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     case 'component': {
       if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -429,6 +478,123 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     depth--;
   } else if (clip) w.line(--depth, '</Group>');
   if (windowed) w.line(depth - 1, '</Group>');
+}
+
+/** An icon (Lucide's nodes, 24 × 24) as SVG path data. */
+function iconPath(tag: string, a: Record<string, string>): string | null {
+  const n = (k: string) => Number(a[k]) || 0;
+  switch (tag) {
+    case 'path':
+      return a.d ?? null;
+    case 'line':
+      return `M${n('x1')} ${n('y1')}L${n('x2')} ${n('y2')}`;
+    case 'circle': {
+      const [x, y, r] = [n('cx'), n('cy'), n('r')];
+      return `M${x - r} ${y}A${r} ${r} 0 1 0 ${x + r} ${y}A${r} ${r} 0 1 0 ${x - r} ${y}Z`;
+    }
+    case 'ellipse': {
+      const [x, y, rx, ry] = [n('cx'), n('cy'), n('rx'), n('ry')];
+      return `M${x - rx} ${y}A${rx} ${ry} 0 1 0 ${x + rx} ${y}A${rx} ${ry} 0 1 0 ${x - rx} ${y}Z`;
+    }
+    case 'rect': {
+      const [x, y, wd, ht] = [n('x'), n('y'), n('width'), n('height')];
+      const r = Math.min(n('rx') || n('ry'), wd / 2, ht / 2);
+      if (!r) return `M${x} ${y}H${x + wd}V${y + ht}H${x}Z`;
+      return `M${x + r} ${y}H${x + wd - r}A${r} ${r} 0 0 1 ${x + wd} ${y + r}V${y + ht - r}A${r} ${r} 0 0 1 ${x + wd - r} ${y + ht}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + ht - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+    }
+    case 'polyline':
+    case 'polygon': {
+      const v = (a.points ?? '')
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      let d = '';
+      for (let i = 0; i + 1 < v.length; i += 2) d += `${i ? 'L' : 'M'}${v[i]} ${v[i + 1]}`;
+      return d ? d + (tag === 'polygon' ? 'Z' : '') : null;
+    }
+  }
+  return null;
+}
+
+/** The colour a role names (`var(--md-sys-color-x)`), or a colour mixed from two, as rgba, in the project's theme. */
+function roleColor(c: Compiled, v: string): [number, number, number, number] {
+  const m = /^var\(--md-sys-color-([a-z-]+)\)$/.exec(v);
+  const css = m ? String(resolve(`{md.sys.color.${m[1]}}`, c.tokens, theme) ?? '') : v;
+  return rgba(css) ?? [0, 0, 0, 0];
+}
+const mixRgba = (a: number[], b: number[], k: number) => {
+  // premultiplied, as color-mix in srgb mixes
+  const pa = [a[0]! * a[3]!, a[1]! * a[3]!, a[2]! * a[3]!],
+    pb = [b[0]! * b[3]!, b[1]! * b[3]!, b[2]! * b[3]!];
+  const al = a[3]! + (b[3]! - a[3]!) * k;
+  if (al <= 0) return 'rgba(0, 0, 0, 0)';
+  const ch = (i: number) => Math.round((pa[i]! + (pb[i]! - pa[i]!) * k) / al);
+  return `rgba(${ch(0)}, ${ch(1)}, ${ch(2)}, ${+al.toFixed(4)})`;
+};
+
+/**
+ * An <m3e-icon-button> from basics: its face a rounded Rect (the corner and colours toggled `selected` of the way,
+ * squished by `pressed`), its border inside the face, and the Lucide icon's strokes as Paths in the middle.
+ */
+/** The project's own <m3e-icon-button> code (its sizes, colours and icons), when it has it. */
+const iconButtonKit = await (async () => {
+  const lib = path.resolve(dir!, 'components/m3e-icon-button');
+  if (!fs.existsSync(path.join(lib, 'm3e.ts'))) return null;
+  const m3e = await import(path.join(lib, 'm3e.ts'));
+  const icons = await import(path.join(lib, 'icons.ts'));
+  return { m3e, ICONS: icons.ICONS, ALIASES: icons.ALIASES };
+})();
+
+function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-icon-button> (its files are not in the project)');
+  const { m3e, ICONS, ALIASES } = iconButtonKit;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const size = (String(a(n0, 'size') ?? 's') as string) in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
+  const S = m3e.SIZES[size];
+  const variant = String(a(n0, 'variant') ?? 'filled'),
+    shape = String(a(n0, 'shape') ?? 'round'),
+    toggle = !!a(n0, 'toggle'),
+    widthKind = String(a(n0, 'width') ?? 'default');
+  const sel = (n: number) => Number(a(n, 'selected')) || 0,
+    press = (n: number) => Number(a(n, 'pressed')) || 0;
+  for (let n = n0; n <= n1; n++)
+    if (press(n) > 0) {
+      why('m3e-icon-button pressed state layer (corner only)');
+      break;
+    }
+  const wd = widthKind === 'narrow' ? S.narrow : widthKind === 'wide' ? S.wide : S.h;
+  // the colours either side of the toggle, as m3e.ts buttonColors gives them at 0 and 1
+  const off = m3e.buttonColors(variant === 'standard' ? 'standard' : variant, 0, toggle),
+    on = m3e.buttonColors(variant === 'standard' ? 'standard' : variant, 1, toggle);
+  const ends = (k: 'bg' | 'fg' | 'border') => {
+    const [x, y] = [String(off[k]), String(on[k])];
+    const a0 = x === 'transparent' ? [...roleColor(c, y).slice(0, 3), 0] : roleColor(c, x);
+    const a1 = y === 'transparent' ? [...roleColor(c, x).slice(0, 3), 0] : roleColor(c, y);
+    return (n: number) => mixRgba(a0, a1, Math.max(0, Math.min(1, sel(n))));
+  };
+  const radius = attr('radius', (n) => m3e.buttonCorner(size, shape, sel(n), toggle, press(n)), n0, n1, fps, t0, 0);
+  const fill = colorAttr('fill', ends('bg'), n0, n1, fps, t0);
+  const border = off.border === 'transparent' && on.border === 'transparent' ? null : colorAttr('stroke', ends('border'), n0, n1, fps, t0);
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Rect id="face" w={${wd}} h={${S.h}} ${[radius, fill, border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')} />`);
+  const name = String(a(n0, 'icon') ?? '');
+  const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
+  if (!nodes) why(`m3e-icon-button icon "${name}" not found`);
+  else {
+    const fg = colorAttr('stroke', ends('fg'), n0, n1, fps, t0);
+    const sw = S.icon >= 32 ? 2.25 : 2;
+    w.line(depth + 1, `<Group id="icon" scale={${num(S.icon / 24)}}>`);
+    (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
+      const d = iconPath(tag, at);
+      if (!d) return why(`m3e-icon-button icon <${tag}>`);
+      w.line(depth + 2, `<Path id=${str(`p${i}`)} x={-12} y={-12} d=${str(d)} ${fg} strokeWidth={${sw}} />`);
+    });
+    w.line(depth + 1, '</Group>');
+  }
+  w.line(depth, '</Group>');
 }
 
 /** Points along a Catmull-Rom curve through pts, SPAN per span, as core/depth.ts smooth draws a line in depth. */
