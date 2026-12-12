@@ -321,6 +321,7 @@ pub enum Kind {
     Group,
     Row,
     Column,
+    Grade,
 }
 
 #[derive(Debug, Clone)]
@@ -432,6 +433,32 @@ pub enum Expr {
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
+    /// `size("id").w` (h, x, y): an element's size as laid out this frame, and where its row or column lays it (from
+    /// the row's centre); 0 until it has been laid out this frame
+    Size(Arc<str>, usize),
+}
+
+thread_local! {
+    /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
+    static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
+}
+
+/// An element's place and size as laid out so far this frame (`size("id")`).
+fn laid_of(id: &str, field: usize) -> f64 {
+    LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+}
+
+fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
+    LAID.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry(Arc::from(id)).or_insert([0.0; 4]);
+        if let Some([px, py]) = x {
+            e[0] = px;
+            e[1] = py;
+        }
+        e[2] = size[0];
+        e[3] = size[1];
+    });
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -480,6 +507,8 @@ const FUNCS: &[(&str, Func, usize)] = &[
 pub struct Program {
     code: Vec<Inst>,
     keys: Vec<Arc<Vec<Key>>>,
+    /// the elements it reads the laid-out size of
+    names: Vec<Arc<str>>,
     /// as written, for an instance to put its values in
     expr: Expr,
     /// reads a component's parameter, so it is only complete inside an instance
@@ -500,12 +529,23 @@ enum Inst {
     Neg,
     Bin(Op),
     Call(Func),
+    /// a laid-out size from the program's table of names, and which of x, y, w, h
+    Size(usize, usize),
 }
 
 impl Program {
     pub fn new(e: &Expr) -> Program {
-        fn emit(e: &Expr, code: &mut Vec<Inst>, keys: &mut Vec<Arc<Vec<Key>>>) {
+        fn emit(
+            e: &Expr,
+            code: &mut Vec<Inst>,
+            keys: &mut Vec<Arc<Vec<Key>>>,
+            names: &mut Vec<Arc<str>>,
+        ) {
             match e {
+                Expr::Size(id, f) => {
+                    code.push(Inst::Size(names.len(), *f));
+                    names.push(id.clone());
+                }
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
                 Expr::I => code.push(Inst::I),
@@ -516,29 +556,34 @@ impl Program {
                     keys.push(k.clone());
                 }
                 Expr::Neg(a) => {
-                    emit(a, code, keys);
+                    emit(a, code, keys, names);
                     code.push(Inst::Neg);
                 }
                 Expr::Bin(op, a, b) => {
-                    emit(a, code, keys);
-                    emit(b, code, keys);
+                    emit(a, code, keys, names);
+                    emit(b, code, keys, names);
                     code.push(Inst::Bin(*op));
                 }
                 Expr::Call(f, args) => {
-                    args.iter().for_each(|a| emit(a, code, keys));
+                    args.iter().for_each(|a| emit(a, code, keys, names));
                     code.push(Inst::Call(*f));
                 }
             }
         }
         let written = e.clone();
         let e = e.fold();
-        let (mut code, mut keys) = (vec![], vec![]);
-        emit(&e, &mut code, &mut keys);
+        let (mut code, mut keys, mut names) = (vec![], vec![], vec![]);
+        emit(&e, &mut code, &mut keys, &mut names);
         Program {
             uses_arg: e.has(&|x| matches!(x, Expr::Arg(_))),
             expr: written,
             keys,
-            uses_t: code.contains(&Inst::T) || code.iter().any(|i| matches!(i, Inst::Keys(_))),
+            names,
+            // a laid-out size changes as the frame does, as time does
+            uses_t: code.contains(&Inst::T)
+                || code
+                    .iter()
+                    .any(|i| matches!(i, Inst::Keys(_) | Inst::Size(..))),
             uses_i: code.contains(&Inst::I),
             code,
         }
@@ -552,6 +597,7 @@ impl Program {
                 Inst::T => st.push(t),
                 Inst::I => st.push(i),
                 Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
+                Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Neg => {
                     let a = st.pop().unwrap_or(0.0);
                     st.push(-a);
@@ -655,6 +701,7 @@ impl Expr {
             Expr::T => t,
             Expr::I | Expr::Arg(_) => 0.0,
             Expr::Keys(k) => sample(k, t),
+            Expr::Size(id, f) => laid_of(id, *f),
             Expr::Neg(a) => -a.eval(t),
             Expr::Bin(op, a, b) => bin(*op, a.eval(t), b.eval(t)),
             Expr::Call(f, args) => {
@@ -746,10 +793,21 @@ const DRAW: [Spec; 6] = [
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
     p("offset", Type::Number, true, Some((-1e4, 1e4))),
 ];
+/// one corner's own radius, in place of `radius` there (CSS border-radius): a chat bubble's tail corner is square
+const CORNERS: [Spec; 4] = [
+    p("radiusTopLeft", Type::Number, true, Some((0.0, 1e5))),
+    p("radiusTopRight", Type::Number, true, Some((0.0, 1e5))),
+    p("radiusBottomRight", Type::Number, true, Some((0.0, 1e5))),
+    p("radiusBottomLeft", Type::Number, true, Some((0.0, 1e5))),
+];
 const RECT: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    CORNERS[0],
+    CORNERS[1],
+    CORNERS[2],
+    CORNERS[3],
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -853,6 +911,9 @@ const TEXT: &[Spec] = &[
     p("w", Type::Number, false, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+    // a counter: `value` written where the text says `{}`, rounded to `digits` places
+    p("value", Type::Number, true, None),
+    p("digits", Type::Number, false, Some((0.0, 6.0))),
     // typed out: how many of its characters show (a fraction: the last one fading in), the rest taking no room unless
     // `hold`; and a caret after the last one shown, at this opacity
     p("typed", Type::Number, true, Some((0.0, 1e6))),
@@ -899,20 +960,33 @@ const GROUP: &[Spec] = &[
     p("clip", Type::Bool, false, None),
 ];
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
-/// `gap` between them (a child as long as zero takes its gap with it), `padding` around them, `justify` along the line
-/// and `align` across it ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
-/// `stroke` and `radius` behind them, and `clip` keeps them inside its box. Each child keeps its own x and y as a nudge from where it is laid.
+/// `gap` between them (a child as long as zero takes its gap with it), `padding` around them (or `paddingX`, `paddingY`,
+/// or each side's: `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom`), `justify` along the line
+/// ("start", "center", "end" or "between", which parts them evenly across the room left) and `align` across it
+/// ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
+/// `stroke` and `radius` behind them, and `clip` keeps them inside its box; it turns and scales about `originX`, `originY` (shares of its box, ½ by
+/// default). Each child keeps its own x and y as a nudge from where it is laid.
 const ROW: &[Spec] = &[
     p("gap", Type::Number, true, Some((-1e5, 1e5))),
     p("padding", Type::Number, true, Some((0.0, 1e5))),
     p("paddingX", Type::Number, true, Some((0.0, 1e5))),
     p("paddingY", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingLeft", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingRight", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingTop", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingBottom", Type::Number, true, Some((0.0, 1e5))),
     p("justify", Type::String, false, None),
     p("align", Type::String, false, None),
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
+    CORNERS[0],
+    CORNERS[1],
+    CORNERS[2],
+    CORNERS[3],
     p("clip", Type::Bool, false, None),
+    p("originX", Type::Number, true, Some((-1e3, 1e3))),
+    p("originY", Type::Number, true, Some((-1e3, 1e3))),
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -927,6 +1001,19 @@ const CAMERA: &[Spec] = &[
     p("focus", Type::Number, true, None),
     // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
     p("shutter", Type::Number, false, Some((0.0, 720.0))),
+];
+/// an adjustment (After Effects' adjustment layer): grades everything drawn before it in its container, as
+/// core/grade.ts does: `exposure` (stops), `contrast` (-1 to 1), `saturation` (0 to 2), `temperature` and `tint` (-1 to
+/// 1), a `.cube` `lut` (display values in) taken `lutMix` of the way; its `opacity` mixes the graded picture over the
+/// untouched one. It covers the whole frame and has no box of its own.
+const GRADE: &[Spec] = &[
+    p("exposure", Type::Number, true, Some((-8.0, 8.0))),
+    p("contrast", Type::Number, true, Some((-1.0, 1.0))),
+    p("saturation", Type::Number, true, Some((0.0, 2.0))),
+    p("temperature", Type::Number, true, Some((-1.0, 1.0))),
+    p("tint", Type::Number, true, Some((-1.0, 1.0))),
+    p("lut", Type::String, false, None),
+    p("lutMix", Type::Number, true, Some((0.0, 1.0))),
 ];
 /// sound: played, not drawn
 const AUDIO: &[Spec] = &[
@@ -956,6 +1043,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
         Some(Kind::Row | Kind::Column) => ROW,
+        Some(Kind::Grade) => GRADE,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     place.iter().chain(own.iter()).collect()
@@ -982,6 +1070,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Group" => Some(Kind::Group),
         "Row" => Some(Kind::Row),
         "Column" => Some(Kind::Column),
+        "Grade" => Some(Kind::Grade),
         _ => None,
     }
 }
@@ -2315,6 +2404,53 @@ impl Compiler<'_, '_> {
                 }
                 Some(Expr::Arg(k))
             }
+            // size("id").w: an element's laid-out size (w, h) or where its row lays it (x, y)
+            Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "size")) =>
+            {
+                let Expression::CallExpression(c) = &m.object else {
+                    unreachable!()
+                };
+                let id = match c
+                    .arguments
+                    .first()
+                    .and_then(|a| a.as_expression())
+                    .map(unparen)
+                {
+                    Some(Expression::StringLiteral(s)) if c.arguments.len() == 1 => {
+                        s.value.as_str().unwrap_or("").to_owned()
+                    }
+                    _ => {
+                        return bad(
+                            self,
+                            "`size` takes an element's id, as `size(\"title\").w`",
+                            c.span,
+                            None,
+                        );
+                    }
+                };
+                let Some(f) = ["x", "y", "w", "h"]
+                    .iter()
+                    .position(|k| *k == m.property.name.as_str())
+                else {
+                    return bad(
+                        self,
+                        "`size(…)` has x, y (where its row lays it), w and h",
+                        m.property.span,
+                        None,
+                    );
+                };
+                Some(Expr::Size(Arc::from(id.as_str()), f))
+            }
+            // keyframes inside an expression: a value that changes over time, to compute with
+            Expression::ArrayExpression(arr) => {
+                let before = self.out.editable.len();
+                let k = self.keys(arr, spec, el, "");
+                self.out.editable.truncate(before);
+                match k? {
+                    Param::Keys(k) => Some(Expr::Keys(Arc::new(k))),
+                    _ => None,
+                }
+            }
             Expression::StaticMemberExpression(m)
                 if matches!(&m.object, Expression::Identifier(o) if o.name == "Math")
                     && m.property.name == "PI" =>
@@ -2414,7 +2550,7 @@ impl Compiler<'_, '_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses and the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand",
+                "an expression may use numbers, `t`, `PI`, + - * / %, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
                 other.span(),
                 None,
             ),
@@ -2868,6 +3004,8 @@ impl Comp {
     }
 
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
+        // nothing is laid out yet this frame: size("id") reads 0 until its row lays it
+        LAID.with(|m| m.borrow_mut().clear());
         let mut items = vec![];
         let at = At {
             fps: self.fps,
@@ -3073,7 +3211,7 @@ impl Node {
         let Some(split) = self.str("split") else {
             return vec![];
         };
-        let text = self.str("text").unwrap_or_default();
+        let text = self.text(t);
         let n = if split == "words" {
             text.split_whitespace().count()
         } else {
@@ -3103,7 +3241,7 @@ impl Node {
     /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
     /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
     fn streak(&self, t: At) -> Option<[f64; 2]> {
-        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+        if matches!(self.kind, Kind::Camera | Kind::Audio | Kind::Grade) {
             return None;
         }
         let own = self.num("motionBlur", t, 0.0);
@@ -3140,7 +3278,7 @@ impl Node {
     /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
     /// that sees it (core/depth.ts lensBlur; a flat camera blurs `aperture` px for each unit of z away from focus).
     fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
-        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+        if matches!(self.kind, Kind::Camera | Kind::Audio | Kind::Grade) {
             return 0.0;
         }
         let own = self.num("blur", t, 0.0);
@@ -3570,11 +3708,48 @@ impl Node {
         )
     }
 
+    /// Each corner's radius when any is set on its own (top left, top right, bottom right, bottom left).
+    fn corners(&self, t: At) -> Option<[f64; 4]> {
+        let names = CORNERS.map(|c| c.name);
+        if !names.iter().any(|k| self.props.contains_key(k)) {
+            return None;
+        }
+        let r = self.num("radius", t, 0.0);
+        Some(names.map(|k| self.num(k, t, r)))
+    }
+
+    /// An adjustment's grade at `t`.
+    fn grade(&self, t: At) -> crate::scene::Grade {
+        crate::scene::Grade {
+            exposure: self.num("exposure", t, 0.0),
+            contrast: self.num("contrast", t, 0.0),
+            saturation: self.num("saturation", t, 1.0),
+            temperature: self.num("temperature", t, 0.0),
+            tint: self.num("tint", t, 0.0),
+            lut: self.str("lut"),
+            lut_mix: self.num("lutMix", t, 1.0),
+            mix: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+        }
+    }
+
+    /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
+    fn text(&self, t: At) -> String {
+        let text = self.str("text").unwrap_or_default();
+        if !self.props.contains_key("value") {
+            return text;
+        }
+        let digits = self.num("digits", t, 0.0).clamp(0.0, 6.0) as usize;
+        let k = 10f64.powi(digits as i32);
+        // + 0.0: a value rounded up to 0 from below is written 0, not -0
+        let v = (self.num("value", t, 0.0) * k).round() / k + 0.0;
+        text.replace("{}", &format!("{v:.digits$}"))
+    }
+
     /// A text as drawn at `t`, at `place`.
     fn text_item(&self, place: Place, t: At) -> Item {
         Item::Text {
             place,
-            text: self.str("text").unwrap_or_default(),
+            text: self.text(t),
             family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
             size: self.num("size", t, 48.0),
             weight: self.num("weight", t, 700.0),
@@ -3635,20 +3810,31 @@ impl Node {
         };
         let main = if self.kind == Kind::Column { 1 } else { 0 };
         let cross = 1 - main;
+        // each side's padding: its own (paddingLeft …) over its axis's (paddingX, paddingY) over `padding`
         let pad = self.num("padding", t, 0.0);
-        let pads = [
-            self.props
-                .get("paddingX")
-                .map_or(pad, |_| self.num("paddingX", t, 0.0)),
-            self.props
-                .get("paddingY")
-                .map_or(pad, |_| self.num("paddingY", t, 0.0)),
+        let side = |own: &str, axis: &str| {
+            let k = if self.props.contains_key(own) {
+                own
+            } else {
+                axis
+            };
+            self.props.get(k).map_or(pad, |_| self.num(k, t, 0.0))
+        };
+        // before (left, top) and after (right, bottom) on each axis
+        let lead = [
+            side("paddingLeft", "paddingX"),
+            side("paddingTop", "paddingY"),
         ];
+        let trail = [
+            side("paddingRight", "paddingX"),
+            side("paddingBottom", "paddingY"),
+        ];
+        let pads = [lead[0] + trail[0], lead[1] + trail[1]];
         let gap = self.num("gap", t, 0.0);
         let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
             .children
             .iter()
-            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio))
+            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio | Kind::Grade))
             .map(|c| {
                 let (size, centre) = c.extent(t, cx);
                 (c, size, centre)
@@ -3656,7 +3842,7 @@ impl Node {
             .collect();
         // each gap before a child shrinks with it as it shrinks below the gap, so one growing from nothing parts its
         // neighbours smoothly (Caddis's collapsing gutters)
-        let gaps: Vec<f64> = kids
+        let mut gaps: Vec<f64> = kids
             .iter()
             .enumerate()
             .map(|(i, (_, size, _))| {
@@ -3674,16 +3860,22 @@ impl Node {
         };
         let thick = kids.iter().map(|k| k.1[cross]).fold(0.0, f64::max);
         let mut size = [0.0; 2];
-        size[main] = fixed(main).unwrap_or(content + 2.0 * pads[main]);
-        size[cross] = fixed(cross).unwrap_or(thick + 2.0 * pads[cross]);
+        size[main] = fixed(main).unwrap_or(content + pads[main]);
+        size[cross] = fixed(cross).unwrap_or(thick + pads[cross]);
         let at = |k: &str, d: &str| match self.str(k).as_deref().unwrap_or(d) {
             "start" => 0.0,
             "end" => 1.0,
             _ => 0.5,
         };
-        let (justify, align) = (at("justify", "start"), at("align", "center"));
-        let mut pos =
-            -size[main] / 2.0 + pads[main] + (size[main] - 2.0 * pads[main] - content) * justify;
+        let (mut justify, align) = (at("justify", "start"), at("align", "center"));
+        // between: the room left over parts the children evenly, the first at the start and the last at the end
+        let free = size[main] - pads[main] - content;
+        if self.str("justify").as_deref() == Some("between") && kids.len() > 1 && free > 0.0 {
+            let share = free / (kids.len() - 1) as f64;
+            gaps.iter_mut().skip(1).for_each(|g| *g += share);
+            justify = 0.0;
+        }
+        let mut pos = -size[main] / 2.0 + lead[main] + free * justify;
         let slots = kids
             .iter()
             .zip(&gaps)
@@ -3692,14 +3884,17 @@ impl Node {
                 let mut o = [0.0; 2];
                 o[main] = pos + sz[main] / 2.0 - centre[main];
                 o[cross] = -size[cross] / 2.0
-                    + pads[cross]
-                    + (size[cross] - 2.0 * pads[cross] - sz[cross]) * align
+                    + lead[cross]
+                    + (size[cross] - pads[cross] - sz[cross]) * align
                     + sz[cross] / 2.0
                     - centre[cross];
                 pos += sz[main];
+                // size("id"): where it is laid (its box's centre, from the row's centre) and how big
+                lay(&c.id, Some([o[0] + centre[0], o[1] + centre[1]]), *sz);
                 (*c, o)
             })
             .collect();
+        lay(&self.id, None, size);
         (slots, size)
     }
 
@@ -3718,6 +3913,7 @@ impl Node {
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),
                     radius: self.num("radius", t, 0.0),
+                    corners: self.corners(t),
                     fill: self.color("fill", t),
                     stroke: None,
                     stroke_width: 0.0,
@@ -3736,6 +3932,8 @@ impl Node {
                             matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
                             opacity: 1.0,
                             clip: None,
+                            corners: None,
+                            grade: None,
                             blend: Default::default(),
                             mask: None,
                             streak: None,
@@ -3812,25 +4010,33 @@ impl Node {
                 })
             }
             // seen through, or heard: nothing to draw
-            Kind::Camera | Kind::Audio => {}
+            Kind::Camera | Kind::Audio | Kind::Grade => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
                 let (s, c) = place.rotate.to_radians().sin_cos();
                 let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
-                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden)
-                let (a, b) = (-w / 2.0, -h / 2.0);
+                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden), turned and scaled
+                // about its origin (a share of its box: CSS transform-origin), its centre where it is placed
+                let (ox, oy) = (
+                    self.num("originX", t, 0.5) * w,
+                    self.num("originY", t, 0.5) * h,
+                );
                 items.push(Item::Push {
                     matrix: [
                         c * kx,
                         s * kx,
                         -s * ky,
                         c * ky,
-                        place.x + c * kx * a - s * ky * b,
-                        place.y + s * kx * a + c * ky * b,
+                        place.x + ox - w / 2.0 - (c * kx * ox - s * ky * oy),
+                        place.y + oy - h / 2.0 - (s * kx * ox + c * ky * oy),
                     ],
                     opacity: place.opacity,
                     clip: self.bool("clip").then_some([w, h]),
+                    corners: self
+                        .bool("clip")
+                        .then(|| self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4])),
+                    grade: None,
                     blend: Default::default(),
                     mask: None,
                     streak: None,
@@ -3853,6 +4059,7 @@ impl Node {
                         w,
                         h,
                         radius: self.num("radius", t, 0.0),
+                        corners: self.corners(t),
                         fill,
                         stroke,
                         stroke_width: self.num("strokeWidth", t, 0.0),
@@ -3922,6 +4129,8 @@ impl Node {
                         place.opacity
                     },
                     clip,
+                    corners: None,
+                    grade: None,
                     blend,
                     mask,
                     streak: None,
@@ -3947,6 +4156,8 @@ impl Node {
                     matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
                     opacity: place.opacity,
                     clip: None,
+                    corners: None,
+                    grade: None,
                     blend: Default::default(),
                     mask: None,
                     streak: None,
@@ -4017,6 +4228,8 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             ],
             opacity: 1.0,
             clip: None,
+            corners: None,
+            grade: None,
             blend: Default::default(),
             mask: None,
             streak: None,
@@ -4029,7 +4242,31 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     if depths.iter().any(Option::is_some) {
         order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
     }
+    // each adjustment grades what is drawn before it: a layer for each opens before the first element, the last
+    // adjustment's outermost, and closes, graded, where it stands
+    let grades: Vec<&Node> = order
+        .iter()
+        .map(|(_, c)| *c)
+        .filter(|c| c.kind == Kind::Grade)
+        .collect();
+    for g in grades.iter().rev() {
+        items.push(Item::Push {
+            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            opacity: 1.0,
+            clip: None,
+            corners: None,
+            grade: Some(g.grade(inner)),
+            blend: Default::default(),
+            mask: None,
+            streak: None,
+            blur: 0.0,
+        });
+    }
     for (n, ch) in order {
+        if ch.kind == Kind::Grade {
+            items.push(Item::Pop);
+            continue;
+        }
         let mask = n == 0 && masked;
         let streak = (!mask).then(|| ch.streak(inner)).flatten();
         let blur = ch.blur(inner, flat);
@@ -4039,13 +4276,42 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,
+                corners: None,
+                grade: None,
                 blend: Default::default(),
                 mask: None,
                 streak,
                 blur,
             });
         }
+        // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
+        let undo = flat.filter(|_| ch.bool("fixed")).map(|cam| {
+            let (s, c) = cam.roll.to_radians().sin_cos();
+            let (cs, sn) = (c / cam.zoom.max(1e-9), s / cam.zoom.max(1e-9));
+            let [w, h] = inner.size;
+            let (ex, ey) = (
+                cam.x - (cs * w - sn * h) / 2.0,
+                cam.y - (sn * w + cs * h) / 2.0,
+            );
+            [cs, sn, -sn, cs, ex, ey]
+        });
+        if let Some(matrix) = undo {
+            items.push(Item::Push {
+                matrix,
+                opacity: 1.0,
+                clip: None,
+                corners: None,
+                grade: None,
+                blend: Default::default(),
+                mask: None,
+                streak: None,
+                blur: 0.0,
+            });
+        }
         ch.paint(inner, cx, items);
+        if undo.is_some() {
+            items.push(Item::Pop);
+        }
         if layer {
             items.push(Item::Pop);
         }
@@ -4501,6 +4767,118 @@ export default (
         );
         // placed in the row's box from (0, 0)
         assert_eq!(boxes[1].1, 25.0);
+    }
+
+    #[test]
+    fn a_fixed_element_is_not_moved_by_a_flat_camera() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Camera id="cam" x={50} y={-30} zoom={2} roll={20} />
+    <Rect id="r" fixed x={200} y={100} w={400} h={200} fill="#000" />
+  </Composition>
+);"##;
+        let f = compile(src).comp.unwrap().frame(0.0);
+        // every matrix pushed before the box, multiplied out, leaves it where it is
+        let mut m = kurbo::Affine::IDENTITY;
+        for i in &f.items {
+            match i {
+                Item::Push { matrix, .. } => m *= kurbo::Affine::new(*matrix),
+                Item::Box { .. } => break,
+                _ => {}
+            }
+        }
+        for (k, v) in m.as_coeffs().iter().zip([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]) {
+            assert!((k - v).abs() < 1e-9, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn a_grade_takes_in_what_is_drawn_before_it() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Rect id="a" w={10} h={10} fill="#0f0" />
+    <Grade id="g" saturation={0} opacity={0.5} />
+    <Rect id="b" w={10} h={10} fill="#0f0" />
+  </Composition>
+);"##;
+        let f = compile(src).comp.unwrap().frame(0.0);
+        let kinds: Vec<String> = f
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Push { grade: Some(g), .. } => format!("grade {} {}", g.saturation, g.mix),
+                Item::Push { .. } => "push".into(),
+                Item::Pop => "pop".into(),
+                _ => "draw".into(),
+            })
+            .collect();
+        assert_eq!(kinds, ["grade 0 0.5", "draw", "pop", "draw"]);
+    }
+
+    #[test]
+    fn an_expression_reads_where_a_row_lays_an_element() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Row id="line" x={200} y={100} gap={10}>
+      <Rect id="a" w={100} h={20} fill="#000" />
+      <Rect id="slot" w={40} h={20} fill="#000" />
+    </Row>
+    <Rect id="follow" x={(t) => size("slot").x * [{ at: 0, value: 0 }, { at: 1, value: 2 }]} y={(t) => size("line").w} w={4} h={4} fill="#000" />
+  </Composition>
+);"##;
+        let r = compile(src);
+        assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+        let comp = r.comp.unwrap();
+        let last = |t: f64| match comp.frame(t).items.last() {
+            Some(Item::Box { place, .. }) => (place.x, place.y),
+            i => panic!("{i:?}"),
+        };
+        // the row is 150 wide; the slot's centre (130) is 55 right of the row's (75); the factor is 1 at t = 0.5
+        assert_eq!(last(0.5), (55.0, 150.0));
+    }
+
+    #[test]
+    fn a_text_counts_its_value() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Text id="n" text="{}%" value={[{ at: 0, value: 0 }, { at: 1, value: 100 }]} />
+  </Composition>
+);"##;
+        let comp = compile(src).comp.unwrap();
+        let words = |t: f64| match &comp.frame(t).items[0] {
+            Item::Text { text, .. } => text.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(words(0.0), "0%");
+        assert_eq!(words(0.5), "50%");
+        assert_eq!(words(1.0), "100%");
+    }
+
+    #[test]
+    fn between_parts_a_rows_children_evenly() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Row id="r" w={300} justify="between">
+      <Rect id="a" w={50} h={20} fill="#000" />
+      <Rect id="b" w={50} h={20} fill="#000" />
+      <Rect id="z" w={50} h={20} fill="#000" />
+    </Row>
+  </Composition>
+);"##;
+        let xs = |src: &str| -> Vec<f64> {
+            let f = compile(src).comp.unwrap().frame(0.0);
+            f.items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Box { place, .. } => Some(place.x),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(xs(src), vec![25.0, 150.0, 275.0]);
+        // each side padded on its own: 300 − 20 − 10 − 150 leaves 120, 60 in each gap
+        let padded = src.replace("w={300}", "w={300} paddingLeft={20} paddingRight={10}");
+        assert_eq!(xs(&padded), vec![45.0, 155.0, 265.0]);
     }
 
     #[test]

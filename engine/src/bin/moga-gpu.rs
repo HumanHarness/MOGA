@@ -2,7 +2,7 @@
 //! no window: each to a PNG, and how long each step took.
 //!
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts] [--linear]
-//!   moga-gpu --source film.tsx [--from 0 --to 119] [--check] …
+//!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
 //! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
 //! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors.
@@ -54,6 +54,8 @@ fn run() -> Result<(), String> {
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
+    // every step-th frame only (a quicker look at a long film)
+    let mut step = 1usize;
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -61,6 +63,7 @@ fn run() -> Result<(), String> {
             "--source" => source = args.next(),
             "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
+            "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
             "--check" => check = true,
             "--faces" => faces = args.next(),
             "--out" => out = args.next(),
@@ -173,6 +176,7 @@ fn run() -> Result<(), String> {
     if let Some((comp, last)) = pending {
         let t = Instant::now();
         list = (from..=last)
+            .step_by(step)
             .map(|n| Line {
                 n,
                 frame: comp

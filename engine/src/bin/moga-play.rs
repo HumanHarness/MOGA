@@ -166,6 +166,8 @@ impl App {
                 matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,
+                corners: None,
+                grade: None,
                 blend: Default::default(),
                 mask: None,
             },

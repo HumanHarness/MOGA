@@ -17,6 +17,7 @@ import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
+import { seeded } from '../runtime/component-ctx.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -30,7 +31,16 @@ const theme = values.theme ?? top.meta.theme ?? 'light';
 const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
 fs.mkdirSync(out, { recursive: true });
 const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3e'));
-const media = (src: string) => path.relative(out, path.resolve(dir, src.replace(/^\.?\//, '')));
+const known: Record<string, { path?: string }> = (() => {
+  const f = path.join(dir, 'library/media.json');
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+})();
+/** a file the project names (by its path, or "media:<id>" from its library), from where the converted files are */
+const media = (src: string) => {
+  const id = /^media:(.+)$/.exec(src)?.[1];
+  const file = id ? (known[id]?.path ?? src) : src;
+  return path.relative(out, path.resolve(dir, file.replace(/^\.?\//, '')));
+};
 
 /** how far a written value may stray from the frame it stands for */
 const TOLERANCE: Record<string, number> = {
@@ -214,12 +224,20 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     if (shutter) a.push(`shutter={${num(shutter)}}`);
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
   }
+  // a group that names a ground paints it over the whole frame, under what it holds and not moved by its camera
+  const ground = g.parent !== null && g.background ? resolve(g.background, c.tokens, theme) : undefined;
+  if (typeof ground === 'string' && ground !== 'transparent')
+    w.line(
+      depth,
+      `<Rect id=${str(`${g.id}-ground`)} fixed x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(ground)} />`,
+    );
   const layers = new Map(g.layers.map((l) => [l.id, l]));
   const groups = new Map(c.groups.map((x) => [x.id, x]));
   for (const ch of g.children) {
     if (ch.group) {
       const sub = groups.get(ch.group)!;
-      w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start)}} duration={${num(sub.end - sub.start)}}>`);
+      // a group's start is in its container's time, which a group starts at its own start
+      w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(sub.end - sub.start)}}>`);
       if (sub.transform) w.missing.push({ id: sub.id, why: 'group placement' });
       group(w, sub, depth + 1);
       w.line(depth, '</Group>');
@@ -247,7 +265,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     };
   const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d);
   if (windowed) {
-    w.line(depth, `<Group id=${str(l.id + '@time')} start={${num(n0 / fps)}} duration={${num((n1 + 1 - n0) / fps)}} offset={${num(n0 / fps - l.start)}}>`);
+    w.line(
+      depth,
+      `<Group id=${str(l.id + '@time')} start={${num(n0 / fps - g.start)}} duration={${num((n1 + 1 - n0) / fps)}} offset={${num(n0 / fps - l.start)}}>`,
+    );
     depth++;
   }
   const p0 = P(n0);
@@ -467,7 +488,29 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
+      break;
+    }
+    case 'adjustment': {
+      // grades everything drawn before it in its container, as core/grade.ts does
+      const g = [
+        A('opacity', 'opacity', 1, (n) => (P(n).opacity === undefined ? 1 : Number(P(n).opacity))),
+        A('exposure'),
+        A('contrast'),
+        A('saturation', 'saturation', 1, (n) => (P(n).saturation === undefined ? 1 : Number(P(n).saturation))),
+        A('temperature'),
+        A('tint'),
+        A('lutMix', 'lutMix', 1, (n) => (P(n).lutMix === undefined ? 1 : Number(P(n).lutMix))),
+        p0.lut ? `lut=${str(media(String(p0.lut)))}` : '',
+      ].filter(Boolean);
+      if (p0.curve) why('adjustment curve');
+      w.line(depth, `<Grade id=${id} ${g.join(' ')} />`);
       break;
     }
     default:
@@ -665,7 +708,7 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const shows = accent !== 'transparent' || colors.length > 1;
   w.line(
     depth + 1,
-    `<Row id="pill" ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${str(accent)}` : ''}>`,
+    `<Row id=${str(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${str(accent)}` : ''}>`,
   );
   if (shows)
     colors.forEach((col, j) => {
@@ -677,6 +720,1095 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   w.line(depth + 1, `<Rect id="m1" ${margin} h={0} />`);
   for (const word of words(a(n0, 'after'))) text(word);
   w.line(depth, '</Row>');
+}
+
+/**
+ * A <chat-bubble> from basics, as its component.js draws it: a Row the size of its box puts the bubble left or right;
+ * the bubble is a Row in the tone's colour around the words (typed in) or three typing dots, its tail corner square,
+ * growing from that corner as `in` goes 0 → 1.
+ */
+function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const TONES: Record<string, [string, string]> = { green: ['#0f9d63', '#ffffff'], grey: ['#ececee', '#08090a'], black: ['#000000', '#ffffff'] };
+  const tone = String(a(n0, 'tone') ?? 'grey');
+  const [bg, ink] = TONES[tone] ?? TONES.grey!;
+  const fs = Number(a(n0, 'fontSize')) || 44;
+  const right = a(n0, 'align') === 'right';
+  const tail = !!a(n0, 'tail');
+  const width = Number(a(n0, 'width')) || 0;
+  const box = P(n0);
+  // one line: as tall as a line (1.36) and its padding, so round at the ends
+  const h = fs * 1.36 + fs * 0.84;
+  const v = (n: number) => Math.max(0, Number(a(n, 'in') ?? 1));
+  const look = [
+    attr('scale', v, n0, n1, fps, t0, 1),
+    attr('opacity', (n) => clamp(v(n) * 2), n0, n1, fps, t0, 1),
+    `originX={${right ? 1 : 0}} originY={1}`,
+    tail ? `${right ? 'radiusBottomRight' : 'radiusBottomLeft'}={0}` : '',
+    width > 0 ? `w={${num(width)}}` : '',
+  ].filter(Boolean);
+  w.line(
+    depth,
+    `<Row id=${str(l.id)} ${place.join(' ')} w={${num(Number(box.w) || 0)}} h={${num(Number(box.h) || 0)}} justify=${str(right ? 'end' : 'start')}>`,
+  );
+  w.line(
+    depth + 1,
+    `<Row id="bubble" h={${num(h)}} radius={${num(h / 2)}} paddingX={${num(fs * 0.62)}} gap={${num(fs * 0.22)}} fill=${str(bg)} clip ${look.join(' ')}>`,
+  );
+  if (a(n0, 'typing')) {
+    for (let i = 0; i < 3; i++) {
+      const k = (n: number) => clamp((a(n, 'dots') == null ? 3 : Number(a(n, 'dots'))) - i);
+      const at = [
+        attr('w', (n) => fs * 0.28 * k(n), n0, n1, fps, t0),
+        attr('h', (n) => fs * 0.28 * k(n), n0, n1, fps, t0),
+        attr('opacity', (n) => 0.35 + 0.65 * Math.max(0, Math.sin((n / fps - t0) * 6 - i * 0.9)), n0, n1, fps, t0, 1),
+      ];
+      w.line(depth + 2, `<Ellipse id=${str(`dot${i}`)} ${at.join(' ')} fill=${str(ink)} />`);
+    }
+  } else {
+    const all = Array.from(String(a(n0, 'text') ?? ''));
+    const shown = (n: number) => {
+      const chars = a(n, 'chars');
+      const k = chars != null && Number(chars) >= 0 ? Number(chars) : (a(n, 'typed') == null ? 1 : Number(a(n, 'typed'))) * all.length;
+      return Math.max(0, Math.min(all.length, Math.ceil(k - 1e-6)));
+    };
+    const typed = attr('typed', shown, n0, n1, fps, t0, all.length);
+    w.line(
+      depth + 2,
+      `<Text id="words" text=${str(all.join(''))} font="Inter" size={${num(fs)}} weight={${tone === 'green' ? 500 : 400}} letterSpacing={-0.01} color=${str(ink)}${typed ? ` ${typed}` : ''} />`,
+    );
+  }
+  w.line(depth + 1, '</Row>');
+  w.line(depth, '</Row>');
+}
+
+/**
+ * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Its
+ * radial gradients (full at the corner, clear at 70% of their radii) are drawn as blurred ellipses, which fall off
+ * alike; its 6%-white dot grid (a dot every W/480 px) is left out.
+ */
+function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const W = Number(P(n0).w) || 1920,
+    H = Number(P(n0).h) || 1080;
+  const g = (n: number) => Math.max(0, Number(a(n, 'glow') ?? 1));
+  const b = (n: number) => 1 + 0.04 * Math.sin((n / fps - t0) * 1.3);
+  w.missing.push({ id: l.id, why: 'night-ground dot grid' });
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Rect id="ground" w={${num(W)}} h={${num(H)}} fill="#010d06" />`);
+  for (const [id, cx, cy, rx, ry, alpha] of [
+    ['glow-a', -W / 2, H / 2, 0.4, 0.55, 0.8],
+    ['glow-b', W / 2, -H / 2, 0.34, 0.46, 0.6],
+  ] as const) {
+    // the gradient's radii; an ellipse 0.7 of them across, blurred by a fifth of them, fades as it does
+    const at = [
+      attr('w', (n) => rx * W * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
+      attr('h', (n) => ry * H * b(n) * 0.7 * 2 * 0.6, n0, n1, fps, t0),
+      attr('blur', (n) => Math.min(rx * W, ry * H) * b(n) * 0.22, n0, n1, fps, t0),
+      attr('opacity', (n) => Math.min(1, g(n)), n0, n1, fps, t0, 1),
+    ];
+    w.line(depth + 1, `<Ellipse id=${str(id)} x={${num(cx)}} y={${num(cy)}} ${at.join(' ')} fill=${str(`rgba(11, 90, 56, ${alpha})`)} />`);
+  }
+  w.line(depth, '</Group>');
+}
+
+/**
+ * A <taste-card> from basics, as its component.js draws it: a green Column (its corners round, clipped) with the top
+ * over a foot. The top is a white sheet on which the palette's bands grow in as `fill` goes 0 → 1, beside an "Aa" in
+ * the face; or, given `video`, the film's still filling it with a play button. The foot parts the title and its line
+ * from a link mark. `in` grows the whole card from its top left.
+ */
+function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const W = Number(P(n0).w) || 800,
+    H = Number(P(n0).h) || 460;
+  // the foot is as tall as its padding, the title's line, the gap and the sub's line (lines 1.2 high); the top takes
+  // the rest
+  const title = W * 0.046,
+    sub = W * 0.03;
+  const foot = W * 0.035 * 2 + title * 1.2 + W * 0.008 + sub * 1.2;
+  const top = Math.max(0, H - foot);
+  const v = (n: number) => Math.max(0, Number(a(n, 'in') ?? 1));
+  const look = [attr('scale', v, n0, n1, fps, t0, 1), attr('opacity', (n) => clamp(v(n) * 2), n0, n1, fps, t0, 1), 'originX={0} originY={0}'].filter(Boolean);
+  w.line(
+    depth,
+    `<Column id=${str(l.id)} ${place.join(' ')} w={${num(W)}} h={${num(H)}} radius={${num(Math.min(W * 0.032, H * 0.05))}} fill="#0f9d63" clip ${look.join(' ')}>`,
+  );
+  w.line(depth + 1, `<Group id="top" w={${num(W)}} h={${num(top)}}>`);
+  const video = a(n0, 'video');
+  if (video) {
+    const play = W * 0.13;
+    w.line(depth + 2, `<Image id="still" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} src=${str(media(String(video)))} fit="cover" />`);
+    w.line(depth + 2, `<Group id="play" x={${num(W / 2)}} y={${num(top / 2)}}>`);
+    w.line(depth + 3, `<Ellipse id="disc" w={${num(play)}} h={${num(play)}} fill="rgba(0, 0, 0, 0.55)" />`);
+    w.line(
+      depth + 3,
+      `<Path id="mark" x={${num((-12 * (play * 0.46)) / 24)}} y={${num((-12 * (play * 0.46)) / 24)}} scale={${num((play * 0.46) / 24)}} d="M8 5.5v13l11-6.5z" fill="#fff" />`,
+    );
+    w.line(depth + 2, '</Group>');
+  } else {
+    // its gradient (slate → green → slate) is drawn in the green it passes through
+    w.missing.push({ id: l.id, why: 'taste-card top gradient' });
+    const colors: string[] = Array.isArray(a(n0, 'colors')) && (a(n0, 'colors') as string[]).length ? (a(n0, 'colors') as string[]) : ['#0f9d63'];
+    const px = W * 0.09,
+      py = top * 0.05;
+    const pw = W - 2 * px,
+      ph = top - py;
+    const pad = [pw * 0.06, ph * 0.05];
+    const inner = [pw - 2 * pad[0]!, ph - 2 * pad[1]!];
+    // the bands take 1.2 shares of the sheet's width and the specimen 1, 6% apart
+    const bw = ((inner[0]! - pw * 0.06) * 1.2) / 2.2;
+    const gap = inner[1]! * 0.05;
+    const bh = (inner[1]! - gap * (colors.length - 1)) / colors.length;
+    const f = (n: number) => clamp(Number(a(n, 'fill') ?? 1)) * (colors.length + 0.5);
+    w.line(depth + 2, `<Rect id="ground" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} fill="#19815c" />`);
+    w.line(
+      depth + 2,
+      `<Row id="paper" x={${num(W / 2)}} y={${num(py + ph / 2)}} w={${num(pw)}} h={${num(ph)}} paddingX={${num(pad[0]!)}} paddingY={${num(pad[1]!)}} gap={${num(pw * 0.06)}} fill="#fff" radius={10} radiusBottomLeft={0} radiusBottomRight={0}>`,
+    );
+    w.line(depth + 3, `<Column id="bands" w={${num(bw)}} h={${num(inner[1]!)}} gap={${num(gap)}} align="start">`);
+    colors.forEach((col, i) => {
+      const bwAt = attr('w', (n) => clamp(f(n) - i) * bw, n0, n1, fps, t0);
+      w.line(depth + 4, `<Rect id=${str(`b${i}`)} ${bwAt} h={${num(bh)}} radius={6} fill=${str(String(col))} stroke="rgba(0, 0, 0, 0.08)" strokeWidth={1} />`);
+    });
+    w.line(depth + 3, '</Column>');
+    w.line(depth + 3, `<Column id="spec" align="start">`);
+    w.line(depth + 4, `<Text id="aa" text="Aa" font="Inter" size={${num(W * 0.13)}} weight={600} letterSpacing={-0.04} color="#1c1c22" />`);
+    const face = String(a(n0, 'font') ?? '');
+    if (face) w.line(depth + 4, `<Text id="face" y={${num(W * 0.02)}} text=${str(face)} font="Inter" size={${num(W * 0.032)}} color="#8e8e93" />`);
+    w.line(depth + 3, '</Column>');
+    w.line(depth + 2, '</Row>');
+  }
+  w.line(depth + 1, '</Group>');
+  const mark = W * 0.055;
+  w.line(depth + 1, `<Row id="foot" w={${num(W)}} h={${num(foot)}} paddingX={${num(W * 0.05)}} justify="between">`);
+  w.line(depth + 2, `<Column id="words" gap={${num(W * 0.008)}} align="start">`);
+  w.line(depth + 3, `<Text id="title" text=${str(String(a(n0, 'title') ?? ''))} font="Inter" size={${num(title)}} weight={500} color="#fff" />`);
+  w.line(depth + 3, `<Text id="sub" text=${str(String(a(n0, 'sub') ?? ''))} font="Inter" size={${num(sub)}} color="#fff" opacity={0.8} />`);
+  w.line(depth + 2, '</Column>');
+  w.line(depth + 2, `<Group id="link" w={${num(mark)}} h={${num(mark)}}>`);
+  w.line(
+    depth + 3,
+    `<Path id="chain" scale={${num(mark / 24)}} d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" stroke="#fff" strokeWidth={2} />`,
+  );
+  w.line(depth + 2, '</Group>');
+  w.line(depth + 1, '</Row>');
+  w.line(depth, '</Column>');
+}
+
+/** How wide a line of text is, guessed as the engine guesses before its fonts load: CJK 1em, the rest 0.55em. */
+const guessWidth = (text: string, size: number) => Array.from(text).reduce((sum, c) => sum + (c.codePointAt(0)! >= 0x2e80 ? 1 : 0.55), 0) * size;
+
+/**
+ * A <web-preview> from basics, as its component.js draws it, laid out for a 1620-wide window and scaled to its box: a
+ * browser window (traffic lights, the link), the film's still on the left with a box dragged out on it (`mark`) and its
+ * pin, a play bar, and the conversation on the right: Kiko's message, the viewer's (landing as `sent` goes 0 → 1, with
+ * the mark's chip), Kiko's reply (`reply`: dots to ½, then its words), and the composer the chip drops into (`chipIn`)
+ * and the note is typed into (`typed`). The pointer follows `curX`, `curY` and presses with `press`.
+ */
+function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const s = (k: string) => String(a(n0, k) ?? '');
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const back = (x: number) => {
+    x = clamp(x);
+    return 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2;
+  };
+  const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, t0, fallback) ?? '';
+  const MARK = '#ff5a36';
+  const W = Number(P(n0).w) || 1620,
+    u = W / 1620,
+    H = (Number(P(n0).h) || 1000) / u;
+  const L = (d: number, line: string) => w.line(depth + d, line);
+  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num((-H * u) / 2)}} scale={${num(u)}}>`);
+  // the window: its shadow, then the page clipped to its corners, then its hairline
+  L(2, `<Rect id="shadow" x={810} y={${num(H / 2 + 30)}} w={1620} h={${num(H)}} radius={22} fill="rgba(20, 24, 40, 0.16)" blur={40} />`);
+  L(2, `<Row id="window" x={810} y={${num(H / 2)}} w={1620} h={${num(H)}} radius={22} fill="#fff" clip>`);
+  L(3, `<Group id="page" w={1620} h={${num(H)}}>`);
+  // the bar: traffic lights, the link in its field, a line under it
+  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => L(4, `<Ellipse id=${str(`light${i}`)} x={${33 + 23 * i}} y={32} w={14} h={14} fill=${str(c)} />`));
+  L(4, `<Rect id="bar-line" x={810} y={64.5} w={1620} h={1} fill="#eceef2" />`);
+  L(4, `<Row id="url" x={810} y={32} h={38} paddingX={18} gap={8} radius={12} fill="#f1f2f5">`);
+  L(5, `<Group id="lock" w={18} h={18}>`);
+  L(6, `<Path id="lock-body" scale={0.75} d="M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z" stroke="#8e8e93" strokeWidth={2.2} />`);
+  L(6, `<Path id="lock-arc" scale={0.75} d="M8 11V8a4 4 0 0 1 8 0v3" stroke="#8e8e93" strokeWidth={2.2} />`);
+  L(5, '</Group>');
+  L(5, `<Text id="link" text=${str(s('url'))} font="Inter" size={19} color="#5b6170" />`);
+  L(4, '</Row>');
+  // the film's still, 16:9, and the mark dragged out on it from its top left
+  const SX = 24,
+    SY = 86,
+    SW = 1016,
+    SH = (SW * 9) / 16;
+  L(4, `<Rect id="stage" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} fill="#f7f8fd" />`);
+  if (s('still'))
+    L(4, `<Image id="still" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} src=${str(media(s('still')))} fit="cover" />`);
+  const num0 = (k: string, d: number) => Number(a(n0, k) ?? d);
+  const left = SX + num0('boxX', 0.43) * SW,
+    top = SY + num0('boxY', 0.45) * SH;
+  const m = (n: number) => clamp(Number(a(n, 'mark')) || 0);
+  const bw = (n: number) => num0('boxW', 0.21) * SW * m(n),
+    bh = (n: number) => num0('boxH', 0.21) * SH * m(n);
+  L(
+    4,
+    `<Rect id="mark" ${A('x', (n) => left + bw(n) / 2)} ${A('y', (n) => top + bh(n) / 2)} ${A('w', bw)} ${A('h', bh)} radius={10} fill="rgba(255, 90, 54, 0.08)" stroke=${str(MARK)} strokeWidth={3.5} ${A('opacity', (n) => (m(n) > 0 ? 1 : 0), 1)} />`,
+  );
+  const pin = (d: number, id: string, size: number, font: number, more = '') => {
+    L(d, `<Row id=${str(id)} w={${size}} h={${size}} radius={${size / 2}} fill=${str(MARK)} justify="center"${more}>`);
+    L(d + 1, `<Text id="n" text="1" font="Inter" size={${font}} weight={700} color="#fff" />`);
+    L(d, '</Row>');
+  };
+  pin(4, 'pin', 34, 20, ` x={${num(left + 3)}} y={${num(top + 3)}} ${A('scale', (n) => Math.max(0, back((m(n) - 0.9) / 0.1)), 1)}`);
+  // the play bar: its button, the track (13% played) and the time
+  const time = s('time');
+  const track = SW - 24 - 32 - guessWidth(time, 17);
+  L(4, `<Row id="play" x={${SX + SW / 2}} y={${num(SY + SH + 18 + 15)}} w={${SW}} h={30} gap={16}>`);
+  L(5, `<Group id="button" w={24} h={24}>`);
+  L(6, `<Path id="triangle" d="M7 5v14l12-7z" fill="#1b1d1f" />`);
+  L(5, '</Group>');
+  L(5, `<Group id="track" w={${num(track)}} h={6}>`);
+  L(6, `<Rect id="rail" x={${num(track / 2)}} y={3} w={${num(track)}} h={6} radius={3} fill="#e6e8ee" />`);
+  L(6, `<Rect id="played" x={${num(track * 0.065)}} y={3} w={${num(track * 0.13)}} h={6} radius={3} fill="#1b1d1f" />`);
+  L(5, '</Group>');
+  L(5, `<Text id="time" text=${str(time)} font="Inter" size={17} color="#8e8e93" />`);
+  L(4, '</Row>');
+  // the conversation's side: its ground and line, Kiko's name over the thread
+  const SIDE = 1620 - 1064,
+    CX = 1064 + SIDE / 2;
+  L(4, `<Rect id="side" x={${CX}} y={${num(H / 2)}} w={${SIDE}} h={${num(H)}} fill="#fbfbfd" />`);
+  L(4, `<Rect id="side-line" x={1064.5} y={${num(H / 2)}} w={1} h={${num(H)}} fill="#eceef2" />`);
+  L(4, `<Row id="head" x={${CX}} y={108} gap={10}>`);
+  L(5, `<Group id="avatar" w={34} h={34}>`);
+  L(6, `<Group id="kiko" scale={0.34}>`);
+  L(7, `<Ellipse id="face" x={50} y={54} w={80} h={80} fill="#000" />`);
+  L(7, `<Rect id="eye0" x={41} y={56} w={8} h={18} radius={4} fill="#fff" />`);
+  L(7, `<Rect id="eye1" x={59} y={56} w={8} h={18} radius={4} fill="#fff" />`);
+  L(7, `<Rect id="lens0" x={38.5} y={56} w={26.6} h={32.6} radius={9.3} stroke="#3ddc84" strokeWidth={3.6} />`);
+  L(7, `<Rect id="lens1" x={61.5} y={56} w={26.6} h={32.6} radius={9.3} stroke="#3ddc84" strokeWidth={3.6} />`);
+  L(7, `<Path id="arms" d="M27 49 L16 47 M73 49 L84 47" stroke="#3ddc84" strokeWidth={3.6} />`);
+  L(6, '</Group>');
+  L(5, '</Group>');
+  L(5, `<Text id="who" text=${str(s('who'))} font="Inter" size={20} weight={600} color="#1b1d1f" />`);
+  L(4, '</Row>');
+  // the thread, from 150 down to the composer
+  const INNER = SIDE - 52;
+  const words = (id: string, text: string, color: string) => {
+    const wide = guessWidth(text, 22) > 420 - 36;
+    return `<Text id=${str(id)} text=${str(text)} font="Inter" size={22} color=${str(color)}${wide ? ' w={384} wrap align="left"' : ''} />`;
+  };
+  const sent = (n: number) => clamp(Number(a(n, 'sent')) || 0);
+  const chip = (d: number, id: string, mine: boolean, more = '') => {
+    L(
+      d,
+      `<Row id=${str(id)} h={36} radius={18} paddingLeft={4} paddingRight={12} gap={6} fill=${str(mine ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 90, 54, 0.12)')}${more}>`,
+    );
+    pin(d + 1, 'pin', 30, 19);
+    L(d + 1, `<Text id="label" text=${str(s('chip'))} font="Inter" size={18} weight={600} color=${str(mine ? '#fff' : MARK)} />`);
+    L(d, '</Row>');
+  };
+  L(4, `<Column id="thread" x={${CX}} y={${150 + (500 - 16 - 150) / 2}} w={${SIDE}} h={${500 - 16 - 150}} paddingX={26} gap={16} align="start">`);
+  L(5, `<Row id="kiko-says" paddingX={18} paddingY={12} radius={20} fill="#eef0f4">`);
+  L(6, words('words', s('kiko'), '#1b1d1f'));
+  L(5, '</Row>');
+  L(5, `<Row id="mine" w={${INNER}} justify="end">`);
+  L(
+    6,
+    `<Column id="bubble" paddingX={18} paddingY={12} gap={6} radius={20} fill="#1b1d1f" align="start" originX={1} originY={0} ${A('scale', (n) => Math.max(0, back(sent(n))), 1)} ${A('opacity', (n) => clamp(sent(n) * 2), 1)}>`,
+  );
+  chip(7, 'chip', true);
+  L(7, words('note', s('note'), '#fff'));
+  L(6, '</Column>');
+  L(5, '</Row>');
+  const r = (n: number) => clamp(Number(a(n, 'reply')) || 0);
+  const RH = 22 * 1.15 + 24;
+  L(5, `<Group id="reply" w={${INNER}} h={${num(RH)}}>`);
+  L(6, `<Row id="dots-line" x={${INNER / 2}} y={${num(RH / 2)}} w={${INNER}} h={${num(RH)}}>`);
+  L(
+    7,
+    `<Row id="dots" paddingX={18} paddingY={12} radius={20} fill="#eef0f4" originX={0} originY={0} ${A('scale', (n) => (r(n) < 0.5 ? Math.max(0, back(r(n) * 2)) : 1), 1)} ${A('opacity', (n) => (r(n) < 0.5 && r(n) > 0.001 ? clamp(r(n) * 4) : 0), 1)}>`,
+  );
+  L(
+    8,
+    `<Text id="dots" text="●●●" font="Inter" size={22} letterSpacing={0.18} color="#8e8e93" ${A('typed', (n) => 1 + Math.floor(((n / fps - t0) * 6) % 3), 3)} />`,
+  );
+  L(7, '</Row>');
+  L(6, '</Row>');
+  L(6, `<Row id="answer-line" x={${INNER / 2}} y={${num(RH / 2)}} w={${INNER}} h={${num(RH)}}>`);
+  L(7, `<Row id="answer" paddingX={18} paddingY={12} radius={20} fill="#eef0f4" ${A('opacity', (n) => (r(n) >= 0.5 ? 1 : 0), 1)}>`);
+  L(8, words('words', s('replyText'), '#1b1d1f'));
+  L(7, '</Row>');
+  L(6, '</Row>');
+  L(5, '</Group>');
+  L(4, '</Column>');
+  // the composer: the chip dropped in, the note typed (or the placeholder), the send button
+  const gone = (n: number) => (sent(n) > 0.05 ? 0 : 1);
+  const ch = (n: number) => clamp(Number(a(n, 'chip_in') ?? a(n, 'chipIn')) || 0) * gone(n);
+  const ty = (n: number) => clamp(Number(a(n, 'typed')) || 0) * gone(n);
+  const chipW = 4 + 30 + 6 + guessWidth(s('chip'), 18) + 12;
+  const CW = SIDE - 44;
+  const room = CW - 24 - 50 - 10 - 10 - chipW;
+  const note = Array.from(s('note'));
+  L(
+    4,
+    `<Row id="composer" x={${CX}} y={536} w={${CW}} h={72} radius={36} paddingLeft={14} paddingRight={10} justify="between" fill="#fff" stroke="#e3e5ea" strokeWidth={1}>`,
+  );
+  L(5, `<Row id="draft" gap={10}>`);
+  L(6, `<Group id="chip-slot" ${A('w', (n) => (ch(n) > 0.01 ? chipW : 0))} h={36}>`);
+  chip(
+    7,
+    'chip',
+    false,
+    ` x={${num(chipW / 2)}} y={18} originX={0} ${A('scale', (n) => Math.max(0, back(ch(n))), 1)} ${A('opacity', (n) => (ch(n) > 0.01 ? 1 : 0), 1)}`,
+  );
+  L(6, '</Group>');
+  L(6, `<Group id="field" w={${num(room)}} h={30}>`);
+  for (const [id, text, color, shown] of [
+    ['placeholder', s('placeholder'), '#a0a4ad', (n: number) => (ty(n) > 0 ? 0 : 1)],
+    ['typing', note.join(''), '#1b1d1f', (n: number) => (ty(n) > 0 ? 1 : 0)],
+  ] as const) {
+    L(7, `<Row id=${str(id)} x={${num(room / 2)}} y={15} w={${num(room)}} h={30} clip ${A('opacity', shown, 1)}>`);
+    const typed = id === 'typing' ? ` ${A('typed', (n) => Math.round(note.length * ty(n)), note.length)}` : '';
+    L(8, `<Text id="words" text=${str(text)} font="Inter" size={21} color=${str(color)}${typed} />`);
+    L(7, '</Row>');
+  }
+  L(6, '</Group>');
+  L(5, '</Row>');
+  L(5, `<Row id="send" w={50} h={50} radius={25} fill="#1b1d1f" justify="center" ${A('opacity', (n) => (ty(n) > 0 ? 1 : 0.35), 1)}>`);
+  L(6, `<Text id="arrow" text="↑" font="Inter" size={24} weight={700} color="#fff" />`);
+  L(5, '</Row>');
+  L(4, '</Row>');
+  L(3, '</Group>');
+  L(2, '</Row>');
+  L(2, `<Rect id="hairline" x={810} y={${num(H / 2)}} w={1622} h={${num(H + 2)}} radius={23} stroke="rgba(20, 24, 40, 0.07)" strokeWidth={1} />`);
+  // the pointer, its tip at (curX, curY) of the window, pressing in about 15% 10% of its 46 px
+  const pr = (n: number) => clamp(Number(a(n, 'press')) || 0);
+  const cx = (n: number) => Number(a(n, 'curX') ?? -1);
+  L(
+    2,
+    `<Group id="pointer" ${A('x', (n) => cx(n) * 1620)} ${A('y', (n) => Number(a(n, 'curY') ?? 0) * H)} ${A('opacity', (n) => (a(n, 'curX') == null || cx(n) < 0 ? 0 : 1), 1)}>`,
+  );
+  L(3, `<Group id="press" x={6.9} y={4.6} ${A('scale', (n) => ((1 - 0.18 * pr(n)) * 46) / 24)}>`);
+  L(
+    4,
+    `<Path id="arrow" x={-3.6} y={-2.4} d="M4 2.5 L4 19 L8.6 14.8 L11.6 21.4 L14.4 20.2 L11.5 13.7 L17.6 13.4 Z" fill="#000" stroke="#fff" strokeWidth={1.6} />`,
+  );
+  L(3, '</Group>');
+  L(2, '</Group>');
+  L(1, '</Group>');
+  L(0, '</Group>');
+}
+
+/** A circle of radius r about (cx, cy) as a path, starting at its top and going clockwise (as a ring's progress). */
+const circlePath = (cx: number, cy: number, r: number) => `M${cx} ${cy - r}a${r} ${r} 0 1 1 0 ${2 * r}a${r} ${r} 0 1 1 0 ${-2 * r}`;
+
+/**
+ * A <studio-window> from basics, as its component.js draws it: a device seen from its top edge (a dark bezel round a
+ * green screen) holding six reference pictures, each scanned in turn as `progress` goes 0 → 1, with a sweep, corner
+ * brackets and chips of the colours and the design token found. The black island on top opens (`open`); with `call`
+ * 1 it shows a film arriving (avatar, dismiss, accept), at work Kiko (who lands in it as `kiko` goes 0 → 1, `dent`
+ * squashing the island) reads behind its glasses, with a label, the colours found so far and a progress ring.
+ * The screen's linear gradient and the last picture's radial one are drawn as blurred glows over a flat fill.
+ */
+function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const s = (k: string) => String(a(n0, k) ?? '');
+  const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const back = (x: number) => {
+    x = clamp(x);
+    return 1 + 2.9 * (x - 1) ** 3 + 1.9 * (x - 1) ** 2;
+  };
+  const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, t0, fallback) ?? '';
+  const L = (d: number, line: string) => w.line(depth + d, line);
+  const GREEN = '#3ddc84';
+  const W = Number(P(n0).w) || 1200,
+    H = Number(P(n0).h) || 900;
+  const R = W * 0.165,
+    PAD = W * 0.038;
+  const SW = W - 2 * PAD,
+    SH = H - PAD;
+  const tl = (n: number) => n / fps - t0;
+  const open = (n: number) => clamp(Number(a(n, 'open')) || 0, 0, 1.2);
+  const ih = (n: number) => W * (0.05 + 0.14 * open(n)),
+    iw = (n: number) => W * (0.2 + 0.65 * open(n));
+  const dent = (n: number) => Number(a(n, 'dent')) || 0;
+  const kv = (n: number) => clamp(Number(a(n, 'kiko')) || 0),
+    call = (n: number) => clamp(Number(a(n, 'call')) || 0);
+  const show = (n: number) => clamp((open(n) - 0.8) / 0.2);
+  const prog = (n: number) => clamp(Number(a(n, 'progress')) || 0);
+  const busy = (n: number) => kv(n) * (1 - call(n)) * (prog(n) < 1 ? 1 : 0);
+  const SHOTS = 6;
+  const found = (n: number, i: number) => back((prog(n) * SHOTS - i - 0.7) / 0.3);
+  w.missing.push({ id: l.id, why: 'studio-window gradients drawn as glows' });
+
+  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  // the bezel, lit along its top edge
+  const top = `radiusBottomLeft={0} radiusBottomRight={0}`;
+  L(2, `<Rect id="rim" x={${num(W / 2)}} y={${num(H / 2)}} w={${num(W)}} h={${num(H)}} radius={${num(R)}} ${top} fill="#3a3c40" />`);
+  L(2, `<Rect id="bezel" x={${num(W / 2)}} y={${num(H / 2 + 1)}} w={${num(W)}} h={${num(H - 2)}} radius={${num(R)}} ${top} fill="#1b1d1f" />`);
+  L(2, `<Row id="screen" x={${num(W / 2)}} y={${num(PAD + SH / 2)}} w={${num(SW)}} h={${num(SH)}} radius={${num(R - PAD)}} ${top} fill="#19815c" clip>`);
+  L(3, `<Group id="glass" w={${num(SW)}} h={${num(SH)}}>`);
+  L(4, `<Ellipse id="light" x={0} y={0} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#1fa16c" blur={${num(SW * 0.12)}} />`);
+  L(4, `<Ellipse id="shade" x={${num(SW)}} y={${num(SH)}} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#12684a" blur={${num(SW * 0.12)}} />`);
+
+  // the pictures, three across
+  const gx = W * 0.06,
+    gy = W * 0.245,
+    gap = W * 0.026;
+  const cw = (SW - 2 * gx - 2 * gap) / 3,
+    chh = (cw * 9) / 16;
+  const fs = W * 0.019;
+  type Shape = [number, number, number, number, string, number | 'pill' | 'top', string?];
+  const PICTURES: Shape[][] = [
+    [[0.44, 0.4, 0.12, 0.22, '#08090a', 0.3]],
+    [
+      [0.18, 0.3, 0.3, 0.1, '#08090a', 3],
+      [0.52, 0.28, 0.22, 0.14, '#0f9d63', 'pill'],
+      [0.44, 0.56, 0.12, 0.22, '#08090a', 0.3],
+    ],
+    [
+      [0.24, 0.4, 0.52, 0.7, '#19815c', 'top'],
+      [0.38, 0.46, 0.24, 0.09, '#000', 'pill'],
+    ],
+    [
+      [0.14, 0.26, 0.56, 0.16, '#0f9d63', 'pill'],
+      [0.14, 0.48, 0.46, 0.16, '#ececee', 'pill'],
+      [0.48, 0.7, 0.38, 0.14, '#000', 'pill'],
+    ],
+    [
+      [0.22, 0.24, 0.56, 0.56, '#fff', 6, '#e3e5ea'],
+      [0.28, 0.34, 0.3, 0.06, '#d5d6d7', 3],
+    ],
+    [[0.3, 0.44, 0.4, 0.1, '#fff', 3]],
+  ];
+  const PAL = [
+    ['#f7f8fd', '#08090a', '#c9cbd3'],
+    ['#0f9d63', '#08090a', '#f7f8fd'],
+    ['#19815c', '#000000', '#f7f8fd'],
+    ['#0f9d63', '#ececee', '#000000'],
+    ['#ffffff', '#d5d6d7', '#e3e5ea'],
+    ['#010d06', '#0b5a38', '#ffffff'],
+  ];
+  const tokens = s('tokens').split('|');
+  PICTURES.forEach((shapes, i) => {
+    const x = gx + (i % 3) * (cw + gap),
+      y = gy + Math.floor(i / 3) * (chh + gap);
+    const d = (n: number) => prog(n) * SHOTS - i;
+    const scan = (n: number) => clamp(d(n) / 0.75);
+    L(
+      4,
+      `<Row id=${str(`shot${i}`)} x={${num(x + cw / 2)}} y={${num(y + chh / 2)}} w={${num(cw)}} h={${num(chh)}} radius={${num(cw * 0.08)}} fill="#f7f8fd" clip>`,
+    );
+    L(5, `<Group id="picture" w={${num(cw)}} h={${num(chh)}}>`);
+    if (i === 5) {
+      L(6, `<Rect id="night" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} fill="#010d06" />`);
+      L(6, `<Ellipse id="glow" x={0} y={${num(chh)}} w={${num(cw * 0.9)}} h={${num(chh * 1.3)}} fill="#0b5a38" blur={${num(chh * 0.2)}} />`);
+    }
+    shapes.forEach(([sx, sy, sw, sh, fill, r, ring], j) => {
+      const bw = sw * cw,
+        bh = sh * chh;
+      const radius =
+        r === 'pill'
+          ? `radius={${num(bh / 2)}}`
+          : r === 'top'
+            ? `radius={${num(bw * 0.14)}} radiusBottomLeft={0} radiusBottomRight={0}`
+            : `radius={${num(r < 1 ? Math.min(bw, bh) * r : r)}}`;
+      L(
+        6,
+        `<Rect id=${str(`s${j}`)} x={${num(sx * cw + bw / 2)}} y={${num(sy * chh + bh / 2)}} w={${num(bw)}} h={${num(bh)}} ${radius} fill=${str(fill)}${ring ? ` stroke=${str(ring)} strokeWidth={1}` : ''} />`,
+      );
+    });
+    // the part not yet scanned, dimmed; the sweep and its glow
+    const dimH = (n: number) => chh * (1 - scan(n));
+    L(6, `<Rect id="dim" x={${num(cw / 2)}} ${A('y', (n) => chh - dimH(n) / 2)} w={${num(cw)}} ${A('h', dimH)} fill="rgba(18, 40, 30, 0.5)" />`);
+    const sweep = (n: number) => (scan(n) > 0 && scan(n) < 1 ? 1 : 0);
+    L(
+      6,
+      `<Rect id="glow" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw + 8)}} h={11} fill="rgba(61, 220, 132, 0.7)" blur={7} ${A('opacity', sweep, 1)} />`,
+    );
+    L(6, `<Rect id="sweep" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw)}} h={3} fill=${str(GREEN)} ${A('opacity', sweep, 1)} />`);
+    // corner brackets: the outline of a rounded box, shown only near its corners
+    const on = (n: number) => (d(n) > 0 && d(n) < 0.95 ? Math.min(1, d(n) / 0.08, (0.95 - d(n)) / 0.15) : 0);
+    const bx = cw * 0.86,
+      by = chh * 0.86;
+    L(6, `<Group id="brackets" x={${num(cw / 2)}} y={${num(chh / 2)}} ${A('scale', (n) => 1.06 - 0.06 * clamp(d(n) / 0.2), 1)} ${A('opacity', on, 1)}>`);
+    [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ].forEach(([qx, qy], k) => {
+      const kw = bx * 0.22,
+        kh = by * 0.3;
+      const ox = -bx / 2 + qx! * (bx - kw),
+        oy = -by / 2 + qy! * (by - kh);
+      L(7, `<Group id=${str(`corner${k}`)} x={${num(ox)}} y={${num(oy)}} w={${num(kw)}} h={${num(kh)}} clip>`);
+      L(
+        8,
+        `<Rect id="edge" x={${num(bx / 2 - qx! * (bx - kw))}} y={${num(by / 2 - qy! * (by - kh))}} w={${num(bx)}} h={${num(by)}} radius={10} stroke=${str(GREEN)} strokeWidth={3} />`,
+      );
+      L(7, '</Group>');
+    });
+    L(6, '</Group>');
+    // the chips found in it, popping in one after another
+    L(
+      6,
+      `<Row id="corner" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} paddingLeft={${num(cw * 0.05)}} paddingTop={${num(chh * 0.07)}} align="start">`,
+    );
+    L(6, `<Column id="chips" gap={${num(fs * 0.45)}} align="start">`);
+    const kinds: string[] = ['palette'];
+    if (tokens[i]) kinds.push('token');
+    kinds.forEach((kind, j) => {
+      const v = (n: number) => back((d(n) - 0.7 - j * 0.12) / 0.3);
+      L(
+        7,
+        `<Row id=${str(kind)} h={${num(fs * 2)}} radius={${num(fs)}} paddingLeft={${num(fs * (j ? 0.75 : 0.5))}} paddingRight={${num(fs * 0.75)}} gap={${num(fs * 0.45)}} fill="rgba(255, 255, 255, 0.94)" originX={0} ${A('scale', (n) => Math.max(0, v(n)), 1)} ${A('opacity', (n) => clamp(v(n) * 2), 1)}>`,
+      );
+      if (kind === 'palette') {
+        L(8, `<Row id="dots" gap={${num(-fs * 0.3)}}>`);
+        PAL[i]!.forEach((c, k) =>
+          L(9, `<Ellipse id=${str(`dot${k}`)} w={${num(fs * 0.95)}} h={${num(fs * 0.95)}} fill=${str(c)} stroke="rgba(27, 29, 31, 0.35)" strokeWidth={1} />`),
+        );
+        L(8, '</Row>');
+        L(8, `<Text id="label" text=${str(s('paletteLabel'))} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+      } else L(8, `<Text id="token" text=${str(tokens[i]!)} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+      L(7, '</Row>');
+    });
+    L(6, '</Column>');
+    L(6, '</Row>');
+    L(5, '</Group>');
+    L(4, '</Row>');
+  });
+
+  // the status bar, until the island opens over it
+  L(
+    4,
+    `<Row id="status" x={${num(SW / 2)}} y={${num(W * 0.03 + W * 0.012)}} w={${num(SW)}} paddingX={${num(W * 0.1)}} justify="between" ${A('opacity', (n) => 1 - show(n), 1)}>`,
+  );
+  L(5, `<Text id="clock" text="9:41" font="Inter" size={${num(W * 0.02)}} weight={600} color="#fff" />`);
+  L(5, `<Text id="signal" text="●●● ▮" font="Inter" size={${num(W * 0.02)}} weight={600} color="#fff" />`);
+  L(4, '</Row>');
+
+  // the island: pushed down and squashed as Kiko lands in it
+  const ty = (n: number) => W * 0.02 + dent(n) * ih(n) * 0.42;
+  L(
+    4,
+    `<Row id="island" x={${num(SW / 2)}} ${A('y', (n) => ty(n) + ih(n) / 2)} ${A('w', iw)} ${A('h', ih)} ${A('radius', (n) => ih(n) / 2)} ${A('paddingLeft', (n) => ih(n) * 0.15)} ${A('paddingRight', (n) => ih(n) * 0.2)} justify="between" fill="#000" clip originY={0} ${A('scaleX', (n) => 1 + 0.05 * dent(n), 1)} ${A('scaleY', (n) => 1 - 0.24 * dent(n), 1)}>`,
+  );
+  L(5, `<Row id="lead" ${A('gap', (n) => ih(n) * 0.08)}>`);
+  // who: the film's avatar, or Kiko (busy at work: reading, blinking, bobbing, a ring turning round it)
+  const kd = (n: number) => ih(n) * 0.7;
+  L(6, `<Group id="who" ${A('w', kd)} ${A('h', kd)} ${A('opacity', (n) => Math.max(kv(n), show(n) * call(n)), 1)}>`);
+  L(7, `<Group id="box" ${A('scale', (n) => kd(n) / 100)}>`);
+  L(
+    8,
+    `<Path id="spin" x={50} y={50} d=${str(circlePath(0, 0, 48 * 1.24))} stroke=${str(GREEN)} strokeWidth={${num(3.2 * 1.24)}} trimEnd={0.22} ${A('rotate', (n) => tl(n) * 300)} ${A('opacity', busy, 1)} />`,
+  );
+  L(8, `<Group id="film" ${A('opacity', (n) => 1 - kv(n), 1)}>`);
+  L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill="#8e8e93" />`);
+  L(9, `<Rect id="frame" x={50} y={50} w={46} h={34} radius={6} fill="#d1d1d6" />`);
+  L(9, `<Path id="play" d="M45 42 L58 50 L45 58 Z" fill="#8e8e93" />`);
+  L(8, '</Group>');
+  L(8, `<Group id="kiko" x={50} y={50} ${A('scale', (n) => 0.4 + 0.6 * kv(n), 1)} ${A('opacity', kv, 1)}>`);
+  L(9, `<Ellipse id="disc" w={100} h={100} fill="#fff" />`);
+  const bob = (n: number) => busy(n) * 2.2 * Math.sin(tl(n) * 6);
+  L(9, `<Group id="body" x={-50} ${A('y', (n) => -50 + bob(n), -50)}>`);
+  L(10, `<Ellipse id="head" x={50} y={58} w={60} h={60} fill="#000" />`);
+  const look = (n: number) => {
+    const rd = (tl(n) * 1.25) % 1;
+    return rd < 0.8 ? -1 + 2 * (rd / 0.8) : 1 - 2 * ((rd - 0.8) / 0.2);
+  };
+  const blink = (n: number) => (busy(n) && tl(n) % 1.7 < 0.1 ? 0.15 : 1);
+  L(10, `<Group id="eyes" ${A('x', (n) => look(n) * 6 * busy(n), 0)} ${A('y', (n) => -2 * busy(n), 0)}>`);
+  for (const [k, ex] of [
+    [0, 42],
+    [1, 58],
+  ] as const)
+    L(11, `<Rect id=${str(`eye${k}`)} x={${ex}} y={59.5} w={7} ${A('h', (n) => 15 * blink(n), 15)} radius={3.5} fill="#fff" />`);
+  L(10, '</Group>');
+  const glint = (n: number) => 3.2 + busy(n) * 1.2 * (0.5 + 0.5 * Math.sin(tl(n) * 9));
+  for (const [k, gx2] of [
+    [0, 39.5],
+    [1, 60.5],
+  ] as const)
+    L(
+      10,
+      `<Rect id=${str(`lens${k}`)} x={${gx2}} y={59} ${A('w', (n) => 21 + glint(n))} ${A('h', (n) => 23 + glint(n))} radius={7.6} stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`,
+    );
+  L(10, `<Path id="arms" d="M29 54 L21 52.5 M71 54 L79 52.5" stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`);
+  L(9, '</Group>');
+  L(8, '</Group>');
+  L(7, '</Group>');
+  L(6, '</Group>');
+  // what it says: the call's words, or the work's
+  const fsI = (n: number) => Math.max(24, ih(n) * 0.19);
+  const label = Math.max(guessWidth(s('callLabel'), 51), guessWidth(s('label'), 51), guessWidth(s('callSub'), 41), guessWidth(s('sub'), 41));
+  const lineH = (n: number) => fsI(n) * 1.25 + Math.max(20, fsI(n) * 0.8) * 1.25;
+  L(6, `<Group id="words" w={${num(label)}} ${A('h', lineH)} ${A('opacity', show, 1)}>`);
+  for (const [id, sub, main, when] of [
+    ['call', 'callSub', 'callLabel', (n: number) => (call(n) > 0.5 ? 1 : 0)],
+    ['work', 'sub', 'label', (n: number) => (call(n) > 0.5 ? 0 : 1)],
+  ] as const) {
+    L(7, `<Row id=${str(id)} x={${num(label / 2)}} ${A('y', (n) => lineH(n) / 2)} w={${num(label)}} ${A('opacity', when, 1)}>`);
+    L(8, `<Column id="lines" align="start">`);
+    L(9, `<Text id="small" text=${str(s(sub))} font="Inter" ${A('size', (n) => Math.max(20, fsI(n) * 0.8))} weight={400} color="#8e8e93" />`);
+    L(9, `<Text id="big" text=${str(s(main))} font="Inter" ${A('size', fsI)} weight={400} color="#fff" />`);
+    L(8, '</Column>');
+    L(7, '</Row>');
+  }
+  L(6, '</Group>');
+  L(5, '</Row>');
+  // the right: the colours found so far and the ring (at work), or dismiss and accept (a call)
+  L(5, `<Row id="end" ${A('gap', (n) => ih(n) * 0.14)}>`);
+  L(6, `<Row id="found" ${A('opacity', (n) => show(n) * (1 - call(n)), 1)}>`);
+  for (let i = 0; i < SHOTS; i++) {
+    const dd = (n: number) => ih(n) * 0.2 * Math.max(0, found(n, i));
+    L(
+      7,
+      `<Ellipse id=${str(`c${i}`)} ${A('w', dd)} ${A('h', dd)} ${i ? A('x', (n) => -ih(n) * 0.2 * 0.22 * clamp(found(n, i)) * i, 0) : ''} fill=${str(PAL[i]![0]!)} stroke="rgba(255, 255, 255, 0.35)" strokeWidth={1} ${A('opacity', (n) => clamp(found(n, i) * 3), 1)} />`,
+    );
+  }
+  L(6, '</Row>');
+  const rd = (n: number) => (call(n) >= 1 ? 0 : ih(n) * 0.55);
+  L(6, `<Group id="ring" ${A('w', rd)} ${A('h', rd)} ${A('opacity', (n) => show(n) * (1 - call(n)), 1)}>`);
+  L(7, `<Group id="box" ${A('scale', (n) => rd(n) / 100)}>`);
+  L(8, `<Path id="track" d=${str(circlePath(50, 50, 46))} stroke="rgba(255, 255, 255, 0.16)" strokeWidth={8} />`);
+  L(
+    8,
+    `<Path id="done" d=${str(circlePath(50, 50, 46))} stroke=${str(GREEN)} strokeWidth={8} ${A('trimEnd', prog, 1)} ${A('opacity', (n) => (prog(n) > 0 ? 1 : 0), 1)} />`,
+  );
+  L(7, '</Group>');
+  const pct = a(n0, 'percent') !== false;
+  if (pct)
+    L(
+      7,
+      `<Text id="percent" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="{}%" ${A('value', (n) => Math.round(prog(n) * 100))} font="Inter" ${A('size', (n) => ih(n) * 0.15)} weight={600} color="#fff" ${A('opacity', (n) => (prog(n) >= 1 ? 0 : 1), 1)} />`,
+    );
+  L(
+    7,
+    `<Text id="tick" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="✓" font="Inter" ${A('size', (n) => ih(n) * 0.24)} weight={600} color=${str(GREEN)} ${A('opacity', (n) => (prog(n) >= 1 ? 1 : 0), 1)} />`,
+  );
+  L(6, '</Group>');
+  const bd = (n: number) => (call(n) > 0 ? ih(n) * 0.55 : 0);
+  L(6, `<Row id="answer" ${A('gap', (n) => ih(n) * 0.14)} ${A('opacity', (n) => show(n) * call(n), 1)}>`);
+  for (const [id, bg, d] of [
+    ['dismiss', '#ff3b30', 'M36 36 L64 64 M64 36 L36 64'],
+    ['accept', '#34c759', 'M32 51 L45 64 L69 38'],
+  ] as const) {
+    L(7, `<Group id=${str(id)} ${A('w', bd)} ${A('h', bd)}>`);
+    L(8, `<Group id="box" ${A('scale', (n) => bd(n) / 100)}>`);
+    L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill=${str(bg)} />`);
+    L(9, `<Path id="mark" d=${str(d)} stroke="#fff" strokeWidth={9} />`);
+    L(8, '</Group>');
+    L(7, '</Group>');
+  }
+  L(6, '</Row>');
+  L(5, '</Row>');
+  L(4, '</Row>');
+  L(3, '</Group>');
+  L(2, '</Row>');
+  L(1, '</Group>');
+  L(0, '</Group>');
+}
+
+type M2 = [number, number, number, number]; // a b c d: x' = a x + c y, y' = b x + d y (CSS matrix order)
+type Turn = { r1: number; s1: number; s2: number; r2: number };
+/**
+ * A 2×2 linear map as a turn, a scale and a turn (degrees), the transforms a Group and the shape in it can take: M =
+ * R(r1) · diag(s1, s2) · R(r2). Of the ways to write it, the one nearest `near` (the frame before), so the angles
+ * don't jump between frames.
+ */
+function turnScaleTurn([a, b, c, d]: M2, near?: Turn): Turn {
+  const E = (a + d) / 2,
+    F = (a - d) / 2,
+    G = (b + c) / 2,
+    H = (b - c) / 2;
+  const Q = Math.hypot(E, H),
+    R = Math.hypot(F, G);
+  const s1 = Q + R,
+    s2 = Q - R;
+  const a1 = Math.atan2(G, F),
+    a2 = Math.atan2(H, E);
+  let r1 = ((a2 + a1) / 2) * (180 / Math.PI),
+    r2 = ((a2 - a1) / 2) * (180 / Math.PI);
+  // a near-uniform scale leaves the split of the turn free: keep the first turn where it was
+  if (near && R < 1e-6 * Math.max(1, Q)) {
+    const total = r1 + r2;
+    r1 = near.r1;
+    r2 = total - r1;
+  }
+  const options: Turn[] = [
+    { r1, s1, s2, r2 },
+    { r1: r1 + 180, s1, s2, r2: r2 + 180 },
+    { r1: r1 + 90, s1: s2, s2: s1, r2: r2 - 90 },
+    { r1: r1 - 90, s1: s2, s2: s1, r2: r2 + 90 },
+  ];
+  if (!near) return options[0]!;
+  const wrap = (x: number, to: number) => x + 360 * Math.round((to - x) / 360);
+  let best = options[0]!,
+    cost = Infinity;
+  for (const o of options) {
+    const q = { ...o, r1: wrap(o.r1, near.r1) };
+    q.r2 = wrap(q.r2, near.r2);
+    const k = Math.abs(q.r1 - near.r1) + Math.abs(q.r2 - near.r2) + Math.abs(q.s1 - near.s1) + Math.abs(q.s2 - near.s2);
+    if (k < cost) {
+      cost = k;
+      best = q;
+    }
+  }
+  return best;
+}
+
+/**
+ * A <kiko-agent> from basics, as its component.js draws it: a black ball turned in 3D (yaw, pitch, roll) and projected
+ * each frame, alive on its own (breathing, swaying, glancing, blinking on a seeded schedule), squashed and stretched,
+ * its capsule eyes sliding over the surface and foreshortening, wearing wire glasses whose arms run back past its
+ * ears. Each part is a basic shape under a turn, a scale and a turn worked out per frame: the projection of a flat
+ * part is near enough a linear map. Only the ball (round 1) is drawn, without its antenna.
+ */
+function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const nm = (n: number, k: string, d = 0) => (Number.isFinite(Number(a(n, k))) && a(n, k) !== null && a(n, k) !== '' ? Number(a(n, k)) : d);
+  const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const smooth = (x: number) => {
+    x = clamp(x);
+    return x * x * (3 - 2 * x);
+  };
+  const L = (d: number, line: string) => w.line(depth + d, line);
+  const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, t0, fallback) ?? '';
+  const DEG = Math.PI / 180;
+  if (nm(n0, 'round') < 0.5) why('kiko-agent rounded cube (round < 0.5)');
+  if (nm(n0, 'antenna', 1) > 0.01) why('kiko-agent antenna');
+  const rnd = seeded(Number(P(n0).seed) || 1);
+  const lt = (n: number) => n / fps - l.start;
+  const idle = (t: number) => {
+    const wave = (k: number, f: number) => Math.sin(2 * Math.PI * (t * f + rnd(k)));
+    const SLOT = 1.6;
+    const i = Math.floor(t / SLOT),
+      x = (t - i * SLOT) / SLOT;
+    const target = (k: number) => (k % 3 === 2 ? 0 : (rnd(100 + k) - 0.5) * 2);
+    const g = target(i - 1) + (target(i) - target(i - 1)) * smooth(x / 0.22);
+    const gy = (rnd(300 + i) - 0.5) * 0.5 * smooth(x / 0.22) + (rnd(299 + i) - 0.5) * 0.5 * (1 - smooth(x / 0.22));
+    return {
+      breathe: 0.5 + 0.5 * wave(1, 1 / 3.1),
+      yaw: 9 * g + 3 * wave(2, 0.23),
+      pitch: 4 * wave(3, 0.31) + 5 * gy,
+      roll: 3.2 * wave(4, 0.19) + 1.4 * wave(5, 0.47),
+      bob: 1.6 * wave(6, 0.37),
+      look: 0.35 * g,
+      lookY: 0.4 * gy,
+    };
+  };
+  const lids = (t: number) => {
+    let at = 0.9 + rnd(500) * 1.2,
+      open = 1;
+    for (let k = 0; at < t + 0.01 && k < 400; k++) {
+      const s = t - at;
+      if (s >= 0 && s < 0.07) open = Math.min(open, 1 - smooth(s / 0.07));
+      else if (s >= 0.07 && s < 0.35) {
+        const u = (s - 0.07) / 0.28;
+        open = 1 - Math.pow(1 - u, 3) * Math.cos(u * Math.PI * 1.5);
+      }
+      at += rnd(600 + k) < 0.18 ? 0.32 : 2.2 + rnd(700 + k) * 2.2;
+    }
+    return clamp(open, 0, 1.1);
+  };
+  type V = [number, number, number];
+  const rotation = (yaw: number, pitch: number, roll: number) => {
+    const cy = Math.cos(yaw),
+      sy = Math.sin(yaw),
+      cp = Math.cos(pitch),
+      sp = Math.sin(pitch),
+      cr = Math.cos(roll),
+      sr = Math.sin(roll);
+    const ry = [
+      [cy, 0, sy],
+      [0, 1, 0],
+      [-sy, 0, cy],
+    ];
+    const rx = [
+      [1, 0, 0],
+      [0, cp, -sp],
+      [0, sp, cp],
+    ];
+    const rz = [
+      [cr, -sr, 0],
+      [sr, cr, 0],
+      [0, 0, 1],
+    ];
+    const mul = (p: number[][], q: number[][]) => p.map((r) => [0, 1, 2].map((j) => r[0]! * q[0]![j]! + r[1]! * q[1]![j]! + r[2]! * q[2]![j]!));
+    return mul(rz, mul(rx, ry));
+  };
+  const apply = (m: number[][], v: V): V => [0, 1, 2].map((i) => m[i]![0]! * v[0] + m[i]![1]! * v[1] + m[i]![2]! * v[2]) as V;
+  // the ball: a sphere of radius 34, its feet at y = +34
+  const RB = 34;
+  const F = 420;
+  // everything about one frame, as renderAt works it out
+  const frame = (n: number) => {
+    const t = lt(n);
+    const life = clamp(nm(n, 'alive', 1)),
+      wake = clamp(nm(n, 'wake', 1));
+    const lf = idle(t);
+    const look = nm(n, 'look') + lf.look * life * wake,
+      lookY = nm(n, 'lookY') + lf.lookY * life * wake;
+    const yaw = (nm(n, 'yaw') + lf.yaw * life * wake + look * 14) * DEG;
+    const pitch = (nm(n, 'pitch') + lf.pitch * life * wake - lookY * 8) * DEG;
+    const roll = (nm(n, 'roll') + lf.roll * life) * DEG;
+    const R = rotation(yaw, pitch, roll);
+    const s = nm(n, 'squash') + 0.03 * (lf.breathe - 0.5) * life;
+    const sy = clamp(1 - s * 0.3, 0.35, 1.8),
+      sxz = 1 / Math.sqrt(sy);
+    const bob = lf.bob * life * wake;
+    const st = Math.max(0, nm(n, 'stretch')),
+      sa = nm(n, 'stretchAngle') * DEG,
+      ca = Math.cos(sa),
+      sn = Math.sin(sa);
+    const along2 = 1 + st,
+      across2 = 1 / Math.sqrt(1 + st),
+      mid = 90 - RB * sy;
+    // the screen map after the perspective divide: squash, then stretch along its angle
+    const flat = (x: number, y: number): [number, number] => {
+      x *= sxz;
+      y *= sy;
+      if (st > 0) {
+        const u = x * ca + y * sn,
+          v = -x * sn + y * ca;
+        return [u * along2 * ca - v * across2 * sn, u * along2 * sn + v * across2 * ca];
+      }
+      return [x, y];
+    };
+    const proj = (v: V): V => {
+      const r = apply(R, v);
+      const k = F / (F - r[2]);
+      const [x, y] = flat(r[0] * k, r[1] * k);
+      return [50 + x, mid + y + Math.min(0, bob), r[2]];
+    };
+    // the linear map of a flat part at `at`, its x along ex and its y along ey (3D), as projected
+    const linear = (at: V, ex: V, ey: V) => {
+      const c = proj(at),
+        px = proj([at[0] + ex[0], at[1] + ex[1], at[2] + ex[2]]),
+        py = proj([at[0] + ey[0], at[1] + ey[1], at[2] + ey[2]]);
+      return { c, m: [px[0] - c[0], px[1] - c[1], py[0] - c[0], py[1] - c[1]] as M2 };
+    };
+    return { t, life, wake, look, lookY, R, proj, flat, mid, bob, linear };
+  };
+  const frames = new Map<number, ReturnType<typeof frame>>();
+  const at = (n: number) => frames.get(n) ?? (frames.set(n, frame(n)), frames.get(n)!);
+  // a part's turn-scale-turn over the frames, kept continuous
+  const turns = (f: (n: number) => M2) => {
+    const out = new Map<number, Turn>();
+    let prev: Turn | undefined;
+    for (let n = n0; n <= n1; n++) {
+      prev = turnScaleTurn(f(n), prev);
+      out.set(n, prev);
+    }
+    return (n: number) => out.get(n)!;
+  };
+  // a shape drawn under a per-frame linear map about a per-frame centre
+  const mapped = (
+    d: number,
+    id: string,
+    centre: (n: number) => [number, number],
+    m: (n: number) => M2,
+    shape: (rotate: string) => string,
+    opacity?: (n: number) => number,
+  ) => {
+    const T = turns(m);
+    L(
+      d,
+      `<Group id=${str(id)} ${A('x', (n) => centre(n)[0])} ${A('y', (n) => centre(n)[1])} ${A('rotate', (n) => T(n).r1, 0)} ${A('scaleX', (n) => T(n).s1, 1)} ${A('scaleY', (n) => T(n).s2, 1)}${opacity ? ` ${A('opacity', opacity, 1)}` : ''}>`,
+    );
+    L(d + 1, shape(A('rotate', (n) => T(n).r2, 0)));
+    L(d, '</Group>');
+  };
+
+  const W = Number(P(n0).w) || 100,
+    H = Number(P(n0).h) || 100;
+  // slotOf: stand in a pill headline's slot, shifted sideways by where its line lays the pill, as measured this frame
+  // (size("<line>-pill").x, from the line's centre), and eased in and out of it by slotMix
+  let slotLine = '';
+  if (a(n0, 'slotOf')) {
+    const line = w.c.groups.flatMap((g) => g.layers).find((x) => (x as any).props?.attrs?.slotId === a(n0, 'slotOf'));
+    if (line) slotLine = line.id;
+    else why(`kiko-agent slotOf "${a(n0, 'slotOf')}" not found`);
+  }
+  const inner = (s: string | null, d: string) => (s ? s.slice(s.indexOf('{') + 1, -1) : d);
+  const slotAttr = slotLine
+    ? `x={(t) => (size(${str(`${slotLine}-pill`)}).x + ${inner(
+        attr('v', (n) => nm(n, 'slotBase'), n0, n1, fps, t0),
+        '0',
+      )}) * ${inner(
+        attr('v', (n) => clamp(nm(n, 'slotMix', 1)), n0, n1, fps, t0),
+        '1',
+      )} * ${num(100 / W)}}`
+    : '';
+  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(1, `<Group id="box" x={${num(-W / 2)}} y={${num(-H / 2)}} scaleX={${num(W / 100)}} scaleY={${num(H / 100)}}>`);
+  L(2, `<Group id="slot" ${slotAttr}>`);
+  // the disc behind it
+  const disc = (n: number) => clamp(nm(n, 'disc'));
+  if ([...Array(n1 - n0 + 1).keys()].some((k) => disc(n0 + k) > 0.01))
+    L(3, `<Ellipse id="disc" x={50} y={56} ${A('w', (n) => 124 * disc(n))} ${A('h', (n) => 124 * disc(n))} fill="#fff" />`);
+  const bodyOn = (n: number) => nm(n, 'body', 1) > 0.5;
+  const g = (n: number) => clamp(nm(n, 'glasses'), 0, 1.3);
+  const wears = [...Array(n1 - n0 + 1).keys()].some((k) => g(n0 + k) >= 0.01);
+  const color = String(a(n0, 'glassesColor') || '#3ddc84');
+  // the glasses' measures, as glasses() takes them
+  const GY = 4.6,
+    GZ = 35.8,
+    GCX = 13.4,
+    WRAP = 0.22;
+  const sw = (n: number) => 2.8 * g(n);
+  const armIn = (n: number, side: number) => apply(at(n).R, [side, 0, 0])[2];
+  // an arm piece from p to q (screen), as a round-ended bar
+  const bar = (d: number, id: string, ends: (n: number) => [V, V], width: (n: number) => number, opacity: (n: number) => number) => {
+    const p = (n: number) => at(n).proj(ends(n)[0]),
+      q = (n: number) => at(n).proj(ends(n)[1]);
+    let prev = 0;
+    const ang = new Map<number, number>();
+    for (let n = n0; n <= n1; n++) {
+      const raw = (Math.atan2(q(n)[1] - p(n)[1], q(n)[0] - p(n)[0]) * 180) / Math.PI;
+      prev = n === n0 ? raw : raw + 360 * Math.round((prev - raw) / 360);
+      ang.set(n, prev);
+    }
+    L(
+      d,
+      `<Rect id=${str(id)} ${A('x', (n) => (p(n)[0] + q(n)[0]) / 2)} ${A('y', (n) => (p(n)[1] + q(n)[1]) / 2)} ${A('w', (n) => Math.hypot(q(n)[0] - p(n)[0], q(n)[1] - p(n)[1]) + width(n))} ${A('h', width)} ${A('radius', (n) => width(n) / 2)} ${A('rotate', (n) => ang.get(n)!, 0)} fill=${str(color)} ${A('opacity', opacity, 1)} />`,
+    );
+  };
+  const arm = (side: number) => {
+    const RY = (n: number) => 12.2 * g(n),
+      RX = (n: number) => 12.4 * g(n);
+    const c: V = [side * GCX, GY, GZ - 1.2];
+    const ca = Math.cos(side * WRAP),
+      sa = Math.sin(side * WRAP);
+    const e0 = (n: number): V => [c[0] + side * RX(n) * ca, GY - RY(n) * 0.45, c[2] - side * RX(n) * sa];
+    const e1 = (n: number): V => [side * 33.6, GY - RY(n) * 0.55, 10];
+    const e2 = (n: number): V => [side * 34.6, GY - RY(n) * 0.6, -14];
+    return { e0, e1, e2 };
+  };
+  const on = (n: number) => (g(n) >= 0.01 ? 1 : 0);
+  // the far arms, behind the head
+  if (wears)
+    [-1, 1].forEach((side, i) => {
+      const { e1, e2 } = arm(side);
+      bar(
+        3,
+        `arm-back-${i}`,
+        (n) => [e1(n), e2(n)],
+        (n) => sw(n) * 0.8,
+        (n) => on(n) * (bodyOn(n) ? (armIn(n, side) > 0.05 ? 0 : clamp(armIn(n, side) * 3)) : 0),
+      );
+    });
+  // the body: a sphere's outline is a circle, squashed and stretched; its centre is the projected centre
+  L(3, `<Group id="body" ${A('opacity', (n) => (bodyOn(n) ? 1 : 0), 1)}>`);
+  const ring = RB / Math.sqrt(1 - (RB / F) ** 2); // the silhouette of a sphere seen from F away
+  mapped(
+    4,
+    'ball',
+    (n) => at(n).proj([0, 0, 0]).slice(0, 2) as [number, number],
+    (n) => {
+      const f = at(n);
+      const [a1, b1] = f.flat(1, 0),
+        [c1, d1] = f.flat(0, 1);
+      return [a1, b1, c1, d1];
+    },
+    (rot) => `<Ellipse id="shape" w={${num(2 * ring)}} h={${num(2 * ring)}} fill="#000" ${rot} />`,
+  );
+  // the eyes: capsules on the surface, foreshortened as it turns away
+  const round = clamp(nm(n0, 'round'));
+  [-1, 1].forEach((side, i) => {
+    const eye = (n: number) => {
+      const f = at(n);
+      const gz = 1 - 0.6 * clamp(nm(n, 'glasses'));
+      const dir: V = [side * (0.42 - 0.17 * round) + f.look * 0.42 * gz, -0.2 + 0.34 * round + f.lookY * 0.3 * gz, 1];
+      const k = RB / Math.hypot(...dir);
+      const p: V = [dir[0] * k, dir[1] * k, dir[2] * k];
+      const nz = apply(f.R, [p[0] / RB, p[1] / RB, p[2] / RB])[2];
+      return { p, vis: smooth((nz - 0.05) / 0.25) };
+    };
+    const open = (n: number) => Math.max(0.1, at(n).wake * (a(n, 'blink') !== false ? lids(at(n).t) : 1));
+    const ew = 4.6 - 0.7 * round,
+      eh = 9.2 - 0.6 * round;
+    mapped(
+      4,
+      `eye${i}`,
+      (n) => at(n).proj(eye(n).p).slice(0, 2) as [number, number],
+      (n) => {
+        const p = eye(n).p;
+        return at(n).linear(p, [1, 0, 0], [0, 1, 0]).m;
+      },
+      (rot) =>
+        `<Rect id="shape" w={${num(2 * ew)}} ${A('h', (n) => Math.max(2 * ew * 0.2, 2 * eh * open(n)))} ${A('radius', (n) => Math.min(ew, eh * open(n)))} fill="#fff" ${rot} />`,
+      (n) => eye(n).vis,
+    );
+  });
+  L(3, '</Group>');
+  // the glasses in front: near arms, lenses, bridge
+  if (wears) {
+    const face = (n: number) => apply(at(n).R, [0, 0, 1])[2];
+    const vis = (n: number) => on(n) * (bodyOn(n) ? clamp((face(n) + 0.15) / 0.35) : 1);
+    [-1, 1].forEach((side, i) => {
+      const { e0, e1, e2 } = arm(side);
+      bar(
+        3,
+        `arm-${i}`,
+        (n) => [e0(n), e1(n)],
+        (n) => sw(n) * 0.8,
+        (n) => on(n) * (bodyOn(n) ? clamp(0.35 + armIn(n, side) * 2) : 1),
+      );
+      bar(
+        3,
+        `arm-near-${i}`,
+        (n) => [e1(n), e2(n)],
+        (n) => sw(n) * 0.8,
+        (n) => on(n) * (bodyOn(n) && armIn(n, side) > 0.05 ? clamp(armIn(n, side) * 3) : 0),
+      );
+    });
+    [-1, 1].forEach((side, i) => {
+      const c: V = [side * GCX, GY, GZ - 1.2];
+      const ca = Math.cos(side * WRAP),
+        sa = Math.sin(side * WRAP);
+      // a rounded square in a plane turned a little round the head, stroked inside its edge as wide as the frame
+      mapped(
+        3,
+        `lens${i}`,
+        (n) => at(n).proj(c).slice(0, 2) as [number, number],
+        (n) => at(n).linear(c, [ca, 0, -sa], [0, 1, 0]).m,
+        (rot) =>
+          `<Rect id="frame" ${A('w', (n) => 2 * 12.4 * g(n) + sw(n))} ${A('h', (n) => 2 * 12.2 * g(n) + sw(n))} ${A('radius', (n) => 12.2 * g(n) * 0.62)} stroke=${str(color)} ${A('strokeWidth', sw)} ${rot} />`,
+        vis,
+      );
+    });
+    // the bridge: a little arch between the lenses, drawn in the face's plane (glasses at full size)
+    const bc: V = [0, GY, GZ];
+    const b0x = -GCX + 12.4 * 0.98,
+      by0 = -12.2 * 0.35,
+      bcy = 2 * -12.2 * 0.62 - by0;
+    mapped(
+      3,
+      'bridge',
+      (n) => at(n).proj(bc).slice(0, 2) as [number, number],
+      (n) => at(n).linear(bc, [1, 0, 0], [0, 1, 0]).m,
+      (rot) =>
+        `<Path id="arch" d=${str(`M${num(b0x)} ${num(by0)} Q0 ${num(bcy)} ${num(-b0x)} ${num(by0)}`)} stroke=${str(color)} strokeWidth={${num(2.8 * 0.85)}} ${rot} />`,
+      vis,
+    );
+  }
+  L(2, '</Group>');
+  L(1, '</Group>');
+  L(0, '</Group>');
 }
 
 /** Points along a Catmull-Rom curve through pts, SPAN per span, as core/depth.ts smooth draws a line in depth. */

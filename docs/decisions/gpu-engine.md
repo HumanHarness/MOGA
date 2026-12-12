@@ -395,8 +395,10 @@ set things side by side. The format had no layout: every place was a fixed numbe
 
 What MOGA takes, as basic building blocks:
 
-1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`),
-   `justify` along the axis (start, center, end; start by default) and `align` across it (center by default). The
+1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`, or one
+   side's: `paddingLeft` …), `justify` along the axis (start, center, end, or between, which parts them evenly across
+   the room left; start by default) and `align` across it (center by default). `clip` with a radius clips to the round
+   corners (CSS overflow: hidden with border-radius). The
    container hugs its children unless given `w`/`h`, and can draw `fill`, `stroke` and `radius` behind them, so a bubble
    is a Row around a Text. Each child is laid by its box before its own scale and turn (as CSS lays out before
    transforms), and keeps its `x`/`y` as a nudge from where it is laid. A child that takes the space left (Figma's
@@ -405,11 +407,25 @@ What MOGA takes, as basic building blocks:
    translated or edited text still fits, and a child whose width or opacity animates moves its neighbours every frame.
 3. **Gaps collapse** (Caddis): a child as wide as zero takes its gap with it, so a pill growing from nothing parts the
    words smoothly.
-4. **Bind to a measured size** (next): an expression can read an element's measured size, `size("title").w`, so anything
-   (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
-   an element reads sizes measured before it.
+4. **Bind to a measured size** (built): an expression reads `size("id").w` and `.h` (an element's laid-out size) and
+   `.x`, `.y` (where its row or column lays it, from the row's centre), as Caddis wires Text.width, so anything (a Rect,
+   a line, a character standing in a slot) follows a text that grows or is translated. Read in paint order: an
+   element reads what was laid out before it this frame, 0 before that. Keyframes can be written inside an expression
+   (`size("pill").x * [{ at: 0, value: 0 }, …]`) to compute with a value that changes over time.
+5. **A counter** (built): a Text's `value` is written where its text says `{}`, rounded to `digits` places, so a
+   progress ring's 0% → 100% is one keyframed number, not a hundred texts.
 
 Not taken: grids with spanning cells, constraints solving, wrapping rows (later, if a scene needs them).
+
+## Grade: an adjustment as an element (built)
+
+`<Grade>` grades everything drawn before it in its container, as an After Effects adjustment layer and the old
+`adjustment` element do: `exposure`, `contrast`, `saturation`, `temperature`, `tint`, a `.cube` `lut` taken `lutMix` of
+the way, and its `opacity` mixing the graded picture over the untouched one. The maths is core/grade.ts's, step for step
+(GRADE_GLSL), on display values; a frame checked against `gradePixel` matches within one 8-bit step. What it grades is
+drawn into a layer of its own and graded as that layer is laid down; the table rides in the segments buffer, since a
+stage has only four storage buffers on every GPU. Not yet: the master `curve`, and LUTs on the web (its media is not
+wired yet).
 
 ## Backlog (in order; this list is the record of what is left)
 
