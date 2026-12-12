@@ -84,7 +84,8 @@ Until projects are TSX themselves, the conversion runs at export time, cached by
 ## 5. Time is counted in integer ticks, frame rates are fractions
 
 <a id="ticks"></a>
-_Proposed; agreed with the time evaluation work, both sides (Rust and TypeScript) built here._
+_Accepted. Built: fractional rates, exact still selection in Rust (`engine/src/time.rs`) and TypeScript (`core/rate.ts`).
+Not yet: drop-frame timecode, footage rates from MP4 durations, evaluation taking (frame, rate)._
 
 Today a clip's frame times and a composition's frame rate are `f64` seconds, and which frame a still shows is rounded
 from them. Floating point lands just under a halfway point (24 fps footage at 60 fps, still 122 is 122.4999…), so the
@@ -156,8 +157,8 @@ The proposal:
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
    engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
    with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
-7. **Integer ticks and fractional frame rates** (section 5), agreed with the time evaluation work first; this also
-   fixes `ops/references.ts` framesOf picking still 122 one frame early on 24 fps footage at 60 fps.
+7. **Integer ticks and fractional frame rates** (section 5): rates and still selection done; left are drop-frame
+   timecode on export, footage rates read from MP4 durations (`Rate::of_footage`), and evaluation taking (frame, rate).
 8. **Smaller fixes**: Media Foundation's
    slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
    ffmpeg (26–30 dB apart in the worst frames).
