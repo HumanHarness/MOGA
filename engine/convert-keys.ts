@@ -35,6 +35,7 @@ export function sampleKeys(keys: Key[], t: number): number {
 }
 
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
+const sec = (v: number) => String(+v.toFixed(6));
 
 /** How a 0.x ease is written in the source format, or null when the source format has no way to say it. */
 function written(ease: Segment['ease'] | undefined, spec: EaseSpec): string | null {
@@ -88,4 +89,4 @@ export function authoredKeys(l: CompiledLayer, prop: string, c: Compiled, theme:
 
 /** The keys as the source format writes them. */
 export const writeKeys = (keys: Key[]): string =>
-  `[${keys.map((k) => `{ at: ${num(Math.max(0, k.at))}, value: ${num(k.value)}${k.written ? ', ' + k.written : ''} }`).join(', ')}]`;
+  `[${keys.map((k) => `{ at: ${sec(Math.max(0, k.at))}, value: ${num(k.value)}${k.written ? ', ' + k.written : ''} }`).join(', ')}]`;

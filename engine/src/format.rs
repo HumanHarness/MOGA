@@ -43,9 +43,23 @@ use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
 use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
+use crate::time::{Rate, TICKS, ticks};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what compiles
+
+/// The start of the frame that holds `t`, at `rate`: counted in whole ticks, so 29.97 never drifts and a time a
+/// frame starts at is that frame's (a hair below it, from arithmetic in seconds, still is).
+fn on_frame(rate: Rate, t: f64) -> f64 {
+    let f = rate.frame_at(ticks(t));
+    // a time within a millionth of a second of the next frame's start is that frame (seconds summed in f64)
+    let f = if rate.tick_of(f + 1) - ticks(t) <= TICKS / 1_000_000 {
+        f + 1
+    } else {
+        f
+    };
+    rate.seconds(f)
+}
 
 /// A composition, compiled: the engine's own representation, evaluated at any time by [`Comp::frame`].
 #[derive(Debug, Clone)]
@@ -53,7 +67,9 @@ pub struct Comp {
     pub id: String,
     pub width: f64,
     pub height: f64,
+    /// frames per second, exactly (`rate.fps()`): 29.97 is written and read as 30000/1001
     pub fps: f64,
+    pub rate: Rate,
     pub duration: f64,
     pub background: Option<String>,
     pub nodes: Vec<Node>,
@@ -1746,7 +1762,8 @@ impl Compiler<'_, '_> {
             id: id.unwrap_or_default(),
             width: num("width", 1920.0),
             height: num("height", 1080.0),
-            fps: num("fps", 30.0),
+            fps: Rate::from_f64(num("fps", 30.0)).fps(),
+            rate: Rate::from_f64(num("fps", 30.0)),
             duration: num("duration", 5.0),
             background,
             nodes,
@@ -3529,6 +3546,23 @@ impl From<f64> for At {
 }
 
 impl Comp {
+    /// When frame `n` starts, in seconds: from the exact rate, so frame 1798 of a 29.97 film is where it should be.
+    pub fn time_of(&self, n: i64) -> f64 {
+        self.rate.seconds(n)
+    }
+
+    /// How many frames the composition has: every frame that starts before its end.
+    pub fn frames(&self) -> i64 {
+        let end = ticks(self.duration);
+        if end <= 0 {
+            0
+        } else {
+            self.rate.frame_at(end - 1) + 1
+        }
+    }
+}
+
+impl Comp {
     fn as_component(self) -> Component {
         let num = |v: f64| Param::Fixed(Value::Num(v));
         let mut children = vec![];
@@ -3801,9 +3835,10 @@ impl Node {
         };
         let fps = self.num("fps", t, 0.0);
         if fps > 0.0 {
+            let rate = Rate::from_f64(fps);
             At {
-                t: (inner_t * fps + 1e-6).floor() / fps,
-                fps,
+                t: on_frame(rate, inner_t),
+                fps: rate.fps(),
                 ..t
             }
         } else {
@@ -4585,7 +4620,8 @@ impl Node {
                 };
                 let fps = self.num("fps", t, 0.0);
                 let (inner_t, inner_fps) = if fps > 0.0 {
-                    ((inner_t * fps + 1e-6).floor() / fps, fps)
+                    let rate = Rate::from_f64(fps);
+                    (on_frame(rate, inner_t), rate.fps())
                 } else {
                     (inner_t, t.fps)
                 };
@@ -5349,6 +5385,26 @@ export default (
             codes.contains(&"unknown-prop") && codes.contains(&"not-literal"),
             "{codes:?}"
         );
+    }
+
+    #[test]
+    fn a_2997_film_counts_its_frames_exactly() {
+        let src = FILM.replace("fps={30} duration={4}", "fps={29.97} duration={60.06}");
+        let comp = compile(&src).comp.unwrap();
+        assert_eq!(comp.rate, Rate::new(30000, 1001));
+        assert_eq!(comp.frames(), 1800, "60.06 s at 30000/1001");
+        assert_eq!(comp.time_of(1798), 1798.0 * 1001.0 / 30000.0);
+        // summing a frame's length in f64 lands a hair off its start; it is still that frame
+        let mut t = 0.0;
+        for _ in 0..1798 {
+            t += 1001.0 / 30000.0;
+        }
+        assert_eq!(on_frame(comp.rate, t), comp.time_of(1798));
+        assert_eq!(
+            on_frame(comp.rate, comp.time_of(1798) + 0.01),
+            comp.time_of(1798)
+        );
+        assert_eq!(on_frame(Rate::new(24, 1), 0.5), 0.5);
     }
 
     #[test]

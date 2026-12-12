@@ -53,12 +53,15 @@ const TOLERANCE: Record<string, number> = {
   trimStart: 0.001,
   trimEnd: 0.001,
   volume: 0.002,
-  time: 0.0005,
+  // the engine floors a composition's own time onto its frames: a line a millionth off lands on another frame
+  time: 0.000001,
   typed: 0.005,
   caret: 0.01,
 };
 const tolerance = (prop: string) => TOLERANCE[prop] ?? 0.05;
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
+/** a time in seconds, to the microsecond: a frame's start at any rate (29.97 included) is read back as that frame */
+const sec = (v: number) => String(+v.toFixed(6));
 const str = (s: string) => JSON.stringify(s);
 const tagOf = (name: string) => name.replace(/(^|[-_ ])(\w)/g, (_, _d, c: string) => c.toUpperCase()).replace(/\W/g, '');
 
@@ -104,9 +107,11 @@ function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: n
     vs.push(f(n));
   }
   const first = vs[0]!;
+  // a composition's own time is a time, written to the microsecond like one
+  const val = name === 'time' ? sec : num;
   if (vs.every((v) => Math.abs(v - first) <= tolerance(name) / 4)) {
     if (fallback !== undefined && Math.abs(first - fallback) < 1e-9) return null;
-    return `${name}={${num(first)}}`;
+    return `${name}={${val(first)}}`;
   }
   // the keys as the author wrote them, when they draw every frame as core does (opacity is drawn clamped)
   if (authored) {
@@ -114,7 +119,7 @@ function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: n
     if (ts.every((t, i) => Math.abs(drawn(sampleKeys(authored, t)) - vs[i]!) <= tolerance(name))) return `${name}={${writeKeys(authored)}}`;
   }
   const keys = simplify(ts, vs, tolerance(name));
-  return `${name}={[${keys.map(([t, v]) => `{ at: ${num(Math.max(0, t))}, value: ${num(v)} }`).join(', ')}]}`;
+  return `${name}={[${keys.map(([t, v]) => `{ at: ${sec(Math.max(0, t))}, value: ${val(v)} }`).join(', ')}]}`;
 }
 
 /** A CSS colour as [r, g, b, a] (0–255, alpha 0–1); null for one this cannot read. */
@@ -156,7 +161,7 @@ function colorAttr(name: string, f: (n: number) => string | undefined, n0: numbe
     .sort((a, b) => a - b)
     .map((i) => {
       const [r, g, b, a] = cs[i]!;
-      return `{ at: ${num(Math.max(0, ts[i]!))}, value: "rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${+a.toFixed(3)})" }`;
+      return `{ at: ${sec(Math.max(0, ts[i]!))}, value: "rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${+a.toFixed(3)})" }`;
     });
   return `${name}={[${keys.join(', ')}]}`;
 }
@@ -191,7 +196,7 @@ function convert(name: string, c: Compiled): string {
   const fps = c.meta.fps;
   w.line(
     1,
-    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${num(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}>`,
+    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}>`,
   );
   group(w, g0, 2);
   w.line(1, '</Composition>');
@@ -434,7 +439,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   if (windowed) {
     w.line(
       depth,
-      `<Group id=${str(l.id + '@time')} start={${num(n0 / fps - g.start)}} duration={${num((n1 + 1 - n0) / fps)}} offset={${num(n0 / fps - l.start)}}>`,
+      `<Group id=${str(l.id + '@time')} start={${sec(n0 / fps - g.start)}} duration={${sec((n1 + 1 - n0) / fps)}} offset={${sec(n0 / fps - l.start)}}>`,
     );
     depth++;
   }
@@ -609,7 +614,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         p0.fit ? `fit=${str(String(p0.fit))}` : '',
       ];
       if (l.type === 'video')
-        a.push(`start={${num(Number(p0.start) || 0)}}`, `offset={${num(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
+        a.push(`start={${sec(Number(p0.start) || 0)}}`, `offset={${sec(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
       w.line(depth, `<${l.type === 'image' ? 'Image' : 'Video'} id=${id} ${[...place, ...a].filter(Boolean).join(' ')} />`);
       break;
     }
@@ -646,7 +651,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       while (last >= n0 && tf(last) === null) last--;
       if (last < n0) break;
       const time = attr('time', (n) => tf(n) ?? 0, n0, last, fps, t0);
-      w.line(depth, `<Group id=${id} ${place.join(' ')} ${last < n1 ? `duration={${num((last + 1) / fps - t0)}} ` : ''}${time}>`);
+      w.line(depth, `<Group id=${id} ${place.join(' ')} ${last < n1 ? `duration={${sec((last + 1) / fps - t0)}} ` : ''}${time}>`);
       w.line(depth + 1, `<${tag} id="c" x={${num(-cw / 2)}} y={${num(-ch / 2)}} />`);
       w.line(depth, '</Group>');
       break;

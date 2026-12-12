@@ -111,7 +111,7 @@ fn run() -> Result<(), String> {
         let comp = compiled.comp.ok_or("nothing compiled")?;
         export.fps.get_or_insert(comp.fps);
         chars = Some(comp.chars());
-        let last = to.unwrap_or(((comp.duration * comp.fps).ceil() as u64).saturating_sub(1));
+        let last = to.unwrap_or((comp.frames().max(1) - 1) as u64);
         // sampled once the painter has its faces, which measure the texts a row lays out
         pending = Some((comp, last));
         vec![]
@@ -194,8 +194,9 @@ fn run() -> Result<(), String> {
             .step_by(step)
             .map(|n| Line {
                 n,
-                frame: comp
-                    .frame_with(n as f64 / comp.fps, &mut |item| painter.measure(item, None)),
+                frame: comp.frame_with(comp.time_of(n as i64), &mut |item| {
+                    painter.measure(item, None)
+                }),
             })
             .collect();
         sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
