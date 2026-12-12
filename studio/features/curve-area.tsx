@@ -14,7 +14,7 @@
 // diamond where it has 12 points of room, a dot down to 3, and none under that, where the curve alone shows them. What
 // is worked out from the keyframes and the window is kept until they change; the playhead and the box being drawn are
 // on a canvas of their own over the plot, so a playhead that moves draws only that canvas again.
-import { Canvas, computed, signal, token, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
+import { Canvas, computed, signal, Text, token, View, type GestureResponderEvent, type PinchEvent, type WheelEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { playing } from '../store';
 import { IconButton } from '../ui/button';
@@ -29,7 +29,7 @@ import { isWhole } from './time-view';
 import { handDrag, PLOT_PAD, plotPinch, plotWheel, type Frame as ZoomFrame, type Range } from './curve-zoom';
 import { hand, HeightGrip, overCurve, Overlay, ZoomTools } from './curve-tools';
 import { bind } from '../scope';
-import { curveHeight, curvesOpen, easeStop, easeStops, frameOf, lookOf, momentOf, rowPlanned, setParamsView, stopHere } from './params';
+import { curvesOpen, easeStop, easeStops, frameOf, lookOf, momentOf, rowPlanned, setParamsView, stopHere } from './params';
 import { lookAt, type RowLook } from './param-looks';
 import {
   activeStops,
@@ -58,9 +58,8 @@ import {
 import { CurvePresets } from './curve-presets-pop';
 import { drawGhost, KeySmooth, type FitGhost } from './key-smooth-pop';
 
-/** The room above and under the curve inside the plot, whose height is the person's (params.tsx curveHeight). */
+/** The room above the curve inside the plot, and under it (the plot's height is its source's). */
 const TOP = PLOT_PAD;
-const BOTTOM = () => curveHeight() - PLOT_PAD;
 /** How near (points) a press must come to a handle or a keyframe's point to take it. */
 const HANDLE_HIT = 12;
 const POINT_HIT = 11;
@@ -114,6 +113,7 @@ const sameWin = (a: Win | null, b: Win | null) => a === b || (!!a && !!b && a.fr
 
 export function CurvePanel(props: { src: CurveSource }) {
   const src = props.src;
+  const BOTTOM = () => src.height() - PLOT_PAD;
   const width = signal(0);
   const view = signal<CurveView>('value');
   /** The keyframes picked (their places in the value's list), for the value they were picked on. */
@@ -422,9 +422,16 @@ export function CurvePanel(props: { src: CurveSource }) {
   return (
     <View class="rounded-(--radius-lg) bg-surface-container-low" testID="curve-panel">
       {/* at its top edge, where there is room to grow: dragged up the plot is taller, down shorter */}
-      <HeightGrip />
+      <If when={src.grip}>
+        <HeightGrip />
+      </If>
       {/* one row of fixed height: nothing in it grows, wraps or comes and goes */}
       <View class="h-11 flex-row items-center gap-(--space-2) px-(--space-3)">
+        <If when={src.title}>
+          <Text class="shrink text-label-medium text-on-surface-variant" numberOfLines={1}>
+            {src.title?.()}
+          </Text>
+        </If>
         <Segmented
           value={shownView()}
           items={views().map((v) => ({
@@ -449,9 +456,12 @@ export function CurvePanel(props: { src: CurveSource }) {
         <ZoomTools zoomed={zoomed} onFit={fit} />
         <KeySmooth cur={cur} target={src.target} stops={stops} picked={ids} sampler={sm} ghost={ghost.set} onApplied={() => picks.set({ key: '', ids: [] })} />
         <CurvePresets name={() => cur()?.x.name ?? null} target={src.target} stops={stops} active={active} tokens={tokens} />
+        <If when={src.close}>
+          <IconButton icon="x" size="sm" label={src.close!.label} onPress={src.close!.run} testID={src.close!.testID} />
+        </If>
       </View>
       <View
-        style={{ height: curveHeight(), cursor: hand() ? dragCursor(panning()) : cursor() }}
+        style={{ height: src.height(), cursor: hand() ? dragCursor(panning()) : cursor() }}
         onLayout={(e) => width.set(e.bounds.size.width)}
         onStartShouldSetResponder={() => true}
         onResponderGrant={grant}
@@ -483,6 +493,7 @@ export function CurvePanel(props: { src: CurveSource }) {
           picked={ids}
           ghost={ghost}
           width={width}
+          bottom={BOTTOM}
         />
         <Overlay start={() => cur()?.p.start ?? 0} view={shownView} sampler={sm} pl={pl} win={win} box={box} />
         {/* where each diamond and each handle is, and the plot's empty top corner, for tests and the guide's pointer */}
@@ -521,6 +532,7 @@ type Geo = {
  * handles and each keyframe's point, all inside the window. Drawn again when any of those changes, never for the
  * playhead (Overlay). */
 function Plot(props: {
+  bottom: () => number;
   stops: () => CurveStop[];
   view: () => CurveView;
   sampler: () => ReturnType<typeof samplerOf>;
@@ -566,7 +578,7 @@ function Plot(props: {
           cx.globalAlpha = Math.abs(t - Math.round(t)) < 1e-6 ? 0.16 : 0.07;
           cx.beginPath();
           cx.moveTo(at(t), TOP - 8);
-          cx.lineTo(at(t), BOTTOM() + 6);
+          cx.lineTo(at(t), props.bottom() + 6);
           cx.stroke();
         }
         // the value's scale, its labels in the room left of the track (inside it when there is none)
@@ -642,7 +654,7 @@ function Plot(props: {
         const shownActive = [...active].filter((i) => s[i]!.t >= w.from && s[i - 1]!.t <= w.to);
         if (v === 'value') {
           const y = (t: number) => pl.y(sm.numberAt(t));
-          for (const i of shownActive) fill(sample(s[i - 1]!.t, s[i]!.t, y), BOTTOM(), 0.1);
+          for (const i of shownActive) fill(sample(s[i - 1]!.t, s[i]!.t, y), props.bottom(), 0.1);
           // held before the first keyframe
           if (at(s[0]!.t) > xa)
             line(

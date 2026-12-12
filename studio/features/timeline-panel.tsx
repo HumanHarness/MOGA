@@ -39,6 +39,7 @@ import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
 import { setParamsView, snapping } from './params';
+import { LaneCurves } from './timeline-curves';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -90,6 +91,7 @@ const iconOfRow = (r: TimelineRow): IconName => iconOfTrack({ type: r.layer?.typ
 
 function TimelinePane() {
   const width = signal(0);
+  const tall = signal(0);
   const length = () => Math.max(rows()?.duration ?? 0, 1e-3);
   const x = (t: number) => (t / length()) * width();
   const shown = () => {
@@ -110,7 +112,7 @@ function TimelinePane() {
       when={composition() && rows()?.rows.length}
       else={<Empty icon="chart-no-axes-gantt" title={tr('timeline.empty_title')} body={tr('timeline.empty_body')} />}
     >
-      <View class="flex-1 px-(--space-2) py-(--space-1)" testID="timeline-panel">
+      <View class="flex-1 px-(--space-2) py-(--space-1)" onLayout={(e) => tall.set(e.bounds.size.height)} testID="timeline-panel">
         <View class="flex-row items-stretch pb-(--space-1)">
           <View class="flex-row items-center gap-(--space-1)" style={{ width: headWidth() }}>
             <View class="min-w-0 flex-1">
@@ -183,6 +185,7 @@ function TimelinePane() {
           </If>
           <KeyToolbar left={(t) => headWidth() + GAP + x(t)} />
         </View>
+        <LaneCurves left={() => headWidth() + GAP} width={width} length={length} room={() => tall() * 0.55} />
       </View>
     </If>
   );

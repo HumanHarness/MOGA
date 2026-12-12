@@ -4,7 +4,7 @@ import { computed } from 'nsh';
 import { seek } from './feedback';
 import { valueFocus } from './adjusted';
 import { setTimeView, timeFull, trackBox, viewRange } from './preview-time';
-import { draft as paramDraft, filtered, params, type Param, type Params, type Target } from './params';
+import { curveHeight, draft as paramDraft, filtered, params, type Param, type Params, type Target } from './params';
 /** The value the curve area shows, with its keyframes: the picked chip's, in an element's tab, when it has a move. */
 export const curveParam = computed(() => {
   const p = params();
@@ -29,6 +29,12 @@ export type CurveSource = {
   full: () => { from: number; to: number };
   setView: (v: { from: number; to: number }) => void;
   seek: (t: number) => void;
+  /** How tall the plot is, and whether the grip over it sizes it (the person's own height, kept on the device). */
+  height: () => number;
+  grip: boolean;
+  /** Named at the head of the panel (which element and value), and a button there that closes it. */
+  title?: () => string;
+  close?: { label: string; testID: string; run: () => void };
 };
 
 /** The preview's: the value picked by its chip, lined up with the play bar. */
@@ -41,4 +47,6 @@ export const previewSource: CurveSource = {
   full: () => timeFull(),
   setView: (v) => setTimeView(v),
   seek: (t) => seek(t),
+  height: () => curveHeight(),
+  grip: true,
 };
