@@ -16,7 +16,13 @@ const UNIT = [-0.1, ...Array.from({ length: 41 }, (_, i) => i / 40), 1.1];
 
 const springs = Object.entries(tokens)
   .filter(([, t]) => t.type === 'spring')
-  .map(([name, t]) => ({ name, k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping), values: SECONDS.map((s) => spring(s, t.value.stiffness, t.value.damping)) }));
+  .map(([name, t]) => ({
+    name,
+    k: t.value.stiffness,
+    z: t.value.damping,
+    settle: settleTime(t.value.stiffness, t.value.damping),
+    values: SECONDS.map((s) => spring(s, t.value.stiffness, t.value.damping)),
+  }));
 
 const felt = [
   [0, 0.5],
