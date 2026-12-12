@@ -15,6 +15,7 @@ jobs:
     outputs:
       ci: ${{ steps.paths.outputs.ci }}
       ui: ${{ steps.paths.outputs.ui }}
+      sync: ${{ steps.paths.outputs.sync }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,6 +74,26 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
+  # The live-sync model (formal/sync/Room.tla) in every order, when the model, the copy or the room changed: each config
+  # gives the result formal/sync/check.mjs expects (about 3 min on 4 cores). The runner image has java; TLC's jar is
+  # cached by its pinned sha256 (formal/tlc.mjs).
+  verify-sync:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.sync == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            formal
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, package-manager-cache: false }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/moga-tla
+          key: tla-${{ hashFiles('formal/tlc.mjs') }}
+      - run: java -version && node formal/sync/check.mjs
   # Chromium interaction and playback budgets on the built Studio. Keep the ui-perf check and artifact names.
   ui-perf:
     needs: changes

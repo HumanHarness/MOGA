@@ -53,6 +53,18 @@ export const SKIP = {
 const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//];
 export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
 export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
+// what the live-sync model (formal/sync/Room.tla, `pnpm verify:sync`) stands for: the model itself, the copy and the room
+const SYNC = [
+  /^formal\/sync\//,
+  /^\.github\/workflows\/ci\.yml$/,
+  /^scripts\/changes\.ts$/,
+  /^formal\/tlc\.mjs$/,
+  /^ops\/live-/,
+  /^ops\/write-signal\.ts$/,
+  /^ops\/sync-/,
+  /^hub\/room/,
+];
+export const reachesSync = (files: string[] | null) => files === null || files.some((f) => SYNC.some((r) => r.test(f)));
 
 /** Whether a change to these files can change the step's result (null: git cannot say, so yes). */
 export const reaches = (files: string[] | null, skip: { test: (f: string) => boolean }[]) => files === null || files.some((f) => !skip.some((r) => r.test(f)));
@@ -60,5 +72,5 @@ export const reaches = (files: string[] | null, skip: { test: (f: string) => boo
 if (import.meta.main) {
   const files = changedFiles(process.argv[2]);
   if (files === null) console.error('Cannot compare revisions; running all CI checks.');
-  console.log(`ci=${reachesCi(files)}\nui=${reachesUi(files)}`);
+  console.log(`ci=${reachesCi(files)}\nui=${reachesUi(files)}\nsync=${reachesSync(files)}`);
 }
