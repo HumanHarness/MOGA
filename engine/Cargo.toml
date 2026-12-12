@@ -36,6 +36,29 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # video decoding through AVFoundation (macOS and iOS); the same objc2 0.6 family wgpu-hal 29 draws Metal with
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"
+# export (src/encode/apple.rs) and the IOSurface interop (src/apple_surface.rs): VideoToolbox, AVAssetWriter, Metal
+block2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-io-surface",
+  "MTLDevice",
+  "MTLTexture",
+  "MTLPixelFormat",
+  "MTLResource",
+  "MTLTypes",
+] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-foundation", "IOSurfaceRef", "IOSurfaceTypes"] }
+objc2-video-toolbox = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-core-media",
+  "objc2-core-video",
+  "VTBase",
+  "VTCompressionProperties",
+  "VTCompressionSession",
+  "VTErrors",
+  "VTSession",
+  "VTVideoEncoderList",
+] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "NSArray",
@@ -67,6 +90,9 @@ objc2-core-video = { version = "0.3", default-features = false, features = [
   "CVPixelBuffer",
   "CVReturn",
   "CVPixelFormatDescription",
+  "CVPixelBufferIOSurface",
+  "objc2-io-surface",
+  "objc2-metal",
 ] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = [
   "std",
@@ -80,6 +106,9 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = [
   "AVMediaFormat",
   "AVTime",
   "AVAsynchronousKeyValueLoading",
+  "AVAssetWriter",
+  "AVAssetWriterInput",
+  "block2",
 ] }
 
 # video decoding through Media Foundation (Windows): the system's decoders, hardware ones included

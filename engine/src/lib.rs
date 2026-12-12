@@ -8,6 +8,9 @@
 //! the browser the same crate compiled to Wasm draws into a canvas over WebGPU (`web.rs`).
 
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_vendor = "apple")]
+pub mod apple_surface;
+pub mod encode;
 pub mod fonts;
 pub mod format;
 pub mod gpu;
