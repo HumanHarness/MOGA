@@ -198,6 +198,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.layout('id:timeline-key-box')).toBeNull();
     await app.wait(400);
     await app.screenshot(out(`timeline-panel-key-box-${colorScheme}`));
+    // the toolbar's curve opens the play bar's curve area on Scale (intro picked); its toggle shuts it again
+    expect(app.layout('id:curve-panel')).toBeNull();
+    await app.press('id:timeline-key-curve');
+    await app.waitFor('id:curve-panel', { timeout: 5000 });
+    await app.wait(600);
+    await app.screenshot(out(`timeline-panel-key-curve-${colorScheme}`));
+    await app.press('id:curve-toggle');
+    await app.wait(600);
+    expect(app.layout('id:curve-panel')).toBeNull();
     // the toolbar's copy, the playhead a little after them, and ⌘V pastes both there, picked; one undo takes them out
     await app.press('id:timeline-key-copy');
     const r = app.layout('id:timeline-ruler')!;

@@ -138,3 +138,18 @@ export function pasteKeys(w = here()): boolean {
   );
   return true;
 }
+
+/** The picked keyframes' value whose curve the curve area can show: the one with the most picked, among those with two
+ * keyframes or more; null when none has. */
+export function curveOfPicked(picked: ReadonlySet<string> = keyPicked()): { element: string; name: string } | null {
+  const count = new Map<string, { element: string; name: string; n: number }>();
+  for (const k of [...picked].map(keyOf)) {
+    const stops = keyParams()[k.element]?.params.find((x) => x.name === k.name)?.stops ?? [];
+    if (stops.length < 2) continue;
+    const id = `${k.element}\u0000${k.name}`;
+    const c = count.get(id) ?? { element: k.element, name: k.name, n: 0 };
+    count.set(id, { ...c, n: c.n + 1 });
+  }
+  const best = [...count.values()].sort((a, b) => b.n - a.n)[0];
+  return best ? { element: best.element, name: best.name } : null;
+}
