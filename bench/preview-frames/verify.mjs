@@ -17,6 +17,7 @@ const { createContext } = await import('../../ops/context.ts');
 const { registry } = await import('../../ops/registry.ts');
 const { capture, stopCapture } = await import('../../ops/capture-mac.ts');
 const { createStageHandler, listen } = await import('../../ops/stage-server.ts');
+const { handStageKeys } = await import('./stage-keys.mjs');
 const dir = path.join(tmp, 'project');
 for (const folder of ['media', 'compositions']) fs.mkdirSync(path.join(dir, folder), { recursive: true });
 fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: 'frame-scrub' }));
@@ -108,13 +109,10 @@ try {
         },
         { doc, tokens, scale, at },
       );
-      const s = await status();
-      if (s.frameParts) await update(s);
-      return s;
+      return update();
     }
-    async function update(s) {
-      await page.evaluate((parts) => window.MOGA.frameParts(parts), s.frameParts);
-    }
+    // the keys and frame parts bake_status has now, handed as Studio hands them (stage-keys.mjs)
+    const update = () => handStageKeys(page, registry, ctx, look);
     async function at(n, expected, baked) {
       const t = performance.now();
       await page.evaluate((t) => window.MOGA.scrub(t), n / 30);
@@ -213,7 +211,7 @@ try {
     const single = await registry.run('bake', { ...look, frame: need.n, expectedSegment: need.segment }, ctx);
     assert.equal(single.drawn, 1);
     assert.equal(single.encodes, 0);
-    await update(await status());
+    await update();
     await at(45, 57.5, true);
     assert.deepEqual(frameCoverage((await status()).frameParts), [
       { from: 0, to: 31 / 30 },
@@ -224,7 +222,7 @@ try {
     assert.equal(edited.drawn, 61);
     assert.equal(edited.reused, 32);
     assert.equal(edited.encodes, 0);
-    await update(edited);
+    await update();
     const diskMs = [],
       ramMs = [];
     for (const n of [36, 48, 59, 72, 84]) {
@@ -277,12 +275,12 @@ try {
     const framePath = path.join(dir, 'out', 'baked', 'frames', file + '.rgba.z');
     const packed = fs.readFileSync(framePath);
     fs.unlinkSync(framePath);
-    await update(await status());
+    await update();
     const previousReads = reads;
     await at(60, 105, true);
     assert.equal(reads, previousReads);
     fs.writeFileSync(framePath, packed);
-    await update(await status());
+    await update();
     await page.evaluate(() => {
       window.cachePaints = 0;
       window.cacheHidden = 0;
@@ -316,10 +314,8 @@ try {
     assert.equal(segments.encodes, 4);
     const movieFiles = Object.values(segments.keys).map((key) => path.join(movieDir, key + '.mp4'));
     const movieBytes = movieFiles.reduce((n, file) => n + fs.statSync(file).size, 0);
-    await page.evaluate(async () => {
-      window.MOGA.frameParts(null);
-      await window.MOGA.refreshBake();
-    });
+    await page.evaluate(() => window.MOGA.frameParts(null));
+    await update();
     const segmentMs = [];
     for (const n of [36, 48, 59, 72, 84]) {
       const x = 10 + (190 * (n - 30)) / 60;

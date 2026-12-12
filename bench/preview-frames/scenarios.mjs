@@ -44,6 +44,7 @@ const { createContext } = await import('../../ops/context.ts');
 const { registry } = await import('../../ops/registry.ts');
 const { capture, stopCapture } = await import('../../ops/capture-mac.ts');
 const { createStageHandler, listen } = await import('../../ops/stage-server.ts');
+const { handStageKeys } = await import('./stage-keys.mjs');
 const gc = globalThis.gc ?? (() => {});
 
 // ------------------------------------------------------------------ footage
@@ -283,14 +284,7 @@ try {
         const look = { composition: 'film', scale: SCALE, previewScale: 1, motion: 'fast', keep: KEEP, framePreview };
         const put = (i) => registry.run('put_composition', { name: 'film', composition: s.doc(i) }, ctx);
         const status = () => registry.run('bake_status', look, ctx);
-        const sync = async () => {
-          if (framePreview) {
-            const st = await status();
-            await page.evaluate((parts) => window.MOGA.frameParts(parts), st.frameParts ?? []);
-            return st;
-          }
-          await page.evaluate(() => window.MOGA.refreshBake());
-        };
+        const sync = () => handStageKeys(page, registry, ctx, look);
         const load = async (n) => {
           const { doc, tokens } = await (await fetch(base + '/api/stage?composition=film')).json();
           await page.evaluate(
