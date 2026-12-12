@@ -19,7 +19,9 @@
 //!
 //! A value takes one of three forms: a literal (a number, a string, `true`/`false`), a keyframe list
 //! `[{ at, value, ease?, spring?, in?, out?, handles? }]`, or, for a keyframeable number, an expression of time `t => 540 + 40 * sin(t * 2)`
-//! (arithmetic, `PI` and a few pure functions; shown in the timeline but not draggable). Anything else (a variable, a
+//! (arithmetic, `PI` and a few pure functions; shown in the timeline but not draggable), or keyframes under an
+//! expression, `{ keys: [...], expr: (value, t) => value + wiggle(2, 30) }`, whose keys stay draggable and which may
+//! loop them (`loopOut("cycle")`, `loopIn`) or read them at another time (`valueAt(t - 0.2)`; `crate::eval::expr`). Anything else (a variable, a
 //! call, a spread) is an error that says so; state across frames belongs in a Solver node. Every element carries an `id`, which is how edits find it.
 //!
 //! A key pins its value at its time; the segment into it eases as the key says (`crate::eval::keys`):
@@ -509,6 +511,12 @@ pub enum Expr {
     /// `size("id").w` (h, x, y): an element's size as laid out this frame, and where its row or column lays it (from
     /// the row's centre); 0 until it has been laid out this frame
     Size(Arc<str>, usize),
+    /// `valueAt(t')`: the value's own keyframes at another time (never its expression: that would be state)
+    KeysAt(Arc<Vec<Key>>, Box<Expr>),
+    /// `loopOut(mode, n)` (true) or `loopIn(mode, n)`: the value's own keyframes repeated past their ends, at `t`
+    Loop(Arc<Vec<Key>>, Loop, bool, usize),
+    /// `ease(name, s)`: how far an ease has gone at progress s
+    Ease(Arc<Ease>, Box<Expr>),
 }
 
 thread_local! {
@@ -627,6 +635,7 @@ const FUNCS: &[(&str, Func, usize)] = &[
 pub struct Program {
     code: Vec<Inst>,
     keys: Vec<Arc<Vec<Key>>>,
+    eases: Vec<Arc<Ease>>,
     /// the elements it reads the laid-out size of
     names: Vec<Arc<str>>,
     /// as written, for an instance to put its values in
@@ -657,20 +666,40 @@ enum Inst {
     Select,
     /// a laid-out size from the program's table of names, and which of x, y, w, h
     Size(usize, usize),
+    /// pops a time: a keyframe list from the table at it
+    KeysAt(usize),
+    /// a keyframe list from the table, looped: how, past its end (true) or before its start, over how many segments
+    Loop(usize, Loop, bool, usize),
+    /// pops a progress: an ease from the program's table of eases at it
+    Ease(usize),
 }
 
 impl Program {
     pub fn new(e: &Expr) -> Program {
-        fn emit(
-            e: &Expr,
-            code: &mut Vec<Inst>,
-            keys: &mut Vec<Arc<Vec<Key>>>,
-            names: &mut Vec<Arc<str>>,
-        ) {
+        struct Tables {
+            keys: Vec<Arc<Vec<Key>>>,
+            names: Vec<Arc<str>>,
+            eases: Vec<Arc<Ease>>,
+        }
+        fn emit(e: &Expr, code: &mut Vec<Inst>, tb: &mut Tables) {
             match e {
+                Expr::KeysAt(k, at) => {
+                    emit(at, code, tb);
+                    code.push(Inst::KeysAt(tb.keys.len()));
+                    tb.keys.push(k.clone());
+                }
+                Expr::Loop(k, how, out, n) => {
+                    code.push(Inst::Loop(tb.keys.len(), *how, *out, *n));
+                    tb.keys.push(k.clone());
+                }
+                Expr::Ease(ease, s) => {
+                    emit(s, code, tb);
+                    code.push(Inst::Ease(tb.eases.len()));
+                    tb.eases.push(ease.clone());
+                }
                 Expr::Size(id, f) => {
-                    code.push(Inst::Size(names.len(), *f));
-                    names.push(id.clone());
+                    code.push(Inst::Size(tb.names.len(), *f));
+                    tb.names.push(id.clone());
                 }
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
@@ -680,44 +709,54 @@ impl Program {
                 // unfilled: the parameter's place holds nothing
                 Expr::Arg(_) | Expr::Text(..) => code.push(Inst::Num(0.0)),
                 Expr::Keys(k) => {
-                    code.push(Inst::Keys(keys.len()));
-                    keys.push(k.clone());
+                    code.push(Inst::Keys(tb.keys.len()));
+                    tb.keys.push(k.clone());
                 }
                 Expr::Neg(a) => {
-                    emit(a, code, keys, names);
+                    emit(a, code, tb);
                     code.push(Inst::Neg);
                 }
                 Expr::Bin(op, a, b) => {
-                    emit(a, code, keys, names);
-                    emit(b, code, keys, names);
+                    emit(a, code, tb);
+                    emit(b, code, tb);
                     code.push(Inst::Bin(*op));
                 }
                 Expr::Call(f, args) => {
-                    args.iter().for_each(|a| emit(a, code, keys, names));
+                    args.iter().for_each(|a| emit(a, code, tb));
                     code.push(Inst::Call(*f));
                 }
                 Expr::Cond(c, a, b) => {
-                    emit(c, code, keys, names);
-                    emit(a, code, keys, names);
-                    emit(b, code, keys, names);
+                    emit(c, code, tb);
+                    emit(a, code, tb);
+                    emit(b, code, tb);
                     code.push(Inst::Select);
                 }
             }
         }
         let written = e.clone();
         let e = e.fold();
-        let (mut code, mut keys, mut names) = (vec![], vec![], vec![]);
-        emit(&e, &mut code, &mut keys, &mut names);
+        let mut code = vec![];
+        let mut tb = Tables {
+            keys: vec![],
+            names: vec![],
+            eases: vec![],
+        };
+        emit(&e, &mut code, &mut tb);
+        let Tables { keys, names, eases } = tb;
         Program {
             uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..))),
             expr: written,
             keys,
             names,
+            eases,
             // a laid-out size changes as the frame does, as time does
             uses_t: code.contains(&Inst::T)
-                || code
-                    .iter()
-                    .any(|i| matches!(i, Inst::Keys(_) | Inst::Size(..))),
+                || code.iter().any(|i| {
+                    matches!(
+                        i,
+                        Inst::Keys(_) | Inst::Size(..) | Inst::KeysAt(_) | Inst::Loop(..)
+                    )
+                }),
             uses_i: code.contains(&Inst::I),
             uses_u: code.iter().any(|c| matches!(c, Inst::U | Inst::Units)),
             code,
@@ -740,6 +779,19 @@ impl Program {
                 Inst::Units => st.push(unit[1]),
                 Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
+                Inst::KeysAt(k) => {
+                    let at = st.pop().unwrap_or(0.0);
+                    st.push(value_at(&self.keys[k], at));
+                }
+                Inst::Loop(k, how, out, n) => st.push(if out {
+                    loop_out(&self.keys[k], how, n, t)
+                } else {
+                    loop_in(&self.keys[k], how, n, t)
+                }),
+                Inst::Ease(e) => {
+                    let s = st.pop().unwrap_or(0.0);
+                    st.push(ease(&self.eases[e], s).unwrap_or(s));
+                }
                 Inst::Neg => {
                     let a = st.pop().unwrap_or(0.0);
                     st.push(-a);
@@ -857,6 +909,7 @@ impl Expr {
                 Expr::Bin(_, a, b) => a.has(f) || b.has(f),
                 Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
                 Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
+                Expr::KeysAt(_, a) | Expr::Ease(_, a) => a.has(f),
                 _ => false,
             }
     }
@@ -878,6 +931,8 @@ impl Expr {
                 Box::new(a.fill(args, texts)),
                 Box::new(b.fill(args, texts)),
             ),
+            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fill(args, texts))),
+            Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fill(args, texts))),
             e => e.clone(),
         }
     }
@@ -893,12 +948,15 @@ impl Expr {
                 Expr::Num(v) => return if truthy(v) { a.fold() } else { b.fold() },
                 c => Expr::Cond(Box::new(c), Box::new(a.fold()), Box::new(b.fold())),
             },
+            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fold())),
+            Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fold())),
             e => e.clone(),
         };
         let constant = match &e {
             Expr::Neg(a) => matches!(**a, Expr::Num(_)),
             Expr::Bin(_, a, b) => matches!(**a, Expr::Num(_)) && matches!(**b, Expr::Num(_)),
             Expr::Call(_, args) => args.iter().all(|a| matches!(a, Expr::Num(_))),
+            Expr::Ease(_, a) | Expr::KeysAt(_, a) => matches!(**a, Expr::Num(_)),
             _ => false,
         };
         if constant { Expr::Num(e.eval(0.0)) } else { e }
@@ -911,6 +969,13 @@ impl Expr {
             Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) => 0.0,
             Expr::Keys(k) => sample(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
+            Expr::KeysAt(k, a) => value_at(k, a.eval(t)),
+            Expr::Loop(k, how, true, n) => loop_out(k, *how, *n, t),
+            Expr::Loop(k, how, false, n) => loop_in(k, *how, *n, t),
+            Expr::Ease(e, s) => {
+                let s = s.eval(t);
+                ease(e, s).unwrap_or(s)
+            }
             Expr::Neg(a) => -a.eval(t),
             Expr::Bin(op, a, b) => bin(*op, a.eval(t), b.eval(t)),
             Expr::Call(f, args) => {
@@ -928,6 +993,7 @@ impl Expr {
     }
 }
 
+use crate::eval::expr::{Loop, ease, loop_in, loop_out, value_at};
 /// Keys and how a segment eases into its key are the engine's one key model (`crate::eval::keys`): what the source
 /// writes compiles to it, and the timeline edits it.
 pub use crate::eval::keys::{Ease, Handle, HandleMode, Key};
@@ -1496,6 +1562,8 @@ fn compile_file(
         components: HashMap::new(),
         scope: vec![],
         locals: vec![],
+        own: None,
+        clip: vec![],
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -1629,6 +1697,12 @@ struct Compiler<'s, 'r> {
     scope: Vec<ParamDecl>,
     /// an expression's own `const` names, innermost last, each as what it computes
     locals: Vec<(String, Expr)>,
+    /// the keyframes under the expression being compiled (`{ keys, expr: (value, t) => … }`): `value`, and what
+    /// `loopOut`, `loopIn` and `valueAt` read
+    own: Option<Arc<Vec<Key>>>,
+    /// the clips elements are in, innermost last: (start, duration) in seconds, which an expression reads as `start`
+    /// and `duration`
+    clip: Vec<(f64, f64)>,
 }
 
 impl Compiler<'_, '_> {
@@ -1963,6 +2037,8 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Num(v))) => *v,
             _ => d,
         };
+        // what `start` and `duration` read in an expression of an element directly in it
+        self.clip = vec![(0.0, num("duration", 5.0))];
         let background = match props.get("background") {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
@@ -2037,7 +2113,22 @@ impl Compiler<'_, '_> {
             Kind::Group | Kind::Repeat | Kind::Row | Kind::Column | Kind::Grade
         ) || boolean
         {
+            // a group is a clip: what is in it reads its start and duration
+            let fixed = |k: &str| match props.get(k) {
+                Some(Param::Fixed(Value::Num(v))) => Some(*v),
+                _ => None,
+            };
+            let outer = self.clip.last().copied().unwrap_or((0.0, 5.0));
+            let clip = match (kind, fixed("start"), fixed("duration")) {
+                (Kind::Group, start, duration) if start.is_some() || duration.is_some() => {
+                    let start = start.unwrap_or(0.0);
+                    (start, duration.unwrap_or((outer.1 - start).max(0.0)))
+                }
+                _ => outer,
+            };
+            self.clip.push(clip);
             let children = self.children(el, &id);
+            self.clip.pop();
             if boolean {
                 for ch in &children {
                     if !ch.is_path() {
@@ -2587,6 +2678,9 @@ impl Compiler<'_, '_> {
                 }
                 self.keys(arr, spec, el, path)
             }
+            Expression::ObjectExpression(o) if spec.ty == Type::Number && spec.keys => {
+                self.keyed(o, spec, el, path)
+            }
             Expression::ArrowFunctionExpression(f) if spec.ty == Type::Number && spec.keys => {
                 self.arrow(f, spec, el, path)
             }
@@ -2678,18 +2772,23 @@ impl Compiler<'_, '_> {
         let params = &f.params.items;
         let named = |k: usize, n: &str| matches!(&params[k].pattern, BindingPattern::BindingIdentifier(b) if b.name == n);
         let unit = spec.name.starts_with("unit");
-        let ok = match params.len() {
-            1 => named(0, "t"),
-            2 => named(0, "t") && (named(1, "i") || (unit && named(1, "u"))),
-            3 => unit && named(0, "t") && named(1, "u") && named(2, "units"),
-            _ => false,
-        };
+        // under keyframes, `value` comes first: (value, t) or (value, t, i)
+        let keyed = self.own.is_some();
+        let lead = keyed as usize;
+        let ok = (!keyed || (!params.is_empty() && named(0, "value")))
+            && match params.len() - lead.min(params.len()) {
+                1 => named(lead, "t"),
+                2 => named(lead, "t") && (named(lead + 1, "i") || (unit && named(lead + 1, "u"))),
+                3 => unit && named(lead, "t") && named(lead + 1, "u") && named(lead + 2, "units"),
+                _ => false,
+            };
         if !ok || f.params.rest.is_some() {
             self.error(
                 "bad-expression",
                 &format!(
-                    "`{}` takes `t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index){}",
+                    "`{}` takes {}`t => …` (`t` in seconds), or `(t, i) => …` inside `<Repeat>` (`i` the copy's index){}",
                     spec.name,
+                    if keyed { "`value` first, then " } else { "" },
                     if unit {
                         ", or `(t, u, units) => …` (`u` the unit's index, `units` how many)"
                     } else {
@@ -2759,7 +2858,7 @@ impl Compiler<'_, '_> {
                             ok = false;
                             continue;
                         };
-                        let taken = ["t", "i", "u", "units", "PI", "duration", "start"]
+                        let taken = ["t", "i", "u", "units", "PI", "duration", "start", "value"]
                             .contains(&name.name.as_str())
                             || self.scope.iter().any(|p| p.name == name.name.as_str());
                         if taken {
@@ -2865,6 +2964,179 @@ impl Compiler<'_, '_> {
         ))
     }
 
+    /// What an expression reads of time (`crate::eval::expr`): `valueAt(t')`, `loopOut(mode, n)`, `loopIn(mode, n)` of
+    /// the value's own keyframes, and `ease(name, s)`.
+    fn time_call(&mut self, name: &str, c: &CallExpression, spec: &Spec, el: &str) -> Option<Expr> {
+        let bad = |me: &mut Self, msg: String, span: Span, sug: Option<String>| -> Option<Expr> {
+            me.error("bad-expression", &msg, span, Some(el), Some(spec.name), sug);
+            None
+        };
+        let args: Vec<&Expression> = c
+            .arguments
+            .iter()
+            .filter_map(|a| a.as_expression())
+            .map(unparen)
+            .collect();
+        if args.len() != c.arguments.len() {
+            return bad(
+                self,
+                format!("`{name}` takes plain arguments"),
+                c.span,
+                None,
+            );
+        }
+        if name == "ease" {
+            let (Some(Expression::StringLiteral(n)), Some(s), 2) =
+                (args.first(), args.get(1), args.len())
+            else {
+                return bad(
+                    self,
+                    "`ease` takes a curve's name and a progress from 0 to 1: `ease(\"out(3)\", s)`"
+                        .into(),
+                    c.span,
+                    None,
+                );
+            };
+            let n = n.value.as_str().unwrap_or("");
+            let Some(e) = Ease::token(n)
+                .or_else(|| Ease::named(n))
+                .filter(|e| *e != Ease::Bezier)
+            else {
+                return bad(
+                    self,
+                    format!("`{n}` is not an ease"),
+                    args[0].span(),
+                    Some("a curve such as \"out(3)\", \"inOutSine\", \"outBack(1.4)\", linear, smooth, hold, or a motion token \"{md.sys.motion.spring.…}\"".into()),
+                );
+            };
+            let s = self.lower(s, spec, el)?;
+            return Some(Expr::Ease(Arc::new(e), Box::new(s)));
+        }
+        let Some(own) = self.own.clone() else {
+            return bad(
+                self,
+                format!("`{name}` reads this value's own keyframes, and it has none"),
+                c.span,
+                Some(format!(
+                    "write the keys and the expression together: {{ keys: [{{ at: 0, value: 0 }}, {{ at: 1, value: 100 }}], expr: (value, t) => {name}(…) }}"
+                )),
+            );
+        };
+        if name == "valueAt" {
+            if args.len() != 1 {
+                return bad(
+                    self,
+                    "`valueAt` takes a time: `valueAt(t - 0.2)`".into(),
+                    c.span,
+                    None,
+                );
+            }
+            let at = self.lower(args[0], spec, el)?;
+            return Some(Expr::KeysAt(own, Box::new(at)));
+        }
+        // loopOut(mode = "cycle", segments = 0)
+        if args.len() > 2 {
+            return bad(
+                self,
+                format!("`{name}` takes a mode and how many segments: `{name}(\"cycle\", 0)`"),
+                c.span,
+                None,
+            );
+        }
+        let how = match args.first() {
+            None => Some(Loop::Cycle),
+            Some(Expression::StringLiteral(m)) => Loop::named(m.value.as_str().unwrap_or("")),
+            Some(_) => None,
+        };
+        let Some(how) = how else {
+            let sug = match args.first() {
+                Some(Expression::StringLiteral(m)) => {
+                    closest(m.value.as_str().unwrap_or(""), &Loop::NAMES)
+                        .map(|n| format!("did you mean \"{n}\"?"))
+                }
+                _ => None,
+            };
+            return bad(
+                self,
+                format!("`{name}` loops as \"cycle\", \"pingpong\", \"offset\" or \"continue\""),
+                args[0].span(),
+                sug,
+            );
+        };
+        let segments = match args.get(1) {
+            None => Some(0),
+            Some(x) => number(x)
+                .filter(|n| *n >= 0.0 && n.fract() == 0.0)
+                .map(|n| n as usize),
+        };
+        let Some(segments) = segments else {
+            return bad(
+                self,
+                format!(
+                    "`{name}`'s second argument is how many segments to loop, a whole number (0: all)"
+                ),
+                args[1].span(),
+                None,
+            );
+        };
+        Some(Expr::Loop(own, how, name == "loopOut", segments))
+    }
+
+    /// `{ keys: [...], expr: (value, t) => value + wiggle(2, 30) }`: keyframes a person drags, and an expression that
+    /// changes what they give (`value`) at every time
+    fn keyed(&mut self, o: &ObjectExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
+        let shape = "a value with keyframes under an expression is { keys: [{ at: 0, value: 0 }, …], expr: (value, t) => … }";
+        let (mut keys, mut expr) = (None, None);
+        for prop in &o.properties {
+            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                self.error(
+                    "not-literal",
+                    shape,
+                    prop.span(),
+                    Some(el),
+                    Some(spec.name),
+                    None,
+                );
+                return None;
+            };
+            match (key_name(&prop.key).as_str(), unparen(&prop.value)) {
+                ("keys", Expression::ArrayExpression(a)) => keys = Some(a),
+                ("expr", Expression::ArrowFunctionExpression(f)) => expr = Some(f),
+                (other, v) => {
+                    let sug =
+                        closest(other, &["keys", "expr"]).map(|n| format!("did you mean `{n}`?"));
+                    self.error(
+                        "bad-expression",
+                        shape,
+                        v.span(),
+                        Some(el),
+                        Some(spec.name),
+                        sug,
+                    );
+                    return None;
+                }
+            }
+        }
+        let (Some(keys), Some(expr)) = (keys, expr) else {
+            self.error(
+                "bad-expression",
+                shape,
+                o.span,
+                Some(el),
+                Some(spec.name),
+                None,
+            );
+            return None;
+        };
+        let Param::Keys(keys) = self.keys(keys, spec, el, path)? else {
+            return None;
+        };
+        self.own = Some(Arc::new(keys));
+        let out = self.arrow(expr, spec, el, path);
+        self.own = None;
+        out
+    }
+
     fn lower(&mut self, x: &Expression, spec: &Spec, el: &str) -> Option<Expr> {
         let bad = |c: &mut Self, msg: &str, span: Span, sug: Option<String>| {
             c.error("bad-expression", msg, span, Some(el), Some(spec.name), sug);
@@ -2879,6 +3151,13 @@ impl Compiler<'_, '_> {
                     .rev()
                     .find(|(n, _)| n == i.name.as_str())
                     .map(|(_, e)| e.clone())
+            }
+            Expression::Identifier(i) if i.name == "value" && self.own.is_some() => {
+                Some(Expr::Keys(self.own.clone()?))
+            }
+            Expression::Identifier(i) if i.name == "duration" || i.name == "start" => {
+                let (start, duration) = self.clip.last().copied().unwrap_or((0.0, 5.0));
+                Some(Expr::Num(if i.name == "start" { start } else { duration }))
             }
             Expression::Identifier(i) if i.name == "t" => Some(Expr::T),
             Expression::Identifier(i) if i.name == "i" => Some(Expr::I),
@@ -2963,13 +3242,16 @@ impl Compiler<'_, '_> {
                 Some(Expr::Num(std::f64::consts::PI))
             }
             Expression::Identifier(i) => {
-                let mut names = vec!["t", "i", "PI"];
+                let mut names = vec!["t", "i", "PI", "duration", "start"];
+                if self.own.is_some() {
+                    names.push("value");
+                }
                 names.extend(self.scope.iter().map(|d| d.name));
                 let sug = closest(&i.name, &names).map(|s| format!("did you mean `{s}`?"));
                 bad(
                     self,
                     &format!(
-                        "`{}` is not known here; an expression sees only `t` (seconds), `i` (the copy's index), `PI` and a component's declared parameters",
+                        "`{}` is not known here; an expression sees `t` (seconds), `i` (the copy's index), `PI`, `start` and `duration` (its clip's), `value` (under keyframes) and a component's declared parameters",
                         i.name
                     ),
                     i.span,
@@ -3052,6 +3334,9 @@ impl Compiler<'_, '_> {
                 if name == "wiggle" {
                     return self.wiggle(c, spec, el);
                 }
+                if matches!(name, "valueAt" | "loopOut" | "loopIn" | "ease") {
+                    return self.time_call(name, c, spec, el);
+                }
                 let text = match name {
                     "len" => Some(TextFn::Len),
                     "empty" => Some(TextFn::Empty),
@@ -3120,7 +3405,7 @@ impl Compiler<'_, '_> {
             }
             other => bad(
                 self,
-                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, noise, wiggle, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
+                "an expression may use numbers, `t`, `PI`, + - * / %, comparisons, && || !, `c ? a : b`, parentheses, the functions sin, cos, abs, min, max, floor, pow, sqrt, clamp, mix, rand, noise, wiggle, ease(name, s), `start` and `duration`, under keyframes `value`, valueAt, loopOut and loopIn, keyframes (`[{ at, value }, …]`) and `size(\"id\").x` (y, w, h): where a row lays an element and how big it is",
                 other.span(),
                 None,
             ),
@@ -6069,6 +6354,98 @@ export default (
         let src = FILM.replace("duration={4}", r#"duration={4} theme="night" seed="teal""#);
         let codes: Vec<_> = compile(&src).diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes, ["bad-value", "bad-value"]);
+    }
+
+    #[test]
+    fn an_expression_reads_its_keys_loops_and_eases() {
+        let with = |x: &str| FILM.replace("x={960}", &format!("x={{{x}}}"));
+        let card = |src: &str| {
+            let out = compile(src);
+            assert!(
+                out.diagnostics
+                    .iter()
+                    .all(|d| d.severity != Severity::Error),
+                "{:?}",
+                out.diagnostics
+            );
+            let comp = out.comp.unwrap();
+            comp.nodes.into_iter().find(|n| n.id == "card").unwrap()
+        };
+        let keys = "keys: [{ at: 0, value: 0 }, { at: 1, value: 100 }]";
+        // keyframes under an expression: `value` is what they give, and they stay draggable
+        let src = with(&format!("{{ {keys}, expr: (value, t) => value + 10 }}"));
+        assert_eq!(card(&src).num("x", 0.5, 0.0), 60.0);
+        let moved = write_back(&src, "card/x/keys/1/value", 200.0).unwrap();
+        assert!(moved.contains("{ at: 1, value: 200 }"), "{moved}");
+        assert_eq!(card(&moved).num("x", 0.5, 0.0), 110.0);
+        // loops past the last key, and before the first
+        let n = card(&with(&format!(
+            "{{ {keys}, expr: (value, t) => loopOut(\"cycle\") }}"
+        )));
+        assert!((n.num("x", 1.5, 0.0) - 50.0).abs() < 1e-9);
+        let n = card(&with(&format!(
+            "{{ {keys}, expr: (value, t) => loopOut(\"pingpong\", 1) }}"
+        )));
+        assert!((n.num("x", 1.25, 0.0) - 75.0).abs() < 1e-9);
+        let n = card(&with(&format!(
+            "{{ {keys}, expr: (value, t) => loopIn(\"continue\") }}"
+        )));
+        assert!((n.num("x", -1.0, 0.0) + 100.0).abs() < 1e-6);
+        // the keys at another time: a trail half a second behind
+        let n = card(&with(&format!(
+            "{{ {keys}, expr: (value, t) => value - valueAt(t - 0.5) }}"
+        )));
+        assert!((n.num("x", 0.75, 0.0) - 50.0).abs() < 1e-9);
+        // a curve by name over a progress
+        let n = card(&with("t => 100 * ease(\"out(4)\", clamp(t, 0, 1))"));
+        assert!((n.num("x", 0.5, 0.0) - 93.75).abs() < 1e-9);
+        let n = card(&with(
+            "t => ease(\"{md.sys.motion.spring.expressive.spatial.fast}\", t)",
+        ));
+        assert_eq!(n.num("x", 2.0, 0.0), 1.0);
+        // its clip's start and duration: the composition's, or the group's it is in
+        assert_eq!(card(&with("t => duration - t")).num("x", 1.0, 0.0), 3.0);
+        let src = FILM
+            .replace(
+                r#"<Group id="titles" x={1080} y={500}>"#,
+                r#"<Group id="titles" x={1080} y={500} start={1} duration={2}>"#,
+            )
+            .replace(r#"size={64}"#, r#"size={t => duration * 10 + start}"#);
+        let comp = compile(&src).comp.unwrap();
+        let titles = comp.nodes.iter().find(|n| n.id == "titles").unwrap();
+        assert_eq!(titles.children[0].num("size", 0.0, 0.0), 21.0);
+    }
+
+    #[test]
+    fn an_expression_says_what_it_cannot_read() {
+        let with = |x: &str| FILM.replace("x={960}", &format!("x={{{x}}}"));
+        let wrong = |src: &str| -> Vec<(&'static str, Option<String>)> {
+            compile(src)
+                .diagnostics
+                .into_iter()
+                .filter(|d| d.severity == Severity::Error)
+                .map(|d| (d.code, d.suggestion))
+                .collect()
+        };
+        let d = wrong(&with("t => loopOut(\"cycle\")"));
+        assert_eq!(d[0].0, "bad-expression");
+        assert!(d[0].1.as_deref().unwrap().contains("keys:"), "{d:?}");
+        let keys = "keys: [{ at: 0, value: 0 }, { at: 1, value: 100 }]";
+        let d = wrong(&with(&format!(
+            "{{ {keys}, expr: (value, t) => loopOut(\"pingpng\") }}"
+        )));
+        assert_eq!(
+            d,
+            [("bad-expression", Some("did you mean \"pingpong\"?".into()))]
+        );
+        let d = wrong(&with("t => ease(\"wobble\", t)"));
+        assert_eq!(d[0].0, "bad-expression");
+        // under keys, `value` comes first
+        let d = wrong(&with(&format!("{{ {keys}, expr: t => t }}")));
+        assert_eq!(d[0].0, "bad-expression");
+        // `value` means nothing without keys
+        let d = wrong(&with("t => value"));
+        assert_eq!(d[0].0, "bad-expression");
     }
 
     #[test]
