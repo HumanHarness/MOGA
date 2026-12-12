@@ -99,7 +99,7 @@
     },
     {
       "name": "hono",
-      "version": "4.13.23",
+      "version": "5.0.1",
       "license": "MIT",
       "url": "https://github.com/honojs/hono"
     },
@@ -189,13 +189,13 @@
     },
     {
       "name": "pixelmatch",
-      "version": "5.3.0",
+      "version": "8.0.0",
       "license": "ISC",
       "url": "https://github.com/mapbox/pixelmatch"
     },
     {
       "name": "playwright",
-      "version": "1.65.0",
+      "version": "1.66.0",
       "license": "Apache-2.0",
       "url": "https://github.com/microsoft/playwright"
     },
@@ -236,12 +236,6 @@
       "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/path-browserify"
     },
     {
-      "name": "@types/pixelmatch",
-      "version": "5.2.6",
-      "license": "MIT",
-      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/pixelmatch"
-    },
-    {
       "name": "@types/pngjs",
       "version": "6.0.5",
       "license": "MIT",
@@ -255,7 +249,7 @@
     },
     {
       "name": "unpdf",
-      "version": "2.2.3",
+      "version": "3.1.0",
       "license": "MIT",
       "url": "https://github.com/unjs/unpdf"
     },
