@@ -4,9 +4,10 @@
 //! (docs/decisions/studio.md, "Live or baked").
 //!
 //!   moga-baked --list frames.txt --width 3840 --height 2160 --fps 30 [--threads 6] [--loops 1] [--vsync]
-//!   moga-baked --list frames.txt --width 3840 --height 2160 --decode-only [--fresh]
+//!   moga-baked --list frames.txt --width 3840 --height 2160 --decode-only [--fresh | --chunk-threads 8]
 //!
-//! `--fresh` decodes every frame into a new buffer with a new Zstandard context, to compare with keeping them.
+//! `--fresh` decodes every frame into a new buffer with a new Zstandard context, to compare with keeping them;
+//! `--chunk-threads` decodes each frame's chunks (MOG2) on that many threads at once, for how soon one frame is back.
 //!
 //! `frames.txt` names one frame file per line, in the film's order. As the WebView stage does
 //! (runtime/preview-frames.ts), a read starts only when it can arrive before its frame is due, and never more than
@@ -506,9 +507,10 @@ fn steps(v: &[baked::Steps]) -> serde_json::Value {
 
 /// `--decode-only`: every frame read and decoded on this one thread, one after another, with no window; what one
 /// decode costs when nothing else runs.
-fn decode_alone(files: &[String], size: usize, fresh: bool) -> Result<(), String> {
+fn decode_alone(files: &[String], size: usize, fresh: bool, spread: usize) -> Result<(), String> {
     let (mut read, mut all, mut each) = (vec![], vec![], vec![]);
     let mut decoder = baked::Decoder::new();
+    let mut more: Vec<baked::Decoder> = (1..spread).map(|_| baked::Decoder::new()).collect();
     let mut px = vec![0u8; size];
     for path in files {
         let t = Instant::now();
@@ -523,6 +525,8 @@ fn decode_alone(files: &[String], size: usize, fresh: bool) -> Result<(), String
         if fresh {
             // a new buffer and Zstandard context for every frame, as before buffers were kept
             baked::decode_timed(name, &bytes, size, &mut s).map(drop)
+        } else if spread > 1 {
+            spread_frame(name, &bytes, &mut px, &mut decoder, &mut more, &mut s)
         } else {
             decoder.decode_into(name, &bytes, &mut px, &mut s)
         }
@@ -534,11 +538,67 @@ fn decode_alone(files: &[String], size: usize, fresh: bool) -> Result<(), String
     let summary = serde_json::json!({
         "frames": files.len(),
         "freshBuffers": fresh,
+        "chunkThreads": spread,
         "readMs": ms(&read),
         "decodeMs": ms(&all),
         "decodeSteps": steps(&each),
     });
     println!("{summary}");
+    Ok(())
+}
+
+/// One frame's chunks spread over `1 + more.len()` threads (MOG2 frames have 8): how soon one frame is back when
+/// threads are free, as on a jump or the start of play. `steps` adds every chunk's time, so it is CPU, not latency.
+fn spread_frame(
+    name: &str,
+    bytes: &[u8],
+    px: &mut [u8],
+    first: &mut baked::Decoder,
+    more: &mut [baked::Decoder],
+    steps: &mut baked::Steps,
+) -> Result<(), baked::Miss> {
+    let t = Instant::now();
+    let frame = baked::open(name, bytes, px.len())?;
+    steps.checksum = t.elapsed().as_secs_f64() * 1e3;
+    // the frame's bands, cut from `px` in order
+    let mut bands = Vec::with_capacity(frame.chunks());
+    let mut rest = px;
+    let mut at = 0;
+    for k in 0..frame.chunks() {
+        let b = frame.band(k);
+        let (_, tail) = std::mem::take(&mut rest).split_at_mut(b.start - at);
+        let (band, tail) = tail.split_at_mut(b.len());
+        bands.push((k, band));
+        rest = tail;
+        at = b.end;
+    }
+    let threads = 1 + more.len();
+    let mut lanes: Vec<Vec<(usize, &mut [u8])>> = (0..threads).map(|_| vec![]).collect();
+    for (i, b) in bands.into_iter().enumerate() {
+        lanes[i % threads].push(b);
+    }
+    let frame = &frame;
+    let decoders = std::iter::once(first).chain(more.iter_mut());
+    let results: Vec<Result<baked::Steps, baked::Miss>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = decoders
+            .zip(lanes)
+            .map(|(d, lane)| {
+                scope.spawn(move || {
+                    let mut s = baked::Steps::default();
+                    for (k, band) in lane {
+                        d.chunk(frame, k, band, &mut s)?;
+                    }
+                    Ok(s)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for r in results {
+        let s = r?;
+        steps.zstd += s.zstd;
+        steps.unfilter += s.unfilter;
+    }
     Ok(())
 }
 
@@ -555,6 +615,7 @@ fn run() -> Result<(), String> {
         (None::<String>, 0u32, 0u32, 30.0, 6usize, 1usize, false);
     let mut decode_only = false;
     let mut fresh = false;
+    let mut spread = 1usize;
     while let Some(a) = args.next() {
         let mut num = || {
             args.next()
@@ -571,6 +632,7 @@ fn run() -> Result<(), String> {
             "--vsync" => vsync = true,
             "--decode-only" => decode_only = true,
             "--fresh" => fresh = true,
+            "--chunk-threads" => spread = (num()? as usize).max(1),
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -589,7 +651,7 @@ fn run() -> Result<(), String> {
         return Err(format!("{list} names no frames"));
     }
     if decode_only {
-        return decode_alone(&files, (width * height * 4) as usize, fresh);
+        return decode_alone(&files, (width * height * 4) as usize, fresh, spread);
     }
     let shared = Arc::new(Shared {
         files,
