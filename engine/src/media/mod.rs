@@ -228,6 +228,11 @@ pub trait Decoder {
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
+    /// Frame `index` when the playhead is waiting on it (a seek, a clip's first frame): as soon as it can be, on more
+    /// threads than one where its decoding splits (baked frames' chunks).
+    fn urgent(&mut self, index: usize) -> Result<Picture, Error> {
+        self.frame(index)
+    }
 }
 
 /// Frames that decode each on its own (baked preview frames): several decoded at once, each by a decoder of its own.
@@ -528,9 +533,11 @@ impl Media {
         if let Source::Ahead(r) = &mut clip.decoder {
             // the frame sampled ahead may already be past the cut's first (sampled once a drawn frame, the cut can
             // fall between two samples): pins already made for this cut, from earlier in it, are kept
+            // (for up to two seconds of the clip: a cut never shown, skipped by a seek, does not hold them for good)
+            let window = (2 * rate.num / rate.den.max(1)) as usize;
             if let Some(&first) = r.pinned().first()
                 && first <= index
-                && index <= first + 2 * AHEAD
+                && index <= first + window
             {
                 return;
             }
@@ -705,6 +712,7 @@ impl Media {
                             // thread never waits on a seek
                             None => {
                                 r.ask(here());
+                                r.urge(index);
                                 (*last, held.clone())
                             }
                         }
@@ -972,6 +980,21 @@ mod tests {
         assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
         // with the one before, in case the sample came a frame late
         assert_eq!(decoded.lock().unwrap()[..4], [39, 40, 41, 42]);
+    }
+
+    #[test]
+    fn an_export_reads_a_cut_ahead_too() {
+        let (mut m, _) = counted(400, 40, Pace::Every);
+        m.next_frame();
+        shown(&mut m, 0, 30.0);
+        m.next_frame();
+        m.next_frame();
+        m.preroll("c.mp4", 300, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(shown(&mut m, 300, 30.0), (300 % 256) as u8);
+        assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
     }
 
     #[test]

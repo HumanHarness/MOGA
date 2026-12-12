@@ -500,12 +500,19 @@ impl Export {
         let backend = encode::open(&gpu.device, &gpu.queue, &s, prefer)?;
         let mut encoder = encode::Encoder::new(&gpu.device, backend, &s);
         let open_ms = t0.elapsed().as_secs_f64() * 1e3;
+        let frames: Vec<_> = frames.collect();
         let count = frames.len();
+        // the clips a frame half a second on shows, read ahead while these are drawn and encoded, so a cut to one
+        // does not wait on a seek
+        let lead = (s.fps * 0.5).round().max(1.0) as usize;
         let t1 = Instant::now();
         let mut first = None;
-        for (n, frame) in frames {
+        for (i, &(n, frame)) in frames.iter().enumerate() {
             let base = *first.get_or_insert(n);
             let (prims, _) = painter.paint(frame);
+            if let Some(&(_, soon)) = frames.get(i + lead) {
+                painter.preroll(soon);
+            }
             gpu.draw(&prims, &view);
             encoder.frame(&gpu.device, &gpu.queue, target, n - base)?;
         }
