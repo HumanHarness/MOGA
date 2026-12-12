@@ -341,6 +341,17 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         return stops.filter((s) => !gone.has(Math.round(s.t * fps)));
       }),
   }),
+  rpcOperation('ease_keyframes', {
+    fr: 'FR1',
+    description:
+      "Set the ease into keyframes as picked on the timeline: each named by its element, value (element_params' name) and moment t (seconds from the element's start); ease shapes the move into each from the keyframe before it (a value's first keyframe has none to ease from, and keeps it for when one goes in before). Several values and elements in one change. Refused on a locked element. base: the version it was worked out on.",
+    mutates: true,
+    run: (ctx, i) =>
+      keyframesEdit(ctx, i.composition, i.keys, i.base, (stops, ts, fps) => {
+        const at = new Set(ts.map((t) => Math.round(t * fps)));
+        return stops.map((s) => (at.has(Math.round(s.t * fps)) ? { ...s, ease: i.ease } : s));
+      }),
+  }),
 ];
 
 /** Rewrites the keyframes of the values `keys` name, each value's at once (`next` from its stops and its picked

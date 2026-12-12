@@ -279,6 +279,21 @@ export const OPERATIONS: readonly Operation[] = [
     make: (s, e, r) => ({ op: 'delete_keyframes', input: { composition: s.name, keys: [pick(r, placedKeys(e!))] } }),
   },
   {
+    category: 'keyframe',
+    name: 'key-ease',
+    on: KINDS,
+    enabled: (_, e) => !!e && !e.locked && placedKeys(e).length > 0,
+    // the timeline's floating toolbar over picked keyframes (ease_keyframes): one of its eases
+    make: (s, e, r) => ({
+      op: 'ease_keyframes',
+      input: {
+        composition: s.name,
+        keys: [pick(r, placedKeys(e!))],
+        ease: pick(r, ['linear', [0.2, 0, 0, 1], [0.3, 0, 1, 1], '{md.sys.motion.spring.standard.spatial.default}']),
+      },
+    }),
+  },
+  {
     category: 'timing',
     name: 'move',
     on: KINDS,

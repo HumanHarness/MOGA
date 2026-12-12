@@ -417,3 +417,33 @@ test('move_keyframes and delete_keyframes: picked keyframes across values move b
   await run('set_layers', { composition: 'keys', elements: ['a'], locked: true });
   await assert.rejects(run('delete_keyframes', { composition: 'keys', keys: [{ element: 'a', value: 'opacity', t: 2.5 }] }), /locked/);
 });
+
+test('ease_keyframes: picked keyframes across values and elements take one ease, one change; refused on a locked element', async () => {
+  await put('eases', { version: 2, meta, elements: [shape('a', 0, 5), shape('b', 0, 5)] });
+  await run('set_param', { composition: 'eases', element: 'a', name: 'opacity', t: 1, value: 0.5 });
+  await run('set_param', { composition: 'eases', element: 'a', name: 'opacity', t: 2, value: 1 });
+  await run('set_param', { composition: 'eases', element: 'b', name: 'scale', t: 1, value: 2 });
+  await run('set_param', { composition: 'eases', element: 'b', name: 'scale', t: 3, value: 1 });
+  const easesOf = async (el: string, name: string) =>
+    ((await run('element_params', { composition: 'eases', element: el })).params.find((p: any) => p.name === name).stops ?? []).map((s: any) => [s.t, s.ease]);
+  const before = history.head(ctx.project)!.id;
+  await run('ease_keyframes', {
+    composition: 'eases',
+    ease: 'linear',
+    keys: [
+      { element: 'a', value: 'opacity', t: 2 },
+      { element: 'b', value: 'scale', t: 3 },
+    ],
+  });
+  assert.equal((await easesOf('a', 'opacity'))[1][1], 'linear');
+  assert.equal((await easesOf('b', 'scale'))[1][1], 'linear');
+  assert.notEqual((await easesOf('a', 'opacity'))[0][1], 'linear');
+  // one change, right after the last
+  const head = history.head(ctx.project)!;
+  assert.equal(head.op, 'ease_keyframes');
+  assert.equal(head.parent, before);
+  await run('ease_keyframes', { composition: 'eases', ease: [0.2, 0, 0, 1], keys: [{ element: 'a', value: 'opacity', t: 2 }] });
+  assert.deepEqual((await easesOf('a', 'opacity'))[1][1], [0.2, 0, 0, 1]);
+  await run('set_layers', { composition: 'eases', elements: ['b'], locked: true });
+  await assert.rejects(run('ease_keyframes', { composition: 'eases', ease: 'linear', keys: [{ element: 'b', value: 'scale', t: 1 }] }), /locked/);
+});

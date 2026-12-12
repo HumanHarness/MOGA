@@ -30,7 +30,7 @@ import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
 import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
-import { KeyChip, KeyHeader, KeyLane, keyRowsOf, toggleOpen } from './timeline-keys';
+import { KeyChip, KeyHeader, KeyLane, KeyToolbar, keyRowsOf, toggleOpen } from './timeline-keys';
 import { TimeRuler } from './timeline-ruler';
 import { opened, rows } from './timeline-rows';
 
@@ -138,6 +138,7 @@ function TimelinePane() {
             style={{ left: headWidth() + GAP + x(playhead()), pointerEvents: 'none' }}
             testID="timeline-playhead"
           />
+          <KeyToolbar left={(t) => headWidth() + GAP + x(t)} />
         </View>
       </View>
     </If>

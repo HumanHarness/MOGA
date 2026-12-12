@@ -3,7 +3,8 @@
 // short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows;
 // its type icon picks a label colour; its menu renames it, and a long name is cut in the middle; a press on the time
 // ruler moves the playhead; its chevron opens its keyframe rows, whose toggle puts a keyframe in and whose number field sets it, and the keyframe chip
-// then opens that value alone; its diamond dragged moves it, and Delete takes it out. Pictures land in out/studio-nsh/timeline-panel-*.png.
+// then opens that value alone; its diamond dragged moves it, and Delete takes it out;
+// its name picks all its keyframes, and with two picked a toolbar floats over them. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open (each test undoes its trim): nsh test --target web test/timeline-panel.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -139,7 +140,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('backspace');
     await app.wait(2000);
     expect(app.layout('id:timeline-key-intro-scale-0')).toBeNull();
-    for (let i = 0; i < 4; i++) {
+    // back, and a second keyframe at the playhead: the value's name picks both, the toolbar floats over them, and its
+    // delete takes both out
+    await app.keyboard.press('mod+z');
+    await app.wait(1500);
+    await app.press('id:timeline-key-toggle-intro-scale');
+    await app.waitFor('id:timeline-key-intro-scale-1', { timeout: 10000 });
+    expect(app.layout('id:timeline-key-toolbar')).toBeNull();
+    await app.press('id:timeline-key-name-intro-scale');
+    await app.waitFor('id:timeline-key-toolbar', { timeout: 3000 });
+    await app.wait(400);
+    await app.screenshot(out(`timeline-panel-key-toolbar-${colorScheme}`));
+    await app.press('id:timeline-key-delete');
+    await app.wait(2000);
+    expect(app.layout('id:timeline-key-intro-scale-0')).toBeNull();
+    for (let i = 0; i < 5; i++) {
       await app.keyboard.press('mod+z');
       await app.wait(1500);
     }
