@@ -411,3 +411,13 @@ shortcut.split:
   de: 'Gewähltes Element am Abspielkopf teilen'
   fr: "Couper l'élément choisi à la tête de lecture"
   pt: 'Dividir o elemento escolhido no cursor'
+shortcut.ripple_delete:
+  en: 'Delete what is picked and close the gap'
+  zh: '删除选中内容并合拢空隙'
+  zh-Hant: '刪除選取內容並合攏空隙'
+  ja: '選択を削除して隙間を詰める'
+  ko: '선택 항목을 삭제하고 빈틈 닫기'
+  es: 'Eliminar lo elegido y cerrar el hueco'
+  de: 'Auswahl löschen und Lücke schließen'
+  fr: 'Supprimer la sélection et refermer le vide'
+  pt: 'Excluir o escolhido e fechar o espaço'

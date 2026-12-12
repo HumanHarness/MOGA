@@ -284,6 +284,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   (`test/timeline-split.test.ts` compares every frame's props). Refused at or outside its edges, on a locked track or
   element, in a sequence, or on a composition nested inline, with the operation's words. The monkey's trim entry cuts
   too, a quarter of the time.
+- **Then (TB21).** Delete takes what is picked out through `delete_elements` (one change, one undo; the snack bar's
+  undo as before) instead of a raw patch, so a locked element or track and a stale `base` are refused.
+  Shift+Delete in a track composition is the ripple delete (`delete_elements { ripple }`): what comes after each on
+  its track and the tracks that sync moves earlier by its length, latest first, refused when it would move a locked
+  element or run two into each other; in a layer composition it deletes as Delete does. The monkey's trim entry
+  deletes now and then while the composition keeps a few elements, and cuts only where both parts keep a quarter
+  second.
 
 ## 7. Interactions
 

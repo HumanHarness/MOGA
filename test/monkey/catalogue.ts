@@ -183,14 +183,17 @@ const trims = (s: Scope, e: Layer): ['head' | 'tail', string][] => {
   return out;
 };
 
-/** The frames split_element can cut this element at ("<n>f" on the composition's clock), strictly inside it: none for
- * a composition nested inline or a part of a sequence, which it refuses. */
+/** The frames split_element can cut this element at ("<n>f" on the composition's clock), strictly inside it and
+ * leaving both parts at least a quarter second (the shortest the timing entries keep): none for a composition nested
+ * inline or a part of a sequence, which it refuses. */
 const cuts = (s: Scope, e: Layer): string[] => {
   if (e.elements || s.doc.sequence) return [];
   const fps = Number(s.doc.meta!.fps);
   const from = Math.round(sec(e.start) * fps),
     to = Math.round(endOf(s, e) * fps);
-  return to - from < 2 ? [] : [`${from + 1}f`, `${Math.round((from + to) / 2)}f`];
+  const least = Math.ceil(0.25 * fps);
+  if (to - from < 2 * least) return [];
+  return [...new Set([from + least, Math.round((from + to) / 2)])].map((f) => `${f}f`);
 };
 
 // ------------------------------------------------------------------ compositions
@@ -371,6 +374,8 @@ export const OPERATIONS: readonly Operation[] = [
     // As the timeline trims (trim_elements, docs/decisions/timeline.md §5): a whole number of frames, so it is exact at
     // any of the fixture's frame rates. Or, as B splits at the playhead (split_element), cut at a frame inside it.
     make: (s, e, r) => {
+      // now and then it goes instead (delete_elements), while the composition keeps a few others
+      if ((s.doc.elements ?? []).length > 3 && r() < 0.08) return { op: 'delete_elements', input: { composition: s.name, elements: [e!.id] } };
       const at = cuts(s, e!);
       if (at.length && (r() < 0.25 || !trims(s, e!).length)) return { op: 'split_element', input: { composition: s.name, element: e!.id, at: pick(r, at) } };
       const [edge, by] = pick(r, trims(s, e!));

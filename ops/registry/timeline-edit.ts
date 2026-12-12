@@ -277,6 +277,73 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
       return answer;
     },
   }),
+  rpcOperation('delete_elements', {
+    fr: 'FR1',
+    description:
+      "Delete elements as the timeline's Delete does, in one change (one undo brings them all back). ripple (Shift+Delete, track compositions only): what comes after each on every track that syncs (and its own) moves earlier by its length, closing the gap. Refused on a locked track or element (or, with ripple, when it would move a locked one or run an element into another), and for a part of a sequence. base: the version it was worked out on. Answers the elements deleted (and with ripple the ones it moved).",
+    mutates: true,
+    run(ctx, i) {
+      const raw = ctx.project.get('compositions', i.composition) as Doc;
+      const c = ctx.project.compiled({ composition: i.composition });
+      const { fps, bpm } = c.meta;
+      const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
+      const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
+      const tracks = isTrackComposition(raw);
+      if (i.ripple && !tracks) throw new Error('ripple is for track compositions: in a layer composition each element keeps its own time');
+      const trackOf = new Map((raw.tracks ?? []).map((t) => [t.id, t]));
+      const labels = trackLabels(raw.tracks ?? []);
+      const placed = placeAll(raw, fps, bpm, length);
+      const ids = [...new Set(i.elements.map((ref) => find(placed, ref).el.id))];
+      const lockedTrack = (el: Layer) => (el.track !== undefined ? trackOf.get(el.track)?.locked : false);
+      for (const id of ids) {
+        const t = placed.get(id)!;
+        if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: remove it from the sequence (edit_elements)`);
+        if (lockedTrack(t.el)) throw new Error(`"${id}" is on ${labels.get(t.el.track!)}, which is locked`);
+        if (t.el.locked) throw new Error(`"${id}" is locked: unlock it first (set_layers locked false)`);
+        if (i.ripple && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: a ripple delete takes elements on a track`);
+      }
+      // with ripple, what moves: every element on the tracks that sync (and its own) starting at or after a deleted one's end
+      const after = (doc: Doc, gone: Placed) =>
+        [...placeAll(doc, fps, bpm, length).values()].filter(
+          (x) =>
+            !ids.includes(x.el.id) &&
+            x.list === (doc.elements ?? []) &&
+            x.from >= gone.to &&
+            (x.el.track === gone.el.track || (x.el.track !== undefined && trackOf.get(x.el.track)?.sync !== false)),
+        );
+      const moved = new Map<string, TimedElement>();
+      mutateComposition(ctx, i.composition, (d) => {
+        checkBase(ctx.project, i.composition, i.base, (doc) => {
+          const ps = placeAll(doc, fps, bpm, length);
+          return ids.map((id) => {
+            const p = ps.get(id);
+            if (!p) return null;
+            const read = [p.from, p.to, p.el.track ?? null, !!p.el.locked];
+            return i.ripple ? [...read, after(doc, p).map((x) => [x.el.id, x.from, x.to, x.el.track])] : read;
+          });
+        });
+        const ps = placeAll(d, fps, bpm, length);
+        const gone = ids.map((id) => ps.get(id)!);
+        // latest first, so each shift is worked out on where the later ones already are
+        if (i.ripple)
+          for (const g of [...gone].sort((a, b) => b.from - a.from)) {
+            const by = g.to - g.from;
+            for (const x of after(d, placeAll(d, fps, bpm, length).get(g.el.id)!)) {
+              if (lockedTrack(x.el) || x.el.locked) throw new Error(`the ripple would move "${x.el.id}", which is locked`);
+              x.el.start = timeOf(x.from - by, fps);
+              if (x.el.end !== undefined) x.el.end = timeOf(x.to - by, fps);
+              moved.set(x.el.id, { element: x.el.id, start: (x.from - by) / fps, end: (x.to - by) / fps });
+            }
+          }
+        for (const g of gone) g.list.splice(g.list.indexOf(g.el), 1);
+        if (tracks) {
+          const overlap = trackIssues(d, fr).find((x) => x.rule === 'track/overlap');
+          if (overlap) throw new Error(`${overlap.message}: the ripple would run them into each other`);
+        }
+      });
+      return { elements: ids, ...(moved.size ? { moved: [...moved.values()] } : {}) };
+    },
+  }),
   rpcOperation('split_element', {
     fr: 'FR1',
     description:

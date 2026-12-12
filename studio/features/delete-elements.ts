@@ -1,13 +1,16 @@
 // Deleting what is picked on the preview (its right-click menu, the element list's, and the Delete key): the elements
-// leave the composition in one edit, as an agent removes them (patch_composition, one commit), so one undo brings them
-// all back; the snack bar that says so carries that undo. A nested composition picked as a whole goes the same way.
+// leave the composition in one edit (delete_elements, one commit), so one undo brings them all back; the snack bar that
+// says so carries that undo. A nested composition picked as a whole goes the same way. Shift+Delete in a track
+// composition is a ripple delete: what comes after on the tracks that sync closes the gap. A locked element or track is
+// refused, and so is a change against a version of the rows that another device or an agent changed since.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { here, type Win } from '../scope';
 import { composition, loadProject, refresh, selection, tell, tellError, type Selection } from '../store';
 import { picksOf } from './feedback';
 import { clearHover } from './element-hover';
+import { rows } from './timeline-rows';
 
 /** The element ids a delete would take out of the composition: the picked elements, or the nested composition picked. */
 export function deletable(s: Selection | null | undefined): string[] {
@@ -17,17 +20,17 @@ export function deletable(s: Selection | null | undefined): string[] {
   return s.scope === 'scene' && s.scene ? [s.scene] : [];
 }
 
-/** A JSON Pointer step for an id ("/" and "~" escaped, RFC 6901). */
-const step = (id: string) => id.replace(/~/g, '~0').replace(/\//g, '~1');
-
-/** Takes what is picked out of the composition in front, in one change, and lets the pick go. */
-export async function deletePicked() {
+/** Takes what is picked out of the composition in front, in one change, and lets the pick go. `ripple`: in a track
+ * composition, what comes after closes the gap (a layer composition deletes as usual). */
+export async function deletePicked(how: { ripple?: boolean } = {}) {
   const name = untracked(composition);
   const ids = deletable(untracked(selection));
   if (!name || !ids.length) return;
   const w = here();
+  const r = untracked(rows);
+  const ripple = !!how.ripple && r?.layout === 'tracks';
   try {
-    await op('patch_composition', { name, patch: ids.map((id) => ({ op: 'remove', path: `/elements/${step(id)}` })) }, w);
+    await rpc('delete_elements', { composition: name, elements: ids, ...(ripple ? { ripple } : {}), ...(r?.version ? { base: r.version } : {}) }, w);
   } catch (e) {
     return w.run(() => tellError((e as Error).message, e));
   }
