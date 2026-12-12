@@ -33,6 +33,7 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::core::{GUID, HSTRING, Interface};
 
 use super::readback::Readback;
+use super::sound::Step;
 use super::{Backend, Codec, Layout, Planes, Rate, Settings, Summary};
 use crate::colour::Output;
 
@@ -394,29 +395,27 @@ impl Sound {
                 };
                 let at = sample.GetSampleTime().unwrap_or(0);
                 let length = sample.GetSampleDuration().unwrap_or(0);
-                if at >= end {
-                    self.done = true;
-                    break;
-                }
-                // a sample that runs past the frame written is held for a later one (the resampled samples of a wav
-                // are long: written whole, the last ran 117 ms past the film's end on BEAR-PC); at the film's end it
-                // is cut below
-                if at + length > until && until < end {
-                    self.held = Some(sample);
-                    break;
-                }
-                if at + length > end {
-                    // the film ends inside this sample: only what comes before its end
-                    let block = 2 * AUDIO_CHANNELS;
-                    let keep = (((end - at) as f64 * bytes_per_tick) as u32) / block * block;
-                    let buffer = sample
-                        .ConvertToContiguousBuffer()
-                        .map_err(mf("the sound"))?;
-                    buffer.SetCurrentLength(keep).map_err(mf("the sound"))?;
-                    sample
-                        .SetSampleDuration(end - at)
-                        .map_err(mf("the sound"))?;
-                    self.done = true;
+                match super::sound::step(at, length, until, end) {
+                    Step::End => {
+                        self.done = true;
+                        break;
+                    }
+                    Step::Hold => {
+                        self.held = Some(sample);
+                        break;
+                    }
+                    Step::Cut { keep } => {
+                        // the film ends inside this sample: only what comes before its end
+                        let block = 2 * AUDIO_CHANNELS;
+                        let bytes = ((keep as f64 * bytes_per_tick) as u32) / block * block;
+                        let buffer = sample
+                            .ConvertToContiguousBuffer()
+                            .map_err(mf("the sound"))?;
+                        buffer.SetCurrentLength(bytes).map_err(mf("the sound"))?;
+                        sample.SetSampleDuration(keep).map_err(mf("the sound"))?;
+                        self.done = true;
+                    }
+                    Step::Write => {}
                 }
                 writer
                     .WriteSample(self.stream, &sample)

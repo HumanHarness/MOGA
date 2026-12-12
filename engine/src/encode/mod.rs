@@ -29,6 +29,7 @@ pub mod faststart;
 pub mod ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod readback;
+pub mod sound;
 #[cfg(windows)]
 pub mod windows;
 

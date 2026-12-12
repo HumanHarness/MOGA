@@ -284,4 +284,119 @@ mod tests {
         }
         let _ = std::fs::remove_file(&path);
     }
+
+    /// A random MP4's shape: a few free boxes around, `n` chunks of random sizes in the mdat, one or two tracks (one
+    /// HEVC), and the index before or after the media.
+    fn random_file(seed: u64) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut below = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        let chunks: Vec<Vec<u8>> = (0..1 + below(12))
+            .map(|i| {
+                (0..6 + below(300))
+                    .map(|j| (i * 31 + j * 7) as u8 | 1)
+                    .collect()
+            })
+            .collect();
+        let free = |n: u64| boxed(b"free", &vec![0; n as usize]);
+        let ftyp = boxed(b"ftyp", b"isom\0\0\0\0");
+        let lead = if below(2) == 0 {
+            free(below(40))
+        } else {
+            Vec::new()
+        };
+        let moov_first = below(2) == 0;
+        let tracks = 1 + below(2) as usize;
+        let mdat = boxed(b"mdat", &chunks.concat());
+        // the index's size does not depend on the offsets in it: build it once to learn where the media starts
+        let index = |base: u32| {
+            let mut traks = Vec::new();
+            let mut at = base;
+            let per = chunks.len().div_ceil(tracks);
+            for t in 0..tracks {
+                let mine = &chunks[(t * per).min(chunks.len())..((t + 1) * per).min(chunks.len())];
+                let mut stco = vec![0, 0, 0, 0];
+                stco.extend_from_slice(&(mine.len() as u32).to_be_bytes());
+                for c in mine {
+                    stco.extend_from_slice(&at.to_be_bytes());
+                    at += c.len() as u32;
+                }
+                let entry = boxed(if t == 0 { b"hvc1" } else { b"mp4a" }, &[0; 78]);
+                let stsd = boxed(b"stsd", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &entry].concat());
+                let stbl = boxed(b"stbl", &[stsd, boxed(b"stco", &stco)].concat());
+                traks.push(boxed(b"trak", &boxed(b"mdia", &boxed(b"minf", &stbl))));
+            }
+            boxed(
+                b"moov",
+                &[boxed(b"mvhd", &[0; 12]), traks.concat()].concat(),
+            )
+        };
+        let len = index(0).len();
+        let head = ftyp.len() + lead.len();
+        let data = if moov_first {
+            let moov = index((head + len + 8) as u32);
+            [ftyp, lead, moov, mdat, free(below(20))].concat()
+        } else {
+            let moov = index((head + 8) as u32);
+            [ftyp, lead, mdat, moov].concat()
+        };
+        (data, chunks)
+    }
+
+    /// Every chunk offset in a file's index, in order, and the bytes at each, `len` long.
+    fn every_chunk(data: &[u8], lens: &[usize]) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut from = 0;
+        while let Some(p) = data[from..].windows(4).position(|w| w == b"stco") {
+            let at = from + p + 4;
+            let n = u32::from_be_bytes(data[at + 4..at + 8].try_into().unwrap()) as usize;
+            for i in 0..n {
+                let o =
+                    u32::from_be_bytes(data[at + 8 + 4 * i..at + 12 + 4 * i].try_into().unwrap())
+                        as usize;
+                out.push(data[o..o + lens[out.len()]].to_vec());
+            }
+            from = at;
+        }
+        out
+    }
+
+    #[test]
+    fn a_monkey_never_finds_a_chunk_lost_or_the_index_behind() {
+        let path =
+            std::env::temp_dir().join(format!("faststart-monkey-{}.mp4", std::process::id()));
+        for seed in 1..=300u64 {
+            let (data, want) = random_file(seed);
+            let lens: Vec<usize> = want.iter().map(Vec::len).collect();
+            assert_eq!(
+                every_chunk(&data, &lens),
+                want,
+                "seed {seed}: the generator"
+            );
+            for extra in [Vec::new(), hdr10_boxes()] {
+                std::fs::write(&path, &data).unwrap();
+                faststart(&path, &extra).unwrap();
+                let out = std::fs::read(&path).unwrap();
+                let pos = |k: &[u8]| out.windows(4).position(|w| w == k).unwrap();
+                assert!(
+                    pos(b"moov") < pos(b"mdat"),
+                    "seed {seed}: the index is behind"
+                );
+                assert_eq!(out.len(), data.len() + extra.len(), "seed {seed}: the size");
+                assert_eq!(every_chunk(&out, &lens), want, "seed {seed}: a chunk moved");
+                // again: nothing left to do but what extra adds
+                faststart(&path, &[]).unwrap();
+                assert_eq!(
+                    std::fs::read(&path).unwrap(),
+                    out,
+                    "seed {seed}: not idempotent"
+                );
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+    }
 }
