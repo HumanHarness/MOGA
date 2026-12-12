@@ -2,7 +2,7 @@
 // touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export it, or publish
 // it (or everything picked) to the Marketplace.
 import { t as tr } from 'nsh/i18n';
-import { op, rpc, type Ref } from '../api';
+import { rpc, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { here, type Win } from '../scope';
@@ -104,11 +104,15 @@ export async function importRow(r: Row) {
     const from = r.project.id;
     const got = await w.run(() =>
       importFromProject(r.title, () =>
-        op<{ name: string }>('import_item', {
-          project: from,
-          kind: r.kind,
-          name: r.name,
-        }),
+        rpc(
+          'import_item',
+          {
+            project: from,
+            kind: r.kind as 'composition' | 'asset',
+            name: r.name,
+          },
+          w,
+        ),
       ),
     );
     await w.run(refresh);
@@ -230,16 +234,16 @@ export const menuOf = (r: Row) => (): MenuEntries => {
 /** What a library folder can hold (move_to_folder's kinds). */
 const FILED = new Set(['composition', 'asset', 'reference', 'template', 'example']);
 /** How each kind the library can delete is deleted (a commit each, which History brings back). */
-const DELETE: Partial<Record<string, (r: Row) => Promise<unknown>>> = {
-  composition: (r) => op('delete_composition', { name: r.name }),
-  asset: (r) => op('delete_asset', { name: r.name }),
-  reference: (r) => op('delete_reference', { path: r.name }),
-  example: (r) => rpc('remove_example', { id: r.name }),
+const DELETE: Partial<Record<string, (r: Row, w: Win) => Promise<unknown>>> = {
+  composition: (r, w) => rpc('delete_composition', { name: r.name }, w),
+  asset: (r, w) => rpc('delete_asset', { name: r.name }, w),
+  reference: (r, w) => rpc('delete_reference', { path: r.name }, w),
+  example: (r, w) => rpc('remove_example', { id: r.name }, w),
 };
 async function deleteRows(rows: Row[], w: Win) {
   try {
     for (const r of rows) {
-      await w.run(() => DELETE[r.kind]!(r));
+      await w.run(() => DELETE[r.kind]!(r, w));
       // what it was is gone from the preview too: its tabs close, its pins go
       if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') w.run(() => dropGone([{ kind: r.kind as Gone['kind'], name: r.name }]));
     }

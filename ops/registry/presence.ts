@@ -3,20 +3,11 @@
 // is how an agent points the person's Studio at what it means.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { S } from './inputs.ts';
 import { participants, readFiles, reportHere, type Report } from '../presence.ts';
 
 export { callStarts } from '../presence-agent.ts';
-
-const where = {
-  type: 'object',
-  properties: {
-    composition: { type: 'string' },
-    elements: { type: 'array', items: { type: 'string' }, maxItems: 200 },
-    t: { type: 'number', minimum: 0 },
-  },
-};
 
 export const PRESENCE_OPERATIONS: Operation[] = [
   {
@@ -31,22 +22,10 @@ export const PRESENCE_OPERATIONS: Operation[] = [
       return participants(ctx.project.dir);
     },
   },
-  {
-    name: 'presence_set',
+  rpcOperation('presence_set', {
     fr: 'FR1',
     description:
       "A Studio window says it is on the project, and where (presence lists it): id is the window's own, state here or looking, where the composition, picked elements and playhead; gone when it closes. Sent again every 15 s while the window shows; one not heard from for 30 s is away.",
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
-        name: { type: 'string', maxLength: 80 },
-        state: { type: 'string', enum: ['here', 'looking', 'editing'] },
-        where,
-        gone: { type: 'boolean' },
-      },
-    },
     run: (ctx, i) => {
       const r: Report = {
         id: `window-${i.id}`,
@@ -58,7 +37,7 @@ export const PRESENCE_OPERATIONS: Operation[] = [
       };
       return reportHere(ctx.project.dir, r);
     },
-  },
+  }),
   {
     name: 'show_in_studio',
     writes: true,

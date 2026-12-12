@@ -10,7 +10,7 @@ import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, ensureProject, flush, HOME, PROJECT, unloadedProjects } from './store.ts';
+import { boot, ensureProject, flush, HOME, keepThrough, PROJECT, unloadedProjects } from './store.ts';
 import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
@@ -33,8 +33,11 @@ let ctx: Context | null = null;
 const listeners = new Set<() => void>();
 
 /** Starts MOGA in the tab; `step` hears each part begin, for the loading tile's progress line. */
-export async function start(step: (s: 'worker' | 'project') => void = () => {}, o: { search?: string } = {}): Promise<{ fresh: boolean }> {
+export async function start(step: (s: 'worker' | 'project') => void = () => {}, o: { search?: string; app?: boolean } = {}): Promise<{ fresh: boolean }> {
   step('worker');
+  // the phone app's engine is the app's one copy of each project, so it keeps who it is to each room across the system
+  // ending it (sync.md#reconnect); a browser tab does not, since the other tabs share its storage
+  if (o.app) host.keep = keepThrough;
   // the page registers the service worker; the engine worker (engine-worker.ts) starts after it has
   if (typeof document !== 'undefined') await registerServiceWorker();
   // projects, provider settings and the library index live in the tab's MOGA home, kept with the project

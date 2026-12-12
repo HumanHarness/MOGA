@@ -16,6 +16,7 @@ pub mod path;
 pub mod tokens;
 
 mod m3e_colors;
+mod m3e_numbers;
 
 #[cfg(test)]
 mod golden;

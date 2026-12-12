@@ -15,7 +15,10 @@ import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
-import { op } from '../api';
+import type { RpcInput } from '../../core/operation-rpc.ts';
+import type { BundleKind } from '../../core/publish-rpc.ts';
+import { rpc } from '../api';
+import { here, type Win } from '../scope';
 import { info, refresh, tell } from '../store';
 import { account, Avatar, contentsLine, CoverPicker, Labeled, requireSignIn, type ChosenCover } from './account';
 import { loadOrgs, myOrgs } from './org-data';
@@ -24,7 +27,7 @@ import { descriptionOf, leftOutGroups, nameOf, publishable, type Picked as Picke
 /** What is being published: a component (tag), library items picked (items) or a library folder (folder) as a bundle,
  * or the whole project (whole). */
 const publishing = signal<{ tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole?: boolean; title: string } | null>(null);
-type BundleItem = { kind: 'composition' | 'component' | 'skill' | 'rule' | 'lut' | 'token' | 'media'; name: string };
+type BundleItem = { kind: BundleKind; name: string };
 /** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
 const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[]; brought?: string[] } | null>(null);
 const pubName = signal('');
@@ -46,13 +49,13 @@ const pubVisibility = signal<'private' | 'request'>('private');
  * its package is). */
 const pubSpace = signal('');
 /** Starts the tags from what the package would carry by default. */
-function startTags(target: { tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole_project?: boolean }) {
+function startTags(target: RpcInput<'package_tags'>, w: Win) {
   pubVisibility.set('private');
   // whose space it may go to: one's organizations, read again (one joined since shows)
   void loadOrgs();
   pubTags.set([]);
   pubTagDraft.set('');
-  op<{ tags: string[]; description?: string }>('package_tags', target).then(
+  rpc('package_tags', target, w).then(
     (r) => {
       pubTags.set(r.tags);
       // what describe said of a component starts its description, unless one was typed already
@@ -86,7 +89,7 @@ export function startPublish(tag: string, title: string, description = '') {
     pubVersion.set('1.0.0');
     pubDescription.set(description);
     pubError.set('');
-    startTags({ tag });
+    startTags({ tag }, here());
     publishing.set({ tag, title });
   });
 }
@@ -101,11 +104,9 @@ export function startPublishFolder(folder: string, title: string) {
     pubDescription.set('');
     pubError.set('');
     bundled.set(null);
-    startTags({ folder });
+    startTags({ folder }, here());
     publishing.set({ folder, title });
-    op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] }>('folder_bundle', { folder }).then(bundled.set, (e) =>
-      pubError.set((e as Error).message),
-    );
+    rpc('folder_bundle', { folder }, here()).then(bundled.set, (e) => pubError.set((e as Error).message));
   });
 }
 
@@ -127,11 +128,9 @@ export function startPublishItems(rows: PickedRow[]) {
     pubDescription.set(going.length === 1 ? descriptionOf(going[0]!) : tr('publish.items_description', { items: going.map((r) => r.title).join(join) }));
     pubError.set('');
     bundled.set(null);
-    startTags({ items });
+    startTags({ items }, here());
     publishing.set({ items, title });
-    op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[]; brought?: string[] }>('folder_bundle', { items }).then(bundled.set, (e) =>
-      pubError.set((e as Error).message),
-    );
+    rpc('folder_bundle', { items }, here()).then(bundled.set, (e) => pubError.set((e as Error).message));
   });
 }
 
@@ -153,7 +152,7 @@ export function startPublishWhole() {
     pubDescription.set(info()?.about ?? '');
     pubError.set('');
     pubComposition.set(info()?.compositions[0]?.name ?? null);
-    startTags({ whole_project: true });
+    startTags({ whole_project: true }, here());
     publishing.set({ whole: true, title: info()?.name ?? '' });
   });
 }
@@ -161,30 +160,38 @@ export function startPublishWhole() {
 async function publish() {
   const p = publishing();
   if (!p) return;
+  const w = here();
+  const composition = pubComposition();
   pubBusy.set(true);
   pubError.set('');
   try {
-    const r = await op<{ name: string; version: string; already?: boolean; visibility?: string; review?: string }>('hub_publish', {
-      ...(p.whole
-        ? { whole_project: true, ...(pubComposition() ? { composition: pubComposition() } : {}) }
-        : p.items
-          ? { items: p.items }
-          : p.folder
-            ? { folder: p.folder }
-            : { tag: p.tag }),
-      version: pubVersion().trim(),
-      ...(pubTitle().trim() ? { title: pubTitle().trim() } : {}),
-      ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
-      ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
-      ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
-      tags: pubTags(),
-      ...(pubVisibility() === 'request' && account()?.creator ? { request_public: true } : {}),
-      ...(pubSpace() ? { space: pubSpace() } : {}),
-    });
+    const r = await rpc(
+      'hub_publish',
+      {
+        ...(p.whole
+          ? { whole_project: true, ...(composition ? { composition } : {}) }
+          : p.items
+            ? { items: p.items }
+            : p.folder
+              ? { folder: p.folder }
+              : { tag: p.tag }),
+        version: pubVersion().trim(),
+        ...(pubTitle().trim() ? { title: pubTitle().trim() } : {}),
+        ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
+        ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
+        ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
+        tags: pubTags(),
+        ...(pubVisibility() === 'request' && account()?.creator ? { request_public: true } : {}),
+        ...(pubSpace() ? { space: pubSpace() } : {}),
+      },
+      w,
+    );
     publishing.set(null);
     const where = r.visibility !== 'private' ? 'account.published' : r.review === 'pending' ? 'account.published_pending' : 'account.published_private';
-    tell(tr(where, { name: r.name, version: r.version }));
-    void refresh();
+    w.run(() => {
+      tell(tr(where, { name: r.name, version: r.version }));
+      void refresh();
+    });
   } catch (e) {
     pubError.set((e as Error).message);
   } finally {

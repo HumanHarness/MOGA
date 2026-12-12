@@ -9,7 +9,7 @@ import { langSuffix } from './inputs.ts';
 import type { Project, Target } from '../project.ts';
 
 type Still = { frame: number; t: number; file: string };
-export const COVER = { type: 'boolean', description: 'A cover: kept, and drawn again only once what the frame shows changes' };
+export { COVER } from '../../core/frame-rpc.ts';
 
 /** Where plain stills of a target go. */
 export const stillsDir = (ctx: { outDir: string }, i: { asset?: string; composition?: string; lang?: string }) =>

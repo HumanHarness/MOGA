@@ -152,23 +152,12 @@ export const NOTE_OPERATIONS: Operation[] = [
       return feedbackState(ctx.project, i);
     },
   }),
-  {
-    name: 'mark_read',
+  rpcOperation('mark_read', {
     fr: 'FR7',
     writes: true,
     idempotent: true,
     description:
       'Mark review notes read (or unread again, unread: true) for you: by ids, or every note of a composition, or every note. inbox marks what it shows read by itself; this is for notes read elsewhere, or to keep one for later.',
-    input: {
-      type: 'object',
-      properties: {
-        ids: { type: 'array', items: { type: 'string' }, description: 'The notes' },
-        composition: { ...S.composition, description: 'Every note on this composition' },
-        on: { ...ON, description: 'Every note on this library item (kind:name)' },
-        all: { type: 'boolean', description: 'Every note in the project' },
-        unread: { type: 'boolean', description: 'Mark them unread instead' },
-      },
-    },
     run: (ctx, i) =>
       history.exclusive(ctx.project, async () => {
         const ids: string[] = i.ids?.length
@@ -179,7 +168,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         if (!ids.length) throw new Error('give ids, a composition, on, or all: true');
         return { marked: markRead(ctx.project, whoOf(ctx), ids, { unread: !!i.unread }), unread: !!i.unread };
       }),
-  },
+  }),
   rpcOperation('add_note', {
     fr: 'FR7',
     description:
@@ -191,10 +180,10 @@ export const NOTE_OPERATIONS: Operation[] = [
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const c = ctx.project.compiled({ composition: i.composition });
       // its clock: the element's it is about, else the nested composition on screen at t
-      const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
+      const on = i.element ? MG.timedOf(c, i.element) : MG.groupAtTime(c, i.t);
       if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
       const elements: string[] = [...new Set(i.elements ?? [])];
-      for (const l of elements) if (!MG.layerOf(c, l) && !MG.groupOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
+      for (const l of elements) if (!MG.timedOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
       if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;

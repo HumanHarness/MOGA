@@ -1,7 +1,9 @@
 // MOGA inside the phone app (DP9's engine page, web/src/engine.ts): on iOS and Android there is no `moga serve` to talk
 // to, so MOGA runs in a web view the app keeps out of sight (features/in-app-view.tsx) and the Studio's requests go to
 // it as messages instead of over HTTP. Everything that asks the server with `fetch` (operations, the event stream)
-// works unchanged: a request to IN_APP_ORIGIN is answered by that page, streamed back in pieces.
+// works unchanged: a request to IN_APP_ORIGIN is answered by that page, streamed back in pieces. The other way, the
+// page asks the app to send what its web view refuses: a model on the local network at a plain-http address
+// (web/src/app-net.ts), which the app's own fetch reaches.
 import { platform, signal, Storage } from 'nsh';
 import { note } from './log';
 
@@ -65,6 +67,7 @@ export function heard(data: string) {
     ms?: number;
     serviceWorker?: boolean;
     worker?: boolean;
+    net?: number;
   };
   try {
     m = JSON.parse(data);
@@ -72,10 +75,13 @@ export function heard(data: string) {
     return;
   }
   if (m.ready) {
+    // what the app sends for the page (app-net.ts), told each time the page has started (a reload forgets it)
+    post({ can: ['net'] });
     note('info', 'studio.in_app.ready', { data: { ms: m.ms ?? null, serviceWorker: m.serviceWorker ?? null, worker: m.worker ?? null } });
     return readyNow();
   }
   if (m.failed) return failEngine(m.failed);
+  if (typeof m.net === 'number') return void sendFor(m as NetAsk);
   const p = m.id === undefined ? undefined : pending.get(m.id);
   if (!p) return;
   if (m.head) p.head(m.head[0], m.head[1]);
@@ -85,6 +91,40 @@ export function heard(data: string) {
     p.end();
   }
 }
+
+type NetAsk = { net: number; method?: string; url?: string; headers?: Record<string, string>; body?: string; close?: true };
+const sending = new Map<number, AbortController>();
+/** A request the page asks the app to send (web/src/app-net.ts): a plain-http address, which its https web view
+ * refuses, sent by the app's own fetch with the whole answer handed back. Only http, and never MOGA in the app itself. */
+async function sendFor(a: NetAsk) {
+  if (a.close) return sending.get(a.net)?.abort();
+  const url = a.url ?? '';
+  if (!url.startsWith('http:') || url.startsWith(IN_APP_ORIGIN)) return post({ net: a.net, error: `the app sends only plain-http addresses, not ${url}` });
+  const stop = new AbortController();
+  sending.set(a.net, stop);
+  try {
+    const r = await fetch(url, { method: a.method ?? 'GET', headers: a.headers, body: a.body ? unb64(a.body) : undefined, signal: stop.signal });
+    const headers: Record<string, string> = {};
+    r.headers.forEach((v, k) => (headers[k] = v));
+    const body = new Uint8Array(await r.arrayBuffer());
+    post({ net: a.net, status: r.status, headers, body: b64(body) });
+  } catch (e) {
+    if (stop.signal.aborted) return;
+    const error = (e as Error).message || String(e);
+    note('warn', 'studio.in_app.net_failed', { data: { host: hostOf(url), error } });
+    post({ net: a.net, error });
+  } finally {
+    sending.delete(a.net);
+  }
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+};
 
 /** `fetch`, answered by MOGA in the app for IN_APP_ORIGIN and by the network for anything else. */
 export function inAppFetch(network: typeof fetch): typeof fetch {

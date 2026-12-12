@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 import { current, get, show, type Author, type Commit } from './history.ts';
 import * as history from './history.ts';
+import { compiles } from './history-check.ts';
 
 type Obj = Record<string, unknown>;
 type Step = { key: string } | { id: string };
@@ -169,6 +170,8 @@ export function revert(p: Project, id: string, author: Author): { commit: Commit
     );
     throw new Error(`cannot take back "${commit.message}" cleanly; nothing was changed:\n${lines.join('\n')}`);
   }
+  // what it writes must still compile, as an edit must (a dur taken back from a part of a sequence made since)
+  compiles(p, new Map([...writes].map(([f, text]) => [f, text === null || !f.endsWith('.json') ? undefined : JSON.parse(text)])));
   for (const [f, text] of writes) {
     const abs = path.join(p.dir, f);
     if (text === null) fs.rmSync(abs, { force: true });

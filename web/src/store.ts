@@ -96,6 +96,20 @@ async function writeOpfs(root: FileSystemDirectoryHandle, rel: string, data: Uin
     console.warn('[moga] this browser cannot write to OPFS; the project is kept in memory for this visit', err);
   }
 }
+/** Writes a small file and resolves once it is in browser storage to stay, not at the next mirror: what live sync keeps
+ * of who this copy is before a change goes out (ops/live-sync.ts host.keep, the phone app's engine). Rejects when the
+ * browser cannot write to OPFS, so live sync stops keeping it instead of trusting a record that was never written. */
+export async function keepThrough(abs: string, text: string): Promise<void> {
+  const data = new TextEncoder().encode(text);
+  fs.writeFileSync(abs, data);
+  await alone(async () => {
+    if (!canCreateWritable && writerBroken) throw new Error('this browser cannot write to OPFS');
+    const root = await opfs();
+    await writeOpfs(root, abs.slice(ROOT.length + 1), data);
+    if (!canCreateWritable && writerBroken) throw new Error('this browser cannot write to OPFS');
+    remember(abs, data);
+  });
+}
 async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
   try {
     const { dir, name } = await dirFor(root, rel, false);

@@ -7,7 +7,7 @@
 // (close-project.ts) before the operation stops the reply and lets go of the project (close: true).
 import { Clipboard, platform } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, rpc, WEB, type ProjectEntry } from '../api';
+import { rpc, WEB, type ProjectEntry } from '../api';
 import { askFirst, askName } from '../ui/ask';
 import type { MenuEntries } from '../ui/menu';
 import { info, tellError } from '../store';
@@ -221,10 +221,11 @@ export function cloudMenu(
         ...spaces.orgs.filter((o) => o.id !== p.space && (!from || from.role !== 'member')),
       ]
     : [];
-  const move = (space: string) =>
-    void op('cloud_move', { id: p.id, space }).then(
-      () => moved?.(),
-      (e: Error) => tellError(e.message, e),
+  // the request, the reload and a refusal stay in the window whose menu it was
+  const move = (space: string, w = here()) =>
+    void rpc('cloud_move', { id: p.id, space }, w).then(
+      () => w.run(() => moved?.()),
+      (e: Error) => w.run(() => tellError(e.message, e)),
     );
   return [
     { label: tr('cloud.open'), icon: 'folder-open', onSelect: () => void open(), testID: `cloud-menu-open-${p.id}` },

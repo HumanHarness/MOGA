@@ -9,7 +9,8 @@
 //   sizes, measured once when a composition of that size opens in the tab: a 4K film in a 1920 × 1080 window at 2x
 //   bakes whole, at 1x it bakes at 0.5; a 1080p film in a 1440 × 900 window at 1x bakes at 0.75. Resizing the preview,
 //   its panels or the window later bakes nothing again (every size would be a new key for every frame); a preview
-//   shown larger than that draws the baked frame scaled. Lower resolutions reduce the bake further and also reduce the
+//   shown more than 1.15 times the composition's size (a 1080p film on a 4K screen at 2x) bakes at that size instead,
+//   up to twice it, and keeps it once it has, so its baked frames look as sharp as the live page. Lower resolutions reduce the bake further and also reduce the
 //   pixels a live code layer is asked to draw, independently of its on-screen size. Export stays full.
 // - Whether the seconds ahead of the playhead bake while it plays (bake-preview.ts; on by default on a Mac, `false` in
 //   `moga.bake-while-playing` turns it off, with no control yet), so each time through plays smoother: on an M3 with
@@ -17,7 +18,7 @@
 //   second 35, 54 and 60 fps (46 with it off); with full blur it bakes too slowly to catch up (#679).
 // - How much disk the baked seconds may take (Settings): past it the least recently used go (ops/registry/bake.ts).
 import { pixelRatio, platform, signal, Storage, untracked, windowSize } from 'nsh';
-import { bakeScaleFor, bakeSize, PREVIEW_SCALES } from '../../core/bake-scale.ts';
+import { bakeScaleFor, bakeSize, ENLARGE_FROM, PREVIEW_SCALES } from '../../core/bake-scale.ts';
 import { perScope, scoped, scopedComputed } from '../scope';
 import { timeline } from '../store';
 
@@ -56,8 +57,23 @@ export const windowShare = scopedComputed(() => {
   windowShares().set(key, share);
   return share;
 });
+// In this window, the largest share past ENLARGE_FROM each composition size was shown at, in any tab: kept, so shrinking
+// back or another tab's smaller preview bakes nothing again.
+const enlarged = new Map<string, number>();
+/** The share the preview shows the composition at once that is more than ENLARGE_FROM times its size (a 1080p film on
+ * a 4K screen at 2x): its seconds then bake at that size, not enlarged from the composition's (at most 2). */
+export const enlargedShare = scopedComputed(() => {
+  const film = timeline();
+  if (!film?.width || !film.height) return 0;
+  const key = `${film.width}x${film.height}`;
+  const seen = enlarged.get(key) ?? 0;
+  const share = Math.min(2, shownFit()()?.share ?? 0);
+  if (share <= ENLARGE_FROM || share <= seen) return seen;
+  enlarged.set(key, share);
+  return share;
+});
 /** The size the preview's seconds are baked at. */
-export const bakeScale = scopedComputed(() => bakeScaleFor(windowShare(), previewScale()));
+export const bakeScale = scopedComputed(() => bakeScaleFor(Math.max(windowShare(), enlargedShare()), previewScale()));
 /** The numbers behind the quality chip, once the frame has been measured. */
 export const bakeDetails = scopedComputed(() => {
   const fit = shownFit()();

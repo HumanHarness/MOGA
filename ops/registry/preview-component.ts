@@ -8,34 +8,15 @@ import { readProjectComponents } from '../components.ts';
 import { trimRect, trimStills } from '../ink.ts';
 import { PNG } from 'pngjs';
 import fs from 'node:fs';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import { MG } from '../project.ts';
 import { contactSheet } from '../render.ts';
 import { rel } from './inputs.ts';
 
-export const PREVIEW_COMPONENT: Operation = {
-  name: 'preview_component',
+export const PREVIEW_COMPONENT: Operation = rpcOperation('preview_component', {
   fr: 'FR4',
   description:
     'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), in a 1920×1080 frame, with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]). Unset, they come from its schema\'s "x-moga-preview" { w, h, x?, y?, attrs, anim, dur } (how the Hub\'s live preview and its packed cover show it: write one before publishing), else it covers the whole frame and every animatable number of a project component runs from its minimum to its maximum (else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
-  input: {
-    type: 'object',
-    required: ['tag'],
-    properties: {
-      tag: { type: 'string' },
-      attrs: { type: 'object', description: 'Props, as an element sets them' },
-      anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
-      dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, description: 'Seconds (default: its x-moga-preview dur, else 2)' },
-      frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
-      w: { type: 'number', minimum: 16, maximum: 1920, description: 'Its box (default: its x-moga-preview w, else the whole frame)' },
-      h: { type: 'number', minimum: 16, maximum: 1080, description: 'Its box (default: its x-moga-preview h, else the whole frame)' },
-      theme: { enum: ['light', 'dark', 'both'], default: 'both' },
-      trim: {
-        type: 'boolean',
-        description: 'Cut each frame to what it draws (the same 16:9 box for every frame of a theme, with a margin), so a small component fills a card',
-      },
-    },
-  },
   positional: ['tag'],
   image: true,
   run: async (ctx, i) => {
@@ -69,7 +50,7 @@ export const PREVIEW_COMPONENT: Operation = {
     }
     return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
   },
-};
+});
 
 /** How wide a cut frame is drawn at least, when its part of the frame is narrower: a card's cover (the library's, the
  * Hub's at up to 2 MB) stays sharp at twice a card's width. */

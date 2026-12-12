@@ -1,13 +1,13 @@
 // Following an orchestrator (store.ts follow): its assignments report back on their own, so while it is open the list
 // keeps them current and it is followed while any of them works.
-import { op, working, type Chat, type ChatSummary } from './api';
+import { rpc, working, type Chat, type ChatSummary } from './api';
 export { working };
 import type { Win } from './scope';
 
 /** Puts an orchestrator's assignments, as they are now, in the chat list; whether any of them is still working. */
 export async function assignmentsWorking(c: Chat, w: Win, chats: { (): ChatSummary[]; set(v: ChatSummary[]): void }): Promise<boolean> {
   if (!c.orchestrator) return false;
-  const kids = (await op<ChatSummary[]>('list_chats', {}, w)).filter((x) => x.parent === c.id);
+  const kids = (await rpc('list_chats', {}, w)).filter((x) => x.parent === c.id);
   if (kids.length) w.run(() => chats.set([...chats().filter((x) => x.parent !== c.id), ...kids]));
   return kids.some((x) => x.status === 'running');
 }

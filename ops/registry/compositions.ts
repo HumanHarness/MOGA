@@ -9,17 +9,15 @@ import { CAMERA, cameraEdit, cardsStayBeside, elementOf, evenSides, formatSize, 
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Compiled, Doc, Layer } from '../../core/types.ts';
-import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
+import { ICON, LABEL } from '../../core/composition-rpc.ts';
 import { CLEAR } from '../../core/ground.ts';
+import { resolveSequences } from '../../core/sequence.ts';
 import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
 import { TAGS_INPUT, tagMade } from './library-filing.ts';
 import { NEST_ELEMENTS } from './nest-elements.ts';
 import { upgradeCompositions } from '../separate-compositions.ts';
-
-const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
-const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default layers)' };
 
 /**
  * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
@@ -33,6 +31,18 @@ export function outerTime(p: Record<string, unknown>, from: number, to: number, 
   if (into < 0 && p.loop && len > 0) into += len;
   const at = Math.round((from + (Number(p.start) || 0) + Math.max(0, into) / rate) * fps) / fps;
   return Math.max(from, Math.min(at, Math.max(from, to - 1 / fps)));
+}
+
+/** In a composition whose parts play one after another, a sound takes no turn: it sits over the part playing at `at`
+ * (attach), from that moment into it, for dur or to the part's end. */
+function attachedAt(d: Doc, at: number, dur: number | undefined): Pick<Layer, 'attach' | 'dur'> {
+  const fps = d.meta?.fps ?? 30;
+  const parts = (resolveSequences(structuredClone(d)).elements ?? []).filter((l) => !l.attach);
+  if (!parts.length) throw new Error('the composition plays its parts one after another (sequence) and has none yet: a sound sits over a part');
+  const secs = (t: unknown) => parseFloat(String(t)) / fps;
+  const part = parts.findLast((l) => secs(l.start) <= at + 1e-9) ?? parts[0]!;
+  const into = +Math.max(0, at - secs(part.start)).toFixed(4);
+  return { attach: { to: part.id, ...(into ? { at: into } : {}) }, ...(dur !== undefined ? { dur } : {}) };
 }
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
@@ -66,54 +76,24 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return put;
     },
   },
-  {
-    name: 'put_composition',
+  rpcOperation('put_composition', {
     idempotent: true,
     fr: 'FR1',
     description:
       'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and each composition is an independent definition in compositions/<name>.json. Place it with a composition element that names it. In a project using independent files, a tree submitted in one call writes each embedded definition to its own file. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['name', 'composition'],
-      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] }, tags: TAGS_INPUT },
-    },
     positional: ['name'],
     run: (ctx, i) => {
-      const doc = mutateComposition(ctx, i.name, () => i.composition, true);
+      const doc = mutateComposition(ctx, i.name, () => i.composition as unknown as Doc, true);
       tagMade(ctx.project, 'composition', i.name, i.tags);
       return doc;
     },
-  },
-  {
-    name: 'new_composition',
+  }),
+  rpcOperation('new_composition', {
     fr: 'FR1',
     description:
       'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration) and holds no element yet. Its `background` is "transparent" unless given: nothing is painted behind its elements (an MP4 shows black there; WebM and ProRes keep the transparency), so when it will be exported as an MP4, consider a colour token such as {md.sys.color.surface}. Nest it in another composition with nest_composition. A small part (a 40×40 icon, a looping badge) is a composition of its own size too, made once and nested wherever it shows.',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: S.name,
-        title: { type: 'string' },
-        format: S.format,
-        orientation: S.orientation,
-        width: S.side,
-        height: S.side,
-        fps: { ...S.fps, default: 30 },
-        duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
-        theme: { enum: ['light', 'dark'], default: 'light' },
-        background: {
-          type: 'string',
-          default: CLEAR,
-          description: 'What it paints behind its elements: "transparent" (nothing), a colour token such as {md.sys.color.surface}, or a colour',
-        },
-        label: LABEL,
-        icon: ICON,
-        tags: TAGS_INPUT,
-      },
-    },
     positional: ['name'],
     run: (ctx, i) => {
       if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
@@ -141,19 +121,13 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       tagMade(ctx.project, 'composition', i.name, i.tags);
       return { name: i.name, meta: doc.meta };
     },
-  },
-  {
-    name: 'set_format',
+  }),
+  rpcOperation('set_format', {
     idempotent: true,
     fr: 'FR1',
     description:
       "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.",
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: { composition: S.composition, format: S.format, orientation: S.orientation, width: S.side, height: S.side, fps: S.fps },
-    },
     positional: ['composition'],
     run: (ctx, i) => {
       const cur = ctx.project.compiled({ composition: i.composition }).meta;
@@ -164,7 +138,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       });
       return { composition: i.composition, meta: doc.meta };
     },
-  },
+  }),
   {
     name: 'set_label',
     idempotent: true,
@@ -366,7 +340,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     name: 'add_sound',
     fr: 'FR1',
     description:
-      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound already plays with it (its props volume, fadeIn, fadeOut, muted): never add its file here too, or it plays twice.",
+      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); in a composition whose parts play one after another (sequence) it takes no turn: it sits over the part playing at `at` (attach), to that part's end unless dur; volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound already plays with it (its props volume, fadeIn, fadeOut, muted): never add its file here too, or it plays twice.",
     mutates: true,
     input: {
       type: 'object',
@@ -410,8 +384,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         element = {
           id,
           type: 'audio',
-          ...(at ? { start: at } : {}),
-          ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}),
+          ...(d.sequence ? attachedAt(d, at ?? 0, dur) : { ...(at ? { start: at } : {}), ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}) }),
           props: { ...sound, src: mediaRef(ctx.project.dir, src) },
         };
         (d.elements ??= []).push(element);
@@ -419,27 +392,11 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return { composition, element };
     },
   },
-  {
-    name: 'patch_composition',
+  rpcOperation('patch_composition', {
     fr: 'FR1',
     description:
       'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item\'s id instead of its index, and an element\'s id or name finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). Give each element you add a short name people would call it ("name": "标题"), unique in the composition: tools take it wherever they take an id. A nested composition\'s transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris, ink, slide, cover, uncover, cube, flip, split, clock, wipe or zoom-through (taste says what each does on the frame).',
     mutates: true,
-    input: {
-      type: 'object',
-      required: ['name', 'patch'],
-      properties: {
-        name: { ...S.name, description: 'Composition name' },
-        patch: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['op', 'path'],
-            properties: { op: { enum: ['add', 'replace', 'remove', 'test'] }, path: { type: 'string' }, value: {} },
-          },
-        },
-      },
-    },
     positional: ['name'],
     run: (ctx, i) =>
       mutateComposition(ctx, i.name, (d) => {
@@ -457,7 +414,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
           (i.patch as PatchOp[]).map((o) => ({ ...o, path: path(o.path) })),
         );
       }),
-  },
+  }),
   {
     name: 'move_element',
     fr: 'FR1',
@@ -506,7 +463,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
+      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too; null removes one). Values may be token refs like "{md.sys.color.primary}".',
     mutates: true,
     input: {
       type: 'object',
@@ -533,7 +490,10 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         for (const x of each) {
           const l = elementOf(d, x.element);
           if (CAMERA.test(x.element)) cameraEdit(x, d);
-          l.props = { ...l.props, ...x.props };
+          // null removes a prop, as edit_elements takes it
+          const props: Record<string, unknown> = { ...l.props, ...x.props };
+          for (const [k, v] of Object.entries(x.props ?? {})) if (v === null) delete props[k];
+          l.props = props as Layer['props'];
         }
       });
     },

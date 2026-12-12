@@ -8,9 +8,10 @@
 //     late answer about the service before never lands on the one picked since.
 // Kept free of the UI so it can be tested alone (test/provider-setup.test.ts).
 import { machine, type Table } from '../../core/machine.ts';
+import type { Need } from '../../core/model-rpc.ts';
 
 /** What a service still lacks, as set_provider names it (agent/providers.ts Need). */
-export type Need = 'service' | 'key' | 'url' | 'model';
+export type { Need };
 
 export type Setup =
   | { s: 'editing' }

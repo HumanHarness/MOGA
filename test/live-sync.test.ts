@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { commitOf, LiveSync, writes, type Agreed, type Socket } from '../ops/live-sync.ts';
+import { LOOK_MS } from '../ops/live-stamps.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
 import { joinedAs, LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
@@ -20,22 +21,9 @@ async function settle() {
 async function until(cond: () => boolean, ms = 5000) {
   for (const end = Date.now() + ms; !cond() && Date.now() < end;) await tick();
 }
-/** Watches a copy's folder for live sync, once the watcher reports writes: FSEvents starts a moment after fs.watch
- * returns, and a write made before then is never reported. A file in out/, which live sync does not carry, shows when. */
-async function watching(sync: LiveSync): Promise<() => void> {
-  const probe = path.join(sync.dir, 'out', 'watch-probe');
-  fs.mkdirSync(path.dirname(probe), { recursive: true });
-  let seen = false;
-  const stop = writes.watch(sync.dir, (abs) => {
-    if (abs === probe) seen = true;
-    sync.noteWrite(abs);
-  });
-  for (const end = Date.now() + 10_000; !seen && Date.now() < end;) {
-    fs.writeFileSync(probe, String(Date.now()));
-    await until(() => seen, 200);
-  }
-  assert.ok(seen, 'the folder watcher started');
-  return stop;
+/** How a copy hears of writes in its folder (ops/live-sync.ts writes.watch): an operation's signal, at once. */
+function watching(sync: LiveSync): () => void {
+  return writes.watch(sync.dir, (abs) => sync.noteWrite(abs));
 }
 
 function memoryRoom(owner = 'u1', keep = LOG) {
@@ -174,6 +162,36 @@ test('a change in one copy shows in the other, and back', async () => {
   await settle();
   assert.deepEqual(read(one.dir, 'locales/en.json'), { Launch: 'Launch' });
   assert.equal(one.status().rev, two.status().rev);
+  one.stop();
+  two.stop();
+});
+
+test('a write the watcher never reported goes with the next thing heard in the folder', async () => {
+  const { one, two } = await pair();
+  // a burst of writes on a Mac: the watcher reports the operation's lock, not the files it wrote or removed
+  const c = structuredClone(comp);
+  c.scenes[0]!.layers[0]!.props.x = 70;
+  fs.writeFileSync(path.join(one.dir, 'compositions/main.json'), JSON.stringify(c, null, 2) + '\n');
+  fs.mkdirSync(path.join(one.dir, 'locales'), { recursive: true });
+  fs.writeFileSync(path.join(one.dir, 'locales/en.json'), JSON.stringify({ Launch: 'Go' }) + '\n');
+  one.noteWrite(path.join(one.dir, 'history', 'lock'));
+  await settle();
+  assert.equal(read(two.dir, 'compositions/main.json').scenes[0].layers[0].props.x, 70);
+  assert.deepEqual(read(two.dir, 'locales/en.json'), { Launch: 'Go' });
+  fs.rmSync(path.join(one.dir, 'locales/en.json'));
+  one.noteWrite(path.join(one.dir, 'history', 'lock'));
+  await settle();
+  assert.equal(fs.existsSync(path.join(two.dir, 'locales/en.json')), false);
+  one.stop();
+  two.stop();
+});
+
+test('a write nothing at all was heard of (every event lost) goes within a few seconds', async () => {
+  const { one, two } = await pair();
+  fs.mkdirSync(path.join(one.dir, 'locales'), { recursive: true });
+  fs.writeFileSync(path.join(one.dir, 'locales/fr.json'), JSON.stringify({ Launch: 'Lancer' }) + '\n');
+  await until(() => fs.existsSync(path.join(two.dir, 'locales/fr.json')), LOOK_MS + 2000);
+  assert.deepEqual(read(two.dir, 'locales/fr.json'), { Launch: 'Lancer' });
   one.stop();
   two.stop();
 });
@@ -356,15 +374,15 @@ test('an offline edit over a newer value another device set meanwhile wins, both
 
 test('a file changed outside MOGA (an editor, git) is sent, and what the room wrote here is not sent back', async () => {
   const { one, two } = await pair();
-  const stop = [await watching(one), await watching(two)];
-  // an editor saves the composition on the first computer: nothing tells live sync but the folder
+  const stop = [watching(one), watching(two)];
+  // an editor saves the composition on the first computer: nothing tells live sync; it finds it by its stamp
   const edited = structuredClone(comp);
   edited.meta.title = 'saved in an editor';
   fs.writeFileSync(path.join(one.dir, 'compositions/main.json'), JSON.stringify(edited, null, 2) + '\n');
-  await until(() => read(two.dir, 'compositions/main.json').meta.title === 'saved in an editor');
+  await until(() => read(two.dir, 'compositions/main.json').meta.title === 'saved in an editor', LOOK_MS + 2000);
   assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'saved in an editor');
-  // the second computer's watcher saw the room's write too: nothing goes back, so the revision stays
-  await new Promise((r) => setTimeout(r, 200));
+  // the second computer's look sees the room's write too: nothing goes back, so the revision stays
+  await new Promise((r) => setTimeout(r, LOOK_MS + 500));
   await settle();
   const rev = one.status().rev;
   assert.equal(two.status().rev, rev);

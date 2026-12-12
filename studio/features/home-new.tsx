@@ -9,7 +9,7 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { dialogBox } from '../ui/dialog';
-import { op, rpc, WEB } from '../api';
+import { rpc, WEB } from '../api';
 import { uiLocale } from '../store';
 import { here, scoped, type Win } from '../scope';
 import { account } from './account';
@@ -57,7 +57,7 @@ async function make() {
       at === 'cloud' || at.startsWith('org:')
         ? (win: Win) => {
             win.run(() => busy.set(true));
-            void op('cloud_save', at === 'cloud' ? {} : { space: at.slice(4) }, win)
+            void rpc('cloud_save', at === 'cloud' ? {} : { space: at.slice(4) }, win)
               .catch(() => {})
               .finally(() => win.run(() => (busy.set(false), cloudStatusNow())));
           }

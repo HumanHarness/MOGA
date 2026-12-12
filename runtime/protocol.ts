@@ -40,7 +40,8 @@ export type Stage = {
    * time painted (default: the time painted last).
    */
   load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
-  refreshBake(): void;
+  /** Reads the baked index again; with keys (bake_status's, runtime/baked.ts) takes them, null drops them. */
+  refreshBake(keys?: import('./baked.ts').HandedKeys | null): void;
   frameParts(parts: import('../core/preview-frames.ts').PreviewFrames[] | null, replace?: boolean): void;
   /** Updates layer geometry for a pick on a frame the preview showed from a baked segment. */
   inspectFrame(t?: number): void;
@@ -50,6 +51,8 @@ export type Stage = {
   keep(ids: string[]): void;
   /** Frames painted, elements painted and those painted as the frame before, since the page loaded (runtime/diag.ts). */
   readonly tally: { frames: number; painted: number; still: number };
+  /** What each element cost since costs(true) (runtime/diag.ts costs); costs(false) stops counting. */
+  costs(on?: boolean): Record<string, ElementCost>;
   /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
   play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
   /** Stops playing and returns the time of the frame on screen. */
@@ -81,6 +84,10 @@ export type Stage = {
   /** Every time a layer starts, at any depth, in the composition's seconds (once injected). */
   starts?: () => number[];
 };
+
+/** One element's cost over the frames profiled: frames painted, ms of the stage's own work, ms a code layer's page took to
+ * draw, frames whose box came out as the frame before. */
+export type ElementCost = { n: number; ms: number; waitMs: number; still: number };
 
 declare global {
   interface Window {

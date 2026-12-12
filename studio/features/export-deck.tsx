@@ -1,7 +1,7 @@
 // HTML is a presentation download, not a video job: it always carries one whole composition.
 import { Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
+import { rpc } from '../api';
 import { here, scoped } from '../scope';
 import { exportPath } from '../file-url';
 import { exportDestination } from './folder';
@@ -61,7 +61,7 @@ export async function exportDeck(composition: string, file: string, theme: 'ligh
     const dest = await exportDestination();
     if (!dest) return;
     const out = dest.to ? exportPath(dest.to, name) : `out/${name}`;
-    const r = await op<{ out: string }>('export_html', { composition, theme, out, allow_components: allowComponents }, w);
+    const r = await rpc('export_html', { composition, theme, out, allow_components: allowComponents }, w);
     await w.run(() => deliverExport(dest.to ? out : r.out));
     w.run(done);
   } catch (error) {

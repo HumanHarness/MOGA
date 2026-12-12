@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, stillInProject, fileUrl, rpc, op, outUrl, working } from '../api';
+import { base, stillInProject, fileUrl, rpc, outUrl, working } from '../api';
 import {
   chat,
   error,
@@ -643,7 +643,7 @@ function stillOf(composition: string, t: number): string | undefined {
   const file = signal<string | undefined>(undefined);
   cache.set(k, file);
   // perf: once per still (by project, composition, time and theme)
-  void op<{ file: string }[]>('still', { composition, theme, t: [t] })
+  void rpc('still', { composition, theme, t: [t] }, here())
     .then(([f]) => file.set(f?.file))
     .catch(() => undefined);
   return file();

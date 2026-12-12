@@ -5,11 +5,11 @@
 import { signal, Text, View, Clipboard } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
-import { op, WEB } from '../api';
+import { rpc, WEB } from '../api';
+import type { Check } from '../../core/diagnostics-rpc.ts';
 import { withRef } from '../log';
 import { t as tr } from 'nsh/i18n';
 
-export type Check = { id: 'node' | 'chromium' | 'ffmpeg'; ok: boolean; detail: string; need: string; fix?: string; fixable?: boolean };
 type Report = { ok: boolean; checks: Check[] };
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -24,7 +24,7 @@ export async function loadDoctor(fix = false) {
   if (WEB) return;
   if (fix) fixing.set(true);
   try {
-    report.set(await op<Report>('doctor', fix ? { fix } : {}));
+    report.set(await rpc('doctor', fix ? { fix } : {}));
     problem.set('');
   } catch (e) {
     problem.set(withRef(e));

@@ -12,7 +12,8 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
-import { op } from '../api';
+import { rpc } from '../api';
+import { here, type Win } from '../scope';
 import { tell, tellError } from '../store';
 import { size } from './imports';
 import { OrgStateNote } from './org-billing';
@@ -26,21 +27,23 @@ const shown = signal<Org | null>(null);
 const busy = signal('');
 const bytes = (n: number) => (n <= 0 ? '0 GB' : n < 1024 ? '1 KB' : size(n));
 
-async function act<T>(key: string, run: () => Promise<T>, done?: (r: T) => string) {
+/** Runs one action on an organization: its notice, or why it failed, goes to the window it was pressed in. */
+async function act<T>(key: string, run: (w: Win) => Promise<T>, done?: (r: T) => string) {
+  const w = here();
   busy.set(key);
   try {
-    const r = await run();
-    if (done) tell(done(r));
+    const r = await run(w);
+    if (done) w.run(() => tell(done(r)));
     return r;
   } catch (e) {
-    tellError((e as Error).message, e);
+    w.run(() => tellError((e as Error).message, e));
   } finally {
     busy.set('');
   }
 }
 
 const openOrg = async (id: string) => {
-  const o = await act(`open-${id}`, () => op<Org>('hub_org', { id }));
+  const o = await act(`open-${id}`, (w) => rpc('hub_org', { id }, w));
   if (o) shown.set(o);
 };
 const refresh = (o: Org | { left: string } | { deleted: true } | undefined) => {
@@ -227,12 +230,8 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
                         size="sm"
                         disabled={!!busy()}
                         onPress={() =>
-                          void act(`role-${m.id}`, () =>
-                            op<Org>('hub_org_role', {
-                              id: o().id,
-                              user: m.id,
-                              role: m.role === 'admin' ? 'member' : 'admin',
-                            }),
+                          void act(`role-${m.id}`, (w) =>
+                            rpc('hub_org_role', { id: o().id, user: m.id, role: m.role === 'admin' ? 'member' : 'admin' }, w),
                           ).then(refresh)
                         }
                         testID={`org-toggle-admin-${m.id}`}
@@ -245,11 +244,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
                         onPress={() =>
                           void act(
                             `remove-${m.id}`,
-                            () =>
-                              op<Org>('hub_org_remove', {
-                                id: o().id,
-                                user: m.id,
-                              }),
+                            (w) => rpc('hub_org_remove', { id: o().id, user: m.id }, w),
                             () => tr('orgs.removed', { name: m.name }),
                           ).then(refresh)
                         }
@@ -278,14 +273,7 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
                       label={tr('orgs.revoke')}
                       size="sm"
                       disabled={!!busy()}
-                      onPress={() =>
-                        void act(`revoke-${i.id}`, () =>
-                          op<Org>('hub_org_revoke', {
-                            id: o().id,
-                            invitation: i.id,
-                          }),
-                        ).then(refresh)
-                      }
+                      onPress={() => void act(`revoke-${i.id}`, (w) => rpc('hub_org_revoke', { id: o().id, invitation: i.id }, w)).then(refresh)}
                       testID={`org-revoke-${i.email}`}
                     />
                   ) : null}
@@ -308,13 +296,14 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
             variant="text"
             size="sm"
             disabled={!!busy()}
-            onPress={() =>
+            onPress={() => {
+              const { id, name } = o();
               void act(
                 'delete',
-                () => op<{ deleted: true }>('hub_org_delete', { id: o().id }),
-                () => tr('orgs.deleted', { name: o().name }),
-              ).then(refresh)
-            }
+                (w) => rpc('hub_org_delete', { id }, w),
+                () => tr('orgs.deleted', { name }),
+              ).then(refresh);
+            }}
             testID="org-delete"
           />
         ) : (
@@ -324,13 +313,14 @@ function OrgView(props: { o: Org; me: string | undefined; go: (to: 'billing') =>
             variant="text"
             size="sm"
             disabled={!!busy()}
-            onPress={() =>
+            onPress={() => {
+              const { id, name } = o();
               void act(
                 'leave',
-                () => op<{ left: string }>('hub_org_leave', { id: o().id }),
-                () => tr('orgs.left', { name: o().name }),
-              ).then(refresh)
-            }
+                (w) => rpc('hub_org_leave', { id }, w),
+                () => tr('orgs.left', { name }),
+              ).then(refresh);
+            }}
             testID="org-leave"
           />
         )}

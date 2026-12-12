@@ -2,7 +2,7 @@
 // element changed (diff-card moves), one was added (diff-new) and one removed (diff-old), and opens that version in the
 // compare tab as History's row would. diff-rows.test.tsx looks at the element list's change colours on it. F7 deletes it.
 import { keymap } from 'nsh';
-import { op, type Commit } from '../api';
+import { rpc, type Commit } from '../api';
 import { loadProject, loadVersions, openTab, versions } from '../store';
 import { openCompare } from '../features/review';
 import '../App';
@@ -22,8 +22,8 @@ const BEFORE = { version: 2, meta, elements: [title, card(520), box('diff-old', 
 const AFTER = { version: 2, meta, elements: [title, card(820), box('diff-new', 400, '{md.sys.color.secondary-container}')] };
 
 async function seed() {
-  await op('put_composition', { name: NAME, composition: BEFORE });
-  await op('put_composition', { name: NAME, composition: AFTER });
+  await rpc('put_composition', { name: NAME, composition: BEFORE });
+  await rpc('put_composition', { name: NAME, composition: AFTER });
   await loadProject();
   await loadVersions();
   const c = versions().find((v: Commit) => v.changes.some((x) => x.path.includes(NAME)));
@@ -35,7 +35,7 @@ keymap.bind(
   {
     f6: () => void seed(),
     // the project is shared with the other tests: the composition goes when the test is done
-    f7: () => void op('delete_composition', { name: NAME }).then(() => loadProject()),
+    f7: () => void rpc('delete_composition', { name: NAME }).then(() => loadProject()),
   },
   { when: 'always' },
 );

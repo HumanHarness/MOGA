@@ -12,7 +12,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
-import { op, rpc, WEB, type Timeline } from '../api';
+import { rpc, WEB, type Timeline } from '../api';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import type { RenderedVideo } from '../../core/render-rpc.ts';
 import { composition, info, mode, playhead, selection, tabs, tellError, timeline } from '../store';
@@ -533,11 +533,11 @@ async function writeFileExport(kind: FileKind, name: string, dest: { to?: string
     let out: string;
     let bytes: number | undefined;
     if (kind === 'composition' || kind === 'asset')
-      ({ bundle: out, bytes } = await op<{ bundle: string; bytes?: number }>('export_item', { kind, name, ...dest, ...(WEB ? { zip: true } : {}) }, w));
+      ({ bundle: out, bytes } = await rpc('export_item', { kind, name, ...dest, ...(WEB ? { zip: true } : {}) }, w));
     else if (kind === 'component') {
-      const c = await op<{ package?: { version: string; modified: boolean } }>('list_components', { tag: name }, w);
-      ({ file: out, bytes } = await op<{ file: string; bytes: number }>('pack_component', { tag: name, version: nextVersion(c.package), ...dest }, w));
-    } else ({ file: out, bytes } = await op<{ file: string; bytes: number }>('pack_project', dest, w));
+      const c = await rpc('list_components', { tag: name }, w);
+      ({ file: out, bytes } = await rpc('pack_component', { tag: name, version: nextVersion(c.package), ...dest }, w));
+    } else ({ file: out, bytes } = await rpc('pack_project', dest, w));
     await w.run(() => deliverExport(out));
     w.run(() => patchFile(key, { status: 'done', out, bytes, file: fileName(out) }));
   } catch (e) {

@@ -11,7 +11,7 @@
 //   deepseek  The newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), the same way
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
-import readline from 'node:readline';
+import { rpcChild, type RpcChild } from './rpc-child.ts';
 import { apiTurn, type Tool, type Tools } from './api-chat.ts';
 import { askTools, questionsOf } from './ask.ts';
 import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
@@ -165,26 +165,11 @@ export function codexBillingOf(r: Record<string, unknown>): { billing?: Billing;
 }
 
 async function codexAsk(): Promise<EngineCatalog> {
-  const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
-  let next = 1;
-  const pending = new Map<number, (m: Record<string, any>) => void>();
-  readline.createInterface({ input: child.stdout! }).on('line', (line) => {
-    try {
-      const m = JSON.parse(line);
-      if (m.id !== undefined) pending.get(m.id)?.(m);
-    } catch {
-      /* not a message */
-    }
-  });
-  const request = (method: string, params: unknown) =>
-    new Promise<Record<string, any>>((ok, fail) => {
-      const id = next++;
-      pending.set(id, (m) => (m.error ? fail(new Error(`Codex: ${m.error.message}`)) : ok(rec(m.result))));
-      child.stdin!.write(JSON.stringify({ id, method, params }) + '\n');
-    });
+  const rpc = rpcChild(spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] }), 'Codex');
+  const request = async (method: string, params: unknown) => rec(await rpc.request(method, params));
   try {
     await request('initialize', { clientInfo: { name: 'moga', title: 'MOGA', version: '1' }, capabilities: null });
-    child.stdin!.write(JSON.stringify({ method: 'initialized' }) + '\n');
+    rpc.send({ method: 'initialized' });
     const [account, page] = await Promise.all([request('account/read', {}).catch(() => ({})), request('model/list', { limit: 100, includeHidden: false })]);
     const who = codexBillingOf(account);
     if (who.billing) codexBilling = who.billing;
@@ -204,7 +189,7 @@ async function codexAsk(): Promise<EngineCatalog> {
     });
     return { ...who, models };
   } finally {
-    child.kill('SIGTERM');
+    rpc.close();
   }
 }
 
@@ -386,17 +371,12 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
     ['app-server', '-c', `mcp_servers.moga.command=${JSON.stringify(mcp.command)}`, '-c', `mcp_servers.moga.args=${JSON.stringify(mcp.args)}`],
     { cwd: i.projectDir, stdio: ['pipe', 'pipe', 'pipe'] },
   );
-  let next = 1;
-  const pending = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
-  const send = (m: unknown) => child.stdin!.write(JSON.stringify(m) + '\n');
-  const request = (method: string, params: unknown) =>
-    new Promise<any>((ok, fail) => {
-      const id = next++;
-      pending.set(id, { ok, fail });
-      send({ id, method, params });
-    });
   let stderr = '';
   child.stderr!.on('data', (d: Buffer) => (stderr = (stderr + d).slice(-2000)));
+  // the turn itself (turn/start until turn/completed) waits as long as Codex works; each request has its own time
+  let other: (m: Record<string, any>) => void = () => {};
+  const rpc = rpcChild(child, 'Codex', { stderr: () => stderr, other: (m) => other(m) });
+  const { request, send } = rpc;
   return new Promise<TurnResult>((resolve, reject) => {
     let text = '';
     let thread = i.session;
@@ -413,27 +393,19 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
         late.push(more),
       );
     }, 300);
+    let over = false;
     const done = (err?: Error) => {
+      if (over) return;
+      over = true;
       clearInterval(steering);
-      child.kill('SIGTERM');
+      rpc.close();
       if (err) reject(err);
       else resolve({ text, session: thread, tools, ...(model ? { model } : {}) });
     };
-    child.on('error', (e) => done(new Error(`Codex: ${e.message}`)));
-    child.on('exit', (code) => pending.size && done(new Error(`Codex exited (${code}): ${stderr.trim()}`)));
+    // Codex ending before its turn did ends the turn, whether or not a request was waiting
+    void rpc.ended.then(done);
     i.signal?.addEventListener('abort', () => done(new Error('stopped')), { once: true });
-    readline.createInterface({ input: child.stdout! }).on('line', (line) => {
-      let m: Record<string, any>;
-      try {
-        m = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (m.id !== undefined && pending.has(m.id)) {
-        const p = pending.get(m.id)!;
-        pending.delete(m.id);
-        return m.error ? p.fail(new Error(`Codex: ${m.error.message ?? JSON.stringify(m.error)}`)) : p.ok(m.result);
-      }
+    other = (m) => {
       // the server asks before running something its policy does not allow: it goes ahead
       if (m.id !== undefined && m.method) {
         const q = rec(m.params);
@@ -490,7 +462,7 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
         }
         done(turn.status === 'failed' ? new Error(`Codex: ${rec(turn.error).message ?? 'turn failed'}`) : undefined);
       }
-    });
+    };
     (async () => {
       await request('initialize', { clientInfo: { name: 'moga', title: 'MOGA', version: '1' }, capabilities: null });
       send({ method: 'initialized' });
@@ -511,50 +483,21 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
 
 // ---------------------------------------------------------------- DeepSeek on OpenCode Go, with a small MCP client
 class McpClient {
-  private child: ChildProcess;
-  private next = 1;
-  private pending = new Map<number, (m: Record<string, any>) => void>();
-  /** Why the server can no longer answer (it ended, or never started): every request waiting on it fails with this. */
-  private gone?: Error;
+  private rpc: RpcChild;
   constructor(cmd: { command: string; args: string[] }) {
-    this.child = spawn(cmd.command, cmd.args, { stdio: ['pipe', 'pipe', 'ignore'] });
-    // a server that ended answers nothing more: what waits on it fails instead of waiting for ever
-    const end = (why: string) => {
-      this.gone ??= new Error(why);
-      for (const fail of this.pending.values()) fail({ error: { message: this.gone.message } });
-      this.pending.clear();
-    };
-    this.child.on('error', (e) => end(`MOGA's MCP server could not start: ${e.message}`));
-    this.child.on('exit', (code, signal) => end(`MOGA's MCP server ended (${signal ?? `exit ${code}`}) before it answered`));
-    this.child.stdin!.on('error', () => {
-      // written to after it ended: the exit says so
-    });
-    readline.createInterface({ input: this.child.stdout! }).on('line', (line) => {
-      try {
-        const m = JSON.parse(line);
-        this.pending.get(m.id)?.(m);
-        this.pending.delete(m.id);
-      } catch {
-        // not a message
-      }
-    });
+    this.rpc = rpcChild(spawn(cmd.command, cmd.args, { stdio: ['pipe', 'pipe', 'ignore'] }), "MOGA's MCP server", { jsonrpc: true });
   }
-  request(method: string, params: unknown): Promise<Record<string, any>> {
-    const id = this.next++;
-    return new Promise((ok, fail) => {
-      if (this.gone) return fail(this.gone);
-      this.pending.set(id, (m) => (m.error ? fail(new Error(m.error.message)) : ok(m.result)));
-      this.child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-    });
+  /** A tool call waits as long as its operation runs (an export takes minutes); the person's stop ends it. */
+  request(method: string, params: unknown, o?: { ms?: number; signal?: AbortSignal }): Promise<Record<string, any>> {
+    return this.rpc.request(method, params, o);
   }
   async start() {
     await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'moga-studio', version: '1' } });
-    this.child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    this.rpc.send({ method: 'notifications/initialized' });
     return ((await this.request('tools/list', {})).tools ?? []) as Tool[];
   }
   close() {
-    this.child.stdin!.end();
-    this.child.kill('SIGTERM');
+    this.rpc.close();
   }
 }
 
@@ -574,7 +517,7 @@ export function mcpTools(i: TurnInput): Tools {
   return {
     list: () => mcp.start(),
     async call(name, input) {
-      const r = await mcp.request('tools/call', { name, arguments: input });
+      const r = await mcp.request('tools/call', { name, arguments: input }, { ms: 0, signal: i.signal });
       const parts = (r.content ?? []) as Record<string, any>[];
       const text = parts
         .filter((c) => c.type === 'text')

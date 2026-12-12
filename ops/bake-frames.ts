@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { BAKE_FRAME_BUDGET } from './disk-budget.ts';
 import { encodeFrame, framePresent, readFrame } from './preview-rgba.ts';
 
 const MiB = 2 ** 20;
-const FRAME_BUDGET = 256 * MiB;
 const FRAME_LIMIT = 4096;
 const BATCH_BYTES = 32 * MiB;
 const SUFFIX = '.rgba.z';
@@ -44,7 +44,7 @@ export function pruneBakeFrames(dir: string, budget: number, primary = false, or
       const stat = fs.statSync(file, { throwIfNoEntry: false });
       return stat ? [{ file, size: stat.size, time: stat.mtimeMs, rank: order?.rank(name) }] : [];
     });
-  const cap = primary ? budget : Math.min(budget, FRAME_BUDGET);
+  const cap = primary ? budget : Math.min(budget, BAKE_FRAME_BUDGET);
   let bytes = files.reduce((sum, f) => sum + f.size, 0);
   let count = files.length;
   const within = (limit: number) => bytes <= limit && (primary || count <= FRAME_LIMIT);
