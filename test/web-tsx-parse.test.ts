@@ -29,11 +29,11 @@ fs.writeFileSync(path.join(tmp, 'texts.json'), JSON.stringify(texts));
 fs.writeFileSync(path.join(tmp, 'index.html'), '<!doctype html><script type="module" src="./main.ts"></script>');
 fs.writeFileSync(
   path.join(tmp, 'main.ts'),
-  `import { oxcReady } from ${JSON.stringify(path.join(repo, 'web/src/node/oxc.ts'))};
+  `import { load } from ${JSON.stringify(path.join(repo, 'web/src/node/oxc.ts'))};
 import { parseTsx } from ${JSON.stringify(path.join(repo, 'ops/tsx-parse.ts'))};
 import { printTree } from ${JSON.stringify(path.join(repo, 'core/tsx-tree.ts'))};
 import texts from './texts.json';
-await oxcReady;
+await load();
 const out = {};
 for (const [f, t] of Object.entries(texts)) {
   try { const tree = parseTsx(t); out[f] = { tree, bytes: printTree(tree) }; } catch (e) { out[f] = { error: String(e) }; }

@@ -131,7 +131,7 @@ export class LiveSync {
 
   start() {
     this.stopped = false;
-    this.open();
+    void this.tsx.ready().then(() => !this.stopped && this.open()); // TSX read as trees first (the web version loads its parser)
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
     return this;

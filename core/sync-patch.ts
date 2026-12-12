@@ -547,9 +547,13 @@ export function relabel(files: Files, moves: Moved[], ref: Files = files): void 
 /** Reads a TSX file into its tree (core/tsx-tree.ts); throws when it is not the format. Set where a parser is (Node:
  * ops/tsx-parse.ts); where none is (the room, the Hub's Worker), a TSX file is read as its text. */
 let tsxParser: ((text: string) => TsxTree) | null = null;
-export function useTsxParser(p: ((text: string) => TsxTree) | null) {
+let tsxLoad: (() => Promise<void>) | undefined;
+export function useTsxParser(p: ((text: string) => TsxTree) | null, load?: () => Promise<void>) {
   tsxParser = p;
+  tsxLoad = load;
 }
+/** Resolves once TSX files can be read as trees here (a copy's sync starts after it, ops/live-copy.ts start). */
+export const tsxReady = async (): Promise<void> => tsxLoad?.();
 /** Whether TSX files are read as trees here (live sync carries them only then). */
 export const hasTsxParser = () => tsxParser !== null;
 

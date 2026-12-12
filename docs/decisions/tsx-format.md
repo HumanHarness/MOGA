@@ -372,10 +372,11 @@ model, [below](#checked).
 - `ops/tsx-parse.ts`: reads a file into its tree with oxc (`oxc-parser`, the parser the engine itself uses in Rust).
   A stand-in until the engine exposes `tree(text)` and `print(tree)` to TypeScript; the tree is the contract between
   them, and the round-trip test over every TSX file of the engine's format is what the engine's printer must pass too.
-  The web version loads oxc's Wasm build (1.8 MB, 0.6 MB gzipped) as the tab starts and starts a project's sync once
-  it is in (`web/src/node/oxc.ts`); `test/web-tsx-parse.test.ts` checks in Chromium that it reads every file to the
-  tree Node reads. That build reserves 256 MB of Wasm memory up front, which a phone may refuse; the engine's own
-  Wasm parser replaces it there first.
+  The web version loads oxc's Wasm build (1.8 MB, 0.6 MB gzipped) when a project's sync starts, and the sync waits
+  for it (`web/src/node/oxc.ts`, `TsxFiles.ready`); `test/web-tsx-parse.test.ts` checks in Chromium that it reads every
+  file to the tree Node reads. That build reserves 256 MB of Wasm memory: loaded in every tab it slowed each frame of
+  the heavy poster from 145 to 234 ms (`pnpm ui:heavy`), and a phone may refuse it; the engine's own Wasm parser
+  replaces it there first.
 - `core/sync-patch.ts`: `add`, `movedAdds` and `relabel`; a TSX file's value is its tree where a parser is set
   (`parseFile`), its text where none is (the room).
 - `ops/live-tsx.ts`: held files, putting them back on top, canonical bytes, the moves a held file keeps;

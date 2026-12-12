@@ -6,7 +6,7 @@
 // another copy's change made meanwhile is neither undone nor written over the person's typing. Checked in
 // formal/tsx/Tsx.tla (Held, Rebase) and test/tsx-sync-monkey.test.ts.
 import fs from 'node:fs';
-import { applyAll, diff, diffFiles, hasTsxParser, movedAdds, parseFile, relabel, type Change, type Files, type Moved } from '../core/sync-patch.ts';
+import { applyAll, diff, diffFiles, hasTsxParser, tsxReady, movedAdds, parseFile, relabel, type Change, type Files, type Moved } from '../core/sync-patch.ts';
 import { isTree, isTsxPath, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import './tsx-parse.ts'; // reads compositions' TSX into trees here (core/sync-patch.ts parseFile)
 
@@ -18,6 +18,11 @@ export class TsxFiles {
   /** per file that does not parse now: elements this copy added that went in under another id meanwhile, in the order
    * they did (formal/tsx/Tsx.tla, hmoves) */
   private moves = new Map<string, Moved[][]>();
+
+  /** Resolves once TSX files can be read as trees (the web version loads its parser when a project's sync starts). */
+  ready(): Promise<void> {
+    return tsxReady();
+  }
 
   /** Whether this copy syncs the file: a TSX file only where it can be read as its tree (not yet in the web version). */
   carries(f: string): boolean {

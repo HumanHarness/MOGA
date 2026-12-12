@@ -21,7 +21,6 @@ import { configureWebHub, isUatRuntime } from './hub-config.ts';
 import { disableAnalytics } from '../../ops/analytics.ts';
 import { registerServiceWorker } from './sw-register.ts';
 import { setStageBase } from './stage-doc.ts';
-import { oxcReady } from './node/oxc.ts';
 
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
@@ -85,8 +84,7 @@ export function contextOf(dir: string): Context {
       onChange: () => changed(),
     };
     contexts.set(dir, c);
-    // its sync reads TSX files as trees: once the parser's Wasm is in (at once after the tab's start)
-    void oxcReady.then(() => resumeLiveSync(dir));
+    resumeLiveSync(dir);
   }
   return c;
 }

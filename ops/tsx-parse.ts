@@ -2,6 +2,7 @@
 // for a file that is not the format: it is then held on its copy and not sent (docs/decisions/tsx-format.md#recommend).
 // A stand-in until the engine's own parser (engine/src/format.rs, the same oxc) answers trees to TypeScript; the trees
 // must be the same.
+import * as oxc from 'oxc-parser';
 import { parseSync } from 'oxc-parser';
 import { canonValue, freeId, type TsxEl, type TsxTop, type TsxTree } from '../core/tsx-tree.ts';
 import { useTsxParser } from '../core/sync-patch.ts';
@@ -155,4 +156,5 @@ export function parseTsx(text: string): TsxTree {
   return { $tsx: 1, tops, form, root: root ? [root] : [], ...(end.length ? { end } : {}) };
 }
 
-useTsxParser(parseTsx);
+// where the parser loads when first needed (the web version's Wasm, web/src/node/oxc.ts), sync waits for it
+useTsxParser(parseTsx, (oxc as { load?: () => Promise<void> }).load);
