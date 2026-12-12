@@ -226,6 +226,9 @@ dy, dz], out: [dx, dy, dz] } }]}` and the same for `target`. This extends `eval:
   not rendered, from which the active camera is drawn as a frustum with its target and its motion path (the 3D path
   of section 7, with its handles editable, as TB36 does for elements). In that view the tools move the view, not the
   camera.
+- **Boxes follow the camera that films.** The transform box's `PreviewBox.parent` (`core/preview-boxes.ts`, TB35) maps
+  an element's x and y to frame pixels through the camera's projection at the element's depth; with camera layers,
+  `boxes(t, ids)` takes it from the camera active at t, and moves on the preview are worked out in that space.
 - **对准所选** points the active camera at the selected elements (After Effects' Look at Selected Layers), as one
   operation.
 
