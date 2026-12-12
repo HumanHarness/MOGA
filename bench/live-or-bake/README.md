@@ -252,3 +252,31 @@ The coordinator fixed `--loops` in 43a7952: workers now keep reading into the ne
 
 - At 60 fps, 9 of 600 frames are missed (1.5 %), so both passes keep up. At 120 fps, 395–410 of 600 are shown: about 79–82 frames a second, the same ceiling as the first round.
 - With 8 decoding at once, each step takes longer than alone (checksum 45 against 39 ms, zstd 31 against 24.5). 8 threads at 76 ms come to about 105 frames/s of decode; 80 are shown.
+
+### E, third round: SHA-256 with the Arm SHA instructions (23113b9)
+
+23113b9 turns on `sha2`'s `asm` feature on aarch64, so the checksum uses the CPU's SHA-256 instructions, picked at run time. It built on macOS as is (7 s). Same inputs and method as the second round: two rounds each, alternating, 1-minute load 2.1–3.9. Raw data: [wgpu-decode-sha-asm.json](wgpu-decode-sha-asm.json).
+
+| Frames | Step (median ms)   | Rust, second round | Rust, with `asm` | Node |
+| ------ | ------------------ | -----------------: | ---------------: | ---: |
+| 1080p  | checksum           |               10.6 |          **1.7** |  1.5 |
+|        | zstd               |                5.0 |              5.1 |  5.2 |
+|        | undo the predictor |                0.2 |              0.2 |  2.5 |
+|        | decode in all      |               15.7 |          **7.0** |  9.3 |
+| 4K     | checksum           |               39.0 |          **6.3** |  5.6 |
+|        | zstd               |               24.5 |             24.5 | 24.5 |
+|        | undo the predictor |                0.8 |              0.8 | 11.5 |
+|        | decode in all      |               63.4 |         **31.7** | 41.8 |
+
+Rust now decodes a frame in three quarters of Node's time (31.7 against 41.8 ms for 4K, 7.0 against 9.3 for 1080p). zstd is what is left: 77 % of a 4K decode.
+
+**The window bench** (4K, 8 threads, `--loops 2`):
+
+| Film fps | Shown / 600, run 1 / 2 | Decode (median / p95) | checksum / zstd / unfilter | Upload | GPU | Between frames shown (median / p95) |
+| -------: | ---------------------: | --------------------: | -------------------------: | -----: | --: | ----------------------------------: |
+|       60 |              592 / 593 |            36 / 41 ms |           6.7 / 28.4 / 1.0 |    3.8 | 2.4 |                         16.7 / 16.7 |
+|      120 |              569 / 568 |            37 / 46 ms |           6.8 / 29.8 / 1.1 |    4.0 | 2.4 |                           8.3 / 8.4 |
+
+- At 120 fps, 4K now shows 568–569 of 600: about 114 frames a second, against about 80 before the change. 8 threads at 37 ms come to about 215 frames a second of decode, so decoding is no longer the limit at 120 fps. The 31–32 missed frames are not broken down by step.
+- At 60 fps, 7–8 of 600 are missed, as before.
+- Against the WebView path (D): 4K from disk 61 frames/s at 6 reads, 91 from memory. wgpu with the hardware checksum shows 114 at 120 fps.
