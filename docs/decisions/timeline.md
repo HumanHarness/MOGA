@@ -336,6 +336,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   on top when none is, so nothing is covered. A copy whose track the target lacks needs `track`. The same TB took the
   overwrite out of the Studio's clip drag ([§7.3](#drop), _decided 2026-12-12_): a dragged clip stops against the clip it
   runs into (`stopAtNeighbours` in `studio/features/timeline-snap.ts`) and stays where no gap near enough holds it.
+- **Then (TB30).** Slip (`ops/registry/timeline-slip.ts`): `slip_elements { elements, by }` (frames) moves the `in` of
+  what plays a source (a video, a sound, a composition it shows) by as much times its rate, the element keeping its place
+  and length; refused before the source starts or past its end (a media file measured, a composition's own length),
+  on what plays no source, a keyframed `in`, and a locked element or track. The Studio slips on Alt-drag of such a clip
+  (the `slip` adapter in `held-timing.ts`): it stays put and says how far its source moved (滑动 +0.50 秒), one write when
+  let go. The small still of the new in point ([§6](#held)) and the slip cursor are still to come. The seed's `cut` gains
+  `nest`, a stretch of teaser on track 3, and `studio/test/timeline-slip.test.tsx` runs headless, where Alt can be held.
   ⌘C passes the keys through, so text selected on the page still copies. Insert on paste is left for later.
 
 ## 7. Interactions

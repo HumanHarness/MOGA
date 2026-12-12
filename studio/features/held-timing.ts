@@ -137,3 +137,48 @@ export const holdMove = (d: MoveDrag, to: MoveTo) => held().hold(moveHeld(d), to
 export const dropMove = (d: MoveDrag) => held().commit(moveHeld(d).key);
 /** The drag given up: the clip stays. */
 export const cancelMove = (d: MoveDrag) => held().cancel(moveHeld(d).key);
+
+/** A clip being slipped (Alt held as its body is dragged, on a clip that plays a source): which clip, and the version of
+ * the rows it was pressed on. It stays in place; only what it shows of its source moves. */
+export type SlipDrag = { composition: string; element: string; fps: number; version: string | null };
+
+/** How far a clip is slipped while held or being written (seconds of the timeline, positive: its source from later). */
+export const slipDraft = scoped<{ element: string; by: number } | null>(null);
+
+/** The `slip` adapter: the shift drawn on the clip while held, one slip_elements by whole frames when let go. */
+export function slipHeld(d: SlipDrag): Adapter {
+  const w = here();
+  const show = (by: number | null) => w.run(() => slipDraft.set(by === null ? null : { element: d.element, by }));
+  return {
+    key: `slip:${d.element}`,
+    doc: () => 0,
+    draw: (by) => show(by as number),
+    write: (by) => {
+      const frames = frameOf(by as number, d.fps);
+      if (!frames) return Promise.resolve(true);
+      return rpc('slip_elements', { composition: d.composition, elements: [d.element], by: frames, ...(d.version ? { base: d.version } : {}) }, w).then(
+        () => true,
+        (e: unknown) => {
+          w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e)));
+          return false;
+        },
+      );
+    },
+    settle: async (written) => {
+      if (!(await written.catch(() => false))) return;
+      await w.run(refresh);
+    },
+    drop: (v) => {
+      const now = w.run(() => untracked(slipDraft));
+      if (now?.element === d.element && now.by === v) show(null);
+    },
+    undraw: () => show(null),
+  };
+}
+
+/** The clip slipped under the hand: drawn, nothing written. */
+export const holdSlip = (d: SlipDrag, by: number) => held().hold(slipHeld(d), by);
+/** The slip let go: written once, when it moved a frame or more. */
+export const dropSlip = (d: SlipDrag) => held().commit(slipHeld(d).key);
+/** The slip given up. */
+export const cancelSlip = (d: SlipDrag) => held().cancel(slipHeld(d).key);

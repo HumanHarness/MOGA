@@ -1,5 +1,6 @@
 // `cut`, the seed's track composition (scripts/studio-seed.ts --tracks): two shots one after the other on track 1 and a
-// title over the first on track 2, for the timeline's track drags (studio/test/timeline-move-track.test.tsx).
+// title over the first on track 2, for the timeline's track drags (studio/test/timeline-move-track.test.tsx); on track 3
+// a stretch of teaser, a clip that plays a source, for the slip (studio/test/timeline-slip.test.tsx).
 export function cut(L: (zh: string, english: string) => string) {
   const shot = (id: string, start: number, end: number, fill: string) => ({
     id,
@@ -25,6 +26,7 @@ export function cut(L: (zh: string, english: string) => string) {
         end: 2.5,
         props: { text: L('标题', 'Title'), x: 960, y: 540, fontSize: 140, color: '{md.sys.color.on-primary-container}' },
       },
+      { id: 'nest', type: 'composition', track: 'v3', start: 3.5, end: 5.5, props: { composition: 'teaser', in: 1 } },
     ],
   };
 }

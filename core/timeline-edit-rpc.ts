@@ -139,6 +139,14 @@ export const timelineEditInputs = {
       sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
     },
   },
+  slip_elements: {
+    type: 'object',
+    required: ['composition', 'elements', 'by'],
+    properties: {
+      ...editFields,
+      by: { type: 'integer', description: 'Frames to slip by: positive shows the source from later on, negative from earlier' },
+    },
+  },
   paste_elements: {
     type: 'object',
     required: ['composition', 'elements'],
@@ -309,6 +317,7 @@ export type TimelineEditResults = {
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   set_track: { tracks: string[] };
+  slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
   add_track: { track: string; tracks: string[] };
   move_track: { tracks: string[] };
