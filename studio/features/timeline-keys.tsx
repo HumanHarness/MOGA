@@ -51,7 +51,7 @@ export type KeyParam = ElementParams['params'][number];
 /** A diamond's size, and how far a key row's header is indented under its layer's (px). */
 const INDENT = 28;
 /** A diamond's press target (px). */
-const HIT = 20;
+const HIT = 24;
 /** How long the pointer rests on a keyframe before its popover opens, and how long after it leaves both before it closes (ms). */
 const REST_MS = 500;
 const LEAVE_MS = 300;
@@ -315,13 +315,14 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
       accessibilityLabel={on() ? tr('timeline.key_picked') : tr('timeline.key_pick')}
       testID={props.testID}
     >
-      <Icon name={KEY_ICON[props.shape]} size={on() ? 14 : 12} tone={on() ? 'primary' : 'muted-foreground'} />
+      <Icon name={keyIcon(props.shape)} size={on() ? 22 : 20} tone={on() ? 'primary' : 'muted-foreground'} />
     </View>
   );
 }
 
 /** A keyframe's icon by how the value moves through it (core/key-shape.ts), as After Effects draws them. */
-export const KEY_ICON = { linear: 'key-linear', eased: 'key-eased', hold: 'key-hold', smooth: 'key-smooth' } as const;
+/** A keyframe's icon: its left half how the value moves into it, its right half how it moves out (core/key-shape.ts). */
+export const keyIcon = (s: KeyShape) => `key-${s.in}-${s.out}` as const;
 
 /** The keyframe chip on a layer's header: the keyframe icon and how many values have keyframes; its tooltip says both
  * counts. A press opens the layer to those values alone, a second closes them. */

@@ -75,7 +75,9 @@ export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
 /** A clip being dragged along the timeline: which clip, where it started, the version of the rows it was pressed on, and
  * whether its composition has tracks (where, with Ctrl/⌘ held, it pushes what it lands on later: insert; else it was
  * stopped against its neighbours, so it covers nothing). */
-export type MoveDrag = { composition: string; element: string; start: number; fps: number; version: string | null; tracks: boolean };
+/** A clip being dragged: which clip (or a group layer's bar, its `members` moving with it), and the rows it was read
+ * from. */
+export type MoveDrag = { composition: string; element: string; members?: string[]; start: number; fps: number; version: string | null; tracks: boolean };
 
 /** Where a clip is held: `by` seconds along, and onto `track` (null: its own), drawn `dy` points down to that lane: in a
  * track composition a track, pushing what it lands on later (insert, Ctrl/⌘ held); in a layer composition the row of
@@ -83,7 +85,7 @@ export type MoveDrag = { composition: string; element: string; start: number; fp
 export type MoveTo = { by: number; track: string | null; dy: number; insert?: boolean };
 
 /** Where a clip is drawn while it is held or being written, from where the document has it; null: where it is. */
-export const moveDraft = scoped<({ element: string } & MoveTo) | null>(null);
+export const moveDraft = scoped<({ element: string; members?: string[] } & MoveTo) | null>(null);
 
 const STAY: MoveTo = { by: 0, track: null, dy: 0 };
 const same = (a: MoveTo, b: MoveTo) => a.by === b.by && a.track === b.track && a.dy === b.dy && !!a.insert === !!b.insert;
@@ -92,7 +94,8 @@ const same = (a: MoveTo, b: MoveTo) => a.by === b.by && a.track === b.track && a
  * when let go, the rows keeping it there until they have read the move back. The playhead stays where it is. */
 export function moveHeld(d: MoveDrag): Adapter {
   const w = here();
-  const show = (to: MoveTo | null) => w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...to }));
+  const show = (to: MoveTo | null) =>
+    w.run(() => moveDraft.set(to === null ? null : { element: d.element, ...(d.members ? { members: d.members } : {}), ...to }));
   return {
     key: `move:${d.element}`,
     doc: () => STAY,
@@ -105,7 +108,7 @@ export function moveHeld(d: MoveDrag): Adapter {
         'move_elements',
         {
           composition: d.composition,
-          elements: [d.element],
+          elements: d.members ?? [d.element],
           by: frames,
           ...(track ? (d.tracks ? { track } : { row: track }) : {}),
           ...(d.tracks && insert ? { insert: true } : {}),

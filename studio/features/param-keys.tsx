@@ -24,7 +24,7 @@
 // whatever the keyframes) has an empty view over it with its words and testID, for tests and screen readers. The
 // magnet (SnapToggle) turns snapping on and off: dragging time on the play bar stops at a keyframe near the pointer
 // (snapTo).
-import { keyShape, type KeyShape } from '../../core/key-shape.ts';
+import { keyShape, type KeyShape, type KeySide } from '../../core/key-shape.ts';
 import { Canvas, computed, signal, token, View, type CanvasRenderingContext2D, type GestureResponderEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -437,50 +437,57 @@ export function KeyRow(props: { from: number; to: number }) {
   );
 }
 
-/** A keyframe's outline at x, centred on the row, `r` from its centre to each point, by its shape (core/key-shape.ts) as
- * the icons draw them: a diamond, a diamond rounded off (eased), a square (hold), a circle (smooth). */
-function path(cx: CanvasRenderingContext2D, x: number, r: number, shape: KeyShape = 'linear') {
+/** Half a keyframe at x, centred on the row, `r` from its centre to its top: the left half (dir -1) or the right (1),
+ * as the key icons draw it (core/key-shape.ts): a point (linear), a notch (eased), a flat side (hold), a round one
+ * (smooth). In units of the icons' 24-point box, whose halves stand 8.5 from the middle. */
+function halfKey(cx: CanvasRenderingContext2D, x: number, r: number, side: KeySide, dir: -1 | 1) {
   const y = ROW_H / 2;
+  const u = r / 8.5;
+  const p = (dx: number, dy: number) => [x + dir * dx * u, y + dy * u] as const;
+  if (side === 'smooth') return cx.arc(x, y, r, -Math.PI / 2, Math.PI / 2, dir < 0);
+  if (side === 'eased') {
+    // the notch's inner corner rounded through, as the icons draw it
+    cx.moveTo(...p(0, -8.5));
+    cx.lineTo(...p(7.8, -8.5));
+    cx.lineTo(...p(3.88, -2.55));
+    cx.quadraticCurveTo(...p(2.2, 0), ...p(3.88, 2.55));
+    cx.lineTo(...p(7.8, 8.5));
+    return cx.lineTo(...p(0, 8.5));
+  }
+  const pts = side === 'linear' ? [p(0, -8.5), p(8.5, 0), p(0, 8.5)] : [p(0, -8.5), p(7.8, -8.5), p(7.8, 8.5), p(0, 8.5)];
+  cx.moveTo(...pts[0]!);
+  for (const q of pts.slice(1)) cx.lineTo(...q);
+}
+/** A keyframe's outline: both its halves. */
+function path(cx: CanvasRenderingContext2D, x: number, r: number, shape: KeyShape = SHARP) {
   cx.beginPath();
-  if (shape === 'smooth') return cx.arc(x, y, r * 0.8, 0, Math.PI * 2);
-  if (shape === 'hold') {
-    const h = r * 0.7;
-    return cx.rect(x - h, y - h, 2 * h, 2 * h);
-  }
-  if (shape === 'eased') {
-    // each point cut back and rounded through, as key-eased.svg
-    const c = r * 0.4;
-    const pts: [number, number][] = [
-      [x, y - r],
-      [x + r, y],
-      [x, y + r],
-      [x - r, y],
-    ];
-    const at = (a: [number, number], b: [number, number], k: number): [number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-    const k = c / r;
-    cx.moveTo(...at(pts[0]!, pts[3]!, k));
-    for (let i = 0; i < 4; i++) {
-      const p = pts[i]!,
-        next = pts[(i + 1) % 4]!;
-      cx.quadraticCurveTo(p[0], p[1], ...at(p, next, k));
-      cx.lineTo(...at(next, p, k));
-    }
-    return cx.closePath();
-  }
-  cx.moveTo(x, y - r);
-  cx.lineTo(x + r, y);
-  cx.lineTo(x, y + r);
-  cx.lineTo(x - r, y);
+  halfKey(cx, x, r, shape.in, -1);
+  cx.closePath();
+  halfKey(cx, x, r, shape.out, 1);
   cx.closePath();
 }
-function diamond(cx: CanvasRenderingContext2D, x: number, r: number, ink: string, shape: KeyShape = 'linear') {
+/** A keyframe filled: its left half in full, its right half lighter, each rounded at its corners and kept to its side. */
+function diamond(cx: CanvasRenderingContext2D, x: number, r: number, ink: string, shape: KeyShape = SHARP) {
+  r -= 0.6;
   cx.fillStyle = ink;
   cx.strokeStyle = ink;
-  cx.lineWidth = 1.2;
-  path(cx, x, r - 0.6, shape);
-  cx.fill();
-  cx.stroke();
+  cx.lineJoin = 'round';
+  cx.lineWidth = (2.2 * r) / 8.5;
+  for (const dir of [-1, 1] as const) {
+    cx.save();
+    cx.beginPath();
+    cx.rect(dir < 0 ? x - 2 * r : x, 0, 2 * r, ROW_H);
+    cx.clip();
+    cx.globalAlpha = dir < 0 ? 1 : 0.55;
+    cx.beginPath();
+    halfKey(cx, x, r, dir < 0 ? shape.in : shape.out, dir);
+    cx.closePath();
+    cx.fill();
+    cx.stroke();
+    cx.restore();
+  }
 }
+const SHARP: KeyShape = { in: 'linear', out: 'linear' };
 
 /** The magnet in an element's tab with keyframes: turns snapping on and off. */
 export function SnapToggle() {

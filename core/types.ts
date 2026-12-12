@@ -225,6 +225,8 @@ export type Layer = {
   attach?: { to: string; at?: Time };
   /** In a track composition (Doc.timeline "tracks"): the id of the track it is on (core/tracks.ts). */
   track?: string;
+  /** In a layer composition: the group layer it is in (Doc.layer_groups), beside the others in it in element order. */
+  layer_group?: string;
 };
 
 /**
@@ -237,6 +239,9 @@ export type Layer = {
  * solo tracks' elements are drawn and heard), muted (its elements not heard), locked (the timeline operations refuse to
  * change what is on it), sync (false: ripples and inserts leave it alone). */
 export type Track = { id: string; name?: string; off?: boolean; solo?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
+/** A group layer of a layer composition (docs/decisions/timeline.md#group-layer): a timeline row that holds adjacent
+ * layers (each names it as its `layer_group`), so they are dragged together and folded away. It draws nothing. */
+export type GroupLayer = { id: string; name: string; label?: Label };
 
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
@@ -518,6 +523,8 @@ export type Doc = {
   timeline?: 'tracks';
   /** A track composition's tracks: video bottom up, then audio. */
   tracks?: Track[];
+  /** A layer composition's group layers (Layer.layer_group): timeline rows that hold adjacent layers. */
+  layer_groups?: GroupLayer[];
   /** Its elements play one after another (Layer.sequence). */
   sequence?: boolean;
   /** The composition's camera: moves everything not fixed, groups included. */

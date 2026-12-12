@@ -23,6 +23,7 @@ import { deleteFocusedKey } from './features/key-edit';
 import { deletePickedKeys, pasteKeys } from './features/held-picked';
 import { splitPicked, trimToPlayhead } from './features/timeline-split';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
+import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
@@ -322,6 +323,24 @@ export const ACTIONS: Action[] = [
     // what is picked, copied right after itself (timeline-paste.ts)
     keys: 'mod+d',
     run: () => void duplicatePicked(),
+  },
+  {
+    id: 'group',
+    get label() {
+      return tr('shortcut.group');
+    },
+    // the picked layers in one group layer (timeline-group.tsx)
+    keys: 'mod+g',
+    run: () => void groupPicked(),
+  },
+  {
+    id: 'ungroup',
+    get label() {
+      return tr('shortcut.ungroup');
+    },
+    // the picked layers' group layer taken away, the layers left where they are
+    keys: 'mod+shift+g',
+    run: () => void ungroupPicked(),
   },
   {
     id: 'copy',
