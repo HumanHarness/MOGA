@@ -311,7 +311,8 @@ expression, so the editor shows it and does not let it be dragged.
 A timeline edit becomes a list of splices: the new literal printed in the source's own style, written over the old
 span. Adding a keyframe inserts a literal after the last one in the same array. Deleting one removes its span and the
 comma beside it. The file is never reprinted, so formatting, comments and the order of things stay as the author left
-them. After each edit the file is parsed again (cheap with oxc; to be measured on large projects), which refreshes
+them. _(Changed 2026-12-12: every write of a TSX file is printed in one canonical layout, as `gofmt` does; comments and
+the order of elements stay, the author's own layout does not. [Why](tsx-format.md#recommend).)_ After each edit the file is parsed again (cheap with oxc; to be measured on large projects), which refreshes
 every span, so offsets never go stale. If the source changed since the map was made, the edit is applied by id to
 the new parse; if the id is gone, the edit fails and says so.
 

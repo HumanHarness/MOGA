@@ -309,7 +309,7 @@ merges: children are an id-keyed array (`#<id>`, order a change of its own), att
   the room sends a change, the copy applies it to its tree and writes the file. The sync layer stays TypeScript
   (`ops/live-copy.ts`, the room, Effect where it already is); only the parser and printer are the engine's, through
   its Wasm (browser, Worker, phone) or native binding.
-- **The printer is canonical** (as `gofmt` is): one layout for a given tree, owned and versioned by the engine, the
+- **The printer is canonical** (as `gofmt` is; _decided 2026-12-12 by VeReach_, replacing the plan that write-back keeps the author's layout, [spans](gpu-engine.md#how-write-back-finds-the-source-spans-not-a-reprint)): one layout for a given tree, owned and versioned by the engine, the
   same in every copy. Every write of a TSX file through MOGA is printed so; a file written outside MOGA is printed so
   the first time it syncs. So the bytes agree on every copy (rule 4), and layout is never a change: an agent's reflow
   of a whole file sends only what it changed in meaning (rule 1). Attributes print in a fixed order (id, then the
@@ -396,10 +396,6 @@ phone stay under one frame (16 ms) for a 50 KB file.
 
 ## Open questions
 
-- **Canonical layout means a person's own layout does not survive a save** (as with `gofmt`). The engine's plan
-  promised that write-back keeps formatting ([spans](gpu-engine.md#how-write-back-finds-the-source-spans-not-a-reprint)).
-  The alternative keeps each copy's layout and agrees only on the tree: bytes then differ between devices, and a
-  package's hash depends on which device packed it. Recommended: canonical.
 - **Assets folded into components** (one kind of file); the glossary's _Asset_ changes with it.
 - **Producing a web component** (the [motion spec](../motion-spec.md) contract) from a 1.0 component, so the shadcn
   registry and `@moga/player` keep working: the engine's Wasm drawing into a canvas inside the element is the
