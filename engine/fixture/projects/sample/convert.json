@@ -56,16 +56,6 @@
       "composition": "el-panel-taste",
       "id": "fb-fn",
       "why": "typing (drawn whole)"
-    },
-    {
-      "composition": "moga-promo",
-      "id": "shape",
-      "why": "m3e-shape stretch=\"ends\""
-    },
-    {
-      "composition": "moga-promo",
-      "id": "shape",
-      "why": "m3e-shape wider than tall (drawn square)"
     }
   ]
 }

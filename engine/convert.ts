@@ -430,21 +430,18 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
   };
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
   if (a(n0, 'icon')) why('m3e-shape icon');
-  if (a(n0, 'stretch') === 'ends') why('m3e-shape stretch="ends"');
+  const size = (n: number) => Number(a(n, 'width') ?? P(n).w) || 0;
+  const sizeH = (n: number) => Number(a(n, 'height') ?? P(n).h) || 0;
   const pair = (n: number) => `${a(n, 'from') || 'circle'}>${a(n, 'to') || a(n, 'from') || 'circle'}`;
+  // a stretch "ends" that turns from wide to tall is drawn as two runs, one each way
+  const way = (n: number) => (a(n, 'stretch') === 'ends' && sizeH(n) > size(n) + 0.5 ? '|' : '');
+  const run = (n: number) => pair(n) + way(n);
   // stretches of frames with one pair of shapes
   const runs: [number, number][] = [];
   for (let n = n0; n <= n1; n++) {
-    if (!runs.length || pair(n) !== pair(runs[runs.length - 1]![0])) runs.push([n, n]);
+    if (!runs.length || run(n) !== run(runs[runs.length - 1]![0])) runs.push([n, n]);
     else runs[runs.length - 1]![1] = n;
   }
-  const size = (n: number) => Number(a(n, 'width') ?? P(n).w) || 0;
-  const sizeH = (n: number) => Number(a(n, 'height') ?? P(n).h) || 0;
-  for (let n = n0; n <= n1; n++)
-    if (Math.abs(size(n) - sizeH(n)) > 0.5) {
-      why('m3e-shape wider than tall (drawn square)');
-      break;
-    }
   const colour = (n: number) => {
     const v = a(n, 'color');
     const s = String(resolve(v, c.tokens, theme) ?? v ?? '');
@@ -458,24 +455,56 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
     const windowed = runs.length > 1;
     const d = depth + 1 + (windowed ? 1 : 0);
     if (windowed)
-      w.line(depth + 1, `<Group id=${str(`${from}-${to}@${r0}`)} start={${num(T(r0))}} duration={${num((r1 + 1 - r0) / fps)}} time={t => t + ${num(T(r0))}}>`);
+      w.line(depth + 1, `<Group id=${str(`${from}-${to}@${r0}`)} start={${num(T(r0))}} duration={${num((r1 + 1 - r0) / fps)}} offset={${num(T(r0))}}>`);
     const fill = colorAttr('fill', (n) => colour(n) ?? 'transparent', r0, r1, fps, t0);
-    const sw = Number(a(r0, 'strokeWidth')) || 0;
+    const swAt = (n: number) => Math.max(0, Number(a(n, 'strokeWidth')) || 0);
+    let sw = 0;
+    for (let n = r0; n <= r1; n++) sw = Math.max(sw, swAt(n));
     const stroke = sw ? colorAttr('stroke', (n) => String(resolve(a(n, 'strokeColor') || a(n, 'color'), c.tokens, theme) ?? ''), r0, r1, fps, t0) : null;
     // an outline drawn along its length (draw, 0–1)
     const draw = sw ? attr('trimEnd', (n) => Math.max(0, Math.min(1, a(n, 'draw') ?? 1)), r0, r1, fps, t0, 1) : null;
     const progress = attr('progress', (n) => Number(a(n, 'morph')) || 0, r0, r1, fps, t0, 0);
     const turn = attr('rotate', (n) => Number(a(n, 'rotation')) || 0, r0, r1, fps, t0, 0);
-    const scale = attr('scale', (n) => size(n) / 100, r0, r1, fps, t0, 1);
     const A = w.import(tagOf(from), `${library}/${from}.tsx`),
       B = w.import(tagOf(to), `${library}/${to}.tsx`);
-    w.line(
-      d,
-      `<Morph id="shape" ${[progress, turn, scale, fill, stroke, stroke ? `strokeWidth={${num(sw / Math.max(1e-6, size(r0) / 100))}}` : '', draw].filter(Boolean).join(' ')}>`,
-    );
-    w.line(d + 1, `<${A} id="from" />`);
-    w.line(d + 1, `<${B} id="to" />`);
-    w.line(d, '</Morph>');
+    const morph = (d: number, id: string, more: (string | null)[]) => {
+      w.line(d, `<Morph id=${str(id)} ${[progress, turn, ...more].filter(Boolean).join(' ')}>`);
+      w.line(d + 1, `<${A} id="from" />`);
+      w.line(d + 1, `<${B} id="to" />`);
+      w.line(d, '</Morph>');
+    };
+    let square = true;
+    for (let n = r0; n <= r1 && square; n++) square = Math.abs(size(n) - sizeH(n)) <= 0.5;
+    const paint = (k: number) => [fill, stroke, stroke ? (attr('strokeWidth', (n) => swAt(n) / Math.max(1e-6, k), r0, r1, fps, t0) ?? '') : '', draw];
+    if (square) morph(d, 'shape', [attr('scale', (n) => size(n) / 100, r0, r1, fps, t0, 1), ...paint(size(r0) / 100)]);
+    else if (a(r0, 'stretch') !== 'ends') {
+      // stretched as a whole: the turned outline scaled to w × h
+      w.line(d, `<Group id="size" ${[attr('scaleX', (n) => size(n) / 100, r0, r1, fps, t0, 1), attr('scaleY', (n) => sizeH(n) / 100, r0, r1, fps, t0, 1)].filter(Boolean).join(' ')}>`);
+      morph(d + 1, 'shape', paint(Math.sqrt((size(r0) * sizeH(r0)) / 1e4)));
+      w.line(d, '</Group>');
+    } else {
+      // stretch "ends": the outline at the short side, its two halves pushed apart along the long side and the gap
+      // between them filled by the outline's own cross-section there (a thin slice of it scaled up across the gap)
+      const wide = !way(r0);
+      const [along, across, sAlong] = wide ? ['x', 'y', 'scaleX'] : ['y', 'x', 'scaleY'];
+      const [wa, ha] = wide ? ['w', 'h'] : ['h', 'w'];
+      const r = attr('scale', (n) => Math.min(size(n), sizeH(n)) / 100, r0, r1, fps, t0, 1);
+      const gap = (k: number) => (n: number) => (k * Math.max(0, Math.abs(size(n) - sizeH(n)))) / 2;
+      w.line(d, `<Union id="shape" ${paint(1).filter(Boolean).join(' ')}>`);
+      for (const [id, k] of [['a', -1], ['b', 1]] as const) {
+        w.line(d + 1, `<Intersect id=${str(id)} ${attr(along, gap(k), r0, r1, fps, t0, 0) ?? ''}>`);
+        morph(d + 2, 'half', [r]);
+        w.line(d + 2, `<Rect id="side" ${along}={${k * 1e4}} ${across}={0} ${wa}={2e4} ${ha}={2e4} />`);
+        w.line(d + 1, '</Intersect>');
+      }
+      w.line(d + 1, `<Intersect id="bridge">`);
+      w.line(d + 2, `<Rect id="gap" ${attr(wa, (n) => 2 * gap(1)(n), r0, r1, fps, t0) ?? `${wa}={0}`} ${ha}={2e4} />`);
+      w.line(d + 2, `<Group id="slice" ${sAlong}={1000}>`);
+      morph(d + 3, 'middle', [r]);
+      w.line(d + 2, '</Group>');
+      w.line(d + 1, '</Intersect>');
+      w.line(d, '</Union>');
+    }
     if (windowed) w.line(depth + 1, '</Group>');
   }
   w.line(depth, '</Group>');

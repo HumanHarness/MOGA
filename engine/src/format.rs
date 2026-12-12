@@ -668,6 +668,9 @@ const PLACE: &[Spec] = &[
     p("y", Type::Number, true, None),
     p("rotate", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
+    // a stretch along its own x or y, on top of scale
+    p("scaleX", Type::Number, true, Some((-1e4, 1e4))),
+    p("scaleY", Type::Number, true, Some((-1e4, 1e4))),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
     // depth, for a container's camera: nearer is larger, and drawn over what is farther
     p("z", Type::Number, true, None),
@@ -2974,7 +2977,7 @@ impl Node {
 
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
-        ["x", "y", "z", "rotate", "scale"]
+        ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
             .iter()
             .any(|k| self.props.contains_key(k))
     }
@@ -3092,6 +3095,8 @@ impl Node {
             y: self.num("y", t, 0.0) + t.dy,
             rotate: self.num("rotate", t, 0.0),
             scale: self.num("scale", t, 1.0),
+            scale_x: self.num("scaleX", t, 1.0),
+            scale_y: self.num("scaleY", t, 1.0),
             anchor_x: None,
             anchor_y: None,
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
@@ -3330,7 +3335,7 @@ impl Node {
                 };
                 // a group places its children: T(x, y) · R · S, its opacity over all of them as one
                 let (s, c) = place.rotate.to_radians().sin_cos();
-                let k = place.scale;
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 let blend = match self.str("blend").as_deref() {
                     Some("multiply") => LayerBlend::Multiply,
                     Some("screen") => LayerBlend::Screen,
@@ -3352,7 +3357,7 @@ impl Node {
                 let matrix = if through.is_some() {
                     [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
                 } else {
-                    [c * k, s * k, -s * k, c * k, place.x, place.y]
+                    [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
                 };
                 items.push(Item::Push {
                     matrix,
@@ -3382,9 +3387,9 @@ impl Node {
             Kind::Repeat => {
                 // copies of its children on a grid around its place; each copy reads its index as `i`
                 let (s, c) = place.rotate.to_radians().sin_cos();
-                let k = place.scale;
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 items.push(Item::Push {
-                    matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
+                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
                     opacity: place.opacity,
                     clip: None,
                     blend: Default::default(),

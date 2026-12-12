@@ -29,6 +29,11 @@ pub struct Place {
     pub rotate: f64,
     #[serde(default = "one")]
     pub scale: f64,
+    /// a stretch along its own x and y, on top of `scale`
+    #[serde(default = "one")]
+    pub scale_x: f64,
+    #[serde(default = "one")]
+    pub scale_y: f64,
     #[serde(default)]
     pub anchor_x: Option<f64>,
     #[serde(default)]

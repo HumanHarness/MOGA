@@ -997,7 +997,7 @@ pub fn placed(p: &Place, w: f64, h: f64) -> Affine {
     let ay = p.anchor_y.unwrap_or(h / 2.0);
     Affine::translate((p.x, p.y))
         * Affine::rotate(p.rotate.to_radians())
-        * Affine::scale(p.scale)
+        * Affine::scale_non_uniform(p.scale * p.scale_x, p.scale * p.scale_y)
         * Affine::translate((-ax, -ay))
 }
 
