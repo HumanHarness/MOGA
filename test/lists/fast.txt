@@ -104,6 +104,7 @@ test/hub-billing-dodo.test.ts
 test/hub-billing-live.test.ts
 test/hub-billing.test.ts
 test/hub-browser-sign-in.test.ts
+test/hub-call.test.ts
 test/hub-counts.test.ts
 test/hub-keyring.test.ts
 test/hub-mcp-projects.test.ts
