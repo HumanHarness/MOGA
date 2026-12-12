@@ -5,17 +5,19 @@ export type Pace = 'light' | 'heavy';
 export type Entry = { pace: Pace; light: number };
 export type Book = Map<number, Entry>;
 
-/** A second whose 95th percentile gap is over this many frame budgets (1000 / fps ms) drops frames live. 1.5 keeps a
- * display whose refresh is not a multiple of the film's rate (13.9 / 20.8 ms at 60 fps on 144 Hz) light. */
-export const HEAVY = 1.5;
+/** A second that skips more than this share of the frames the clock passed through drops frames live. On a Mac mini
+ * with a 144 Hz display the promo's seconds that keep up skipped at most 3 of 60, the two that do not 8–14
+ * (bench/live-or-bake, section C): 6 of 60 sits between them. */
+export const HEAVY_SKIPS = 0.1;
 /** Plays through a heavy second in a row that must come out light before it counts as light again: a second near the
  * line is baked rather than flip between baked and live. */
 export const BACK_TO_LIGHT = 2;
 
-/** Takes one second's timing into the book; answers what the second is now and whether it just became heavy. */
-export function record(book: Book, second: number, p95Ms: number, fps: number): { pace: Pace; turnedHeavy: boolean } {
+/** Takes one second's count into the book (frames painted live, frames skipped between them); answers what the second
+ * is now and whether it just became heavy. */
+export function record(book: Book, second: number, frames: number, skipped: number): { pace: Pace; turnedHeavy: boolean } {
   const was = book.get(second);
-  if (p95Ms > (HEAVY * 1000) / fps) {
+  if (skipped > HEAVY_SKIPS * (frames + skipped)) {
     book.set(second, { pace: 'heavy', light: 0 });
     return { pace: 'heavy', turnedHeavy: was?.pace !== 'heavy' };
   }

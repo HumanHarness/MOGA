@@ -1,13 +1,18 @@
-// How fast the stage paints live, second by second of film, while it plays (docs/decisions/studio.md#baked-frames,
-// "Live or baked"): the gaps between frames it painted itself, not from a baked picture. A second whose frames come
-// further apart than the film's frame rate allows is one this device cannot play live, and only such seconds are worth
-// baking. The host sends each second's summary to the Studio (runtime/host.ts "pace"; studio/features/live-pace.ts).
+// How well the stage keeps up live, second by second of film, while it plays (docs/decisions/studio.md#baked-frames,
+// "Live or baked"): of the frames the clock passed through while the page painted them itself (not from a baked
+// picture), how many it painted and how many it skipped. A second that skips more than a few frames is one this device
+// cannot play live, and only such seconds are worth baking. The host sends each second's count to the Studio
+// (runtime/host.ts "pace"; studio/features/live-pace.ts).
+// Why frames skipped and not the gaps between frames: on a 144 Hz display a 60 fps film that keeps up still shows some
+// frames two refreshes apart, so the gaps' 95th percentile was 28–32 ms on every second of the promo, over any budget
+// that still caught the two seconds that dropped 8–14 frames (bench/live-or-bake, section C).
 
-/** One second of film played live: how many gaps were timed, and the 95th percentile of them (ms). */
-export type SecondPace = { second: number; frames: number; p95Ms: number };
+/** One second of film played live: frames painted, frames the clock skipped between them, and the 95th percentile of
+ * the gaps between them (ms, for reading only). */
+export type SecondPace = { second: number; frames: number; skipped: number; p95Ms: number };
 
-/** Fewer gaps than this in a second (a jump into it, a pause): too few to say how it plays. */
-export const MIN_GAPS = 10;
+/** Fewer frames than this in a second (a jump into it, a pause): too few to say how it plays. */
+export const MIN_FRAMES = 10;
 
 /** The 95th percentile of `ms` (at least one value). */
 export function p95(ms: number[]): number {
@@ -15,43 +20,50 @@ export function p95(ms: number[]): number {
   return s[Math.min(s.length - 1, Math.floor(s.length * 0.95))]!;
 }
 
-/** Times the frames painted while playing at `fps`; `emit` hears each second of film once it is left or play stops.
- * A frame shown from a baked picture breaks the run: what is timed is only live painting. */
+/** Counts the frames painted while playing at `fps`; `emit` hears each second of film once it is left or play stops.
+ * A frame shown from a baked picture breaks the run: only live painting is counted. */
 export function pacer(fps: number, emit: (p: SecondPace) => void) {
   let second = -1;
+  /** The frame number of the last frame painted live in this run, or -1; and when it reached the page. */
+  let lastN = -1;
   let last = 0;
+  let frames = 0;
+  let skipped = 0;
   let gaps: number[] = [];
   const flush = () => {
-    if (second >= 0 && gaps.length >= MIN_GAPS)
-      emit({
-        second,
-        frames: gaps.length,
-        p95Ms: Math.round(p95(gaps) * 10) / 10,
-      });
+    if (second >= 0 && frames >= MIN_FRAMES) emit({ second, frames, skipped, p95Ms: gaps.length ? Math.round(p95(gaps) * 10) / 10 : 0 });
+    frames = skipped = 0;
     gaps = [];
   };
   return {
     /** A frame at film time `t` reached the page at `now` (ms); `live` when the stage painted it itself. */
     frame(t: number, live: boolean, now: number) {
-      const s = Math.floor(Math.round(t * fps) / fps);
+      const n = Math.round(t * fps);
+      const s = Math.floor(n / fps);
       if (s !== second) {
+        // the frames skipped at the end of the second left belong to it
+        if (live && lastN >= 0 && s === second + 1) skipped += Math.max(0, s * fps - lastN - 1);
         flush();
         second = s;
-        last = live ? now : 0;
-        return;
       }
       if (!live) {
-        last = 0;
+        lastN = -1;
         return;
       }
-      if (last) gaps.push(now - last);
+      frames++;
+      // the frames the clock passed over since the last one painted, those in this second only
+      if (lastN >= 0 && n > lastN) {
+        skipped += n - Math.max(lastN + 1, s * fps);
+        gaps.push(now - last);
+      }
+      lastN = n;
       last = now;
     },
     /** Play stopped or ended: the second playing is summed up as far as it got. */
     stop() {
       flush();
       second = -1;
-      last = 0;
+      lastN = -1;
     },
   };
 }

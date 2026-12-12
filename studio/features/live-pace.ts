@@ -1,7 +1,7 @@
 // Which seconds of the film this device plays live as fast as the film runs (docs/decisions/studio.md#baked-frames,
-// "Live or baked"). The stage times the frames it paints itself while playing (runtime/frame-pace.ts) and sends each
-// second's 95th percentile gap; a second is heavy when its frames come further apart than HEAVY frame budgets, light
-// otherwise. A light second is not baked: drawing it costs less than reading it back from the disk, and its frames would
+// "Live or baked"). The stage counts the frames it paints itself while playing, and those its clock skipped between them
+// (runtime/frame-pace.ts), and sends each second's count; a second is heavy when it skipped more than a tenth of them,
+// light otherwise. A light second is not baked: drawing it costs less than reading it back from the disk, and its frames would
 // only fill the disk. A heavy one is baked at once (bake-preview.ts). The book is per film and look (composition, theme,
 // motion, sizes, renderer), by second number, kept across edits: an edit that makes a light second heavy shows on the next
 // play through it, which bakes it then.
@@ -37,8 +37,8 @@ export const dropsFrames = (second: number) => {
 };
 
 /** The stage's "pace" message (runtime/host.ts). */
-export function heardPace(m: { second?: number; p95Ms?: number; fps?: number }) {
+export function heardPace(m: { second?: number; frames?: number; skipped?: number }) {
   const o = own();
-  if (!o.key || m.second === undefined || m.p95Ms === undefined || !m.fps) return;
-  if (record(bookOf(o.key), m.second, m.p95Ms, m.fps).turnedHeavy) o.heavy?.(m.second);
+  if (!o.key || m.second === undefined || !m.frames || m.skipped === undefined) return;
+  if (record(bookOf(o.key), m.second, m.frames, m.skipped).turnedHeavy) o.heavy?.(m.second);
 }

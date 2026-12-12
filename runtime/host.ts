@@ -12,8 +12,8 @@
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
-//                                                            ← { type: "pace", second, frames, p95Ms, fps } as each second
-//                                                            of film played live is left (frame-pace.ts)
+//                                                            ← { type: "pace", second, frames, skipped, p95Ms, fps } as
+//                                                            each second of film played live is left (frame-pace.ts)
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "volume", volume }                             how loud its sounds are heard, 0–1 (0: muted), at once;
 //                                                            the app's listening volume, never in a render
@@ -412,7 +412,7 @@ function sendBoxes() {
 /** The boxes last sent, and whether the stage is playing (each "time" carries them then). */
 let sent = '';
 let running = false;
-/** Times the frames painted live while playing, second by second (frame-pace.ts), sent as "pace". */
+/** Counts the frames painted live while playing, and those skipped, second by second (frame-pace.ts), sent as "pace". */
 let pace: ReturnType<typeof pacer> | null = null;
 /** When play was asked for, and when the playing clock last drew a frame (ms; the heartbeat below). */
 let playAskedAt = 0,
