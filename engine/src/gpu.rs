@@ -7,6 +7,7 @@ use std::ops::Range;
 use bytemuck::{Pod, Zeroable};
 use kurbo::Affine;
 
+use crate::scene::MaskMode;
 use crate::{Op, Prims, Rgba};
 
 /// The format every target and layer is drawn in: 8-bit, sRGB-encoded values blended as they are (not linearised),
@@ -83,11 +84,29 @@ struct LayerData {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Plain,
+    /// a masked layer's mask is being drawn
+    Mask,
+    /// its content is being drawn, one depth past its mask
+    Content,
+}
+
+#[derive(Clone, Copy)]
+struct Open {
+    layer: LayerData,
+    mode: usize,
+    stage: Stage,
+}
+
+#[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Box,
     Path,
-    /// laid over its parent from the layer texture at this depth
-    Layer(usize),
+    /// laid over its parent from the layer texture at this depth, in a blend mode
+    Layer(usize, usize),
+    /// as Layer, through the mask in the texture one depth up
+    Masked(usize, usize),
     /// a picture, sampled from the texture of this picture id
     Picture(u64),
 }
@@ -114,7 +133,9 @@ pub struct Renderer {
     group1: wgpu::BindGroupLayout,
     boxes: wgpu::RenderPipeline,
     paths: wgpu::RenderPipeline,
-    layers: wgpu::RenderPipeline,
+    /// by blend mode: normal, multiply, screen, add
+    layers: [wgpu::RenderPipeline; 4],
+    masked: [wgpu::RenderPipeline; 4],
     pictures: wgpu::RenderPipeline,
     group2: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -122,6 +143,8 @@ pub struct Renderer {
     textures: HashMap<u64, Texture>,
     frame: u64,
     present: wgpu::RenderPipeline,
+    /// the present pass into [`FORMAT`], for [`Renderer::target`] textures, when the output is another format
+    present_target: Option<wgpu::RenderPipeline>,
     /// what blending happens in; sRGB unless set
     pub blend: Blend,
     /// working textures by depth (0 the frame, then a layer for each open push), kept at the frame's size
@@ -270,9 +293,36 @@ impl Renderer {
         let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         let boxes = pipeline(&flat, "box_vs", "box_fs", WORK, over);
         let paths = pipeline(&flat, "path_vs", "path_fs", WORK, over);
-        let layers = pipeline(&with_layer, "layer_vs", "layer_fs", WORK, over);
+        let with_mask = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&group0), Some(&group1), Some(&group1)],
+            immediate_size: 0,
+        });
+        // premultiplied: multiply drops the term for where the backdrop is transparent, exact over an opaque one
+        let modes = |op: wgpu::BlendComponent| {
+            Some(wgpu::BlendState {
+                color: op,
+                alpha: wgpu::BlendComponent::OVER,
+            })
+        };
+        let comp = |src, dst| wgpu::BlendComponent {
+            src_factor: src,
+            dst_factor: dst,
+            operation: wgpu::BlendOperation::Add,
+        };
+        use wgpu::BlendFactor as F;
+        let blends = [
+            over,
+            modes(comp(F::Dst, F::OneMinusSrcAlpha)),
+            modes(comp(F::One, F::OneMinusSrc)),
+            modes(comp(F::One, F::One)),
+        ];
+        let layers = blends.map(|b| pipeline(&with_layer, "layer_vs", "layer_fs", WORK, b));
+        let masked = blends.map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b));
         let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
         let present = pipeline(&with_layer, "present_vs", "present_fs", output, None);
+        let present_target = (output != FORMAT)
+            .then(|| pipeline(&with_layer, "present_vs", "present_fs", FORMAT, None));
         Self {
             device,
             queue,
@@ -281,12 +331,14 @@ impl Renderer {
             boxes,
             paths,
             layers,
+            masked,
             pictures,
             group2,
             sampler,
             textures: HashMap::new(),
             frame: 0,
             present,
+            present_target,
             blend: Blend::Srgb,
             stack: vec![],
             stack_size: (0, 0),
@@ -321,6 +373,16 @@ impl Renderer {
 
     /// Draws a frame into `view` (a texture of the frame's size in [`FORMAT`]) and submits it.
     pub fn draw(&mut self, prims: &Prims, view: &wgpu::TextureView) {
+        self.draw_into(prims, view, false);
+    }
+
+    /// Draws a frame into a [`Renderer::target`] texture (in [`FORMAT`]), whatever the output format: for reading
+    /// back from a renderer that presents to a surface.
+    pub fn draw_target(&mut self, prims: &Prims, view: &wgpu::TextureView) {
+        self.draw_into(prims, view, true);
+    }
+
+    fn draw_into(&mut self, prims: &Prims, view: &wgpu::TextureView, target: bool) {
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
@@ -333,7 +395,7 @@ impl Renderer {
             draws: vec![],
         }];
         // what each open layer is laid over its parent with
-        let mut open: Vec<LayerData> = vec![];
+        let mut open: Vec<Open> = vec![];
         let add = |passes: &mut Vec<Pass>, kind: Kind, index: u32| {
             let draws = &mut passes.last_mut().unwrap().draws;
             match draws.last_mut() {
@@ -431,7 +493,12 @@ impl Renderer {
                         mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
                     });
                 }
-                Op::Push { opacity, clip } => {
+                Op::Push {
+                    opacity,
+                    clip,
+                    blend: mode,
+                    mask,
+                } => {
                     let l = match clip {
                         Some((m, [cw, ch])) => {
                             let k = m.as_coeffs();
@@ -464,23 +531,64 @@ impl Renderer {
                             clip: [0.0; 4],
                         },
                     };
-                    open.push(l);
+                    let mut l = l;
+                    l.clip[3] = match mask {
+                        None => 0.0,
+                        Some(MaskMode::Alpha) => 1.0,
+                        Some(MaskMode::Luma) => 2.0,
+                        Some(MaskMode::Inverse) => 3.0,
+                    };
+                    open.push(Open {
+                        layer: l,
+                        mode: *mode as usize,
+                        stage: if mask.is_some() {
+                            Stage::Mask
+                        } else {
+                            Stage::Plain
+                        },
+                    });
                     passes.push(Pass {
                         depth: open.len(),
                         clear: Some([0.0; 4]),
                         draws: vec![],
                     });
                 }
+                Op::MaskEnd => {
+                    // the content of the masked layer on top goes into its own texture, one deeper
+                    if open.last().is_some_and(|o| o.stage == Stage::Mask) {
+                        let o = open.last().unwrap();
+                        open.push(Open {
+                            stage: Stage::Content,
+                            ..*o
+                        });
+                        passes.push(Pass {
+                            depth: open.len(),
+                            clear: Some([0.0; 4]),
+                            draws: vec![],
+                        });
+                    }
+                }
                 Op::Pop => {
-                    let Some(l) = open.pop() else { continue };
+                    let Some(o) = open.pop() else { continue };
                     let depth = open.len() + 1;
+                    let kind = match o.stage {
+                        Stage::Plain => Some(Kind::Layer(depth, o.mode)),
+                        Stage::Content => {
+                            open.pop();
+                            Some(Kind::Masked(depth, o.mode))
+                        }
+                        // a mask with no content shows nothing
+                        Stage::Mask => None,
+                    };
                     passes.push(Pass {
                         depth: open.len(),
                         clear: None,
                         draws: vec![],
                     });
-                    add(&mut passes, Kind::Layer(depth), layers.len() as u32);
-                    layers.push(l);
+                    if let Some(kind) = kind {
+                        add(&mut passes, kind, layers.len() as u32);
+                        layers.push(o.layer);
+                    }
                 }
             }
         }
@@ -588,9 +696,14 @@ impl Renderer {
                 match kind {
                     Kind::Box => rp.set_pipeline(&self.boxes),
                     Kind::Path => rp.set_pipeline(&self.paths),
-                    Kind::Layer(d) => {
-                        rp.set_pipeline(&self.layers);
+                    Kind::Layer(d, mode) => {
+                        rp.set_pipeline(&self.layers[*mode]);
                         rp.set_bind_group(1, &self.stack[*d].1, &[]);
+                    }
+                    Kind::Masked(d, mode) => {
+                        rp.set_pipeline(&self.masked[*mode]);
+                        rp.set_bind_group(1, &self.stack[*d].1, &[]);
+                        rp.set_bind_group(2, &self.stack[*d - 1].1, &[]);
                     }
                     Kind::Picture(id) => {
                         rp.set_pipeline(&self.pictures);
@@ -617,7 +730,10 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        rp.set_pipeline(&self.present);
+        rp.set_pipeline(match (&self.present_target, target) {
+            (Some(p), true) => p,
+            _ => &self.present,
+        });
         rp.set_bind_group(0, group, &[]);
         rp.set_bind_group(1, &self.stack[0].1, &[]);
         rp.draw(0..3, 0..1);

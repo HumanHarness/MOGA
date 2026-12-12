@@ -146,6 +146,12 @@ Windows, 145+ on Apple silicon macOS) ship. Chrome on Android needs Android 12 a
 storage buffers in its fragment shaders, so there is no WebGL fallback: a browser without WebGPU keeps the DOM stage. Native and web draw the
 same pixels because they run the same code, which the DOM stage never promised across WebKit and Chromium.
 
+The page compiles and samples the source in Wasm, as natively, and draws into the canvas's preferred format. On the
+Mac mini (M2 Pro) the 1,331-shape poster plays at 194.6 fps in Chromium (5.05 ms of script per frame; the DOM stage
+manages 21 fps) and at WebKit's 72 fps requestAnimationFrame cap (5.58 ms; the DOM stage manages 5.8 fps). Script
+per frame is about twice the native CPU time (2.6 ms); caching segments that do not change between frames and Wasm
+SIMD are where to take it next.
+
 ## Components and code: the engine's own element format
 
 The 317 component elements are not made to work. A component that builds its own DOM is not drawn by the engine, and
@@ -200,8 +206,14 @@ nodes laid over it.
    agent or a user writes. Custom elements break down, layer by layer, into these kinds, as React components end in
    `div` and `svg`. (The prototype's first path makers are `<Rect>`, `<Ellipse>`, `<Polygon>` and `<Star>`: each builds a curve from
    its parameters, cached by their values, and draws it with the same coverage shader as any path
-   (`engine/fixture/source/stdlib.tsx`). `Box`, `Shape` and `Text` are still built in and draw at once; `Box` keeps
-   its SDF as a fast path for a rounded rectangle, and the `Draw` step comes when paths become values.)
+   (`engine/fixture/source/stdlib.tsx`). Paths are values: `<Union>`, `<Intersect>`, `<Subtract>` and `<Xor>`
+   combine their children's paths (each placed by its own x, y, rotate, scale), `offset` grows or shrinks any path
+   with round corners, and `trimStart`/`trimEnd` cut it by length; the element that holds the result draws it with
+   its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
+   operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
+   a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
+   `Box`, `Shape` and `Text` are still built in and draw at once; `Box` keeps its SDF as a fast path for a rounded
+   rectangle.)
    - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
      Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
      one instanced draw on the GPU. The prototype's first form is `<Repeat count columns gap>`: copies of its children on a
@@ -210,7 +222,11 @@ nodes laid over it.
      each copy by its matrix (`engine/fixture/source/field.tsx`: 3,520 stars; on the Mac mini (M2 Pro, Metal) 455 fps on screen with 1.8 ms
      of CPU per frame, and 6.8 ms to draw and read back a 1920 × 1080 frame).
    - **Containers** are built in: a group or a nested composition, with a time range (start, trim, speed), a blend
-     mode, a mask (by alpha or luma, from any path or layer) and a transform.
+     mode, a mask (by alpha or luma, from any path or layer) and a transform. In the prototype `<Group>` takes `start`, `duration`,
+     `speed` and `offset` (its children see `(t − start) · speed + offset`, and nothing draws outside its range),
+     `blend` (normal, multiply, screen, add, as fixed-function GPU blend states; multiply is exact over an opaque
+     backdrop) and `mask` (alpha, luma, inverse: its first child is the mask, drawn into a layer of its own, and the
+     rest is drawn into the next and laid over through it) (`engine/fixture/source/containers.tsx`).
 2. **Performance.** When one shape is drawn many times, the engine instances it on the GPU on its own. A path built
    procedurally every frame costs CPU to flatten, which the engine must keep in view (caching by shape, flattening on
    the GPU). A standard library element written in code is cached by the values of its parameters, not by
@@ -219,6 +235,17 @@ nodes laid over it.
    without running anything, and a cycle is an error.
 4. **What can be keyframed.** A value written on a standard library element can be keyframed as it is. A custom
    element shows only the parameters it declares, so the timeline does not fill with tracks nobody wants.
+
+   In the prototype a component is a file: `export const params = { size: { type: "number", default: 80, min, max,
+   group, id }, color: { type: "color", … } }` and `export default () => (<Group id="root">…</Group>)`, whose values
+   may name a parameter (`w={size * 2.4}`, `fill={color}`, `rotate={t => t * spin}`). Another file places it after
+   `import Badge from "./parts/badge.tsx"` as `<Badge id="b" size={[…keys…]} color="#c94f6d" />`: an instance takes
+   a group's own attributes (place, time, blend, mask) and the declared parameters, each a fixed value, keys or an
+   expression, and nothing else (did-you-mean on a slip). The compiler reads files through a callback, compiles each
+   component once, names the file in diagnostics from it, and reports a cycle with its chain
+   (`a.tsx → b.tsx → a.tsx`). Compiled alone, a component answers its parameters as JSON for the timeline
+   (`engine/fixture/source/badges.tsx`, `parts/badge.tsx`).
+
 5. **A value takes one of three forms**, and the editor treats each its own way: a fixed value (`r: 40`, dragged), a
    keyframe list (`r: [{ at: 0, value: 40 }, { at: 1, value: 80 }]`, keyed in the timeline), or an expression of `t`
    (`r: t => 40 + 10 * sin(t)`, shown but not dragged, like an After Effects expression). The

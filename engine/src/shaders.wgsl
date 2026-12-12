@@ -39,7 +39,7 @@ struct LayerPrim {
   inv: vec4<f32>,     // frame pixels to the clip's space
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
-  clip: vec4<f32>,    // w h, 1 when it clips
+  clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -48,6 +48,7 @@ struct LayerPrim {
 @group(0) @binding(3) var<storage, read> segs: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> layers: array<LayerPrim>;
 @group(1) @binding(0) var layer_tex: texture_2d<f32>;
+@group(2) @binding(0) var mask_tex: texture_2d<f32>;
 
 struct Out {
   @builtin(position) pos: vec4<f32>,
@@ -182,12 +183,29 @@ fn layer_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> O
 
 @fragment
 fn layer_fs(in: Out) -> @location(0) vec4<f32> {
+  return layer_color(in);
+}
+
+fn layer_color(in: Out) -> vec4<f32> {
   let l = layers[in.index];
   var k = l.inv_t.w;
   if (l.clip.z > 0.0) {
     k = k * coverage(rounded(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, 0.0), l.inv_t.z);
   }
   return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+}
+
+@fragment
+fn masked_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let m = textureLoad(mask_tex, vec2<i32>(in.pos.xy), 0);
+  var k = m.a;
+  if (l.clip.w > 2.5) {
+    k = 1.0 - m.a;
+  } else if (l.clip.w > 1.5) {
+    k = dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));
+  }
+  return layer_color(in) * k;
 }
 
 // The present pass: the working texture (RGBA16F) onto the output (8-bit, sRGB-encoded), one triangle over the frame.

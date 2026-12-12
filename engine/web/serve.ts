@@ -1,4 +1,5 @@
-// Serves the web build of the engine: this folder, the Wasm package (engine/pkg) and the frames engine/frames.ts wrote.
+// Serves the web build of the engine: this folder, the Wasm package (engine/pkg), the frames engine/frames.ts wrote
+// and the sources in engine/fixture/source.
 //   node engine/web/serve.ts [--out engine/out] [--port 5190]
 import fs from 'node:fs';
 import http from 'node:http';
@@ -11,12 +12,14 @@ const TYPES: Record<string, string> = {
   '.js': 'text/javascript',
   '.wasm': 'application/wasm',
   '.json': 'application/json',
+  '.tsx': 'text/plain; charset=utf-8',
 };
 
 export function serve(port: number, out: string): Promise<http.Server> {
   const dirs: Record<string, string> = {
     '/pkg/': path.join(root, 'pkg'),
     '/out/': path.resolve(out),
+    '/source/': path.join(root, 'fixture', 'source'),
     '/': import.meta.dirname,
   };
   const server = http.createServer((req, res) => {

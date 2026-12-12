@@ -78,9 +78,8 @@ fn run() -> Result<(), String> {
     let mut chars = None::<String>;
     let mut sample_ms = None;
     let list: Vec<Line> = if let Some(src) = &source {
-        let text = std::fs::read_to_string(src).map_err(|e| format!("{src}: {e}"))?;
         let t = Instant::now();
-        let compiled = format::compile(&text);
+        let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
         if check || compiled.errors() > 0 {
             // what an agent reads: every finding with its line, column, element and parameter

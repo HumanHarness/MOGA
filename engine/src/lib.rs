@@ -67,7 +67,11 @@ pub enum Op {
     Push {
         opacity: f32,
         clip: Option<(Affine, [f32; 2])>,
+        blend: scene::LayerBlend,
+        mask: Option<scene::MaskMode>,
     },
+    /// a masked push's mask is done; what follows is its content
+    MaskEnd,
     Pop,
 }
 
@@ -216,18 +220,26 @@ impl Painter {
                     matrix,
                     opacity,
                     clip,
+                    blend,
+                    mask,
                 } => {
                     let m = parent * Affine::new(*matrix);
                     // a layer only where it changes something: each one costs a pass and a texture
-                    let opens = *opacity < 1.0 || clip.is_some();
+                    let opens = *opacity < 1.0
+                        || clip.is_some()
+                        || *blend != scene::LayerBlend::Normal
+                        || mask.is_some();
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
                             clip: clip.map(|[w, h]| (m, [w as f32, h as f32])),
+                            blend: *blend,
+                            mask: *mask,
                         });
                     }
                     stack.push((m, opens));
                 }
+                Item::MaskEnd => out.ops.push(Op::MaskEnd),
                 Item::Pop => {
                     if stack.len() > 1 && stack.pop().unwrap().1 {
                         out.ops.push(Op::Pop);
