@@ -7,6 +7,7 @@
 //! each pixel, faded or clipped groups in layers of their own. Natively the frame is read back to PNG (`moga-gpu`); in
 //! the browser the same crate compiled to Wasm draws into a canvas over WebGPU (`web.rs`).
 
+pub mod eval;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fonts;
 pub mod format;
