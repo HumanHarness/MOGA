@@ -200,6 +200,10 @@ import receipt from '../icons/receipt.svg';
 import lock from '../icons/lock.svg';
 import starFilled from '../icons/star-filled.svg';
 import diamondFilled from '../icons/diamond-filled.svg';
+import keyLinear from '../icons/key-linear.svg';
+import keyEased from '../icons/key-eased.svg';
+import keyHold from '../icons/key-hold.svg';
+import keySmooth from '../icons/key-smooth.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -403,5 +407,9 @@ export const ICONS = {
   lock: lock,
   'star-filled': starFilled,
   'diamond-filled': diamondFilled,
+  'key-eased': keyEased,
+  'key-hold': keyHold,
+  'key-linear': keyLinear,
+  'key-smooth': keySmooth,
 };
 export type IconName = keyof typeof ICONS;

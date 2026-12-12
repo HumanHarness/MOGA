@@ -7,6 +7,7 @@
 // two or more picked, a toolbar floats over them with their ease and delete. Resting on a keyframe opens a popover under
 // it with its own value, ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
+import { keyShape, type KeyShape } from '../../core/key-shape.ts';
 import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
@@ -238,6 +239,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
           top={top}
           per={props.per}
           fps={fps()}
+          shape={keyShape(stops(), k)}
           testID={`timeline-key-${props.row.id}-${props.param.name}-${k}`}
         />
       ))}
@@ -245,9 +247,9 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
   );
 }
 
-/** One keyframe on a key row: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
+/** One keyframe on a key row, shaped by how the value moves through it: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
  * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts); with Alt it copies them. */
-function Diamond(props: { id: string; left: number; locked: boolean; top: () => number; per: () => number; fps: number; testID: string }) {
+function Diamond(props: { id: string; left: number; locked: boolean; top: () => number; per: () => number; fps: number; shape: KeyShape; testID: string }) {
   const on = () => keyPicked().has(props.id);
   let rest: ReturnType<typeof setTimeout> | undefined;
   let x0 = 0;
@@ -313,10 +315,13 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
       accessibilityLabel={on() ? tr('timeline.key_picked') : tr('timeline.key_pick')}
       testID={props.testID}
     >
-      <Icon name="diamond-filled" size={on() ? 14 : 12} tone={on() ? 'primary' : 'muted-foreground'} />
+      <Icon name={KEY_ICON[props.shape]} size={on() ? 14 : 12} tone={on() ? 'primary' : 'muted-foreground'} />
     </View>
   );
 }
+
+/** A keyframe's icon by how the value moves through it (core/key-shape.ts), as After Effects draws them. */
+export const KEY_ICON = { linear: 'key-linear', eased: 'key-eased', hold: 'key-hold', smooth: 'key-smooth' } as const;
 
 /** The keyframe chip on a layer's header: the keyframe icon and how many values have keyframes; its tooltip says both
  * counts. A press opens the layer to those values alone, a second closes them. */

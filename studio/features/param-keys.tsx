@@ -24,6 +24,7 @@
 // whatever the keyframes) has an empty view over it with its words and testID, for tests and screen readers. The
 // magnet (SnapToggle) turns snapping on and off: dragging time on the play bar stops at a keyframe near the pointer
 // (snapTo).
+import { keyShape, type KeyShape } from '../../core/key-shape.ts';
 import { Canvas, computed, signal, token, View, type CanvasRenderingContext2D, type GestureResponderEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -120,6 +121,15 @@ export function KeyRow(props: { from: number; to: number }) {
     const x = p.params.find((v) => v.name === f);
     return x?.stops && x.stops.every((s) => typeof s.v === 'number') ? { p, sm: samplerOf(x.stops, tokens()) } : null;
   });
+  /** How the value moves through the keyframe a diamond stands for (core/key-shape.ts): its shape. */
+  const shapeOf = (k: RowKey): KeyShape => {
+    const p = params();
+    const stops = p?.params.find((v) => v.name === k.name)?.stops ?? [];
+    return keyShape(
+      stops,
+      stops.findIndex((s) => Math.abs(p!.start + s.t - k.t) < 1e-6),
+    );
+  };
   const inkOf = (name: string) => {
     const p = params();
     return p ? (token(PARAM_LOOK[lookOf(p, name)].ink) as string) : (token('primary') as string);
@@ -321,7 +331,7 @@ export function KeyRow(props: { from: number; to: number }) {
         continue;
       }
       const k = rowKey(pl, l.from + i, f, NaN);
-      diamond(cx, d && d.name === k.name && d.t === k.t ? x(d.to) : l.xs[i]!, half(mine ? 14 : 10), mine ? fInk : muted);
+      diamond(cx, d && d.name === k.name && d.t === k.t ? x(d.to) : l.xs[i]!, half(mine ? 14 : 10), mine ? fInk : muted, shapeOf(k));
     }
   };
   /** The pointer and playhead highlight the keyframe itself. Inside a band the tick marks its exact time on the curve. */
@@ -340,11 +350,11 @@ export function KeyRow(props: { from: number; to: number }) {
       cx.stroke();
       return;
     }
-    diamond(cx, xh, half(18), ink);
+    diamond(cx, xh, half(18), ink, shapeOf(k));
     // outlined, as the diamond icon draws it: a line 2/24 of its size
     cx.strokeStyle = token('foreground') as string;
     cx.lineWidth = 1.5;
-    path(cx, xh, half(18) - 0.75);
+    path(cx, xh, half(18) - 0.75, shapeOf(k));
     cx.stroke();
   };
   const drawHere = (cx: CanvasRenderingContext2D, w: number) => {
@@ -427,21 +437,47 @@ export function KeyRow(props: { from: number; to: number }) {
   );
 }
 
-/** A diamond's outline at x, centred on the row, `r` from its centre to each point, its corners rounded as the icon's. */
-function path(cx: CanvasRenderingContext2D, x: number, r: number) {
+/** A keyframe's outline at x, centred on the row, `r` from its centre to each point, by its shape (core/key-shape.ts) as
+ * the icons draw them: a diamond, a diamond rounded off (eased), a square (hold), a circle (smooth). */
+function path(cx: CanvasRenderingContext2D, x: number, r: number, shape: KeyShape = 'linear') {
   const y = ROW_H / 2;
   cx.beginPath();
+  if (shape === 'smooth') return cx.arc(x, y, r * 0.8, 0, Math.PI * 2);
+  if (shape === 'hold') {
+    const h = r * 0.7;
+    return cx.rect(x - h, y - h, 2 * h, 2 * h);
+  }
+  if (shape === 'eased') {
+    // each point cut back and rounded through, as key-eased.svg
+    const c = r * 0.4;
+    const pts: [number, number][] = [
+      [x, y - r],
+      [x + r, y],
+      [x, y + r],
+      [x - r, y],
+    ];
+    const at = (a: [number, number], b: [number, number], k: number): [number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+    const k = c / r;
+    cx.moveTo(...at(pts[0]!, pts[3]!, k));
+    for (let i = 0; i < 4; i++) {
+      const p = pts[i]!,
+        next = pts[(i + 1) % 4]!;
+      cx.quadraticCurveTo(p[0], p[1], ...at(p, next, k));
+      cx.lineTo(...at(next, p, k));
+    }
+    return cx.closePath();
+  }
   cx.moveTo(x, y - r);
   cx.lineTo(x + r, y);
   cx.lineTo(x, y + r);
   cx.lineTo(x - r, y);
   cx.closePath();
 }
-function diamond(cx: CanvasRenderingContext2D, x: number, r: number, ink: string) {
+function diamond(cx: CanvasRenderingContext2D, x: number, r: number, ink: string, shape: KeyShape = 'linear') {
   cx.fillStyle = ink;
   cx.strokeStyle = ink;
   cx.lineWidth = 1.2;
-  path(cx, x, r - 0.6);
+  path(cx, x, r - 0.6, shape);
   cx.fill();
   cx.stroke();
 }
