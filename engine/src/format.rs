@@ -4497,6 +4497,16 @@ impl Comp {
 
     /// The frame at time `t`, a text's size (for a `<Row>` and `size()`) measured by `measure`: the painter that will
     /// draw it, so the layout is the one drawn ([`crate::Painter::measure`]).
+    /// Whether any element is a video clip: a film with none has nothing to read ahead.
+    pub fn has_clips(&self) -> bool {
+        fn any(nodes: &[Node]) -> bool {
+            nodes
+                .iter()
+                .any(|n| n.kind == Kind::Video || any(&n.children))
+        }
+        any(&self.nodes)
+    }
+
     pub fn frame_with(&self, t: f64, measure: &mut dyn FnMut(&Item) -> [f64; 2]) -> Frame {
         let cell = std::cell::RefCell::new(measure);
         self.sampled(t, Some(&|item: &Item| (cell.borrow_mut())(item)))
