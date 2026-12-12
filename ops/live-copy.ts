@@ -176,7 +176,7 @@ export class LiveSync {
   }
 
   /** Whether this copy carries the file: documents always, media when it can move bytes. */
-  private carries = (rel: string) => syncedNow(rel) || (!!this.o.media && syncedBytes(rel));
+  private carries = (rel: string) => (syncedNow(rel) && this.tsx.carries(rel)) || (!!this.o.media && syncedBytes(rel));
 
   /** Something wrote this path (absolute): sent to the room once the writes around it are done. */
   noteWrite(abs: string) {

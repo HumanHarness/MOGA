@@ -490,6 +490,8 @@ let tsxParser: ((text: string) => TsxTree) | null = null;
 export function useTsxParser(p: ((text: string) => TsxTree) | null) {
   tsxParser = p;
 }
+/** Whether TSX files are read as trees here (live sync carries them only then). */
+export const hasTsxParser = () => tsxParser !== null;
 
 /** A file's value from its bytes: JSON for `.json` (its text when it does not parse); a composition's TSX as its tree
  * (its text when it does not parse, which live sync holds back: ops/live-tsx.ts); text otherwise. */

@@ -428,6 +428,7 @@ export default defineConfig({
         find: /^(node:)?(child_process|http|os|module|readline)$/,
         replacement: node('unavailable.ts'),
       },
+      { find: /^oxc-parser$/, replacement: node('no-oxc.ts') },
       { find: /^node:path$/, replacement: 'path-browserify' },
       { find: /^node:events$/, replacement: 'events' },
       { find: /^node:url$/, replacement: 'url' },

@@ -370,6 +370,8 @@ model, [below](#checked).
 - `ops/tsx-parse.ts`: reads a file into its tree with oxc (`oxc-parser`, the parser the engine itself uses in Rust).
   A stand-in until the engine exposes `tree(text)` and `print(tree)` to TypeScript; the tree is the contract between
   them, and the round-trip test over every TSX file of the engine's format is what the engine's printer must pass too.
+  oxc here is native, so the web version has no parser yet and its copy leaves TSX files out of sync until the
+  engine's Wasm parser is in (`web/src/node/no-oxc.ts`).
 - `core/sync-patch.ts`: `add`, `movedAdds` and `relabel`; a TSX file's value is its tree where a parser is set
   (`parseFile`), its text where none is (the room).
 - `ops/live-tsx.ts`: held files, putting them back on top, canonical bytes, the moves a held file keeps;
