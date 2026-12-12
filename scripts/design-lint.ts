@@ -5,7 +5,7 @@
 // Rules (see AGENTS.md):
 //   axiom/*  FRs free of technology names, matrix lower-triangular, every source file owned by one DP,
 //            every import declared and pointing down the matrix, no import cycles, every operation has an FR,
-//            scoped packages (e.g. effect) imported only by the DPs allowed to use them; the two ends of a protocol
+//            scoped packages (e.g. effect) imported only by the DPs, or the modules, allowed to use them; the two ends of a protocol
 //            (messages over a socket, which no import shows) in one DP, both taking their messages from its
 //            contract, and a model that checks them together (axiom/protocol)
 //   size/*   no source file over the line limit in design/max-lines.json; files already over it are listed there
@@ -199,8 +199,9 @@ export function checkImports(design: Design, files: SourceFile[]): Finding[] {
     graph.set(rel, deps);
     if (from === 'tooling') continue;
     for (const pkg of new Set(imp.packages)) {
+      // a DP may use it, or one module of a DP that may not (the kernel's I/O, decision 0011)
       const only = design.packages?.[pkg];
-      if (Array.isArray(only) && !only.includes(from))
+      if (Array.isArray(only) && !only.includes(from) && !only.includes(rel))
         out.push({
           rule: 'axiom/package-scope',
           file: rel,
