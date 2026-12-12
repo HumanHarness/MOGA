@@ -522,6 +522,7 @@ function roleColor(c: Compiled, v: string): [number, number, number, number] {
   const css = m ? String(resolve(`{md.sys.color.${m[1]}}`, c.tokens, theme) ?? '') : v;
   return rgba(css) ?? [0, 0, 0, 0];
 }
+const parseRgba = (s: string) => (s.match(/[\d.]+/g) ?? []).map(Number);
 const mixRgba = (a: number[], b: number[], k: number) => {
   // premultiplied, as color-mix in srgb mixes
   const pa = [a[0]! * a[3]!, a[1]! * a[3]!, a[2]! * a[3]!],
@@ -560,23 +561,22 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
     widthKind = String(a(n0, 'width') ?? 'default');
   const sel = (n: number) => Number(a(n, 'selected')) || 0,
     press = (n: number) => Number(a(n, 'pressed')) || 0;
-  for (let n = n0; n <= n1; n++)
-    if (press(n) > 0) {
-      why('m3e-icon-button pressed state layer (corner only)');
-      break;
-    }
   const wd = widthKind === 'narrow' ? S.narrow : widthKind === 'wide' ? S.wide : S.h;
   // the colours either side of the toggle, as m3e.ts buttonColors gives them at 0 and 1
   const off = m3e.buttonColors(variant === 'standard' ? 'standard' : variant, 0, toggle),
     on = m3e.buttonColors(variant === 'standard' ? 'standard' : variant, 1, toggle);
-  const ends = (k: 'bg' | 'fg' | 'border') => {
+  // each colour at a frame, as premultiplied-mixed rgba numbers
+  const mixed = (k: 'bg' | 'fg' | 'border') => {
     const [x, y] = [String(off[k]), String(on[k])];
     const a0 = x === 'transparent' ? [...roleColor(c, y).slice(0, 3), 0] : roleColor(c, x);
     const a1 = y === 'transparent' ? [...roleColor(c, x).slice(0, 3), 0] : roleColor(c, y);
-    return (n: number) => mixRgba(a0, a1, Math.max(0, Math.min(1, sel(n))));
+    return (n: number) => parseRgba(mixRgba(a0, a1, Math.max(0, Math.min(1, sel(n)))));
   };
+  const ends = (k: 'bg' | 'fg' | 'border') => (n: number) => mixRgba(mixed(k)(n), mixed(k)(n), 0);
+  // pressed lays the content colour over the face at 10 % (m3e.ts stateLayer)
+  const face = (n: number) => mixRgba(mixed('bg')(n), mixed('fg')(n), Math.max(0, Math.min(1, press(n))) * 0.1);
   const radius = attr('radius', (n) => m3e.buttonCorner(size, shape, sel(n), toggle, press(n)), n0, n1, fps, t0, 0);
-  const fill = colorAttr('fill', ends('bg'), n0, n1, fps, t0);
+  const fill = colorAttr('fill', face, n0, n1, fps, t0);
   const border = off.border === 'transparent' && on.border === 'transparent' ? null : colorAttr('stroke', ends('border'), n0, n1, fps, t0);
   w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Rect id="face" w={${wd}} h={${S.h}} ${[radius, fill, border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')} />`);
