@@ -444,7 +444,11 @@ function catmullRom(pts: number[][], SPAN = 12): number[][] {
       const t = k / SPAN,
         t2 = t * t,
         t3 = t2 * t;
-      out.push([0, 1, 2].map((j) => 0.5 * (2 * b[j]! + (c[j]! - a[j]!) * t + (2 * a[j]! - 5 * b[j]! + 4 * c[j]! - d[j]!) * t2 + (3 * b[j]! - a[j]! - 3 * c[j]! + d[j]!) * t3)));
+      out.push(
+        [0, 1, 2].map(
+          (j) => 0.5 * (2 * b[j]! + (c[j]! - a[j]!) * t + (2 * a[j]! - 5 * b[j]! + 4 * c[j]! - d[j]!) * t2 + (3 * b[j]! - a[j]! - 3 * c[j]! + d[j]!) * t3),
+        ),
+      );
     }
   }
   return out;
@@ -509,7 +513,10 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
     if (square) morph(d, 'shape', [attr('scale', (n) => size(n) / 100, r0, r1, fps, t0, 1), ...paint(size(r0) / 100)]);
     else if (a(r0, 'stretch') !== 'ends') {
       // stretched as a whole: the turned outline scaled to w × h
-      w.line(d, `<Group id="size" ${[attr('scaleX', (n) => size(n) / 100, r0, r1, fps, t0, 1), attr('scaleY', (n) => sizeH(n) / 100, r0, r1, fps, t0, 1)].filter(Boolean).join(' ')}>`);
+      w.line(
+        d,
+        `<Group id="size" ${[attr('scaleX', (n) => size(n) / 100, r0, r1, fps, t0, 1), attr('scaleY', (n) => sizeH(n) / 100, r0, r1, fps, t0, 1)].filter(Boolean).join(' ')}>`,
+      );
       morph(d + 1, 'shape', paint(Math.sqrt((size(r0) * sizeH(r0)) / 1e4)));
       w.line(d, '</Group>');
     } else {
@@ -521,7 +528,10 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
       const r = attr('scale', (n) => Math.min(size(n), sizeH(n)) / 100, r0, r1, fps, t0, 1);
       const gap = (k: number) => (n: number) => (k * Math.max(0, Math.abs(size(n) - sizeH(n)))) / 2;
       w.line(d, `<Union id="shape" ${paint(1).filter(Boolean).join(' ')}>`);
-      for (const [id, k] of [['a', -1], ['b', 1]] as const) {
+      for (const [id, k] of [
+        ['a', -1],
+        ['b', 1],
+      ] as const) {
         w.line(d + 1, `<Intersect id=${str(id)} ${attr(along, gap(k), r0, r1, fps, t0, 0) ?? ''}>`);
         morph(d + 2, 'half', [r]);
         w.line(d + 2, `<Rect id="side" ${along}={${k * 1e4}} ${across}={0} ${wa}={2e4} ${ha}={2e4} />`);
