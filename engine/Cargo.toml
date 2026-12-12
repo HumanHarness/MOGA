@@ -132,6 +132,11 @@ png = "0.18"
 zstd = "0.13"
 sha2 = "0.10"
 
+# the Arm SHA-256 instructions, picked at run time where the CPU has them: without them a 4K frame's checksum took
+# 39 ms on an M2 Pro, 7 times Node's (bench/live-or-bake, section E)
+[target.'cfg(all(target_arch = "aarch64", not(windows)))'.dependencies]
+sha2 = { version = "0.10", features = ["asm"] }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
