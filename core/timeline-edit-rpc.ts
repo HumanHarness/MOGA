@@ -132,6 +132,35 @@ export const timelineEditInputs = {
       },
     },
   },
+  group_elements: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      elements: {
+        ...editFields.elements,
+        minItems: 1,
+        description: 'The layers (ids or names) to hold in one group layer, at the top level of a layer composition',
+      },
+      name: { type: 'string', description: 'Its name (default: 组 1, 组 2…)' },
+    },
+  },
+  ungroup_elements: {
+    type: 'object',
+    required: ['composition', 'group'],
+    properties: { composition: editFields.composition, base: editFields.base, group: { type: 'string', description: 'The group layer (id)' } },
+  },
+  set_group: {
+    type: 'object',
+    required: ['composition', 'group'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      group: { type: 'string', description: 'The group layer (id)' },
+      name: { type: 'string', description: 'Its new name' },
+      label: { anyOf: [{ enum: [...LABELS] }, { type: 'null' }], description: 'Its label colour, one of the eight labels; null: the default' },
+    },
+  },
   set_track: {
     type: 'object',
     required: ['composition', 'tracks'],
@@ -378,6 +407,8 @@ export type LayerSwitches = {
   inline?: boolean;
   /** Its keyframes: how many of its values have them, and how many there are in all (the keyframe chip). */
   keys?: { values: number; frames: number };
+  /** The group layer it is in (TimelineRows.groups). */
+  group?: string;
 };
 /** A row of the timeline panel, top first: a track (its number from the bottom, its switches) or, in a layer
  * composition, one element. */
@@ -396,13 +427,24 @@ export type TimelineRow = {
 };
 /** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it
  * lays out, and its rows. */
-export type TimelineRows = { version: string | null; layout: 'tracks' | 'layers'; fps: number; duration: number; rows: TimelineRow[] };
+export type TimelineRows = {
+  version: string | null;
+  layout: 'tracks' | 'layers';
+  fps: number;
+  duration: number;
+  rows: TimelineRow[];
+  /** A layer composition's group layers; their members' rows name them (layer.group) and are side by side. */
+  groups?: { id: string; name: string; label?: string }[];
+};
 
 export type TimelineEditResults = {
   timeline_rows: TimelineRows;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   set_track: { tracks: string[] };
+  group_elements: { group: string; elements: string[] };
+  ungroup_elements: { elements: string[] };
+  set_group: { group: string };
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

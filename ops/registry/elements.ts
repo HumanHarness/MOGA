@@ -28,6 +28,7 @@ import { paramLayerOf } from '../../core/compiled-layers.ts';
 import { operation, rpcOperation, type In, type Operation } from '../operation.ts';
 import { TIMELINE_EDIT_OPERATIONS } from './timeline-edit.ts';
 import { TIMELINE_TRACK_OPERATIONS } from './timeline-tracks-edit.ts';
+import { TIMELINE_GROUP_OPERATIONS } from './timeline-group.ts';
 import { TIMELINE_PASTE_OPERATIONS } from './timeline-paste.ts';
 import { TIMELINE_SLIP_OPERATIONS } from './timeline-slip.ts';
 import { TIMELINE_AUDIO_OPERATIONS } from './timeline-audio.ts';
@@ -706,6 +707,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
   // the timeline's operations (trim_elements and the ones to come), listed with the elements' own
   ...TIMELINE_EDIT_OPERATIONS,
   ...TIMELINE_TRACK_OPERATIONS,
+  ...TIMELINE_GROUP_OPERATIONS,
   ...TIMELINE_PASTE_OPERATIONS,
   ...TIMELINE_SLIP_OPERATIONS,
   ...TIMELINE_AUDIO_OPERATIONS,

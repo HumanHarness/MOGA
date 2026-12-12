@@ -163,7 +163,7 @@ and why, in words the Studio shows as they are.
 | `paste_elements`                                  | `elements` (from any composition), `at`, `track?` / `row?`, `free \| overwrite` (T)                                                            | the target span                                                  | new elements (new ids), nested compositions and media referenced, never copied                                                                                                                                                                           | as `add_elements`                                                                                |
 | `add_track`, `move_track`, `delete_track`         | `at`, `name?`; `track`, `to`; `track`                                                                                                          | the track list; delete: its elements                             | `tracks`; delete removes its elements                                                                                                                                                                                                                    | deleting the last track, a locked track                                                          |
 | `set_track`                                       | `tracks`, `name?` (one track), `off?`, `solo?`, `muted?`, `locked?`, `sync?`                                                                   | the track                                                        | the track                                                                                                                                                                                                                                                |                                                                                                  |
-| `group_elements`, `ungroup_elements`, `set_group` | `elements`, `name?`; `group`; `group`, `name?`, `label?`                                                                                       | element order; the group                                         | `groups`, members' `group`; group moves its members together above the topmost                                                                                                                                                                           | a locked member                                                                                  |
+| `group_elements`, `ungroup_elements`, `set_group` | `elements`, `name?`; `group`; `group`, `name?`, `label?`                                                                                       | element order; the group                                         | `layer_groups`, members' `layer_group`; group moves its members together above the topmost                                                                                                                                                               | a locked member                                                                                  |
 | `separate_audio`                                  | `elements`, `track?`                                                                                                                           | each video's `start`, `end`, `in`, `volume`, fades               | a new audio element per video (id `<id>-audio`) on the given track, or the first track below its own free over its time (a new one right under it when none is) (T), or a row right below (L), same times, `in`, `volume` and fades; the video's `muted` | not a video; a rate other than 1; already muted; a keyframed `in`; locked; inside a group        |
 | `move_keyframes`                                  | `keys: [{ element, value, t }]`, `by`                                                                                                          | those keyframes                                                  | their `t`                                                                                                                                                                                                                                                | two keyframes of one value at one time; earlier than the start; locked                           |
 | `delete_keyframes`                                | `keys`                                                                                                                                         | those keyframes                                                  | removes them                                                                                                                                                                                                                                             |                                                                                                  |
@@ -357,7 +357,7 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   change; refused with several elements, in a track composition, or inside a group. In the Studio a clip's body dragged
   up or down in a layer composition goes into the row under the hand (the same `trackAt` as tracks; a locked layer's
   row is passed, since it is not changed), one write when let go; `studio/test/timeline-move-row.test.tsx` drags the
-  intro's kicker two rows up. Members of group layers (`I9`) are left to the group TB.
+  intro's kicker two rows up. A layer moved into a group layer's row joins it.
 - **Then (TB33).** New elements (`ops/registry/timeline-add.ts`): `add_elements { items: [{ kind }], start, end?, text?,
   track? | row? }` adds a text (centred), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
   composition (made at this one's size and frame rate, as long as the element, `<composition>-part`, and nested), 3 s
@@ -386,6 +386,25 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
   each keyframe by its ease, the shapes of the prototype; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
   scale beside its linear X.
+- **Then.** Group layers ([§7.15](#group-layer)), `ops/registry/timeline-group.ts`: `group_elements` makes the
+  picked layers side by side where the topmost was (each keeps its place in time and on the frame), `ungroup_elements`
+  leaves every layer where it is, `set_group` renames or colours the group. `I9` holds after any change
+  (`core/group-layers.ts` `tidyGroups`, run by every composition edit): a layer moved into a group's row joins it, one
+  moved out leaves it, a copy pasted away from its group is a layer of its own, a group left with no layers goes. In the
+  Studio the group's row sits over its layers (indented under it), with its chevron (folded on this device), folder
+  icon, name (pressed twice, renamed) and switches (mixed when its layers differ, setting them all); its bar spans its
+  layers and moves them all when dragged (`move_elements`, the clip move's held value with `members`). Shift on a clip
+  adds it to the pick; ⌘G groups the picked layers, ⌘⇧G ungroups theirs; `studio/test/timeline-group.test.tsx` groups
+  the headline of `intro`, drags the kicker into its row and folds it. Still to come: dragging the group's row up or
+  down (its layers together in element order), the label colour picked on the folder icon.
+- **Later: the pick's bar folded.** A pick on the frame or the timeline opens the feedback bar over the panels today
+  (it covers the timeline's rows). It is to open folded instead: a small bar by the pick with feedback and a few
+  everyday actions (hide, solo, crop, adjust, group…), opened into the full bar when asked. Prototype a few versions
+  first.
+- **Later: feedback to the agent on what is picked.** The main line beside the timeline: with several keyframes or
+  layers picked, feedback names exactly those (`@` an element or a layer in the words, as precise as the pick), and
+  the quote, reference or note a person attaches is designed down to the text the agent receives (which elements,
+  layers, keyframes, times and values it carries, and how).
 
 ## 7. Interactions
 
@@ -683,8 +702,9 @@ as [§6](#held) and written once.
 - **Not nesting.** [Nesting elements](../../GLOSSARY.md) moves the layers into a new composition and puts one element
   where the topmost was; a group layer moves nothing, and taking it away (ungroup) leaves every layer where it was.
   Not a card either: a card makes them travel as one plane.
-- **In the document.** `groups: [{ id, name, label? }]` on the composition and `group: <id>` on each member. `I9`: the
-  members of a group are adjacent in element order. Open or folded is this device's.
+- **In the document.** `layer_groups: [{ id, name, label? }]` on the composition and `layer_group: <id>` on each
+  member (not `groups` / `group`, which the compiled document already uses for nested compositions). `I9`: the members
+  of a group are adjacent in element order. Open or folded is this device's.
 - **On the timeline.** Its header has the chevron, a folder icon in its label colour, its name and the same switches,
   which show mixed when its layers differ and set them all when pressed. Its bar spans its members, from the earliest
   start to the latest end; dragging it moves them all (`move_elements`), and its edges do not trim. Dragging a layer in or

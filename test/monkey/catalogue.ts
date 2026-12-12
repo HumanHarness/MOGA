@@ -419,11 +419,19 @@ export const OPERATIONS: readonly Operation[] = [
     on: KINDS,
     enabled: (s, e) => !!e && !s.doc.timeline,
     // The timeline's layer row switches and label colour (set_layers, docs/decisions/timeline.md#row-header): each
-    // turned to what it is not, so a step always changes something; off and solo change which frames show what.
+    // turned to what it is not, so a step always changes something; off and solo change which frames show what. And its
+    // group layer (#group-layer): a layer of the composition alone in a new one, or its group taken away; neither changes
+    // a frame, and later moves, pastes and restacks must keep the members side by side (I9).
     make: (s, e, r) => {
-      const k = pick(r, ['off', 'solo', 'muted', 'locked', 'label'] as const);
-      const value = k === 'label' ? (e!.label ? null : pick(r, ['teal', 'red', 'amber'])) : !e![k];
-      return { op: 'set_layers', input: { composition: s.name, elements: [e!.id], [k]: value } };
+      const k = pick(r, ['off', 'solo', 'muted', 'locked', 'label', 'group'] as const);
+      if (k === 'group') {
+        const top = s.doc.elements!;
+        const g = e!.layer_group;
+        if (g !== undefined && !top.some((x) => x.layer_group === g && x.locked)) return { op: 'ungroup_elements', input: { composition: s.name, group: g } };
+        if (g === undefined && top.includes(e!) && !e!.locked) return { op: 'group_elements', input: { composition: s.name, elements: [e!.id] } };
+      }
+      const value = k === 'label' || k === 'group' ? (e!.label ? null : pick(r, ['teal', 'red', 'amber'])) : !e![k];
+      return { op: 'set_layers', input: { composition: s.name, elements: [e!.id], [k === 'group' ? 'label' : k]: value } };
     },
   },
   {

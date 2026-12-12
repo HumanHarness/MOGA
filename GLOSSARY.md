@@ -313,7 +313,7 @@ An element as the row of a layer composition's timeline it has to itself. Said o
 _Avoid_: track (a track composition's row), clip
 
 **Group layer** (组图层):
-A row of a layer composition that holds adjacent layers so they are dragged together and folded away, each still a layer of the same composition keyed and trimmed on its own; it draws nothing, and ungrouping leaves every layer where it was (`groups`, `group`; [decision](docs/decisions/timeline.md#group-layer)).
+A row of a layer composition that holds adjacent layers so they are dragged together and folded away, each still a layer of the same composition keyed and trimmed on its own; it draws nothing, and ungrouping leaves every layer where it was (`layer_groups`, `layer_group`; [decision](docs/decisions/timeline.md#group-layer)).
 _Avoid_: precomp and nesting (those move the layers into a new composition), card (that moves them as one plane), folder
 
 **Timeline row header** (时间线行头):

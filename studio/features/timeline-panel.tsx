@@ -30,7 +30,7 @@ import { Empty } from '../ui/surface';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { secondPress } from './double-press';
-import { pickLayer } from './feedback';
+import { pickLayer, toggleLayer } from './feedback';
 import {
   cancelEdge,
   cancelMove,
@@ -64,6 +64,7 @@ import { clipMenu } from './timeline-clip-menu';
 import { AddButton } from './timeline-add';
 import { laneDrop } from './timeline-drop';
 import { DRAG_PX } from './param-looks';
+import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -123,13 +124,13 @@ function TimelinePane() {
   const tall = signal(0);
   const length = () => Math.max(rows()?.duration ?? 0, 1e-3);
   const x = (t: number) => (t / length()) * width();
-  const shown = () => {
+  const shown = (): PanelRow[] => {
     const q = query().trim().toLowerCase();
-    const all = rows()?.rows ?? [];
-    return q ? all.filter((r) => nameOf(r).toLowerCase().includes(q)) : all;
+    // group layers' rows over their layers (timeline-group.tsx); a search lists the layers alone
+    return q ? (rows()?.rows ?? []).filter((r) => nameOf(r).toLowerCase().includes(q)) : arrange(rows());
   };
   // the rows top first as the headers lay them out, for a drag down a switch column
-  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.id, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
+  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.band ? null : r.id, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
   // a clip dragged up or down: the track (track composition) or layer row (layer composition, the row it takes in draw
@@ -197,9 +198,9 @@ function TimelinePane() {
           <Scroll class="flex-1" testID="timeline-scroll">
             <View class="flex-row">
               <View style={{ width: headWidth() }}>
-                {shown().map((r) => (
+                {shown().map((r: PanelRow) => (
                   <>
-                    <RowHeader row={r} slots={slots} />
+                    {r.band ? <GroupHeader band={r.band} height={LANE} /> : <RowHeader row={r} slots={slots} />}
                     {keyRowsOf(r).map((k) => (
                       <KeyHeader row={r} param={k} />
                     ))}
@@ -213,9 +214,13 @@ function TimelinePane() {
                 ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: lx * (length() / Math.max(1, width())), ...rowAt(ly) }) })}
                 testID="timeline-lanes"
               >
-                {shown().map((r) => (
+                {shown().map((r: PanelRow) => (
                   <>
-                    <Lane row={r} x={x} per={() => length() / Math.max(1, width())} trackAt={trackAt} />
+                    {r.band ? (
+                      <GroupLane band={r.band} x={x} per={() => length() / Math.max(1, width())} height={LANE} />
+                    ) : (
+                      <Lane row={r} x={x} per={() => length() / Math.max(1, width())} trackAt={trackAt} />
+                    )}
                     {keyRowsOf(r).map((k) => (
                       <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} lanes={lanes} />
                     ))}
@@ -412,7 +417,7 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   return (
     <RightMenu items={menu}>
       <View
-        class={`flex-row items-center gap-(--space-1) pl-(--space-1) ${r.layer?.off || r.off ? 'opacity-60' : ''}`}
+        class={`flex-row items-center gap-(--space-1) ${r.layer?.group ? 'pl-(--space-5)' : 'pl-(--space-1)'} ${r.layer?.off || r.off ? 'opacity-60' : ''}`}
         style={{ height: LANE }}
         testID={`timeline-head-row-${r.id}`}
       >
@@ -581,7 +586,7 @@ function Clip(props: {
   /** How far the clip is drawn over (and down) while its body is dragged. */
   const held = () => {
     const m = moveDraft();
-    return m?.element === c.element ? m : null;
+    return m?.element === c.element || m?.members?.includes(c.element) ? m : null;
   };
   const shift = () => held()?.by ?? 0;
   const start = () => {
@@ -604,8 +609,11 @@ function Clip(props: {
     const s = slipDraft();
     return s?.element === c.element ? s.by : null;
   };
+  // Shift on a press that does not move adds it to the pick or takes it out (⌘G groups the picked)
+  let shiftHeld = false;
   const grant = (e: GestureResponderEvent) => {
     const r = rows();
+    shiftHeld = !!e.modifiers?.shift;
     x0 = inContent(e).pageX;
     y0 = inContent(e).pageY;
     moving = false;
@@ -658,6 +666,7 @@ function Clip(props: {
   const release = () => {
     if (slip && moving) void dropSlip(slip);
     else if (drag && moving) void dropMove(drag);
+    else if (shiftHeld) toggleLayer('', c.element);
     else pickLayer('', c.element);
     slip = null;
     drag = null;

@@ -461,3 +461,23 @@ shortcut.trim_tail:
   de: 'Ende des gewählten Elements bis zum Abspielkopf trimmen'
   fr: "Rogner la fin de l'élément choisi à la tête de lecture"
   pt: 'Aparar o fim do elemento escolhido até o cursor'
+shortcut.group:
+  en: 'Group the picked layers'
+  zh: '把选中的图层编组'
+  zh-Hant: '把選取的圖層編組'
+  ja: '選択したレイヤーをグループ化'
+  ko: '선택한 레이어 그룹화'
+  es: 'Agrupar las capas elegidas'
+  de: 'Gewählte Ebenen gruppieren'
+  fr: 'Grouper les calques choisis'
+  pt: 'Agrupar as camadas escolhidas'
+shortcut.ungroup:
+  en: "Ungroup the picked layers' group"
+  zh: '解开选中图层所在的组'
+  zh-Hant: '解開選取圖層所在的組'
+  ja: '選択したレイヤーのグループを解除'
+  ko: '선택한 레이어의 그룹 해제'
+  es: 'Desagrupar el grupo de las capas elegidas'
+  de: 'Gruppe der gewählten Ebenen auflösen'
+  fr: 'Dégrouper le groupe des calques choisis'
+  pt: 'Desagrupar o grupo das camadas escolhidas'

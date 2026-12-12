@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { bakeFrameKeyer } from '../core/bake-key.ts';
 import { forgetReusedFrameKeys } from '../core/frame-keyer.ts';
 import { propsOf } from '../core/props.ts';
-import type { Compiled } from '../core/types.ts';
+import { scattered } from '../core/group-layers.ts';
+import type { Compiled, Doc } from '../core/types.ts';
 import { createContext } from '../ops/context.ts';
 import { frameKeys } from '../ops/frame-keys.ts';
 import { clearMemos } from '../ops/memo.ts';
@@ -53,6 +54,9 @@ for (const seed of [1, 2, 3]) {
       for (let i = 0; i < 400; i++) {
         const { operation, label } = await p.step(r, i);
         tally[`${operation.category}.${operation.name}`] = (tally[`${operation.category}.${operation.name}`] ?? 0) + 1;
+        // I9: every group layer's members side by side, whatever moved, pasted or restacked them
+        for (const n of p.ctx.project.list('compositions'))
+          assert.equal(scattered(p.ctx.project.get('compositions', n) as Doc), null, `${label}: ${n}'s group layer is split`);
         const warm = JSON.stringify(keysOf(p.ctx.project.compiled({ composition: 'film' })));
         // Cold: no frame key, compiled composition or other kept value of this process (ops/memo.ts) is reused.
         forgetReusedFrameKeys();

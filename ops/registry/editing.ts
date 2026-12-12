@@ -5,6 +5,7 @@ import { idOf } from '../media-ids.ts';
 import { MG, Project } from '../project.ts';
 import type { Context } from '../context.ts';
 import { paramLayerOf } from '../../core/compiled-layers.ts';
+import { tidyGroups } from '../../core/group-layers.ts';
 import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import type { Compiled, Doc, Layer, LayerType } from '../../core/types.ts';
 import { propType, unknownProp } from '../../core/props.ts';
@@ -182,6 +183,8 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
   const was = MG.migrate(structuredClone(draft));
   const edited = fn(draft) || draft;
   shapeCheck(edited);
+  // a copy pasted away from its group, a layer moved out of one: the group layers stay whole (I9)
+  tidyGroups(edited);
   const next = MG.migrate(edited);
   next.version = MG.DOC_VERSION;
   newPropsCheck(ctx, was, next);
