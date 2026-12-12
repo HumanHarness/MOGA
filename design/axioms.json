@@ -96,6 +96,7 @@
         "ops/library-sort.ts",
         "core/history.ts",
         "ops/history.ts",
+        "ops/write-signal.ts",
         "ops/element-history.ts",
         "ops/history-check.ts",
         "ops/revert.ts",

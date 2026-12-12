@@ -39,12 +39,12 @@
 \* FALSE is the code before: it said the room's fence (Seen.seq), which the hello before raised to a number never
 \* applied, so a copy whose hello's answer was lost and that said hello again took its change as applied, and never
 \* sent it (two drops in a row, or a drop after "retry", breaks Kept).
-\* Lossy = TRUE: the copy hears of its own writes from the folder's watcher, which may miss an edit (a Mac's FSEvents
-\* drops some of a burst's events, more so with several watchers in one process): the copy sends only what it heard
-\* was written (dirty, ops/live-copy.ts noteWrite), and drops it from that once it is what the room has (flush).
-\* Stamps = TRUE is the code: anything heard in the folder, and every few seconds when nothing is, the copy looks at
-\* every file's stamp and takes one that changed as written (ops/live-stamps.ts). Stamps = FALSE is the code before: an
-\* edit the watcher missed stayed on that copy, every copy "live" at the same revision and never agreeing.
+\* Lossy = TRUE: the copy may never hear of an edit: a write outside any operation (an editor, git), or a folder
+\* watcher's event lost (a Mac's FSEvents drops some of a burst's, the code before 2026-12-12). The copy sends only what
+\* it heard was written (dirty, ops/live-copy.ts noteWrite), and drops it from that once it is what the room has.
+\* Stamps = TRUE is the code: when an operation in any process says it wrote (ops/write-signal.ts), and every few
+\* seconds on its own, the copy looks at every file's stamp and takes one that changed as written (ops/live-stamps.ts).
+\* Stamps = FALSE is the code before: an edit never heard of stayed on that copy, every copy "live" and different.
 \* Heard: a copy with an edit the room does not have, and nothing on its way, knows of it or finds it.
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -339,7 +339,7 @@ Quit(c) ==
               ELSE waiting' = [waiting EXCEPT ![c] = 0] /\ fresh' = [fresh EXCEPT ![c] = TRUE]
   /\ UNCHANGED <<files, rev, log, last, waits, ep, local, seqn, sent, took, gwait, kept, once, clean, edits, fails>>
 
-\* the folder's watcher: the copy hears of an edit's write, or (Lossy) misses it
+\* an operation's signal: the copy hears of an edit's write, or (Lossy) never does
 Wrote(c, v) ==
   /\ Edit(c, v)
   /\ \/ dirty' = [dirty EXCEPT ![c] = TRUE]
