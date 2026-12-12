@@ -4,14 +4,15 @@
 // press puts one in with the value there) and › (the next); its lane draws the value's keyframes as diamonds on the
 // composition's clock, a faint line between two. The values come from element_params, read again with the rows.
 // Picked keyframes (key-pick.ts, held-picked.ts) are drawn larger; a value's name pressed picks all its keyframes; with
-// two or more picked, a toolbar floats over them with their ease and delete.
+// two or more picked, a toolbar floats over them with their ease and delete. Resting on a keyframe opens a popover under
+// it with its own value, ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
-import { Text, untracked, View, type GestureResponderEvent } from 'nsh';
+import { signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
-import { here } from '../scope';
+import { here, scoped } from '../scope';
 import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapBy } from './timeline-snap';
@@ -36,6 +37,20 @@ export type KeyParam = ElementParams['params'][number];
 const INDENT = 28;
 /** A diamond's press target (px). */
 const HIT = 20;
+/** How long the pointer rests on a keyframe before its popover opens, and how long after it leaves both before it closes (ms). */
+const REST_MS = 500;
+const LEAVE_MS = 300;
+
+/** The keyframe whose popover is open, the top of its row down the lanes, and whether it was pressed in (then it stays
+ * open when the pointer leaves, until a press elsewhere on the lanes, Escape, or another keyframe's). */
+export const keyPop = scoped<{ id: string; top: number; pinned: boolean } | null>(null);
+let leaving: ReturnType<typeof setTimeout> | undefined;
+const keepPop = () => clearTimeout(leaving);
+const leavePop = () => {
+  clearTimeout(leaving);
+  const w = here();
+  leaving = setTimeout(() => w.run(() => !untracked(keyPop)?.pinned && keyPop.set(null)), LEAVE_MS);
+};
 /** About how wide the picked keyframes' toolbar is, to centre it over them (px). */
 const TOOLBAR = 180;
 
@@ -149,18 +164,22 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
   let page = { x: 0, y: 0 };
   let origin = { x: 0, y: 0 };
   let add = false;
+  // where this row's top is down the lanes
+  const top = () => {
+    const lanes = props.lanes();
+    const at = lanes.findIndex((s) => s.key?.element === props.row.id && s.key.name === props.param.name);
+    return lanes.slice(0, Math.max(0, at)).reduce((y, s) => y + s.h, 0);
+  };
   return (
     <View
       class="relative"
       style={{ height: 28 }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e: GestureResponderEvent) => {
-        const lanes = props.lanes();
-        const at = lanes.findIndex((s) => s.key?.element === props.row.id && s.key.name === props.param.name);
-        const top = lanes.slice(0, Math.max(0, at)).reduce((y, s) => y + s.h, 0);
         const c = inContent(e);
         page = { x: c.pageX, y: c.pageY };
-        origin = { x: e.locationX, y: top + e.locationY };
+        origin = { x: e.locationX, y: top() + e.locationY };
+        keyPop.set(null);
         add = !!e.modifiers?.shift || togglesOne(e.modifiers);
       }}
       onResponderMove={(e: GestureResponderEvent) => {
@@ -191,6 +210,7 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
           id={idOf(s.t)}
           left={at(shown(s.t))}
           locked={locked()}
+          top={top}
           per={props.per}
           fps={fps()}
           testID={`timeline-key-${props.row.id}-${props.param.name}-${k}`}
@@ -202,8 +222,9 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
 
 /** One keyframe on a key row: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
  * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts). */
-function Diamond(props: { id: string; left: number; locked: boolean; per: () => number; fps: number; testID: string }) {
+function Diamond(props: { id: string; left: number; locked: boolean; top: () => number; per: () => number; fps: number; testID: string }) {
   const on = () => keyPicked().has(props.id);
+  let rest: ReturnType<typeof setTimeout> | undefined;
   let x0 = 0;
   let add = false;
   let was = false;
@@ -215,7 +236,21 @@ function Diamond(props: { id: string; left: number; locked: boolean; per: () => 
       class="absolute items-center justify-center"
       style={{ left: props.left - HIT / 2, top: (28 - HIT) / 2, width: HIT, height: HIT }}
       onStartShouldSetResponder={() => true}
+      onMouseEnter={() => {
+        clearTimeout(rest);
+        keepPop();
+        // resting on it opens its popover after a moment
+        rest = setTimeout(() => {
+          if (!keyBox() && keyPop()?.id !== props.id) keyPop.set({ id: props.id, top: props.top(), pinned: false });
+        }, REST_MS);
+      }}
+      onMouseLeave={() => {
+        clearTimeout(rest);
+        leavePop();
+      }}
       onResponderGrant={(e: GestureResponderEvent) => {
+        clearTimeout(rest);
+        keyPop.set(null);
         x0 = inContent(e).pageX;
         add = !!e.modifiers?.shift || togglesOne(e.modifiers);
         was = keyPicked().has(props.id);
@@ -364,6 +399,106 @@ export function KeyToolbar(props: { left: (t: number) => number }) {
           testID="timeline-key-ease"
         />
         <IconButton icon="trash" label={tr('timeline.keys_delete')} size="sm" onPress={() => void deletePickedKeys(w)} testID="timeline-key-delete" />
+      </View>
+    </If>
+  );
+}
+
+/** Resting on a keyframe opens a small popover under it: its value as a number field, its ease, and delete. Each writes
+ * on that keyframe's time, whatever the playhead: set_param, ease_keyframes, delete_keyframes. */
+export function KeyPopover(props: { x: (t: number) => number }) {
+  const w = here();
+  const key = () => {
+    const o = keyPop();
+    if (!o) return null;
+    const k = keyOf(o.id);
+    const p = keyParams()[k.element];
+    const fps = rows()?.fps ?? p?.fps ?? 30;
+    const param = p?.params.find((x) => x.name === k.name);
+    const stops = param?.stops ?? [];
+    const at = stops.findIndex((s) => frameOf(s.t, fps) === k.frame);
+    if (!p || !param || at < 0) return null;
+    // a value's first keyframe has nothing to ease from
+    return { o, k, p, param, t: p.start + k.frame / fps, ease: at > 0 ? easeName(stops[at]!.ease) : null };
+  };
+  const one = () => new Set(keyPop() ? [keyPop()!.id] : []);
+  // made again for each change: the holder keeps the one it was first held with, by its key
+  const a = () => {
+    const k = key()!.k;
+    const t = key()!.t;
+    return keyAdapter(composition() ?? '', k.element, k.name, () => t);
+  };
+  const v = () => {
+    const x = key()!;
+    const d = keyDraft()[`${x.k.element}:${x.k.name}`];
+    return d !== undefined ? d : valueAt(x.p, x.k.name, x.t);
+  };
+  // how wide it is, to centre it under the keyframe
+  const wide = signal(0);
+  const pin = () => {
+    const o = untracked(keyPop);
+    if (o && !o.pinned) keyPop.set({ ...o, pinned: true });
+    return false;
+  };
+  return (
+    <If when={key()}>
+      <View
+        class="absolute flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high p-(--space-1) shadow-lg"
+        style={{ top: key()!.o.top + 28, left: Math.max(0, props.x(key()!.t) - wide() / 2) }}
+        onLayout={(e) => wide.set(e.bounds.size.width)}
+        onMouseEnter={keepPop}
+        onMouseLeave={leavePop}
+        onStartShouldSetResponderCapture={pin}
+        testID="timeline-key-popover"
+      >
+        <If
+          when={key()!.param.type === 'number'}
+          else={
+            <Text class="w-16 truncate px-(--space-2) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+              {String(v() ?? '')}
+            </Text>
+          }
+        >
+          <NumberField
+            value={Number(v()) || 0}
+            min={key()!.param.min ?? -1e6}
+            max={key()!.param.max ?? 1e6}
+            step={stepOf(key()!.param)}
+            onChange={(n) => keyHeld().hold(a(), n)}
+            onEnd={(n) => {
+              const x = a();
+              keyHeld().hold(x, n);
+              void keyHeld().commit(x.key);
+            }}
+            label={key()!.param.label}
+            testID="timeline-key-pop-value"
+          />
+        </If>
+        <If when={key()!.ease !== null}>
+          <Picker
+            items={[...EASES.map((e) => ({ value: e.value, title: tr(`preview.ease_${e.value}`) })), { value: 'custom', title: tr('preview.ease_custom') }]}
+            value={key()!.ease}
+            placeholder={tr('preview.params_ease')}
+            onChange={(v) => {
+              const e = EASES.find((x) => x.value === v);
+              if (e) easePicked(e.ease, w, one());
+            }}
+            label={tr('preview.params_ease')}
+            size="sm"
+            testID="timeline-key-pop-ease"
+          />
+        </If>
+        <IconButton
+          icon="trash"
+          label={tr('timeline.key_delete_one')}
+          size="sm"
+          onPress={() => {
+            const ids = one();
+            keyPop.set(null);
+            void deletePickedKeys(w, ids);
+          }}
+          testID="timeline-key-pop-delete"
+        />
       </View>
     </If>
   );

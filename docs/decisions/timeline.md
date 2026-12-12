@@ -250,8 +250,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   stretch hovered says what it is and how many frames (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效).
 - **Then (TB13).** A drag from a keyframe row's empty lane draws a box across the lanes (a faint primary fill) and, let
   go, picks every keyframe inside it, across values and layers (Shift, ⌘ or Ctrl adds them to those picked); a press
-  there without a drag still lets the picked ones go. Picking writes nothing. Still to come: the toolbar's curve area
-  and copy, Alt+drag copy of keyframes, the popover, and `locked` refused by the timeline operations still to come.
+  there without a drag still lets the picked ones go. Picking writes nothing.
+- **Then (TB14).** Resting on a keyframe for half a second opens its value popover under it: the value there as a
+  number field, its ease (not for a value's first keyframe), and delete, each written on that keyframe's time
+  (`set_param { t }`, `ease_keyframes`, `delete_keyframes` with that one key). It closes once the pointer has left
+  both for a moment, unless it was pressed in; then it stays until a press elsewhere on the lanes or another
+  keyframe's popover. Still to come: the toolbar's curve area and copy, Alt+drag copy of keyframes, and `locked`
+  refused by the timeline operations still to come.
 
 ## 7. Interactions
 
