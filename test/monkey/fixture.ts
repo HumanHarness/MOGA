@@ -148,3 +148,12 @@ export const ASSETS: Record<string, readonly Asset[]> = {
     { type: 'text', props: { text: 'No', fontSize: 12, color: '#1b5e20' }, anim: [{ prop: 'opacity', at: 0, from: 0.2, to: 1, dur: 1, ease: 'linear' }] },
   ],
 };
+
+/** Two kept sites with design values (sites/<name>/site.json): {site.brand.ink} is among the colours the monkey sets,
+ * spare's are used by nothing, so deleting spare changes no frame (row 13). */
+export const SITES: Record<string, object> = Object.fromEntries(
+  [
+    ['brand', '#c62828'],
+    ['spare', '#1565c0'],
+  ].map(([name, ink]) => [name, { name, url: `https://${name}.example`, title: name, style: { vars: { '--ink': ink }, colors: [] } }]),
+);

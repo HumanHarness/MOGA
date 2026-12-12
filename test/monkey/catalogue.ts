@@ -13,6 +13,7 @@ import { ASSET } from './asset-ops.ts';
 import { CODE } from './code-ops.ts';
 import { MORE } from './more-ops.ts';
 import { PAST } from './past-ops.ts';
+import { QUIET } from './quiet-ops.ts';
 
 export { DOMAIN };
 
@@ -31,6 +32,7 @@ export type Category =
   | 'more'
   | 'asset'
   | 'past'
+  | 'quiet'
   | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
@@ -54,6 +56,20 @@ export type State = {
   variants: Record<FileKind, string[]>;
   undoable: number;
   redoable: number;
+  /** What the library holds besides documents (row 13): notes (where each is), examples, conversations, folders,
+   * linked codebases, documents and kept sites by id or name; the texts the compositions show, and the ones
+   * locales/fr.json translates. */
+  library: {
+    notes: { id: string; composition?: string; on?: string }[];
+    examples: string[];
+    chats: string[];
+    folders: string[];
+    codebases: string[];
+    documents: string[];
+    sites: string[];
+    texts: string[];
+    strings: string[];
+  };
 };
 export type Past = {
   id: string;
@@ -75,6 +91,8 @@ export type Operation = {
   make: (s: Scope, e: Layer | undefined, r: Rand) => Step;
   /** A refusal it may meet and must, changing nothing (revert when a field it touched changed again since). */
   refused?: RegExp;
+  /** It must not change a frame: the film's keys after it are the keys before (row 13). */
+  silent?: true;
 };
 
 export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
@@ -714,6 +732,7 @@ export const OPERATIONS: readonly Operation[] = [
   ...MORE,
   ...ASSET,
   ...PAST,
+  ...QUIET,
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];

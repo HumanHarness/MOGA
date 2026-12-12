@@ -7,6 +7,7 @@ import { REPO } from './project.ts';
 import { frameKeyer } from '../core/frame-keyer.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
 import type { StagePreview } from './stage-query.ts';
+import { drawnMeta } from '../core/labels.ts';
 
 // 8: evaluated layer placement, including the previous sample for motion blur.
 const CACHE_VERSION = 8;
@@ -144,7 +145,7 @@ function keyerOf(c: Compiled, o: FrameKeyOptions, stat: (f: string) => string | 
   const key = frameKeyer(c, {
     hash: sha1,
     head: global,
-    nestedHead: (k) => sha1([k.meta, fileStamps(o.dir, k.meta.fonts, stat)]),
+    nestedHead: (k) => sha1([drawnMeta(k.meta), fileStamps(o.dir, k.meta.fonts, stat)]),
     extra,
     codeScale: o.preview?.previewScale === 1 ? undefined : o.preview?.previewScale,
     theme: o.theme,

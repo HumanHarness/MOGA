@@ -185,7 +185,7 @@ nesting, media, or the order of adjustments and the camera.
 | 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | yes, but `set_keyframe` (no `dur`: another motion)       | files: equal to `edit_elements`'s |
 | 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | yes                                                      | files                             |
 | 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | yes                                                      | other                             |
-| 13  | Edits that must not change a frame: notes, feedback, examples, rules, folders, tags, chats, references, sites, documents, labels, media info, `clean`, `put_strings` without a language picked | 40 operations                                                                                                                                      | no                                                       | silent                            |
+| 13  | Edits that must not change a frame: notes, feedback, examples, rules, folders, tags, chats, references, sites, documents, labels, media info, `clean`, `put_strings` without a language picked | 40 operations                                                                                                                                      | yes, but `chat_send`, `add_site`, references, lint rules | silent                            |
 
 Covered today: shape, text, nested composition and video elements; props with a domain; keyframe tracks; move, trim
 start and end; retime (`in`, `rate`, `loop`, `hold`); restack; undo and redo. Row 1: the project has two compositions
@@ -247,7 +247,18 @@ and catches up (or takes the room's state whole). The second copy reads its film
 preview does. After each step both copies hold the same files, each copy's kept keys equal a cold project's, and
 their bake keys are equal. `test/monkey-cloud.test.ts` saves the monkey's folder to the cloud (the Hub's Worker in
 this process) every few steps and pulls each save into a folder opened from it, kept open the whole time: the pull
-must not stop at a conflict, and the open folder's kept keys must equal a cold project's.
+must not stop at a conflict, and the open folder's kept keys must equal a cold project's. Row 13: a category of its own
+(`quiet`, `test/monkey/quiet-ops.ts`) leaves notes on compositions and assets and goes on with their threads (reply,
+more text, a fix said, the person's verdict, handled or open), judges examples (no still or clip rendered) and takes
+them away, picks a variant, labels a composition, says what a media file is, files the library in folders (made,
+filled, renamed, removed), translates the film's texts into French, starts, renames and deletes conversations, links
+and unlinks a codebase, accepts a taste rule into TASTE.md, brings a document in and lets it go, and cleans. Each is
+`silent`: the film's keys after it must be the keys before. The key monkey also keys the film in French once there are
+translations. Two kept sites with design values come with the fixture, and the film's colours can name one
+(`{site.brand.ink}`); deleting a site (and putting it back by hand) is a token step, not a silent one, since a key
+holds every token. Not in the monkey: `chat_send` (it runs an agent), `add_site` (it opens a web page),
+`link_reference` (a real video), `delete_reference` (deletes a video under media/: a media step), `guard_example`
+and `delete_lint_rule` (lint rules).
 
 What the first runs found:
 
@@ -388,6 +399,23 @@ What the first runs found:
   Reading a project writes the media table when it finds a moved file again, so each computer that opened the project
   wrote the same table, and the next pull (and auto sync) called it a conflict. A file changed here counts now only
   when it differs from the cloud's save too (`test/cloud-sync.test.ts`; found by the cloud monkey, seed 2, step 20).
+- **Labelling a composition nested in the film rendered the film again where it shows.** A nested composition's key
+  reads its meta, and its colour label and icon are in it; only the Studio shows them. A key reads a composition's
+  meta without them now (`drawnMeta` in `core/labels.ts`), the film's own, a nested one's and an inline group's
+  (`test/frame-keys.test.ts`; found by the silent oracle, seed 7, step 80).
+- **After a change outside MOGA, `undo_state` still offered the last undone change to redo**, while redo first
+  records the outside change and so had nothing to redo. It says what undo and redo will do now: take back the outside
+  change, and nothing to redo (`test/undo.test.ts`; found by the key monkey, seed 24, step 305: an asset saved by
+  hand after an undo).
+- **`set_param` refused a colour look by its id once its file was gone** (deleted by hand: missing_media lists it),
+  which `edit_elements` takes. It takes any colour look the media table names now (`test/params.test.ts`; found by
+  `test/monkey-ways.test.ts`, seed 3, step 261).
+- **By design, not silent:** a kept site let go changes every frame's key, the film's or not, since a key holds the
+  whole token tree and a site's colours are tokens ({site.<name>.…}): a site nothing uses re-renders the film. A key of
+  only the tokens a frame reads would keep them.
+- **Mutants:** the locales left out of `Project.inputs` is caught by the key monkey at the first French string
+  (seed 1, step 39); the whole of a composition's meta in the frame key (its colour label with it) by the silent
+  oracle at the first label (seed 1, step 40).
 - **Mutants:** dropping what the search reads from the inputs is caught by the sync monkey (seed 1, step 19; seed 2,
   step 17); a pull that counts every change here as a conflict, by the cloud monkey.
 

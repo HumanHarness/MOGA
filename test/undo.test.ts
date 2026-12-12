@@ -41,6 +41,23 @@ test('undo takes back the last change, redo puts it back, a new change clears wh
   assert.ok(state.redo);
 });
 
+test('after a change outside MOGA, undo_state says what undo and redo will do: take back that change, and nothing to redo', async () => {
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 150 } });
+  await run('undo', {});
+  assert.equal((await run('undo_state', {})).redo.op, 'set_props');
+  // the composition saved again in an editor
+  const f = path.join(ctx.project.dir, 'compositions/teaser.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.title = 'saved by hand';
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2) + '\n');
+  const state = await run('undo_state', {});
+  assert.equal(state.redo, null);
+  assert.equal(state.undo.op, 'outside');
+  await assert.rejects(run('redo', {}), /nothing to redo/);
+  assert.equal((await run('undo', {})).message, '撤回：在 MOGA 之外改的');
+  assert.notEqual(JSON.parse(fs.readFileSync(f, 'utf8')).meta.title, 'saved by hand');
+});
+
 test("with live sync, undo takes back only this copy's change: another device's later change to the same file stays", async () => {
   const c = createContext(tmpProject());
   const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);

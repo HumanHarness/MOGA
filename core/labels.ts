@@ -131,3 +131,10 @@ export function componentLook(schema: { 'x-moga-label'?: unknown; 'x-moga-icon'?
     icon: isComponentIcon(schema?.['x-moga-icon']) ? schema['x-moga-icon'] : 'component',
   };
 }
+
+/** A composition's meta as it draws: without its label and icon, which only the Studio shows, so labelling one renders
+ * nothing again (a frame's key reads a nested composition's meta). */
+export function drawnMeta<M extends object>(meta: M): Omit<M, 'label' | 'icon'> {
+  const { label: _label, icon: _icon, ...rest } = meta as M & { label?: unknown; icon?: unknown };
+  return rest;
+}

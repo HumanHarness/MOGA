@@ -3030,13 +3030,10 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'undo_state',
     fr: 'FR1',
-    description: 'What undo would take back and what redo would put back now (their messages), or null.',
+    description:
+      'What undo would take back and what redo would put back now (their messages), or null. Files changed outside MOGA since the last change are what undo takes back first, and leave nothing to redo.',
     input: { type: 'object', properties: {} },
-    run: (ctx) => {
-      const { done, undone } = history.stacks(ctx.project);
-      const brief = (c?: history.Commit) => (c ? { id: c.id, message: c.message, op: c.op, author: c.author.kind } : null);
-      return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
-    },
+    run: (ctx) => history.undoState(ctx.project),
   },
   rpcOperation('snapshot', {
     writes: true,
