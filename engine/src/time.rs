@@ -104,6 +104,11 @@ impl Rate {
         (if n < 0 { -f } else { f }) as i64
     }
 
+    /// Whether its timecode drops frame numbers: 29.97, 59.94 and 119.88 (over 1001, a base that is a multiple of 30).
+    pub fn drop_frame(self) -> bool {
+        self.den == 1001 && (self.num as f64 / 1001.0).round() as u32 % 30 == 0
+    }
+
     /// When frame `f` starts, in seconds (for what still counts in seconds: eases, keys).
     pub fn seconds(self, f: i64) -> f64 {
         f as f64 * self.den as f64 / self.num as f64
@@ -167,6 +172,8 @@ mod tests {
         assert_eq!(Rate::from_f64(59.94), Rate::new(60000, 1001));
         assert_eq!(Rate::from_f64(30.0), Rate::new(30, 1));
         assert_eq!(Rate::from_f64(12.5), Rate::new(25, 2));
+        assert!(Rate::from_f64(29.97).drop_frame() && Rate::from_f64(59.94).drop_frame());
+        assert!(!Rate::from_f64(23.976).drop_frame() && !Rate::from_f64(30.0).drop_frame());
         // footage whose time stamps were rounded averages a hair off a standard rate
         assert_eq!(Rate::of_footage(30.04), Rate::new(30, 1));
         assert_eq!(Rate::of_footage(29.95), Rate::new(30000, 1001));

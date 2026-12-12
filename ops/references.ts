@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
-import { fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
+import { footageFps, fpsLabel, nearestFrame, rateArg } from '../core/rate.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -83,21 +83,23 @@ export function probeReference(dir: string, ref: string): Reference {
     '-select_streams',
     'v:0',
     '-show_entries',
-    'stream=width,height,r_frame_rate:format=duration',
+    'stream=width,height,r_frame_rate,avg_frame_rate:format=duration',
     '-of',
     'json',
     f,
   ]);
   if (r.status) throw new Error('ffprobe: ' + r.stderr.toString().trim());
-  const j = JSON.parse(r.stdout.toString()) as { streams?: { width: number; height: number; r_frame_rate: string }[]; format?: { duration?: string } };
+  const j = JSON.parse(r.stdout.toString()) as {
+    streams?: { width: number; height: number; r_frame_rate: string; avg_frame_rate?: string }[];
+    format?: { duration?: string };
+  };
   const s = j.streams?.[0];
   if (!s) throw new Error(`${ref} has no video`);
-  const [n, d] = s.r_frame_rate.split('/').map(Number);
   const ref2: Reference = {
     path: referenceName(dir, f),
     name: path.basename(ref, path.extname(ref)),
     duration: +Number(j.format?.duration ?? 0).toFixed(3),
-    fps: +(d ? n / d : n || 30).toFixed(3),
+    fps: footageFps(s.avg_frame_rate) ?? footageFps(s.r_frame_rate) ?? 30,
     width: s.width,
     height: s.height,
     bytes: st.size,

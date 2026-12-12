@@ -85,7 +85,8 @@ pub struct VideoToolbox {
     writer: Retained<AVAssetWriter>,
     input: Option<Retained<AVAssetWriterInput>>,
     sound: Option<Sound>,
-    timescale: i32,
+    /// the frame rate as a fraction: frame n is at n · den / num seconds, exact for 29.97 (30000/1001)
+    rate: crate::time::Rate,
     frames: u64,
 }
 
@@ -289,7 +290,7 @@ impl VideoToolbox {
             writer,
             input: None,
             sound: s.sound.as_deref().map(Sound::open).transpose()?,
-            timescale: (s.fps * 1000.0).round() as i32,
+            rate: crate::time::Rate::from_f64(s.fps),
             frames: 0,
         })
     }
@@ -413,8 +414,8 @@ impl Backend for VideoToolbox {
         let status = unsafe {
             self.session.encode_frame(
                 pb,
-                CMTime::new(n as i64 * 1000, self.timescale),
-                CMTime::new(1000, self.timescale),
+                CMTime::new(n as i64 * self.rate.den as i64, self.rate.num as i32),
+                CMTime::new(self.rate.den as i64, self.rate.num as i32),
                 None,
                 i as *mut c_void,
                 std::ptr::null_mut(),
@@ -444,7 +445,10 @@ impl Backend for VideoToolbox {
             let input = self.input.as_ref().ok_or("no frame was encoded")?;
             input.markAsFinished();
             // the film ends with its last frame, the sound with it
-            let end = CMTime::new(self.frames as i64 * 1000, self.timescale);
+            let end = CMTime::new(
+                self.frames as i64 * self.rate.den as i64,
+                self.rate.num as i32,
+            );
             if let Some(sound) = &mut self.sound {
                 sound.feed(end.seconds())?;
                 if !sound.done {

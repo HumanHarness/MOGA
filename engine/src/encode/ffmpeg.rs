@@ -53,7 +53,7 @@ impl Ffmpeg {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let fps = format!("{}", s.fps);
+        let fps = crate::time::Rate::from_f64(s.fps).to_string();
         let g = ((s.fps * s.keyframe).round() as u32).max(1).to_string();
         let mut args: Vec<String> = [
             "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "nv12", "-s",
@@ -110,6 +110,11 @@ impl Ffmpeg {
         }
         if s.codec == Codec::Hevc {
             args.extend(["-tag:v", "hvc1"].map(String::from));
+        }
+        // NTSC rates as their exact fractions, with drop-frame timecode as editors expect (ops/encode.ts does the same)
+        let rate = crate::time::Rate::from_f64(s.fps);
+        if rate.drop_frame() {
+            args.extend(["-timecode", "00:00:00;00"].map(String::from));
         }
         args.extend(
             [
