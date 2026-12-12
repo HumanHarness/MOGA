@@ -265,8 +265,24 @@ The colour a composition or element is shown in across the Studio (its icon, its
 _Avoid_: tag, colour tag, category, layer colour
 
 **Camera**:
-The view a composition is seen through: where it looks, how far it is zoomed or has pushed in, its lens, and what is in focus.
+The view a composition is seen through: where it looks, how far it is zoomed or has pushed in, its lens, and what is in focus. A camera is a layer with its own start and end; a composition may hold several, and at any time the topmost one live then films ([decision](docs/decisions/camera.md)).
 _Avoid_: viewport
+
+**Target**:
+The point a camera looks at, wherever it moves: a point in the world or an element it follows (After Effects' point of interest). A camera with a target is a two-node camera; one without looks where it is turned.
+_Avoid_: point of interest, aim, look-at
+
+**Null**:
+A layer that is never drawn: a transform for others to be parented to, and controls for others to read. The usual camera rig is a camera parented to a null that turns.
+_Avoid_: dummy, empty, controller
+
+**Control**:
+A declared parameter on an element (a null, usually) that other elements read with `prop`: a number, an angle, a checkbox, a colour, a point, a choice or an element. Declared as a component's parameters are, keyframed like any value.
+_Avoid_: slider (one kind of control), effect, expression control
+
+**Parent**:
+The layer whose position, rotation and scale another layer follows, never its opacity or time. Unlike a group, a parent does not hold what follows it.
+_Avoid_: link, attach
 
 **Depth space**:
 A composition whose camera has a lens: every element stays flat but is drawn in perspective at its z (higher is nearer), the nearer over the farther whatever the element order, and blurred by how far it is from the focus. Z is a prop like any other, so an element moves from the back to the front with keyframes.
@@ -274,7 +290,7 @@ _Avoid_: 3D layer, layer stack, z-order, track order
 
 **Card**:
 An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.
-_Avoid_: group, parent, rig
+_Avoid_: group, rig; a card is more than a parent (a parent only moves what follows it; a card also fades it and draws it in its plane)
 
 **Line in depth**:
 A shape given points in a depth space: a smooth curve through the space, drawn piece by piece at each piece's own depth, so one stroke passes behind a card and comes out in front of another. Draw grows it along its length.

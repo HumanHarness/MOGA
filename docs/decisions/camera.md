@@ -1,6 +1,7 @@
 # Camera layers
 
-Date: 2026-12-12 · Status: proposed
+Date: 2026-12-12 · Status: **accepted 2026-12-12 by VeReach; not built.** Each rule borrowed from After Effects
+still passes its A/B (below) before it is built as written.
 
 How a camera works in MOGA 1.0, modelled on After Effects' camera layer. This document takes stock of what exists,
 then decides each part: the camera as a layer, one-node and two-node cameras, the lens and depth of field, several
@@ -71,7 +72,7 @@ linear light; nothing here adds a Chromium path.
 | orbit, pan and dolly tools; views other than the active camera   | none                                                 |
 | camera layer, keyframes and motion path on the timeline          | parameters panel only                                |
 
-## Decision (proposed)
+## Decision
 
 ### 1. A camera is a layer
 
@@ -160,11 +161,56 @@ As in After Effects and as render-graph.md proposed:
 - **`parent="id"`** links a layer's transform to another layer of the same container, as After Effects' parenting
   does: position, rotation (in depth too) and scale, never opacity, time or effects. A chain is allowed; a cycle is
   an error with its chain. A camera can have a parent and be one.
-- **`<Null>`** is a layer that is never drawn and has a transform and a time range only: After Effects' null object.
-  The usual rig is a camera parented to a null at the centre of a scene, the null turned on `rotateY` to orbit.
+- **`<Null>` is a new kind of layer**: never drawn, with a transform (in depth too), a time range, a parent of its
+  own, and controls (section 6a). After Effects' null object. The usual rig is a camera parented to a null at the
+  centre of a scene, the null turned on `rotateY` to orbit.
 - **How they differ from what exists:** a `<Group>` holds its children (their time, opacity, mask, blend); a parent
   only moves them. A card is a parent whose children are also drawn in its plane as one surface. The glossary's
   Card entry ("Avoid: parent, rig") changes to say how a card differs from a parent.
+
+### 6a. Controls: a null as a control panel
+
+After Effects puts Expression Controls (Slider, Angle, Checkbox, Color, Point, 3D Point, Layer, Dropdown) on a null
+and lets other layers' expressions read them through the pick whip. MOGA gets the same from two things it already
+has, so a control is not a new mechanism:
+
+- **A control is a declared parameter.** It is declared exactly as a component's parameters are ([gpu-engine.md, the
+  Code layer](gpu-engine.md#components-and-code-the-engines-own-element-format)): `type`, `default`, `min`, `max`,
+  `group`, and a stable `id` apart from the name a person reads. Its value is any of the three forms, a fixed value,
+  keyframes, or an expression (with `value` under it, [tsx-expressions](tsx-expressions.md#three-things-the-design-rests-on)),
+  and it is a track on the timeline and a control in the parameters panel, keyframed like any value.
+- **Other elements read it with `prop`**, tier 2 of [tsx-expressions](tsx-expressions.md#tier-2-what-makes-it-more-than-ae-next):
+  `prop("rig", "spread")`, at another time too. What PR 1085 decided is what makes this safe: references go by
+  element id, which is stable (birth stamps), so renaming a null or a control does not break them; the dependency
+  graph orders the reads and refuses a cycle with its path (`rig.spread → a.x → rig.spread`); the cache key of
+  whatever reads a control carries the control's value, so dragging the slider never leaves a stale frame.
+
+```tsx
+<Null id="rig" x={960} y={540}
+  controls={{
+    spread: { type: "number", default: 40, min: 0, max: 200, group: "Layout", id: "spread" },
+    accent: { type: "color", default: "{md.sys.color.primary}", id: "accent" },
+    lift: { type: "boolean", default: false, id: "lift" },
+    aim: { type: "point3", default: [960, 540, 0], id: "aim" },
+  }}
+  spread={[{ at: 0, value: 20 }, { at: 2, value: 120, ease: "inOut" }]} />
+<Repeat id="dots" count={5} x={t => prop("rig", "spread") * (i - 2)}>
+  <Ellipse id="dot" w={24} h={24} fill={prop("rig", "accent")} z={prop("rig", "lift") ? 80 : 0} />
+</Repeat>
+<Camera id="cam" lens="50mm" target={prop("rig", "aim")} />
+```
+
+- **Kinds:** `number` (Slider; Angle is a number shown as a dial with `unit: "deg"`), `boolean` (Checkbox), `color`,
+  `point2`/`point3` (Point, 3D Point: a handle on the preview, in the null's space), `choice` (Dropdown, `options`),
+  `element` (Layer Control: an element id, so `prop(prop("rig", "target"), "x")` reads whichever element is picked).
+- **On any element, a null by convention.** `controls` is allowed on any element (After Effects allows expression
+  controls on any layer); a null is where a rig keeps them, since it draws nothing and is easy to find. A control
+  nothing reads is a lint note.
+- **Not a component.** A component's parameters shape what it draws; a null's controls drive other elements. A
+  component written in TSX already is "a group with controls"; a null is the same panel without anything to draw.
+- **In the Studio:** the null's row shows its controls under 控件; dragging a control's name onto another value
+  (After Effects' pick whip) writes `prop("rig", "spread")` there, as one operation (`link_value`), which an agent
+  calls too.
 
 ### 7. Keyframes and motion paths
 
@@ -232,12 +278,14 @@ three handle modes, named curves and springs as presets, and the source writes t
 - **对准所选** points the active camera at the selected elements (After Effects' Look at Selected Layers), as one
   operation.
 
-## Glossary, on acceptance
+## Glossary (added on acceptance)
 
 - **Camera** gains: a layer with its own start and end; several in one composition, the topmost live one films.
 - **Target** (After Effects' point of interest) is added; _Avoid_: point of interest, aim.
 - **Parent** is added (transform only); **Card** changes its _Avoid_ to say how it differs from a parent.
-- **Null** is added; _Avoid_: dummy, empty.
+- **Null** is added (a layer never drawn: a transform to parent to, and controls); _Avoid_: dummy, empty, controller.
+- **Control** is added (a declared parameter on an element that others read with `prop`); _Avoid_: slider (one kind of
+  control), effect.
 - **Depth space**'s _Avoid_ keeps "3D layer" as a term; the switch is "in depth" / "flat" (在景深中 / 平面) in text,
   shown as a cube in the timeline.
 
@@ -257,18 +305,24 @@ Each borrowed rule is drawn both ways from the same project and compared side by
 The last row's shutter question is open: After Effects keeps the shutter angle in Composition Settings, so a cut
 between cameras cannot change it. Today MOGA keeps it on the camera. The A/B decides.
 
-## Order of work
+## Implementation tasks
 
-1. Engine: camera time ranges and the topmost live camera; motion blur from the same camera across a cut.
-2. Engine: camera rotation and target; layers in depth as planes through one view-projection; depth runs.
-3. Format and converter: `parent`, `<Null>`, `lens="…mm"`, `focusDistance`, `orient`, 3D `position`/`target` paths;
-   the converter writes authored camera keys.
-4. Operations: `add_camera`, `move_camera`, parent; the monkey test adds and moves camera layers (render-graph.md).
-5. Studio: the camera row and the columns; the parameters' 变换 and 镜头 groups.
-6. Studio: orbit, pan and dolly; the free view with the frustum and the 3D path.
+Each task names who builds it and what it waits on. Tasks 1, 3 and 4 change no pixel of an existing document; task 2
+changes pixels only where a camera turns (which no existing document does) or a flat layer sits between layers in
+depth (lint first, then `meta.render`).
 
-Steps 1 and 3 change no pixel of an existing document. Step 2 changes pixels only where a camera turns (which no
-existing document does) or a flat layer sits between layers in depth (lint first, then `meta.render`).
+| #   | Task                                                                                                                                                                                    | Who (thread)      | Waits on       |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------- |
+| 1   | Camera time ranges: `start`/`duration` on `<Camera>`, the topmost live camera per container, `cam_prev` from the same camera across a cut; engine tests at a cut                        | wgpu engine       | none           |
+| 2   | Camera rotation and `target` (point and `"@id"`), `orient="path"`; layers in depth as planes through one view-projection (the warp groups use today); depth runs; the A/Bs of rows 1–4  | wgpu engine       | 1              |
+| 3   | Format: `<Null>`, `parent` (chains, cycle errors), `lens="…mm"`, `focusDistance`, `orient`, `controls` (declared as a component's params), lint for each                                | wgpu engine       | none           |
+| 4   | 3D spatial paths: `eval::path` generic over 2 or 3 components, `position`/`target` `[x, y, z]`, `position-and-xy` extended to z                                                         | time evaluation   | none           |
+| 5   | Converter: a camera's authored keys and eases instead of a key per frame; `focus="@id"` kept; old `camera` fields as one camera layer                                                   | time evaluation   | 4              |
+| 6   | `prop()` reads of controls (tier 2 of tsx-expressions) with cache keys that carry them                                                                                                  | wgpu engine       | tier 2 of 1085 |
+| 7   | Operations: `add_camera`, `move_camera` (orbit, pan, dolly), `look_at`, `parent` as an element field, `add_null`, `link_value`; the monkey test adds, moves and parents them            | camera (this one) | 1, 3           |
+| 8   | Studio timeline: camera and null rows, dimmed bars where a camera is not filming, the in-depth, motion blur and parent columns, 变换 / 镜头 / 控件 groups                               | timeline          | 7              |
+| 9   | Studio preview: orbit, pan and dolly through the held value (TB35), boxes from the camera active at t, the free view with the frustum and the 3D path (TB36), point controls as handles | timeline          | 2, 4, 7        |
+| 10  | Shutter on the camera or the composition: the A/B (row 5), then the move if B wins                                                                                                      | wgpu engine       | 1              |
 
 ## Sources
 
