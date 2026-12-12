@@ -114,15 +114,16 @@ async function writeShared(
     await inParallel(
       entries,
       openTuning.atOnce,
-      async ([rel, v]) => {
+      async ([rel, v], signal) => {
         if (isBytes(v)) {
-          writeInto(dir, rel, v.$bytes.size ? await fetchFile(`share=${t}`, rel, v.$bytes, { signal: o.signal }) : new Uint8Array());
+          writeInto(dir, rel, v.$bytes.size ? await fetchFile(`share=${t}`, rel, v.$bytes, { signal }) : new Uint8Array());
           done += v.$bytes.size;
           o.progress?.({ done, total, message: rel });
         } else writeInto(dir, rel, new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n'));
       },
       ([, v]) => (isBytes(v) ? v.$bytes.size : 0),
       openTuning.budget,
+      o.signal,
     );
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true });
