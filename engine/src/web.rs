@@ -116,6 +116,17 @@ impl WebEngine {
         serde_json::to_string(&out).unwrap_or_default()
     }
 
+    /// As [`WebEngine::load`], for a source that imports components: `files` is JSON, `{ "path": "text", … }`, and
+    /// `entry` the path of the composition.
+    #[wasm_bindgen(js_name = loadFiles)]
+    pub fn load_files(&mut self, entry: &str, files: &str) -> Result<String, JsValue> {
+        let files: std::collections::HashMap<String, String> =
+            serde_json::from_str(files).map_err(|e| js(format!("files: {e}")))?;
+        let mut out = format::compile_files(entry, &|p| files.get(p).cloned());
+        self.comp = out.comp.take();
+        Ok(serde_json::to_string(&out).unwrap_or_default())
+    }
+
     /// Draws the loaded source at `t` seconds and shows it. Answers the items and glyphs it drew.
     #[wasm_bindgen(js_name = drawAt)]
     pub fn draw_at(&mut self, t: f64) -> Result<JsValue, JsValue> {

@@ -217,6 +217,17 @@ nodes laid over it.
    without running anything, and a cycle is an error.
 4. **What can be keyframed.** A value written on a standard library element can be keyframed as it is. A custom
    element shows only the parameters it declares, so the timeline does not fill with tracks nobody wants.
+
+   In the prototype a component is a file: `export const params = { size: { type: "number", default: 80, min, max,
+   group, id }, color: { type: "color", … } }` and `export default () => (<Group id="root">…</Group>)`, whose values
+   may name a parameter (`w={size * 2.4}`, `fill={color}`, `rotate={t => t * spin}`). Another file places it after
+   `import Badge from "./parts/badge.tsx"` as `<Badge id="b" size={[…keys…]} color="#c94f6d" />`: an instance takes
+   a group's own attributes (place, time, blend, mask) and the declared parameters, each a fixed value, keys or an
+   expression, and nothing else (did-you-mean on a slip). The compiler reads files through a callback, compiles each
+   component once, names the file in diagnostics from it, and reports a cycle with its chain
+   (`a.tsx → b.tsx → a.tsx`). Compiled alone, a component answers its parameters as JSON for the timeline
+   (`engine/fixture/source/badges.tsx`, `parts/badge.tsx`).
+
 5. **A value takes one of three forms**, and the editor treats each its own way: a fixed value (`r: 40`, dragged), a
    keyframe list (`r: [{ at: 0, value: 40 }, { at: 1, value: 80 }]`, keyed in the timeline), or an expression of `t`
    (`r: t => 40 + 10 * sin(t)`, shown but not dragged, like an After Effects expression). The

@@ -219,8 +219,7 @@ fn run() -> Result<(), String> {
         }
     }
     let source = source.ok_or("--source <file.tsx> is required")?;
-    let text = std::fs::read_to_string(&source).map_err(|e| format!("{source}: {e}"))?;
-    let compiled = format::compile(&text);
+    let compiled = format::compile_files(&source, &|p| std::fs::read_to_string(p).ok());
     if compiled.errors() > 0 {
         println!(
             "{}",

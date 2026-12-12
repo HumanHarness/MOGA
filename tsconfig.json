@@ -14,5 +14,5 @@
     "types": ["node"]
   },
   "include": ["core", "runtime", "ops", "cli", "mcp", "server", "agent", "scripts", "test", "hub", "engine"],
-  "exclude": ["engine/fixture/source/*.tsx"]
+  "exclude": ["engine/fixture/source/**/*.tsx"]
 }
