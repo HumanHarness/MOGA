@@ -106,8 +106,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       } catch {
         continue; // written by sync mid-way through another edit: the next step reads it
       }
-      // a list's `{items.map(…)}` holds its one template element: not an element an editor sets, adds to or reorders
-      const all = els(t).filter((e) => e.tag !== '{map}');
+      const all = els(t);
       const op = r();
       let layout: 'canon' | 'other' = 'canon';
       if (op < 0.2) {
