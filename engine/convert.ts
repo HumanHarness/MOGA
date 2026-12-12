@@ -897,6 +897,7 @@ const renamed: Record<string, Record<string, string>> = {
   'list-reveal': { start: 'delay' },
   // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
   'section-head': { scale: 'zoom' },
+  'spec-table': { scale: 'zoom' },
   'ticker-band': { speed: 'pace' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
@@ -966,7 +967,40 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
     const r = rows(String(a('tiles') ?? schemaDefault(tag, 'tiles') ?? ''));
     return { numbers: r.map((x) => x[0] ?? ''), labels: r.map((x) => x[1] ?? '') };
   }
+  // spec-table: its header row (a first row starting with #), and its cells a row at a time, each in the one list
+  // its kind draws (a short Chinese name, a wide English label, or a value), the others holding "" there
+  if (tag === 'spec-table') {
+    const t = specTable(a);
+    const pick = (kind: string) => t.body.flatMap((r) => t.cols.map((_, j) => (t.kind(r[j] ?? '') === kind ? (r[j] ?? '') : '')));
+    return { head: t.head, cn: pick('cn'), en: pick('en'), v: pick('v'), tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')) };
+  }
   return {};
+}
+
+/** spec-table's rows and columns, as its stage copy lays them out: the header if there is one, the rows under it,
+ * how a cell is drawn, and each column's left edge and width in a box `w` wide (CSS grid: `px` columns as written,
+ * `fr` ones sharing the rest, 24 apart, after a 64-wide tag column when numbered) */
+function specTable(a: (k: string) => unknown, w = 0) {
+  const all = rows(String(a('rows') ?? schemaDefault('spec-table', 'rows') ?? ''));
+  const hasHead = !!all[0]?.[0]?.startsWith('#');
+  const head = hasHead ? all[0]!.map((x, i) => (i === 0 ? x.slice(1).trim() : x)) : [];
+  const body = hasHead ? all.slice(1) : all;
+  const nc = Math.max(1, ...all.map((r) => r.length));
+  const k = Number(a('scale') ?? 1) || 1;
+  const numbered = a('numbered') !== false;
+  const spec = String(a('columns') ?? '').trim();
+  const tracks = spec ? spec.split(/\s+/) : Array.from({ length: nc }, (_, i) => (i === nc - 1 ? '2fr' : '1fr'));
+  const all2 = [...(numbered ? [`${64 * k}px`] : []), ...tracks];
+  const gap = 24 * k;
+  const fixed = all2.reduce((s, x) => s + (x.endsWith('fr') ? 0 : parseFloat(x) || 0), 0);
+  const frs = all2.reduce((s, x) => s + (x.endsWith('fr') ? parseFloat(x) || 1 : 0), 0);
+  const free = Math.max(0, w - fixed - gap * (all2.length - 1));
+  const widths = all2.map((x) => (x.endsWith('fr') ? (frs ? (free * (parseFloat(x) || 1)) / frs : 0) : parseFloat(x) || 0));
+  const lefts = widths.map((_, i) => widths.slice(0, i).reduce((s, x) => s + x + gap, 0));
+  const off = numbered ? 1 : 0;
+  const cols = Array.from({ length: nc }, (_, j) => ({ x: lefts[j + off] ?? w, w: widths[j + off] ?? 0 }));
+  const kind = (v: string) => (/[\u4e00-\u9fff]/.test(v) && v.length <= 8 ? 'cn' : /^[A-Z][A-Z0-9 /&.+-]*$/.test(v) ? 'en' : 'v');
+  return { head, body, cols, kind };
 }
 
 /** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
@@ -1027,6 +1061,15 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     const copies = Math.max(2, Math.ceil((2 * W) / Math.max(1, one.length * H * 0.5)) + 1);
     words.run = one.repeat(copies);
     words.copies = String(copies);
+  }
+  if (tag === 'spec-table') {
+    // its columns, at most six, across its box
+    const { cols } = specTable(a, Number(a('@w')) || 1100);
+    words.ncols = String(cols.length);
+    for (let j = 0; j < 6; j++) {
+      words[`x${j}`] = String(cols[j]?.x ?? 0);
+      words[`w${j}`] = String(cols[j]?.w ?? 0);
+    }
   }
   if (tag === 'section-head') {
     // the mark lies on the Chinese title when it holds the words, else on the body
