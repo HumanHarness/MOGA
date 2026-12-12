@@ -1024,8 +1024,11 @@ const CAMERA: &[Spec] = &[
 /// an adjustment (After Effects' adjustment layer): grades everything drawn before it in its container, as
 /// core/grade.ts does: `exposure` (stops), `contrast` (-1 to 1), `saturation` (0 to 2), `temperature` and `tint` (-1 to
 /// 1), a `.cube` `lut` (display values in) taken `lutMix` of the way; its `opacity` mixes the graded picture over the
-/// untouched one. It covers the whole frame and has no box of its own.
+/// untouched one; `blur` softens it (a Gaussian, standard deviation in px). It covers the whole frame and has no box of
+/// its own, unless it holds shapes: then it changes only what is behind them (CSS backdrop-filter), through their
+/// alpha, and what is drawn after it is left alone.
 const GRADE: &[Spec] = &[
+    p("blur", Type::Number, true, Some((0.0, 1e3))),
     p("exposure", Type::Number, true, Some((-8.0, 8.0))),
     p("contrast", Type::Number, true, Some((-1.0, 1.0))),
     p("saturation", Type::Number, true, Some((0.0, 2.0))),
@@ -1794,8 +1797,10 @@ impl Compiler<'_, '_> {
             kind,
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
         );
-        let children = if matches!(kind, Kind::Group | Kind::Repeat | Kind::Row | Kind::Column)
-            || boolean
+        let children = if matches!(
+            kind,
+            Kind::Group | Kind::Repeat | Kind::Row | Kind::Column | Kind::Grade
+        ) || boolean
         {
             let children = self.children(el, &id);
             if boolean {
@@ -4781,6 +4786,11 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         .map(|(_, c, _)| *c)
         .filter(|c| c.kind == Kind::Grade)
         .collect();
+    // a grade that holds shapes is a backdrop filter, laid where it stands; the others open a layer here
+    let grades: Vec<&Node> = grades
+        .into_iter()
+        .filter(|g| g.children.is_empty())
+        .collect();
     for g in grades.iter().rev() {
         items.push(Item::Push {
             matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
@@ -4791,11 +4801,34 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             blend: Default::default(),
             mask: None,
             streak: None,
-            blur: 0.0,
+            blur: g.num("blur", inner, 0.0).max(0.0),
             warp: None,
         });
     }
     for (n, ch, piece) in order {
+        if ch.kind == Kind::Grade && !ch.children.is_empty() {
+            // what is behind its shapes (all drawn so far where this container is laid), copied in, graded and
+            // blurred, and shown through the shapes' alpha
+            items.push(Item::Push {
+                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+                corners: None,
+                grade: Some(ch.grade(inner)),
+                blend: Default::default(),
+                mask: Some(MaskMode::Alpha),
+                streak: None,
+                blur: ch.num("blur", inner, 0.0).max(0.0),
+                warp: None,
+            });
+            for c in &ch.children {
+                c.paint(inner, cx, items);
+            }
+            items.push(Item::MaskEnd);
+            items.push(Item::Backdrop);
+            items.push(Item::Pop);
+            continue;
+        }
         if ch.kind == Kind::Grade {
             items.push(Item::Pop);
             continue;
@@ -4983,6 +5016,49 @@ pub use crate::eval::keys::sample;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grade_holding_shapes_changes_only_what_is_behind_them() {
+        let src = r##"export default (
+  <Composition id="bd" width={640} height={360} fps={30} duration={1}>
+    <Rect id="a" x={160} y={180} w={200} h={200} fill="#e33" />
+    <Grade id="sweep" exposure={1} blur={8}>
+      <Rect id="band" x={320} y={180} w={160} h={500} fill="#000" />
+    </Grade>
+    <Ellipse id="after" x={320} y={60} w={60} h={60} fill="#2a2" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let f = out.comp.unwrap().frame(0.5);
+        let kinds: Vec<String> = f
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Push {
+                    mask, grade, blur, ..
+                } => format!("push {mask:?} {} {blur}", grade.is_some()),
+                Item::MaskEnd => "end".into(),
+                Item::Backdrop => "backdrop".into(),
+                Item::Pop => "pop".into(),
+                _ => "draw".into(),
+            })
+            .collect();
+        // the red square is drawn as it is; the band is the mask over a graded, blurred copy of what is behind it;
+        // the green disc after it is left alone
+        assert_eq!(
+            kinds,
+            [
+                "draw",
+                "push Some(Alpha) true 8",
+                "draw",
+                "end",
+                "backdrop",
+                "pop",
+                "draw"
+            ]
+        );
+    }
 
     #[test]
     fn a_group_turned_on_y_shrinks_the_side_that_moves_away() {
@@ -5427,6 +5503,7 @@ export default (
             .map(|i| match i {
                 Item::Push { mask, blend, .. } => format!("push {mask:?} {blend:?}"),
                 Item::MaskEnd => "end".into(),
+                Item::Backdrop => "backdrop".into(),
                 Item::Pop => "pop".into(),
                 _ => "draw".into(),
             })

@@ -146,6 +146,8 @@ pub enum Op {
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
+    /// what is drawn so far under the layer this one is laid on, copied into it (CSS backdrop-filter's backdrop)
+    Backdrop,
     Pop,
 }
 
@@ -392,6 +394,7 @@ impl Painter {
                     stack.push((m, opens));
                 }
                 Item::MaskEnd => out.ops.push(Op::MaskEnd),
+                Item::Backdrop => out.ops.push(Op::Backdrop),
                 Item::Pop => {
                     if stack.len() > 1 && stack.pop().unwrap().1 {
                         out.ops.push(Op::Pop);
