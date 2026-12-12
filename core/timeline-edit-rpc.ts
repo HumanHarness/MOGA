@@ -70,6 +70,18 @@ export const timelineEditInputs = {
       },
     },
   },
+  delete_elements: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      ripple: {
+        type: 'boolean',
+        description:
+          'Track compositions only: what comes after each on every track that syncs (and its own) moves earlier by its length, closing the gap it leaves (Shift+Delete).',
+      },
+    },
+  },
   split_element: {
     type: 'object',
     required: ['composition', 'element', 'at'],
@@ -208,6 +220,7 @@ export type TimelineEditResults = {
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   split_element: { elements: TimedElement[]; added: string };
+  delete_elements: { elements: string[]; moved?: TimedElement[] };
   move_keyframes: { keys: number };
   paste_keyframes: { keys: number };
   delete_keyframes: { keys: number };

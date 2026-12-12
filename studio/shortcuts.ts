@@ -277,6 +277,15 @@ export const ACTIONS: Action[] = [
     run: () => void (deleteFocusedKey() || deletePickedKeys() || deletePicked()),
   },
   {
+    id: 'ripple-delete',
+    get label() {
+      return tr('shortcut.ripple_delete');
+    },
+    // what is picked leaves the composition and, in a track composition, what comes after closes the gap
+    keys: 'shift+backspace',
+    run: () => void deletePicked({ ripple: true }),
+  },
+  {
     id: 'split',
     get label() {
       return tr('shortcut.split');
