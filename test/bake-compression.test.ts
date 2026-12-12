@@ -16,15 +16,30 @@ test('one randomly addressed RGBA frame preserves every byte, including alpha, a
   const pixels = randomBytes(width * height * 4 + 1).subarray(1); // unaligned capture
   const original = Buffer.from(pixels);
   const flat = Buffer.alloc(pixels.length, 103);
-  const inputs = [pixels, flat, pixels];
+  const inputs = [pixels, flat, pixels, pixels];
   const files = inputs.map((_, i) => path.join(dir, i + '.rgba.z'));
+  // written before MOG2: a SHA-256, then plain Zstandard (0) or MUP1 (3: each pixel less the one above, whole frame)
   const legacy = zlib.zstdCompressSync(pixels, { params: { [zlib.constants.ZSTD_c_compressionLevel]: 1 } });
   fs.writeFileSync(files[0]!, Buffer.concat([checksum(files[0]!, legacy), legacy]));
+  const src = new Uint32Array(new Uint8Array(pixels).buffer);
+  const delta = src.map((v, i) => (i < width ? v : (v - src[i - width]!) | 0));
+  const mup1 = Buffer.alloc(8);
+  mup1.writeUInt32BE(0x4d555031);
+  mup1.writeUInt32LE(width, 4);
+  const mup1Payload = Buffer.concat([mup1, zlib.zstdCompressSync(new Uint8Array(delta.buffer))]);
+  fs.writeFileSync(files[3]!, Buffer.concat([checksum(files[3]!, mup1Payload), mup1Payload]));
   for (const i of [1, 2]) fs.writeFileSync(files[i]!, await encodeFrame(files[i]!, inputs[i]!, width));
-  assert.equal(fs.readFileSync(files[1]!).readUInt32LE(32), 0xfd2fb528);
-  if (os.endianness() === 'LE') assert.equal(fs.readFileSync(files[2]!).toString('ascii', 32, 36), 'MUP1');
+  // MOG2: 8 chunks of rows; the flat frame stored as it is, the random one predicted from the row above
+  for (const [i, flags] of [
+    [1, 0],
+    [2, os.endianness() === 'LE' ? 1 : 0],
+  ] as const) {
+    const b = fs.readFileSync(files[i]!);
+    assert.equal(b.toString('latin1', 0, 4), 'MOG2');
+    assert.deepEqual([b.readUInt32LE(20), b.readUInt32LE(24), b.readUInt32LE(28)], [width, flags, 8]);
+  }
   assert.ok(pixels.equals(original));
-  for (const i of [2, 0, 1, 2]) assert.deepEqual(await readFrame(files[i]!, pixels.length), inputs[i]);
+  for (const i of [2, 0, 1, 2, 3]) assert.deepEqual(await readFrame(files[i]!, pixels.length), inputs[i], String(i));
 });
 
 test('missing, misnamed, truncated, oversized, malformed or corrupt frames are misses', async (t) => {

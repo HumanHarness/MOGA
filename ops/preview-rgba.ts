@@ -1,17 +1,30 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { decodeFrame } from './frame-decode.ts';
+import { decodeFrame, xxh128 } from './frame-decode.ts';
 
-// Bind the packed bytes to their frame identity and verify the decompressed RGBA length.
+// The layout a frame is written in (MOG2), read by ops/frame-decode.ts and the engine (engine/src/baked.rs):
+//
+//   0   "MOG2"
+//   4   XXH3-128 (canonical, big-endian) of the file's name, then every byte from 20 on: binds the bytes to the frame
+//       they are, and finds a damaged or truncated file (not one made to pass on purpose: this is a cache)
+//   20  width, u32 LE (0: the pixels are not rows, one chunk)
+//   24  flags, u32 LE: bit 0, each pixel is stored as its difference from the one above (u32, wrapping), the first row
+//       of every chunk as it is
+//   28  n, u32 LE: the chunks
+//   32  each chunk's packed length, u32 LE, n of them
+//   then the chunks: chunk k is a Zstandard frame of rows floor(k·rows/n) to floor((k+1)·rows/n), on its own, so the
+//   chunks of one frame decode on as many threads at once (bench/live-or-bake section F: a 4K frame back in 6.4 ms
+//   on 8 threads instead of 34, 0.3 % more bytes)
+//
+// Frames written before it (a SHA-256, then Zstandard or MUP1) are still read; segment bakes still write those.
+// `checksum` makes that older header, for tests that write one.
 export const checksum = (file: string, bytes: Buffer) => crypto.createHash('sha256').update(path.basename(file)).update(bytes).digest();
-// The legacy payload starts with the Zstandard magic. MUP1 starts with its own magic, a little-endian
-// width, then a Zstandard frame of unsigned 32-bit pixel differences from the preceding row.
-// The cache is shared with segment bakes. They still publish ordinary Zstandard frames.
-const magic = 0x4d555031; // ASCII MUP1
 const zlib = () => process.getBuiltinModule('node:zlib');
 const chunkSize = (size: number) => Math.max(64, Math.min(512 * 1024, size));
 const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+/** Chunks of a frame with rows: as many as the engine decodes a frame on (moga-baked, 8 threads). */
+const CHUNKS = 8;
 
 function words(bytes: Buffer) {
   // Capture and native zlib buffers are normally aligned. A sliced buffer can start at any byte.
@@ -29,34 +42,55 @@ function changes(src: Uint32Array): number {
   return count;
 }
 
-export async function encodeFrame(file: string, px: Buffer, width?: number): Promise<Buffer> {
-  let input: Buffer | Uint32Array = px;
-  let level = 1;
-  if (littleEndian && width && width > 0 && Number.isInteger(width) && width * 4 < px.length && px.length >= 1024 && px.length % (4 * width) === 0) {
-    const src = words(px);
-    const changed = changes(src);
-    if (changed > 128) {
-      const delta = new Uint32Array(src.length);
-      delta.set(src.subarray(0, width));
-      const current = src.subarray(width);
-      const target = delta.subarray(width);
-      for (let i = 0; i < target.length; i++) target[i] = (current[i]! - src[i]!) | 0;
-      input = delta;
-    } else if (changed > 32) level = 2;
-  }
-  const packed = await new Promise<Buffer>((ok, fail) =>
-    zlib().zstdCompress(input, { chunkSize: chunkSize(px.length), params: { [zlib().constants.ZSTD_c_compressionLevel]: level } }, (err, result) =>
+const pack = (input: Uint8Array, level: number) =>
+  new Promise<Buffer>((ok, fail) =>
+    zlib().zstdCompress(input, { chunkSize: chunkSize(input.byteLength), params: { [zlib().constants.ZSTD_c_compressionLevel]: level } }, (err, result) =>
       err ? fail(err) : ok(result),
     ),
   );
-  const filtered = input !== px;
-  const bytes = Buffer.allocUnsafe(32 + (filtered ? 8 : 0) + packed.length);
-  if (filtered) {
-    bytes.writeUInt32BE(magic, 32);
-    bytes.writeUInt32LE(width!, 36);
+
+export async function encodeFrame(file: string, px: Buffer, width?: number): Promise<Buffer> {
+  const rowed = !!width && width > 0 && Number.isInteger(width) && px.length % (4 * width) === 0;
+  const rows = rowed ? px.length / (4 * width!) : 0;
+  const n = rowed ? Math.max(1, Math.min(CHUNKS, rows)) : 1;
+  let input: Uint8Array = px;
+  let level = 1,
+    predicted = false;
+  if (littleEndian && rowed && width! * 4 < px.length && px.length >= 1024) {
+    const src = words(px);
+    const changed = changes(src);
+    if (changed > 128) {
+      // each pixel less the one above, but the first row of every chunk as it is, so each chunk decodes on its own
+      const delta = new Uint32Array(src.length);
+      for (let k = 0; k < n; k++) {
+        const from = Math.floor((k * rows) / n) * width!,
+          to = Math.floor(((k + 1) * rows) / n) * width!;
+        delta.set(src.subarray(from, Math.min(to, from + width!)), from);
+        for (let i = from + width!; i < to; i++) delta[i] = (src[i]! - src[i - width!]!) | 0;
+      }
+      input = new Uint8Array(delta.buffer);
+      predicted = true;
+    } else if (changed > 32) level = 2;
   }
-  packed.copy(bytes, filtered ? 40 : 32);
-  checksum(file, bytes.subarray(32)).copy(bytes);
+  const bands = Array.from({ length: n }, (_, k) => {
+    const from = rowed ? Math.floor((k * rows) / n) * width! * 4 : 0,
+      to = rowed ? Math.floor(((k + 1) * rows) / n) * width! * 4 : px.length;
+    return input.subarray(from, to);
+  });
+  const packed = await Promise.all(bands.map((b) => pack(b, level)));
+  const head = 32 + 4 * n;
+  const bytes = Buffer.allocUnsafe(head + packed.reduce((sum, p) => sum + p.length, 0));
+  bytes.write('MOG2', 0, 'latin1');
+  bytes.writeUInt32LE(rowed ? width! : 0, 20);
+  bytes.writeUInt32LE(predicted ? 1 : 0, 24);
+  bytes.writeUInt32LE(n, 28);
+  let at = head;
+  packed.forEach((p, k) => {
+    bytes.writeUInt32LE(p.length, 32 + 4 * k);
+    p.copy(bytes, at);
+    at += p.length;
+  });
+  Buffer.from((await xxh128())([Buffer.from(path.basename(file)), bytes.subarray(20)])).copy(bytes, 4);
   return bytes;
 }
 

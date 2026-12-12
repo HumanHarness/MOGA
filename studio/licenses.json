@@ -98,6 +98,12 @@
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/roboto"
     },
     {
+      "name": "hash-wasm",
+      "version": "4.13.0",
+      "license": "MIT",
+      "url": "https://github.com/Daninet/hash-wasm"
+    },
+    {
       "name": "hono",
       "version": "4.13.23",
       "license": "MIT",
