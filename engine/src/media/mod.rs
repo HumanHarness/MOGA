@@ -982,6 +982,56 @@ mod tests {
         assert_eq!(decoded.lock().unwrap()[..4], [39, 40, 41, 42]);
     }
 
+    /// A film at 30 fps: d.mp4 until 1 s, then a cut to c.mp4 from its still 300.
+    fn film(t: f64) -> crate::scene::Frame {
+        let (src, still) = if t < 1.0 {
+            ("d.mp4", (t * 30.0 + 1e-9).floor() as i64)
+        } else {
+            ("c.mp4", 300 + ((t - 1.0) * 30.0 + 1e-9).floor() as i64)
+        };
+        serde_json::from_value(serde_json::json!({
+            "width": 16.0, "height": 9.0,
+            "items": [{"kind": "video", "place": {"x": 0.0, "y": 0.0}, "w": 16.0, "h": 9.0,
+                       "src": src, "still": still, "fps": 30.0}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_cut_is_read_ahead_from_its_first_frame_though_sampled_late() {
+        let (m, decoded) = counted(400, 10, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        // drawing at 0.8 s, after a stall: the sample half a second on lands 9 frames past the cut
+        let soon = film(1.3);
+        p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(decoded.lock().unwrap()[..4], [299, 300, 301, 302]);
+    }
+
+    #[test]
+    fn a_clip_on_screen_is_not_read_ahead_from_where_it_began() {
+        let (m, _) = counted(400, 1, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        // d.mp4 has shown since 0 s (read ahead then too); drawing its frame 25, the sample ahead is its frame 29
+        p.media.as_mut().unwrap().still("d.mp4", 0, 30.0).unwrap();
+        p.preroll_from(0.0, 0.5, &film(0.5), |_, t| film(t));
+        for k in 1..=25 {
+            p.media.as_mut().unwrap().next_frame();
+            p.media.as_mut().unwrap().still("d.mp4", k, 30.0).unwrap();
+        }
+        for _ in 0..3 {
+            p.preroll_from(0.84, 0.99, &film(0.99), |_, t| film(t));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // it is read ahead from the frame sampled, never from its first frames behind the playhead (shown and let go,
+        // on BEAR-PC they were read again with a seek back four times in a second)
+        assert_eq!(p.cuts.get(&("d.mp4".to_owned(), 0)), Some(&None));
+    }
+
     #[test]
     fn an_export_reads_a_cut_ahead_too() {
         let (mut m, _) = counted(400, 40, Pace::Every);
