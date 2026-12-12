@@ -172,7 +172,7 @@ The camera's values are keyframed as any value, in the model of `eval::keys` (PR
 three handle modes, named curves and springs as presets, and the source writes the keys back.
 
 - **Position and target are spatial and three-dimensional.** `position={[{ at, value: [x, y, z], path: { in: [dx,
-dy, dz], out: [dx, dy, dz] } }]}` and the same for `target`. This extends `eval::path` (today `[x, y]`) to three
+  dy, dz], out: [dx, dy, dz] } }]}` and the same for `target`. This extends `eval::path` (today `[x, y]`) to three
   components; the timing of a segment (`ease`, `spring`, `in`/`out`) is separate from its route, as for elements.
   `position` together with `x`, `y` or `z` is a lint error (`position-and-xy`), as for elements; separate `x`, `y`,
   `z` keyframes are After Effects' Separate Dimensions.
