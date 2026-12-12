@@ -169,13 +169,18 @@ enum Kind {
 
 /// A picture's texture on the GPU, kept while frames draw it.
 struct Texture {
-    _texture: wgpu::Texture,
+    texture: wgpu::Texture,
     /// what it was made from: a texture on a decoder's buffer aliases that buffer, which must not go back to the
-    /// decoder while the GPU may read it
-    _source: std::sync::Arc<crate::media::Picture>,
+    /// decoder while the GPU may read it (none: a `<Shader>`'s, drawn on the GPU)
+    _source: Option<std::sync::Arc<crate::media::Picture>>,
     group: wgpu::BindGroup,
     /// the last frame that drew it
     used: u64,
+}
+
+/// The texture id a `<Shader>`'s job draws into: apart from every picture's (a picture's id never has the top bit).
+fn shader_id(job: &crate::ShaderJob) -> u64 {
+    job.key | 1 << 63
 }
 
 /// One render pass: a target (0 the frame, n the layer at depth n), cleared or kept, and its draws in order.
@@ -215,6 +220,10 @@ pub struct Renderer {
     /// the view uniform and the boxes, paths, segments and layers, kept between frames
     buffers: [Option<wgpu::Buffer>; 5],
     group: Option<wgpu::BindGroup>,
+    /// `<Shader>`s' pipelines by their WGSL, and the layout of the uniform block each reads
+    shader_pipes: HashMap<u64, wgpu::RenderPipeline>,
+    shader_group: wgpu::BindGroupLayout,
+    shader_vs: wgpu::ShaderModule,
 }
 
 impl Renderer {
@@ -360,6 +369,30 @@ impl Renderer {
             })
         };
         let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        // a `<Shader>`: one triangle over its texture, its fragment shader reading one uniform block
+        let shader_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("moga-gpu shader uniforms"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let shader_vs = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("moga-gpu shader vs"),
+            source: wgpu::ShaderSource::Wgsl(
+                "@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n\
+                   let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));\n\
+                   return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);\n\
+                 }\n"
+                    .into(),
+            ),
+        });
         let boxes = pipeline(&flat, "box_vs", "box_fs", WORK, over);
         let paths = pipeline(&flat, "path_vs", "path_fs", WORK, over);
         let with_mask = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -422,6 +455,9 @@ impl Renderer {
             stack_size: (0, 0),
             buffers: Default::default(),
             group: None,
+            shader_pipes: HashMap::new(),
+            shader_group,
+            shader_vs,
         }
     }
 
@@ -618,7 +654,11 @@ impl Renderer {
                         ))
                         .inflate(1.0, 1.0);
                     let (i, t) = coeffs(inv);
-                    let id = prims.pictures[b.picture as usize].id;
+                    let id = if b.picture & crate::SHADER_PICTURE != 0 {
+                        shader_id(&prims.shaders[(b.picture & !crate::SHADER_PICTURE) as usize])
+                    } else {
+                        prims.pictures[b.picture as usize].id
+                    };
                     add(&mut passes, Kind::Picture(id), boxes.len() as u32);
                     grow(
                         &mut open,
@@ -649,7 +689,11 @@ impl Renderer {
                         stroke: space(b.stroke),
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
                         uv_t: {
-                            let [tf, prim] = prims.pictures[b.picture as usize].colour.ids();
+                            let [tf, prim] = if b.picture & crate::SHADER_PICTURE != 0 {
+                                crate::colour::Source::SRGB.ids()
+                            } else {
+                                prims.pictures[b.picture as usize].colour.ids()
+                            };
                             [b.uv[4], b.uv[5], tf, prim]
                         },
                         dest: b.dest,
@@ -1076,14 +1120,166 @@ impl Renderer {
             self.textures.insert(
                 pic.id,
                 Texture {
-                    _texture: texture,
-                    _source: pic.clone(),
+                    texture,
+                    _source: Some(pic.clone()),
                     group,
                     used: frame,
                 },
             );
         }
+        self.draw_shaders(prims);
         self.textures.retain(|_, t| t.used + 2 > frame);
+    }
+
+    /// Draws each `<Shader>` of the frame into its texture (kept from the frame before when the same size), for its
+    /// picture to show.
+    fn draw_shaders(&mut self, prims: &Prims) {
+        if prims.shaders.is_empty() {
+            return;
+        }
+        let frame = self.frame;
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        let mut keep = vec![];
+        for job in &prims.shaders {
+            let id = shader_id(job);
+            let fresh = match self.textures.get(&id) {
+                Some(t) => t.texture.width() != job.size[0] || t.texture.height() != job.size[1],
+                None => true,
+            };
+            if fresh {
+                let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("moga-gpu shader"),
+                    size: wgpu::Extent3d {
+                        width: job.size[0],
+                        height: job.size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    // what the shader writes, as a WebGL canvas holds it: sRGB-encoded, straight
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &self.group2,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(
+                                &texture.create_view(&Default::default()),
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                });
+                self.textures.insert(
+                    id,
+                    Texture {
+                        texture,
+                        _source: None,
+                        group,
+                        used: frame,
+                    },
+                );
+            }
+            let t = self.textures.get_mut(&id).unwrap();
+            t.used = frame;
+            let key = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                job.shader.wgsl.hash(&mut h);
+                h.finish()
+            };
+            if !self.shader_pipes.contains_key(&key) {
+                let module = self
+                    .device
+                    .create_shader_module(wgpu::ShaderModuleDescriptor {
+                        label: Some("moga-gpu <Shader>"),
+                        source: wgpu::ShaderSource::Wgsl(job.shader.wgsl.as_str().into()),
+                    });
+                let layout = self
+                    .device
+                    .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: None,
+                        bind_group_layouts: &[Some(&self.shader_group)],
+                        immediate_size: 0,
+                    });
+                let pipe = self
+                    .device
+                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("moga-gpu <Shader>"),
+                        layout: Some(&layout),
+                        vertex: wgpu::VertexState {
+                            module: &self.shader_vs,
+                            entry_point: Some("main"),
+                            buffers: &[],
+                            compilation_options: Default::default(),
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: &module,
+                            entry_point: Some("main"),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: wgpu::TextureFormat::Rgba8Unorm,
+                                blend: None,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                            compilation_options: Default::default(),
+                        }),
+                        primitive: wgpu::PrimitiveState::default(),
+                        depth_stencil: None,
+                        multisample: wgpu::MultisampleState::default(),
+                        multiview_mask: None,
+                        cache: None,
+                    });
+                self.shader_pipes.insert(key, pipe);
+            }
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("moga-gpu shader uniforms"),
+                size: job.block.len() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.queue.write_buffer(&buffer, 0, &job.block);
+            let uniforms = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.shader_group,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            let view = t.texture.create_view(&Default::default());
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("moga-gpu <Shader>"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            rp.set_pipeline(&self.shader_pipes[&key]);
+            rp.set_bind_group(0, &uniforms, &[]);
+            rp.draw(0..3, 0..1);
+            drop(rp);
+            keep.push(buffer);
+        }
+        self.queue.submit([enc.finish()]);
+        drop(keep);
     }
 
     /// A texture on the picture's own decoded buffer, when it is on one this device can sample: nothing copied.

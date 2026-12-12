@@ -368,6 +368,9 @@ pub enum Kind {
     Row,
     Column,
     Grade,
+    /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
+    /// uniform it declares given by the attribute of its name
+    Shader,
 }
 
 #[derive(Debug, Clone)]
@@ -1553,6 +1556,15 @@ const IMAGE: &[Spec] = &[
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
+/// its box, its fragment shader, and how finely it draws (a share of the box's pixels: a soft field needs few); each
+/// `u…` attribute gives the uniform of its name (a number, keys or an expression; or a colour), `name_i` an array's
+/// element i
+const SHADER: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("frag", Type::String, false, None),
+    p("resolution", Type::Number, false, Some((0.05, 1.0))),
+];
 /// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
 /// clip, at `speed`
 const VIDEO: &[Spec] = &[
@@ -1778,6 +1790,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Image) => IMAGE,
+        Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
         Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
@@ -1802,6 +1815,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
         "Image" => Some(Kind::Image),
+        "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
         "Union" => Some(Kind::Union),
         "Intersect" => Some(Kind::Intersect),
@@ -1829,6 +1843,7 @@ const TAGS: &[&str] = &[
     "Repeat",
     "Image",
     "Video",
+    "Shader",
     "Union",
     "Intersect",
     "Subtract",
@@ -3002,6 +3017,19 @@ impl Compiler<'_, '_> {
             }
             vec![]
         };
+        if kind == Kind::Shader
+            && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
+            && let Err(e) = crate::shader::prepare(frag)
+        {
+            self.error(
+                "bad-shader",
+                &format!("the shader does not compile: {e}"),
+                el.opening_element.span,
+                Some(&id),
+                Some("frag"),
+                Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
+            );
+        }
         if props.contains_key("mask") && children.len() < 2 {
             self.error(
                 "mask-needs-content",
@@ -3153,7 +3181,35 @@ impl Compiler<'_, '_> {
             if name == "id" {
                 continue;
             }
-            let Some(spec) = specs.iter().find(|s| s.name == name) else {
+            // a shader's uniform: a colour when written as one (or as a colour parameter), else a number
+            let uniform = (kind == Some(Kind::Shader) && is_uniform(&name)).then(|| {
+                let colour = match &a.value {
+                    Some(JSXAttributeValue::StringLiteral(_)) => true,
+                    Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                        match c.expression.as_expression().map(unparen) {
+                            Some(Expression::StringLiteral(_)) => true,
+                            Some(Expression::Identifier(i)) => self
+                                .scope
+                                .iter()
+                                .any(|d| d.name == i.name.as_str() && d.ty == Type::Color),
+                            _ => false,
+                        }
+                    }
+                    _ => false,
+                };
+                Spec {
+                    name: intern(&name),
+                    ty: if colour { Type::Color } else { Type::Number },
+                    keys: true,
+                    range: None,
+                }
+            });
+            let Some(spec) = specs
+                .iter()
+                .copied()
+                .find(|s| s.name == name)
+                .or(uniform.as_ref())
+            else {
                 let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
                 let suggestion = (name == "focus" && names.contains(&"focusDistance"))
                     .then(|| "a camera focuses `focusDistance` px ahead of its eye (After Effects' Focus Distance); to follow an element, key it to `depthOf(\"id\")`".to_owned())
@@ -3510,6 +3566,19 @@ impl Compiler<'_, '_> {
             Expression::StringLiteral(s) => {
                 self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
             }
+            // a long string over lines, as a shader's source: a template with nothing put in it
+            Expression::TemplateLiteral(tl)
+                if tl.expressions.is_empty() && tl.quasis.len() == 1 =>
+            {
+                let q = &tl.quasis[0];
+                let text = q
+                    .value
+                    .cooked
+                    .as_ref()
+                    .and_then(|c| c.as_str())
+                    .map_or_else(|| q.value.raw.to_string(), str::to_owned);
+                self.string(&text, tl.span, spec, el, path)
+            }
             Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
                 Some(Param::Fixed(Value::Bool(b.value)))
             }
@@ -3605,6 +3674,8 @@ impl Compiler<'_, '_> {
                 if d.ty != spec.ty
                     && !(spec.ty == Type::String && d.ty == Type::Color)
                     && !(spec.ty == Type::PathData && d.ty == Type::String)
+                    // a list's item may be a colour: `{swatches.map((c, i) => <Rect fill={c} />)}`
+                    && !(spec.ty == Type::Color && d.ty == Type::String)
                 {
                     self.type_error(
                         id.span,
@@ -6711,7 +6782,9 @@ impl Node {
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
-            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video => (wh(100.0), [0.0, 0.0]),
+            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader => {
+                (wh(100.0), [0.0, 0.0])
+            }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
             Kind::Group => {
@@ -6980,6 +7053,34 @@ impl Node {
             // seen through, or heard: nothing to draw
             Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade => {}
             Kind::Text => items.push(self.text_item(place, t)),
+            Kind::Shader => items.push(Item::Shader {
+                place,
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                frag: self.str("frag").unwrap_or_default(),
+                resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
+                time: t.t,
+                uniforms: self
+                    .props
+                    .keys()
+                    .filter(|k| is_uniform(k) && !SHADER.iter().any(|s| s.name == **k))
+                    .map(|k| {
+                        let v = match self.props.get(*k) {
+                            Some(Param::Fixed(Value::Str(_)) | Param::Colors(_))
+                            | Some(Param::Arg(_)) => self
+                                .color(k, t)
+                                .and_then(|c| crate::color(&c))
+                                .map(|[r, g, b, a]| {
+                                    let k = if a > 0.0 { 1.0 / a } else { 0.0 };
+                                    vec![(r * k) as f64, (g * k) as f64, (b * k) as f64, a as f64]
+                                })
+                                .unwrap_or_default(),
+                            _ => vec![self.num(k, t, 0.0)],
+                        };
+                        (k.to_string(), v)
+                    })
+                    .collect(),
+            }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
                 let (s, c) = place.rotate.to_radians().sin_cos();
@@ -7568,6 +7669,16 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
         focus: eye[2] - c.num("focusDistance", t, lens),
         axes,
     }
+}
+
+/// A `<Shader>` attribute naming one of its uniforms: `u` and a capital, digit or underscore after it (`uSpeed`,
+/// `uC_0`).
+fn is_uniform(name: &str) -> bool {
+    let mut c = name.chars();
+    c.next() == Some('u')
+        && c.next()
+            .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The stage's font families, as display-list.ts names them.
@@ -8982,6 +9093,55 @@ export default (
             other => panic!("path data, not {other:?}"),
         };
         assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn a_shader_takes_its_uniforms_from_its_attributes_and_says_when_it_does_not_compile() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={2}>
+    <Shader id="s" w={200} h={100} uSpeed={(t) => t * 2} uTint="#ff0000" uC_1={3}
+      frag={`uniform float uSpeed;
+uniform vec3 uTint;
+uniform float uC[2];
+void main() { gl_FragColor = vec4(uTint * uSpeed + uC[1], 1.0); }`} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let frame = comp.frame(1.0);
+        let Some(Item::Shader {
+            uniforms, w, time, ..
+        }) = frame
+            .items
+            .iter()
+            .find(|i| matches!(i, Item::Shader { .. }))
+        else {
+            panic!("a shader");
+        };
+        assert_eq!((*w, *time), (200.0, 1.0));
+        let get = |k: &str| {
+            uniforms
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(get("uSpeed"), Some(vec![2.0]));
+        assert_eq!(get("uTint"), Some(vec![1.0, 0.0, 0.0, 1.0]));
+        assert_eq!(get("uC_1"), Some(vec![3.0]));
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={2}>
+    <Shader id="s" w={200} h={100} frag="void main() { gl_FragColor = vec4(nope); }" />
+  </Composition>
+);"##,
+        );
+        assert!(
+            bad.diagnostics.iter().any(|d| d.code == "bad-shader"),
+            "{:#?}",
+            bad.diagnostics
+        );
     }
 
     #[test]

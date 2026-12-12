@@ -82,6 +82,7 @@ fn shape(item: &Item, text: &dyn Fn(&Item) -> [f64; 2]) -> Option<(Place, Rect, 
         | Item::Path { place, w, h, .. }
         | Item::Shape { place, w, h, .. }
         | Item::Image { place, w, h, .. }
+        | Item::Shader { place, w, h, .. }
         | Item::Video { place, w, h, .. } => sized(place, *w, *h),
         Item::Text { place, .. } => {
             let [w, h] = text(item);

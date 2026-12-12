@@ -14,6 +14,8 @@ crate-type = ["rlib", "cdylib"]
 # wgpu 29: the version nsh-gpu 0.9 draws its GPU views with, so the engine can share the Studio's device
 wgpu = "29"
 bytemuck = { version = "1", features = ["derive"] }
+# a <Shader>'s fragment shader (GLSL, as WebGL writes it) read and checked, then handed to wgpu as WGSL
+naga = { version = "29", features = ["glsl-in", "wgsl-out"] }
 # text layout and font matching only; the engine rasterises glyph outlines itself
 parley = { version = "0.14", default-features = false, features = ["std"] }
 skrifa = "0.50"

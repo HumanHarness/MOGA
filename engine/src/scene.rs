@@ -200,6 +200,20 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unit_origin_y: Option<f64>,
     },
+    /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
+    /// `time` into its element, each uniform it declares from `uniforms` (by name; a colour as straight sRGB 0–1)
+    Shader {
+        place: Place,
+        w: f64,
+        h: f64,
+        frag: String,
+        #[serde(default = "one")]
+        resolution: f64,
+        #[serde(default)]
+        time: f64,
+        #[serde(default)]
+        uniforms: Vec<(String, Vec<f64>)>,
+    },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
     /// drawn inside the edge over it. `src` is a path, relative to the project's folder.
