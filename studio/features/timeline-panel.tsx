@@ -35,10 +35,13 @@ import { TimeRuler } from './timeline-ruler';
 import { opened, rows } from './timeline-rows';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
+import { sweptRows, type Slot } from './switch-sweep';
 import { setParamsView, snapping } from './params';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
+/** A keyframe row's height (timeline-keys.tsx). */
+const KEY_ROW = 28;
 /** How wide the grip at each end of a clip is. */
 const GRIP = 6;
 /** The gap between the row headers and the lanes, dragged to size the headers. */
@@ -57,6 +60,9 @@ const labelling = scoped<string | null>(null);
 /** The row being renamed in place (its name pressed twice), and the name typed so far. */
 const renaming = scoped<string | null>(null);
 const newName = scoped('');
+/** A drag down a switch column (switch-sweep.ts): which switch, set to what, on which rows so far; drawn so until the
+ * rows have read the write back. */
+const sweep = scoped<{ k: Switch; on: boolean; ids: string[] } | null>(null);
 
 onScope(() => {
   registerPanel({
@@ -89,6 +95,8 @@ function TimelinePane() {
     const all = rows()?.rows ?? [];
     return q ? all.filter((r) => nameOf(r).toLowerCase().includes(q)) : all;
   };
+  // the rows top first as the headers lay them out, for a drag down a switch column
+  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.layer ? r.id : null, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   return (
     <If
       when={composition() && rows()?.rows.length}
@@ -126,7 +134,7 @@ function TimelinePane() {
               <View style={{ width: headWidth() }}>
                 {shown().map((r) => (
                   <>
-                    <RowHeader row={r} />
+                    <RowHeader row={r} slots={slots} />
                     {keyRowsOf(r).map((k) => (
                       <KeyHeader row={r} param={k} />
                     ))}
@@ -194,18 +202,23 @@ type Switch = 'off' | 'solo' | 'locked' | 'muted';
 
 /** A row's timeline row header: its type icon in its layer label colour (pressed, the eight labels to pick from), its
  * name cut in the middle (pressed twice, renamed in place), and a layer's row switches. */
-function RowHeader(props: { row: TimelineRow }) {
+function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   const r = props.row;
   const w = here();
   const look = () => LOOK[labelOfRow(r)];
   const write = (op: string, input: Record<string, unknown>) => {
     const v = rows()?.version;
-    void rpc(op, { composition: composition(), ...input, ...(v ? { base: v } : {}) }, w).then(
+    return rpc(op, { composition: composition(), ...input, ...(v ? { base: v } : {}) }, w).then(
       () => w.run(refresh),
       (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
     );
   };
-  const set = (k: Switch, on: boolean) => write('set_layers', { elements: [r.id], [k]: on });
+  const set = (k: Switch, on: boolean) => void write('set_layers', { elements: [r.id], [k]: on });
+  /** A switch as drawn: as a drag down its column sets it, else as the document has it. */
+  const val = (k: Switch) => {
+    const s = sweep();
+    return s?.k === k && s.ids.includes(r.id) ? s.on : !!r.layer?.[k];
+  };
   const pick = (l: Label | null) => {
     labelling.set(null);
     write('set_layers', { elements: [r.id], label: l });
@@ -215,9 +228,34 @@ function RowHeader(props: { row: TimelineRow }) {
     renaming.set(null);
     if (name && name !== nameOf(r)) write('edit_elements', { elements: [{ element: r.id, name }] });
   };
-  const sw = (k: Switch, icon: IconName, label: string, selected: boolean) => (
-    <IconButton icon={icon} label={label} size="sm" selected={selected} onPress={() => set(k, !r.layer?.[k])} testID={`timeline-${k}-${r.id}`} />
-  );
+  // a press sets it here; a drag down its column (claimed once the pointer has moved a few points up or down) sets it
+  // the same on every row it passes, written once when let go
+  const sw = (k: Switch, icon: IconName, label: string, selected: boolean) => {
+    let y0 = 0;
+    const has = (id: string) => k !== 'muted' || !!rows()?.rows.find((x) => x.id === id)?.layer?.sound;
+    return (
+      <View
+        onMoveShouldSetResponderCapture={(_, g) => Math.abs(g.dy) > 4 && Math.abs(g.dy) > Math.abs(g.dx)}
+        onResponderGrant={(e: GestureResponderEvent) => {
+          y0 = inContent(e).pageY;
+          sweep.set({ k, on: !r.layer?.[k], ids: [r.id] });
+        }}
+        onResponderMove={(e: GestureResponderEvent) => {
+          const s = sweep();
+          if (s) sweep.set({ ...s, ids: sweptRows(props.slots(), r.id, inContent(e).pageY - y0).filter(has) });
+        }}
+        onResponderRelease={() => {
+          const s = sweep();
+          if (!s) return;
+          void write('set_layers', { elements: s.ids, [k]: s.on }).finally(() => w.run(() => sweep.set(null)));
+        }}
+        onResponderTerminate={() => sweep.set(null)}
+        testID={`timeline-${k}-col-${r.id}`}
+      >
+        <IconButton icon={icon} label={label} size="sm" selected={selected} onPress={() => set(k, !r.layer?.[k])} testID={`timeline-${k}-${r.id}`} />
+      </View>
+    );
+  };
   const blank = <View class="h-8 w-8" />;
   const nameClass = 'text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground';
   const startRename = () => {
@@ -312,11 +350,11 @@ function RowHeader(props: { row: TimelineRow }) {
         </If>
         <If when={!!r.layer && labelling() !== r.id} else={<View class="h-8" />}>
           <View class="flex-row">
-            {r.layer?.off ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
-            {sw('solo', 'circle-dot', tr('timeline.switch_solo'), !!r.layer?.solo)}
-            {sw('locked', 'lock', r.layer?.locked ? tr('timeline.switch_unlock') : tr('timeline.switch_lock'), !!r.layer?.locked)}
+            {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
+            {sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}
+            {sw('locked', 'lock', val('locked') ? tr('timeline.switch_unlock') : tr('timeline.switch_lock'), val('locked'))}
             {r.layer?.sound
-              ? r.layer.muted
+              ? val('muted')
                 ? sw('muted', 'volume-x', tr('timeline.switch_unmute'), false)
                 : sw('muted', 'volume-2', tr('timeline.switch_mute'), false)
               : blank}

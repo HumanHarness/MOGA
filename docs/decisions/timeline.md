@@ -240,9 +240,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   dragged), the other clips' edges, the open layers' keyframes (not those dragged) and whole seconds
   (`studio/features/timeline-snap.ts`, tested alone); several keyframes land by the one nearest a moment. A line down the
   panel in the tertiary colour shows where while held. The magnet beside the search turns it off and on, one setting
-  with the play bar's. Still to come: the toolbar's curve area and copy, the box pick, Alt+drag copy of keyframes, the
-  popover, a drag down a switch column, the head drawn as a pentagon, the cache bar's hatching and hover, S as the
-  magnet's key, and `locked` refused by the timeline operations still to come.
+  with the play bar's.
+- **Then (TB11).** A drag down a switch column (claimed once the pointer has moved a few points up or down; a press
+  still sets one row) sets that switch as the first row's press would on every layer row it passes, the keyframe rows
+  skipped (`studio/features/switch-sweep.ts`, tested alone), drawn so while held and written once, `set_layers` on
+  them all: one undo. S turns the magnet off and on. Still to come: the toolbar's curve area and copy, the box pick,
+  Alt+drag copy of keyframes, the popover, the head drawn as a pentagon, the cache bar's hatching and hover, and
+  `locked` refused by the timeline operations still to come.
 
 ## 7. Interactions
 

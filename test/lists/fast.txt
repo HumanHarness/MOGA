@@ -208,6 +208,7 @@ test/space-projects.test.ts
 test/state-tables.test.ts
 test/studio-base64.test.ts
 test/studio-log.test.ts
+test/switch-sweep.test.ts
 test/sync-kinds.test.ts
 test/sync-patch.test.ts
 test/tabs-gone.test.ts

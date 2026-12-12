@@ -1,6 +1,6 @@
 // The timeline panel on the web target: opened from the rail, it shows the open composition's rows (its layers here,
 // top first) with their clips; a clip's end dragged left trims it, written once when let go, and the clip stays as
-// short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows;
+// short once the rows are read again; its head trims the same way; a row's eye turns it off, and a drag down its lock column locks every row it passes; the search filters rows;
 // its type icon picks a label colour; its menu renames it, and a long name is cut in the middle; a press on the time
 // ruler moves the playhead, caught by whole seconds while the magnet is on; its chevron opens its keyframe rows, whose toggle puts a keyframe in and whose number field sets it, and the keyframe chip
 // then opens that value alone; its diamond dragged moves it, and Delete takes it out;
@@ -58,6 +58,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:timeline-off-intro', { timeout: 5000 });
     await app.press('id:timeline-off-intro');
     await app.wait(1500);
+
+    // a drag down the lock column from intro to endcard locks every row it passes (their trim grips go), one change
+    await app.wait(1000);
+    const dy = app.layout('id:timeline-head-row-endcard')!.y - app.layout('id:timeline-head-row-intro')!.y;
+    await app.drag('id:timeline-locked-col-intro', { x: 0, y: dy });
+    await app.wait(2000);
+    expect(app.layout('id:timeline-tail-intro')).toBeNull();
+    expect(app.layout('id:timeline-tail-team')).toBeNull();
+    expect(app.layout('id:timeline-tail-endcard')).toBeNull();
+    await app.screenshot(out(`timeline-panel-swept-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.wait(2000);
+    expect(app.layout('id:timeline-tail-intro')).not.toBeNull();
+    expect(app.layout('id:timeline-tail-endcard')).not.toBeNull();
 
     // the search field leaves the rows whose name has what it holds
     expect(app.layout('id:timeline-head-row-team')).not.toBeNull();
