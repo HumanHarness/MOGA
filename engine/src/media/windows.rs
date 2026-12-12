@@ -117,6 +117,17 @@ fn frame_size(t: &IMFMediaType) -> Result<(u32, u32), Error> {
     Ok(((v >> 32) as u32, v as u32))
 }
 
+/// The size of the picture a type shows. An NV12 frame may be stored taller than it is shown (1088 rows for 1080), and
+/// the decoder often says so only once the first frame is read, when the type changes: the rows shown, by its aperture.
+/// RGB32 comes from the video processor already cut to what is shown.
+fn shown_size(t: &IMFMediaType, nv12: bool) -> Result<(u32, u32), Error> {
+    let size = frame_size(t)?;
+    Ok(match aperture(t) {
+        Some((w, h)) if nv12 && w <= size.0 && h <= size.1 && w > 0 && h > 0 => (w & !1, h & !1),
+        _ => size,
+    })
+}
+
 impl Backend for MediaFoundation {
     fn name(&self) -> &'static str {
         "mediafoundation"
@@ -171,14 +182,7 @@ impl Backend for MediaFoundation {
         // the advanced video processor turns the picture upright itself (MF_MT_VIDEO_ROTATION): no turn is left to do
         let nv12 = as_nv12(&decode);
         let now = unsafe { decode.GetCurrentMediaType(STREAM) }.map_err(mf)?;
-        let size = frame_size(&now)?;
-        // an NV12 frame may be stored taller than it is shown (1088 rows for 1080): the rows shown
-        let size = match aperture(&now) {
-            Some((w, h)) if nv12.is_some() && w <= size.0 && h <= size.1 && w > 0 && h > 0 => {
-                (w & !1, h & !1)
-            }
-            _ => size,
-        };
+        let size = shown_size(&now, nv12.is_some())?;
         Ok(Box::new(Clip {
             reader: decode,
             start,
@@ -401,8 +405,8 @@ impl Decoder for Clip {
                     .map_err(mf)?
             };
             if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
-                self.size =
-                    frame_size(&unsafe { self.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?)?;
+                let now = unsafe { self.reader.GetCurrentMediaType(STREAM) }.map_err(mf)?;
+                self.size = shown_size(&now, self.nv12.is_some())?;
             }
             let Some(sample) = sample else {
                 if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
@@ -418,5 +422,78 @@ impl Decoder for Clip {
             }
             return self.copy_out(&sample);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 1080p H.264 clip is stored 1088 rows tall; the decoder says so only when the first frame is read, by changing
+    /// the type. Every frame, the first and later ones, shows 1080 rows of the picture, with none of the 8 padding rows.
+    #[test]
+    fn a_1080p_clip_shows_1080_rows_after_the_type_changes() {
+        let dir = std::env::temp_dir().join(format!("moga-mf-1088-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("1080.mp4");
+        // white over the whole picture: any padding row read as picture shows as a dark stripe at the bottom
+        let made =
+            std::process::Command::new(std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
+                .args([
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=white:s=1920x1080:r=30:d=1",
+                ])
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-color_range",
+                    "tv",
+                ])
+                .args([
+                    "-colorspace",
+                    "bt709",
+                    "-color_primaries",
+                    "bt709",
+                    "-color_trc",
+                    "bt709",
+                ])
+                .arg(&path)
+                .status()
+                .expect("ffmpeg makes the test clip");
+        assert!(made.success());
+        let mut clip = MediaFoundation.open_clip(&path).unwrap();
+        for i in [0, 1, 2, 15, 29] {
+            let p = clip.frame(i).unwrap();
+            assert_eq!((p.width, p.height), (1920, 1080), "frame {i}");
+            if let Layout::Nv12(_) = p.layout {
+                let px = p.packed();
+                let bottom = &px[1920 * 1079..1920 * 1080];
+                assert!(
+                    bottom.iter().all(|&y| y > 200),
+                    "frame {i}: the last row is not the picture's"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_nv12_type_shows_its_aperture_and_rgb32_its_whole_frame() {
+        start().unwrap();
+        let t = unsafe { MFCreateMediaType() }.unwrap();
+        unsafe { t.SetUINT64(&MF_MT_FRAME_SIZE, (1920u64 << 32) | 1088) }.unwrap();
+        let mut area = [0u8; 16];
+        area[8..12].copy_from_slice(&1920i32.to_le_bytes());
+        area[12..16].copy_from_slice(&1080i32.to_le_bytes());
+        unsafe { t.SetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &area) }.unwrap();
+        assert_eq!(shown_size(&t, true).unwrap(), (1920, 1080));
+        assert_eq!(shown_size(&t, false).unwrap(), (1920, 1088));
     }
 }
