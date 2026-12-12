@@ -269,8 +269,15 @@ export function writeProviders(s: ProviderSettings) {
   writeFileAtomic(file(), JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
 }
 
-/** Where requests for a provider go: its own URL, or on the web the relay for the ones a page cannot call. */
-export const route = { via: null as null | ((p: Provider) => string | null) };
+/** Where requests for a provider go: its own URL, or on the web the relay for the ones a page cannot call. `by`: who
+ * sends a request to `url` when the page cannot (null: the page's own fetch). In the phone app a plain-http address (a
+ * model on the local network) is sent by the app itself, as the engine page is https and its web view refuses one. */
+export const route = {
+  via: null as null | ((p: Provider) => string | null),
+  by: null as null | ((url: string) => typeof fetch | null),
+};
+/** A request to a provider, sent by whoever `route.by` names for its address. */
+export const send = (url: string, init?: RequestInit): Promise<Response> => (route.by?.(url) ?? fetch)(url, init);
 
 /** In the web version, a request to another site that the browser refused outright: most often the service does not
  * let a web page call it (no CORS), as Huawei Cloud's ModelArts MaaS does not. Said as that, with the way out (the
@@ -318,8 +325,11 @@ export function keyOf(p: Provider, s: ProviderSettings): string | undefined {
   const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
   return s.keys[p.id] || (p.env ? env?.[p.env] : undefined) || undefined;
 }
+/** It needs no key: a server on this computer, or a custom one at a plain-http address, which is a server on the
+ * person's own network (Ollama or LM Studio on another computer, reached from a phone); a key given is still sent. */
+export const keyless = (p: Provider, s: ProviderSettings) => !!p.local || (p.id === 'custom' && /^http:\/\//i.test(s.url ?? ''));
 /** Whether a provider can be called as things stand: a key, or none needed. */
-export const hasKey = (p: Provider, s: ProviderSettings) => !!(p.local || keyOf(p, s));
+export const hasKey = (p: Provider, s: ProviderSettings) => !!(keyless(p, s) || keyOf(p, s));
 
 export type Active = { provider: Provider; key: string; model: string; url: string; headers: Record<string, string> };
 /** What a service still lacks before the `api` engine can call it, the first of them in the order the setup asks:
@@ -330,7 +340,7 @@ export function active(s = readProviders(), id?: string): Active | { missing: st
   // a conversation may name another service with a key than the one Settings made active (the composer's API models)
   const p = (id ?? s.active) && providerOf((id ?? s.active)!);
   if (!p) return { missing: '还没选模型服务：在设置里选一家，填上 key', need: 'service' };
-  const key = keyOf(p, s) ?? (p.local ? p.id : undefined);
+  const key = keyOf(p, s) ?? (keyless(p, s) ? p.id : undefined);
   if (!key) return { missing: `${p.label} 还没有 key`, need: 'key' };
   const url = endpoint(p, s);
   if (!url) return { missing: '自定义服务还没有地址', need: 'url' };
@@ -393,7 +403,7 @@ export async function serviceModels(
 ): Promise<{ models: ModelInfo[]; live: boolean }> {
   const suggested = { models: p.models.map((id) => ({ id })), live: false };
   const base = endpoint(p, s);
-  if (!base || (!key && !p.local && !p.openList)) return suggested;
+  if (!base || (!key && !keyless(p, s) && !p.openList)) return suggested;
   const k = `${base}\n${key ?? ''}`;
   const hit = cache.get(k);
   if (hit && Date.now() - hit.at < FRESH) return { models: hit.models, live: true };
@@ -401,7 +411,7 @@ export async function serviceModels(
   const headers: Record<string, string> =
     p.id === 'anthropic'
       ? { 'x-api-key': key ?? '', 'anthropic-version': '2023-06-01' }
-      : { ...(key && !p.local ? { authorization: `Bearer ${key}` } : {}), ...p.headers };
+      : { ...(key && !p.local && key !== p.id ? { authorization: `Bearer ${key}` } : {}), ...p.headers };
   // a custom service's list may sit beside its chat path rather than under it: ModelArts MaaS chats at
   // …/openai/v1 and lists at /v1/models on the same host
   const also = p.listAlso && base.endsWith(p.listAlso.from) ? [base.slice(0, -p.listAlso.from.length) + p.listAlso.to] : [];
@@ -437,7 +447,7 @@ async function readList(p: Provider, base: string, headers: Record<string, strin
     const q = p.id === 'anthropic' ? `?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ''}` : '';
     let res: Response;
     try {
-      res = await fetch(`${base}/models${q}`, { headers, signal });
+      res = await send(`${base}/models${q}`, { headers, signal });
     } catch (e) {
       if (signal?.aborted) throw e;
       // a custom service the web version cannot reach: said, not taken for one with no list

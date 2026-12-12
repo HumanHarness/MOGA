@@ -7,6 +7,7 @@
 //   page → { moga: 'request', method, url, headers, body? } + port    the answer streams on the port, as boot.ts did
 //   page → { moga: 'settings', settings }                            the Studio's settings changed (its language)
 //   page → { moga: 'log', entry }                                    a line the page logged
+// In the phone app (`app`), a request to a plain-http address goes to the page, which has the app send it (app-net.ts).
 import './worker-globals.ts';
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
@@ -14,7 +15,9 @@ import { flush, PROJECT } from './store.ts';
 import { log, setSource, type Entry } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
 import { channel } from './rpc.ts';
-import { setPage } from './page-link.ts';
+import { page, setPage } from './page-link.ts';
+import { route } from '../../agent/providers.ts';
+import { appSends, fetchVia, type NetAnswer } from './app-net.ts';
 import { setSettings } from './words.ts';
 
 const me = globalThis as unknown as DedicatedWorkerGlobalScope;
@@ -45,6 +48,13 @@ async function boot(d: Start) {
     const r = await start(() => {}, { search: d.search, app: d.app });
     // the phone app's engine page (engine.ts) logs as the app, which sends its own analytics
     setSource(d.app ? 'app' : 'web');
+    if (d.app) {
+      const viaApp = fetchVia(
+        (id, a) => page().call<NetAnswer>('net.fetch', [id, a]),
+        (id) => void page().call('net.close', [id]),
+      );
+      route.by = (url) => (appSends(url) ? viaApp : null);
+    }
     if (!d.app) startAnalytics();
     handle = server({ registry, projectDir: PROJECT, contextOf });
     // the Hub this build talks to, which the Studio reads from the page (studio/features/projects.tsx)

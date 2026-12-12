@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { PROVIDERS } from '../agent/providers.ts';
+import { PROVIDERS, readProviders, writeProviders } from '../agent/providers.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -218,4 +218,25 @@ test("on the web, a listed service's address pasted as a custom one goes through
   // another site is called as it is
   await run('list_models', { provider: 'custom', url: 'https://llm.example/v1', key: 'k' });
   assert.equal(asked.at(-1), 'https://llm.example/v1/models');
+});
+
+test('a custom server at a plain-http address on the local network is ready with no key, and is sent none', async (t) => {
+  const s = readProviders();
+  // what the tests before saved for the custom service
+  delete s.keys.custom;
+  delete s.models.custom;
+  delete s.added?.custom;
+  writeProviders(s);
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'http://192.168.1.20:11434/v1/models');
+    assert.equal(new Headers(init.headers).get('authorization'), null);
+    return Response.json({ data: [{ id: 'qwen3:8b' }] });
+  });
+  const r = await run('set_provider', { provider: 'custom', url: 'http://192.168.1.20:11434/v1' });
+  assert.deepEqual([r.ready, r.model], [true, 'qwen3:8b']);
+  // the key field still shows: a key typed for such a server is kept and sent
+  assert.equal((await run('list_providers', {})).providers.find((p: { id: string }) => p.id === 'custom').hasKey, false);
+  // an https one still needs a key
+  const far = await run('set_provider', { provider: 'custom', url: 'https://llm.example/v1' });
+  assert.deepEqual([far.ready, far.need], [false, 'key']);
 });
