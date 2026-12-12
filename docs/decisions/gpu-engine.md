@@ -427,6 +427,40 @@ drawn into a layer of its own and graded as that layer is laid down; the table r
 stage has only four storage buffers on every GPU. Not yet: the master `curve`, and LUTs on the web (its media is not
 wired yet).
 
+## MOGA 1.0.0: what it takes (desktop and web; phones later)
+
+The engine draws both benchmark projects close to the old route (side-by-side videos of extract taste and moga-promo),
+but the Studio, `ops/`, MCP and CLI still read JSON and draw with the DOM stage. 1.0 is the switch. Decided by the
+owner:
+
+- **Cloud sync is in 1.0.** Syncing TSX projects edit by edit (backlog item 8) is required, not later.
+- **Components follow the format, or they are not imported.** A project's components are TSX written in the engine's
+  subset (basics, `defineParams`, no imports outside it). There is no arbitrary JavaScript or React: a component that
+  does not pass the compile and lint check is refused at import with the line, the column and the supported way to
+  write it. The converter turns old components into the subset where it can and names what it cannot.
+
+Required for 1.0, roughly in order (estimates are rough):
+
+1. The project format switches to TSX: `ops/`, MCP, CLI and the timeline read and write the source through spans
+   (dragging a keyframe changes only that value). The largest piece, 4–6 weeks.
+2. The Studio previews with the engine: a native surface on the desktop, Wasm on WebGPU in the web version (3–4
+   weeks). A browser without WebGPU is told so.
+3. Component import as above: the check at import, and the converter for old components (2–3 weeks).
+4. Old projects are converted when opened and checked frame by frame; every example and Hub project passes. Drawing
+   gaps still to close: gradient fills, the dot grid, per-unit font weight, blend modes, `front` and lines in depth
+   sorted piece by piece (2–3 weeks).
+5. Export and video decoding through the engine (the media thread), falling back to Chromium for a project the engine
+   cannot draw (2–3 weeks).
+6. Cloud sync of TSX projects by element id (3–4 weeks).
+7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).
+
+Later: parameters panel and `kf(t)`, WGSL shader components, the candidates in items 11 and 12 (each A/B tested),
+built-ins such as glow, particles and tracking, baked preview, GLES/WebGL2, phones.
+
+Before `feature/wgpu` merges into main: main is merged into it first; items 1, 2, 4 and 5 are done (the Studio edits,
+previews and exports in the new format); every example converts and compares frame by frame; CI is green; the
+release notes say 1.0 is a breaking version and how to migrate.
+
 ## Backlog (in order; this list is the record of what is left)
 
 Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and
@@ -450,7 +484,7 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
    render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
    document and the Rust compile step.
-8. **Syncing TSX projects in the cloud, edit by edit.** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
+8. **Syncing TSX projects in the cloud, edit by edit (required for 1.0).** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
    sends changes by property, the last write winning. A whole TSX file synced as one value would lose one person's
    edit whenever two people change the same file. To weigh: (a) the room syncs the parsed structure, each element and
    parameter matched by a stable id, and the compiler writes it back to TSX (the spans write-back already uses); (b)
