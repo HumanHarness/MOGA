@@ -43,12 +43,13 @@ use crate::apple_surface;
 
 /// VideoToolbox's `Quality` (0 to 1) for an x264 CRF, so `render`'s final (CRF 18) and draft (26) ask the hardware
 /// encoder for about the same fidelity. Measured on an M2 Pro on engine/fixture/source/film.tsx against today's export
-/// step (libx264 veryfast): CRF 18 is 48.1 dB, Quality 0.7 48.0 dB; CRF 26 is 39.6 dB, Quality 0.5 40.3 dB (see
+/// step (libx264 veryfast): CRF 18 is 48.1 dB, Quality 0.7 48.0 dB; CRF 26 is 45.0 dB at 188 kbps, Quality 0.6 45.9 dB at 271 kbps (0.5 drops to 40.3 dB: the scale is coarse there,
+/// so draft spends more bits rather than lose 5 dB) (see
 /// docs/decisions/gpu-engine.md, Export). Clamped to what the encoder takes.
 pub fn quality_for_crf(crf: f32) -> f32 {
     // linear between the two measured points, final and draft
     const FINAL: (f32, f32) = (18.0, 0.7);
-    const DRAFT: (f32, f32) = (26.0, 0.5);
+    const DRAFT: (f32, f32) = (26.0, 0.6);
     let q = FINAL.1 + (crf - FINAL.0) * (DRAFT.1 - FINAL.1) / (DRAFT.0 - FINAL.0);
     q.clamp(0.0, 1.0)
 }

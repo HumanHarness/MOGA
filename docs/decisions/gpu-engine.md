@@ -357,7 +357,7 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
   hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
 - Next: NVENC or Media Foundation on Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an
   `AHardwareBuffer` imported into Vulkan), WebCodecs in the browser. Sound is not muxed yet.
-- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: 18 → 0.7, 26 → 0.5).
+- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: 18 → 0.7, 26 → 0.6).
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:
@@ -369,11 +369,12 @@ with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120
 | NV12 → VideoToolbox H.264, Quality 0.7    | 48.00 (46.83)   | 0.99881 | 386  | 149                      |
 | NV12 → VideoToolbox HEVC, Quality 0.7     | 48.32 (47.45)   | 0.99882 | 317  | 150                      |
 | NV12 → libx264 CRF 26                     | 45.04 (42.63)   | 0.99758 | 184  | 128                      |
+| NV12 → VideoToolbox H.264, Quality 0.6    | 45.87 (44.46)   | 0.99795 | 271  | 161                      |
 | NV12 → VideoToolbox H.264, Quality 0.5    | 40.38 (39.58)   | 0.99596 | 192  | 165                      |
 
 On `field.tsx` (dense detail, ~50 Mbps) VideoToolbox H.264 at Quality 0.7 scores 30.28 dB / 0.939 at 49 Mbps against
 29.18 dB / 0.920 at 55 Mbps for today's step, and HEVC 30.44 dB at 47 Mbps, at 156–166 frames/s. At final quality the
-hardware encoder matches libx264; at draft it spends the same bits for less (Quality's scale is coarse below 0.6).
+hardware encoder matches libx264; at draft (CRF 26 → Quality 0.6) it needs about 45% more bits for the same fidelity, since Quality's scale is coarse below 0.6 (0.5 loses 5 dB).
 These are short fixtures; the mapping should be checked on the example films before `render` uses it.
 
 ## Open questions before any further step
