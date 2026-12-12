@@ -53,6 +53,8 @@ struct App {
     /// one JSON line a frame drawn, when asked for
     report: Option<std::io::BufWriter<std::fs::File>>,
     held: usize,
+    /// whether the film shows any clip, so there is something to read ahead
+    clips: bool,
 }
 
 impl ApplicationHandler for App {
@@ -210,7 +212,8 @@ impl App {
         frame.height = r.config.height as f64;
         let (prims, _) = self.painter.paint(&frame);
         // the clips the film shows half a second on, read ahead so a cut to one does not wait on a seek
-        if self.frame_ms.len() % 2 == 0 {
+        // (a film with no clips skips this: sampling a second frame would double the CPU of every other one)
+        if self.clips && self.frame_ms.len() % 2 == 0 {
             let soon = (t + PREROLL) % self.comp.duration.max(1e-3);
             let painter = &mut self.painter;
             let soon = self
@@ -389,6 +392,7 @@ fn run() -> Result<(), String> {
     let el = EventLoop::new().map_err(|e| e.to_string())?;
     el.set_control_flow(ControlFlow::Poll);
     let mut app = App {
+        clips: comp.has_clips(),
         comp,
         painter,
         seconds,
