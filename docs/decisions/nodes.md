@@ -312,7 +312,7 @@ its checks pass and it is merged; the next starts from there. The foundation com
 
 - **Then (TB7).** The tab column (layout A): a layer's row opens its nodes under it and a node's row its values, each
   value one row with its ◇ and its field, keyed-only and all chips, as `ElementValues` does for an element now. Every
-  value of [§2](#kinds-of-value) has its field (number scrub, pair, colour with an off state, choice, switch, text, reference
+  value of [§2](#value-kinds) has its field (number scrub, pair, colour with an off state, choice, switch, text, reference
   chips, source). Studio tests for each kind, light and dark.
 - **Then (TB8).** The keyframe row over the play bar takes node values: a chip per value with keyframes, its keyframes
   drawn in its colour and dragged to move them (`move_keyframes { node }`), a press taking the playhead there; changing
