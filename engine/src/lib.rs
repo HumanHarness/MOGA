@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod format;
 pub mod gpu;
 pub mod media;
+pub mod morph;
 pub mod scene;
 pub mod shapes;
 #[cfg(target_arch = "wasm32")]
@@ -69,6 +70,10 @@ pub enum Op {
         clip: Option<(Affine, [f32; 2])>,
         blend: scene::LayerBlend,
         mask: Option<scene::MaskMode>,
+        /// motion blur, in screen pixels
+        streak: Option<[f32; 2]>,
+        /// Gaussian blur, standard deviation in screen pixels (0 none)
+        blur: f32,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -222,19 +227,41 @@ impl Painter {
                     clip,
                     blend,
                     mask,
+                    streak,
+                    blur,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // in screen pixels, scaled as the layer is
+                    let blur = {
+                        let k = m.as_coeffs();
+                        (*blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32
+                    };
+                    let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
+                    // in screen pixels: the move turned and scaled as the container is
+                    let streak = streak
+                        .map(|[dx, dy]| {
+                            let k = parent.as_coeffs();
+                            [
+                                (k[0] * dx + k[2] * dy) as f32,
+                                (k[1] * dx + k[3] * dy) as f32,
+                            ]
+                        })
+                        .filter(|[x, y]| x.hypot(*y) >= 1.0);
                     // a layer only where it changes something: each one costs a pass and a texture
                     let opens = *opacity < 1.0
                         || clip.is_some()
                         || *blend != scene::LayerBlend::Normal
-                        || mask.is_some();
+                        || mask.is_some()
+                        || streak.is_some()
+                        || blur > 0.0;
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
                             clip: clip.map(|[w, h]| (m, [w as f32, h as f32])),
                             blend: *blend,
                             mask: *mask,
+                            streak,
+                            blur,
                         });
                     }
                     stack.push((m, opens));
@@ -259,7 +286,10 @@ impl Painter {
                         fill.as_deref().and_then(color),
                         stroke.as_deref().and_then(color),
                     );
-                    if (fill.is_none() && stroke.is_none()) || place.opacity <= 0.0 {
+                    if (fill.is_none() && stroke.is_none())
+                        || place.opacity <= 0.0
+                        || (stroke.is_none() && (*w <= 0.0 || *h <= 0.0))
+                    {
                         continue;
                     }
                     out.ops.push(Op::Box(BoxPrim {
@@ -522,6 +552,11 @@ impl Painter {
                     w,
                     wrap,
                     letter_spacing,
+                    units,
+                    split,
+                    typed,
+                    hold,
+                    caret,
                 } => {
                     tally.items += 1;
                     let Some(brush) = color(c) else { continue };
@@ -539,6 +574,11 @@ impl Painter {
                         wrap: *wrap,
                         letter_spacing: *letter_spacing,
                         locale,
+                        units,
+                        words: split.as_deref() == Some("words"),
+                        typed: *typed,
+                        hold: *hold,
+                        caret: *caret as f32,
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -554,21 +594,14 @@ impl Painter {
         (out, tally)
     }
 
-    /// Lays out a text as the stage's `.layer.text` lays it out and adds each glyph as a filled outline.
-    fn text(
+    /// A text laid out as the stage lays it out: its layout, box width and height, and alignment.
+    fn lay_out(
         &mut self,
-        out: &mut Prims,
-        tally: &mut Tally,
-        parent: Affine,
-        place: &Place,
-        s: TextStyle,
-    ) {
-        // quantized as Blink lays out: the strut's ascent and descent (the first available font's, not a fallback's)
-        // rounded to whole pixels and the half leading above the baseline floored, so every run sits on the baseline
-        // the browser's does
-        let mut b = self
-            .layout
-            .ranged_builder(&mut self.fonts, s.text, 1.0, true);
+        s: &TextStyle,
+        text: &str,
+        unit_of: &[Option<usize>],
+    ) -> (parley::Layout<Rgba>, f64, f64, Alignment) {
+        let mut b = self.layout.ranged_builder(&mut self.fonts, text, 1.0, true);
         b.push_default(StyleProperty::FontFamily(FontFamily::Source(
             s.family.into(),
         )));
@@ -589,7 +622,27 @@ impl Painter {
         if !s.wrap {
             b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
         }
-        let mut layout = b.build(s.text);
+        // a weight wave: each unit laid out at its own weight, as a span of its own is in the browser
+        let mut i = 0;
+        while i < text.len() {
+            let w = unit_of
+                .get(i)
+                .copied()
+                .flatten()
+                .and_then(|u| s.units.get(u)?.weight);
+            let start = i;
+            i += text[i..].chars().next().map_or(1, char::len_utf8);
+            if let Some(w) = w {
+                while i < text.len() && unit_of[i].and_then(|u| s.units.get(u)?.weight) == Some(w) {
+                    i += text[i..].chars().next().map_or(1, char::len_utf8);
+                }
+                b.push(
+                    StyleProperty::FontWeight(FontWeight::new(w as f32)),
+                    start..i,
+                );
+            }
+        }
+        let mut layout = b.build(text);
         layout.break_all_lines(if s.wrap { s.w.map(|w| w as f32) } else { None });
         let alignment = match s.align {
             Some("left") | Some("start") => Alignment::Left,
@@ -602,7 +655,125 @@ impl Painter {
         layout.set_alignment(alignment, AlignmentOptions::default());
         layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
         let box_h = layout.height() as f64;
+        (layout, box_w, box_h, alignment)
+    }
+
+    /// A text's size as [`Painter::paint`] would lay it out: what a `<Row>` and `size()` place by
+    /// ([`crate::format::Comp::frame_with`]). Zero for anything else.
+    pub fn measure(&mut self, item: &Item, locale: Option<&str>) -> [f64; 2] {
+        let Item::Text {
+            text,
+            family,
+            size,
+            weight,
+            align,
+            w,
+            wrap,
+            letter_spacing,
+            units,
+            split,
+            typed,
+            hold,
+            ..
+        } = item
+        else {
+            return [0.0, 0.0];
+        };
+        let s = TextStyle {
+            text,
+            family,
+            size: *size as f32,
+            weight: *weight as f32,
+            brush: [0.0; 4],
+            align: align.as_deref(),
+            w: *w,
+            wrap: *wrap,
+            letter_spacing: *letter_spacing,
+            locale,
+            units,
+            words: split.as_deref() == Some("words"),
+            typed: *typed,
+            hold: *hold,
+            caret: 0.0,
+        };
+        let shown = match typed.map(|n| n.max(0.0)) {
+            Some(n) if !hold => {
+                &text[..text
+                    .char_indices()
+                    .nth(n.ceil() as usize)
+                    .map_or(text.len(), |(i, _)| i)]
+            }
+            _ => text.as_str(),
+        };
+        let (_, w, h, _) = self.lay_out(&s, shown, &[]);
+        [w, h]
+    }
+
+    /// Lays out a text as the stage's `.layer.text` lays it out and adds each glyph as a filled outline.
+    fn text(
+        &mut self,
+        out: &mut Prims,
+        tally: &mut Tally,
+        parent: Affine,
+        place: &Place,
+        s: TextStyle,
+    ) {
+        // typed out: the characters not yet typed take no room (unless held), so a centred line grows from its centre
+        let typed = s.typed.map(|n| n.max(0.0));
+        let text = match typed {
+            Some(n) if !s.hold => {
+                let k = n.ceil() as usize;
+                &s.text[..s
+                    .text
+                    .char_indices()
+                    .nth(k)
+                    .map_or(s.text.len(), |(i, _)| i)]
+            }
+            _ => s.text,
+        };
+        // each byte's character index, for a typed text
+        let char_at: Vec<usize> = if typed.is_some() {
+            let mut v = vec![0; text.len() + 1];
+            for (ci, (i, ch)) in text.char_indices().enumerate() {
+                v[i..i + ch.len_utf8()].fill(ci);
+            }
+            v
+        } else {
+            vec![]
+        };
+        // where the caret goes: after the last glyph shown (its right edge and baseline, in the text's space)
+        let mut caret_at: Option<(f64, f64)> = None;
+        // quantized as Blink lays out: the strut's ascent and descent (the first available font's, not a fallback's)
+        // rounded to whole pixels and the half leading above the baseline floored, so every run sits on the baseline
+        // the browser's does
+        // a split text: which unit each byte of it belongs to (none for white space)
+        let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
+            vec![]
+        } else {
+            let mut out = vec![None; text.len() + 1];
+            let (mut n, mut in_word) = (0usize, false);
+            for (i, ch) in text.char_indices() {
+                if ch.is_whitespace() {
+                    if in_word {
+                        n += 1;
+                    }
+                    in_word = false;
+                    continue;
+                }
+                if s.words {
+                    in_word = true;
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                } else {
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                    n += 1;
+                }
+            }
+            out
+        };
+        let (layout, box_w, box_h, alignment) = self.lay_out(&s, text, &unit_of);
         let m = parent * placed(place, box_w, box_h);
+        // the blur of the layer the glyphs are going into now (0: none open)
+        let mut soft = 0.0f32;
         for line in layout.lines() {
             let lw = line.metrics().advance as f64;
             let first = line.items().find_map(|i| match i {
@@ -622,7 +793,18 @@ impl Painter {
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let brush = run.style().brush;
-                for g in run.positioned_glyphs() {
+                // each glyph's place in the text, for a split text's units
+                let starts: Vec<(usize, f32)> = if unit_of.is_empty() && char_at.is_empty() {
+                    vec![]
+                } else {
+                    r.visual_clusters()
+                        .flat_map(|c| {
+                            let (at, adv) = (c.text_range().start, c.advance());
+                            c.glyphs().map(move |_| (at, adv))
+                        })
+                        .collect()
+                };
+                for (gi, g) in run.positioned_glyphs().enumerate() {
                     tally.glyphs += 1;
                     let key = GlyphKey {
                         font: font.data.id(),
@@ -647,7 +829,60 @@ impl Painter {
                     if outline.elements().is_empty() {
                         continue;
                     }
-                    let at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
+                    let mut at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
+                    let mut opacity = place.opacity.min(1.0);
+                    if let (Some(n), Some(&(byte, _))) = (typed, starts.get(gi)) {
+                        let ci = char_at.get(byte).copied().unwrap_or(0) as f64;
+                        if ci >= n.ceil() {
+                            continue;
+                        }
+                        // the one typing in fades up from 15%, as the stage draws it
+                        let a = (n - ci).clamp(0.0, 1.0);
+                        opacity *= if a < 1.0 { a.max(0.15) } else { 1.0 };
+                        let right = g.x as f64 + dx + g.advance as f64;
+                        if caret_at.is_none_or(|(x, y)| (g.y as f64) > y || right > x) {
+                            caret_at = Some((right, g.y as f64));
+                        }
+                    }
+                    let mut blur = 0.0f32;
+                    if let Some(&(byte, adv)) = starts.get(gi)
+                        && let Some(look) = unit_of
+                            .get(byte)
+                            .copied()
+                            .flatten()
+                            .and_then(|u| s.units.get(u))
+                    {
+                        // scaled about the middle of its advance, half way up the em box
+                        let (cx, cy) = (adv as f64 / 2.0, -(s.size as f64) * 0.35);
+                        at = at
+                            * Affine::translate((cx, cy + look.dy))
+                            * Affine::scale(look.scale)
+                            * Affine::translate((-cx, -cy));
+                        opacity *= look.opacity.clamp(0.0, 1.0);
+                        let k = m.as_coeffs();
+                        blur = (look.blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32;
+                        blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
+                    }
+                    if opacity <= 0.0 {
+                        continue;
+                    }
+                    // glyphs in a row as soft as one another share one blurred layer
+                    if blur != soft {
+                        if soft > 0.0 {
+                            out.ops.push(Op::Pop);
+                        }
+                        if blur > 0.0 {
+                            out.ops.push(Op::Push {
+                                opacity: 1.0,
+                                clip: None,
+                                blend: scene::LayerBlend::Normal,
+                                mask: None,
+                                streak: None,
+                                blur,
+                            });
+                        }
+                        soft = blur;
+                    }
                     let f = flatten(&(at * (*outline).clone()), &mut out.segments);
                     out.ops.push(Op::Path(PathPrim {
                         bounds: bounds_of(&out.segments, &[f]),
@@ -655,11 +890,46 @@ impl Painter {
                         stroke: (0, 0),
                         fill_color: brush,
                         stroke_color: [0.0; 4],
-                        opacity: place.opacity.min(1.0) as f32,
+                        opacity: opacity as f32,
                         matrix: IDENTITY,
                     }));
                 }
             }
+        }
+        if soft > 0.0 {
+            out.ops.push(Op::Pop);
+        }
+        // the caret (the stage's .caret): 0.07em wide and 1em tall, 0.04em after the text, its foot 0.12em under the
+        // baseline, in the text's colour
+        if typed.is_some() && s.caret > 0.0 {
+            let em = s.size as f64;
+            let (x, y) = caret_at.unwrap_or_else(|| {
+                let x = match alignment {
+                    Alignment::Left => 0.0,
+                    Alignment::Right => box_w,
+                    _ => box_w / 2.0,
+                };
+                let base = layout
+                    .lines()
+                    .next()
+                    .map_or(em * 0.9, |l| l.metrics().baseline as f64);
+                (x, base)
+            });
+            let bar = kurbo::Rect::new(
+                x + 0.04 * em,
+                y + 0.12 * em - em,
+                x + 0.11 * em,
+                y + 0.12 * em,
+            );
+            path_prim(
+                out,
+                m,
+                &kurbo::Shape::to_path(&bar, 0.1),
+                Some(s.brush),
+                None,
+                0.0,
+                (place.opacity.min(1.0) as f32) * s.caret,
+            );
         }
     }
 }
@@ -724,6 +994,11 @@ struct TextStyle<'a> {
     wrap: bool,
     letter_spacing: Option<f64>,
     locale: Option<&'a str>,
+    units: &'a [crate::scene::UnitLook],
+    words: bool,
+    typed: Option<f64>,
+    hold: bool,
+    caret: f32,
 }
 
 /// A glyph's outline at `size` px, y down, its origin on the baseline.
@@ -884,7 +1159,7 @@ pub fn placed(p: &Place, w: f64, h: f64) -> Affine {
     let ay = p.anchor_y.unwrap_or(h / 2.0);
     Affine::translate((p.x, p.y))
         * Affine::rotate(p.rotate.to_radians())
-        * Affine::scale(p.scale)
+        * Affine::scale_non_uniform(p.scale * p.scale_x, p.scale * p.scale_y)
         * Affine::translate((-ax, -ay))
 }
 

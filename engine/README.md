@@ -9,6 +9,8 @@ decision](../docs/decisions/gpu-engine.md).
 | `src/format.rs`       | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs    |
 | `src/fonts.rs`        | The stage's `@font-face` faces, found and loaded by the engine itself                     |
 | `src/shapes.rs`       | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)         |
+| `src/morph.rs`        | Any outlines turned into one another: matched once, blended each frame                    |
+| `library/m3e/`        | The M3 Expressive shapes as components of plain paths (`library/m3e.ts` writes them)      |
 | `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                               |
 | `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives               |
 | `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present            |

@@ -77,7 +77,8 @@ fn run() -> Result<(), String> {
     let mut compile_ms = None;
     let mut chars = None::<String>;
     let mut sample_ms = None;
-    let list: Vec<Line> = if let Some(src) = &source {
+    let mut pending = None;
+    let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
         let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
@@ -97,15 +98,9 @@ fn run() -> Result<(), String> {
         let comp = compiled.comp.ok_or("nothing compiled")?;
         chars = Some(comp.chars());
         let last = to.unwrap_or(((comp.duration * comp.fps).ceil() as u64).saturating_sub(1));
-        let t = Instant::now();
-        let list: Vec<Line> = (from..=last)
-            .map(|n| Line {
-                n,
-                frame: comp.frame(n as f64 / comp.fps),
-            })
-            .collect();
-        sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
-        list
+        // sampled once the painter has its faces, which measure the texts a row lays out
+        pending = Some((comp, last));
+        vec![]
     } else {
         let frames = frames.ok_or("--frames <file> or --source <file.tsx> is required")?;
         let text = std::fs::read_to_string(&frames).map_err(|e| format!("{frames}: {e}"))?;
@@ -115,10 +110,6 @@ fn run() -> Result<(), String> {
             .collect::<Result<_, _>>()
             .map_err(|e| format!("{frames}: {e}"))?
     };
-    if list.is_empty() {
-        return Err("no frames".into());
-    }
-
     let mut painter = Painter::new(!no_device_fonts);
     let backend = match &media_backend {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
@@ -126,7 +117,16 @@ fn run() -> Result<(), String> {
     };
     painter.media = Some(moga_gpu::media::Media::new(
         backend,
-        media_root.unwrap_or_else(|| ".".into()),
+        // a source's pictures and clips are found beside it unless --media says otherwise
+        media_root
+            .or_else(|| {
+                source.as_ref().and_then(|s| {
+                    std::path::Path::new(s)
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
+            })
+            .unwrap_or_else(|| ".".into()),
     ));
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
@@ -168,6 +168,21 @@ fn run() -> Result<(), String> {
                 },
             )?;
         }
+    }
+
+    if let Some((comp, last)) = pending {
+        let t = Instant::now();
+        list = (from..=last)
+            .map(|n| Line {
+                n,
+                frame: comp
+                    .frame_with(n as f64 / comp.fps, &mut |item| painter.measure(item, None)),
+            })
+            .collect();
+        sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
+    }
+    if list.is_empty() {
+        return Err("no frames".into());
     }
 
     let t0 = Instant::now();
