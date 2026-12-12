@@ -4,6 +4,10 @@
 // monkey's pixel oracle counts it), and a picture of where they differ.
 //
 //   node engine/compare.ts <project> <composition> --frames 0,30,60 [--theme light] [--out engine/out/compare]
+//   node engine/compare.ts <project> <composition> --frames 0,30,60 --source <converted .tsx>
+//
+// With --source the engine draws the project converted to its own format (engine/convert.ts) instead of display
+// lists: the new route end to end, from the TSX to the pixels.
 //
 // Build the engine first: cargo build --release --manifest-path engine/Cargo.toml
 import { execFileSync } from 'node:child_process';
@@ -18,6 +22,7 @@ const { values, positionals } = parseArgs({
     frames: { type: 'string' },
     theme: { type: 'string' },
     out: { type: 'string', default: 'engine/out/compare' },
+    source: { type: 'string' },
   },
 });
 const [dir, composition] = positionals;
@@ -28,17 +33,36 @@ const ns = values.frames.split(',').map(Number);
 const theme = values.theme ? ['--theme', values.theme] : [];
 
 // the engine's frames
-const listed = JSON.parse(
-  execFileSync(process.execPath, [path.join(repo, 'engine/frames.ts'), dir, composition, '--frames', values.frames, '--out', out, ...theme], {
-    encoding: 'utf8',
-  }),
-) as { list: string; faces: string; unsupported: string[] };
 const bin = path.join(repo, 'engine/target/release/moga-gpu');
-const timing = JSON.parse(
-  execFileSync(bin, ['--frames', listed.list, '--faces', listed.faces, '--media', path.resolve(dir), '--out', path.join(out, 'gpu'), '--json'], {
-    encoding: 'utf8',
-  }),
-);
+let listed: { unsupported: string[] } = { unsupported: [] };
+let timing: { adapter?: unknown; frames?: { encodeMs: number; drawReadMs: number }[]; compileMs?: number } = {};
+if (values.source) {
+  const per = ns.map((n) => {
+    const r = JSON.parse(
+      execFileSync(bin, ['--source', path.resolve(values.source!), '--from', String(n), '--to', String(n), '--out', path.join(out, 'gpu'), '--json'], {
+        encoding: 'utf8',
+        maxBuffer: 1 << 28,
+      }),
+    );
+    return r;
+  });
+  timing = { adapter: per[0]?.adapter, compileMs: per[0]?.compileMs, frames: per.flatMap((r) => r.frames) };
+  const conv = path.join(path.dirname(path.resolve(values.source)), 'convert.json');
+  if (fs.existsSync(conv))
+    listed.unsupported = [...new Set((JSON.parse(fs.readFileSync(conv, 'utf8')).missing as { id: string; why: string }[]).map((m) => `${m.id}: ${m.why}`))];
+} else {
+  const l = JSON.parse(
+    execFileSync(process.execPath, [path.join(repo, 'engine/frames.ts'), dir, composition, '--frames', values.frames, '--out', out, ...theme], {
+      encoding: 'utf8',
+    }),
+  ) as { list: string; faces: string; unsupported: string[] };
+  listed = l;
+  timing = JSON.parse(
+    execFileSync(bin, ['--frames', l.list, '--faces', l.faces, '--media', path.resolve(dir), '--out', path.join(out, 'gpu'), '--json'], {
+      encoding: 'utf8',
+    }),
+  );
+}
 
 // the stage's frames, from a project of its own so its out/ stays apart
 const stills = JSON.parse(
@@ -76,8 +100,10 @@ for (const s of stills) {
   }
   const mse = se / ((a.data.length / 4) * 3);
   fs.writeFileSync(path.join(out, 'diff', `${String(s.frame).padStart(5, '0')}.png`), PNG.sync.write(diff));
+  const ft = (timing.frames as { n?: number; encodeMs?: number; drawReadMs?: number }[] | undefined)?.find((f) => f.n === s.frame);
   rows.push({
     frame: s.frame,
+    ...(ft ? { encodeMs: ft.encodeMs, drawReadMs: ft.drawReadMs } : {}),
     psnr: mse ? +(10 * Math.log10((255 * 255) / mse)).toFixed(2) : Infinity,
     offShare: +(off / (a.data.length / 4)).toFixed(5),
   });

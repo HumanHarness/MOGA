@@ -1,0 +1,566 @@
+// Converts a MOGA 0.x project (JSON compositions) into the engine's source format (TSX), built only from the engine's
+// basic elements: <Rect>, <Path>, <Text>, <Image>, <Video>, <Audio>, <Group> (time, clip, mask), <Camera>, <Morph> and
+// components. A nested composition becomes a file of its own, imported where it is placed; an <m3e-shape> becomes a
+// <Morph> between the M3 shapes of engine/library/m3e.
+//
+// Time is read through core (compile, layerProps), so presets, springs and tokens come out exactly as the stage draws
+// them: each value that moves is sampled on every frame and written as linear keys, as few as keep it within a
+// small tolerance of every frame. (Recovering the authored eases instead of frames comes with the engine's own key
+// model, engine/src/eval.) What the engine does not draw yet is listed, element by element, in convert.json.
+//
+//   node engine/convert.ts <project> <composition> [--out dir] [--theme light]
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { layerProps, nestedTime, resolve } from '../core/core.ts';
+import { cameraProps } from '../core/depth.ts';
+import { drawsPath, pathOf } from '../core/shapes.ts';
+import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
+import { Project } from '../ops/project.ts';
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { out: { type: 'string' }, theme: { type: 'string' } },
+});
+const [dir, composition] = positionals;
+if (!dir || !composition) throw new Error('usage: node engine/convert.ts <project> <composition> [--out dir]');
+const project = new Project(dir);
+const top = project.compiled({ composition });
+const theme = values.theme ?? top.meta.theme ?? 'light';
+const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
+fs.mkdirSync(out, { recursive: true });
+const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3e'));
+const media = (src: string) => path.relative(out, path.resolve(dir, src.replace(/^\.?\//, '')));
+
+/** how far a written value may stray from the frame it stands for */
+const TOLERANCE: Record<string, number> = { opacity: 0.002, scale: 0.0005, progress: 0.002, trimStart: 0.001, trimEnd: 0.001, volume: 0.002 };
+const tolerance = (prop: string) => TOLERANCE[prop] ?? 0.05;
+const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
+const str = (s: string) => JSON.stringify(s);
+const tagOf = (name: string) => name.replace(/(^|[-_ ])(\w)/g, (_, _d, c: string) => c.toUpperCase()).replace(/\W/g, '');
+
+type Track = (n: number) => number;
+/** the attributes that are there (an attribute at its default is left out) */
+const some = (xs: (string | null | undefined | false)[]): string[] => xs.filter((x): x is string => !!x);
+type Missing = { id: string; why: string };
+
+/** The fewest linear keys (time, value) within `tol` of every sample: Douglas–Peucker on the samples. */
+function simplify(ts: number[], vs: number[], tol: number): [number, number][] {
+  const keep = new Uint8Array(vs.length);
+  keep[0] = keep[vs.length - 1] = 1;
+  const stack: [number, number][] = [[0, vs.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    let worst = -1,
+      err = tol;
+    for (let i = a + 1; i < b; i++) {
+      const u = (ts[i]! - ts[a]!) / (ts[b]! - ts[a]!);
+      const e = Math.abs(vs[a]! + (vs[b]! - vs[a]!) * u - vs[i]!);
+      if (e > err) {
+        err = e;
+        worst = i;
+      }
+    }
+    if (worst > 0) {
+      keep[worst] = 1;
+      stack.push([a, worst], [worst, b]);
+    }
+  }
+  const out: [number, number][] = [];
+  for (let i = 0; i < vs.length; i++) if (keep[i]) out.push([ts[i]!, vs[i]!]);
+  // a step (a value that jumps between frames) keeps its frame before the jump
+  return out;
+}
+
+/** A number attribute over frames n0..n1 (inclusive) of a composition at fps, read at local times. */
+function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: number, fallback?: number): string | null {
+  const ts: number[] = [],
+    vs: number[] = [];
+  for (let n = n0; n <= n1; n++) {
+    ts.push(n / fps - t0);
+    vs.push(f(n));
+  }
+  const first = vs[0]!;
+  if (vs.every((v) => Math.abs(v - first) <= tolerance(name) / 4)) {
+    if (fallback !== undefined && Math.abs(first - fallback) < 1e-9) return null;
+    return `${name}={${num(first)}}`;
+  }
+  const keys = simplify(ts, vs, tolerance(name));
+  return `${name}={[${keys.map(([t, v]) => `{ at: ${num(Math.max(0, t))}, value: ${num(v)} }`).join(', ')}]}`;
+}
+
+/** A CSS colour as [r, g, b, a] (0–255, alpha 0–1); null for one this cannot read. */
+function rgba(c: string): [number, number, number, number] | null {
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(c.trim())?.[1];
+  if (hex) {
+    const full = hex.length <= 4 ? [...hex].map((x) => x + x).join('') : hex;
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16)) as [number, number, number];
+    return [r, g, b, full.length === 8 ? parseInt(full.slice(6, 8), 16) / 255 : 1];
+  }
+  const m = /^rgba?\(([^)]*)\)$/i.exec(c.trim())?.[1];
+  if (m) {
+    const [r, g, b, a = '1'] = m.split(/[\s,/]+/).filter(Boolean);
+    return [Number(r), Number(g), Number(b), a.endsWith('%') ? parseFloat(a) / 100 : Number(a)];
+  }
+  if (c === 'transparent' || c === 'none') return [0, 0, 0, 0];
+  return null;
+}
+
+/** A colour attribute over frames: one value, or colour keys where it changes (null when it never shows). */
+function colorAttr(name: string, f: (n: number) => string | undefined, n0: number, n1: number, fps: number, t0: number): string | null {
+  const vs: (string | undefined)[] = [];
+  for (let n = n0; n <= n1; n++) vs.push(f(n));
+  const first = vs[0];
+  if (vs.every((v) => v === first)) return first && first !== 'none' && first !== 'transparent' ? `${name}=${JSON.stringify(first)}` : null;
+  const cs = vs.map((v) => rgba(v ?? 'transparent'));
+  if (cs.some((c) => !c)) return first ? `${name}=${JSON.stringify(first)}` : null;
+  const ts = vs.map((_, i) => (n0 + i) / fps - t0);
+  // keys where any channel needs one
+  const keep = new Set<number>([0, vs.length - 1]);
+  for (let ch = 0; ch < 4; ch++)
+    for (const [t] of simplify(
+      ts,
+      cs.map((c) => c![ch]! / (ch === 3 ? 1 / 255 : 1)),
+      1,
+    ))
+      keep.add(ts.indexOf(t));
+  const keys = [...keep]
+    .sort((a, b) => a - b)
+    .map((i) => {
+      const [r, g, b, a] = cs[i]!;
+      return `{ at: ${num(Math.max(0, ts[i]!))}, value: "rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${+a.toFixed(3)})" }`;
+    });
+  return `${name}={[${keys.join(', ')}]}`;
+}
+
+class Writer {
+  lines: string[] = [];
+  imports = new Map<string, string>();
+  missing: Missing[] = [];
+  c: Compiled;
+  constructor(c: Compiled) {
+    this.c = c;
+  }
+  line(depth: number, s: string) {
+    this.lines.push('  '.repeat(depth) + s);
+  }
+  import(tag: string, file: string) {
+    this.imports.set(tag, file);
+    return tag;
+  }
+}
+
+const written = new Map<string, string>();
+
+/** One composition as a file; its nested compositions first. Answers the component name it is imported by. */
+function convert(name: string, c: Compiled): string {
+  const file = `${name}.tsx`;
+  if (written.has(name)) return written.get(name)!;
+  written.set(name, tagOf(name));
+  const w = new Writer(c);
+  const g0 = c.groups.find((g) => g.parent === null)!;
+  const bg = resolve(c.meta.background, c.tokens, theme);
+  const fps = c.meta.fps;
+  w.line(
+    1,
+    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${num(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}>`,
+  );
+  group(w, g0, 2);
+  w.line(1, '</Composition>');
+  const head = [
+    `// Converted by engine/convert.ts from ${path.relative(process.cwd(), path.resolve(dir))}, composition "${name}". Do not edit; edit the source and convert again.`,
+    ...[...w.imports].map(([tag, f]) => `import ${tag} from ${str(f)};`),
+    '',
+    'export default (',
+    ...w.lines,
+    ');',
+    '',
+  ];
+  fs.writeFileSync(path.join(out, file), head.join('\n'));
+  report.push(...w.missing.map((m) => ({ composition: name, ...m })));
+  return tagOf(name);
+}
+
+/** A group's camera and elements, painted in order. */
+function group(w: Writer, g: CompiledGroup, depth: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const n0 = g.startFrame,
+    n1 = Math.max(n0, g.endFrame - 1);
+  if (g.camera) {
+    const cam = g.camera;
+    const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
+    const a = [
+      attr('x', (n) => Number(p(n).x) || 0, n0, n1, fps, g.start, 0),
+      attr('y', (n) => Number(p(n).y) || 0, n0, n1, fps, g.start, 0),
+      attr('z', (n) => Number(p(n).z) || 0, n0, n1, fps, g.start, 0),
+      attr('lens', (n) => Number(p(n).lens) || 0, n0, n1, fps, g.start, 0),
+      attr('zoom', (n) => (p(n).zoom === undefined ? 1 : Number(p(n).zoom)), n0, n1, fps, g.start, 1),
+      attr('roll', (n) => Number(p(n).roll) || 0, n0, n1, fps, g.start, 0),
+    ].filter(Boolean);
+    w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
+    if (Number(cam.props.aperture)) w.missing.push({ id: '@camera', why: 'depth of field (aperture)' });
+    if (Number(cam.props.motionBlur) || cam.motionBlur) w.missing.push({ id: '@camera', why: 'motion blur' });
+  }
+  const layers = new Map(g.layers.map((l) => [l.id, l]));
+  const groups = new Map(c.groups.map((x) => [x.id, x]));
+  for (const ch of g.children) {
+    if (ch.group) {
+      const sub = groups.get(ch.group)!;
+      w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start)}} duration={${num(sub.end - sub.start)}}>`);
+      if (sub.transform) w.missing.push({ id: sub.id, why: 'group placement' });
+      group(w, sub, depth + 1);
+      w.line(depth, '</Group>');
+    } else if (ch.layer) layer(w, layers.get(ch.layer)!, g, depth);
+  }
+}
+
+/** One element: its window as a group's time range when it is not the whole composition's, then the element. */
+function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  // frames it shows on, and its own time at each
+  const n0 = l.startFrame,
+    n1 = Math.max(n0, Math.min(l.endFrame, g.endFrame) - 1);
+  const windowed = n0 > g.startFrame || n1 < g.endFrame - 1;
+  const t0 = windowed ? l.start : g.start;
+  const at = (n: number) => layerProps(l, n / fps - l.start, c, theme);
+  const cache = new Map<number, Record<string, any>>();
+  const P = (n: number) => cache.get(n) ?? (cache.set(n, at(n)), cache.get(n)!);
+  const N =
+    (k: string, d = 0) =>
+    (n: number) => {
+      const v = P(n)[k];
+      return v === undefined || v === null || v === '' ? d : Number(v);
+    };
+  const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d);
+  if (windowed) {
+    w.line(depth, `<Group id=${str(l.id + '@time')} start={${num(n0 / fps)}} duration={${num((n1 + 1 - n0) / fps)}} offset={${num(n0 / fps - l.start)}}>`);
+    depth++;
+  }
+  const p0 = P(n0);
+  const place = some([
+    A('x'),
+    A('y'),
+    A('rotate'),
+    A('scale', 'scale', 1),
+    A('opacity', 'opacity', 1, (n) => Math.max(0, Math.min(1, N('opacity', 1)(n)))),
+    A('z'),
+  ]);
+  if (l.fixed) place.push('fixed');
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (l.motionBlur) why('motion blur');
+  if (l.idle) why('idle bob');
+  const varies = (k: string) => {
+    const v = P(n0)[k];
+    for (let n = n0; n <= n1; n++) if (P(n)[k] !== v) return true;
+    return false;
+  };
+  if (varies('blur') || Number(p0.blur) > 0.05) why('blur');
+  // clip: the element shows only inside a rounded box in its container's space (clipX, clipY its centre), when the
+  // box has an area; a mask of that box
+  const clipped = (n: number) => !!(Number(P(n).clipW) && Number(P(n).clipH));
+  let clip = false;
+  for (let n = n0; n <= n1 && !clip; n++) clip = clipped(n);
+  const before = w.lines.length;
+  if (clip) {
+    const C = (k: string, open: number) => (n: number) => (clipped(n) ? Number(P(n)[k]) || 0 : open);
+    const box = [
+      attr('x', C('clipX', 0), n0, n1, fps, t0, 0),
+      attr('y', C('clipY', 0), n0, n1, fps, t0, 0),
+      attr('w', C('clipW', 1e5), n0, n1, fps, t0),
+      attr('h', C('clipH', 1e5), n0, n1, fps, t0),
+      attr('radius', C('clipR', 0), n0, n1, fps, t0, 0),
+    ].filter(Boolean);
+    w.line(depth, `<Group id=${str(l.id + '@clip')} mask="alpha">`);
+    w.line(depth + 1, `<Rect id="box" ${box.join(' ')} fill="#fff" />`);
+    depth++;
+  }
+  const id = str(l.id);
+  const opened = w.lines.length;
+  switch (l.type) {
+    case 'rect':
+    case 'shape': {
+      const colour = (k: string) => (n: number) => {
+        const v = P(n)[k];
+        return v === undefined || v === null ? undefined : String(resolve(v, c.tokens, theme) ?? v);
+      };
+      const fillA = colorAttr('fill', colour('fill'), n0, n1, fps, t0),
+        strokeA = colorAttr('stroke', colour('stroke'), n0, n1, fps, t0);
+      const fill = fillA ? ' ' + fillA : '',
+        stroke = strokeA ? ' ' + strokeA : '';
+      const draw = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1)].filter(Boolean);
+      if (drawsPath(p0)) {
+        if (varies('w') || varies('h') || varies('d')) why('path data changes over time (kept at its first)');
+        const wd = Number(p0.w) || 0,
+          ht = Number(p0.h) || 0;
+        // a path is drawn in its w × h box, placed by its centre
+        w.line(depth, `<Group id=${id} ${place.join(' ')}>`);
+        w.line(
+          depth + 1,
+          `<Path id="path" x={${num(-wd / 2)}} y={${num(-ht / 2)}} d=${str(pathOf(p0, wd, ht))}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 8, N('strokeWidth', 8)) ?? 'strokeWidth={8}'}` : ''} ${draw.join(' ')} />`,
+        );
+        w.line(depth, '</Group>');
+      } else {
+        // a box's border is inside it; a path's stroke is centred on its outline
+        const sw = stroke ? N('strokeWidth', 2) : () => 0;
+        const size = [
+          A('w', 'w', 0, (n) => Math.max(0, N('w')(n) - sw(n))),
+          A('h', 'h', 0, (n) => Math.max(0, N('h')(n) - sw(n))),
+          A('radius', 'radius', 0, (n) => Math.max(0, N('radius')(n) - sw(n) / 2)),
+        ].filter(Boolean);
+        w.line(
+          depth,
+          `<Rect id=${id} ${[...place, ...size].join(' ')}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 2, sw) ?? ''}` : ''} ${draw.join(' ')} />`,
+        );
+      }
+      break;
+    }
+    case 'text': {
+      if (l.typing || p0.caret || p0.typed !== undefined) why('typing (drawn whole)');
+      // a split text: each unit plays the same move, one stagger after another (core/core.ts unitDelays)
+      const units: string[] = [];
+      if (p0.split && !l.typing && !p0.caret && p0.typed === undefined) {
+        if (l.props.staggerFrom || l.props.staggerEase) why('stagger from or eased (drawn in order)');
+        const each = Number(resolve(l.props.stagger, c.tokens, theme)) || 1 / 30;
+        units.push(`split=${str(/word/.test(String(p0.split)) ? 'words' : 'chars')}`, `stagger={${num(each)}}`);
+        for (const [k, name, d] of [
+          ['char:opacity', 'unitOpacity', 1],
+          ['char:y', 'unitY', 0],
+          ['char:scale', 'unitScale', 1],
+        ] as const) {
+          const a = A(k, name, d, N(k, d));
+          if (a) units.push(a);
+        }
+        if (varies('char:blur')) why('unit blur');
+        if (varies('char:fontWeight')) why('unit weight');
+      }
+      const a = [
+        A('fontSize', 'size', 16),
+        `weight={${Number(p0.fontWeight) || 700}}`,
+        colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0) ?? 'color="transparent"',
+        `align=${str(String(p0.align || 'center'))}`,
+        p0.w ? `w={${num(Number(p0.w))}}` : '',
+        p0.wrap ? 'wrap' : '',
+        p0.letterSpacing !== undefined ? `letterSpacing={${num(Number(p0.letterSpacing))}}` : '',
+        p0.font ? `font=${str(String(p0.font))}` : '',
+        ...units,
+      ].filter(Boolean);
+      w.line(depth, `<Text id=${id} text=${str(String(p0.text ?? ''))} ${[...place, ...a].join(' ')} />`);
+      break;
+    }
+    case 'image':
+    case 'video': {
+      const a = [
+        A('w', 'w', 0, (n) => Math.max(0, N('w')(n))),
+        A('h', 'h', 0, (n) => Math.max(0, N('h')(n))),
+        A('radius'),
+        `src=${str(media(String(p0.src ?? '')))}`,
+        p0.fit ? `fit=${str(String(p0.fit))}` : '',
+      ];
+      if (l.type === 'video')
+        a.push(`start={${num(Number(p0.start) || 0)}}`, `offset={${num(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
+      w.line(depth, `<${l.type === 'image' ? 'Image' : 'Video'} id=${id} ${[...place, ...a].filter(Boolean).join(' ')} />`);
+      break;
+    }
+    case 'audio':
+      w.line(
+        depth,
+        `<Audio id=${id} src=${str(media(String(p0.src ?? '')))}${p0.volume !== undefined ? ` volume={${num(Number(p0.volume))}}` : ''}${p0.fadeOut ? ` fadeOut={${num(Number(p0.fadeOut))}}` : ''} />`,
+      );
+      break;
+    case 'composition': {
+      const name = String(p0.composition);
+      const child = c.nested?.[name];
+      if (!child) {
+        why(`nested composition ${name} not found`);
+        break;
+      }
+      const tag = w.import(convert(name, child), `./${name}.tsx`);
+      const cw = child.meta.width,
+        ch = child.meta.height;
+      if (Number(p0.w) && (Number(p0.w) !== cw || Number(p0.h) !== ch)) why('nested composition shown at another size');
+      // its own time, frame by frame, as core reads it (held on its first frame before it starts); past its end it is gone
+      const tf = (n: number) => nestedTime(P(n), n / fps - l.start, child);
+      let last = n1;
+      while (last >= n0 && tf(last) === null) last--;
+      if (last < n0) break;
+      const time = attr('time', (n) => tf(n) ?? 0, n0, last, fps, t0);
+      w.line(depth, `<Group id=${id} ${place.join(' ')} ${last < n1 ? `duration={${num((last + 1) / fps - t0)}} ` : ''}${time}>`);
+      w.line(depth + 1, `<${tag} id="c" x={${num(-cw / 2)}} y={${num(-ch / 2)}} />`);
+      w.line(depth, '</Group>');
+      break;
+    }
+    case 'component': {
+      if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
+      else why(`component <${p0.tag}>`);
+      break;
+    }
+    default:
+      why(`${l.type} element`);
+  }
+  // nothing drawn (an element the engine does not draw yet): no mask either
+  if (clip && w.lines.length === opened) {
+    w.lines.length = before;
+    depth--;
+  } else if (clip) w.line(--depth, '</Group>');
+  if (windowed) w.line(depth - 1, '</Group>');
+}
+
+/** An <m3e-shape>: a morph between two of the library's shapes; where the pair changes, one morph for each stretch. */
+function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => {
+    const p = P(n);
+    return p['attr:' + k] ?? (p.attrs as Record<string, unknown> | undefined)?.[k];
+  };
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (a(n0, 'icon')) why('m3e-shape icon');
+  if (a(n0, 'stretch') === 'ends') why('m3e-shape stretch="ends"');
+  const pair = (n: number) => `${a(n, 'from') || 'circle'}>${a(n, 'to') || a(n, 'from') || 'circle'}`;
+  // stretches of frames with one pair of shapes
+  const runs: [number, number][] = [];
+  for (let n = n0; n <= n1; n++) {
+    if (!runs.length || pair(n) !== pair(runs[runs.length - 1]![0])) runs.push([n, n]);
+    else runs[runs.length - 1]![1] = n;
+  }
+  const size = (n: number) => Number(a(n, 'width') ?? P(n).w) || 0;
+  const sizeH = (n: number) => Number(a(n, 'height') ?? P(n).h) || 0;
+  for (let n = n0; n <= n1; n++)
+    if (Math.abs(size(n) - sizeH(n)) > 0.5) {
+      why('m3e-shape wider than tall (drawn square)');
+      break;
+    }
+  const colour = (n: number) => {
+    const v = a(n, 'color');
+    const s = String(resolve(v, c.tokens, theme) ?? v ?? '');
+    const k = Math.max(0, Math.min(1, a(n, 'fillOpacity') ?? 1));
+    return k > 0 ? withAlpha(s, k) : null;
+  };
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  for (const [r0, r1] of runs) {
+    const [from, to] = pair(r0).split('>') as [string, string];
+    const T = (n: number) => n / fps - t0;
+    const windowed = runs.length > 1;
+    const d = depth + 1 + (windowed ? 1 : 0);
+    if (windowed)
+      w.line(depth + 1, `<Group id=${str(`${from}-${to}@${r0}`)} start={${num(T(r0))}} duration={${num((r1 + 1 - r0) / fps)}} time={t => t + ${num(T(r0))}}>`);
+    const fill = colorAttr('fill', (n) => colour(n) ?? 'transparent', r0, r1, fps, t0);
+    const sw = Number(a(r0, 'strokeWidth')) || 0;
+    const stroke = sw ? colorAttr('stroke', (n) => String(resolve(a(n, 'strokeColor') || a(n, 'color'), c.tokens, theme) ?? ''), r0, r1, fps, t0) : null;
+    // an outline drawn along its length (draw, 0–1)
+    const draw = sw ? attr('trimEnd', (n) => Math.max(0, Math.min(1, a(n, 'draw') ?? 1)), r0, r1, fps, t0, 1) : null;
+    const progress = attr('progress', (n) => Number(a(n, 'morph')) || 0, r0, r1, fps, t0, 0);
+    const turn = attr('rotate', (n) => Number(a(n, 'rotation')) || 0, r0, r1, fps, t0, 0);
+    const scale = attr('scale', (n) => size(n) / 100, r0, r1, fps, t0, 1);
+    const A = w.import(tagOf(from), `${library}/${from}.tsx`),
+      B = w.import(tagOf(to), `${library}/${to}.tsx`);
+    w.line(
+      d,
+      `<Morph id="shape" ${[progress, turn, scale, fill, stroke, stroke ? `strokeWidth={${num(sw / Math.max(1e-6, size(r0) / 100))}}` : '', draw].filter(Boolean).join(' ')}>`,
+    );
+    w.line(d + 1, `<${A} id="from" />`);
+    w.line(d + 1, `<${B} id="to" />`);
+    w.line(d, '</Morph>');
+    if (windowed) w.line(depth + 1, '</Group>');
+  }
+  w.line(depth, '</Group>');
+}
+
+/**
+ * An <m3e-loading-indicator> (packages/m3e/m3e-loading-indicator): one morph through its seven shapes in turn, each
+ * morph landing on a spring while the whole turns; its progress and turn worked out here from `phase`, frame by frame.
+ */
+const LOADER = ['soft-burst', 'cookie-9', 'pentagon', 'pill', 'sunny', 'cookie-4', 'oval'];
+function loaderAt(phase: number) {
+  const BEAT = 0.65,
+    K = 200,
+    Z = 0.6;
+  const spring = (t: number) => {
+    if (t <= 0) return 0;
+    const w = Math.sqrt(K),
+      wd = w * Math.sqrt(1 - Z * Z);
+    return 1 - Math.exp(-Z * w * t) * (Math.cos(wd * t) + ((Z * w) / wd) * Math.sin(wd * t));
+  };
+  const i = Math.floor(phase / BEAT);
+  let pos = 0;
+  for (let k = i; k >= 0; k--) {
+    const s = phase - k * BEAT;
+    if (s > 3) {
+      pos += k + 1;
+      break;
+    }
+    pos += spring(s);
+  }
+  // unwrapped: the component takes it modulo 360, which only matters for a picture, not for a key
+  const turn = 140 * i + 50 * ((phase - i * BEAT) / BEAT) + 90 * (pos - i);
+  return { pos, turn };
+}
+function loader(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const shapes = ((a(n0, 'shapes') as string[] | undefined)?.length ?? 0) >= 2 ? (a(n0, 'shapes') as string[]) : LOADER;
+  const phase = (n: number) => Math.max(0, Number(a(n, 'phase')) || 0);
+  let most = 0;
+  for (let n = n0; n <= n1; n++) most = Math.max(most, loaderAt(phase(n)).pos);
+  const size = Number(a(n0, 'size') ?? P(n0).w) || 48;
+  const contained = !!a(n0, 'contained');
+  const inner = contained ? size * 0.79 * 0.8 : size * 0.79;
+  const colour = String(resolve(contained ? '{md.sys.color.on-primary-container}' : a(n0, 'color'), c.tokens, theme) ?? a(n0, 'color') ?? '#000');
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  if (contained)
+    w.line(
+      depth + 1,
+      `<Ellipse id="container" w={${num(size)}} h={${num(size)}} fill=${str(String(resolve('{md.sys.color.primary-container}', c.tokens, theme)))} />`,
+    );
+  const progress = attr('progress', (n) => loaderAt(phase(n)).pos, n0, n1, fps, t0, 0);
+  const turn = attr('rotate', (n) => loaderAt(phase(n)).turn, n0, n1, fps, t0, 0);
+  w.line(depth + 1, `<Morph id="shape" scale={${num(inner / 100)}} ${[progress, turn].filter(Boolean).join(' ')} fill=${str(colour)}>`);
+  for (let k = 0; k <= Math.floor(most) + 1; k++) {
+    const name = shapes[k % shapes.length]!;
+    w.line(depth + 2, `<${w.import(tagOf(name), `${library}/${name}.tsx`)} id=${str(`s${k}`)} />`);
+  }
+  w.line(depth + 1, '</Morph>');
+  w.line(depth, '</Group>');
+}
+
+/** A CSS colour at `alpha` of its own opacity; null for one this cannot read. */
+function withAlpha(c: string, alpha: number): string | null {
+  if (alpha >= 1) return c;
+  const hex = /^#([0-9a-f]{3,8})$/i.exec(c)?.[1];
+  if (hex) {
+    const full = hex.length <= 4 ? [...hex].map((x) => x + x).join('') : hex;
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+    const a0 = full.length === 8 ? parseInt(full.slice(6, 8), 16) / 255 : 1;
+    return `rgba(${r}, ${g}, ${b}, ${+(a0 * alpha).toFixed(4)})`;
+  }
+  const rgb = /^rgba?\(([^)]*)\)$/i.exec(c)?.[1];
+  if (rgb) {
+    const [r, g, b, a0 = '1'] = rgb.split(/[\s,/]+/).filter(Boolean);
+    return `rgba(${r}, ${g}, ${b}, ${+(Number(a0) * alpha).toFixed(4)})`;
+  }
+  return null;
+}
+
+const report: ({ composition: string } & Missing)[] = [];
+const t0 = performance.now();
+convert(composition, top);
+const byWhy = new Map<string, number>();
+for (const m of report) byWhy.set(m.why, (byWhy.get(m.why) ?? 0) + 1);
+fs.writeFileSync(path.join(out, 'convert.json'), JSON.stringify({ composition, theme, missing: report }, null, 2) + '\n');
+console.log(
+  JSON.stringify(
+    {
+      out: path.relative(process.cwd(), out),
+      files: written.size,
+      ms: Math.round(performance.now() - t0),
+      kb: Math.round([...written.keys()].reduce((s, n) => s + fs.statSync(path.join(out, `${n}.tsx`)).size, 0) / 1024),
+      missing: Object.fromEntries([...byWhy].sort((a, b) => b[1] - a[1])),
+    },
+    null,
+    2,
+  ),
+);

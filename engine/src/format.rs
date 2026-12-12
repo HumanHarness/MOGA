@@ -316,6 +316,8 @@ pub enum Param {
     Expr(Program),
     /// inside a component: a string or colour parameter, by its index, filled in by each instance
     Arg(usize),
+    /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
+    Colors(Vec<(f64, [f32; 4])>),
 }
 
 /// A parameter a component declares (`export const params = { size: { type: "number", default: 80, … } }`), as a
@@ -636,6 +638,7 @@ pub enum Type {
     Color,
     Bool,
     PathData,
+    Split,
     Align,
     Blend,
     Mask,
@@ -784,6 +787,13 @@ const TEXT: &[Spec] = &[
     p("w", Type::Number, false, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+    // a text animator: split into "chars" or "words", each unit reads unitY, unitScale and unitOpacity `stagger`
+    // seconds after the one before
+    p("split", Type::Split, false, None),
+    p("stagger", Type::Number, false, Some((-60.0, 60.0))),
+    p("unitY", Type::Number, true, None),
+    p("unitScale", Type::Number, true, Some((0.0, 100.0))),
+    p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -796,6 +806,7 @@ const EASES: &[&str] = &["linear", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
 const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
 const MASKS: &[&str] = &["alpha", "luma", "inverse"];
+const SPLITS: &[&str] = &["chars", "words"];
 /// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
 /// time), a blend mode, and a mask (its first child)
 const GROUP: &[Spec] = &[
@@ -1859,7 +1870,11 @@ impl Compiler<'_, '_> {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
-            Type::Color if crate::color(v).is_none() && v != "none" && v != "transparent" => {
+            Type::Color
+                if crate::color(v).is_none()
+                    && ::color::parse_color(v.trim()).is_err()
+                    && v != "none" =>
+            {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
@@ -1877,10 +1892,11 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::Blend | Type::Mask | Type::Fit => {
+            Type::Blend | Type::Mask | Type::Fit | Type::Split => {
                 let (names, what) = match spec.ty {
                     Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
+                    Type::Split => (SPLITS, "split is chars or words"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 if names.contains(&v) {
@@ -1970,6 +1986,9 @@ impl Compiler<'_, '_> {
             }
             Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
                 Some(Param::Fixed(Value::Bool(b.value)))
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
+                self.color_keys(arr, spec, el)
             }
             Expression::ArrayExpression(arr) => {
                 if !spec.keys {
@@ -2269,6 +2288,61 @@ impl Compiler<'_, '_> {
     }
 
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
+    /// `[{ at: 0, value: "#fff" }, { at: 1, value: "rgba(0, 0, 0, 0.5)" }]`
+    fn color_keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str) -> Option<Param> {
+        let mut out = vec![];
+        for item in &arr.elements {
+            let (mut at, mut value) = (None, None);
+            if let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) {
+                for prop in &o.properties {
+                    let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                        continue;
+                    };
+                    let v = unparen(&prop.value);
+                    match key_name(&prop.key).as_str() {
+                        "at" => at = number(v),
+                        "value" => {
+                            if let Expression::StringLiteral(s) = v {
+                                let css = s.value.as_str().unwrap_or("");
+                                value = Some(crate::color(css).unwrap_or([0.0; 4]));
+                                if crate::color(css).is_none()
+                                    && ::color::parse_color(css.trim()).is_err()
+                                    && css != "none"
+                                {
+                                    self.error(
+                                        "bad-color",
+                                        &format!("`{css}` is not a colour"),
+                                        s.span,
+                                        Some(el),
+                                        Some(spec.name),
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            match (at, value) {
+                (Some(a), Some(v)) => out.push((a, v)),
+                _ => {
+                    self.error(
+                        "bad-keyframe",
+                        "a colour keyframe is { at: 0.5, value: \"#b0bff4\" }",
+                        item.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Some(Param::Colors(out))
+    }
+
     fn keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         let mut keys = vec![];
         let mut ok = true;
@@ -2540,6 +2614,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
         Type::Fit => "fit",
+        Type::Split => "split",
     }
 }
 
@@ -2783,6 +2858,52 @@ impl Node {
         }
     }
 
+    /// a split text's units, each at its own time
+    fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
+        let Some(split) = self.str("split") else {
+            return vec![];
+        };
+        let text = self.str("text").unwrap_or_default();
+        let n = if split == "words" {
+            text.split_whitespace().count()
+        } else {
+            text.chars().filter(|c| !c.is_whitespace()).count()
+        };
+        let each = self.num("stagger", t, 1.0 / 30.0);
+        (0..n)
+            .map(|i| {
+                let at = At {
+                    t: t.t - i as f64 * each,
+                    ..t
+                };
+                crate::scene::UnitLook {
+                    dy: self.num("unitY", at, 0.0),
+                    scale: self.num("unitScale", at, 1.0),
+                    opacity: self.num("unitOpacity", at, 1.0),
+                }
+            })
+            .collect()
+    }
+
+    /// whether it has a place of its own, rather than its container's
+    fn placed(&self) -> bool {
+        ["x", "y", "z", "rotate", "scale"]
+            .iter()
+            .any(|k| self.props.contains_key(k))
+    }
+
+    /// its depth for ordering: its own z, or for a group that is not placed, that of the first of its elements that has
+    /// one
+    fn depth(&self, t: At) -> Option<f64> {
+        if self.props.contains_key("z") {
+            return Some(self.num("z", t, 0.0));
+        }
+        if self.kind == Kind::Group && !self.placed() {
+            return self.children.iter().find_map(|c| c.depth(t));
+        }
+        None
+    }
+
     /// an outline: a path maker, a path combiner, or a group (a placed component too) of nothing but outlines
     fn is_path(&self) -> bool {
         match self.kind {
@@ -2832,6 +2953,38 @@ impl Node {
             Some(Param::Keys(keys)) => sample(keys, at.t),
             Some(Param::Expr(p)) => p.run(at.t, at.i),
             _ => d,
+        }
+    }
+
+    /// a colour at `t`: as written, or between two colour keys
+    fn color(&self, k: &str, t: At) -> Option<String> {
+        match self.props.get(k) {
+            Some(Param::Colors(keys)) => {
+                let i = keys.iter().rposition(|(at, _)| *at <= t.t);
+                let c = match i {
+                    None => keys.first()?.1,
+                    Some(i) => match keys.get(i + 1) {
+                        None => keys[i].1,
+                        Some(b) => {
+                            let a = &keys[i];
+                            let u = ((t.t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0) as f32;
+                            std::array::from_fn(|n| a.1[n] + (b.1[n] - a.1[n]) * u)
+                        }
+                    },
+                };
+                if c[3] <= 0.0 {
+                    return Some("transparent".into());
+                }
+                let un = |v: f32| ((v / c[3]).clamp(0.0, 1.0) * 255.0).round();
+                Some(format!(
+                    "rgba({}, {}, {}, {})",
+                    un(c[0]),
+                    un(c[1]),
+                    un(c[2]),
+                    c[3]
+                ))
+            }
+            _ => self.str(k),
         }
     }
 
@@ -2989,7 +3142,7 @@ impl Node {
         match self.kind {
             // a plain rounded rectangle is drawn by its distance field, not as a path
             Kind::Rect
-                if self.str("stroke").is_none()
+                if self.color("stroke", t).is_none()
                     && self.num("offset", t, 0.0) == 0.0
                     && self.num("trimStart", t, 0.0) <= 0.0
                     && self.num("trimEnd", t, 1.0) >= 1.0 =>
@@ -2999,7 +3152,7 @@ impl Node {
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),
                     radius: self.num("radius", t, 0.0),
-                    fill: self.str("fill"),
+                    fill: self.color("fill", t),
                     stroke: None,
                     stroke_width: 0.0,
                 })
@@ -3017,8 +3170,8 @@ impl Node {
                 items.push(Item::Geometry {
                     place,
                     path: self.geometry(t, paths).0,
-                    fill: self.str("fill"),
-                    stroke: self.str("stroke"),
+                    fill: self.color("fill", t),
+                    stroke: self.color("stroke", t),
                     stroke_width: self.num("strokeWidth", t, 2.0),
                 });
             }
@@ -3029,8 +3182,8 @@ impl Node {
                 src: self.str("src").unwrap_or_default(),
                 fit: self.str("fit"),
                 radius: self.num("radius", t, 0.0),
-                fill: self.str("fill"),
-                stroke: self.str("stroke"),
+                fill: self.color("fill", t),
+                stroke: self.color("stroke", t),
                 stroke_width: self.num("strokeWidth", t, 0.0),
             }),
             Kind::Video => {
@@ -3046,8 +3199,8 @@ impl Node {
                     fps: t.fps,
                     fit: self.str("fit"),
                     radius: self.num("radius", t, 0.0),
-                    fill: self.str("fill"),
-                    stroke: self.str("stroke"),
+                    fill: self.color("fill", t),
+                    stroke: self.color("stroke", t),
                     stroke_width: self.num("strokeWidth", t, 0.0),
                 })
             }
@@ -3059,7 +3212,7 @@ impl Node {
                 family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
                 size: self.num("size", t, 48.0),
                 weight: self.num("weight", t, 700.0),
-                color: self.str("color").unwrap_or_else(|| "#000".into()),
+                color: self.color("color", t).unwrap_or_else(|| "#000".into()),
                 align: self.str("align"),
                 w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
                 wrap: self.bool("wrap"),
@@ -3067,6 +3220,8 @@ impl Node {
                     .props
                     .get("letterSpacing")
                     .map(|_| self.num("letterSpacing", t, 0.0)),
+                units: self.units(t),
+                split: self.str("split"),
             }),
             Kind::Group => {
                 // a group's own time: nothing outside [start, start + duration), its children at
@@ -3098,9 +3253,21 @@ impl Node {
                 let clip = self
                     .bool("clip")
                     .then(|| [self.num("w", t, 0.0), self.num("h", t, 0.0)]);
+                // a group that is not placed itself (no x, y, z, rotate or scale) is only a container of time, mask
+                // or blend: what it holds is still seen by the camera outside it
+                let through = t.cam.filter(|_| !self.placed());
+                let matrix = if through.is_some() {
+                    [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+                } else {
+                    [c * k, s * k, -s * k, c * k, place.x, place.y]
+                };
                 items.push(Item::Push {
-                    matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
-                    opacity: place.opacity,
+                    matrix,
+                    opacity: if through.is_some() {
+                        self.num("opacity", t, 1.0).clamp(0.0, 1.0)
+                    } else {
+                        place.opacity
+                    },
                     clip,
                     blend,
                     mask,
@@ -3109,7 +3276,7 @@ impl Node {
                     t: inner_t,
                     dx: 0.0,
                     dy: 0.0,
-                    cam: None,
+                    cam: through,
                     ..t
                 };
                 contents(&self.children, inner, mask.is_some(), paths, items);
@@ -3192,15 +3359,9 @@ fn contents(
     }
     // depth orders what has it (nearer over farther), the rest keep their order
     let mut order: Vec<(usize, &Node)> = children.iter().enumerate().collect();
-    if children.iter().any(|c| c.props.contains_key("z")) {
-        order.sort_by_key(|(n, c)| {
-            let z = if c.props.contains_key("z") {
-                (c.num("z", inner, 0.0) * 100.0).round() as i64
-            } else {
-                0
-            };
-            (z, *n)
-        });
+    let depths: Vec<Option<f64>> = children.iter().map(|c| c.depth(inner)).collect();
+    if depths.iter().any(Option::is_some) {
+        order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
     }
     for (n, ch) in order {
         ch.paint(inner, paths, items);
@@ -3704,7 +3865,10 @@ export default (
         // runs at double speed
         // (depth orders the far one first, then the nested composition, then the near one)
         let b = boxes(0.5);
-        assert_eq!(b.iter().map(|b| b.0).collect::<Vec<_>>(), [50.0, 400.0, 100.0, 60.0]);
+        assert_eq!(
+            b.iter().map(|b| b.0).collect::<Vec<_>>(),
+            [50.0, 400.0, 100.0, 60.0]
+        );
         assert_eq!(boxes(1.25)[2].0, 150.0);
         // and is clipped to its box
         assert!(comp.frame(0.5).items.iter().any(

@@ -128,6 +128,12 @@ pub enum Item {
         wrap: bool,
         #[serde(default)]
         letter_spacing: Option<f64>,
+        /// The text's units (its characters, or its words with `split: "words"`), each moved, scaled and faded on its
+        /// own: one per unit that is not white space, in order. Empty: the text is drawn whole.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        units: Vec<UnitLook>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        split: Option<String>,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
@@ -217,4 +223,12 @@ pub enum MaskMode {
 
 fn weight() -> f64 {
     700.0
+}
+
+/// How one unit of a split text is drawn: moved down by `dy`, scaled by `scale` about its middle, at `opacity`.
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize, PartialEq)]
+pub struct UnitLook {
+    pub dy: f64,
+    pub scale: f64,
+    pub opacity: f64,
 }

@@ -15,6 +15,7 @@
     "docs/design.md",
     "vendor/**",
     "examples/sample/compositions/**",
+    "engine/fixture/projects/**",
     "examples/sample-en/compositions/**",
     ".agents/**",
     ".claude/**",

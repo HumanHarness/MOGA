@@ -523,6 +523,8 @@ impl Painter {
                     w,
                     wrap,
                     letter_spacing,
+                    units,
+                    split,
                 } => {
                     tally.items += 1;
                     let Some(brush) = color(c) else { continue };
@@ -540,6 +542,8 @@ impl Painter {
                         wrap: *wrap,
                         letter_spacing: *letter_spacing,
                         locale,
+                        units,
+                        words: split.as_deref() == Some("words"),
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -604,6 +608,30 @@ impl Painter {
         layout.break_all_lines(Some(if s.wrap { box_w as f32 } else { f32::MAX }));
         let box_h = layout.height() as f64;
         let m = parent * placed(place, box_w, box_h);
+        // a split text: which unit each byte of it belongs to (none for white space)
+        let unit_of: Vec<Option<usize>> = if s.units.is_empty() {
+            vec![]
+        } else {
+            let mut out = vec![None; s.text.len() + 1];
+            let (mut n, mut in_word) = (0usize, false);
+            for (i, ch) in s.text.char_indices() {
+                if ch.is_whitespace() {
+                    if in_word {
+                        n += 1;
+                    }
+                    in_word = false;
+                    continue;
+                }
+                if s.words {
+                    in_word = true;
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                } else {
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                    n += 1;
+                }
+            }
+            out
+        };
         for line in layout.lines() {
             let lw = line.metrics().advance as f64;
             let first = line.items().find_map(|i| match i {
@@ -623,7 +651,18 @@ impl Painter {
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
                 let brush = run.style().brush;
-                for g in run.positioned_glyphs() {
+                // each glyph's place in the text, for a split text's units
+                let starts: Vec<(usize, f32)> = if unit_of.is_empty() {
+                    vec![]
+                } else {
+                    r.visual_clusters()
+                        .flat_map(|c| {
+                            let (at, adv) = (c.text_range().start, c.advance());
+                            c.glyphs().map(move |_| (at, adv))
+                        })
+                        .collect()
+                };
+                for (gi, g) in run.positioned_glyphs().enumerate() {
                     tally.glyphs += 1;
                     let key = GlyphKey {
                         font: font.data.id(),
@@ -648,7 +687,26 @@ impl Painter {
                     if outline.elements().is_empty() {
                         continue;
                     }
-                    let at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
+                    let mut at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
+                    let mut opacity = place.opacity.min(1.0);
+                    if let Some(&(byte, adv)) = starts.get(gi)
+                        && let Some(look) = unit_of
+                            .get(byte)
+                            .copied()
+                            .flatten()
+                            .and_then(|u| s.units.get(u))
+                    {
+                        // scaled about the middle of its advance, half way up the em box
+                        let (cx, cy) = (adv as f64 / 2.0, -(s.size as f64) * 0.35);
+                        at = at
+                            * Affine::translate((cx, cy + look.dy))
+                            * Affine::scale(look.scale)
+                            * Affine::translate((-cx, -cy));
+                        opacity *= look.opacity.clamp(0.0, 1.0);
+                    }
+                    if opacity <= 0.0 {
+                        continue;
+                    }
                     let f = flatten(&(at * (*outline).clone()), &mut out.segments);
                     out.ops.push(Op::Path(PathPrim {
                         bounds: bounds_of(&out.segments, &[f]),
@@ -656,7 +714,7 @@ impl Painter {
                         stroke: (0, 0),
                         fill_color: brush,
                         stroke_color: [0.0; 4],
-                        opacity: place.opacity.min(1.0) as f32,
+                        opacity: opacity as f32,
                         matrix: IDENTITY,
                     }));
                 }
@@ -725,6 +783,8 @@ struct TextStyle<'a> {
     wrap: bool,
     letter_spacing: Option<f64>,
     locale: Option<&'a str>,
+    units: &'a [crate::scene::UnitLook],
+    words: bool,
 }
 
 /// A glyph's outline at `size` px, y down, its origin on the baseline.

@@ -1,0 +1,356 @@
+{
+  "composition": "moga-promo",
+  "theme": "light",
+  "missing": [
+    {
+      "composition": "el-logo-charge",
+      "id": "word",
+      "why": "unit weight"
+    },
+    {
+      "composition": "el-logo-charge",
+      "id": "tagline",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c0",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "p0",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c1",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "p1",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c2",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c3",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c4",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c5",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c7",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "p7",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c8",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c9",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "p9",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c10",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c11",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c12",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c13",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "c14",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-type-name-hold",
+      "id": "kick",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-vague-hold",
+      "id": "in-t0",
+      "why": "typing (drawn whole)"
+    },
+    {
+      "composition": "el-panel-vague-hold",
+      "id": "in-t1",
+      "why": "typing (drawn whole)"
+    },
+    {
+      "composition": "el-panel-vague-hold",
+      "id": "in-t2",
+      "why": "typing (drawn whole)"
+    },
+    {
+      "composition": "el-panel-vague-hold",
+      "id": "cap",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-vague-hold",
+      "id": "cap2",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-repeat",
+      "id": "q1",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-repeat",
+      "id": "q2",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-ch1",
+      "id": "sub",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-chat",
+      "id": "in-t",
+      "why": "typing (drawn whole)"
+    },
+    {
+      "composition": "el-panel-chat",
+      "id": "st-s2",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-ch2",
+      "id": "sub",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-circle",
+      "id": "fb-up",
+      "why": "component <m3e-icon-button>"
+    },
+    {
+      "composition": "el-panel-circle",
+      "id": "fb-down",
+      "why": "component <m3e-icon-button>"
+    },
+    {
+      "composition": "el-panel-circle",
+      "id": "fb-fn",
+      "why": "typing (drawn whole)"
+    },
+    {
+      "composition": "el-ch3",
+      "id": "sub",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-review",
+      "id": "st-s",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-type-lint",
+      "id": "h",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "f3",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "f3",
+      "why": "blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "f2",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "f2",
+      "why": "blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "f1",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "f1",
+      "why": "blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "f0",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "fb-up",
+      "why": "component <m3e-icon-button>"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "fb-down",
+      "why": "component <m3e-icon-button>"
+    },
+    {
+      "composition": "el-panel-taste",
+      "id": "fb-fn",
+      "why": "typing (drawn whole)"
+    },
+    {
+      "composition": "el-ch4",
+      "id": "sub",
+      "why": "unit blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c0",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct0",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c1",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct1",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c2",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct2",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c3",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct3",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c4",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct4",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c5",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct5",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c6",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct6",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "c7",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "ct7",
+      "why": "motion blur"
+    },
+    {
+      "composition": "el-outro",
+      "id": "made",
+      "why": "unit blur"
+    },
+    {
+      "composition": "moga-promo",
+      "id": "@camera",
+      "why": "depth of field (aperture)"
+    },
+    {
+      "composition": "moga-promo",
+      "id": "@camera",
+      "why": "motion blur"
+    },
+    {
+      "composition": "moga-promo",
+      "id": "shape",
+      "why": "m3e-shape stretch=\"ends\""
+    },
+    {
+      "composition": "moga-promo",
+      "id": "shape",
+      "why": "m3e-shape wider than tall (drawn square)"
+    }
+  ]
+}
