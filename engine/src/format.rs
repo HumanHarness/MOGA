@@ -256,6 +256,8 @@ pub enum Kind {
     Subtract,
     Xor,
     Repeat,
+    Image,
+    Video,
     Text,
     Group,
 }
@@ -606,6 +608,7 @@ pub enum Type {
     Align,
     Blend,
     Mask,
+    Fit,
 }
 
 #[derive(Clone, Copy)]
@@ -704,6 +707,32 @@ const STAR: &[Spec] = &[
     DRAW[4],
     DRAW[5],
 ];
+const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
+const IMAGE: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("fit", Type::Fit, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+];
+/// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
+/// clip, at `speed`
+const VIDEO: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("fit", Type::Fit, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("start", Type::Number, false, None),
+    p("offset", Type::Number, false, Some((0.0, 1e6))),
+    p("speed", Type::Number, false, Some((0.0, 100.0))),
+];
 const REPEAT: &[Spec] = &[
     p("count", Type::Number, true, Some((0.0, 100000.0))),
     p("columns", Type::Number, true, Some((1.0, 100000.0))),
@@ -753,6 +782,8 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Polygon) => POLYGON,
         Some(Kind::Star) => STAR,
         Some(Kind::Repeat) => REPEAT,
+        Some(Kind::Image) => IMAGE,
+        Some(Kind::Video) => VIDEO,
         Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
@@ -770,6 +801,8 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Polygon" => Some(Kind::Polygon),
         "Star" => Some(Kind::Star),
         "Repeat" => Some(Kind::Repeat),
+        "Image" => Some(Kind::Image),
+        "Video" => Some(Kind::Video),
         "Union" => Some(Kind::Union),
         "Intersect" => Some(Kind::Intersect),
         "Subtract" => Some(Kind::Subtract),
@@ -788,6 +821,8 @@ const TAGS: &[&str] = &[
     "Polygon",
     "Star",
     "Repeat",
+    "Image",
+    "Video",
     "Union",
     "Intersect",
     "Subtract",
@@ -1783,11 +1818,11 @@ impl Compiler<'_, '_> {
                 );
                 None
             }
-            Type::Blend | Type::Mask => {
-                let (names, what) = if spec.ty == Type::Blend {
-                    (BLENDS, "blend is normal, multiply, screen or add")
-                } else {
-                    (MASKS, "mask is alpha, luma or inverse")
+            Type::Blend | Type::Mask | Type::Fit => {
+                let (names, what) = match spec.ty {
+                    Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
+                    Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
+                    _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
                 };
                 if names.contains(&v) {
                     return Some(Param::Fixed(Value::Str(v.to_owned())));
@@ -2445,6 +2480,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Align => "alignment",
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
+        Type::Fit => "fit",
     }
 }
 
@@ -2553,7 +2589,11 @@ impl Comp {
     pub fn frame(&self, t: f64) -> Frame {
         let mut items = vec![];
         for n in &self.nodes {
-            n.paint(t.into(), &self.paths, &mut items);
+            let at = At {
+                fps: self.fps,
+                ..t.into()
+            };
+            n.paint(at, &self.paths, &mut items);
         }
         Frame {
             width: self.width,
@@ -2572,11 +2612,17 @@ pub struct At {
     pub i: f64,
     pub dx: f64,
     pub dy: f64,
+    /// the composition's frame rate, which picks a video's still
+    pub fps: f64,
 }
 
 impl From<f64> for At {
     fn from(t: f64) -> At {
-        At { t, ..At::default() }
+        At {
+            t,
+            fps: 30.0,
+            ..At::default()
+        }
     }
 }
 
@@ -2801,6 +2847,35 @@ impl Node {
                     stroke_width: self.num("strokeWidth", t, 2.0),
                 });
             }
+            Kind::Image => items.push(Item::Image {
+                place,
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                src: self.str("src").unwrap_or_default(),
+                fit: self.str("fit"),
+                radius: self.num("radius", t, 0.0),
+                fill: self.str("fill"),
+                stroke: self.str("stroke"),
+                stroke_width: self.num("strokeWidth", t, 0.0),
+            }),
+            Kind::Video => {
+                let start = self.num("start", t, 0.0);
+                let local =
+                    self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
+                items.push(Item::Video {
+                    place,
+                    w: self.num("w", t, 100.0),
+                    h: self.num("h", t, 100.0),
+                    src: self.str("src").unwrap_or_default(),
+                    still: (local * t.fps + 1e-9).floor() as i64,
+                    fps: t.fps,
+                    fit: self.str("fit"),
+                    radius: self.num("radius", t, 0.0),
+                    fill: self.str("fill"),
+                    stroke: self.str("stroke"),
+                    stroke_width: self.num("strokeWidth", t, 0.0),
+                })
+            }
             Kind::Text => items.push(Item::Text {
                 place,
                 text: self.str("text").unwrap_or_default(),
@@ -2885,6 +2960,7 @@ impl Node {
                         i: n as f64,
                         dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
                         dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
+                        ..t
                     };
                     for ch in &self.children {
                         ch.paint(at, paths, items);
@@ -3369,6 +3445,32 @@ export default (
                 .diagnostics
                 .iter()
                 .any(|d| d.code == "missing-file")
+        );
+    }
+
+    #[test]
+    fn a_video_picks_its_still_from_time() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={25}>
+    <Video id="v" src="clip.mp4" w={100} h={100} start={0.5} offset={1} speed={2} fit="contain" />
+    <Image id="p" src="pic.png" w={100} h={100} fit="cover" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let still = |t: f64| match &comp.frame(t).items[0] {
+            Item::Video { still, fps, .. } => (*still, *fps),
+            other => panic!("{other:?}"),
+        };
+        // before it starts it holds `offset`; then (offset + (t − start) · speed) · fps
+        assert_eq!(still(0.0), (25, 25.0));
+        assert_eq!(still(1.5), (75, 25.0));
+        let typo = compile(&src.replace("fit=\"cover\"", "fit=\"cuver\""));
+        assert!(
+            typo.diagnostics
+                .iter()
+                .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
         );
     }
 }

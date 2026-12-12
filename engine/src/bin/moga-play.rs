@@ -229,6 +229,14 @@ fn run() -> Result<(), String> {
     }
     let comp = compiled.comp.ok_or("nothing compiled")?;
     let mut painter = Painter::new(device_fonts);
+    // pictures and clips beside the source
+    painter.media = Some(moga_gpu::media::Media::new(
+        moga_gpu::media::native(),
+        std::path::Path::new(&source)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| ".".into()),
+    ));
     let runtime = std::path::Path::new(&source)
         .canonicalize()
         .ok()

@@ -126,7 +126,16 @@ fn run() -> Result<(), String> {
     };
     painter.media = Some(moga_gpu::media::Media::new(
         backend,
-        media_root.unwrap_or_else(|| ".".into()),
+        // a source's pictures and clips are found beside it unless --media says otherwise
+        media_root
+            .or_else(|| {
+                source.as_ref().and_then(|s| {
+                    std::path::Path::new(s)
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
+            })
+            .unwrap_or_else(|| ".".into()),
     ));
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
