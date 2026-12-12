@@ -1,7 +1,8 @@
 // The keyframes picked on the timeline panel's keyframe rows (key-pick.ts), and the drag that moves them: the `picked`
 // adapter of held-value.ts. While it is dragged only the rows move (the picked diamonds drawn that many frames over);
 // letting go writes one move_keyframes, against the version the rows were read at, so a change made meanwhile elsewhere
-// is refused and said, never written over. Delete (the delete shortcut) writes one delete_keyframes.
+// is refused and said, never written over. Delete (the delete shortcut) writes one delete_keyframes, an ease from the
+// floating toolbar one ease_keyframes.
 // Design: docs/decisions/timeline.md#keyframe-rows, §6 held gestures.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
@@ -59,6 +60,18 @@ export const holdPicked = (d: PickedDrag, by: number) => held().hold(pickedHeld(
 export const dropPicked = (d: PickedDrag) => held().commit(pickedHeld(d).key);
 /** The drag given up: they stay where they were. */
 export const cancelPicked = (d: PickedDrag) => held().cancel(pickedHeld(d).key);
+
+/** The picked keyframes eased with `ease` into each (the floating toolbar's ease), one change. */
+export function easePicked(ease: unknown, w = here()) {
+  const picked = keyPicked();
+  const r = rows();
+  if (!picked.size || !r) return;
+  const base = r.version ? { base: r.version } : {};
+  void rpc('ease_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ease, ...base }, w).then(
+    () => w.run(refresh),
+    (e: unknown) => w.run(() => tell(said(e))),
+  );
+}
 
 /** Delete with keyframes picked on the timeline: they go, one change. False when none are picked. */
 export function deletePickedKeys(w = here()): boolean {

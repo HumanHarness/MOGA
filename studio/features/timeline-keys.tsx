@@ -3,6 +3,8 @@
 // keyframe before), its value at the playhead as a number field (held-key.ts), the keyframe toggle (filled when a keyframe sits at the playhead: a press takes it out, hollow: a
 // press puts one in with the value there) and › (the next); its lane draws the value's keyframes as diamonds on the
 // composition's clock, a faint line between two. The values come from element_params, read again with the rows.
+// Picked keyframes (key-pick.ts, held-picked.ts) are drawn larger; a value's name pressed picks all its keyframes; with
+// two or more picked, a toolbar floats over them with their ease and delete.
 // Design: docs/decisions/timeline.md#keyframe-rows.
 import { Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
@@ -18,11 +20,12 @@ import { Icon } from '../ui/icon';
 import { MiddleText } from '../ui/middle-text';
 import { NumberField } from '../ui/scrub';
 import { keyAdapter, keyDraft, keyHeld, valueAt } from './held-key';
-import { stepOf } from './param-rows';
+import { EASES, easeName, stepOf } from './param-rows';
+import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
-import { clampMove, keyId, pressed } from './key-pick';
-import { cancelPicked, dropPicked, holdPicked, keyPicked, keyShift, type PickedDrag } from './held-picked';
+import { clampMove, keyId, keyOf, pressed } from './key-pick';
+import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
 
 export type KeyParam = ElementParams['params'][number];
@@ -31,6 +34,8 @@ export type KeyParam = ElementParams['params'][number];
 const INDENT = 28;
 /** A diamond's press target (px). */
 const HIT = 20;
+/** About how wide the picked keyframes' toolbar is, to centre it over them (px). */
+const TOOLBAR = 180;
 
 /** Opens a layer (or, open the same way already, closes it). */
 export function toggleOpen(id: string, how: Opened, w = here()) {
@@ -78,7 +83,17 @@ export function KeyHeader(props: { row: TimelineRow; param: KeyParam }) {
   const id = `${props.row.id}-${props.param.name}`;
   return (
     <View class="flex-row items-center gap-(--space-1)" style={{ height: 28, paddingLeft: INDENT }} testID={`timeline-key-head-${id}`}>
-      <MiddleText text={props.param.label} class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" />
+      {/* its name pressed picks all its keyframes, as in After Effects */}
+      <Press
+        onPress={() =>
+          keyPicked.set(new Set(stops().map((s) => keyId({ element: props.row.id, name: props.param.name, frame: frameOf(s.t, rows()?.fps ?? p().fps) }))))
+        }
+        accessibilityLabel={tr('timeline.keys_pick_all')}
+        class="min-w-0 flex-1 rounded-(--radius-xs) hover:bg-accent"
+        testID={`timeline-key-name-${id}`}
+      >
+        <MiddleText text={props.param.label} class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" />
+      </Press>
       <KeyValue row={props.row} param={props.param} />
       <View class="flex-row">
         <IconButton
@@ -247,6 +262,53 @@ function KeyValue(props: { row: TimelineRow; param: KeyParam }) {
         label={props.param.label}
         testID={id}
       />
+    </If>
+  );
+}
+
+/** The picked keyframes as they stand on the composition's clock: their element's start plus their frame. */
+const pickedTimes = () => {
+  const fps = rows()?.fps ?? 30;
+  return [...keyPicked()].map(keyOf).flatMap((k) => {
+    const p = keyParams()[k.element];
+    const stops = p?.params.find((x) => x.name === k.name)?.stops ?? [];
+    const at = stops.findIndex((s) => frameOf(s.t, fps) === k.frame);
+    // a value's first keyframe has nothing to ease from
+    return p ? [{ k, t: p.start + k.frame / fps, stop: at > 0 ? stops[at] : undefined }] : [];
+  });
+};
+
+/** With two or more keyframes picked, a toolbar floats over the lanes above them: their ease (the one they share, else
+ * 自定义) and delete. `left` places it on the panel from a moment on the composition's clock. */
+export function KeyToolbar(props: { left: (t: number) => number }) {
+  const w = here();
+  const ks = () => pickedTimes();
+  const mid = () => (Math.min(...ks().map((x) => x.t)) + Math.max(...ks().map((x) => x.t))) / 2;
+  const shared = () => {
+    const names = new Set(ks().flatMap((x) => (x.stop ? [easeName(x.stop.ease)] : [])));
+    return names.size === 1 ? [...names][0]! : names.size ? 'custom' : null;
+  };
+  return (
+    <If when={ks().length >= 2}>
+      <View
+        class="absolute flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container p-(--space-1) shadow-lg"
+        style={{ top: 4, left: Math.max(0, props.left(mid()) - TOOLBAR / 2) }}
+        testID="timeline-key-toolbar"
+      >
+        <Picker
+          items={[...EASES.map((e) => ({ value: e.value, title: tr(`preview.ease_${e.value}`) })), { value: 'custom', title: tr('preview.ease_custom') }]}
+          value={shared()}
+          placeholder={tr('preview.params_ease')}
+          onChange={(v) => {
+            const e = EASES.find((x) => x.value === v);
+            if (e) easePicked(e.ease, w);
+          }}
+          label={tr('preview.params_ease')}
+          size="sm"
+          testID="timeline-key-ease"
+        />
+        <IconButton icon="trash" label={tr('timeline.keys_delete')} size="sm" onPress={() => void deletePickedKeys(w)} testID="timeline-key-delete" />
+      </View>
     </If>
   );
 }

@@ -230,9 +230,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   element and a keyframe that is not there, and `move_keyframes` one that would land on a keyframe of its value that
   stays. A composition written with a media path is now named by id as it is written, as it is on read
   (`ops/project.ts` put), so an undo that brings such a path back is not rewritten behind the history's back, which
-  emptied what there was to redo. Still to come: the box pick, snapping and Alt+drag copy of keyframes, the popover,
-  a drag down a switch column, the head drawn as a pentagon, the cache bar's hatching and hover, snapping on the ruler,
-  and `locked` refused by the timeline operations still to come.
+  emptied what there was to redo.
+- **Then (TB9).** A value's name pressed on its key row picks all its keyframes, as in After Effects. With two or more
+  picked, the floating toolbar sits over the lanes above them: their ease (the Studio's named eases: smooth, emphasized,
+  in, linear, spring; the one they share, else 自定义; a value's first keyframe has none) written with `ease_keyframes`,
+  and delete. Still to come: the toolbar's curve area and copy, the box pick, snapping and Alt+drag copy of keyframes,
+  the popover, a drag down a switch column, the head drawn as a pentagon, the cache bar's hatching and hover, snapping
+  on the ruler, and `locked` refused by the timeline operations still to come.
 
 ## 7. Interactions
 
@@ -483,7 +487,7 @@ A track's header (track compositions) has the same chevron, name and switch colu
 - **Move.** Drag the picked keyframes (`move_keyframes`), snapping to the playhead, edges and other keyframes; Alt+drag
   copies them.
 - **Pick.** On the timeline a click picks a keyframe and does not move the playhead; Shift/Ctrl/⌘ add to it; a box on
-  the lanes picks the keyframes inside, across values and layers. On the preview's play bar a press on a keyframe goes
+  the lanes picks the keyframes inside, across values and layers; a value's name picks all its keyframes. On the preview's play bar a press on a keyframe goes
   to its time.
 - **Value popover.** Resting on a keyframe opens, after a moment, a small popover over it: the value as a number field
   (typed or scrubbed, [§7.14](#number-field)), its ease, and delete. It writes on the keyframe's time, whatever the

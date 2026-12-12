@@ -100,6 +100,23 @@ export const timelineEditInputs = {
     required: ['composition', 'keys'],
     properties: { composition: timeFields.composition, base: editFields.base, keys: KEYS },
   },
+  ease_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys', 'ease'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      keys: KEYS,
+      ease: {
+        description:
+          'The ease into each of them: "linear", a cubic bezier [x1, y1, x2, y2] as in a speed curve, or a spring token such as "{md.sys.motion.spring.standard.spatial.default}"',
+        anyOf: [
+          { type: 'string', minLength: 1 },
+          { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+        ],
+      },
+    },
+  },
 } as const;
 
 /** An element's window after a timeline operation, in seconds of the composition (in: seconds of its source). */
@@ -149,4 +166,5 @@ export type TimelineEditResults = {
   set_layers: { elements: string[] };
   move_keyframes: { keys: number };
   delete_keyframes: { keys: number };
+  ease_keyframes: { keys: number };
 };
