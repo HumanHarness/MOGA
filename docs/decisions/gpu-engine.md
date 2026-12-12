@@ -125,15 +125,16 @@ web). The first row is the real question.
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
 on macOS and iOS, MediaCodec on Android (not written yet), WebCodecs in the page on the web (the page hands frames in),
-and an ffmpeg process as the fallback on Linux and Windows. What is shared is the part that makes frames exact: which
+Media Foundation on Windows, and an ffmpeg process as the fallback on Linux. What is shared is the part that makes frames exact: which
 frame of a clip a still shows is chosen in Rust from the clip's frame times (`still_frames`), by the rule ffmpeg's fps
 filter uses and `ops/references.ts` gives the stage, so every backend shows the frame a render shows. A backend only
 decodes frame _i_. `moga-media` checks one against ffmpeg's stills, frame by frame, forward and shuffled (seeking).
 
-Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. A frame reaches the GPU as bytes uploaded to a
-texture for now; on Apple the decoder already asks for IOSurface-backed BGRA buffers, so the next step hands them to
-Metal without a copy (`apple_surface.rs`, shared with the hardware encoder). wgpu 29 has no import for MediaCodec's
-`AHardwareBuffer`; Android will need a Vulkan import through wgpu-hal or a copy a frame.
+Pictures are decoded in Rust (`image`: PNG, JPEG, WebP) everywhere. On Apple a video frame is sampled as a Metal
+texture made on the decoder's own IOSurface (`apple_surface.rs`, shared with the hardware encoder), with nothing
+copied; elsewhere it is uploaded as bytes for now. wgpu 29 has no import for MediaCodec's `AHardwareBuffer`; Android
+will need a Vulkan import through wgpu-hal or a copy a frame. Decisions, ownership and what is left for decoding,
+preview and export are in [media.md](media.md).
 
 A picture is drawn as a box is (fill, rounded corners, border) with the picture fitted inside its border as CSS
 `object-fit` fits it, turned as the file says (a phone video stored on its side). Its data shares the boxes' storage
@@ -336,6 +337,47 @@ timeline reads the compiled representation plus the map. The operations, their i
 them changes. The new format is a breaking change, planned as MOGA 1.0.0: old projects are not read by the new
 engine. A converter turns a project of today's JSON into the TSX format once, and checks its output by compiling it
 and drawing the same frames.
+
+## Export: the platform's hardware encoder
+
+Export leaves ffmpeg on every platform that has a hardware encoder, which is every platform MOGA ships on, and the
+only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/encode`, beside the decoding seam
+(`engine/src/media`):
+
+- The engine draws a frame into its Rgba8Unorm output, as for the screen and PNGs. A WGSL pass (`encode/nv12.wgsl`)
+  turns it into NV12, BT.709 limited range (chroma the mean of each 2×2 block), written straight into two planes the
+  backend lends (`Backend::planes`); the backend encodes them (`submit`) and muxes them (`finish`). NV12 is what
+  VideoToolbox, NVENC, Media Foundation and MediaCodec all take, so the colour conversion is ours, the same on every
+  platform, and the files are tagged BT.709.
+- **Apple** (`encode/apple.rs`, macOS and iOS): the planes are IOSurface-backed `CVPixelBuffer`s wrapped as wgpu textures
+  on the engine's Metal device (`apple_surface.rs`, shared with decoding); VideoToolbox (hardware only, H.264 High or
+  HEVC Main) encodes them and AVAssetWriter writes the MP4. Nothing is read back to the CPU. A ring of 8 buffers; one is
+  busy from its submit until VideoToolbox's callback for that frame, since the encoder's hold on a buffer shows in no
+  retain count (drawing into a buffer it was still reading stalled the GPU).
+- **ffmpeg** (`encode/ffmpeg.rs`): reads the same planes back and pipes them to libx264/libx265. The fallback where no
+  hardware backend exists yet, and the baseline: both get the same YUV, so a comparison measures only the encoders.
+- Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
+  Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
+  in the browser.
+- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
+
+Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
+with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:
+
+| film.tsx                                  | PSNR dB (worst) | SSIM    | kbps | frames/s (draw + encode) |
+| ----------------------------------------- | --------------- | ------- | ---- | ------------------------ |
+| today's step: RGB → ffmpeg libx264 CRF 18 | 48.10 (46.74)   | 0.99888 | 319  | 369 (encode only)        |
+| NV12 → libx264 CRF 18                     | 48.26 (47.14)   | 0.99912 | 321  | 130 (read back)          |
+| NV12 → VideoToolbox H.264, Quality 0.7    | 48.00 (46.83)   | 0.99881 | 386  | 149                      |
+| NV12 → VideoToolbox HEVC, Quality 0.7     | 48.32 (47.45)   | 0.99882 | 317  | 150                      |
+| NV12 → libx264 CRF 26                     | 45.04 (42.63)   | 0.99758 | 184  | 128                      |
+| NV12 → VideoToolbox H.264, Quality 0.6    | 45.87 (44.46)   | 0.99795 | 271  | 161                      |
+| NV12 → VideoToolbox H.264, Quality 0.5    | 40.38 (39.58)   | 0.99596 | 192  | 165                      |
+
+On `field.tsx` (dense detail, ~50 Mbps) VideoToolbox H.264 at Quality 0.7 scores 30.28 dB / 0.939 at 49 Mbps against
+29.18 dB / 0.920 at 55 Mbps for today's step, and HEVC 30.44 dB at 47 Mbps, at 156–166 frames/s. At final quality the
+hardware encoder matches libx264; at draft (CRF 26 → Quality 0.6) it needs about 45% more bits for the same fidelity, since Quality's scale is coarse below 0.6 (0.5 loses 5 dB).
+These are short fixtures; the mapping should be checked on the example films before `render` uses it.
 
 ## Open questions before any further step
 

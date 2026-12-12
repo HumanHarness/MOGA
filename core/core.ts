@@ -1,6 +1,7 @@
 // MOGA core (DP1): pure, deterministic evaluation of a motion document. No wall clock anywhere.
 // Runs unchanged in Node and in the stage page (the stage server strips the types on the way out).
 import { readDoc } from './collapse.ts';
+import { exactFps } from './rate.ts';
 import { compileSources, transitionPictures } from './composition-transitions.ts';
 import type {
   Compiled,
@@ -306,10 +307,9 @@ export function typeTimes(text: string, typing: { at: number; cps: number }, fps
 export const TYPE_FADE_FRAMES = 3;
 
 // ---------------------------------------------------------------- time
-// Frame-accurate time. A time in a document is seconds (2.667), frames ("80f") or beats ("4b", needs meta.bpm).
-// compile() turns every time into a whole frame number and keeps seconds only as frame / fps, so every scene
-// edge, keyframe and transition lands exactly on a frame and a render of frame n always shows the same thing.
-// A time more than 1 ms off its nearest frame is snapped and reported (lint rule timeline/off-frame).
+// Frame-accurate time. A time is seconds (2.667), frames ("80f") or beats ("4b", needs meta.bpm). compile() makes each
+// a whole frame and seconds only frame / fps (29.97 read as 30000/1001, core/rate.ts), so every edge, key and transition
+// lands on a frame. A time more than 1 ms off its nearest frame is snapped and reported (lint rule timeline/off-frame).
 const FRAME_TOL = 0.001;
 export function toFrames(v: Time, fps: number, bpm?: number): number {
   if (typeof v === 'number') return v * fps;
@@ -395,7 +395,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   const tokens = flattenTokens(tokenTree, { seed: doc.meta?.seed, variant: doc.meta?.variant });
   const assets = doc.assets || {};
   const meta: Compiled['meta'] = { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta };
-  const fps = meta.fps,
+  const fps = (meta.fps = exactFps(meta.fps)),
     bpm = meta.bpm;
   const offFrame: OffFrame[] = [];
   const unknownMotion: UnknownMotion[] = [];

@@ -8,6 +8,11 @@
 //! the browser the same crate compiled to Wasm draws into a canvas over WebGPU (`web.rs`).
 
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_vendor = "apple")]
+pub mod apple_surface;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod baked;
+pub mod encode;
 pub mod fonts;
 pub mod format;
 pub mod gpu;
@@ -16,6 +21,7 @@ pub mod morph;
 pub mod scene;
 pub mod shapes;
 pub mod svg;
+pub mod time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
@@ -1093,14 +1099,14 @@ fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: Sv
     };
     let radius = b.radius.max(0.0).min(b.w / 2.0).min(b.h / 2.0);
     let size = [b.w as f32, b.h as f32];
-    if b.fill.is_some() {
+    if let Some(fill) = b.fill {
         out.ops.push(Op::Box(BoxPrim {
             transform: m,
             size,
             radius: radius as f32,
             corners: None,
             border: 0.0,
-            fill: b.fill.unwrap(),
+            fill,
             stroke: [0.0; 4],
             opacity: b.opacity,
         }));

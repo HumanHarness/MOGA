@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describedRef, descriptionOf } from './descriptions.ts';
+import { footageFps } from '../core/rate.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { givenOf, idOf } from './media-ids.ts';
 import { checkMediaInfo, encodePeaks, mediaTypeOf, PEAKS, type MediaInfo } from './media-meta.ts';
@@ -38,9 +39,9 @@ export function measureMedia(file: string): MediaInfo {
   const duration = Number(probe.format?.duration ?? video?.duration);
   if (Number.isFinite(duration) && duration > 0) out.duration = Math.round(duration * 1000) / 1000;
   if (type === 'video') {
-    const [a, b] = (video?.avg_frame_rate || video?.r_frame_rate || '').split('/').map(Number);
-    const fps = b ? a / b : a;
-    if (fps >= 1 && fps <= 240) out.fps = Math.round(fps * 1000) / 1000;
+    // averaged from the frames' durations, snapped to the standard rate it is within 0.5 % of (core/rate.ts)
+    const fps = footageFps(video?.avg_frame_rate || video?.r_frame_rate);
+    if (fps) out.fps = fps;
     return out;
   }
   const peaks = peaksOf(file);

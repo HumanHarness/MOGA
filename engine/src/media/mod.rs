@@ -7,19 +7,23 @@
 //!
 //! | platform        | video                                  | frames reach the GPU as                       |
 //! | --------------- | -------------------------------------- | --------------------------------------------- |
-//! | macOS, iOS      | AVFoundation (`apple.rs`)              | BGRA from a CVPixelBuffer (IOSurface-backed)  |
-//! | Linux, Windows  | an ffmpeg process (`ffmpeg.rs`)        | RGBA bytes                                    |
+//! | macOS, iOS      | AVFoundation (`apple.rs`)              | the decoder's IOSurface, as a Metal texture   |
+//! | Windows         | Media Foundation (`windows.rs`)        | BGRA bytes                                    |
+//! | Linux           | an ffmpeg process (`ffmpeg.rs`)        | RGBA bytes                                    |
 //! | Android         | MediaCodec (`android.rs`, not yet)     | to be decided: Vulkan import or a copy        |
 //! | the web (Wasm)  | WebCodecs in the page (`web.rs`)       | pictures the page hands in ([`Media::insert`])|
 //!
 //! Pictures (PNG, JPEG, WebP) are decoded in Rust (`image`) on every platform; a backend may decode them itself
 //! instead (HEIC through ImageIO, say) by overriding [`Backend::open_picture`].
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::time::{Rate, ticks};
 
 #[cfg(target_os = "android")]
 mod android;
@@ -33,6 +37,8 @@ pub mod apple;
 pub mod ffmpeg;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(windows)]
+pub mod windows;
 
 #[derive(Debug, Clone)]
 pub struct Error(pub String);
@@ -60,14 +66,29 @@ pub enum Layout {
 pub struct Picture {
     /// Unique for every picture decoded in this process, so the renderer keeps one texture per picture.
     pub id: u64,
-    /// The size of `pixels`, before `turn`.
+    /// Its size, before `turn`.
     pub width: u32,
     pub height: u32,
     pub layout: Layout,
+    /// Its rows, packed; empty when it is on a `surface` (read it through [`Picture::packed`]).
     pub pixels: Vec<u8>,
     /// Quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side).
     pub turn: u8,
+    /// The decoder's own IOSurface-backed buffer (BGRA), which the renderer samples as a Metal texture with nothing
+    /// copied.
+    #[cfg(target_vendor = "apple")]
+    pub surface: Option<Surface>,
 }
+
+/// A decoded frame left where the decoder wrote it: a BGRA, IOSurface-backed, Metal-compatible pixel buffer.
+#[cfg(target_vendor = "apple")]
+pub struct Surface(pub objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>);
+
+// A pixel buffer is reference counted by Core Foundation, which is thread safe, and is only read once decoded.
+#[cfg(target_vendor = "apple")]
+unsafe impl Send for Surface {}
+#[cfg(target_vendor = "apple")]
+unsafe impl Sync for Surface {}
 
 impl Picture {
     pub fn new(width: u32, height: u32, layout: Layout, pixels: Vec<u8>, turn: u8) -> Self {
@@ -79,7 +100,31 @@ impl Picture {
             layout,
             pixels,
             turn: turn % 4,
+            #[cfg(target_vendor = "apple")]
+            surface: None,
         }
+    }
+
+    /// A frame left on the decoder's pixel buffer, with nothing copied out.
+    #[cfg(target_vendor = "apple")]
+    pub fn on_surface(surface: Surface, turn: u8) -> Self {
+        use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetWidth};
+        let (w, h) = (
+            CVPixelBufferGetWidth(&surface.0),
+            CVPixelBufferGetHeight(&surface.0),
+        );
+        let mut p = Self::new(w as u32, h as u32, Layout::Bgra8, Vec::new(), turn);
+        p.surface = Some(surface);
+        p
+    }
+
+    /// Its rows, packed, `layout` 4 bytes a pixel: copied off its surface when it is on one.
+    pub fn packed(&self) -> Cow<'_, [u8]> {
+        #[cfg(target_vendor = "apple")]
+        if let Some(s) = &self.surface {
+            return Cow::Owned(apple::packed(&s.0));
+        }
+        Cow::Borrowed(&self.pixels)
     }
 
     /// The size it is shown at: its own, turned.
@@ -114,6 +159,11 @@ pub struct Timing {
 /// One open video clip, decoded by a platform's own decoder.
 pub trait Decoder {
     fn timing(&self) -> &Timing;
+    /// The backend decoding it, when not the one it was opened with (a codec Media Foundation has no decoder for
+    /// goes to ffmpeg).
+    fn backend(&self) -> Option<&'static str> {
+        None
+    }
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
@@ -136,15 +186,18 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
     Ok(Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0))
 }
 
-/// This platform's own decoders: AVFoundation on macOS and iOS, ffmpeg on other desktops; on Android and the web
+/// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; on Android and the web
 /// pictures only, until their video backends are written (the web's frames are handed in by the page).
 pub fn native() -> Box<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::AvFoundation);
+    #[cfg(windows)]
+    return Box::new(windows::MediaFoundation);
     #[cfg(all(
         not(target_vendor = "apple"),
         not(target_arch = "wasm32"),
-        not(target_os = "android")
+        not(target_os = "android"),
+        not(windows)
     ))]
     return Box::new(ffmpeg::Ffmpeg::default());
     #[cfg(target_os = "android")]
@@ -165,28 +218,27 @@ pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
         "ffmpeg" => Ok(Box::new(ffmpeg::Ffmpeg::default())),
         #[cfg(target_vendor = "apple")]
         "avfoundation" => Ok(Box::new(apple::AvFoundation)),
+        #[cfg(windows)]
+        "mediafoundation" => Ok(Box::new(windows::MediaFoundation)),
         _ => Err(err(format!("no media backend {name:?} on this platform"))),
     }
 }
 
-/// Half away from zero, as the fps filter rounds. ffmpeg rounds the exact fraction (a frame's time base × the rate);
-/// in floating point a time that is exactly halfway can land a hair under it (frame 49 of a 24 fps clip in a 60 fps
-/// film is 122.49999999999999), so anything within a billionth of the halfway mark counts as on it.
-fn round(x: f64) -> i64 {
-    x.signum() as i64 * (x.abs() + 0.5 + 1e-9).floor() as i64
-}
-
-/// The frame (in presentation order) behind each still of a clip at `fps`: still `k` shows the last frame whose time,
+/// The frame (in presentation order) behind each still of a clip at `rate`: still `k` shows the last frame whose time,
 /// rounded to the output rate (half away from zero), is at most `k`. This is the choice ffmpeg's fps filter makes, the
-/// one `ops/references.ts` (framesOf) gives the stage and renders.
-pub fn still_frames(timing: &Timing, fps: f64) -> Vec<usize> {
+/// one `ops/references.ts` (framesOf) gives the stage and renders. Times are compared in whole ticks (`crate::time`), so a
+/// frame that lands exactly halfway between two stills rounds as ffmpeg rounds it, with no tolerance.
+pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
     let shown = &timing.times;
     if shown.is_empty() {
         return vec![];
     }
-    let r: Vec<i64> = shown.iter().map(|t| round(t * fps)).collect();
+    let r: Vec<i64> = shown
+        .iter()
+        .map(|&t| rate.nearest_frame(ticks(t)))
+        .collect();
     let first = r[0];
-    let count = (round(timing.end * fps) - first).max(1) as usize;
+    let count = (rate.nearest_frame(ticks(timing.end)) - first).max(1) as usize;
     let mut frames = Vec::with_capacity(count);
     let (mut k, mut i) = (first, 0);
     while frames.len() < count {
@@ -215,8 +267,8 @@ pub fn timing_of(mut samples: Vec<(f64, f64)>) -> Timing {
 
 struct Clip {
     decoder: Box<dyn Decoder>,
-    /// still → frame, per frame rate (as bits, a rate is exact)
-    plans: HashMap<u64, Vec<usize>>,
+    /// still → frame, per frame rate
+    plans: HashMap<Rate, Vec<usize>>,
     /// the frame decoded last, kept: a paused clip, or one slower than the film, asks for it again
     last: Option<(usize, Arc<Picture>)>,
 }
@@ -279,6 +331,12 @@ impl Media {
         self.pictures[src].clone()
     }
 
+    /// The backend that decodes a clip: this one's name, or the one it handed the clip to.
+    pub fn clip_backend(&mut self, src: &str) -> Result<&'static str, Error> {
+        let own = self.backend.name();
+        self.clip(src).map(|c| c.decoder.backend().unwrap_or(own))
+    }
+
     /// The clip's size and timing, opening it if it is not open.
     pub fn timing(&mut self, src: &str) -> Result<Timing, Error> {
         self.clip(src).map(|c| c.decoder.timing().clone())
@@ -300,16 +358,18 @@ impl Media {
         }
     }
 
-    /// The frame a clip shows at still `k` of a composition at `fps` (past its end, its last frame).
+    /// The frame a clip shows at still `k` of a composition at `fps` (past its end, its last frame). A decimal rate
+    /// means the standard one it is near (29.97: 30000/1001).
     pub fn still(&mut self, src: &str, k: i64, fps: f64) -> Result<Arc<Picture>, Error> {
+        let rate = Rate::from_f64(fps);
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok(p.clone());
         }
         let clip = self.clip(src)?;
         let plan = clip
             .plans
-            .entry(fps.to_bits())
-            .or_insert_with(|| still_frames(clip.decoder.timing(), fps));
+            .entry(rate)
+            .or_insert_with(|| still_frames(clip.decoder.timing(), rate));
         let Some(&last) = plan.last() else {
             return Err(err(format!("{src} has no video frames")));
         };
@@ -454,13 +514,16 @@ mod tests {
 
     #[test]
     fn same_rate_is_one_to_one() {
-        assert_eq!(still_frames(&at(30.0, 5), 30.0), vec![0, 1, 2, 3, 4]);
+        assert_eq!(
+            still_frames(&at(30.0, 5), Rate::new(30, 1)),
+            vec![0, 1, 2, 3, 4]
+        );
     }
 
     #[test]
     fn a_slower_clip_holds_each_frame() {
         // 24 fps in a 60 fps film: 2.5 stills a frame, rounded half away from zero
-        let f = still_frames(&at(24.0, 4), 60.0);
+        let f = still_frames(&at(24.0, 4), Rate::new(60, 1));
         assert_eq!(f.len(), 10);
         assert_eq!(f, vec![0, 0, 0, 1, 1, 2, 2, 2, 3, 3]);
     }
@@ -472,13 +535,29 @@ mod tests {
             times: (0..60).map(|i| (i * 512) as f64 / 12288.0).collect(),
             end: 60.0 * 512.0 / 12288.0,
         };
-        let f = still_frames(&t, 60.0);
+        let f = still_frames(&t, Rate::new(60, 1));
         assert_eq!((f[122], f[123]), (48, 49));
     }
 
     #[test]
+    fn ntsc_footage_in_an_ntsc_film_is_one_to_one_for_an_hour() {
+        // 29.97 footage in time base 1/30000, as cameras write it, in a 30000/1001 film: no drift
+        let n = 108_000;
+        let t = Timing {
+            times: (0..n).map(|i| (i * 1001) as f64 / 30000.0).collect(),
+            end: (n * 1001) as f64 / 30000.0,
+        };
+        let f = still_frames(&t, Rate::from_f64(29.97));
+        assert_eq!(f.len(), n);
+        assert!(f.iter().enumerate().all(|(k, &i)| k == i));
+    }
+
+    #[test]
     fn a_faster_clip_skips_frames() {
-        assert_eq!(still_frames(&at(60.0, 8), 30.0), vec![0, 2, 4, 6]);
+        assert_eq!(
+            still_frames(&at(60.0, 8), Rate::new(30, 1)),
+            vec![0, 2, 4, 6]
+        );
     }
 
     #[test]

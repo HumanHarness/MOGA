@@ -28,6 +28,7 @@
       "level": 1,
       "modules": [
         "core/core.ts",
+        "core/rate.ts",
         "core/compiled-layers.ts",
         "core/placement.ts",
         "core/sound-track.ts",
@@ -282,6 +283,7 @@
       "level": 4,
       "modules": [
         "ops/render.ts",
+        "ops/engine-render.ts",
         "ops/frame-keys.ts",
         "ops/render-jobs.ts",
         "ops/render-outputs.ts",

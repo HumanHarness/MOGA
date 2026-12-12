@@ -18,6 +18,7 @@ import {
 import { COMPONENT_RULES, componentIssues } from './component-lint.ts';
 export { COMPONENT_ERRORS, schemaReview } from './component-lint.ts';
 import { depthIssues } from './depth.ts';
+import { fpsLabel } from './rate.ts';
 import { cropOf } from './fit.ts';
 import { flightIssues } from './flight-lint.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
@@ -359,7 +360,7 @@ export function lintDoc(
     add(
       'timeline/off-frame',
       o.layer ? { layer: o.layer } : o.group ? { layer: o.group } : {},
-      `${o.field} ${JSON.stringify(o.value)} is ${(Math.abs(o.off) * 1000).toFixed(1)} ms off a frame (${c.meta.fps} fps)`,
+      `${o.field} ${JSON.stringify(o.value)} is ${(Math.abs(o.off) * 1000).toFixed(1)} ms off a frame (${fpsLabel(c.meta.fps)} fps)`,
       `Use "${o.frame}f" or ${(o.frame / c.meta.fps).toFixed(3)}.`,
     );
   // Each move is audited from its curve: overshoot and settle from the spring, peak speed from spring × distance.
