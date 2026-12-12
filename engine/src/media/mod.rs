@@ -342,7 +342,7 @@ pub const AHEAD: usize = 6;
 enum Source {
     Asked(Box<dyn Decoder>),
     #[cfg(not(target_arch = "wasm32"))]
-    Ahead(ahead::Reader),
+    Ahead(Box<ahead::Reader>),
 }
 
 impl Source {
@@ -544,10 +544,13 @@ impl Media {
             let got = match (self.pace, self.frames.get(src)) {
                 (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
                 #[cfg(not(target_arch = "wasm32"))]
-                (_, Some(f)) => ahead::Reader::frames(f.clone()).map(Source::Ahead),
+                (_, Some(f)) => {
+                    ahead::Reader::frames(f.clone()).map(|r| Source::Ahead(Box::new(r)))
+                }
                 (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
                 #[cfg(not(target_arch = "wasm32"))]
-                _ => ahead::Reader::open(self.backend.clone(), path).map(Source::Ahead),
+                _ => ahead::Reader::open(self.backend.clone(), path)
+                    .map(|r| Source::Ahead(Box::new(r))),
                 #[cfg(target_arch = "wasm32")]
                 _ => unreachable!(),
             }
