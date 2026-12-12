@@ -702,7 +702,8 @@ as [§6](#held) and written once.
 
 - **What it is.** A row that holds adjacent layers of a layer composition, so they are dragged together and folded
   away to save height. Each layer inside stays a layer of the same composition, picked, keyed and trimmed on its own; the
-  group draws nothing and changes no frame.
+  group draws nothing and changes no frame. It is a folder in the Studio only: it takes no place in the order of layers,
+  and nothing attaches to it (an effect, a mask or a motion belongs on a layer inside, never on the group).
 - **Not nesting.** [Nesting elements](../../GLOSSARY.md) moves the layers into a new composition and puts one element
   where the topmost was; a group layer moves nothing, and taking it away (ungroup) leaves every layer where it was.
   Not a card either: a card makes them travel as one plane.
@@ -715,6 +716,8 @@ as [§6](#held) and written once.
   out of it changes its `group`; dragging the group moves its members in element order together.
 - **Operations.** `group_elements { elements, name? }` (they become adjacent, above the topmost), `ungroup_elements { group }`,
   `set_group { group, name?, label? }`. Picking several layers and ⌘/Ctrl+G groups them; ⌘/Ctrl+Shift+G ungroups.
+- **Later: groups inside groups.** The person wants a group to hold another group, as folders do. Today a layer
+  names one group and a group sits in no group; nesting needs `layer_groups[].layer_group` and `I9` checked per level.
 
 ### 7.16 Trackpad and mouse
 
