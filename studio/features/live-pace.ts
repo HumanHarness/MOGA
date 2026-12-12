@@ -36,6 +36,12 @@ export const dropsFrames = (second: number) => {
   return !!o.key && paceOf(bookOf(o.key), second) === 'heavy';
 };
 
+/** The seconds of the view shown seen playing live in time: their baked frames are the first to go for space. */
+export const playsInTime = (): number[] => {
+  const o = own();
+  return o.key ? [...bookOf(o.key)].filter(([, e]) => e.pace === 'light').map(([s]) => s) : [];
+};
+
 /** The stage's "pace" message (runtime/host.ts). */
 export function heardPace(m: { second?: number; frames?: number; skipped?: number }) {
   const o = own();

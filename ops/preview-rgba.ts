@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { decodeFrame } from './frame-decode.ts';
 
 // Bind the packed bytes to their frame identity and verify the decompressed RGBA length.
 export const checksum = (file: string, bytes: Buffer) => crypto.createHash('sha256').update(path.basename(file)).update(bytes).digest();
@@ -97,32 +98,15 @@ export async function readFrame(file: string, size: number, touch = false): Prom
     } finally {
       await handle.close();
     }
-    const packed = bytes.subarray(32);
-    if (bytes.length < 32 || !checksum(file, packed).equals(bytes.subarray(0, 32))) return void discard(file);
-    const filtered = packed.length >= 8 && packed.readUInt32BE(0) === magic;
-    const width = filtered ? packed.readUInt32LE(4) : 0;
-    if (filtered && (!width || size % (4 * width))) return;
-    // The caller has already bounded this frame. One spare byte lets zlib reach end-of-stream
-    // without allocating a second output chunk for an exactly full first one.
-    let px = await new Promise<Buffer>((ok, fail) =>
-      zlib().zstdDecompress(filtered ? packed.subarray(8) : packed, { maxOutputLength: size, chunkSize: Math.max(64, size + 1) }, (err, bytes) =>
-        err ? fail(err) : ok(bytes),
-      ),
-    );
-    if (px.length !== size) return;
-    if (filtered) {
-      if (!littleEndian) px.swap32();
-      const pixels = words(px);
-      const target = pixels.subarray(width);
-      for (let i = 0; i < target.length; i++) target[i] = (target[i]! + pixels[i]!) | 0;
-      px = Buffer.from(pixels.buffer, pixels.byteOffset, pixels.byteLength);
-      if (!littleEndian) px.swap32();
-    }
+    // Checksum, Zstandard and the row predictor run on a worker (ops/frame-decode.ts): the server reads many at once.
+    const px = await decodeFrame(path.basename(file), bytes, size);
+    if (px === 'corrupt') return void discard(file);
+    if (!px) return;
     if (touch && Date.now() - lastUse > 1000) {
       const now = new Date();
       await fs.promises.utimes(file, now, now).catch(() => {});
     }
-    return px;
+    return Buffer.isBuffer(px) ? px : Buffer.from(px.buffer, px.byteOffset, px.byteLength);
   } catch {
     // Absent, evicted, truncated or corrupt: ask this same capture backend for it.
   }

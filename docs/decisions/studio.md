@@ -198,7 +198,10 @@ refreshes apart, so every second of the promo measured 28–32 ms at the 95th pe
 frames skipped 8–14 of 60 and the rest at most 3. A heavy second counts as light again only after two plays in a
 row keep up (`studio/features/pace-book.ts`). A second not played yet plays live; bake, then play still bakes every
 second it waits for. A trial paint in the bake helper cannot tell them apart (36–400 ms a frame, mostly reading the
-picture back: 2.5–466× the live cost).
+picture back: 2.5–466× the live cost). Past the disk budget, the frames of a second seen playing live in time go
+first, before any farther from the playhead (`frameRank`, `ops/bake-frames.ts`). Reading a baked frame back is decoded
+on worker threads (`ops/frame-decode.ts`: one thread read 4K at 22 fps); the stage reads six at once and, while
+playing, starts only reads that arrive before their frame is due.
 
 **Order.** What goes first:
 

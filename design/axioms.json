@@ -252,6 +252,7 @@
         "core/element-colors.ts",
         "ops/stage-server.ts",
         "ops/preview-rgba.ts",
+        "ops/frame-decode.ts",
         "ops/stage-query.ts"
       ],
       "dependsOn": ["DP1"]
