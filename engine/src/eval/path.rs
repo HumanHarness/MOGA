@@ -1,17 +1,16 @@
-//! A position moving along a path: 2D keys whose spatial path (the curve through the points, with tangents) is kept
-//! apart from their timing (how fast the point travels along it), as After Effects keeps a motion path and its speed
-//! graph. The timing is the 1D key model of [`super::keys`] over the fraction of each segment's arc length, so a
-//! segment eases, springs or holds exactly as a number does, and its temporal handles are `[seconds, fraction]`.
-
-use kurbo::{CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, Point};
+//! A position moving along a path: keys of points, 2D for an element (`[x, y]`) or 3D for a camera and its target
+//! (`[x, y, z]`), whose spatial path (the curve through the points, with tangents) is kept apart from their timing (how
+//! fast the point travels along it), as After Effects keeps a motion path and its speed graph. The timing is the 1D
+//! key model of [`super::keys`] over the fraction of each segment's arc length, so a segment eases, springs or holds
+//! exactly as a number does, and its temporal handles are `[seconds, fraction]`.
 
 use super::keys::{Ease, Handle, HandleMode, Key, sample};
 
-/// A position key.
+/// A position key, of `N` components (2 or 3).
 #[derive(Debug, Clone, PartialEq)]
-pub struct PathKey {
+pub struct PathKey<const N: usize = 2> {
     pub at: f64,
-    pub value: [f64; 2],
+    pub value: [f64; N],
     /// how the point travels the segment that arrives at this key
     pub ease: Ease,
     /// temporal handles, as a number key's, over the fraction 0–1 of the segment
@@ -19,12 +18,12 @@ pub struct PathKey {
     pub input: Handle,
     pub out: Handle,
     /// spatial tangents, in px from the key; `None` is automatic (a smooth curve through the points)
-    pub path_in: Option<[f64; 2]>,
-    pub path_out: Option<[f64; 2]>,
+    pub path_in: Option<[f64; N]>,
+    pub path_out: Option<[f64; N]>,
 }
 
-impl PathKey {
-    pub fn new(at: f64, value: [f64; 2], ease: Ease) -> PathKey {
+impl<const N: usize> PathKey<N> {
+    pub fn new(at: f64, value: [f64; N], ease: Ease) -> PathKey<N> {
         PathKey {
             at,
             value,
@@ -38,66 +37,155 @@ impl PathKey {
     }
 }
 
-/// How closely arc length is measured and inverted, in px.
+/// How closely arc length is inverted, in px.
 const ACCURACY: f64 = 1e-4;
+
+fn add<const N: usize>(a: [f64; N], b: [f64; N], k: f64) -> [f64; N] {
+    std::array::from_fn(|n| a[n] + b[n] * k)
+}
+fn norm<const N: usize>(a: [f64; N]) -> f64 {
+    a.iter().map(|v| v * v).sum::<f64>().sqrt()
+}
+
+/// A cubic bezier segment in `N` dimensions: its four control points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cubic<const N: usize>(pub [[f64; N]; 4]);
+
+/// 8-point Gauss–Legendre nodes and weights on [-1, 1] (the positive half; the rest mirror it).
+const GL: [(f64, f64); 4] = [
+    (0.183_434_642_495_649_8, 0.362_683_783_378_362),
+    (0.525_532_409_916_329, 0.313_706_645_877_887_3),
+    (0.796_666_477_413_626_7, 0.222_381_034_453_374_5),
+    (0.960_289_856_497_536_3, 0.101_228_536_290_376_26),
+];
+/// Pieces a segment's length is summed over: a cubic's speed is smooth on each, so 8-point quadrature is exact to far
+/// under a pixel even round a tight bend.
+const PIECES: usize = 16;
+
+impl<const N: usize> Cubic<N> {
+    pub fn eval(&self, s: f64) -> [f64; N] {
+        let [p0, p1, p2, p3] = self.0;
+        let r = 1.0 - s;
+        let (a, b, c, d) = (r * r * r, 3.0 * r * r * s, 3.0 * r * s * s, s * s * s);
+        std::array::from_fn(|n| a * p0[n] + b * p1[n] + c * p2[n] + d * p3[n])
+    }
+    fn deriv(&self, s: f64) -> [f64; N] {
+        let [p0, p1, p2, p3] = self.0;
+        let r = 1.0 - s;
+        let (a, b, c) = (3.0 * r * r, 6.0 * r * s, 3.0 * s * s);
+        std::array::from_fn(|n| a * (p1[n] - p0[n]) + b * (p2[n] - p1[n]) + c * (p3[n] - p2[n]))
+    }
+    /// The length from parameter `from` to `to`.
+    fn length(&self, from: f64, to: f64) -> f64 {
+        let (mid, half) = ((from + to) / 2.0, (to - from) / 2.0);
+        GL.iter()
+            .map(|(x, w)| w * (norm(self.deriv(mid - half * x)) + norm(self.deriv(mid + half * x))))
+            .sum::<f64>()
+            * half
+    }
+    /// The whole segment's length.
+    pub fn arclen(&self) -> f64 {
+        (0..PIECES)
+            .map(|i| self.length(i as f64 / PIECES as f64, (i + 1) as f64 / PIECES as f64))
+            .sum()
+    }
+    /// The parameter `length` along the segment from its start.
+    fn inv_arclen(&self, length: f64) -> f64 {
+        // the piece it falls in, then Newton's method kept inside that piece
+        let mut run = 0.0;
+        for i in 0..PIECES {
+            let (a, b) = (i as f64 / PIECES as f64, (i + 1) as f64 / PIECES as f64);
+            let l = self.length(a, b);
+            if run + l >= length || i + 1 == PIECES {
+                let want = length - run;
+                let (mut lo, mut hi) = (a, b);
+                let mut s = a + (b - a) * (want / l.max(1e-12)).clamp(0.0, 1.0);
+                for _ in 0..40 {
+                    let err = self.length(a, s) - want;
+                    if err.abs() < ACCURACY {
+                        break;
+                    }
+                    if err > 0.0 {
+                        hi = s;
+                    } else {
+                        lo = s;
+                    }
+                    let speed = norm(self.deriv(s));
+                    let next = s - err / speed.max(1e-12);
+                    s = if next > lo && next < hi {
+                        next
+                    } else {
+                        (lo + hi) / 2.0
+                    };
+                }
+                return s;
+            }
+            run += l;
+        }
+        1.0
+    }
+    /// The unit direction of travel at parameter `s` (0 or 1), from the control points when the derivative vanishes.
+    fn tangent(&self, s: f64) -> [f64; N] {
+        let d = self.deriv(s);
+        let d = if norm(d) > 1e-12 {
+            d
+        } else {
+            add(self.0[3], self.0[0], -1.0)
+        };
+        let l = norm(d);
+        if l > 1e-12 {
+            d.map(|v| v / l)
+        } else {
+            [0.0; N]
+        }
+    }
+}
 
 /// The automatic tangent at key `i`: a third of the way to each neighbour along the line through them (a
 /// Catmull–Rom curve), so the path passes smoothly through every point; none at the first and last key.
-fn auto_tangent(keys: &[PathKey], i: usize) -> [f64; 2] {
+fn auto_tangent<const N: usize>(keys: &[PathKey<N>], i: usize) -> [f64; N] {
     if i == 0 || i + 1 >= keys.len() {
-        return [0.0, 0.0];
+        return [0.0; N];
     }
     let (p, n) = (keys[i - 1].value, keys[i + 1].value);
-    [(n[0] - p[0]) / 6.0, (n[1] - p[1]) / 6.0]
+    std::array::from_fn(|c| (n[c] - p[c]) / 6.0)
 }
 
 /// The curve of the segment from key `j - 1` to key `j`.
-pub fn segment(keys: &[PathKey], j: usize) -> CubicBez {
+pub fn segment<const N: usize>(keys: &[PathKey<N>], j: usize) -> Cubic<N> {
     let (a, b) = (&keys[j - 1], &keys[j]);
     let out = a.path_out.unwrap_or_else(|| auto_tangent(keys, j - 1));
-    let input = b.path_in.unwrap_or_else(|| {
-        let t = auto_tangent(keys, j);
-        [-t[0], -t[1]]
-    });
-    let (p0, p3) = (
-        Point::new(a.value[0], a.value[1]),
-        Point::new(b.value[0], b.value[1]),
-    );
-    CubicBez::new(p0, p0 + (out[0], out[1]), p3 + (input[0], input[1]), p3)
+    let input = b
+        .path_in
+        .unwrap_or_else(|| auto_tangent(keys, j).map(|v| -v));
+    Cubic([
+        a.value,
+        add(a.value, out, 1.0),
+        add(b.value, input, 1.0),
+        b.value,
+    ])
 }
 
 /// The point `f` of the way along a curve by its length. Past either end (a spring swinging past its key) it carries
 /// on along the tangent there.
-fn along(c: &CubicBez, f: f64) -> [f64; 2] {
-    let len = c.arclen(ACCURACY);
-    let p = if len <= 1e-12 {
-        c.p0
+fn along<const N: usize>(c: &Cubic<N>, f: f64) -> [f64; N] {
+    let len = c.arclen();
+    if len <= 1e-12 {
+        c.0[0]
     } else if f <= 0.0 {
-        c.p0 + tangent(c, 0.0) * (f * len)
+        add(c.0[0], c.tangent(0.0), f * len)
     } else if f >= 1.0 {
-        c.p3 + tangent(c, 1.0) * ((f - 1.0) * len)
+        add(c.0[3], c.tangent(1.0), (f - 1.0) * len)
     } else {
-        c.eval(c.inv_arclen(f * len, ACCURACY))
-    };
-    [p.x, p.y]
-}
-
-/// The unit direction of travel at parameter `s` (0 or 1), from the control points when the derivative vanishes.
-fn tangent(c: &CubicBez, s: f64) -> kurbo::Vec2 {
-    let d = c.deriv().eval(s).to_vec2();
-    let d = if d.hypot() > 1e-12 { d } else { c.p3 - c.p0 };
-    if d.hypot() > 1e-12 {
-        d / d.hypot()
-    } else {
-        kurbo::Vec2::ZERO
+        c.eval(c.inv_arclen(f * len))
     }
 }
 
 /// The position at `t`: the first key's before it, the last key's after it (a spring still settling into the last key
 /// goes on), and along each segment's curve as its timing says in between.
-pub fn sample_path(keys: &[PathKey], t: f64) -> [f64; 2] {
+pub fn sample_path<const N: usize>(keys: &[PathKey<N>], t: f64) -> [f64; N] {
     let Some(first) = keys.first() else {
-        return [0.0, 0.0];
+        return [0.0; N];
     };
     if t <= first.at {
         return first.value;
@@ -153,7 +241,7 @@ mod tests {
         a.path_out = Some([0.0, -80.0]);
         let keys = [a, b];
         let c = segment(&keys, 1);
-        let len = c.arclen(ACCURACY);
+        let len = c.arclen();
         // equal times cover equal lengths, whatever the curve's parameter does
         let mut last = sample_path(&keys, 0.0);
         for n in 1..=10 {
@@ -176,6 +264,52 @@ mod tests {
             k(2.0, 200.0, 0.0, Ease::Linear),
         ];
         assert!(close(sample_path(&three, 1.0), [100.0, 100.0]));
+    }
+
+    #[test]
+    fn its_length_is_kurbos() {
+        use kurbo::{CubicBez, ParamCurveArclen};
+        for pts in [
+            [[0.0, 0.0], [0.0, -80.0], [100.0, -80.0], [100.0, 0.0]],
+            [[0.0, 0.0], [300.0, 0.0], [-200.0, 0.0], [100.0, 0.0]],
+            [[0.0, 0.0], [100.0, 100.0], [0.0, 100.0], [100.0, 0.0]],
+        ] {
+            let ours = Cubic(pts).arclen();
+            let p = pts.map(|[x, y]| kurbo::Point::new(x, y));
+            let theirs = CubicBez::new(p[0], p[1], p[2], p[3]).arclen(1e-9);
+            assert!((ours - theirs).abs() < 1e-3, "{ours} against {theirs}");
+        }
+    }
+
+    #[test]
+    fn a_camera_moves_along_a_path_in_depth() {
+        let mut a = PathKey::new(0.0, [0.0, 0.0, 400.0], Ease::Linear);
+        a.path_out = Some([0.0, 0.0, -120.0]);
+        let mut b = PathKey::new(2.0, [0.0, -40.0, 0.0], Ease::Linear);
+        b.path_in = Some([0.0, 0.0, 120.0]);
+        let keys = [a, b];
+        assert_eq!(sample_path(&keys, 0.0), [0.0, 0.0, 400.0]);
+        assert_eq!(sample_path(&keys, 5.0), [0.0, -40.0, 0.0]);
+        // constant speed along the curve in three dimensions
+        let len = segment(&keys, 1).arclen();
+        let mut last = sample_path(&keys, 0.0);
+        for n in 1..=8 {
+            let p = sample_path(&keys, n as f64 / 4.0);
+            let step = norm(add(p, last, -1.0));
+            assert!(
+                (step - len / 8.0).abs() < len * 0.005,
+                "step {step} of {len}"
+            );
+            last = p;
+        }
+        // a third key bends the path smoothly through it
+        let three = [
+            PathKey::new(0.0, [0.0, 0.0, 0.0], Ease::Linear),
+            PathKey::new(1.0, [100.0, 0.0, -100.0], Ease::Linear),
+            PathKey::new(2.0, [200.0, 0.0, 0.0], Ease::Linear),
+        ];
+        let p = sample_path(&three, 1.0);
+        assert!(norm(add(p, [100.0, 0.0, -100.0], -1.0)) < 1e-3, "{p:?}");
     }
 
     #[test]
