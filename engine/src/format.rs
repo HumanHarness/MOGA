@@ -800,6 +800,11 @@ const TEXT: &[Spec] = &[
     p("w", Type::Number, false, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+    // typed out: how many of its characters show (a fraction: the last one fading in), the rest taking no room unless
+    // `hold`; and a caret after the last one shown, at this opacity
+    p("typed", Type::Number, true, Some((0.0, 1e6))),
+    p("hold", Type::Bool, false, None),
+    p("caret", Type::Number, true, Some((0.0, 1.0))),
     // a text animator: split into "chars" or "words", each unit reads unitY, unitScale, unitOpacity and unitBlur `stagger`
     // seconds after the one before
     p("split", Type::Split, false, None),
@@ -3523,6 +3528,9 @@ impl Node {
                     .map(|_| self.num("letterSpacing", t, 0.0)),
                 units: self.units(t),
                 split: self.str("split"),
+                typed: self.props.get("typed").map(|_| self.num("typed", t, 0.0)),
+                hold: self.bool("hold"),
+                caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
             }),
             Kind::Group => {
                 // a group's own time: nothing outside [start, start + duration), its children at

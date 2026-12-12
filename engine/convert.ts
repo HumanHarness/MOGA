@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { duration, layerProps, nestedTime, resolve } from '../core/core.ts';
+import { duration, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
@@ -33,7 +33,17 @@ const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3
 const media = (src: string) => path.relative(out, path.resolve(dir, src.replace(/^\.?\//, '')));
 
 /** how far a written value may stray from the frame it stands for */
-const TOLERANCE: Record<string, number> = { opacity: 0.002, scale: 0.0005, progress: 0.002, trimStart: 0.001, trimEnd: 0.001, volume: 0.002, time: 0.0005 };
+const TOLERANCE: Record<string, number> = {
+  opacity: 0.002,
+  scale: 0.0005,
+  progress: 0.002,
+  trimStart: 0.001,
+  trimEnd: 0.001,
+  volume: 0.002,
+  time: 0.0005,
+  typed: 0.005,
+  caret: 0.01,
+};
 const tolerance = (prop: string) => TOLERANCE[prop] ?? 0.05;
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
 const str = (s: string) => JSON.stringify(s);
@@ -330,7 +340,41 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       break;
     }
     case 'text': {
-      if (l.typing || p0.caret || p0.typed !== undefined) why('typing (drawn whole)');
+      // typed out (core: cadenced typing, or a typed share) with its caret: how many characters show, the one typing in
+      // fading over TYPE_FADE_FRAMES, the caret solid while typing and blinking half a second on and off while it waits
+      const typing: string[] = [];
+      let typedAny = !!l.typing,
+        caretAny = false;
+      for (let n = n0; n <= n1; n++) {
+        typedAny ||= P(n).typed !== undefined && P(n).typed !== null && P(n).typed !== '';
+        caretAny ||= !!P(n).caret;
+      }
+      if (typedAny || caretAny) {
+        const chars = Array.from(String(p0.text ?? ''));
+        const beats = l.typing ? typeTimes(String(p0.text ?? ''), l.typing, fps) : null;
+        const lt = (n: number) => n / fps - l.start;
+        const typed = (n: number): number => {
+          if (beats) {
+            const k = beats.filter((b) => b <= lt(n) + 1e-9).length;
+            if (!k) return 0;
+            return k - 1 + Math.max(0, Math.min(1, ((lt(n) - beats[k - 1]!) * fps) / TYPE_FADE_FRAMES));
+          }
+          const share = P(n).typed;
+          if (share === undefined || share === null || share === '') return chars.length;
+          return Math.round(Math.max(0, Math.min(1, Number(share))) * chars.length);
+        };
+        typing.push(attr('typed', typed, n0, n1, fps, t0, -1) ?? '');
+        if (p0.hold === true) typing.push('hold');
+        if (caretAny) {
+          const on = (n: number) => {
+            if (!P(n).caret) return 0;
+            const k = typed(n);
+            const busy = beats ? k > 0 && lt(n) < beats[beats.length - 1]! + 2 / fps : k > 0 && k < chars.length;
+            return busy || Math.floor(lt(n) * 2) % 2 === 0 ? 1 : 0;
+          };
+          typing.push(attr('caret', on, n0, n1, fps, t0, 0) ?? '');
+        }
+      }
       // a split text: each unit plays the same move, one stagger after another (core/core.ts unitDelays)
       const units: string[] = [];
       if (p0.split && !l.typing && !p0.caret && p0.typed === undefined) {
@@ -358,6 +402,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         p0.letterSpacing !== undefined ? `letterSpacing={${num(Number(p0.letterSpacing))}}` : '',
         p0.font ? `font=${str(String(p0.font))}` : '',
         ...units,
+        ...typing,
       ].filter(Boolean);
       w.line(depth, `<Text id=${id} text=${str(String(p0.text ?? ''))} ${[...place, ...a].join(' ')} />`);
       break;

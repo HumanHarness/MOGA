@@ -385,7 +385,7 @@ clip, compositions as components, audio, the old-project converter (`engine/conv
 keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 
 1. **moga-promo gaps the converter still reports:** ~~`m3e-icon-button` (like/dislike) from basics~~ (done);
-   typing and caret; per-unit font weight.
+   ~~typing and caret~~ (done); per-unit font weight.
 2. **Morph cost:** cache each Morph's children by their parameters (the poster lost 22% on the Mac: 313 → 244 fps).
 3. **extract taste (`kiko-promo-film` on the Hub, kept unmodified on the Mac at
    `~/code/moga-bench-projects/kiko-promo-film`):** its 8 project components (pill-headline, kiko-agent, chat-bubble,

@@ -139,6 +139,14 @@ pub enum Item {
         units: Vec<UnitLook>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         split: Option<String>,
+        /// typed out: how many characters show (the last fading in); the rest take no room unless `hold`
+        #[serde(default)]
+        typed: Option<f64>,
+        #[serde(default)]
+        hold: bool,
+        /// a caret after the last character shown, at this opacity
+        #[serde(default)]
+        caret: f64,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
