@@ -426,6 +426,58 @@ test('move_keyframes and delete_keyframes: picked keyframes across values move (
   await assert.rejects(run('delete_keyframes', { composition: 'keys', keys: [{ element: 'a', value: 'opacity', t: 2.5 }] }), /locked/);
 });
 
+test('paste_keyframes: copied keyframes go in at the playhead as far apart as copied, with their values and eases, onto their elements or others, over any there; one change; refused before the start, onto a value an element has not, with a value it cannot take, or on a locked element', async () => {
+  await put('pastes', { version: 2, meta, elements: [shape('a', 0, 5), shape('b', 0, 5)] });
+  await run('set_param', { composition: 'pastes', element: 'a', name: 'opacity', t: 1, value: 0.5 });
+  await run('set_param', { composition: 'pastes', element: 'a', name: 'opacity', t: 2, value: 1 });
+  const stopsOf = async (el: string, name: string) =>
+    ((await run('element_params', { composition: 'pastes', element: el })).params.find((p: any) => p.name === name).stops ?? []).map((s: any) => [
+      s.t,
+      s.v,
+      s.ease,
+    ]);
+  const before = history.stacks(ctx.project).done.length;
+  // copied at 5, 6 and 3.5 on the composition's clock: the earliest (b's) goes at the playhead, 0.5, the rest as far after
+  await run('paste_keyframes', {
+    composition: 'pastes',
+    at: 0.5,
+    keys: [
+      { element: 'a', value: 'opacity', t: 5, v: 0.25, ease: 'linear' },
+      { element: 'a', value: 'opacity', t: 6, v: 0.75 },
+      { element: 'b', value: 'scale', t: 3.5, v: 2 },
+    ],
+  });
+  assert.equal(history.stacks(ctx.project).done.length, before + 1);
+  const a = await stopsOf('a', 'opacity');
+  assert.deepEqual(
+    a.map((x: unknown[]) => x.slice(0, 2)),
+    [
+      [1, 0.5],
+      [2, 0.25],
+      [3, 0.75],
+    ],
+  );
+  assert.equal(a[1][2], 'linear');
+  assert.deepEqual(
+    (await stopsOf('b', 'scale')).map((x: unknown[]) => x.slice(0, 2)),
+    [[0.5, 2]],
+  );
+  // onto another element: b takes a's opacity keyframe, at 1
+  await run('paste_keyframes', { composition: 'pastes', at: 1, elements: ['b'], keys: [{ element: 'a', value: 'opacity', t: 5, v: 0.3 }] });
+  assert.deepEqual(
+    (await stopsOf('b', 'opacity')).map((x: unknown[]) => x.slice(0, 2)),
+    [[1, 0.3]],
+  );
+  await assert.rejects(
+    run('paste_keyframes', { composition: 'pastes', at: -1, keys: [{ element: 'a', value: 'opacity', t: 0, v: 1 }] }),
+    /before the element's start/,
+  );
+  await assert.rejects(run('paste_keyframes', { composition: 'pastes', at: 4, keys: [{ element: 'a', value: 'opacity', t: 0, v: 'red' }] }), /finite number/);
+  await assert.rejects(run('paste_keyframes', { composition: 'pastes', at: 4, keys: [{ element: 'a', value: 'nothing', t: 0, v: 1 }] }), /no keyframed value/);
+  await run('set_layers', { composition: 'pastes', elements: ['a'], locked: true });
+  await assert.rejects(run('paste_keyframes', { composition: 'pastes', at: 4, keys: [{ element: 'a', value: 'opacity', t: 0, v: 1 }] }), /locked/);
+});
+
 test('ease_keyframes: picked keyframes across values and elements take one ease, one change; refused on a locked element', async () => {
   await put('eases', { version: 2, meta, elements: [shape('a', 0, 5), shape('b', 0, 5)] });
   await run('set_param', { composition: 'eases', element: 'a', name: 'opacity', t: 1, value: 0.5 });

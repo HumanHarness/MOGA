@@ -60,3 +60,18 @@ export function keysInBox(slots: readonly LaneSlot[], fps: number, y0: number, y
   }
   return out;
 }
+
+/** A copied keyframe: its element, value, moment on the composition's clock (frames) and stop (value and ease). */
+export type CopiedKey = { element: string; name: string; at: number; v: unknown; ease?: unknown };
+
+/** Where copied keyframes go when pasted at the playhead (`now`, frames): the earliest there, the rest as far after it
+ * as they were copied; each as a frame from its element's start (`starts`, frames). Those whose element is gone are
+ * left out. */
+export function pastedKeys(copied: readonly CopiedKey[], now: number, starts: Readonly<Record<string, number>>): (KeyRef & { v: unknown; ease?: unknown })[] {
+  const first = Math.min(...copied.map((k) => k.at));
+  return copied.flatMap((k) => {
+    const start = starts[k.element];
+    if (start === undefined) return [];
+    return [{ element: k.element, name: k.name, frame: now + (k.at - first) - start, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) }];
+  });
+}

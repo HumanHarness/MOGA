@@ -136,6 +136,17 @@ function placedKeys(e: Layer): { element: string; value: string; t: number }[] {
   return [...out.values()];
 }
 
+/** A placed keyframe's value and ease, as its anim group holds them (at its start: from, at its end: to). */
+function keyStop(e: Layer, k: { value: string; t: number }): { v: unknown; ease?: unknown } | null {
+  for (const g of e.anim ?? []) {
+    if (g.prop !== k.value || typeof g.at !== 'number') continue;
+    if (+g.at.toFixed(3) === k.t && g.from !== undefined) return { v: g.from };
+    const end = typeof g.dur === 'number' ? +(g.at + g.dur).toFixed(3) : +g.at.toFixed(3);
+    if (end === k.t && g.to !== undefined) return { v: g.to, ...(g.ease !== undefined ? { ease: g.ease } : {}) };
+  }
+  return null;
+}
+
 /** Props whose keyframes it can set: numbers only, so a stop's value interpolates. */
 const keyable = (kind: PropType) => settable(kind).filter((p) => valuesFor(kind, p)!.every((v) => typeof v === 'number'));
 
@@ -259,7 +270,7 @@ export const OPERATIONS: readonly Operation[] = [
     name: 'key-move',
     on: KINDS,
     enabled: (_, e) => !!e && !e.locked && placedKeys(e).length > 0,
-    // Keyframes dragged on the timeline's keyframe rows (move_keyframes, now and then copy): one by a few frames either
+    // Keyframes dragged on the timeline's keyframe rows (move_keyframes, now and then copy, or paste): one by a few frames either
     // way, never onto another of its value or earlier to before the element's start (which the operation refuses).
     make: (s, e, r) => {
       const k = pick(r, placedKeys(e!));
@@ -268,9 +279,16 @@ export const OPERATIONS: readonly Operation[] = [
         .filter((o) => o.value === k.value && o.t !== k.t)
         .map((o) => Math.round(o.t * fps));
       const ok = [-3, -1, 1, 2, 5].filter((by) => (by > 0 || Math.round(k.t * fps) + by >= 0) && !others.includes(Math.round(k.t * fps) + by));
-      // now and then copied instead (Alt+drag): the one dragged from stays, so by 0 would land on it
-      const copy = pick(r, [false, false, true]);
-      return { op: 'move_keyframes', input: { composition: s.name, keys: [k], by: ok.length ? pick(r, ok) : 1, ...(copy ? { copy } : {}) } };
+      // now and then copied instead (Alt+drag): the one dragged from stays, so by 0 would land on it; or copied and
+      // pasted that many frames over (paste_keyframes), its value and ease with it, over any keyframe there
+      const how = pick(r, ['move', 'paste', 'copy'] as const);
+      const by = ok.length ? pick(r, ok) : 1;
+      if (how === 'paste') {
+        const stop = keyStop(e!, k);
+        const at = sec(e!.start) + (Math.round(k.t * fps) + Math.abs(by)) / fps;
+        if (stop) return { op: 'paste_keyframes', input: { composition: s.name, keys: [{ ...k, t: 0, ...stop }], at } };
+      }
+      return { op: 'move_keyframes', input: { composition: s.name, keys: [k], by, ...(how === 'copy' ? { copy: true } : {}) } };
     },
   },
   {

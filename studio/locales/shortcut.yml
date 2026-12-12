@@ -391,3 +391,13 @@ shortcut.up_level:
   de: 'Hoch zur Komposition, die diese verwendet'
   fr: 'Remonter à la composition qui utilise celle-ci'
   pt: 'Subir para a composição que usa esta'
+shortcut.paste_keys:
+  en: 'Paste the copied keyframes at the playhead'
+  zh: '在播放头粘贴复制的关键帧'
+  zh-Hant: '在播放頭貼上複製的關鍵影格'
+  ja: 'コピーしたキーフレームを再生ヘッドにペースト'
+  ko: '복사한 키프레임을 재생 헤드에 붙여넣기'
+  es: 'Pegar los fotogramas clave copiados en el cabezal'
+  de: 'Kopierte Keyframes am Abspielkopf einfügen'
+  fr: 'Coller les images clés copiées à la tête de lecture'
+  pt: 'Colar os quadros-chave copiados no cursor'
