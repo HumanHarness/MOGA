@@ -125,7 +125,7 @@ function TimelinePane() {
                   <>
                     <Lane row={r} x={x} per={() => length() / Math.max(1, width())} />
                     {keyRowsOf(r).map((k) => (
-                      <KeyLane row={r} param={k} x={x} />
+                      <KeyLane row={r} param={k} x={x} per={() => length() / Math.max(1, width())} />
                     ))}
                   </>
                 ))}

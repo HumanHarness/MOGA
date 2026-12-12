@@ -3,7 +3,7 @@
 // short once the rows are read again; its head trims the same way; a row's eye turns it off; the search filters rows;
 // its type icon picks a label colour; its menu renames it, and a long name is cut in the middle; a press on the time
 // ruler moves the playhead; its chevron opens its keyframe rows, whose toggle puts a keyframe in and whose number field sets it, and the keyframe chip
-// then opens that value alone. Pictures land in out/studio-nsh/timeline-panel-*.png.
+// then opens that value alone; its diamond dragged moves it, and Delete takes it out. Pictures land in out/studio-nsh/timeline-panel-*.png.
 // Against a running `moga serve` on its default port with the seeded demo (node scripts/studio-seed.ts), whose `teaser`
 // is open (each test undoes its trim): nsh test --target web test/timeline-panel.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -129,10 +129,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.layout('id:timeline-key-head-intro-scale')).not.toBeNull();
     expect(app.layout('id:timeline-key-head-intro-x')).toBeNull();
     await app.screenshot(out(`timeline-panel-chip-${colorScheme}`));
-    await app.press('id:timeline-keys-intro');
-    await app.keyboard.press('mod+z');
-    await app.wait(1500);
-    await app.keyboard.press('mod+z');
-    await app.wait(1500);
+    // its diamond dragged picks it and moves it by whole frames, written once; Delete then takes it out
+    const k0 = app.layout('id:timeline-key-intro-scale-0')!;
+    await app.drag('id:timeline-key-intro-scale-0', { x: 60 });
+    await app.wait(2000);
+    const k1 = app.layout('id:timeline-key-intro-scale-0')!;
+    expect(Math.abs(k1.x - k0.x - 60)).toBeLessThan(12);
+    await app.screenshot(out(`timeline-panel-key-moved-${colorScheme}`));
+    await app.keyboard.press('backspace');
+    await app.wait(2000);
+    expect(app.layout('id:timeline-key-intro-scale-0')).toBeNull();
+    for (let i = 0; i < 4; i++) {
+      await app.keyboard.press('mod+z');
+      await app.wait(1500);
+    }
     expect(app.layout('id:timeline-keys-intro')).toBeNull();
   }, 120000);

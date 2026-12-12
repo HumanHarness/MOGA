@@ -123,6 +123,19 @@ export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'vide
 const kindOf = (e: Layer): PropType => (e.type === 'composition' || e.type === 'text' || e.type === 'video' || e.type === 'image' ? e.type : 'shape');
 /** Props the monkey can set on an element of this kind. */
 export const settable = (kind: PropType) => propsOf(kind).filter((p) => valuesFor(kind, p));
+/** An element's keyframes on its transform as the timeline names them ({ element, value, t }): each segment's start,
+ * and its end where it runs from one stop to the next. */
+const TRANSFORM = new Set(['x', 'y', 'scale', 'rotate', 'opacity']);
+function placedKeys(e: Layer): { element: string; value: string; t: number }[] {
+  const out = new Map<string, { element: string; value: string; t: number }>();
+  for (const g of e.anim ?? []) {
+    if (!TRANSFORM.has(g.prop) || typeof g.at !== 'number') continue;
+    const ts = g.from !== undefined && typeof g.dur === 'number' ? [g.at, g.at + g.dur] : [g.at];
+    for (const t of ts) out.set(`${g.prop}@${t}`, { element: e.id, value: g.prop, t: +t.toFixed(3) });
+  }
+  return [...out.values()];
+}
+
 /** Props whose keyframes it can set: numbers only, so a stop's value interpolates. */
 const keyable = (kind: PropType) => settable(kind).filter((p) => valuesFor(kind, p)!.every((v) => typeof v === 'number'));
 
@@ -240,6 +253,30 @@ export const OPERATIONS: readonly Operation[] = [
     on: KINDS,
     enabled: (_, e) => !!e?.anim?.length,
     make: (s, e, r) => edit(s, e!, { keyframes: { [pick(r, e!.anim!).prop]: null } }),
+  },
+  {
+    category: 'keyframe',
+    name: 'key-move',
+    on: KINDS,
+    enabled: (_, e) => !!e && !e.locked && placedKeys(e).length > 0,
+    // Keyframes dragged on the timeline's keyframe rows (move_keyframes): one by a few frames either way, never onto
+    // another of its value or earlier to before the element's start (which the operation refuses).
+    make: (s, e, r) => {
+      const k = pick(r, placedKeys(e!));
+      const fps = s.doc.meta?.fps ?? 30;
+      const others = placedKeys(e!)
+        .filter((o) => o.value === k.value && o.t !== k.t)
+        .map((o) => Math.round(o.t * fps));
+      const ok = [-3, -1, 1, 2, 5].filter((by) => (by > 0 || Math.round(k.t * fps) + by >= 0) && !others.includes(Math.round(k.t * fps) + by));
+      return { op: 'move_keyframes', input: { composition: s.name, keys: [k], by: ok.length ? pick(r, ok) : 1 } };
+    },
+  },
+  {
+    category: 'keyframe',
+    name: 'key-delete',
+    on: KINDS,
+    enabled: (_, e) => !!e && !e.locked && placedKeys(e).length > 0,
+    make: (s, e, r) => ({ op: 'delete_keyframes', input: { composition: s.name, keys: [pick(r, placedKeys(e!))] } }),
   },
   {
     category: 'timing',

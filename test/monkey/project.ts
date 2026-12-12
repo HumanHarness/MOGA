@@ -75,13 +75,15 @@ export async function monkeyProject(media: Media) {
       ].join('\0'),
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
+      // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again, which
+      // can rewrite a composition and so empty what there is to redo. So the history is read after it.
+      const missing = ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src);
       const history = (await registry.run('undo_state', {}, ctx)) as { undo: unknown; redo: unknown };
       const s: State = {
         docs: Object.fromEntries(names().map((n) => [n, JSON.parse(read(n)) as Doc])),
         table: table(),
         files: mediaFiles(),
-        // Read after the last step's keys were checked: listing what is missing finds a file moved by hand again.
-        missing: ((await registry.run('missing_media', {}, ctx)) as { src: string }[]).map((m) => m.src),
+        missing,
         variants,
         undoable: history.undo ? 1 : 0,
         redoable: history.redo ? 1 : 0,

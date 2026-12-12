@@ -20,6 +20,7 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
+import { deletePickedKeys } from './features/held-picked';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
@@ -258,10 +259,11 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.delete');
     },
-    // the Mac's delete key (Backspace elsewhere): the keyframe picked out on the play bar goes (key-edit.ts), else what
-    // is picked leaves the composition; one undo brings it back
+    // the Mac's delete key (Backspace elsewhere): the keyframe picked out on the play bar goes (key-edit.ts), else the
+    // keyframes picked on the timeline (held-picked.ts), else what is picked leaves the composition; one undo brings it
+    // back
     keys: 'backspace',
-    run: () => void (deleteFocusedKey() || deletePicked()),
+    run: () => void (deleteFocusedKey() || deletePickedKeys() || deletePicked()),
   },
   {
     id: 'cite',

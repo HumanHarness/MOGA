@@ -12,6 +12,21 @@ const shift = {
   description: 'How far, later (positive) or earlier (negative): seconds (-0.5), frames ("-12f") or beats ("2b", needs meta.bpm). Snapped to a whole frame.',
 } as const;
 
+/** Keyframes named one by one: an element's value (element_params' name) and its keyframe's moment. */
+const KEYS = {
+  type: 'array',
+  minItems: 1,
+  items: {
+    type: 'object',
+    required: ['element', 'value', 't'],
+    properties: {
+      element: { type: 'string', description: 'Element id or name' },
+      value: { type: 'string', description: "The value's name, as element_params gives it" },
+      t: { type: 'number', description: "The keyframe's moment, seconds from the element's start (below 0 when its start was trimmed past it)" },
+    },
+  },
+} as const;
+
 export const editFields = {
   composition: timeFields.composition,
   base: {
@@ -70,6 +85,21 @@ export const timelineEditInputs = {
       },
     },
   },
+  move_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys', 'by'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      keys: KEYS,
+      by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-)' },
+    },
+  },
+  delete_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys'],
+    properties: { composition: timeFields.composition, base: editFields.base, keys: KEYS },
+  },
 } as const;
 
 /** An element's window after a timeline operation, in seconds of the composition (in: seconds of its source). */
@@ -117,4 +147,6 @@ export type TimelineEditResults = {
   timeline_rows: TimelineRows;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
+  move_keyframes: { keys: number };
+  delete_keyframes: { keys: number };
 };

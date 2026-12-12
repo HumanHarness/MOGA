@@ -4,13 +4,13 @@
 // press puts one in with the value there) and › (the next); its lane draws the value's keyframes as diamonds on the
 // composition's clock, a faint line between two. The values come from element_params, read again with the rows.
 // Design: docs/decisions/timeline.md#keyframe-rows.
-import { Text, untracked, View } from 'nsh';
+import { Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { ElementParams } from '../../core/params.ts';
 import type { TimelineRow } from '../../core/timeline-edit-rpc.ts';
 import { rpc } from '../api';
 import { here } from '../scope';
-import { keyParams, loadKeys, opened, type Opened } from './timeline-rows';
+import { keyParams, loadKeys, opened, rows, type Opened } from './timeline-rows';
 import { composition, playhead, refresh, tell } from '../store';
 import { Button as Press } from 'nsh/base';
 import { Hint, IconButton } from '../ui/button';
@@ -19,12 +19,18 @@ import { MiddleText } from '../ui/middle-text';
 import { NumberField } from '../ui/scrub';
 import { keyAdapter, keyDraft, keyHeld, valueAt } from './held-key';
 import { stepOf } from './param-rows';
+import { togglesOne } from '../ui/held';
+import { inContent } from '../ui/zoom';
+import { clampMove, keyId, pressed } from './key-pick';
+import { cancelPicked, dropPicked, holdPicked, keyPicked, keyShift, type PickedDrag } from './held-picked';
+import { DRAG_PX } from './param-looks';
 
 export type KeyParam = ElementParams['params'][number];
 
 /** A diamond's size, and how far a key row's header is indented under its layer's (px). */
-const DIAMOND = 12;
 const INDENT = 28;
+/** A diamond's press target (px). */
+const HIT = 20;
 
 /** Opens a layer (or, open the same way already, closes it). */
 export function toggleOpen(id: string, how: Opened, w = here()) {
@@ -105,25 +111,84 @@ export function KeyHeader(props: { row: TimelineRow; param: KeyParam }) {
   );
 }
 
-export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: number) => number }) {
+export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: number) => number; per: () => number }) {
   const p = () => keyParams()[props.row.id]!;
+  const fps = () => rows()?.fps ?? p().fps;
   const at = (t: number) => props.x(p().start + t);
   const stops = () => props.param.stops ?? [];
+  const idOf = (t: number) => keyId({ element: props.row.id, name: props.param.name, frame: frameOf(t, fps()) });
+  // a picked keyframe is drawn as many frames over as the picked ones are held
+  const shown = (t: number) => (keyPicked().has(idOf(t)) ? t + keyShift() / fps() : t);
+  const locked = () => !!props.row.locked || !!props.row.layer?.locked;
   return (
-    <View class="relative" style={{ height: 28 }} testID={`timeline-key-lane-${props.row.id}-${props.param.name}`}>
+    <View
+      class="relative"
+      style={{ height: 28 }}
+      onStartShouldSetResponder={() => true}
+      onResponderRelease={() => keyPicked.set(new Set())}
+      testID={`timeline-key-lane-${props.row.id}-${props.param.name}`}
+    >
       {stops()
         .slice(1)
-        .map((s, k) => (
-          <View class="absolute h-px bg-muted-foreground/30" style={{ top: 14, left: at(stops()[k]!.t), width: Math.max(0, at(s.t) - at(stops()[k]!.t)) }} />
-        ))}
-      {stops().map((s) => (
-        <View
-          class="absolute items-center justify-center"
-          style={{ left: at(s.t) - DIAMOND / 2, top: (28 - DIAMOND) / 2, width: DIAMOND, height: DIAMOND, pointerEvents: 'none' }}
-        >
-          <Icon name="diamond-filled" size={12} tone="primary" />
-        </View>
+        .map((s, k) => {
+          const a = () => at(shown(stops()[k]!.t));
+          return <View class="absolute h-px bg-muted-foreground/30" style={{ top: 14, left: a(), width: Math.max(0, at(shown(s.t)) - a()) }} />;
+        })}
+      {stops().map((s, k) => (
+        <Diamond
+          id={idOf(s.t)}
+          left={at(shown(s.t))}
+          locked={locked()}
+          per={props.per}
+          fps={fps()}
+          testID={`timeline-key-${props.row.id}-${props.param.name}-${k}`}
+        />
       ))}
+    </View>
+  );
+}
+
+/** One keyframe on a key row: a press picks it, leaving the playhead (Shift, ⌘ or Ctrl adds it or takes it out); held
+ * and dragged sideways, it moves the picked ones by whole frames, once let go (held-picked.ts). */
+function Diamond(props: { id: string; left: number; locked: boolean; per: () => number; fps: number; testID: string }) {
+  const on = () => keyPicked().has(props.id);
+  let x0 = 0;
+  let add = false;
+  let was = false;
+  let drag: PickedDrag | null = null;
+  return (
+    <View
+      class="absolute items-center justify-center"
+      style={{ left: props.left - HIT / 2, top: (28 - HIT) / 2, width: HIT, height: HIT }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e: GestureResponderEvent) => {
+        x0 = inContent(e).pageX;
+        add = !!e.modifiers?.shift || togglesOne(e.modifiers);
+        was = keyPicked().has(props.id);
+        // a press adds it at once (taken out on release, when it was in and did not move)
+        if (!(add && was)) keyPicked.set(pressed(keyPicked(), props.id, add));
+        drag = null;
+      }}
+      onResponderMove={(e: GestureResponderEvent) => {
+        const dx = inContent(e).pageX - x0;
+        if (props.locked || (!drag && Math.abs(dx) < DRAG_PX)) return;
+        const r = rows();
+        drag ??= { composition: composition() ?? '', picked: keyPicked(), fps: props.fps, version: r?.version ?? null };
+        holdPicked(drag, clampMove(drag.picked, Math.round(dx * props.per() * props.fps)));
+      }}
+      onResponderRelease={() => {
+        if (drag) void dropPicked(drag);
+        else if (add && was) keyPicked.set(pressed(keyPicked(), props.id, true));
+        drag = null;
+      }}
+      onResponderTerminate={() => {
+        if (drag) cancelPicked(drag);
+        drag = null;
+      }}
+      accessibilityLabel={on() ? tr('timeline.key_picked') : tr('timeline.key_pick')}
+      testID={props.testID}
+    >
+      <Icon name="diamond-filled" size={on() ? 14 : 12} tone={on() ? 'primary' : 'muted-foreground'} />
     </View>
   );
 }

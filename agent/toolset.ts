@@ -127,6 +127,8 @@ export const AREAS: [string, string[]][] = [
       'nest_elements',
       'trim_elements',
       'set_layers',
+      'move_keyframes',
+      'delete_keyframes',
       'add_code',
       'add_adjustment',
       'add_sound',
