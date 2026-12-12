@@ -98,8 +98,10 @@ Broadcast(m) == [c \in Copies |-> IF joined[c] THEN Append(down[c], m) ELSE down
 \* "file", its file's write is reported (LiveSync.noteWrite); Deaf: the folder's watcher may drop that event ("other":
 \* only another of the operation's writes is heard, its lock or commit; "none": not one, a Mac's FSEvents in a burst,
 \* or an edit outside MOGA). Rescan "none" is the code before: only the file's own event marks it changed. "send"
-\* (#1058): anything heard looks at every file's stamp before the next send. "full" is the code: that, and a look at
-\* the stamps every LOOK_MS (Look) and before what the room sends is measured against what changed here (Hear)
+\* (#1058): anything heard looks at every file's stamp before the next send. "full" is the code: that (since #1067 an
+\* operation in any process says it wrote, ops/write-signal.ts, in place of a folder watcher: "other"), a look at the
+\* stamps every few seconds on its own (Look, LOOK_MS) and one before what the room sends is measured against what
+\* changed here (Hear). An edit outside MOGA (an editor, git) is "none".
 Edit(c, v) ==
   /\ edits < MaxEdits /\ v # local[c] /\ (~Filter \/ ~reader[c])
   /\ local' = [local EXCEPT ![c] = v] /\ edits' = edits + 1
@@ -360,7 +362,7 @@ Quit(c) ==
   /\ drops' = drops + 1 /\ reader' = [reader EXCEPT ![c] = FALSE]
   /\ \E r \in 0..crev[c] : r <= Len(log) /\ crev' = [crev EXCEPT ![c] = r]
                           /\ shadow' = [shadow EXCEPT ![c] = IF r = 0 THEN 0 ELSE log[r].v]
-  /\ IF Keeps THEN UNCHANGED <<waiting, fresh, dirty>>
+  /\ IF Keeps THEN UNCHANGED <<waiting, fresh>>
               ELSE waiting' = [waiting EXCEPT ![c] = 0] /\ fresh' = [fresh EXCEPT ![c] = TRUE]
   \* on start every file is compared with what it agreed (ops/live-copy.ts constructor)
   /\ dirty' = [dirty EXCEPT ![c] = TRUE]

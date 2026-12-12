@@ -88,8 +88,6 @@ export type LiveSyncOptions = {
   onState?: (s: SyncStatus) => void;
   /** How long a write waits for the ones that come with it before they are sent together (ms). */
   gather?: number;
-  /** How often every synced file's stamp is looked at while the folder's watcher reports nothing (ms; live-stamps.ts). */
-  rescan?: number;
   /** How long to wait for the room's answer to a change before saying hello again (ms; ANSWER_MS in live-answer.ts). */
   answerMs?: number;
   /** Media: without it this copy carries documents only (its media files stay as they are). */
