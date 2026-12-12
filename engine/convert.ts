@@ -20,7 +20,7 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
-import { palette as iuPalette, type Palette as IuPalette } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
+import { alpha as iuAlpha, palette as iuPalette, type Palette as IuPalette } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 
 const { values, positionals } = parseArgs({
@@ -949,6 +949,13 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     own.labelColor = (p) => (which === 'accent' ? p.onSignal : p.signal);
     own.panelLabel = (p) => (which === 'accent' ? p.onSignal : p.barText);
   }
+  if (tag === 'hud-chrome') {
+    const grid = a('ground') === 'grid';
+    own.groundLine = (p) => iuAlpha(p.ink, grid ? 0.07 : 0.13);
+    own.frameLine = (p) => iuAlpha(p.ink, 0.28);
+    own.tickLine = (p) => iuAlpha(p.ink, 0.55);
+    own.hatchLine = (p) => iuAlpha(p.ink, 0.22);
+  }
   return Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)]));
 }
 
@@ -983,6 +990,8 @@ function libraryComponent(
     }
     const v = (n: number) => {
       const x = a(n, k);
+      // an industrial-ui clock counts frames at the film's rate
+      if (x == null && d.name === 'rate' && industrialUi.has(tag)) return fps;
       return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
     };
     const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
