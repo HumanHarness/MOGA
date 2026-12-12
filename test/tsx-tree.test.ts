@@ -166,3 +166,20 @@ test('a value is said canonically: spacing inside brackets and trailing commas a
   assert.equal(canonValue(`{(t) =>   70 + 15 * sin( t * 3 )}`), `{(t) => 70 + 15 * sin(t * 3)}`);
   assert.equal(canonValue(`"a  b , c"`), `"a  b , c"`);
 });
+
+test("a list's template with a comment above it, or left two by a merge, prints as a file that reads back the same", () => {
+  const src = `export default () => (\n  <Column id="list">\n    {items.map((item, i) => (\n      <Row id="row" />\n    ))}\n  </Column>\n);\n`;
+  const t = parseTsx(src);
+  const map = t.root[0]!.children[0]!;
+  map.children[0]!.lead = ['a note'];
+  const one = printTree(t);
+  assert.equal(printTree(parseTsx(one)), one);
+  assert.deepEqual(parseTsx(one).root[0]!.children[0]!.children[0]!.lead, ['a note']);
+  map.children.push({ id: 'other', tag: 'Text', attrs: {}, children: [] });
+  const two = printTree(t);
+  assert.equal(printTree(parseTsx(two)), two);
+  assert.deepEqual(
+    parseTsx(two).root[0]!.children[0]!.children.map((c) => c.id),
+    ['row', 'other'],
+  );
+});

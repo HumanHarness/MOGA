@@ -78,10 +78,17 @@ function printEl(e: TsxEl, ind: string, out: string[]) {
   // a list drawn item by item: `{items.map((item, i) => (` its one element `))}`
   if (e.tag === '{map}') {
     out.push(`${ind}{${e.attrs.list}.map((${e.attrs.params}) => (`);
+    // one element as its template; anything else (two copies' merge can leave two, or none) as a fragment, so the
+    // file still reads back to this tree and the engine's lint says what is wrong with it
+    const one = e.children.length === 1;
+    const at = one ? `${ind}  ` : `${ind}    `;
+    if (!one) out.push(`${ind}  <>`);
     for (const c of e.children) {
-      out.push(...jsxComments(c.lead, `${ind}  `));
-      printEl(c, `${ind}  `, out);
+      // inside the arrow's parentheses a comment is JavaScript's, not JSX's `{/* */}`
+      out.push(...(one ? jsComments(c.lead, at) : jsxComments(c.lead, at)));
+      printEl(c, at, out);
     }
+    if (!one) out.push(`${ind}  </>`);
     out.push(`${ind}))}`);
     return;
   }
