@@ -136,7 +136,7 @@ export class LiveSync {
 
   start() {
     this.stopped = false;
-    this.stamps.reset();
+    this.stamps.start(() => this.schedule());
     this.open();
     // files whose bytes were on their way when this copy stopped
     if (this.o.media) for (const [f, b] of this.fetching) this.fetch(f, b, undefined);
@@ -144,6 +144,7 @@ export class LiveSync {
   }
   stop() {
     this.stopped = true;
+    this.stamps.stop();
     this.watch.clear();
     this.turns.stop();
     const s = this.socket;
