@@ -860,7 +860,26 @@ fn shown(css: &str) -> String {
         Some((light, _)) => light,
         None => css,
     };
+    if crate::paint::Gradient::is_gradient(css) {
+        return with_tokens(css, |name| {
+            tokens::resolve(name, scheme, theme).unwrap_or_else(|| "transparent".into())
+        });
+    }
     tokens::resolve(css, scheme, theme).unwrap_or_else(|| css.to_owned())
+}
+
+/// The text with each colour token in it (`{md.sys.color.primary}`) put as `f` gives it: a gradient's stops.
+fn with_tokens(css: &str, mut f: impl FnMut(&str) -> String) -> String {
+    let mut out = String::new();
+    let mut rest = css;
+    while let Some(a) = rest.find('{') {
+        let Some(b) = rest[a..].find('}') else { break };
+        out.push_str(&rest[..a]);
+        out.push_str(&f(&rest[a..a + b + 1]));
+        rest = &rest[a + b + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A parameter a component declares (`export const params = { size: { type: "number", default: 80, … } }`), as a
@@ -3938,7 +3957,16 @@ impl Compiler<'_, '_> {
                 None
             }
             Type::Color if spec.name == "fill" && crate::paint::Gradient::is_gradient(v) => {
-                match crate::paint::Gradient::parse(v) {
+                // a stop may be a colour token: checked, and read as a colour where it stands
+                let mut ok = true;
+                let plain = with_tokens(v, |name| {
+                    ok &= self.color_token(name, span, spec, el).is_some();
+                    "#000".into()
+                });
+                if !ok {
+                    return None;
+                }
+                match crate::paint::Gradient::parse(&plain) {
                     Ok(_) => Some(Param::Fixed(Value::Str(v.to_owned()))),
                     Err(e) => {
                         self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
@@ -9960,7 +9988,7 @@ export default (
     }
 
     #[test]
-    fn a_colour_is_picked_by_a_condition_on_a_string_parameter_or_the_time() {
+    fn a_colour_is_picked_by_a_condition_and_a_gradient_takes_colour_tokens() {
         let files: HashMap<&str, &str> = HashMap::from([
             (
                 "badge.tsx",
@@ -10001,6 +10029,22 @@ export default (
         assert_eq!(str_of(fill(0, 0)), "#00ff00");
         assert_eq!(str_of(fill(1, 0)), "#ff0000");
         assert_eq!(str_of(fill(2, 0)), "{md.sys.color.primary}");
+        let g = compile_files("g.tsx", &|_| {
+            Some(r##"export default (<Composition id="t" width={10} height={10} fps={10} duration={1}><Rect id="r" w={10} h={10} fill="linear-gradient(90deg, {md.sys.color.primary}, transparent 80%)" /></Composition>);"##.into())
+        });
+        assert_eq!(g.errors(), 0, "{:#?}", g.diagnostics);
+        let shown = g.comp.unwrap().nodes[0]
+            .color("fill", At::from(0.0))
+            .unwrap();
+        assert!(
+            shown.starts_with("linear-gradient(90deg, #") && !shown.contains('{'),
+            "{shown}"
+        );
+        assert!(crate::paint::Gradient::parse(&shown).is_ok());
+        let bad = compile_files("g.tsx", &|_| {
+            Some(r##"export default (<Composition id="t" width={10} height={10} fps={10} duration={1}><Rect id="r" w={10} h={10} fill="linear-gradient({md.sys.color.nope}, white)" /></Composition>);"##.into())
+        });
+        assert!(bad.errors() > 0);
         // over time: picked as each frame is drawn
         let blink = &comp.nodes[2].children[0].children[1];
         assert!(matches!(blink.props.get("fill"), Some(Param::ColorIf(_))));
