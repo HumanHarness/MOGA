@@ -40,6 +40,7 @@ struct LayerPrim {
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
   clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
+  streak: vec4<f32>,  // motion blur: the move in px, copies along it
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -192,7 +193,21 @@ fn layer_color(in: Out) -> vec4<f32> {
   if (l.clip.z > 0.0) {
     k = k * coverage(rounded(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, 0.0), l.inv_t.z);
   }
-  return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+  if (l.streak.z < 1.5) {
+    return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+  }
+  // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
+  let n = i32(l.streak.z);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  var sum = vec4(0.0);
+  for (var i = 0; i < n; i++) {
+    let u = f32(i) / f32(n - 1) - 0.5;
+    let at = vec2<i32>(floor(in.pos.xy - l.streak.xy * u));
+    if (all(at >= vec2(0)) && all(at < size)) {
+      sum += textureLoad(layer_tex, at, 0);
+    }
+  }
+  return sum / f32(n) * k;
 }
 
 @fragment

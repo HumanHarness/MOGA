@@ -194,6 +194,10 @@ pub enum Item {
         /// that mask
         #[serde(default)]
         mask: Option<MaskMode>,
+        /// motion blur: the layer averaged along this move (in its container's units), centred on where it is now,
+        /// as a shutter open while it moved
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        streak: Option<[f64; 2]>,
     },
     /// ends a masked push's mask; its content follows
     MaskEnd,

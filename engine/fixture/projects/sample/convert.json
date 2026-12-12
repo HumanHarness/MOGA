@@ -14,96 +14,6 @@
     },
     {
       "composition": "el-type-name-hold",
-      "id": "c0",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "p0",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c1",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "p1",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c2",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c3",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c4",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c5",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c7",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "p7",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c8",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c9",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "p9",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c10",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c11",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c12",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c13",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "c14",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-type-name-hold",
       "id": "kick",
       "why": "unit blur"
     },
@@ -195,17 +105,7 @@
     {
       "composition": "el-panel-taste",
       "id": "f3",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "f3",
       "why": "blur"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "f2",
-      "why": "motion blur"
     },
     {
       "composition": "el-panel-taste",
@@ -215,17 +115,7 @@
     {
       "composition": "el-panel-taste",
       "id": "f1",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "f1",
       "why": "blur"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "f0",
-      "why": "motion blur"
     },
     {
       "composition": "el-panel-taste",
@@ -249,86 +139,6 @@
     },
     {
       "composition": "el-outro",
-      "id": "c0",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct0",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "c1",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct1",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "c2",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct2",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "c3",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct3",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "c4",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct4",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "c5",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct5",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "c6",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct6",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "c7",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "ct7",
-      "why": "motion blur"
-    },
-    {
-      "composition": "el-outro",
       "id": "made",
       "why": "unit blur"
     },
@@ -336,11 +146,6 @@
       "composition": "moga-promo",
       "id": "@camera",
       "why": "depth of field (aperture)"
-    },
-    {
-      "composition": "moga-promo",
-      "id": "@camera",
-      "why": "motion blur"
     },
     {
       "composition": "moga-promo",

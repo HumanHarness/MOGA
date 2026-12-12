@@ -673,6 +673,8 @@ const PLACE: &[Spec] = &[
     p("z", Type::Number, true, None),
     // not seen through the camera: drawn where it is, as on a screen in front of the lens
     p("fixed", Type::Bool, false, None),
+    // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
+    p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
 ];
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
@@ -831,6 +833,8 @@ const CAMERA: &[Spec] = &[
     p("roll", Type::Number, true, None),
     p("aperture", Type::Number, true, Some((0.0, 1e3))),
     p("focus", Type::Number, true, None),
+    // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
+    p("shutter", Type::Number, false, Some((0.0, 720.0))),
 ];
 /// sound: played, not drawn
 const AUDIO: &[Spec] = &[
@@ -2751,6 +2755,8 @@ pub struct At {
     pub size: [f64; 2],
     /// the camera an element is seen through, when its container has one with perspective
     pub cam: Option<Cam>,
+    /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
+    pub cam_prev: Option<Cam>,
 }
 
 /// A container's camera, as core/depth.ts has it.
@@ -2762,6 +2768,8 @@ pub struct Cam {
     pub lens: f64,
     pub zoom: f64,
     pub roll: f64,
+    /// how long its shutter is open, in degrees of a frame (0: no motion blur)
+    pub shutter: f64,
 }
 
 impl Cam {
@@ -2883,6 +2891,39 @@ impl Node {
                 }
             })
             .collect()
+    }
+
+    /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
+    /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
+    fn streak(&self, t: At) -> Option<[f64; 2]> {
+        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+            return None;
+        }
+        let own = self.num("motionBlur", t, 0.0);
+        let (angle, prev_cam) = if own > 0.0 {
+            (own, t.cam_prev.or(t.cam))
+        } else {
+            match (t.cam, t.cam_prev) {
+                (Some(cam), Some(prev)) if !self.bool("fixed") && (self.kind != Kind::Group || self.placed()) => {
+                    (cam.shutter, Some(prev))
+                }
+                _ => return None,
+            }
+        };
+        let now = self.place(t);
+        let then = self.place(At {
+            t: t.t - angle / 360.0 / t.fps,
+            cam: t.cam.and(prev_cam),
+            ..t
+        });
+        let (dx, dy) = (now.x - then.x, now.y - then.y);
+        let len = dx.hypot(dy);
+        if len < 1.0 {
+            return None;
+        }
+        // as the stage: a streak longer than 300 px is cut to it
+        let k = (300.0 / len).min(1.0);
+        Some([dx * k, dy * k])
     }
 
     /// whether it has a place of its own, rather than its container's
@@ -3271,12 +3312,14 @@ impl Node {
                     clip,
                     blend,
                     mask,
+                    streak: None,
                 });
                 let inner = At {
                     t: inner_t,
                     dx: 0.0,
                     dy: 0.0,
                     cam: through,
+                    cam_prev: through.and(t.cam_prev),
                     ..t
                 };
                 contents(&self.children, inner, mask.is_some(), paths, items);
@@ -3292,6 +3335,7 @@ impl Node {
                     clip: None,
                     blend: Default::default(),
                     mask: None,
+                    streak: None,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -3333,6 +3377,17 @@ fn contents(
     let flat = camera(children, inner).and_then(|cam| {
         if cam.lens > 0.0 {
             inner.cam = Some(cam);
+            inner.cam_prev = (cam.shutter > 0.0)
+                .then(|| {
+                    camera(
+                        children,
+                        At {
+                            t: inner.t - cam.shutter / 360.0 / inner.fps,
+                            ..inner
+                        },
+                    )
+                })
+                .flatten();
             None
         } else {
             Some(cam)
@@ -3355,6 +3410,7 @@ fn contents(
             clip: None,
             blend: Default::default(),
             mask: None,
+            streak: None,
         });
     }
     // depth orders what has it (nearer over farther), the rest keep their order
@@ -3364,7 +3420,21 @@ fn contents(
         order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
     }
     for (n, ch) in order {
+        let streak = (!(n == 0 && masked)).then(|| ch.streak(inner)).flatten();
+        if let Some(streak) = streak {
+            items.push(Item::Push {
+                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+                blend: Default::default(),
+                mask: None,
+                streak: Some(streak),
+            });
+        }
         ch.paint(inner, paths, items);
+        if streak.is_some() {
+            items.push(Item::Pop);
+        }
         if n == 0 && masked {
             items.push(Item::MaskEnd);
         }
@@ -3384,6 +3454,7 @@ fn camera(children: &[Node], t: At) -> Option<Cam> {
         lens: c.num("lens", t, 0.0),
         zoom: c.num("zoom", t, 1.0),
         roll: c.num("roll", t, 0.0),
+        shutter: c.num("shutter", t, 0.0),
     })
 }
 

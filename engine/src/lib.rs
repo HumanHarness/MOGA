@@ -70,6 +70,8 @@ pub enum Op {
         clip: Option<(Affine, [f32; 2])>,
         blend: scene::LayerBlend,
         mask: Option<scene::MaskMode>,
+        /// motion blur, in screen pixels
+        streak: Option<[f32; 2]>,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -223,19 +225,31 @@ impl Painter {
                     clip,
                     blend,
                     mask,
+                    streak,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // in screen pixels: the move turned and scaled as the container is
+                    let streak = streak.map(|[dx, dy]| {
+                        let k = parent.as_coeffs();
+                        [
+                            (k[0] * dx + k[2] * dy) as f32,
+                            (k[1] * dx + k[3] * dy) as f32,
+                        ]
+                    })
+                    .filter(|[x, y]| x.hypot(*y) >= 1.0);
                     // a layer only where it changes something: each one costs a pass and a texture
                     let opens = *opacity < 1.0
                         || clip.is_some()
                         || *blend != scene::LayerBlend::Normal
-                        || mask.is_some();
+                        || mask.is_some()
+                        || streak.is_some();
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
                             clip: clip.map(|[w, h]| (m, [w as f32, h as f32])),
                             blend: *blend,
                             mask: *mask,
+                            streak,
                         });
                     }
                     stack.push((m, opens));

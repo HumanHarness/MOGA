@@ -198,9 +198,10 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
       attr('zoom', (n) => (p(n).zoom === undefined ? 1 : Number(p(n).zoom)), n0, n1, fps, g.start, 1),
       attr('roll', (n) => Number(p(n).roll) || 0, n0, n1, fps, g.start, 0),
     ].filter(Boolean);
+    const shutter = Number(p(n0).motionBlur) || 0;
+    if (shutter) a.push(`shutter={${num(shutter)}}`);
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
     if (Number(cam.props.aperture)) w.missing.push({ id: '@camera', why: 'depth of field (aperture)' });
-    if (Number(cam.props.motionBlur) || cam.motionBlur) w.missing.push({ id: '@camera', why: 'motion blur' });
   }
   const layers = new Map(g.layers.map((l) => [l.id, l]));
   const groups = new Map(c.groups.map((x) => [x.id, x]));
@@ -249,7 +250,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   ]);
   if (l.fixed) place.push('fixed');
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
-  if (l.motionBlur) why('motion blur');
+  if (l.motionBlur) place.push(`motionBlur={${l.motionBlur === true ? 180 : Number(l.motionBlur) || 180}}`);
   if (l.idle) why('idle bob');
   const varies = (k: string) => {
     const v = P(n0)[k];

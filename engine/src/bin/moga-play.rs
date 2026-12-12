@@ -158,6 +158,7 @@ impl App {
         frame.items.insert(
             0,
             moga_gpu::scene::Item::Push {
+                streak: None,
                 matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,

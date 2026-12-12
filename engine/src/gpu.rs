@@ -81,6 +81,8 @@ struct LayerData {
     inv_t: [f32; 4],
     bounds: [f32; 4],
     clip: [f32; 4],
+    /// motion blur: the move (x, y, screen px) and how many copies along it
+    streak: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -498,6 +500,7 @@ impl Renderer {
                     clip,
                     blend: mode,
                     mask,
+                    streak,
                 } => {
                     let l = match clip {
                         Some((m, [cw, ch])) => {
@@ -522,6 +525,7 @@ impl Renderer {
                                     full,
                                 ),
                                 clip: [*cw, *ch, 1.0, 0.0],
+                                streak: [0.0; 4],
                             }
                         }
                         None => LayerData {
@@ -529,9 +533,26 @@ impl Renderer {
                             inv_t: [0.0, 0.0, 1.0, *opacity],
                             bounds: full,
                             clip: [0.0; 4],
+                            streak: [0.0; 4],
                         },
                     };
                     let mut l = l;
+                    if let Some([dx, dy]) = streak {
+                        // a copy every pixel or two along the move, up to 64
+                        let taps = (dx.hypot(*dy) / 1.5).ceil().clamp(2.0, 64.0);
+                        l.streak = [*dx, *dy, taps, 0.0];
+                        // it reaches half the move either way
+                        let (hx, hy) = (dx.abs() / 2.0 + 1.0, dy.abs() / 2.0 + 1.0);
+                        l.bounds = clamp_bounds(
+                            [
+                                (l.bounds[0] - hx).floor(),
+                                (l.bounds[1] - hy).floor(),
+                                (l.bounds[2] + hx).ceil(),
+                                (l.bounds[3] + hy).ceil(),
+                            ],
+                            full,
+                        );
+                    }
                     l.clip[3] = match mask {
                         None => 0.0,
                         Some(MaskMode::Alpha) => 1.0,
