@@ -35,6 +35,7 @@ test/cloud-sync-rpc.test.ts
 test/cloud-sync.test.ts
 test/cloud.test.ts
 test/codebase.test.ts
+test/compiled-rewrite.test.ts
 test/component-lint.test.ts
 test/component-upgrades.test.ts
 test/components.test.ts

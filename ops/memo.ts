@@ -29,13 +29,37 @@ export function fileMemo<T>(): (key: string, files: string[] | (() => string[]),
   const cache = new Map<string, { sig: string; value: unknown }>();
   CACHES.push(cache);
   return (key, files, compute) => {
-    const sig = (typeof files === 'function' ? files() : files).map((f) => f + '=' + stamp(f)).join('\n');
+    const sigOf = () => (typeof files === 'function' ? files() : files).map((f) => f + '=' + stamp(f)).join('\n');
+    const sig = sigOf();
     const hit = cache.get(key);
     if (hit && hit.sig === sig) return hit.value as T;
     const value = kept(compute());
-    cache.set(key, { sig, value });
+    // computing may write a file back as it read it (rewrote): the value still holds for it as it is now, else the next
+    // call would compute it again and hand out another value for the same document
+    const now = sigOf();
+    cache.set(key, { sig: now !== sig && onlyRewrote(sig, now) ? now : sig, value });
     return value;
   };
+}
+
+const rewritten = new Map<string, string>();
+/** A file MOGA just wrote back holding what it read, in another form (a migrated document, a media path named by its
+ * id): a value computed from it still holds. */
+export function rewrote(file: string): void {
+  if (rewritten.size > 1000) rewritten.clear();
+  rewritten.set(file, stamp(file));
+}
+/** Whether the inputs changed only by what computing did: files MOGA rewrote (unchanged since), and files the value
+ * now also comes from (a media path named by its id reads the media table and the file). */
+function onlyRewrote(before: string, after: string): boolean {
+  const was = new Map(before.split('\n').map((line) => [line.slice(0, line.lastIndexOf('=')), line] as const));
+  const now = after.split('\n');
+  const files = new Set(now.map((line) => line.slice(0, line.lastIndexOf('='))));
+  if ([...was.keys()].some((f) => !files.has(f))) return false;
+  return now.every((line) => {
+    const f = line.slice(0, line.lastIndexOf('='));
+    return !was.has(f) || was.get(f) === line || rewritten.get(f) === line.slice(f.length + 1);
+  });
 }
 
 /** Forget every kept value (tests that rewrite a file within the same instant). */

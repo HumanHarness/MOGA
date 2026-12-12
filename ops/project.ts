@@ -21,7 +21,7 @@ import { translate, type Messages } from '../core/i18n.ts';
 import { isolate, withoutGround } from '../core/isolate.ts';
 import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
-import { fileMemo, stamp } from './memo.ts';
+import { fileMemo, rewrote, stamp } from './memo.ts';
 import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
 import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
@@ -295,12 +295,20 @@ export class Project {
     const named = mediaIds(this.dir, v, this.config.references ?? []);
     if (named !== v) {
       v = named;
-      if (write()) writeJSON(f, v);
+      // the ids it gave went into the media table: what is compiled from here reads it as it is now
+      rewrote(mediaTableFile(this.dir));
+      if (write()) {
+        writeJSON(f, v);
+        rewrote(f);
+      }
     }
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
       // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
-      if (v.notes?.length && write()) writeJSON(f, doc);
+      if (v.notes?.length && write()) {
+        writeJSON(f, doc);
+        rewrote(f);
+      }
       return doc;
     }
     return v;
