@@ -270,6 +270,9 @@ impl Painter {
 
     /// The primitives of one frame.
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
+        if let Some(m) = &mut self.media {
+            m.next_frame();
+        }
         let mut out = Prims {
             width: frame.width.round() as u32,
             height: frame.height.round() as u32,

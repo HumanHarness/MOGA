@@ -541,7 +541,7 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
    their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
    same sync as a person's.
-9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
+9. ~~**Engine hooks for baked preview**~~ (built: baked frames are a clip, `Media::insert_frames`, read ahead on several threads; `moga-play --baked … --report`; see [media.md](media.md#preview). The stage's `gpuMs` is not reported yet: it needs timestamp queries) (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
 10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled). A

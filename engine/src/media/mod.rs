@@ -25,10 +25,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::time::{Rate, ticks};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod ahead;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod baked;
 #[cfg(all(
     not(target_arch = "wasm32"),
     not(target_os = "ios"),
@@ -78,6 +82,47 @@ pub struct Picture {
     /// copied.
     #[cfg(target_vendor = "apple")]
     pub surface: Option<Surface>,
+    /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
+    pub pool: Option<Pool>,
+}
+
+/// Pixel buffers kept for reuse: a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first
+/// written (about 14 % of a baked frame's decode).
+#[derive(Clone, Default)]
+pub struct Pool(Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
+
+impl Pool {
+    /// The most buffers kept: enough for the frames decoded ahead and the one on screen.
+    const KEEP: usize = 16;
+
+    /// A buffer of `len` bytes, kept from an earlier frame when one is that size (its old pixels still in it).
+    pub fn take(&self, len: usize) -> Vec<u8> {
+        let mut kept = self.0.lock().unwrap();
+        match kept.iter().position(|b| b.len() == len) {
+            Some(i) => kept.swap_remove(i),
+            None => vec![0; len],
+        }
+    }
+
+    fn give(&self, buffer: Vec<u8>) {
+        let mut kept = self.0.lock().unwrap();
+        if kept.len() < Self::KEEP {
+            kept.push(buffer);
+        }
+    }
+
+    /// How many buffers it keeps now.
+    pub fn kept(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        if let Some(pool) = self.pool.take() {
+            pool.give(std::mem::take(&mut self.pixels));
+        }
+    }
 }
 
 /// A decoded frame left where the decoder wrote it: a BGRA, IOSurface-backed, Metal-compatible pixel buffer.
@@ -102,6 +147,7 @@ impl Picture {
             turn: turn % 4,
             #[cfg(target_vendor = "apple")]
             surface: None,
+            pool: None,
         }
     }
 
@@ -169,8 +215,19 @@ pub trait Decoder {
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
 }
 
-/// A platform's decoders.
-pub trait Backend {
+/// Frames that decode each on its own (baked preview frames): several decoded at once, each by a decoder of its own.
+pub trait Frames: Send + Sync {
+    fn timing(&self) -> &Timing;
+    /// A decoder for one thread; any of them decodes any frame.
+    fn decoder(&self) -> Box<dyn Decoder>;
+    /// How many decode at once when read ahead.
+    fn workers(&self) -> usize {
+        std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(1).clamp(1, 8))
+    }
+}
+
+/// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
+pub trait Backend: Send + Sync {
     fn name(&self) -> &'static str;
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error>;
     fn open_picture(&self, path: &Path) -> Result<Picture, Error> {
@@ -265,21 +322,68 @@ pub fn timing_of(mut samples: Vec<(f64, f64)>) -> Timing {
     Timing { times, end }
 }
 
+/// How a clip's frames are decoded: when asked, or ahead of the frames asked for on a thread of the clip's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Pace {
+    /// Each frame decoded when it is asked for (tools, and tests that count what is decoded).
+    #[default]
+    Asked,
+    /// Every frame, in order, a few decoded ahead while the frame before is drawn and encoded: an export.
+    Every,
+    /// Against the clock, as a preview plays: a frame not back yet is skipped, its place held by the one before, and
+    /// reading starts as far ahead as a frame takes to decode, as the stage's read-ahead does
+    /// (runtime/preview-frames.ts).
+    Live,
+}
+
+/// How many frames are asked for ahead of the one drawn: the stage reads up to 6 at once.
+pub const AHEAD: usize = 6;
+
+enum Source {
+    Asked(Box<dyn Decoder>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Ahead(ahead::Reader),
+}
+
+impl Source {
+    fn timing(&self) -> &Timing {
+        match self {
+            Source::Asked(d) => d.timing(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Source::Ahead(r) => r.timing(),
+        }
+    }
+    fn backend(&self) -> Option<&'static str> {
+        match self {
+            Source::Asked(d) => d.backend(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Source::Ahead(r) => r.backend(),
+        }
+    }
+}
+
 struct Clip {
-    decoder: Box<dyn Decoder>,
+    decoder: Source,
     /// still → frame, per frame rate
     plans: HashMap<Rate, Vec<usize>>,
     /// the frame decoded last, kept: a paused clip, or one slower than the film, asks for it again
     last: Option<(usize, Arc<Picture>)>,
+    /// the drawn frame ([`Media::next_frame`]) it was last asked for in
+    drawn: u64,
 }
 
 /// The pictures and clips a project's frames draw, opened once and kept, with a backend to decode them.
 pub struct Media {
-    backend: Box<dyn Backend>,
+    backend: Arc<dyn Backend>,
+    pace: Pace,
     /// where a relative `src` is looked up (the project's folder)
     root: PathBuf,
     clips: HashMap<String, Result<Clip, Error>>,
+    /// clips the host made of frames it named (baked preview frames), by src
+    frames: HashMap<String, Arc<dyn Frames>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
+    /// frames drawn so far, counted by [`Media::next_frame`]
+    frame: u64,
     /// pictures a host handed in (the web's page decodes with WebCodecs): by src and still
     given: HashMap<(String, i64), Arc<Picture>>,
     /// colour look-up tables (.cube), read once; a host may hand one in ([`Media::insert_lut`])
@@ -290,9 +394,12 @@ pub struct Media {
 impl Media {
     pub fn new(backend: Box<dyn Backend>, root: impl Into<PathBuf>) -> Self {
         Self {
-            backend,
+            backend: Arc::from(backend),
+            pace: Pace::Asked,
             root: root.into(),
             clips: HashMap::new(),
+            frames: HashMap::new(),
+            frame: 0,
             pictures: HashMap::new(),
             given: HashMap::new(),
             luts: HashMap::new(),
@@ -302,6 +409,14 @@ impl Media {
 
     pub fn backend(&self) -> &'static str {
         self.backend.name()
+    }
+
+    /// How clips opened from now on are decoded. On the web (no threads) always as asked.
+    pub fn pace(mut self, pace: Pace) -> Self {
+        if cfg!(not(target_arch = "wasm32")) {
+            self.pace = pace;
+        }
+        self
     }
 
     fn path(&self, src: &str) -> PathBuf {
@@ -317,6 +432,43 @@ impl Media {
     pub fn insert(&mut self, src: &str, still: i64, picture: Picture) {
         self.given
             .insert((src.to_owned(), still), Arc::new(picture));
+    }
+
+    /// A clip made of frames the host names (baked preview frames), drawn wherever `src` is: by a video item with that
+    /// src, or by [`Media::still`]. Replaces a clip of that name.
+    pub fn insert_frames(&mut self, src: &str, frames: Arc<dyn Frames>) {
+        self.clips.remove(src);
+        self.frames.insert(src.to_owned(), frames);
+    }
+
+    /// A new frame is being drawn: a clip not asked for in the one before comes back into view (after a cut) rather
+    /// than playing on.
+    pub fn next_frame(&mut self) {
+        self.frame += 1;
+    }
+
+    /// How long a frame of the clip takes to decode, in milliseconds (a moving average), and how many decode at once;
+    /// None when it is not read ahead.
+    pub fn read_ms(&self, src: &str) -> Option<(f64, usize)> {
+        match self.clips.get(src)? {
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(Clip {
+                decoder: Source::Ahead(r),
+                ..
+            }) => Some((r.read_ms, r.workers)),
+            _ => None,
+        }
+    }
+
+    /// The frame of the clip shown last (in presentation order): while a preview catches up, an earlier one than asked.
+    pub fn shown(&self, src: &str) -> Option<usize> {
+        self.clips
+            .get(src)?
+            .as_ref()
+            .ok()?
+            .last
+            .as_ref()
+            .map(|l| l.0)
     }
 
     /// A picture file, decoded once.
@@ -345,7 +497,18 @@ impl Media {
     fn clip(&mut self, src: &str) -> Result<&mut Clip, Error> {
         if !self.clips.contains_key(src) {
             let path = self.path(src);
-            let got = self.backend.open_clip(&path).map(|decoder| Clip {
+            let got = match (self.pace, self.frames.get(src)) {
+                (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
+                #[cfg(not(target_arch = "wasm32"))]
+                (_, Some(f)) => ahead::Reader::frames(f.clone()).map(Source::Ahead),
+                (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
+                #[cfg(not(target_arch = "wasm32"))]
+                _ => ahead::Reader::open(self.backend.clone(), path).map(Source::Ahead),
+                #[cfg(target_arch = "wasm32")]
+                _ => unreachable!(),
+            }
+            .map(|decoder| Clip {
+                drawn: 0,
                 decoder,
                 plans: HashMap::new(),
                 last: None,
@@ -360,12 +523,18 @@ impl Media {
 
     /// The frame a clip shows at still `k` of a composition at `fps` (past its end, its last frame). A decimal rate
     /// means the standard one it is near (29.97: 30000/1001).
+    // on the web clips are decoded as asked only: the pace and the frames ahead go unused
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     pub fn still(&mut self, src: &str, k: i64, fps: f64) -> Result<Arc<Picture>, Error> {
         let rate = Rate::from_f64(fps);
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok(p.clone());
         }
+        let (pace, frame) = (self.pace, self.frame);
         let clip = self.clip(src)?;
+        // in view on the frame drawn before this one (or this one): playing on, not coming back after a cut
+        let in_view = clip.drawn + 1 >= frame && clip.last.is_some();
+        clip.drawn = frame;
         let plan = clip
             .plans
             .entry(rate)
@@ -373,14 +542,59 @@ impl Media {
         let Some(&last) = plan.last() else {
             return Err(err(format!("{src} has no video frames")));
         };
-        let index = plan.get(k.max(0) as usize).copied().unwrap_or(last);
+        let k = k.max(0) as usize;
+        let index = plan.get(k).copied().unwrap_or(last);
         if let Some((i, p)) = &clip.last
             && *i == index
         {
             return Ok(p.clone());
         }
-        let p = Arc::new(clip.decoder.frame(index)?);
-        clip.last = Some((index, p.clone()));
+        // the frames the stills after `from` show, past `index`, each once
+        let next = |from: usize| {
+            let mut seen = index;
+            plan.iter().skip(from).copied().filter(move |&i| {
+                let new = i > seen;
+                seen = seen.max(i);
+                new
+            })
+        };
+        let (shown, p) = match &mut clip.decoder {
+            Source::Asked(d) => (index, Arc::new(d.frame(index)?)),
+            #[cfg(not(target_arch = "wasm32"))]
+            Source::Ahead(r) => {
+                // as many ahead as decode at once, and never fewer than the stage reads ahead
+                let depth = AHEAD.max(r.workers);
+                match (pace, &clip.last) {
+                    // a clip coming back into view waits for its frame: the one it showed last time is from
+                    // somewhere else in it, and would flash up wrong
+                    (Pace::Live, Some((last, held))) if in_view => {
+                        let lead = (r.read_ms * rate.num as f64 / rate.den as f64 / 1000.0).ceil()
+                            as usize;
+                        // playing on: read from as far ahead as a decode takes, and this one last, which a paused
+                        // preview, asking for it again, comes to
+                        let ahead = next(k + lead.max(1)).take(depth).chain([index]);
+                        // after a jump (a cut, a seek, going back), read from the frame asked for
+                        let here = || std::iter::once(index).chain(next(k + 1).take(depth));
+                        let got = if *last < index {
+                            r.frame_now(index, ahead)
+                        } else {
+                            r.frame_now(index, here())
+                        };
+                        match got {
+                            Some(shown) => shown,
+                            // nothing there yet: the frame shown stays while the reader goes there, so the drawing
+                            // thread never waits on a seek
+                            None => {
+                                r.ask(here());
+                                (*last, held.clone())
+                            }
+                        }
+                    }
+                    _ => (index, r.frame(index, next(k + 1).take(depth))?),
+                }
+            }
+        };
+        clip.last = Some((shown, p.clone()));
         Ok(p)
     }
 }
@@ -492,6 +706,253 @@ impl Cube {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A clip of `n` frames at 30 fps whose frame i is one pixel of value i, taking `ms` to decode, counting decodes.
+    struct Counted {
+        n: usize,
+        ms: u64,
+        decoded: Arc<std::sync::Mutex<Vec<usize>>>,
+    }
+    struct CountedClip(Timing, u64, Arc<std::sync::Mutex<Vec<usize>>>);
+    impl Backend for Counted {
+        fn name(&self) -> &'static str {
+            "counted"
+        }
+        fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+            Ok(Box::new(CountedClip(
+                at(30.0, self.n),
+                self.ms,
+                self.decoded.clone(),
+            )))
+        }
+    }
+    impl Decoder for CountedClip {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+            std::thread::sleep(std::time::Duration::from_millis(self.1));
+            self.2.lock().unwrap().push(i);
+            Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+        }
+    }
+    fn counted(n: usize, ms: u64, pace: Pace) -> (Media, Arc<std::sync::Mutex<Vec<usize>>>) {
+        let decoded = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let b = Counted {
+            n,
+            ms,
+            decoded: decoded.clone(),
+        };
+        (Media::new(Box::new(b), "/").pace(pace), decoded)
+    }
+    fn shown(m: &mut Media, k: i64, fps: f64) -> u8 {
+        m.still("c.mp4", k, fps).unwrap().pixels[0]
+    }
+
+    #[test]
+    fn an_export_decodes_ahead_and_still_gets_every_frame_once() {
+        let (mut m, decoded) = counted(40, 2, Pace::Every);
+        assert_eq!(shown(&mut m, 0, 30.0), 0);
+        // while frame 0 is drawn, the next ones decode without being asked
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(*decoded.lock().unwrap(), (0..=AHEAD).collect::<Vec<_>>());
+        for k in 1..40 {
+            assert_eq!(shown(&mut m, k, 30.0), k as u8);
+        }
+        // a 30 fps clip in a 60 fps film: each frame twice, decoded once
+        let (mut m, decoded) = counted(10, 0, Pace::Every);
+        for k in 0..20 {
+            assert_eq!(shown(&mut m, k, 60.0), (k / 2) as u8);
+        }
+        assert_eq!(*decoded.lock().unwrap(), (0..10).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn cuts_between_two_places_in_a_clip_decode_each_frame_once() {
+        // twenty cuts of 15 stills, alternating between two runs of the clip: each run decoded once, going back
+        // decoding only frames that were let go, never one still in hand
+        let (mut m, decoded) = counted(500, 1, Pace::Every);
+        for cut in 0..20i64 {
+            let from = if cut % 2 == 0 {
+                10 * cut
+            } else {
+                200 + 10 * cut
+            };
+            for k in from..from + 15 {
+                assert_eq!(shown(&mut m, k, 30.0), k as u8);
+            }
+        }
+        let d = decoded.lock().unwrap();
+        let mut seen = std::collections::HashMap::new();
+        for &i in d.iter() {
+            *seen.entry(i).or_insert(0) += 1;
+        }
+        // frames 10..15 of each even cut are shown again by the next even cut: at most twice each
+        assert!(seen.values().all(|&n| n <= 2), "{seen:?}");
+        assert!(d.len() < 20 * (15 + AHEAD) + 1, "{}", d.len());
+    }
+
+    #[test]
+    fn a_preview_never_waits_on_a_seek() {
+        let (mut m, _) = counted(400, 80, Pace::Live);
+        shown(&mut m, 0, 30.0);
+        for k in 1..5 {
+            shown(&mut m, k, 30.0);
+        }
+        // a cut back to the start and one far ahead: the frame shown stays, at once
+        for k in [0, 300] {
+            let t = std::time::Instant::now();
+            shown(&mut m, k, 30.0);
+            assert!(t.elapsed().as_millis() < 40, "waited {:?}", t.elapsed());
+        }
+        // and the frame asked for comes
+        for _ in 0..50 {
+            if shown(&mut m, 300, 30.0) == (300 % 256) as u8 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("never reached frame 300");
+    }
+
+    #[test]
+    fn a_clip_back_in_view_after_a_cut_shows_its_own_frame_not_the_last_one() {
+        let (mut m, _) = counted(400, 30, Pace::Live);
+        for k in 0..5 {
+            m.next_frame();
+            shown(&mut m, k, 30.0);
+        }
+        // a cut away from it for a few frames, then back to another place in it
+        for _ in 0..3 {
+            m.next_frame();
+        }
+        m.next_frame();
+        assert_eq!(shown(&mut m, 200, 30.0), 200);
+        // while it stays in view, a jump holds the frame shown instead of waiting
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(shown(&mut m, 350, 30.0), 200);
+        assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
+    }
+
+    #[test]
+    fn going_back_decodes_a_frame_let_go_again() {
+        let (mut m, _) = counted(40, 0, Pace::Every);
+        for k in 0..20 {
+            shown(&mut m, k, 30.0);
+        }
+        assert_eq!(shown(&mut m, 3, 30.0), 3);
+        assert_eq!(shown(&mut m, 4, 30.0), 4);
+        assert_eq!(shown(&mut m, 30, 30.0), 30);
+    }
+
+    /// Frames that decode on their own, `ms` each, on `workers` threads, counting how many decode at once.
+    struct Slow {
+        timing: Timing,
+        ms: u64,
+        workers: usize,
+        busy: Arc<(
+            std::sync::atomic::AtomicUsize,
+            std::sync::atomic::AtomicUsize,
+        )>,
+    }
+    struct SlowDecoder(
+        Timing,
+        u64,
+        Arc<(
+            std::sync::atomic::AtomicUsize,
+            std::sync::atomic::AtomicUsize,
+        )>,
+    );
+    impl Frames for Slow {
+        fn timing(&self) -> &Timing {
+            &self.timing
+        }
+        fn decoder(&self) -> Box<dyn Decoder> {
+            Box::new(SlowDecoder(self.timing.clone(), self.ms, self.busy.clone()))
+        }
+        fn workers(&self) -> usize {
+            self.workers
+        }
+    }
+    impl Decoder for SlowDecoder {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+            use std::sync::atomic::Ordering::SeqCst;
+            let now = self.2.0.fetch_add(1, SeqCst) + 1;
+            self.2.1.fetch_max(now, SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(self.1));
+            self.2.0.fetch_sub(1, SeqCst);
+            Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+        }
+    }
+
+    #[test]
+    fn frames_that_decode_on_their_own_keep_up_on_several_threads() {
+        // 16 ms a frame, a frame due every 5 ms: one thread shows about a third of them, four keep up
+        let busy: Arc<(
+            std::sync::atomic::AtomicUsize,
+            std::sync::atomic::AtomicUsize,
+        )> = Arc::default();
+        let slow = Slow {
+            timing: at(30.0, 200),
+            ms: 16,
+            workers: 4,
+            busy: busy.clone(),
+        };
+        let mut m = Media::new(
+            Box::new(Counted {
+                n: 0,
+                ms: 0,
+                decoded: Default::default(),
+            }),
+            "/",
+        )
+        .pace(Pace::Live);
+        m.insert_frames("baked", Arc::new(slow));
+        let mut seen = vec![];
+        for k in 0..200 {
+            seen.push(m.still("baked", k, 30.0).unwrap().pixels[0] as usize);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        let shown = seen.iter().collect::<std::collections::HashSet<_>>().len();
+        assert!(shown > 120, "only {shown} of 200 shown: {seen:?}");
+        assert!(busy.1.load(std::sync::atomic::Ordering::SeqCst) > 1);
+        assert_eq!(m.read_ms("baked").map(|r| r.1), Some(4));
+    }
+
+    #[test]
+    fn a_preview_slower_to_decode_than_to_play_holds_frames_and_never_goes_back() {
+        // 12 ms a frame against 60 stills a second of a 30 fps clip... played at 4 ms a still, decoding cannot keep up
+        let (mut m, decoded) = counted(120, 12, Pace::Live);
+        let mut seen = vec![];
+        let start = std::time::Instant::now();
+        for k in 0..120 {
+            seen.push(shown(&mut m, k, 30.0));
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+        // only the first frame waited for its decode
+        assert!(
+            start.elapsed().as_millis() < 120 * 4 + 1000,
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        assert!(*seen.last().unwrap() > 30, "{seen:?}");
+        // frames that would come too late were skipped, not decoded
+        assert!(decoded.lock().unwrap().len() < 100);
+        // paused, it catches up with the frame asked for
+        for _ in 0..50 {
+            if shown(&mut m, 119, 30.0) == 119 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("never caught up: {seen:?}");
+    }
 
     fn at(fps: f64, n: usize) -> Timing {
         Timing {

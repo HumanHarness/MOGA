@@ -4,7 +4,9 @@
 //! (docs/decisions/studio.md, "Live or baked").
 //!
 //!   moga-baked --list frames.txt --width 3840 --height 2160 --fps 30 [--threads 6] [--loops 1] [--vsync]
-//!   moga-baked --list frames.txt --width 3840 --height 2160 --decode-only
+//!   moga-baked --list frames.txt --width 3840 --height 2160 --decode-only [--fresh]
+//!
+//! `--fresh` decodes every frame into a new buffer with a new Zstandard context, to compare with keeping them.
 //!
 //! `frames.txt` names one frame file per line, in the film's order. As the WebView stage does
 //! (runtime/preview-frames.ts), a read starts only when it can arrive before its frame is due, and never more than
@@ -55,6 +57,11 @@ struct Shared {
     late: AtomicI64,
     next: Mutex<i64>,
     ready: Mutex<HashMap<usize, Option<Decoded>>>,
+    /// Frames a worker has started on, so a miss can say whether its read was late or never started.
+    started: Mutex<std::collections::HashSet<usize>>,
+    /// Pixel buffers the window has uploaded, for the workers to decode into again (`--fresh`: none kept).
+    pool: Mutex<Vec<Vec<u8>>>,
+    fresh: bool,
     wake: Condvar,
     stop: AtomicBool,
 }
@@ -76,6 +83,7 @@ impl Shared {
             if *next < self.files.len() as i64 && *next <= at.max(0) + self.threads as i64 * 2 {
                 let n = *next as usize;
                 *next += 1;
+                self.started.lock().unwrap().insert(n);
                 return Some(n);
             }
             next = self
@@ -89,6 +97,7 @@ impl Shared {
 
 fn worker(s: Arc<Shared>, fps: f64) {
     let mut avg = 0.0f64;
+    let mut decoder = baked::Decoder::new();
     while let Some(n) = s.take() {
         let t0 = Instant::now();
         let path = &s.files[n];
@@ -100,9 +109,16 @@ fn worker(s: Arc<Shared>, fps: f64) {
             .file_name()
             .and_then(|f| f.to_str())
             .unwrap_or("");
+        let mut px = if s.fresh {
+            None
+        } else {
+            s.pool.lock().unwrap().pop()
+        }
+        .unwrap_or_else(|| vec![0u8; s.size]);
         let px = bytes
             .ok()
-            .and_then(|b| baked::decode_timed(name, &b, s.size, &mut steps).ok());
+            .and_then(|b| decoder.decode_into(name, &b, &mut px, &mut steps).ok())
+            .map(|()| px);
         let decode_ms = t1.elapsed().as_secs_f64() * 1e3;
         let total = read_ms + decode_ms;
         avg = if avg == 0.0 {
@@ -140,7 +156,14 @@ struct Run {
 struct Stats {
     shown: usize,
     missed: usize,
+    /// of the missed: due while the window was still drawing an earlier frame, though decoded in time
+    missed_decoded: usize,
+    /// due while its read was still running
+    missed_in_flight: usize,
+    /// due before any worker started its read (too late to start, or every worker busy)
+    missed_not_started: usize,
     unreadable: usize,
+    draw_ms: Vec<f64>,
     read_ms: Vec<f64>,
     decode_ms: Vec<f64>,
     steps: Vec<baked::Steps>,
@@ -355,11 +378,26 @@ impl App {
         self.shared.wake.notify_all();
         let got = {
             let mut ready = self.shared.ready.lock().unwrap();
-            ready.retain(|&k, _| k as i64 >= n);
+            let mut pool = self.shared.pool.lock().unwrap();
+            ready.retain(|&k, d| {
+                if k as i64 >= n {
+                    return true;
+                }
+                self.stats.missed_decoded += 1;
+                if let Some(d) = d.take() {
+                    pool.push(d.px);
+                }
+                false
+            });
             ready.remove(&(n as usize))
         };
         let Some(got) = got else {
             self.stats.missed += 1;
+            if self.shared.started.lock().unwrap().contains(&(n as usize)) {
+                self.stats.missed_in_flight += 1;
+            } else {
+                self.stats.missed_not_started += 1;
+            }
             return Ok(true);
         };
         let Some(d) = got else {
@@ -390,6 +428,10 @@ impl App {
             },
         );
         self.stats.upload_ms.push(t0.elapsed().as_secs_f64() * 1e3);
+        // write_texture copied the pixels: the buffer goes back to the workers
+        if !self.shared.fresh {
+            self.shared.pool.lock().unwrap().push(d.px);
+        }
         let texture = match r.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -435,6 +477,7 @@ impl App {
         self.stats.gpu_ms.push(t1.elapsed().as_secs_f64() * 1e3);
         r.window.pre_present_notify();
         texture.present();
+        self.stats.draw_ms.push(now.elapsed().as_secs_f64() * 1e3);
         Ok(true)
     }
 }
@@ -463,8 +506,10 @@ fn steps(v: &[baked::Steps]) -> serde_json::Value {
 
 /// `--decode-only`: every frame read and decoded on this one thread, one after another, with no window; what one
 /// decode costs when nothing else runs.
-fn decode_alone(files: &[String], size: usize) -> Result<(), String> {
+fn decode_alone(files: &[String], size: usize, fresh: bool) -> Result<(), String> {
     let (mut read, mut all, mut each) = (vec![], vec![], vec![]);
+    let mut decoder = baked::Decoder::new();
+    let mut px = vec![0u8; size];
     for path in files {
         let t = Instant::now();
         let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
@@ -475,13 +520,20 @@ fn decode_alone(files: &[String], size: usize) -> Result<(), String> {
             .unwrap_or("");
         let mut s = baked::Steps::default();
         let t = Instant::now();
-        baked::decode_timed(name, &bytes, size, &mut s).map_err(|e| format!("{path}: {e:?}"))?;
+        if fresh {
+            // a new buffer and Zstandard context for every frame, as before buffers were kept
+            baked::decode_timed(name, &bytes, size, &mut s).map(drop)
+        } else {
+            decoder.decode_into(name, &bytes, &mut px, &mut s)
+        }
+        .map_err(|e| format!("{path}: {e:?}"))?;
         all.push(t.elapsed().as_secs_f64() * 1e3);
         each.push(s);
     }
     let ms = |v: &[f64]| serde_json::json!({ "median": pct(v, 0.5), "p95": pct(v, 0.95) });
     let summary = serde_json::json!({
         "frames": files.len(),
+        "freshBuffers": fresh,
         "readMs": ms(&read),
         "decodeMs": ms(&all),
         "decodeSteps": steps(&each),
@@ -502,6 +554,7 @@ fn run() -> Result<(), String> {
     let (mut list, mut width, mut height, mut fps, mut threads, mut loops, mut vsync) =
         (None::<String>, 0u32, 0u32, 30.0, 6usize, 1usize, false);
     let mut decode_only = false;
+    let mut fresh = false;
     while let Some(a) = args.next() {
         let mut num = || {
             args.next()
@@ -517,6 +570,7 @@ fn run() -> Result<(), String> {
             "--loops" => loops = (num()? as usize).max(1),
             "--vsync" => vsync = true,
             "--decode-only" => decode_only = true,
+            "--fresh" => fresh = true,
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -535,7 +589,7 @@ fn run() -> Result<(), String> {
         return Err(format!("{list} names no frames"));
     }
     if decode_only {
-        return decode_alone(&files, (width * height * 4) as usize);
+        return decode_alone(&files, (width * height * 4) as usize, fresh);
     }
     let shared = Arc::new(Shared {
         files,
@@ -545,6 +599,9 @@ fn run() -> Result<(), String> {
         late: AtomicI64::new(0),
         next: Mutex::new(0),
         ready: Mutex::new(HashMap::new()),
+        started: Mutex::new(Default::default()),
+        pool: Mutex::new(vec![]),
+        fresh,
         wake: Condvar::new(),
         stop: AtomicBool::new(false),
     });
@@ -591,6 +648,11 @@ fn run() -> Result<(), String> {
         "due": shared.files.len() * loops,
         "shown": s.shown,
         "missed": s.missed,
+        "missedDecodedButPassed": s.missed_decoded,
+        "missedInFlight": s.missed_in_flight,
+        "missedNotStarted": s.missed_not_started,
+        "drawMs": ms(&s.draw_ms),
+        "freshBuffers": shared.fresh,
         "unreadable": s.unreadable,
         "readMs": ms(&s.read_ms),
         "decodeMs": ms(&s.decode_ms),
