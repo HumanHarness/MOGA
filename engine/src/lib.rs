@@ -56,6 +56,10 @@ pub struct Prims {
     pub missing: Vec<String>,
 }
 
+/// A layer's clip: the box placed by the affine, its size and its corner radii (top left, top right, bottom right,
+/// bottom left).
+pub type Clip = (Affine, [f32; 2], [f32; 4]);
+
 pub enum Op {
     /// A box: its fill under a border drawn inside its edge, corners rounded (CSS border-box).
     Box(BoxPrim),
@@ -67,7 +71,7 @@ pub enum Op {
     /// `opacity`, inside `clip` (a w × h box placed by the affine) when there is one.
     Push {
         opacity: f32,
-        clip: Option<(Affine, [f32; 2])>,
+        clip: Option<Clip>,
         blend: scene::LayerBlend,
         mask: Option<scene::MaskMode>,
         /// motion blur, in screen pixels
@@ -227,6 +231,7 @@ impl Painter {
                     matrix,
                     opacity,
                     clip,
+                    corners,
                     blend,
                     mask,
                     streak,
@@ -259,7 +264,15 @@ impl Painter {
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
-                            clip: clip.map(|[w, h]| (m, [w as f32, h as f32])),
+                            clip: clip.map(|[w, h]| {
+                                (
+                                    m,
+                                    [w as f32, h as f32],
+                                    corners
+                                        .unwrap_or_default()
+                                        .map(|r| r.clamp(0.0, w.min(h) / 2.0) as f32),
+                                )
+                            }),
                             blend: *blend,
                             mask: *mask,
                             streak,

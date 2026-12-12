@@ -203,6 +203,10 @@ pub enum Item {
         opacity: f64,
         #[serde(default)]
         clip: Option<[f64; 2]>,
+        /// the clip's corners rounded: top left, top right, bottom right, bottom left (CSS overflow: hidden with a
+        /// border-radius)
+        #[serde(default)]
+        corners: Option<[f64; 4]>,
         /// how the layer is laid over what is under it
         #[serde(default)]
         blend: LayerBlend,

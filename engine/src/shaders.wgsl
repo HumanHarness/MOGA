@@ -40,6 +40,7 @@ struct LayerPrim {
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
   clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
+  corners: vec4<f32>, // the clip's radii: top left, top right, bottom right, bottom left
   streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
 };
 
@@ -199,7 +200,7 @@ fn layer_color(in: Out) -> vec4<f32> {
   let l = layers[in.index];
   var k = l.inv_t.w;
   if (l.clip.z > 0.0) {
-    k = k * coverage(rounded(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, 0.0), l.inv_t.z);
+    k = k * coverage(rounded4(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, l.corners), l.inv_t.z);
   }
   if (l.streak.z < 1.5) {
     return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;

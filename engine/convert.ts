@@ -30,7 +30,16 @@ const theme = values.theme ?? top.meta.theme ?? 'light';
 const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
 fs.mkdirSync(out, { recursive: true });
 const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3e'));
-const media = (src: string) => path.relative(out, path.resolve(dir, src.replace(/^\.?\//, '')));
+const known: Record<string, { path?: string }> = (() => {
+  const f = path.join(dir, 'library/media.json');
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+})();
+/** a file the project names (by its path, or "media:<id>" from its library), from where the converted files are */
+const media = (src: string) => {
+  const id = /^media:(.+)$/.exec(src)?.[1];
+  const file = id ? (known[id]?.path ?? src) : src;
+  return path.relative(out, path.resolve(dir, file.replace(/^\.?\//, '')));
+};
 
 /** how far a written value may stray from the frame it stands for */
 const TOLERANCE: Record<string, number> = {
@@ -473,6 +482,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -777,6 +787,92 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
     w.line(depth + 1, `<Ellipse id=${str(id)} x={${num(cx)}} y={${num(cy)}} ${at.join(' ')} fill=${str(`rgba(11, 90, 56, ${alpha})`)} />`);
   }
   w.line(depth, '</Group>');
+}
+
+/**
+ * A <taste-card> from basics, as its component.js draws it: a green Column (its corners round, clipped) with the top
+ * over a foot. The top is a white sheet on which the palette's bands grow in as `fill` goes 0 → 1, beside an "Aa" in
+ * the face; or, given `video`, the film's still filling it with a play button. The foot parts the title and its line
+ * from a link mark. `in` grows the whole card from its top left.
+ */
+function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const W = Number(P(n0).w) || 800,
+    H = Number(P(n0).h) || 460;
+  // the foot is as tall as its padding, the title's line, the gap and the sub's line (lines 1.2 high); the top takes
+  // the rest
+  const title = W * 0.046,
+    sub = W * 0.03;
+  const foot = W * 0.035 * 2 + title * 1.2 + W * 0.008 + sub * 1.2;
+  const top = Math.max(0, H - foot);
+  const v = (n: number) => Math.max(0, Number(a(n, 'in') ?? 1));
+  const look = [attr('scale', v, n0, n1, fps, t0, 1), attr('opacity', (n) => clamp(v(n) * 2), n0, n1, fps, t0, 1), 'originX={0} originY={0}'].filter(Boolean);
+  w.line(
+    depth,
+    `<Column id=${str(l.id)} ${place.join(' ')} w={${num(W)}} h={${num(H)}} radius={${num(Math.min(W * 0.032, H * 0.05))}} fill="#0f9d63" clip ${look.join(' ')}>`,
+  );
+  w.line(depth + 1, `<Group id="top" w={${num(W)}} h={${num(top)}}>`);
+  const video = a(n0, 'video');
+  if (video) {
+    const play = W * 0.13;
+    w.line(depth + 2, `<Image id="still" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} src=${str(media(String(video)))} fit="cover" />`);
+    w.line(depth + 2, `<Group id="play" x={${num(W / 2)}} y={${num(top / 2)}}>`);
+    w.line(depth + 3, `<Ellipse id="disc" w={${num(play)}} h={${num(play)}} fill="rgba(0, 0, 0, 0.55)" />`);
+    w.line(
+      depth + 3,
+      `<Path id="mark" x={${num((-12 * (play * 0.46)) / 24)}} y={${num((-12 * (play * 0.46)) / 24)}} scale={${num((play * 0.46) / 24)}} d="M8 5.5v13l11-6.5z" fill="#fff" />`,
+    );
+    w.line(depth + 2, '</Group>');
+  } else {
+    // its gradient (slate → green → slate) is drawn in the green it passes through
+    w.missing.push({ id: l.id, why: 'taste-card top gradient' });
+    const colors: string[] = Array.isArray(a(n0, 'colors')) && (a(n0, 'colors') as string[]).length ? (a(n0, 'colors') as string[]) : ['#0f9d63'];
+    const px = W * 0.09,
+      py = top * 0.05;
+    const pw = W - 2 * px,
+      ph = top - py;
+    const pad = [pw * 0.06, ph * 0.05];
+    const inner = [pw - 2 * pad[0]!, ph - 2 * pad[1]!];
+    // the bands take 1.2 shares of the sheet's width and the specimen 1, 6% apart
+    const bw = ((inner[0]! - pw * 0.06) * 1.2) / 2.2;
+    const gap = inner[1]! * 0.05;
+    const bh = (inner[1]! - gap * (colors.length - 1)) / colors.length;
+    const f = (n: number) => clamp(Number(a(n, 'fill') ?? 1)) * (colors.length + 0.5);
+    w.line(depth + 2, `<Rect id="ground" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} fill="#19815c" />`);
+    w.line(
+      depth + 2,
+      `<Row id="paper" x={${num(W / 2)}} y={${num(py + ph / 2)}} w={${num(pw)}} h={${num(ph)}} paddingX={${num(pad[0]!)}} paddingY={${num(pad[1]!)}} gap={${num(pw * 0.06)}} fill="#fff" radius={10} radiusBottomLeft={0} radiusBottomRight={0}>`,
+    );
+    w.line(depth + 3, `<Column id="bands" w={${num(bw)}} h={${num(inner[1]!)}} gap={${num(gap)}} align="start">`);
+    colors.forEach((col, i) => {
+      const bwAt = attr('w', (n) => clamp(f(n) - i) * bw, n0, n1, fps, t0);
+      w.line(depth + 4, `<Rect id=${str(`b${i}`)} ${bwAt} h={${num(bh)}} radius={6} fill=${str(String(col))} stroke="rgba(0, 0, 0, 0.08)" strokeWidth={1} />`);
+    });
+    w.line(depth + 3, '</Column>');
+    w.line(depth + 3, `<Column id="spec" align="start">`);
+    w.line(depth + 4, `<Text id="aa" text="Aa" font="Inter" size={${num(W * 0.13)}} weight={600} letterSpacing={-0.04} color="#1c1c22" />`);
+    const face = String(a(n0, 'font') ?? '');
+    if (face) w.line(depth + 4, `<Text id="face" y={${num(W * 0.02)}} text=${str(face)} font="Inter" size={${num(W * 0.032)}} color="#8e8e93" />`);
+    w.line(depth + 3, '</Column>');
+    w.line(depth + 2, '</Row>');
+  }
+  w.line(depth + 1, '</Group>');
+  const mark = W * 0.055;
+  w.line(depth + 1, `<Row id="foot" w={${num(W)}} h={${num(foot)}} paddingX={${num(W * 0.05)}} justify="between">`);
+  w.line(depth + 2, `<Column id="words" gap={${num(W * 0.008)}} align="start">`);
+  w.line(depth + 3, `<Text id="title" text=${str(String(a(n0, 'title') ?? ''))} font="Inter" size={${num(title)}} weight={500} color="#fff" />`);
+  w.line(depth + 3, `<Text id="sub" text=${str(String(a(n0, 'sub') ?? ''))} font="Inter" size={${num(sub)}} color="#fff" opacity={0.8} />`);
+  w.line(depth + 2, '</Column>');
+  w.line(depth + 2, `<Group id="link" w={${num(mark)}} h={${num(mark)}}>`);
+  w.line(
+    depth + 3,
+    `<Path id="chain" scale={${num(mark / 24)}} d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" stroke="#fff" strokeWidth={2} />`,
+  );
+  w.line(depth + 2, '</Group>');
+  w.line(depth + 1, '</Row>');
+  w.line(depth, '</Column>');
 }
 
 /** Points along a Catmull-Rom curve through pts, SPAN per span, as core/depth.ts smooth draws a line in depth. */

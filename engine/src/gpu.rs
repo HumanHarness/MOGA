@@ -81,6 +81,8 @@ struct LayerData {
     inv_t: [f32; 4],
     bounds: [f32; 4],
     clip: [f32; 4],
+    /// the clip's corner radii: top left, top right, bottom right, bottom left
+    corners: [f32; 4],
     /// motion blur: the move (x, y, screen px) and how many copies along it
     streak: [f32; 4],
 }
@@ -577,7 +579,7 @@ impl Renderer {
                     blur,
                 } => {
                     let l = match clip {
-                        Some((m, [cw, ch])) => {
+                        Some((m, [cw, ch], radii)) => {
                             let k = m.as_coeffs();
                             let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt().max(1e-6);
                             let rect = m
@@ -599,6 +601,7 @@ impl Renderer {
                                     full,
                                 ),
                                 clip: [*cw, *ch, 1.0, 0.0],
+                                corners: *radii,
                                 streak: [0.0; 4],
                             }
                         }
@@ -607,6 +610,7 @@ impl Renderer {
                             inv_t: [0.0, 0.0, 1.0, *opacity],
                             bounds: full,
                             clip: [0.0; 4],
+                            corners: [0.0; 4],
                             streak: [0.0; 4],
                         },
                     };
@@ -709,6 +713,7 @@ impl Renderer {
                                 inv_t: [0.0; 4],
                                 bounds: region,
                                 clip: [0.0; 4],
+                                corners: [0.0; 4],
                                 streak: [dir[0], dir[1], o.blur, n],
                             });
                         }

@@ -911,7 +911,8 @@ const GROUP: &[Spec] = &[
 ];
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
 /// `gap` between them (a child as long as zero takes its gap with it), `padding` around them, `justify` along the line
-/// and `align` across it ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
+/// ("start", "center", "end" or "between", which parts them evenly across the room left) and `align` across it
+/// ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
 /// `stroke` and `radius` behind them, and `clip` keeps them inside its box; it turns and scales about `originX`, `originY` (shares of its box, ½ by
 /// default). Each child keeps its own x and y as a nudge from where it is laid.
 const ROW: &[Spec] = &[
@@ -3684,7 +3685,7 @@ impl Node {
             .collect();
         // each gap before a child shrinks with it as it shrinks below the gap, so one growing from nothing parts its
         // neighbours smoothly (Caddis's collapsing gutters)
-        let gaps: Vec<f64> = kids
+        let mut gaps: Vec<f64> = kids
             .iter()
             .enumerate()
             .map(|(i, (_, size, _))| {
@@ -3709,9 +3710,15 @@ impl Node {
             "end" => 1.0,
             _ => 0.5,
         };
-        let (justify, align) = (at("justify", "start"), at("align", "center"));
-        let mut pos =
-            -size[main] / 2.0 + pads[main] + (size[main] - 2.0 * pads[main] - content) * justify;
+        let (mut justify, align) = (at("justify", "start"), at("align", "center"));
+        // between: the room left over parts the children evenly, the first at the start and the last at the end
+        let free = size[main] - 2.0 * pads[main] - content;
+        if self.str("justify").as_deref() == Some("between") && kids.len() > 1 && free > 0.0 {
+            let share = free / (kids.len() - 1) as f64;
+            gaps.iter_mut().skip(1).for_each(|g| *g += share);
+            justify = 0.0;
+        }
+        let mut pos = -size[main] / 2.0 + pads[main] + free * justify;
         let slots = kids
             .iter()
             .zip(&gaps)
@@ -3765,6 +3772,7 @@ impl Node {
                             matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
                             opacity: 1.0,
                             clip: None,
+                            corners: None,
                             blend: Default::default(),
                             mask: None,
                             streak: None,
@@ -3864,6 +3872,9 @@ impl Node {
                     ],
                     opacity: place.opacity,
                     clip: self.bool("clip").then_some([w, h]),
+                    corners: self
+                        .bool("clip")
+                        .then(|| self.corners(t).unwrap_or([self.num("radius", t, 0.0); 4])),
                     blend: Default::default(),
                     mask: None,
                     streak: None,
@@ -3956,6 +3967,7 @@ impl Node {
                         place.opacity
                     },
                     clip,
+                    corners: None,
                     blend,
                     mask,
                     streak: None,
@@ -3981,6 +3993,7 @@ impl Node {
                     matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
                     opacity: place.opacity,
                     clip: None,
+                    corners: None,
                     blend: Default::default(),
                     mask: None,
                     streak: None,
@@ -4051,6 +4064,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             ],
             opacity: 1.0,
             clip: None,
+            corners: None,
             blend: Default::default(),
             mask: None,
             streak: None,
@@ -4073,6 +4087,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,
+                corners: None,
                 blend: Default::default(),
                 mask: None,
                 streak,
@@ -4535,6 +4550,29 @@ export default (
         );
         // placed in the row's box from (0, 0)
         assert_eq!(boxes[1].1, 25.0);
+    }
+
+    #[test]
+    fn between_parts_a_rows_children_evenly() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Row id="r" w={300} justify="between">
+      <Rect id="a" w={50} h={20} fill="#000" />
+      <Rect id="b" w={50} h={20} fill="#000" />
+      <Rect id="z" w={50} h={20} fill="#000" />
+    </Row>
+  </Composition>
+);"##;
+        let f = compile(src).comp.unwrap().frame(0.0);
+        let xs: Vec<f64> = f
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { place, .. } => Some(place.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(xs, vec![25.0, 150.0, 275.0]);
     }
 
     #[test]
