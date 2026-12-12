@@ -27,6 +27,10 @@ const KEYS = {
   },
 } as const;
 
+/** A point { x, y } in pixels. */
+const point = <D extends string>(description: D) =>
+  ({ type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } }, description }) as const;
+
 export const editFields = {
   composition: timeFields.composition,
   base: {
@@ -215,6 +219,33 @@ export const timelineEditInputs = {
       row: { type: 'string', description: 'Layer compositions: the element they go just above (default on top)' },
     },
   },
+  transform_elements: {
+    type: 'object',
+    required: ['composition', 'elements', 'at'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      elements: editFields.elements,
+      at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
+      move: point('Frame pixels to move by'),
+      scale: { type: 'number', exclusiveMinimum: 0, description: 'A factor to scale by, around pivot' },
+      rotate: { type: 'number', description: 'Degrees to turn by (clockwise), around pivot' },
+      pivot: point('Frame pixels scale and rotate go around (default: each element’s own anchor)'),
+      anchor: point('One element: its anchor’s new place in its own pixels; it does not move on the frame'),
+      spaces: {
+        type: 'object',
+        additionalProperties: { type: 'array', items: { type: 'number' }, minItems: 6, maxItems: 6 },
+        description:
+          'By element: the map [a, b, c, d, e, f] from the space its x and y are in to frame pixels (a preview renderer’s box says it; a camera’s at its depth): move and pivot are worked out in it. Default: the frame’s own',
+      },
+      size: {
+        type: 'object',
+        required: ['w', 'h'],
+        properties: { w: { type: 'number' }, h: { type: 'number' } },
+        description: 'With anchor, for an element that sizes itself (a text): its size as drawn, whose centre its anchor is now',
+      },
+    },
+  },
   add_track: {
     type: 'object',
     required: ['composition'],
@@ -376,6 +407,7 @@ export type TimelineEditResults = {
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
   add_elements: { elements: TimedElement[]; compositions?: string[]; tracks?: string[] };
+  transform_elements: { elements: string[] };
   add_track: { track: string; tracks: string[] };
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };

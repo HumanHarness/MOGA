@@ -861,6 +861,16 @@ preview.tool_lasso:
   de: 'Lasso-Auswahl'
   fr: 'Sélection au lasso'
   pt: 'Seleção de laço'
+preview.transform_box:
+  en: 'Transform box: drag to move, a handle to scale, outside a corner to rotate, ⌘ or Ctrl and the anchor to move the anchor'
+  zh: '变换框：拖动移动，拖手柄缩放，拖角外旋转，按住 ⌘ 或 Ctrl 拖锚点移动锚点'
+  zh-Hant: '變換框：拖動移動，拖控點縮放，拖角外旋轉，按住 ⌘ 或 Ctrl 拖錨點移動錨點'
+  ja: '変形ボックス：ドラッグで移動、ハンドルで拡大縮小、角の外側で回転、⌘ または Ctrl を押しながらアンカーでアンカーを移動'
+  ko: '변형 상자: 드래그해 이동, 핸들로 크기 조절, 모서리 바깥으로 회전, ⌘ 또는 Ctrl을 누른 채 기준점을 끌어 기준점 이동'
+  es: 'Caja de transformación: arrastra para mover, un tirador para escalar, fuera de una esquina para girar, ⌘ o Ctrl y el ancla para moverla'
+  de: 'Transformationsrahmen: ziehen zum Verschieben, ein Griff zum Skalieren, außerhalb einer Ecke zum Drehen, ⌘ oder Strg und den Ankerpunkt zum Versetzen'
+  fr: 'Cadre de transformation : glisser pour déplacer, une poignée pour redimensionner, hors d’un coin pour pivoter, ⌘ ou Ctrl et l’ancre pour la déplacer'
+  pt: 'Caixa de transformação: arraste para mover, uma alça para escalar, fora de um canto para girar, ⌘ ou Ctrl e a âncora para movê-la'
 preview.media_coming:
   en: '%{n} media files used here are still downloading (%{pct}). What shows them fills in once they are in.'
   zh: '这里用到的 %{n} 个素材还在下载（%{pct}），下载完画面会自动补上。'

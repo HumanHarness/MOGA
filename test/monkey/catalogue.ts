@@ -245,6 +245,17 @@ const sources = (s: Scope, e: Layer) => {
   ].filter((v) => v !== e.props?.src);
 };
 
+/** What the transform box offers to change: an element of the composition itself (not in a group), drawn at its start,
+ * whose place no motion preset or path moves. */
+const transformable = (s: Scope, e: Layer) =>
+  !s.doc.sequence &&
+  (s.doc.elements ?? []).includes(e) &&
+  !e.elements &&
+  !e.motion?.length &&
+  !(e as { path?: unknown }).path &&
+  typeof e.start !== 'string' &&
+  (endOf(s, e) - sec(e.start)) * Number(s.doc.meta!.fps) >= 1;
+
 export const OPERATIONS: readonly Operation[] = [
   {
     category: 'property',
@@ -254,7 +265,22 @@ export const OPERATIONS: readonly Operation[] = [
     make: (s, e, r) => {
       const kind = kindOf(e!);
       const prop = pick(r, settable(kind));
-      return edit(s, e!, { props: { [prop]: other(r, valuesFor(kind, prop)!, e!.props?.[prop]) } });
+      const now = e!.props?.[prop];
+      const v = other(r, valuesFor(kind, prop)!, now);
+      // where the transform box can, as it does: its place moved, scaled or turned on the frame at the element's start
+      // (transform_elements, docs/decisions/timeline.md §7.19), a keyframe there when the value has keyframes
+      if (typeof now === 'number' && typeof v === 'number' && now !== 0 && transformable(s, e!)) {
+        const change =
+          prop === 'x' || prop === 'y'
+            ? { move: { x: prop === 'x' ? v - now : 0, y: prop === 'y' ? v - now : 0 } }
+            : prop === 'scale'
+              ? { scale: v / now }
+              : prop === 'rotate'
+                ? { rotate: v - now }
+                : null;
+        if (change) return { op: 'transform_elements', input: { composition: s.name, elements: [e!.id], at: sec(e!.start), ...change } };
+      }
+      return edit(s, e!, { props: { [prop]: v } });
     },
   },
   {
