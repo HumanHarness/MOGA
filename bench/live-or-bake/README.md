@@ -123,6 +123,16 @@ The film is `examples/sample` › `moga-promo`: 1920 × 1080, 60 fps, 94.3 s. A 
 
 That finds exactly the seconds that drop frames: 6 and 89, plus 7 once at `fast`, which the rule then keeps heavy until two light passes. Baking them takes 15.5–17.2 MiB.
 
+**PR 1054 now counts skipped frames, and the stage agrees with my count.** Commit ca0f714a on PR 1054's branch turns heavy on the frames the film's clock skipped (more than a tenth of them, `HEAVY_SKIPS` in `studio/features/pace-book.ts`) rather than on the gaps in ms. I merged it in and replayed the promo the same way ([live-promo-skips.json](live-promo-skips.json)). The stage's `pace` now carries `skipped`, and for every second of every pass it equals 60 minus the frames I saw drawn.
+
+| Motion | Pass 1 skipped (second: skipped / 60) | Pass 2 skipped                                                             | Heavy by the new rule | Disk of those (MiB) |
+| ------ | ------------------------------------- | -------------------------------------------------------------------------- | --------------------- | ------------------: |
+| `fast` | 6: 13, 89: 8; at most 2 elsewhere     | 6: 13, 89: 9; at most 2 elsewhere                                          | 6, 89                 |                15.5 |
+| `full` | 6: 13, 89: 8; 0 elsewhere             | 6: 13, 55: 9, 85: 17, 87: 11, 89: 12; 3–6 in ten seconds between 56 and 92 | 6, 55, 85, 87, 89     |               117.2 |
+
+- At `fast`, and in the first `full` pass, the rule finds exactly seconds 6 and 89. The depth-of-field push (44–49 s) skipped 0 frames in every pass.
+- The second `full` pass drew 5532 frames against 5630 in the first. From 55 s on it skipped frames in seconds that the three passes before played clean. The 1-minute load was 3.6 when the pass ended. I take it to be something else on the machine competing for it, but I did not catch what. The rule did what it says: seconds 55, 85 and 87 went heavy on that one pass, and would need two light passes to go back.
+
 | Disk (MiB)                                           | `fast` | `full` |
 | ---------------------------------------------------- | -----: | -----: |
 | The whole film, as frame preview bakes it today      |  592.0 |  623.3 |

@@ -82,7 +82,7 @@ async function pass(fps) {
   };
   // the stage's own timing of each second played live (runtime/frame-pace.ts), where the stage sends it
   const pace = [];
-  const paced = (m) => m.type === 'pace' && pace.push({ second: m.second, frames: m.frames, p95Ms: m.p95Ms, fps: m.fps });
+  const paced = (m) => m.type === 'pace' && pace.push({ second: m.second, frames: m.frames, skipped: m.skipped, p95Ms: m.p95Ms, fps: m.fps });
   heard.add(time);
   heard.add(paced);
   post({ type: 'play', t: 0 });

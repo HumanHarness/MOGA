@@ -158,11 +158,24 @@ const classes = runs.map((r) => ({
       }
     : null,
 }));
-// ---- the sample's promo film (live-promo.json, promo-disk-*.json): per second, my frame time and the stage's own
-// "pace" (runtime/frame-pace.ts), classed by PR 1054's rule (studio/features/pace-book.ts record, fed the passes in
-// order as the Studio would hear them) and by the three classes above
-const { record } = await import('../../studio/features/pace-book.ts');
-const promoLive = fs.existsSync(path.join(here, 'live-promo.json')) ? read('live-promo.json').report : [];
+// ---- the sample's promo film (live-promo*.json, promo-disk-*.json): per second, my frame time, the frames the film's
+// clock skipped, and the stage's own "pace" (runtime/frame-pace.ts), each fed pass by pass, as the Studio hears them,
+// into a book that turns a second heavy at once and light only after BACK_TO_LIGHT light passes
+// (studio/features/pace-book.ts). Two rules: PR 1054's first (the gaps' p95 over 1.5 frame budgets, the stage's
+// p95Ms) and its second (more than HEAVY_SKIPS of the frames skipped, studio/features/pace-book.ts record).
+const { record, HEAVY_SKIPS, BACK_TO_LIGHT } = await import('../../studio/features/pace-book.ts');
+/** A book with the same turns as pace-book.ts, for any test of heavy. */
+function judge(book, second, heavy) {
+  const was = book.get(second);
+  if (heavy) return (book.set(second, { pace: 'heavy', light: 0 }), 'heavy');
+  if (was?.pace === 'heavy') {
+    const light = was.light + 1;
+    const pace = light >= BACK_TO_LIGHT ? 'light' : 'heavy';
+    book.set(second, { pace, light: pace === 'light' ? 0 : light });
+    return pace;
+  }
+  return (book.set(second, { pace: 'light', light: 0 }), 'light');
+}
 const promoDisk = Object.fromEntries(
   fs
     .readdirSync(here)
@@ -172,67 +185,60 @@ const promoDisk = Object.fromEntries(
       return [d.motion, d];
     }),
 );
-const promo = promoLive.map((l) => {
+const promoRun = (file, l) => {
   const { fps, frames } = l;
   const seconds = Math.ceil(frames / fps);
-  const paceBook = new Map(),
-    mineBook = new Map();
+  const books = { gapRule: new Map(), skipRule: new Map(), mineGap: new Map(), mineSkip: new Map() };
   const per = [];
   for (let s = 0; s < seconds; s++) {
+    const inSecond = Math.min(fps, frames - s * fps);
     const passes = l.passes.map((p) => {
       const rows = p.frames.filter((row) => Math.floor(row[0] / fps) === s);
       const pace = p.pace.find((x) => x.second === s);
       return {
         drawn: rows.length,
+        skipped: Math.max(0, inSecond - rows.length),
         p95: round(
           quantile(
             rows.map((row) => frameMs(row, l.refreshMs)),
             0.95,
           ),
         ),
-        paceP95: pace?.p95Ms ?? null,
+        pace: pace ? { frames: pace.frames, skipped: pace.skipped ?? null, p95Ms: pace.p95Ms } : null,
       };
     });
-    let pace, mine;
+    const cls = {};
     for (const x of passes) {
-      if (x.paceP95 != null) pace = record(paceBook, s, x.paceP95, fps).pace;
-      mine = record(mineBook, s, x.p95, fps).pace;
+      if (x.pace) cls.gapRule = judge(books.gapRule, s, x.pace.p95Ms > (1.5 * 1000) / fps);
+      if (x.pace?.skipped != null) cls.skipRule = record(books.skipRule, s, x.pace.frames, x.pace.skipped).pace;
+      cls.mineGap = judge(books.mineGap, s, x.p95 > (1.5 * 1000) / fps);
+      cls.mineSkip = judge(books.mineSkip, s, x.skipped > HEAVY_SKIPS * inSecond);
     }
     const all = l.passes.flatMap((p) => p.frames.filter((row) => Math.floor(row[0] / fps) === s).map((row) => frameMs(row, l.refreshMs)));
     const d = promoDisk[l.motion]?.seconds.find((x) => x.s === s);
-    per.push({
-      s,
-      passes,
-      paceClass: pace,
-      mineClass1054: mine,
-      mineClass3: classify(quantile(all, 0.95), fps),
-      bytes: d?.bytes ?? null,
-      bakeMs: d?.ms ?? null,
-    });
+    per.push({ s, passes, ...cls, mineClass3: classify(quantile(all, 0.95), fps), bytes: d?.bytes ?? null, bakeMs: d?.ms ?? null });
   }
-  const sum = (keep) => per.reduce((n, x) => n + (keep(x) ? (x.bytes ?? 0) : 0), 0);
-  const count = (k, v) => per.filter((x) => x[k] === v).length;
+  const heavy = (k) => per.filter((x) => x[k] === 'heavy').map((x) => x.s);
+  const MiBOf = (k) => MiB(per.reduce((n, x) => n + (x[k] === 'heavy' ? (x.bytes ?? 0) : 0), 0));
+  const rules = ['gapRule', 'skipRule', 'mineGap', 'mineSkip'].filter((k) => per.some((x) => x[k]));
   return {
+    file,
     motion: l.motion,
     fps,
     refreshMs: l.refreshMs,
     seconds: per.length,
     drawnPerPass: l.passes.map((p) => p.frames.length),
-    paceHeavy: count('paceClass', 'heavy'),
-    mineHeavy1054: count('mineClass1054', 'heavy'),
+    heavy: Object.fromEntries(rules.map((k) => [k, heavy(k)])),
     mine3: Object.fromEntries(CLASSES.map((c) => [c, per.filter((x) => x.mineClass3 === c).map((x) => x.s)])),
-    paceP95: { median: round(median(per.flatMap((x) => x.passes.map((p) => p.paceP95)).filter((v) => v != null))) },
-    diskMiB: promoDisk[l.motion]
-      ? {
-          all: MiB(sum(() => true)),
-          heavyByPace1054: MiB(sum((x) => x.paceClass === 'heavy')),
-          heavyByFrameTime3: MiB(sum((x) => x.mineClass3 === 'heavy')),
-          heavyOrEdgeByFrameTime3: MiB(sum((x) => x.mineClass3 !== 'light')),
-        }
-      : null,
+    diskMiB: promoDisk[l.motion] ? { all: MiB(per.reduce((n, x) => n + (x.bytes ?? 0), 0)), ...Object.fromEntries(rules.map((k) => [k, MiBOf(k)])) } : null,
     perSecond: per,
   };
-});
+};
+const promo = fs
+  .readdirSync(here)
+  .filter((f) => /^live-promo.*\.json$/.test(f))
+  .sort()
+  .flatMap((f) => read(f).report.map((l) => promoRun(f, l)));
 const summary = { classes, disk, trial, promo, runs };
 fs.writeFileSync(path.join(here, 'summary.json'), JSON.stringify(summary, null, 1) + '\n');
 console.log(JSON.stringify({ classes, disk, trial, promo: promo.map((p) => ({ ...p, perSecond: undefined })) }, null, 1));
