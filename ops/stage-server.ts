@@ -17,6 +17,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
 import { REPO, type Project } from './project.ts';
 import { readFrame } from './preview-rgba.ts';
+import { stageFrameBytes } from './memory.ts';
 import { stageDocAt } from './review.ts';
 
 type Res = ServerResponse;
@@ -172,6 +173,11 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       (e: Error) => json(res, 500, { ok: false, error: e.message }),
     );
     return true;
+  }
+  // what the stage may hold of decoded preview frames, from MOGA's one memory budget (ops/memory.ts)
+  if (u.pathname === '/memory') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
+    return (res.end(JSON.stringify({ frames: stageFrameBytes() })), true);
   }
   // Only immutable, checksummed preview frames. Decompression stays bounded by the capture budget.
   const raw = /^\/baked\/rgba\/([0-9a-f]{64})$/.exec(u.pathname);

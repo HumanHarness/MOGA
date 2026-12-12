@@ -63,6 +63,12 @@ export const machineGiB = (): number => {
 /** The GiB MOGA's drawing may take: the person's cap, else half of the machine's. */
 export const memoryBudget = (): number => memoryCap() || machineGiB() / 2;
 
+/** The bytes the stage may hold of decoded preview frames (runtime/preview-frames.ts, the RAM ring of the frame
+ * preview): as WeftCut's frame cache, an eighth of the budget, at least 128 MiB and at most 512 MiB. Part of the Studio's
+ * own share (UI_GIB), so a smaller cap in Settings shrinks it with everything else. The stage asks its server
+ * (ops/stage-server.ts /memory) and halves it again after its page was ended while playing (runtime/frame-budget.ts). */
+export const stageFrameBytes = (budget = memoryBudget()): number => Math.round(Math.min(512, Math.max(128, (budget * 1024) / 8)) * 2 ** 20);
+
 /** How many drawing pages of a kind may run at once, up to `want`: as many as the budget holds past the Studio's share
  * and the engine's, at least one. */
 export const pagesFor = (want: number, kind: PageKind = 'page', budget = memoryBudget()): number =>
