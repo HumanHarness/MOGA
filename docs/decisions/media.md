@@ -80,8 +80,10 @@ exactly is decided by the engine's comparison with the stage.
   and the picture path in `gpu.rs` (`Kind::Picture`, its textures), `moga-media`, `media-check.ts`,
   `encode-compare.ts`, and `ops/render.ts`'s engine route.
 - The engine work owns everything else in `engine/` and how its window enters the Studio.
-- The live-or-bake work owns the stage's read-ahead and baked frames (`runtime/frame-budget.ts`, `ops/registry/bake*`);
-  rendering owns `runtime/preview-frames.ts`.
+- The live-or-bake work owns the stage's read-ahead and baked frames (`runtime/preview-frames.ts`,
+  `runtime/frame-budget.ts`, `ops/preview-rgba.ts`, `ops/registry/bake*`). Its rule for read-ahead, which the engine
+  mirrors: keep a running average of how long one read takes, and while playing start reads only for frames at least
+  that far ahead of the playhead; drop reads for frames the playhead has passed.
 
 ## Backlog (in order)
 
