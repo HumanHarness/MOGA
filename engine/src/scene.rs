@@ -150,6 +150,27 @@ pub enum Item {
         /// a caret after the last character shown, at this opacity
         #[serde(default)]
         caret: f64,
+        /// its lines this many times its size apart (none: 1.15)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_height: Option<f64>,
+        /// each unit drawn only inside its own line's box (0.06em more above, 0.14em below), so a unit moved down by
+        /// its `dy` rises out of a mask as the stage's masked lines do
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unit_mask: bool,
+        /// its lines balanced (CSS text-wrap: balance): as many as at its width, each as near the others' length
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        balance: bool,
+        /// its box only as wide as its longest line, up to `w` (CSS width: fit-content)
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hug: bool,
+        /// a run of it (bytes from, to) marked: drawn in `mark_color` mixed in by `mark_progress`, underlined 0.09em
+        /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark: Option<[usize; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_color: Option<String>,
+        #[serde(default)]
+        mark_progress: f64,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
