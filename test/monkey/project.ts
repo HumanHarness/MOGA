@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
 import { monkeyHub } from './hub.ts';
+import { linkedVideos, sitePage } from './outside-world.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
 import { ASSETS, CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS, SITES, UPSTREAM_CARD } from './fixture.ts';
@@ -101,10 +102,14 @@ export async function monkeyProject(media: Media) {
   await registry.run('put_token', { ref: '{brand.a}', value: '#00838f', type: 'color' }, up);
   await registry.run('put_token', { ref: '{up.ink}', value: '#4e342e', type: 'color' }, up);
   await registry.run('put_composition', { name: 'logo-card', composition: UPSTREAM_CARD }, up);
+  const { dir: linkedDir, ...outer } = linkedVideos();
+  const page = await sitePage();
   const elsewhere = {
     upstream: ((await registry.run('open_project', { dir: upDir }, ctx)) as { id: string }).id,
     package: pkg,
     hub: await monkeyHub(),
+    ...outer,
+    site: page.url,
   };
   // Undo never takes the fixture back: undoing its first change would delete the film, which no step may.
   const setup = new Set(((await registry.run('history', { limit: 20 }, ctx)) as { id: string }[]).map((c) => c.id));
@@ -228,8 +233,15 @@ export async function monkeyProject(media: Media) {
           const st = fs.statSync(path.join(dir, f));
           return `${f}=${st.size}-${Math.round(st.mtimeMs)}`;
         }),
+        // the linked video, wherever it is now
+        ...elsewhere.linked.map((f) => {
+          const st = fs.statSync(f, { throwIfNoEntry: false });
+          return `${f}=${st ? `${st.size}-${Math.round(st.mtimeMs)}` : 'none'}`;
+        }),
       ].join('\0'),
     tracked,
+    /** The linked video's two places outside the project (none without ffmpeg). */
+    linked: elsewhere.linked,
     /** Picks and runs one random enabled operation; a refused one throws, labelled. */
     async step(r: Rand, i: number): Promise<{ operation: Operation; element?: Layer; step: Step; label: string }> {
       const history = (await registry.run('undo_state', {}, ctx)) as { undo: { id: string } | null; redo: unknown };
@@ -244,6 +256,7 @@ export async function monkeyProject(media: Media) {
         assets: assets(),
         bundles,
         elsewhere,
+        references: (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).references ?? []) as string[],
         held: ['assets', 'library/templates']
           .flatMap((d) => (fs.existsSync(path.join(dir, d)) ? fs.readdirSync(path.join(dir, d)).map((f) => fs.readFileSync(path.join(dir, d, f), 'utf8')) : []))
           .join('\n'),
@@ -274,6 +287,9 @@ export async function monkeyProject(media: Media) {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.rmSync(out, { recursive: true, force: true });
       fs.rmSync(upDir, { recursive: true, force: true });
+      fs.rmSync(linkedDir, { recursive: true, force: true });
+      page.close();
+      void ctx.renderer.close();
     },
   };
 }
@@ -282,17 +298,17 @@ export async function monkeyProject(media: Media) {
 function outside(dir: string, o: Outside) {
   if ('write' in o) {
     // a file written again under its name, padded to another size, so its stamp changes within a millisecond too
-    const f = path.join(dir, o.write);
+    const f = path.resolve(dir, o.write);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     const data = Buffer.from(o.data, 'base64');
     const was = fs.statSync(f, { throwIfNoEntry: false })?.size;
     fs.writeFileSync(f, Buffer.concat([data, Buffer.from(data.length === was ? ' ' : '')]));
     return;
   }
-  const from = path.join(dir, o.from);
+  const from = path.resolve(dir, o.from);
   if (o.to === null) fs.rmSync(from);
   else {
-    fs.mkdirSync(path.dirname(path.join(dir, o.to)), { recursive: true });
-    fs.renameSync(from, path.join(dir, o.to));
+    fs.mkdirSync(path.dirname(path.resolve(dir, o.to)), { recursive: true });
+    fs.renameSync(from, path.resolve(dir, o.to));
   }
 }

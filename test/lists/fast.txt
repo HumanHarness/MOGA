@@ -144,6 +144,7 @@ test/live-sync-fail.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
 test/live-sync-restart.test.ts
+test/live-sync-watch.test.ts
 test/live-sync.test.ts
 test/live-view.test.ts
 test/locales.test.ts

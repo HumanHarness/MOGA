@@ -9,7 +9,9 @@ import { SITES } from './fixture.ts';
 
 const COMPOSITIONS = (s: Scope) => Object.keys(s.docs);
 /** The media set_media_info describes: pictures, videos and sounds (not colour looks or scripts). */
-const described = (s: Scope) => Object.keys(s.table).filter((id) => !/\.(cube|js)$/.test(s.table[id]!.path));
+/** The media files that can say what they are: pictures, video and sound under media/ (a linked video is no file of the
+ * Marketplace's, so it says nothing). */
+const described = (s: Scope) => Object.keys(s.table).filter((id) => s.table[id]!.path.startsWith('media/') && !/\.(cube|js)$/.test(s.table[id]!.path));
 const ITEMS = (s: Scope) => [
   ...COMPOSITIONS(s).map((name) => ({ kind: 'composition', name })),
   ...Object.keys(s.assets).map((name) => ({ kind: 'asset', name })),

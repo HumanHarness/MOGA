@@ -26,7 +26,7 @@ import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
 import { putCompositionFiles } from './separate-compositions.ts';
 import { projectSchemas, stageComponents } from './components.ts';
 import { lookedIn, mediaIds, mediaTable, mediaTableFile, resolveMedia } from './media-ids.ts';
-import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
+import type { Asset, Compiled, Components, Doc, Layer, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
 export const REPO = path.resolve(import.meta.dirname, '..');
@@ -262,7 +262,32 @@ export class Project {
   }
   /** A doc as the stage takes it: the project components it uses carried in it, its files by their current paths. */
   withStage(doc: Doc): Doc {
-    return resolveMedia(this.dir, this.withStageComponents(doc));
+    return this.onlyLinked(resolveMedia(this.dir, this.withStageComponents(doc)));
+  }
+  /** A video elsewhere on disk is served only while it is linked (stage-server.ts, /footage): one that is not, the stage
+   * draws nothing of, so its doc names none, and its frames' keys change when it is linked or let go. A path from the
+   * project's own folder (/media/…) is the project's, there yet or still to come. */
+  private onlyLinked(doc: Doc): Doc {
+    const linked = (this.config.references ?? []).map((r) => path.resolve(this.dir, r));
+    const off = (l: Layer): Layer => {
+      const src = l.props?.src;
+      const shown = !(
+        l.type === 'video' &&
+        typeof src === 'string' &&
+        path.isAbsolute(src) &&
+        !linked.includes(path.resolve(src)) &&
+        !src.startsWith('/media/') &&
+        !fs.existsSync(path.join(this.dir, src))
+      );
+      const { src: _src, ...props } = l.props ?? {};
+      return { ...l, ...(shown ? {} : { props }), ...(l.elements ? { elements: l.elements.map(off) } : {}) };
+    };
+    const each = (d: Doc): Doc => ({
+      ...d,
+      elements: (d.elements ?? []).map(off),
+      ...(d.precomps ? { precomps: Object.fromEntries(Object.entries(d.precomps).map(([k, v]) => [k, each(v)])) } : {}),
+    });
+    return each(doc);
   }
   file(kind: Kind, name: string): string {
     checkName(name, kind === 'assets' ? 'asset' : 'composition');

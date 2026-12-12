@@ -41,6 +41,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # ffprobe reads a linked video (the key monkey links a real one), and the encode tests need ffmpeg
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       - run: pnpm check:fast
   web:
     needs: changes

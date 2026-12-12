@@ -22,19 +22,19 @@ export function coldProject(p: Project) {
   return {
     cold,
     /** Every frame of the film from an empty cache: the PNGs, their RGBA digests, and `bytes`, a digest of the files
-     * under media/ and the kept sites (a preview frame's key names no file stamp, core/bake-key.ts, so it is held to
+     * under media/, the kept sites and the linked video (a preview frame's key names no file stamp, core/bake-key.ts, so it is held to
      * one picture only while these bytes stay the same). */
     async render(label: string) {
       // The media files as they are now, and the media table: the project names a file by its id once it has read a
       // document naming it by path (ops/media-ids.ts), and without the table the cold project would draw no picture.
       fs.rmSync(path.join(coldDir, 'media'), { recursive: true, force: true });
       fs.cpSync(path.join(p.dir, 'media'), path.join(coldDir, 'media'), { recursive: true });
-      // The project's own tokens, and moga.json that names their file.
-      const tokens = (JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8')) as { tokens?: string }).tokens;
-      if (tokens) {
-        fs.copyFileSync(path.join(p.dir, tokens), path.join(coldDir, tokens));
-        fs.writeFileSync(path.join(coldDir, 'moga.json'), JSON.stringify({ name: 'monkey cold', tokens }));
-      }
+      // moga.json (the file of the project's own tokens, the videos it links) and those tokens; none when it names none
+      // now, though it did before (a restore to before they were brought in)
+      const config = JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8')) as { tokens?: string };
+      for (const f of fs.readdirSync(coldDir)) if (/^tokens.*\.json$/.test(f)) fs.rmSync(path.join(coldDir, f));
+      if (config.tokens) fs.copyFileSync(path.join(p.dir, config.tokens), path.join(coldDir, config.tokens));
+      fs.writeFileSync(path.join(coldDir, 'moga.json'), JSON.stringify({ ...config, name: 'monkey cold' }));
       // The project's components and kept sites, as they are now.
       for (const d of ['components', 'sites', 'assets']) {
         fs.rmSync(path.join(coldDir, d), { recursive: true, force: true });
@@ -49,14 +49,14 @@ export function coldProject(p: Project) {
         (fs.readdirSync(path.join(p.dir, d), { recursive: true }) as string[]).map((f) => `${d}/${f}`).filter((f) => fs.statSync(path.join(p.dir, f)).isFile());
       const bytes = createHash('sha256')
         .update(
-          [...p.mediaFiles(), ...under('sites')]
+          [...p.mediaFiles(), ...under('sites'), ...p.linked.filter((f) => fs.existsSync(f))]
             .sort()
             .map(
               (f) =>
                 f +
                 '=' +
                 createHash('sha256')
-                  .update(fs.readFileSync(path.join(p.dir, f)))
+                  .update(fs.readFileSync(path.resolve(p.dir, f)))
                   .digest('hex'),
             )
             .join('\n'),

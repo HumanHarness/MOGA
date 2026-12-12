@@ -105,15 +105,60 @@ export const ROOM = /^[A-Za-z0-9_-]{8,64}$/;
  * stop listening. */
 export const writes: { watch: (dir: string, f: (abs: string) => void) => () => void } = {
   watch(dir, f) {
-    const w = fs.watch(dir, { recursive: true }, (_, name) => name && f(path.join(dir, String(name))));
-    // a folder gone by the time it is listed (Linux) is an error event: without a listener it ends the process
-    w.on('error', () => {});
+    // Linux's recursive watch stops reporting what happens in a folder put in place by a rename (a package installed)
+    // or deleted and made again (a component undone and started again): after each burst of writes it watches the
+    // folder anew, and the folders written in meanwhile are heard whole (a folder stands for every file in it), so a
+    // file saved before the new watch began is not missed.
+    let w: fs.FSWatcher;
+    let closed = false;
+    /** The watch now, and the one before it while the new one starts. */
+    const watching = new Set<fs.FSWatcher>();
+    let again: ReturnType<typeof setTimeout> | null = null;
+    const written = new Set<string>();
+    const open = () => {
+      w = fs.watch(dir, { recursive: true }, (_, name) => {
+        if (!name) return;
+        const abs = path.join(dir, String(name));
+        f(abs);
+        if (process.platform !== 'linux') return;
+        // the project's folder itself is not heard whole: that would read every file it holds
+        if (path.dirname(abs) !== path.resolve(dir)) written.add(path.dirname(abs));
+        if (again) clearTimeout(again);
+        again = setTimeout(() => {
+          again = null;
+          // the old watch hears the rest of the folder while the new one starts; the folders written in are heard whole
+          // now and again once the old one stops, for a file saved while the new one was still starting
+          const old = w;
+          const folders = [...written];
+          written.clear();
+          // the folder gone meanwhile (the project deleted): nothing more to hear
+          if (!fs.existsSync(dir)) return;
+          open();
+          for (const d of folders) f(d);
+          setTimeout(() => {
+            old.close();
+            watching.delete(old);
+            if (!closed) for (const d of folders) f(d);
+          }, 200).unref();
+        }, 20);
+      });
+      // a folder gone by the time it is listed (Linux) is an error event: without a listener it ends the process
+      w.on('error', () => {});
+      watching.add(w);
+    };
+    open();
     // and what this process writes beside a file and renames over it (a conversation as it is saved), which Linux's
     // watch stops reporting
     const root = path.resolve(dir) + path.sep;
     const heard = (file: string) => path.resolve(file).startsWith(root) && f(path.resolve(file));
     atomicWrites.add(heard);
-    return () => (w.close(), atomicWrites.delete(heard));
+    return () => {
+      closed = true;
+      if (again) clearTimeout(again);
+      for (const x of watching) x.close();
+      watching.clear();
+      atomicWrites.delete(heard);
+    };
   },
 };
 /** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,
