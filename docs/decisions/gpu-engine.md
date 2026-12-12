@@ -360,12 +360,15 @@ parameter panel at the centre): https://claude.ai/artifact/VBG3hdsTPGEBjC79DQhGW
 3. **The panel is the interface.** The Studio shows only that set of parameters (sliders, swatches, curves). Each change
    is written back to the one value in the TSX it stands for, through the source spans (see "How write-back finds the
    source").
-4. **Locked by a person.** A parameter a person changed is locked: an AI rewriting the effect keeps its value. An action
-   ("hand back to AI") unlocks it.
+4. **No locks; every step can be undone.** A person and an AI edit the same file the way people share a document:
+   anyone can change anything, and any edit, an AI's included, can be undone. Two light rules keep an AI from quietly
+   undoing a person's tuning: the edit history already records who changed each value, and an AI rewriting an effect
+   keeps the values a person changed unless asked to change them; and each AI edit carries a one-line note that names
+   any value a person had changed, so the person sees at a glance whether to undo it.
 
-Accepted from the prototype: keyframes are written as `kf(t)`, a parameter a person locked carries `locked`, and
-"hand back to AI" unlocks it. (`kf(t)` replaces the `[{ at, value }]` keys the engine reads today; the converter
-follows.)
+Accepted from the prototype: keyframes are written as `kf(t)`. (`kf(t)` replaces the `[{ at, value }]` keys the engine
+reads today; the converter follows.) The prototype's `locked` marker and "hand back to AI" action were dropped in
+favour of point 4.
 
 ## Coverage against Caddis's ~180 nodes (accepted plan)
 
