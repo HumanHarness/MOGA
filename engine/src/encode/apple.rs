@@ -47,17 +47,13 @@ use objc2_video_toolbox::{
 use super::{Backend, Codec, Planes, Rate, Settings, Summary};
 use crate::apple_surface;
 
-/// VideoToolbox's `Quality` (0 to 1) for an x264 CRF, so `render`'s final (CRF 18) and draft (26) ask the hardware
-/// encoder for about the same fidelity. Measured on an M2 Pro on engine/fixture/source/film.tsx against today's export
-/// step (libx264 veryfast): CRF 18 is 48.1 dB, Quality 0.7 48.0 dB; CRF 26 is 45.0 dB at 188 kbps, Quality 0.6 45.9 dB at 271 kbps (0.5 drops to 40.3 dB: the scale is coarse there,
-/// so draft spends more bits rather than lose 5 dB) (see
-/// docs/decisions/gpu-engine.md, Export). Clamped to what the encoder takes.
+/// VideoToolbox's `Quality` (0 to 1) for an x264 CRF: the one whose VMAF equals libx264's at that CRF. Fitted on a Mac
+/// mini (M-series, 1080p60) over examples/sample el-ch1..3 and the transitions slideshow without its transitions, each
+/// against its own lossless reference, CRF 16 to 32: a straight line within 0.009 of every point (docs/decisions/media.md,
+/// backlog item 3). At equal VMAF VideoToolbox spends about 20 % more bytes than libx264; a line for equal size would sit
+/// about 0.05 to 0.09 lower. Clamped to what the encoder takes.
 pub fn quality_for_crf(crf: f32) -> f32 {
-    // linear between the two measured points, final and draft
-    const FINAL: (f32, f32) = (18.0, 0.7);
-    const DRAFT: (f32, f32) = (26.0, 0.6);
-    let q = FINAL.1 + (crf - FINAL.0) * (DRAFT.1 - FINAL.1) / (DRAFT.0 - FINAL.0);
-    q.clamp(0.0, 1.0)
+    (1.077 - 0.021 * crf).clamp(0.0, 1.0)
 }
 
 /// How many frames' pixel buffers the engine may have in flight at once (the encoder holds a few for reordering).

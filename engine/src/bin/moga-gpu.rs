@@ -2,7 +2,7 @@
 //! no window: each to a PNG, and how long each step took.
 //!
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts] [--linear]
-//!   moga-gpu --source film.tsx [--from 0 --to 119] [--check] …
+//!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
 //! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
 //! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors.
@@ -62,6 +62,8 @@ fn run() -> Result<(), String> {
     let (mut frames, mut faces, mut out, mut repeat, mut json) =
         (None, None::<String>, None, 0usize, false);
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
+    // every step-th frame only (a quicker look at a long film)
+    let mut step = 1usize;
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     while let Some(a) = args.next() {
@@ -70,6 +72,7 @@ fn run() -> Result<(), String> {
             "--source" => source = args.next(),
             "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
+            "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
             "--check" => check = true,
             "--faces" => faces = args.next(),
             "--out" => out = args.next(),
@@ -126,19 +129,23 @@ fn run() -> Result<(), String> {
         Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
         None => moga_gpu::media::native(),
     };
-    painter.media = Some(moga_gpu::media::Media::new(
-        backend,
-        // a source's pictures and clips are found beside it unless --media says otherwise
-        media_root
-            .or_else(|| {
-                source.as_ref().and_then(|s| {
-                    std::path::Path::new(s)
-                        .parent()
-                        .map(|p| p.to_string_lossy().into_owned())
+    painter.media = Some(
+        moga_gpu::media::Media::new(
+            backend,
+            // a source's pictures and clips are found beside it unless --media says otherwise
+            media_root
+                .or_else(|| {
+                    source.as_ref().and_then(|s| {
+                        std::path::Path::new(s)
+                            .parent()
+                            .map(|p| p.to_string_lossy().into_owned())
+                    })
                 })
-            })
-            .unwrap_or_else(|| ".".into()),
-    ));
+                .unwrap_or_else(|| ".".into()),
+        )
+        // every frame, in order: the next few decode while one is drawn and encoded
+        .pace(moga_gpu::media::Pace::Every),
+    );
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
         && let Some(chars) = &chars
@@ -184,6 +191,7 @@ fn run() -> Result<(), String> {
     if let Some((comp, last)) = pending {
         let t = Instant::now();
         list = (from..=last)
+            .step_by(step)
             .map(|n| Line {
                 n,
                 frame: comp

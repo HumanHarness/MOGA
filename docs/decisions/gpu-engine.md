@@ -360,7 +360,7 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
-- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: 18 → 0.7, 26 → 0.6).
+- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:
@@ -438,8 +438,10 @@ set things side by side. The format had no layout: every place was a fixed numbe
 
 What MOGA takes, as basic building blocks:
 
-1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`),
-   `justify` along the axis (start, center, end; start by default) and `align` across it (center by default). The
+1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`, or one
+   side's: `paddingLeft` …), `justify` along the axis (start, center, end, or between, which parts them evenly across
+   the room left; start by default) and `align` across it (center by default). `clip` with a radius clips to the round
+   corners (CSS overflow: hidden with border-radius). The
    container hugs its children unless given `w`/`h`, and can draw `fill`, `stroke` and `radius` behind them, so a bubble
    is a Row around a Text. Each child is laid by its box before its own scale and turn (as CSS lays out before
    transforms), and keeps its `x`/`y` as a nudge from where it is laid. A child that takes the space left (Figma's
@@ -448,11 +450,67 @@ What MOGA takes, as basic building blocks:
    translated or edited text still fits, and a child whose width or opacity animates moves its neighbours every frame.
 3. **Gaps collapse** (Caddis): a child as wide as zero takes its gap with it, so a pill growing from nothing parts the
    words smoothly.
-4. **Bind to a measured size** (next): an expression can read an element's measured size, `size("title").w`, so anything
-   (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
-   an element reads sizes measured before it.
+4. **Bind to a measured size** (built): an expression reads `size("id").w` and `.h` (an element's laid-out size) and
+   `.x`, `.y` (where its row or column lays it, from the row's centre), as Caddis wires Text.width, so anything (a Rect,
+   a line, a character standing in a slot) follows a text that grows or is translated. Read in paint order: an
+   element reads what was laid out before it this frame, 0 before that. Keyframes can be written inside an expression
+   (`size("pill").x * [{ at: 0, value: 0 }, …]`) to compute with a value that changes over time.
+5. **A counter** (built): a Text's `value` is written where its text says `{}`, rounded to `digits` places, so a
+   progress ring's 0% → 100% is one keyframed number, not a hundred texts.
 
 Not taken: grids with spanning cells, constraints solving, wrapping rows (later, if a scene needs them).
+
+## Grade: an adjustment as an element (built)
+
+`<Grade>` grades everything drawn before it in its container, as an After Effects adjustment layer and the old
+`adjustment` element do: `exposure`, `contrast`, `saturation`, `temperature`, `tint`, a `.cube` `lut` taken `lutMix` of
+the way, and its `opacity` mixing the graded picture over the untouched one. The maths is core/grade.ts's, step for step
+(GRADE_GLSL), on display values; a frame checked against `gradePixel` matches within one 8-bit step. What it grades is
+drawn into a layer of its own and graded as that layer is laid down; the table rides in the segments buffer, since a
+stage has only four storage buffers on every GPU. Not yet: the master `curve`, and LUTs on the web (its media is not
+wired yet).
+
+## MOGA 1.0.0: what it takes (desktop and web; phones later)
+
+The engine draws both benchmark projects close to the old route (side-by-side videos of extract taste and moga-promo),
+but the Studio, `ops/`, MCP and CLI still read JSON and draw with the DOM stage. 1.0 is the switch. Decided by the
+owner:
+
+- **Cloud sync is in 1.0.** Syncing TSX projects edit by edit (backlog item 8) is required, not later.
+- **Components follow the format, or they are not imported.** A project's components are TSX written in the engine's
+  subset (basics, `defineParams`, no imports outside it). There is no arbitrary JavaScript or React: a component that
+  does not pass the compile and lint check is refused at import with the line, the column and the supported way to
+  write it. The converter turns old components into the subset where it can and names what it cannot.
+
+Required for 1.0, roughly in order (estimates are rough):
+
+1. The project format switches to TSX: `ops/`, MCP, CLI and the timeline read the source and write it back through
+   the engine's own printer, in one canonical layout (decided in tsx-format.md: comments and order kept, the author's
+   layout not). The engine exposes the tree and the printer to TypeScript, natively and in Wasm, and a tree printed
+   and read again is the same tree. The largest piece, 4–6 weeks.
+2. The Studio previews with the engine: a native surface on the desktop, Wasm on WebGPU in the web version (3–4
+   weeks). A browser without WebGPU is told so.
+3. Component import as above: the check at import, and the converter for old components (2–3 weeks).
+4. Old projects are converted when opened and checked frame by frame; every example and Hub project passes. Drawing
+   gaps still to close: gradient fills, the dot grid, per-unit font weight, blend modes, `front` and lines in depth
+   sorted piece by piece (2–3 weeks).
+5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
+   (decided by the owner): the opt-in engine route in `ops/engine-render.ts` becomes the only one, and each of its
+   fallbacks to Chromium (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
+6. Cloud sync of TSX projects by element id: built in TypeScript ([tsx-format](tsx-format.md#built), PR 1085), with
+   the web version; the engine's own parser replaces the stand-in when item 1 exposes it.
+7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).
+8. Expressions as capable as After Effects' ([tsx-expressions](tsx-expressions.md), decided by the owner): tier 1
+   (conditions, `const`, keyframes under `value`, `wiggle`/`noise`, `loopOut`, `valueAt`, `ease`, `token`, `duration`,
+   string parameters, `when`, each text unit) before the component rewrite needs it; then tier 2 (vectors, another
+   element's parameter, functions of one's own), then tier 3 (mapping literal data).
+
+Later: parameters panel and `kf(t)`, WGSL shader components, the candidates in items 11 and 12 (each A/B tested),
+built-ins such as glow, particles and tracking, baked preview, GLES/WebGL2, phones.
+
+Before `feature/wgpu` merges into main: main is merged into it first; items 1, 2, 4 and 5 are done (the Studio edits,
+previews and exports in the new format, with no fallback to Chromium left); every example converts and compares frame by frame; CI is green; the
+release notes say 1.0 is a breaking version and how to migrate.
 
 ## Backlog (in order; this list is the record of what is left)
 
@@ -477,7 +535,7 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
    render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
    document and the Rust compile step.
-8. **Syncing TSX projects in the cloud, edit by edit.** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
+8. **Syncing TSX projects in the cloud, edit by edit (required for 1.0).** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
    sends changes by property, the last write winning. A whole TSX file synced as one value would lose one person's
    edit whenever two people change the same file. To weigh: (a) the room syncs the parsed structure, each element and
    parameter matched by a stable id, and the compiler writes it back to TSX (the spans write-back already uses); (b)
@@ -489,10 +547,10 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
    their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
    same sync as a person's.
-   _Proposed 2026-12-12 in [the TSX format](tsx-format.md#sync): the tree syncs through the room as JSON does today, and
-   the file is printed from it canonically; the format's contract for people and agents outside MOGA is
+   _Decided 2026-12-12 in [the TSX format](tsx-format.md#recommend) (way E, built): the tree syncs through the room as
+   JSON does, the file is printed from it canonically; the format's contract for people and agents outside MOGA is
    [part 1](tsx-format.md#who) there._
-9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
+9. ~~**Engine hooks for baked preview**~~ (built: baked frames are a clip, `Media::insert_frames`, read ahead on several threads; `moga-play --baked … --report`; see [media.md](media.md#preview). The stage's `gpuMs` is not reported yet: it needs timestamp queries) (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
 10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled). A

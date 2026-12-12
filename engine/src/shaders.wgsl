@@ -20,7 +20,7 @@ struct BoxPrim {
   size: vec4<f32>,    // w h radius border
   fill: vec4<f32>,
   stroke: vec4<f32>,
-  uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d
+  uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d; a box's corner radii
   uv_t: vec4<f32>,    // e f
   dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
 };
@@ -40,7 +40,16 @@ struct LayerPrim {
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
   clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
+  corners: vec4<f32>, // the clip's radii: top left, top right, bottom right, bottom left
   streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
+  grade: vec4<f32>,   // a colour grade: white balance gains (linear), 2^exposure
+  grade2: vec4<f32>,  // contrast (1 + c), saturation, the LUT's share, the graded picture's share (0: none)
+  lut: vec4<f32>,     // where the LUT's entries start in segs (after the segments), its size (0: none)
+  lut_min: vec4<f32>,
+  lut_max: vec4<f32>,
+  warp0: vec4<f32>,   // turned in depth: frame pixels to the flat layer's, row by row (warp2.w 1 when set)
+  warp1: vec4<f32>,
+  warp2: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -74,6 +83,14 @@ fn rounded(p: vec2<f32>, size: vec2<f32>, r: f32) -> f32 {
   return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 
+// the same with each corner its own radius: top left, top right, bottom right, bottom left (y down)
+fn rounded4(p: vec2<f32>, size: vec2<f32>, radii: vec4<f32>) -> f32 {
+  let half = size * 0.5;
+  let right = p.x > half.x;
+  let r = select(select(radii.x, radii.y, right), select(radii.w, radii.z, right), p.y > half.y);
+  return rounded(p, size, r);
+}
+
 fn coverage(sd: f32, aa: f32) -> f32 {
   return clamp(0.5 - sd / aa, 0.0, 1.0);
 }
@@ -88,20 +105,60 @@ fn box_fs(in: Out) -> @location(0) vec4<f32> {
   let b = boxes[in.index];
   let p = to_local(b.inv, b.inv_t, in.pos.xy);
   let aa = b.inv_t.z;
-  let outer = coverage(rounded(p, b.size.xy, b.size.z), aa);
-  var color = b.fill * outer;
+  let outer = coverage(rounded4(p, b.size.xy, b.uv), aa);
+  var fill = b.fill;
+  if (b.dest.x > 0.0) {
+    fill = gradient(u32(b.dest.x) - 1u, in.pos.xy);
+  }
+  var color = fill * outer;
   let border = b.size.w;
   if (border > 0.0) {
     // CSS: the fill reaches the outer edge, the border lies over it inside the edge, its inner corners r − border
     let inner_size = b.size.xy - vec2(2.0 * border);
     var inner = 0.0;
     if (inner_size.x > 0.0 && inner_size.y > 0.0) {
-      inner = coverage(rounded(p - vec2(border), inner_size, max(b.size.z - border, 0.0)), aa);
+      inner = coverage(rounded4(p - vec2(border), inner_size, max(b.uv - vec4(border), vec4(0.0))), aa);
     }
     let ring = max(outer - inner, 0.0);
-    color = b.fill * inner + (b.stroke + b.fill * (1.0 - b.stroke.a)) * ring;
+    color = fill * inner + (b.stroke + fill * (1.0 - b.stroke.a)) * ring;
   }
   return color * b.inv_t.w;
+}
+
+// A gradient fill at a frame pixel, premultiplied in the working texture's space. Its stops are interpolated in linear
+// light, premultiplied, whatever the working space (paint.rs).
+fn gradient(at: u32, px: vec2<f32>) -> vec4<f32> {
+  let head = segs[at];
+  let k = segs[at + 1u];
+  let kt = segs[at + 2u];
+  let g = vec2(k.x * px.x + k.z * px.y + kt.x, k.y * px.x + k.w * px.y + kt.y);
+  var t = g.x;
+  if (head.x > 0.5) {
+    t = length(g);
+  }
+  let n = u32(head.y);
+  var c = lin_stop(segs[at + 3u]);
+  if (t > segs[at + 4u].x) {
+    c = lin_stop(segs[at + 3u + 2u * (n - 1u)]);
+    for (var i = 1u; i < n; i++) {
+      let p1 = segs[at + 4u + 2u * i].x;
+      if (t <= p1) {
+        let p0 = segs[at + 4u + 2u * (i - 1u)].x;
+        let u = select(1.0, (t - p0) / (p1 - p0), p1 > p0);
+        c = mix(lin_stop(segs[at + 3u + 2u * (i - 1u)]), lin_stop(segs[at + 3u + 2u * i]), u);
+        break;
+      }
+    }
+  }
+  if (view.space.x < 0.5 && c.a > 0.0) {
+    return vec4(to_display(c.rgb / c.a) * c.a, c.a);
+  }
+  return c;
+}
+
+// a stop's colour (sRGB, straight) in linear light, premultiplied
+fn lin_stop(c: vec4<f32>) -> vec4<f32> {
+  return vec4(to_linear(c.rgb) * c.a, c.a);
 }
 
 // ∫ over a segment's height of how much of [c − 1, c] lies right of it: x runs linearly from xa to xb over height h
@@ -168,7 +225,11 @@ fn path_fs(in: Out) -> @location(0) vec4<f32> {
   let px = floor(in.pos.xy);
   var color = vec4(0.0);
   if (p.ranges.y > 0u) {
-    color = p.fill * area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
+    var fill = p.fill;
+    if (p.extra.y > 0.0) {
+      fill = gradient(u32(p.extra.y) - 1u, in.pos.xy);
+    }
+    color = fill * area(px, p.ranges.x, p.ranges.y, p.m, p.mt.xy);
   }
   if (p.ranges.w > 0u) {
     let s = p.stroke * area(px, p.ranges.z, p.ranges.w, p.m, p.mt.xy);
@@ -189,12 +250,15 @@ fn layer_fs(in: Out) -> @location(0) vec4<f32> {
 
 fn layer_color(in: Out) -> vec4<f32> {
   let l = layers[in.index];
+  if (l.warp2.w > 0.5) {
+    return warped(l, in.pos.xy);
+  }
   var k = l.inv_t.w;
   if (l.clip.z > 0.0) {
-    k = k * coverage(rounded(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, 0.0), l.inv_t.z);
+    k = k * coverage(rounded4(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, l.corners), l.inv_t.z);
   }
   if (l.streak.z < 1.5) {
-    return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+    return graded(l, textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0)) * k;
   }
   // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
   let n = i32(l.streak.z);
@@ -208,6 +272,84 @@ fn layer_color(in: Out) -> vec4<f32> {
     }
   }
   return sum / f32(n) * k;
+}
+
+// A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
+// light, contrast about 18 % grey, saturation against Rec. 709 luma, back to display values, then the LUT, and the
+// graded picture mixed over the untouched one.
+// A layer turned in depth: each pixel where it is seen reads the flat layer where that point was drawn, between
+// its four nearest pixels
+fn warped(l: LayerPrim, px: vec2<f32>) -> vec4<f32> {
+  let h = vec3(px, 1.0);
+  let z = dot(l.warp2.xyz, h);
+  if (z <= 0.0) {
+    return vec4(0.0);
+  }
+  let p = vec2(dot(l.warp0.xyz, h), dot(l.warp1.xyz, h)) / z;
+  var k = l.inv_t.w;
+  if (l.clip.z > 0.0) {
+    k = k * coverage(rounded4(to_local(l.inv, l.inv_t, p), l.clip.xy, l.corners), l.inv_t.z);
+  }
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let q = p - 0.5;
+  let i0 = vec2<i32>(floor(q));
+  let f = q - floor(q);
+  var c = vec4(0.0);
+  for (var j = 0; j < 4; j++) {
+    let o = vec2<i32>(j & 1, j >> 1);
+    let at = i0 + o;
+    let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+    if (all(at >= vec2(0)) && all(at < size)) {
+      c += textureLoad(layer_tex, at, 0) * w;
+    }
+  }
+  return graded(l, c) * k;
+}
+
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+  return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+}
+fn to_display(c: vec3<f32>) -> vec3<f32> {
+  return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
+}
+fn lut_at(l: LayerPrim, p: vec3<i32>) -> vec3<f32> {
+  let n = i32(l.lut.y);
+  return segs[i32(l.lut.x) + (p.z * n + p.y) * n + p.x].rgb;
+}
+fn lut(l: LayerPrim, d: vec3<f32>) -> vec3<f32> {
+  let n = l.lut.y;
+  let at = clamp((d - l.lut_min.xyz) / (l.lut_max.xyz - l.lut_min.xyz), vec3(0.0), vec3(1.0)) * (n - 1.0);
+  let i0 = min(floor(at), vec3(n - 2.0));
+  let f = at - i0;
+  let p = vec3<i32>(i0);
+  let x00 = mix(lut_at(l, p), lut_at(l, p + vec3(1, 0, 0)), f.x);
+  let x10 = mix(lut_at(l, p + vec3(0, 1, 0)), lut_at(l, p + vec3(1, 1, 0)), f.x);
+  let x01 = mix(lut_at(l, p + vec3(0, 0, 1)), lut_at(l, p + vec3(1, 0, 1)), f.x);
+  let x11 = mix(lut_at(l, p + vec3(0, 1, 1)), lut_at(l, p + vec3(1, 1, 1)), f.x);
+  return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+fn graded(l: LayerPrim, s: vec4<f32>) -> vec4<f32> {
+  if (l.grade2.w <= 0.0 || s.a <= 0.0) {
+    return s;
+  }
+  // premultiplied: grade the colour, keep the coverage; a frame blended in linear light is graded as display values
+  var rgb = s.rgb / s.a;
+  if (view.space.x > 0.5) {
+    rgb = to_display(clamp(rgb, vec3(0.0), vec3(1.0)));
+  }
+  var c = to_linear(rgb) * l.grade.xyz * l.grade.w;
+  c = 0.18 * pow(max(c, vec3(0.0)) / 0.18, vec3(l.grade2.x));
+  let y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = y + (c - y) * l.grade2.y;
+  var d = clamp(to_display(clamp(c, vec3(0.0), vec3(1.0))), vec3(0.0), vec3(1.0));
+  if (l.lut.y > 1.5) {
+    d = mix(d, clamp(lut(l, d), vec3(0.0), vec3(1.0)), l.grade2.z);
+  }
+  var out = mix(rgb, d, l.grade2.w);
+  if (view.space.x > 0.5) {
+    out = to_linear(out);
+  }
+  return vec4(out * s.a, s.a);
 }
 
 // One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
