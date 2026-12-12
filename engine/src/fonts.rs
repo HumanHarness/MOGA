@@ -41,6 +41,27 @@ pub fn stage_faces(runtime: &Path) -> Result<Vec<Face>, String> {
     Ok(faces)
 }
 
+/// The faces the engine's component packs ship (`engine/library/<pack>/fonts.css`, each `@font-face` a file beside it
+/// or base64), which a component names by family (`font="IU Saira"`). `runtime` is the runtime folder.
+pub fn library_faces(runtime: &Path) -> Vec<Face> {
+    let root = runtime.join("../engine/library");
+    let Ok(dirs) = std::fs::read_dir(&root) else {
+        return vec![];
+    };
+    let mut packs: Vec<PathBuf> = dirs.flatten().map(|d| d.path()).collect();
+    packs.sort();
+    packs
+        .iter()
+        .filter_map(|dir| {
+            Some(parse(
+                &std::fs::read_to_string(dir.join("fonts.css")).ok()?,
+                dir,
+            ))
+        })
+        .flatten()
+        .collect()
+}
+
 /// Registers with `painter` the faces that cover any of `chars` (a face with no unicode-range always). Answers how many.
 pub fn add_used(painter: &mut Painter, faces: &[Face], chars: &str) -> Result<usize, String> {
     let used: Vec<u32> = {
