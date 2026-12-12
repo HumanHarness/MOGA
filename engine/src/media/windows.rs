@@ -31,7 +31,7 @@ const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 pub struct MediaFoundation;
 
 /// COM on this thread and Media Foundation in this process, once.
-fn start() -> Result<(), Error> {
+pub(crate) fn start() -> Result<(), Error> {
     // a thread already in COM (in another mode) is fine: Media Foundation's objects are free-threaded
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     static STARTED: OnceLock<Result<(), String>> = OnceLock::new();
@@ -46,7 +46,7 @@ fn mf(e: windows::core::Error) -> Error {
 }
 
 /// Media Foundation reads `\\?\D:\…` (what `canonicalize` gives on Windows) as a network path: the plain one.
-fn plain(path: &Path) -> std::path::PathBuf {
+pub(crate) fn plain(path: &Path) -> std::path::PathBuf {
     let s = path.to_string_lossy();
     if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}").into()
