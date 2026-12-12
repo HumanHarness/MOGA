@@ -404,8 +404,14 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    sends changes by property, the last write winning. A whole TSX file synced as one value would lose one person's
    edit whenever two people change the same file. To weigh: (a) the room syncs the parsed structure, each element and
    parameter matched by a stable id, and the compiler writes it back to TSX (the spans write-back already uses); (b)
-   the room merges the text collaboratively. First find out how component source syncs today. An AI's edits go
-   through the same sync as a person's.
+   the room merges the text collaboratively; (c) a Git-style three-way merge on structure: the shadow (the last
+   version the device and the room agreed on) is the common ancestor, and the merge matches the parsed structure by
+   stable id rather than comparing lines. Edits to different parameters of one element both survive (a line diff
+   conflicts when one person changes the `size` of `<Star size={40} color="red" />` and another its `color`); only one
+   parameter changed twice is a real conflict, settled by the later write winning and the other side told. Text diff
+   is the fallback only inside a unit that can't be split further, such as an expression. Offline edits then merge on
+   their own when the device reconnects. First find out how component source syncs today. An AI's edits go through the
+   same sync as a person's.
 9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
