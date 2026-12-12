@@ -71,8 +71,9 @@ hardware backend exists yet. Measurements and the CRF to Quality mapping are in
 [gpu-engine.md](gpu-engine.md#export-the-platforms-hardware-encoder).
 
 `render` (`ops/render.ts`) moves to it project by project: a project the engine draws exactly goes through the engine
-and the hardware encoder; anything else keeps today's route (Chromium capture, ffmpeg). Which projects the engine draws
-exactly is decided by the engine's comparison with the stage.
+and the hardware encoder; anything else keeps today's route (Chromium capture, ffmpeg). The engine draws a project when it converts with `engine/convert.ts` reporting
+nothing missing or approximated, and `moga-gpu --source <tsx> --check` passes with no diagnostics and no missing media.
+Until projects are TSX themselves, the conversion runs at export time, cached by the project's content hash.
 
 ## Ownership
 
