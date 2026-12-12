@@ -152,8 +152,13 @@ The proposal:
    Both write 48 kHz stereo AAC ending with the last frame. In sync to the sample on the Mac mini, at no measurable cost
    to the hardware path (184 frames/s with and without). Mixing itself still needs ffmpeg; on iOS it will need its own
    mixer (AVAudioEngine offline, or a Rust one).
-3. ~~**`render` through the engine**~~ (section 4, opt-in), then the CRF to Quality mapping checked on the example films (so far only
-   on `film.tsx` and `field.tsx`: 18 → 0.7, 26 → 0.6; Quality is coarse below 0.6).
+3. ~~**`render` through the engine**~~ (section 4, opt-in) ~~and the CRF to Quality mapping~~. Measured on the Mac
+   mini at 1080p60 over `examples/sample` el-ch1..3 and the transitions slideshow (transitions removed), each against a
+   lossless reference: the Quality whose VMAF equals libx264's at CRF 16 to 32 lies on Q = 1.077 − 0.021·CRF within
+   0.009, so final (CRF 18) is 0.70 as before and draft (CRF 26) drops from 0.60 to 0.53, about 25 % fewer bytes at
+   the same fidelity. At equal VMAF VideoToolbox spends about 20 % more bytes than libx264 (27 % on the el films); that
+   is the encoder, not the mapping. Oddities seen: the slideshow at Quality 0.33 to 0.35 writes a file larger than at
+   0.75, and its PSNR sticks near 55 dB from 0.55 to 0.65 (a few poorly coded frames) while VMAF stays smooth.
 4. **Decode ahead** (section 3).
 5. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
    tested on BEAR-PC; one interop for both directions (section 2).
@@ -172,4 +177,9 @@ The proposal:
 8. **Smaller fixes**: Media Foundation's
    slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
    ffmpeg (26–30 dB apart in the worst frames).
-9. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
+9. **The engine's own working colour space.** The engine writes BT.709 at TV range, tagged in full; the Chromium route
+   (full-range BT.601, untagged) is left as it is, since export leaves Chromium. Beyond Chromium's 8-bit sRGB capture,
+   the engine can blend in linear light (gradients, transparency and blur without the grey dip), draw in Display P3,
+   and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
+   how films look, so preview and export switch together on the wgpu line.
+10. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.

@@ -359,7 +359,7 @@ only one a phone has (iOS cannot start ffmpeg). It is one seam, `engine/src/enco
 - Next ([media.md](media.md#backlog-in-order)): sound, `render` through this route, NVENC or Media Foundation on
   Windows (D3D12/Vulkan shared textures), MediaCodec on Android (an `AHardwareBuffer` imported into Vulkan), WebCodecs
   in the browser.
-- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: 18 → 0.7, 26 → 0.6).
+- Rate: `render`'s CRF maps to VideoToolbox's `Quality` (`apple::quality_for_crf`: Q = 1.077 − 0.021·CRF, equal VMAF with libx264; 18 → 0.70, 26 → 0.53; fitted in [media.md](media.md#backlog-in-order), item 3).
 
 Measured (`node engine/encode-compare.ts`, PSNR and SSIM over RGB against the engine's own PNGs, each video decoded
 with the matrix it is tagged with), Mac mini M2 Pro, macOS 27.2, ffmpeg 9.1, 120 frames of 1080p30:
