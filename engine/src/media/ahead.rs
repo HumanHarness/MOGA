@@ -220,6 +220,11 @@ impl Reader {
         }
     }
 
+    /// The frames pinned for a coming cut.
+    pub fn pinned(&self) -> &[usize] {
+        &self.pinned
+    }
+
     /// A frame was shown: pins for the cut that showed it are done.
     fn shown(&mut self, index: usize) {
         if self.pinned.contains(&index) {

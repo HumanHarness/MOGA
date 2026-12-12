@@ -186,7 +186,7 @@ impl App {
         frame.height = r.config.height as f64;
         let (prims, _) = self.painter.paint(&frame);
         // the clips the film shows half a second on, read ahead so a cut to one does not wait on a seek
-        if self.frame_ms.len() % 4 == 0 {
+        if self.frame_ms.len() % 2 == 0 {
             let soon = (t + PREROLL) % self.comp.duration.max(1e-3);
             let painter = &mut self.painter;
             let soon = self
