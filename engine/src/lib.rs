@@ -18,6 +18,7 @@ pub mod media;
 pub mod morph;
 pub mod scene;
 pub mod shapes;
+pub mod time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 

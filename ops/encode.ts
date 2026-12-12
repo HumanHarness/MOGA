@@ -1,6 +1,8 @@
 // How a render's frames become a video file (FR4): the codecs (H.264 and H.265 in MP4, VP9 in WebM, ProRes in .mov),
 // what final and draft encode with, ffmpeg's arguments for each, and the part of the frame a render of one element
 // keeps. ops/render.ts runs the encoder; the web version's export (web/src/export.ts) reads the same settings.
+// The frame rate goes to ffmpeg as a fraction (rateArg: 29.97 is 30000/1001).
+export { rateArg } from '../core/rate.ts';
 /** How a video is encoded, beyond final or draft: the codec, quality (CRF) or a target bitrate, the encoder's speed, the
  * keyframe interval and the sound's bitrate. Each one left out takes final's (or draft's) value. */
 export type Encode = {

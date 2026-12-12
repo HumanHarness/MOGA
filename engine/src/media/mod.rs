@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::time::{Rate, ticks};
+
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -222,24 +224,21 @@ pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
     }
 }
 
-/// Half away from zero, as the fps filter rounds. ffmpeg rounds the exact fraction (a frame's time base × the rate);
-/// in floating point a time that is exactly halfway can land a hair under it (frame 49 of a 24 fps clip in a 60 fps
-/// film is 122.49999999999999), so anything within a billionth of the halfway mark counts as on it.
-fn round(x: f64) -> i64 {
-    x.signum() as i64 * (x.abs() + 0.5 + 1e-9).floor() as i64
-}
-
-/// The frame (in presentation order) behind each still of a clip at `fps`: still `k` shows the last frame whose time,
+/// The frame (in presentation order) behind each still of a clip at `rate`: still `k` shows the last frame whose time,
 /// rounded to the output rate (half away from zero), is at most `k`. This is the choice ffmpeg's fps filter makes, the
-/// one `ops/references.ts` (framesOf) gives the stage and renders.
-pub fn still_frames(timing: &Timing, fps: f64) -> Vec<usize> {
+/// one `ops/references.ts` (framesOf) gives the stage and renders. Times are compared in whole ticks (`crate::time`), so a
+/// frame that lands exactly halfway between two stills rounds as ffmpeg rounds it, with no tolerance.
+pub fn still_frames(timing: &Timing, rate: Rate) -> Vec<usize> {
     let shown = &timing.times;
     if shown.is_empty() {
         return vec![];
     }
-    let r: Vec<i64> = shown.iter().map(|t| round(t * fps)).collect();
+    let r: Vec<i64> = shown
+        .iter()
+        .map(|&t| rate.nearest_frame(ticks(t)))
+        .collect();
     let first = r[0];
-    let count = (round(timing.end * fps) - first).max(1) as usize;
+    let count = (rate.nearest_frame(ticks(timing.end)) - first).max(1) as usize;
     let mut frames = Vec::with_capacity(count);
     let (mut k, mut i) = (first, 0);
     while frames.len() < count {
@@ -268,8 +267,8 @@ pub fn timing_of(mut samples: Vec<(f64, f64)>) -> Timing {
 
 struct Clip {
     decoder: Box<dyn Decoder>,
-    /// still → frame, per frame rate (as bits, a rate is exact)
-    plans: HashMap<u64, Vec<usize>>,
+    /// still → frame, per frame rate
+    plans: HashMap<Rate, Vec<usize>>,
     /// the frame decoded last, kept: a paused clip, or one slower than the film, asks for it again
     last: Option<(usize, Arc<Picture>)>,
 }
@@ -354,16 +353,18 @@ impl Media {
         }
     }
 
-    /// The frame a clip shows at still `k` of a composition at `fps` (past its end, its last frame).
+    /// The frame a clip shows at still `k` of a composition at `fps` (past its end, its last frame). A decimal rate
+    /// means the standard one it is near (29.97: 30000/1001).
     pub fn still(&mut self, src: &str, k: i64, fps: f64) -> Result<Arc<Picture>, Error> {
+        let rate = Rate::from_f64(fps);
         if let Some(p) = self.given.get(&(src.to_owned(), k)) {
             return Ok(p.clone());
         }
         let clip = self.clip(src)?;
         let plan = clip
             .plans
-            .entry(fps.to_bits())
-            .or_insert_with(|| still_frames(clip.decoder.timing(), fps));
+            .entry(rate)
+            .or_insert_with(|| still_frames(clip.decoder.timing(), rate));
         let Some(&last) = plan.last() else {
             return Err(err(format!("{src} has no video frames")));
         };
@@ -392,13 +393,16 @@ mod tests {
 
     #[test]
     fn same_rate_is_one_to_one() {
-        assert_eq!(still_frames(&at(30.0, 5), 30.0), vec![0, 1, 2, 3, 4]);
+        assert_eq!(
+            still_frames(&at(30.0, 5), Rate::new(30, 1)),
+            vec![0, 1, 2, 3, 4]
+        );
     }
 
     #[test]
     fn a_slower_clip_holds_each_frame() {
         // 24 fps in a 60 fps film: 2.5 stills a frame, rounded half away from zero
-        let f = still_frames(&at(24.0, 4), 60.0);
+        let f = still_frames(&at(24.0, 4), Rate::new(60, 1));
         assert_eq!(f.len(), 10);
         assert_eq!(f, vec![0, 0, 0, 1, 1, 2, 2, 2, 3, 3]);
     }
@@ -410,13 +414,29 @@ mod tests {
             times: (0..60).map(|i| (i * 512) as f64 / 12288.0).collect(),
             end: 60.0 * 512.0 / 12288.0,
         };
-        let f = still_frames(&t, 60.0);
+        let f = still_frames(&t, Rate::new(60, 1));
         assert_eq!((f[122], f[123]), (48, 49));
     }
 
     #[test]
+    fn ntsc_footage_in_an_ntsc_film_is_one_to_one_for_an_hour() {
+        // 29.97 footage in time base 1/30000, as cameras write it, in a 30000/1001 film: no drift
+        let n = 108_000;
+        let t = Timing {
+            times: (0..n).map(|i| (i * 1001) as f64 / 30000.0).collect(),
+            end: (n * 1001) as f64 / 30000.0,
+        };
+        let f = still_frames(&t, Rate::from_f64(29.97));
+        assert_eq!(f.len(), n);
+        assert!(f.iter().enumerate().all(|(k, &i)| k == i));
+    }
+
+    #[test]
     fn a_faster_clip_skips_frames() {
-        assert_eq!(still_frames(&at(60.0, 8), 30.0), vec![0, 2, 4, 6]);
+        assert_eq!(
+            still_frames(&at(60.0, 8), Rate::new(30, 1)),
+            vec![0, 2, 4, 6]
+        );
     }
 
     #[test]

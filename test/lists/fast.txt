@@ -182,6 +182,7 @@ test/provider-setup.test.ts
 test/providers.test.ts
 test/publish-pick.test.ts
 test/quiet-menu.test.ts
+test/rate.test.ts
 test/recent-groups.test.ts
 test/reconnect-give-up.test.ts
 test/refs.test.ts

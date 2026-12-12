@@ -24,7 +24,7 @@ import * as diag from '../runtime/diag.ts';
 import type { Compiled, Doc, Range, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
-import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, type Crop, type Encode } from './encode.ts';
+import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, rateArg, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
 import { drained, JobRunner, RenderError, roomFor, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
@@ -300,7 +300,7 @@ export class Renderer extends JobRunner {
           '-f',
           'image2pipe',
           '-framerate',
-          String(fps),
+          rateArg(fps),
           '-c:v',
           alpha ? 'png' : 'mjpeg',
           '-i',

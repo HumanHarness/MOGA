@@ -525,7 +525,7 @@ function StageSkeleton() {
       : composition()
         ? (info()?.compositions.find((c) => c.name === composition())?.title ?? composition())
         : asset()) ?? '';
-  const meta = () => (tl() ? `${tl()!.width}×${tl()!.height} · ${tl()!.fps} fps · ${tl()!.duration.toFixed(1)} s` : '');
+  const meta = () => (tl() ? `${tl()!.width}×${tl()!.height} · ${+tl()!.fps.toFixed(3)} fps · ${tl()!.duration.toFixed(1)} s` : '');
   /** The step a slow load waits on: the document (web), the frame taking it, or the stage drawing it. */
   const waiting = () => {
     const last = t()?.steps.at(-1)?.step;
