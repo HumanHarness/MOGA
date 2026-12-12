@@ -956,6 +956,13 @@ function pictureSize(file: string): { w: number; h: number } | null {
   return null;
 }
 
+/** industrial-ui's props that are lists written as one string, as the lists its TSX takes. */
+function industrialLists(tag: string, a: (k: string) => unknown): Record<string, string[]> {
+  // big-word: its word a character at a time
+  if (tag === 'big-word') return { letters: [...String(a('word') ?? 'MOTION')] };
+  return {};
+}
+
 /** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
 const preformatted = new Set(['section-head.cn', 'shutter-wipe.label']);
 function industrialColours(tag: string, a: (k: string) => unknown): Record<string, string> {
@@ -995,6 +1002,7 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     own.tickLine = (p) => iuAlpha(p.ink, 0.55);
     own.hatchLine = (p) => iuAlpha(p.ink, 0.22);
   }
+  if (tag === 'outline-word') own.line = (p) => iuAlpha(p.ink, Number(a('strength') ?? 0.16));
   const words: Record<string, string> = {};
   if (tag === 'section-head') {
     // the mark lies on the Chinese title when it holds the words, else on the body
@@ -1029,7 +1037,7 @@ function libraryComponent(
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
-      const raw = a(n0, k);
+      const raw = a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => a(n0, k))[d.name] : undefined);
       const v = Array.isArray(raw) ? raw.map(String) : null;
       if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
       continue;
