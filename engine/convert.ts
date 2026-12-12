@@ -961,6 +961,11 @@ function pictureSize(file: string): { w: number; h: number } | null {
 function industrialLists(tag: string, a: (k: string) => unknown): Record<string, string[]> {
   // big-word: its word a character at a time
   if (tag === 'big-word') return { letters: [...String(a('word') ?? 'MOTION')] };
+  // chip-grid: its tiles, `no|label` a row
+  if (tag === 'chip-grid') {
+    const r = rows(String(a('tiles') ?? schemaDefault(tag, 'tiles') ?? ''));
+    return { numbers: r.map((x) => x[0] ?? ''), labels: r.map((x) => x[1] ?? '') };
+  }
   return {};
 }
 
