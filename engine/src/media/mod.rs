@@ -55,11 +55,23 @@ pub(crate) fn err(s: impl Into<String>) -> Error {
     Error(s.into())
 }
 
-/// How a picture's bytes are laid out: 8 bits a channel, sRGB-encoded, alpha not premultiplied, rows packed.
+/// How a picture's bytes are laid out: alpha not premultiplied, rows packed, values encoded as its
+/// [`Picture::colour`] says (sRGB unless tagged otherwise).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     Rgba8,
     Bgra8,
+    /// 16 bits a channel, little-endian (ffmpeg's rgba64le): footage of more than 8 bits, HDR or wide gamut
+    Rgba16,
+}
+
+impl Layout {
+    pub fn bytes_per_pixel(self) -> u32 {
+        match self {
+            Self::Rgba16 => 8,
+            _ => 4,
+        }
+    }
 }
 
 /// A decoded picture or video frame.
@@ -74,6 +86,8 @@ pub struct Picture {
     pub pixels: Vec<u8>,
     /// Quarter turns clockwise it is shown with (a phone video recorded upright is stored on its side).
     pub turn: u8,
+    /// Its own colour, from its tags: what the renderer converts it from into the working space.
+    pub colour: crate::colour::Source,
     /// The decoder's own IOSurface-backed buffer (BGRA), which the renderer samples as a Metal texture with nothing
     /// copied.
     #[cfg(target_vendor = "apple")]
@@ -100,6 +114,7 @@ impl Picture {
             layout,
             pixels,
             turn: turn % 4,
+            colour: crate::colour::Source::SRGB,
             #[cfg(target_vendor = "apple")]
             surface: None,
         }
@@ -118,7 +133,7 @@ impl Picture {
         p
     }
 
-    /// Its rows, packed, `layout` 4 bytes a pixel: copied off its surface when it is on one.
+    /// Its rows, packed, as `layout` lays them out: copied off its surface when it is on one.
     pub fn packed(&self) -> Cow<'_, [u8]> {
         #[cfg(target_vendor = "apple")]
         if let Some(s) = &self.surface {

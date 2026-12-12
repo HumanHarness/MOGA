@@ -7,6 +7,7 @@ use std::ops::Range;
 use bytemuck::{Pod, Zeroable};
 use kurbo::Affine;
 
+use crate::colour::Output;
 use crate::scene::MaskMode;
 use crate::{Op, Prims, Rgba};
 
@@ -29,19 +30,21 @@ pub enum Blend {
     Linear,
 }
 
-/// A premultiplied sRGB-encoded colour as `blend` draws it.
+/// A premultiplied sRGB-encoded colour (extended: a wide-gamut CSS colour has components outside [0, 1]) as `blend`
+/// draws it.
 fn space(c: Rgba, blend: Blend) -> Rgba {
     if blend == Blend::Srgb || c[3] <= 0.0 {
         return c;
     }
     let lin = |v: f32| {
-        let v = (v / c[3]).clamp(0.0, 1.0);
-        let l = if v <= 0.04045 {
-            v / 12.92
+        let v = v / c[3];
+        let a = v.abs();
+        let l = if a <= 0.04045 {
+            a / 12.92
         } else {
-            ((v + 0.055) / 1.055).powf(2.4)
+            ((a + 0.055) / 1.055).powf(2.4)
         };
-        l * c[3]
+        l.copysign(v) * c[3]
     };
     [lin(c[0]), lin(c[1]), lin(c[2]), c[3]]
 }
@@ -204,11 +207,15 @@ pub struct Renderer {
     /// pictures' textures by picture id
     textures: HashMap<u64, Texture>,
     frame: u64,
-    present: wgpu::RenderPipeline,
-    /// the present pass into [`FORMAT`], for [`Renderer::target`] textures, when the output is another format
-    present_target: Option<wgpu::RenderPipeline>,
+    /// the present pass, by the format it writes (the window's, and [`Renderer::target`]'s)
+    presents: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    shader: wgpu::ShaderModule,
+    with_layer: wgpu::PipelineLayout,
     /// what blending happens in; sRGB unless set
     pub blend: Blend,
+    /// the colour space frames leave in (`crate::colour`); 8-bit sRGB unless set. [`Renderer::target`] makes
+    /// textures in its format.
+    pub output: Output,
     /// working textures by depth (0 the frame, then a layer for each open push), kept at the frame's size
     stack: Vec<(wgpu::Texture, wgpu::BindGroup)>,
     stack_size: (u32, u32),
@@ -232,7 +239,14 @@ impl Renderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("moga-gpu"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("shaders.wgsl"), include_str!("pictures.wgsl")).into(),
+                [
+                    crate::colour::wgsl().as_str(),
+                    include_str!("colour.wgsl"),
+                    include_str!("shaders.wgsl"),
+                    include_str!("pictures.wgsl"),
+                ]
+                .concat()
+                .into(),
             ),
         });
         let storage = |binding| wgpu::BindGroupLayoutEntry {
@@ -383,9 +397,15 @@ impl Renderer {
         let masked = blends.map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b));
         let pictures = pipeline(&with_picture, "picture_vs", "picture_fs", WORK, over);
         let blur = pipeline(&with_layer, "layer_vs", "blur_fs", WORK, None);
-        let present = pipeline(&with_layer, "present_vs", "present_fs", output, None);
-        let present_target = (output != FORMAT)
-            .then(|| pipeline(&with_layer, "present_vs", "present_fs", FORMAT, None));
+        let presents = [output, FORMAT]
+            .into_iter()
+            .map(|f| {
+                (
+                    f,
+                    pipeline(&with_layer, "present_vs", "present_fs", f, None),
+                )
+            })
+            .collect();
         Self {
             device,
             queue,
@@ -401,9 +421,11 @@ impl Renderer {
             sampler,
             textures: HashMap::new(),
             frame: 0,
-            present,
-            present_target,
+            presents,
+            shader,
+            with_layer,
             blend: Blend::Srgb,
+            output: Output::Srgb,
             stack: vec![],
             stack_size: (0, 0),
             buffers: Default::default(),
@@ -411,9 +433,45 @@ impl Renderer {
         }
     }
 
-    /// A texture a frame can be drawn into, then read back or shown.
+    /// A texture a frame can be drawn into, then read back, shown or encoded: in [`FORMAT`] for an sRGB output, in
+    /// RGBA16F (encoded values of the output's space) for any other.
     pub fn target(&self, width: u32, height: u32) -> wgpu::Texture {
-        self.texture(width, height, FORMAT)
+        self.texture(width, height, self.output.format())
+    }
+
+    /// The present pass for a target in `format`, made the first time a frame is presented into one.
+    fn present_for(&mut self, format: wgpu::TextureFormat) {
+        if self.presents.contains_key(&format) {
+            return;
+        }
+        let p = self
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("present_fs"),
+                layout: Some(&self.with_layer),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some("present_vs"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some("present_fs"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+        self.presents.insert(format, p);
     }
 
     fn texture(&self, width: u32, height: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -435,18 +493,21 @@ impl Renderer {
         })
     }
 
-    /// Draws a frame into `view` (a texture of the frame's size in [`FORMAT`]) and submits it.
+    /// Draws a frame into `view` (a texture of the frame's size: a [`Renderer::target`], or a window's) in
+    /// [`Renderer::output`]'s colour space, and submits it.
     pub fn draw(&mut self, prims: &Prims, view: &wgpu::TextureView) {
-        self.draw_into(prims, view, false);
+        self.draw_into(prims, view);
     }
 
-    /// Draws a frame into a [`Renderer::target`] texture (in [`FORMAT`]), whatever the output format: for reading
-    /// back from a renderer that presents to a surface.
+    /// Draws a frame into a [`Renderer::target`] texture: for reading back from a renderer that presents to a surface.
+    /// The same as [`Renderer::draw`]: the present pass follows the texture's format.
     pub fn draw_target(&mut self, prims: &Prims, view: &wgpu::TextureView) {
-        self.draw_into(prims, view, true);
+        self.draw_into(prims, view);
     }
 
-    fn draw_into(&mut self, prims: &Prims, view: &wgpu::TextureView, target: bool) {
+    fn draw_into(&mut self, prims: &Prims, view: &wgpu::TextureView) {
+        let format = view.texture().format();
+        self.present_for(format);
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
@@ -576,7 +637,10 @@ impl Renderer {
                         fill: space(b.fill, blend),
                         stroke: space(b.stroke, blend),
                         uv: [b.uv[0], b.uv[1], b.uv[2], b.uv[3]],
-                        uv_t: [b.uv[4], b.uv[5], 0.0, 0.0],
+                        uv_t: {
+                            let [tf, prim] = prims.pictures[b.picture as usize].colour.ids();
+                            [b.uv[4], b.uv[5], tf, prim]
+                        },
                         dest: b.dest,
                     });
                 }
@@ -776,7 +840,8 @@ impl Renderer {
         self.layers_for(deepest, w, h);
         // the frame's data goes into buffers kept from frame to frame, grown when a frame needs more: a browser
         // runs out of room for mapped buffers when each frame makes its own
-        let view_size = [
+        let mut view_size = [0.0f32; 20];
+        view_size[..4].copy_from_slice(&[
             w as f32,
             h as f32,
             if self.blend == Blend::Linear {
@@ -785,7 +850,8 @@ impl Renderer {
                 0.0
             },
             0.0,
-        ];
+        ]);
+        view_size[4..].copy_from_slice(&self.output.uniform());
         let data: [&[u8]; 5] = [
             bytemuck::cast_slice(&view_size),
             bytemuck::cast_slice(&boxes),
@@ -900,7 +966,7 @@ impl Renderer {
                 rp.draw(0..6, range.clone());
             }
         }
-        // the working texture out to the target, encoded to sRGB when it holds linear light
+        // the working texture out to the target, in the output's colour space
         let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("moga-gpu present"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -917,10 +983,7 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        rp.set_pipeline(match (&self.present_target, target) {
-            (Some(p), true) => p,
-            _ => &self.present,
-        });
+        rp.set_pipeline(&self.presents[&format]);
         rp.set_bind_group(0, group, &[]);
         rp.set_bind_group(1, &self.stack[0].1, &[]);
         rp.draw(0..3, 0..1);
@@ -984,6 +1047,20 @@ impl Renderer {
 
     /// A new texture holding a copy of the picture's pixels.
     fn uploaded(&self, pic: &crate::media::Picture) -> wgpu::Texture {
+        let format = match pic.layout {
+            crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
+            crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
+            // 16 bits a channel where the GPU has them (every desktop GPU), else half floats, which keep 11
+            crate::media::Layout::Rgba16
+                if self
+                    .device
+                    .features()
+                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM) =>
+            {
+                wgpu::TextureFormat::Rgba16Unorm
+            }
+            crate::media::Layout::Rgba16 => wgpu::TextureFormat::Rgba16Float,
+        };
         let size = wgpu::Extent3d {
             width: pic.width.max(1),
             height: pic.height.max(1),
@@ -995,22 +1072,31 @@ impl Renderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            // the bytes as they are, sRGB-encoded: sampled and blended as a browser does (the shader linearises
-            // them when the frame blends in linear light)
-            format: match pic.layout {
-                crate::media::Layout::Rgba8 => wgpu::TextureFormat::Rgba8Unorm,
-                crate::media::Layout::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
-            },
+            // the values as they are, encoded as the picture's colour says: sampled as a browser does, and converted
+            // into the working space by the picture shader
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         if pic.width > 0 && pic.height > 0 {
+            let packed = pic.packed();
+            let bytes: std::borrow::Cow<[u8]> = if format == wgpu::TextureFormat::Rgba16Float {
+                packed
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .flat_map(|c| half(u16::from_le_bytes(*c) as f32 / 65535.0).to_le_bytes())
+                    .collect::<Vec<u8>>()
+                    .into()
+            } else {
+                packed
+            };
             self.queue.write_texture(
                 texture.as_image_copy(),
-                &pic.packed(),
+                &bytes,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(pic.width * 4),
+                    bytes_per_row: Some(pic.width * pic.layout.bytes_per_pixel()),
                     rows_per_image: Some(pic.height),
                 },
                 size,
@@ -1038,6 +1124,41 @@ impl Renderer {
                 }],
             });
             self.stack.push((t, g));
+        }
+    }
+}
+
+/// `v` (0 to 1) as an IEEE half, rounded to nearest; small values as subnormals.
+fn half(v: f32) -> u16 {
+    let v = v.clamp(0.0, 1.0);
+    if v < 6.103_515_6e-5 {
+        // subnormal: v / 2^-24
+        return (v * 16_777_216.0).round() as u16;
+    }
+    let bits = v.to_bits();
+    let e = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    let m = bits & 0x7f_ffff;
+    // round the 23-bit mantissa to 10 (a carry into the exponent is still the right half)
+    let r = ((e as u32) << 10)
+        + (m >> 13)
+        + (((m >> 12) & 1) & (((m & 0xfff) != 0) as u32 | ((m >> 13) & 1)));
+    r as u16
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn half_floats_round_to_nearest() {
+        for (v, bits) in [
+            (0.0, 0x0000),
+            (1.0, 0x3c00),
+            (0.5, 0x3800),
+            (1.0 / 65535.0, 0x0100),
+            (0.333_333_34, 0x3555),
+            (0.999_6, 0x3bff),
+            (0.999_9, 0x3c00),
+        ] {
+            assert_eq!(super::half(v), bits, "{v}");
         }
     }
 }
@@ -1083,6 +1204,11 @@ pub async fn device(
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("moga-gpu"),
+            // 16-bit planes for 10-bit video (encode), drawn into, where the GPU has them: every desktop GPU, not
+            // WebGPU (rendering into R16Unorm is the adapter's own format feature)
+            required_features: adapter.features()
+                & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                    | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
             required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
             ..Default::default()
         })

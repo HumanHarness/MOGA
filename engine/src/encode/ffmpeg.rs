@@ -1,11 +1,12 @@
-//! The fallback backend: the NV12 planes read back and piped to `ffmpeg` as raw video, encoded by libx264 or libx265
-//! with the arguments `render` uses (ops/encode.ts). Its input is exactly the hardware backends' input, so comparing
-//! their files compares only the encoders.
+//! The fallback backend: the planes (NV12, P010 or P210) read back and piped to `ffmpeg` as raw video, encoded by
+//! libx264, libx265 or prores_ks with the arguments `render` uses (ops/encode.ts), and tagged with the export's colour
+//! space. Its input is exactly the hardware backends' input, so comparing their files compares only the encoders.
 
 use std::io::Write;
 use std::process::{Child, ChildStdin, Command, Stdio};
 
-use super::{Backend, Codec, Planes, Rate, Settings, Summary};
+use super::{Backend, Codec, Layout, Planes, Rate, Settings, Summary};
+use crate::colour::Output;
 
 pub struct Ffmpeg {
     device: wgpu::Device,
@@ -15,6 +16,7 @@ pub struct Ffmpeg {
     buffer: wgpu::Buffer,
     /// bytes per row of each plane in `buffer`, padded to 256 as wgpu copies them
     rows: (u32, u32),
+    layout: Layout,
     s: Settings,
     child: Child,
     stdin: Option<ChildStdin>,
@@ -44,26 +46,39 @@ impl Ffmpeg {
                 view_formats: &[],
             })
         };
-        let y = plane("nv12 y", w, h, wgpu::TextureFormat::R8Unorm);
-        let uv = plane("nv12 uv", w / 2, h / 2, wgpu::TextureFormat::Rg8Unorm);
-        let rows = (w.div_ceil(256) * 256, (w / 2 * 2).div_ceil(256) * 256);
+        let layout = s.layout()?;
+        let (yf, uvf) = layout.formats();
+        let (cw, ch) = layout.chroma(w, h);
+        // bytes a sample: 1, or 2 for 10 bits in 16-bit words
+        let bytes = layout.bits().div_ceil(8);
+        let y = plane("nv12 y", w, h, yf);
+        let uv = plane("nv12 uv", cw, ch, uvf);
+        let rows = (
+            (w * bytes).div_ceil(256) * 256,
+            (cw * 2 * bytes).div_ceil(256) * 256,
+        );
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("nv12 read back"),
-            size: (rows.0 * h + rows.1 * (h / 2)) as u64,
+            size: (rows.0 * h + rows.1 * ch) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let fps = crate::time::Rate::from_f64(s.fps).to_string();
         let g = ((s.fps * s.keyframe).round() as u32).max(1).to_string();
-        let mut args: Vec<String> = [
-            "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "nv12", "-s",
-        ]
-        .map(String::from)
-        .to_vec();
-        // the planes are BT.709 limited range already: say so on the input, or ffmpeg takes them for BT.601 and converts
-        // them again to meet the output's tags (8 dB lost on engine/fixture/source/film.tsx with ffmpeg 9.1)
+        let mut args: Vec<String> = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt"]
+            .map(String::from)
+            .to_vec();
+        args.extend([layout.ffmpeg().into(), "-s".into()]);
+        // the planes are in the export's matrix and limited range already: say so on the input, or ffmpeg takes them
+        // for BT.601 and converts them again to meet the output's tags (8 dB lost on engine/fixture/source/film.tsx
+        // with ffmpeg 9.1)
+        let [primaries, transfer, matrix] = s.colour.ffmpeg_tags();
         args.extend([format!("{w}x{h}"), "-r".into(), fps.clone()]);
-        args.extend(["-colorspace", "bt709", "-color_range", "tv", "-i", "-"].map(String::from));
+        args.extend(["-colorspace", matrix, "-color_range", "tv"].map(String::from));
+        if s.colour != Output::Srgb {
+            args.extend(["-color_primaries", primaries, "-color_trc", transfer].map(String::from));
+        }
+        args.extend(["-i", "-"].map(String::from));
         if let Some(sound) = &s.sound {
             args.extend(["-i".into(), sound.to_string_lossy().into_owned()]);
             args.extend(
@@ -89,12 +104,22 @@ impl Ffmpeg {
                 .map(String::from),
             );
         }
-        let (lib, preset) = match s.codec {
-            Codec::H264 => ("libx264", "veryfast"),
-            Codec::Hevc => ("libx265", "veryfast"),
-        };
-        args.extend(["-c:v", lib, "-preset", preset, "-g", &g].map(String::from));
+        match s.codec {
+            Codec::H264 | Codec::Hevc => {
+                let lib = if s.codec == Codec::H264 {
+                    "libx264"
+                } else {
+                    "libx265"
+                };
+                args.extend(["-c:v", lib, "-preset", "veryfast", "-g", &g].map(String::from));
+            }
+            // ProRes 422 HQ, as Apple's own encoder writes it; every frame is a keyframe and its rate is its profile's
+            Codec::ProRes => args.extend(
+                ["-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0"].map(String::from),
+            ),
+        }
         match s.rate {
+            _ if s.codec == Codec::ProRes => {}
             Rate::Crf(c) => args.extend(["-crf".into(), format!("{c}")]),
             Rate::Quality(q) => {
                 args.extend(["-crf".into(), format!("{}", ((1.0 - q) * 51.0).round())])
@@ -110,22 +135,38 @@ impl Ffmpeg {
         }
         if s.codec == Codec::Hevc {
             args.extend(["-tag:v", "hvc1"].map(String::from));
+            if layout == Layout::P010 {
+                args.extend(["-profile:v", "main10"].map(String::from));
+            }
+            // HDR10's static metadata: mastered on a P3-D65 display of 1000 cd/m² (0.0001 black), as most HDR10 is;
+            // the content light levels are left unknown (0) rather than guessed
+            if s.colour == Output::Pq {
+                args.extend([
+                    "-x265-params".into(),
+                    "log-level=error:hdr10=1:repeat-headers=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=0,0".into(),
+                ]);
+            }
         }
         // NTSC rates as their exact fractions, with drop-frame timecode as editors expect (ops/encode.ts does the same)
         let rate = crate::time::Rate::from_f64(s.fps);
         if rate.drop_frame() {
             args.extend(["-timecode", "00:00:00;00"].map(String::from));
         }
+        let pix_fmt = match layout {
+            Layout::Nv12 => "yuv420p",
+            Layout::P010 => "yuv420p10le",
+            Layout::P210 => "yuv422p10le",
+        };
         args.extend(
             [
                 "-pix_fmt",
-                "yuv420p",
+                pix_fmt,
                 "-colorspace",
-                "bt709",
+                matrix,
                 "-color_primaries",
-                "bt709",
+                primaries,
                 "-color_trc",
-                "bt709",
+                transfer,
                 "-color_range",
                 "tv",
                 "-movflags",
@@ -147,6 +188,7 @@ impl Ffmpeg {
             uv,
             buffer,
             rows,
+            layout,
             s: s.clone(),
             child,
             stdin,
@@ -162,6 +204,7 @@ impl Backend for Ffmpeg {
             match self.s.codec {
                 Codec::H264 => "libx264",
                 Codec::Hevc => "libx265",
+                Codec::ProRes => "prores_ks",
             }
         )
     }
@@ -195,14 +238,16 @@ impl Backend for Ffmpeg {
                     },
                 )
             };
+        let (cw, ch) = self.layout.chroma(w, h);
+        let bytes = self.layout.bits().div_ceil(8);
         copy(&mut enc, &self.y, 0, self.rows.0, w, h);
         copy(
             &mut enc,
             &self.uv,
             (self.rows.0 * h) as u64,
             self.rows.1,
-            w / 2,
-            h / 2,
+            cw,
+            ch,
         );
         self.queue.submit([enc.finish()]);
         let slice = self.buffer.slice(..);
@@ -213,15 +258,16 @@ impl Backend for Ffmpeg {
         {
             let data = slice.get_mapped_range();
             let stdin = self.stdin.as_mut().ok_or("ffmpeg closed")?;
-            let mut out = Vec::with_capacity((w * h * 3 / 2) as usize);
+            let (yrow, uvrow) = ((w * bytes) as usize, (cw * 2 * bytes) as usize);
+            let mut out = Vec::with_capacity(yrow * h as usize + uvrow * ch as usize);
             for r in 0..h {
                 let at = (r * self.rows.0) as usize;
-                out.extend_from_slice(&data[at..at + w as usize]);
+                out.extend_from_slice(&data[at..at + yrow]);
             }
             let base = (self.rows.0 * h) as usize;
-            for r in 0..h / 2 {
+            for r in 0..ch {
                 let at = base + (r * self.rows.1) as usize;
-                out.extend_from_slice(&data[at..at + w as usize]);
+                out.extend_from_slice(&data[at..at + uvrow]);
             }
             stdin
                 .write_all(&out)

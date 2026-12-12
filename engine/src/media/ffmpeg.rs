@@ -1,7 +1,9 @@
 //! Video decoded by an ffmpeg process: the desktop fallback where the platform's own decoder is not written yet
 //! (Linux, Windows), and what CI checks the seam with. It reads frame times as `ops/references.ts` does (ffprobe's
 //! packets, from the stream's start), and keeps one ffmpeg running per clip that sends RGBA frames from where it was
-//! last asked to seek, so playing forward decodes each frame once.
+//! last asked to seek, so playing forward decodes each frame once. A clip tagged as anything but sRGB / BT.709 SDR (HDR,
+//! wide gamut, linear) comes as 16-bit RGBA with its tags on the picture, for the renderer to convert
+//! (crate::colour); anything else as 8-bit RGBA, exactly the stage's stills.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Timing, err, timing_of};
 use std::io::Read;
@@ -53,7 +55,7 @@ impl Backend for Ffmpeg {
         };
         let stream = probe(&[
             "-show_entries",
-            "stream=width,height,time_base,start_time:stream_side_data=rotation",
+            "stream=width,height,time_base,start_time,color_primaries,color_transfer:stream_side_data=rotation",
         ])?;
         let s = &stream["streams"][0];
         let (w, h) = (
@@ -93,6 +95,10 @@ impl Backend for Ffmpeg {
         } else {
             (w, h)
         };
+        let colour = crate::colour::Source::from_ffmpeg(
+            s["color_primaries"].as_str(),
+            s["color_transfer"].as_str(),
+        );
         let packets = probe(&["-show_entries", "packet=pts,duration"])?;
         let samples: Vec<(f64, f64)> = packets["packets"]
             .as_array()
@@ -112,6 +118,7 @@ impl Backend for Ffmpeg {
             path: path.to_path_buf(),
             timing: timing_of(samples),
             size: (w, h),
+            colour,
             run: None,
         }))
     }
@@ -136,7 +143,19 @@ struct Clip {
     path: PathBuf,
     timing: Timing,
     size: (u32, u32),
+    /// its colour from its tags; sRGB is decoded to 8 bits as before, anything else to 16
+    colour: crate::colour::Source,
     run: Option<Run>,
+}
+
+impl Clip {
+    fn layout(&self) -> Layout {
+        if self.colour.is_srgb() {
+            Layout::Rgba8
+        } else {
+            Layout::Rgba16
+        }
+    }
 }
 
 impl Clip {
@@ -157,7 +176,12 @@ impl Clip {
             .arg(&self.path)
             .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
             .args(["-vf", &format!("scale={w}:{h}:flags=bicubic")])
-            .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            .args(["-f", "rawvideo", "-pix_fmt"])
+            .arg(match self.layout() {
+                Layout::Rgba16 => "rgba64le",
+                _ => "rgba",
+            })
+            .arg("-")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -191,7 +215,8 @@ impl Decoder for Clip {
             self.run = Some(self.start(index)?);
         }
         let (w, h) = self.size;
-        let mut buf = vec![0u8; w as usize * h as usize * 4];
+        let layout = self.layout();
+        let mut buf = vec![0u8; (w * h * layout.bytes_per_pixel()) as usize];
         let run = self.run.as_mut().unwrap();
         while run.next <= index {
             if let Err(e) = run.out.read_exact(&mut buf) {
@@ -200,6 +225,8 @@ impl Decoder for Clip {
             }
             run.next += 1;
         }
-        Ok(Picture::new(w, h, Layout::Rgba8, buf, 0))
+        let mut p = Picture::new(w, h, layout, buf, 0);
+        p.colour = self.colour;
+        Ok(p)
     }
 }

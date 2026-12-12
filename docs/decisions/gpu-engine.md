@@ -384,7 +384,8 @@ These are short fixtures; the mapping should be checked on the example films bef
 - **Speed on real GPUs.** The numbers above come from CPU rasterisers. The next measurement is `moga-gpu` on Metal and
   the Wasm build in Safari and Chrome on the same Mac, against the WK stage, on the `bench/studio-metal` scenes.
 - **Linear light or browser blending.** The working texture supports both; a project, or the whole product, has to
-  pick one, and linear light gives up matching the DOM stage.
+  pick one, and linear light gives up matching the DOM stage. The working colour space, outputs and the A/B are
+  [colour.md](colour.md#blending).
 - **Hinting.** Whether the engine should hint glyphs as FreeType does on Linux, or stay unhinted as macOS draws, decides
   how close Chinese can get to the stage on each OS.
 - **The pixel oracle.** Frame keys and caches (`core/frame-keyer.ts`) describe pictures; a second backend needs the

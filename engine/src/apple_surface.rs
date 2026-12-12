@@ -14,7 +14,9 @@ use objc2_core_video::{
     CVPixelBufferGetWidthOfPlane, CVPixelBufferIsPlanar, kCVPixelBufferIOSurfacePropertiesKey,
     kCVPixelBufferMetalCompatibilityKey, kCVPixelFormatType_32BGRA,
     kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVReturnSuccess,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+    kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange, kCVReturnSuccess,
 };
 use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType,
@@ -22,7 +24,8 @@ use objc2_metal::{
 };
 use wgpu::hal::api::Metal;
 
-/// The wgpu format of a plane of a pixel buffer this module can share: NV12's Y (R8) and CbCr (RG8), or BGRA.
+/// The wgpu format of a plane of a pixel buffer this module can share: NV12's Y (R8) and CbCr (RG8), the 10-bit
+/// P010 and P210's (R16 and RG16, the value in the top 10 bits), or BGRA.
 pub fn plane_format(pb: &CVPixelBuffer, plane: usize) -> Option<wgpu::TextureFormat> {
     let f = CVPixelBufferGetPixelFormatType(pb);
     if f == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -31,6 +34,14 @@ pub fn plane_format(pb: &CVPixelBuffer, plane: usize) -> Option<wgpu::TextureFor
         match plane {
             0 => Some(wgpu::TextureFormat::R8Unorm),
             1 => Some(wgpu::TextureFormat::Rg8Unorm),
+            _ => None,
+        }
+    } else if f == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        || f == kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange
+    {
+        match plane {
+            0 => Some(wgpu::TextureFormat::R16Unorm),
+            1 => Some(wgpu::TextureFormat::Rg16Unorm),
             _ => None,
         }
     } else if f == kCVPixelFormatType_32BGRA && plane == 0 {
@@ -61,6 +72,8 @@ pub fn texture_from_pixel_buffer(
     let mtl_format = match format {
         wgpu::TextureFormat::R8Unorm => MTLPixelFormat::R8Unorm,
         wgpu::TextureFormat::Rg8Unorm => MTLPixelFormat::RG8Unorm,
+        wgpu::TextureFormat::R16Unorm => MTLPixelFormat::R16Unorm,
+        wgpu::TextureFormat::Rg16Unorm => MTLPixelFormat::RG16Unorm,
         _ => MTLPixelFormat::BGRA8Unorm,
     };
     // SAFETY: the hal device is only read for its MTLDevice; the texture made from the IOSurface is described exactly as

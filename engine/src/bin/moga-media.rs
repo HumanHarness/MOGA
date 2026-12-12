@@ -193,11 +193,14 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
                 3 => (w - 1 - y, x),
                 _ => (x, y),
             };
-            let i = (v * w + u) * 4;
-            let px = &pixels[i..i + 4];
+            let n = p.layout.bytes_per_pixel() as usize;
+            let i = (v * w + u) * n;
+            let px = &pixels[i..i + n];
             let rgb = match p.layout {
                 Layout::Rgba8 => [px[0], px[1], px[2]],
                 Layout::Bgra8 => [px[2], px[1], px[0]],
+                // the top byte of each 16-bit channel
+                Layout::Rgba16 => [px[1], px[3], px[5]],
             };
             out[(y * sw + x) * 3..(y * sw + x) * 3 + 3].copy_from_slice(&rgb);
         }

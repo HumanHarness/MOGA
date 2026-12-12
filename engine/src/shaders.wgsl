@@ -1,5 +1,7 @@
-// MOGA's own pipelines. Every colour is sRGB-encoded and premultiplied, and blending is `one, one - src alpha` on an
-// 8-bit target, which is how a browser composites CSS: what the stage shows is what these draw.
+// MOGA's own pipelines. Every colour is premultiplied and in the working colour space (engine/src/colour.rs): linear
+// light on BT.709 primaries, unbounded, held sRGB-encoded (mirrored about 0) unless the frame blends in linear light.
+// Blending is `one, one - src alpha`, which with sRGB-encoded values is how a browser composites CSS: what the stage
+// shows is what these draw. The present pass converts the frame to its output (sRGB, Display P3, PQ, HLG).
 //
 // Three kinds of quad, each covering only the pixels it may touch:
 // - a box: coverage from its rounded rectangle's signed distance, in its own space (any rotation or scale);
@@ -9,8 +11,15 @@
 
 struct View {
   size: vec2<f32>,
-  // x: 1 when the working texture holds linear light (Blend::Linear), so the present pass encodes it to sRGB
+  // x: 1 when the working texture holds linear light (Blend::Linear), 0 when it holds sRGB-encoded values
   space: vec2<f32>,
+  // the output (colour.rs Output::uniform): x its transfer (0 sRGB, 1 linear, 2 PQ, 3 HLG), y 1 when it is 8-bit
+  // sRGB, which takes the working values as they are
+  out: vec4<f32>,
+  // the working space's primaries to the output's, by rows
+  out_r: vec4<f32>,
+  out_g: vec4<f32>,
+  out_b: vec4<f32>,
 };
 
 struct BoxPrim {
@@ -227,12 +236,6 @@ fn layer_color(in: Out) -> vec4<f32> {
 // A colour grade as core/grade.ts GRADE_GLSL applies it, on display values: white balance and exposure in linear
 // light, contrast about 18 % grey, saturation against Rec. 709 luma, back to display values, then the LUT, and the
 // graded picture mixed over the untouched one.
-fn to_linear(c: vec3<f32>) -> vec3<f32> {
-  return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
-}
-fn to_display(c: vec3<f32>) -> vec3<f32> {
-  return select(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3(0.0031308));
-}
 fn lut_at(l: LayerPrim, p: vec3<i32>) -> vec3<f32> {
   let n = i32(l.lut.y);
   return segs[i32(l.lut.x) + (p.z * n + p.y) * n + p.x].rgb;
@@ -307,26 +310,31 @@ fn masked_fs(in: Out) -> @location(0) vec4<f32> {
   return layer_color(in) * k;
 }
 
-// The present pass: the working texture (RGBA16F) onto the output (8-bit, sRGB-encoded), one triangle over the frame.
+// The present pass: the working texture (RGBA16F) onto the output, one triangle over the frame. An 8-bit sRGB
+// output takes the working values as they are (encoded to sRGB first when they are linear), exactly as before colour
+// management; any other is converted from the working space (colour.wgsl from_working).
 @vertex
 fn present_vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
   let p = vec2<f32>(f32((v << 1u) & 2u), f32(v & 2u));
   return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
-fn encode(c: f32) -> f32 {
-  if (c <= 0.0031308) {
-    return c * 12.92;
-  }
-  return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
-}
-
 @fragment
 fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let c = textureLoad(layer_tex, vec2<i32>(pos.xy), 0);
-  if (view.space.x < 0.5 || c.a <= 0.0) {
-    return c;
+  if (view.out.y > 0.5) {
+    if (view.space.x < 0.5 || c.a <= 0.0) {
+      return c;
+    }
+    let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
+    return vec4<f32>(to_display(rgb) * c.a, c.a);
   }
-  let rgb = clamp(c.rgb / c.a, vec3(0.0), vec3(1.0));
-  return vec4<f32>(vec3(encode(rgb.r), encode(rgb.g), encode(rgb.b)) * c.a, c.a);
+  if (c.a <= 0.0) {
+    return vec4(0.0);
+  }
+  var w = c.rgb / c.a;
+  if (view.space.x < 0.5) {
+    w = to_linear(w);
+  }
+  return vec4<f32>(from_working(w) * c.a, c.a);
 }

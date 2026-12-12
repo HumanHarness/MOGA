@@ -1,7 +1,12 @@
 //! Plays a MOGA source in a window, straight to the screen: compiled and sampled in process, drawn with wgpu and
 //! presented, nothing read back. What a frame really costs once there is no browser and no read back.
 //!
-//!   moga-play --source engine/fixture/source/poster.tsx [--seconds 10] [--vsync] [--no-device-fonts]
+//!   moga-play --source engine/fixture/source/poster.tsx [--seconds 10] [--vsync] [--no-device-fonts] [--hdr]
+//!
+//! `--hdr` presents the working colour space itself (engine/src/colour.rs Output::ExtendedLinear) on a 16-bit float
+//! surface, which the system maps to the display: EDR in extended linear sRGB on macOS, scRGB on Windows, Vulkan's
+//! extended linear sRGB elsewhere. Wide-gamut colours and HDR footage then show as they are, where the display can;
+//! without it, or where the surface has no 16-bit float format, the window is 8-bit sRGB as before.
 //!
 //! Without `--vsync` it draws as fast as it can (presenting without waiting for the display), so the frame time is
 //! the engine's. After `--seconds` it prints a JSON summary (frames, frame time median and 95th percentile, CPU time
@@ -32,6 +37,7 @@ struct App {
     painter: Painter,
     seconds: f64,
     vsync: bool,
+    hdr: bool,
     run: Option<Run>,
     start: Option<Instant>,
     last: Option<Instant>,
@@ -103,13 +109,18 @@ impl App {
             .map_err(|e| e.to_string())?;
         let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, Some(&surface)))?;
         let caps = surface.get_capabilities(&adapter);
-        // a non-sRGB format: the engine writes sRGB-encoded values itself
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.is_srgb())
-            .unwrap_or(caps.formats[0]);
+        // with --hdr, a 16-bit float surface the system takes as extended linear sRGB; else a non-sRGB format: the
+        // engine writes sRGB-encoded values itself
+        let wide = self.hdr && caps.formats.contains(&wgpu::TextureFormat::Rgba16Float);
+        let format = if wide {
+            wgpu::TextureFormat::Rgba16Float
+        } else {
+            caps.formats
+                .iter()
+                .copied()
+                .find(|f| !f.is_srgb())
+                .unwrap_or(caps.formats[0])
+        };
         let size = window.inner_size();
         let present_mode = if self.vsync {
             wgpu::PresentMode::AutoVsync
@@ -129,14 +140,26 @@ impl App {
             view_formats: vec![],
         };
         surface.configure(&device, &config);
+        if wide {
+            extended_linear(&surface);
+        }
         let info = adapter.get_info();
         window.request_redraw();
         Ok(Run {
             window,
             surface,
             config,
-            gpu: Renderer::with_output(device, queue, format),
-            adapter: format!("{} ({:?}, {:?})", info.name, info.backend, present_mode),
+            gpu: {
+                let mut gpu = Renderer::with_output(device, queue, format);
+                if wide {
+                    gpu.output = moga_gpu::colour::Output::ExtendedLinear;
+                }
+                gpu
+            },
+            adapter: format!(
+                "{} ({:?}, {:?}, {format:?})",
+                info.name, info.backend, present_mode
+            ),
         })
     }
 
@@ -216,11 +239,13 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut source, mut seconds, mut vsync, mut device_fonts) =
         (None::<String>, 10.0, false, true);
+    let mut hdr = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--source" => source = args.next(),
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0),
             "--vsync" => vsync = true,
+            "--hdr" => hdr = true,
             "--no-device-fonts" => device_fonts = false,
             _ => return Err(format!("unknown argument {a}")),
         }
@@ -264,6 +289,7 @@ fn run() -> Result<(), String> {
         painter,
         seconds,
         vsync,
+        hdr,
         run: None,
         start: None,
         last: None,
@@ -288,4 +314,24 @@ fn run() -> Result<(), String> {
     });
     println!("{summary}");
     Ok(())
+}
+
+/// Tells the system how to read a 16-bit float surface: extended linear sRGB. wgpu turns EDR on for such a surface on
+/// macOS and iOS but leaves the layer's colour space unset, which Core Animation would not colour-match; Windows (scRGB)
+/// and Vulkan (EXTENDED_SRGB_LINEAR) already take an RGBA16F swap chain that way.
+fn extended_linear(surface: &wgpu::Surface<'_>) {
+    #[cfg(target_vendor = "apple")]
+    // SAFETY: the hal surface is only used to reach its layer, which is set while no frame is being presented
+    unsafe {
+        use objc2_core_graphics::{CGColorSpace, kCGColorSpaceExtendedLinearSRGB};
+        if let Some(hal) = surface.as_hal::<wgpu::hal::api::Metal>()
+            && let Some(space) = CGColorSpace::with_name(Some(kCGColorSpaceExtendedLinearSRGB))
+        {
+            let layer = hal.render_layer().lock();
+            layer.setColorspace(Some(&space));
+            layer.setWantsExtendedDynamicRangeContent(true);
+        }
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = surface;
 }
