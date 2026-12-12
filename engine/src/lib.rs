@@ -23,6 +23,7 @@ pub mod media;
 pub mod morph;
 pub mod paint;
 pub mod scene;
+pub mod shader;
 pub mod shapes;
 pub mod svg;
 pub mod time;
@@ -69,6 +70,22 @@ pub struct Prims {
     pub luts: Vec<Arc<media::Cube>>,
     /// gradient fills laid over their boxes ([`BoxPrim::paint`], [`PathPrim::paint`] index them)
     pub gradients: Vec<paint::Laid>,
+    /// what its `<Shader>`s draw before the frame, each into a texture a [`PicturePrim`] then shows
+    /// (`picture: SHADER_PICTURE | i`)
+    pub shaders: Vec<ShaderJob>,
+}
+
+/// A [`PicturePrim::picture`] with this bit set shows [`Prims::shaders`]' job, not a picture.
+pub const SHADER_PICTURE: u32 = 1 << 31;
+
+/// A `<Shader>` drawn this frame: its shader, the texture size it draws at, its uniform block.
+pub struct ShaderJob {
+    /// the same for the same element frame after frame (its place in the frame and its source), so its texture is
+    /// kept
+    pub key: u64,
+    pub shader: Arc<shader::Prepared>,
+    pub size: [u32; 2],
+    pub block: Vec<u8>,
 }
 
 /// A layer's colour grade (core/grade.ts) as the shader applies it.
@@ -236,6 +253,8 @@ pub struct Painter {
     /// the first still of each cut found ahead, by clip and the still the cut would show at time 0; none for one
     /// already on screen when found ([`Painter::preroll_from`])
     cuts: HashMap<(String, i64), Option<i64>>,
+    /// `<Shader>`s read, by source
+    shaders: shader::Cache,
 }
 
 impl Painter {
@@ -255,6 +274,7 @@ impl Painter {
             media: None,
             room: (0, 0),
             cuts: HashMap::new(),
+            shaders: shader::Cache::default(),
         }
     }
 
@@ -713,6 +733,61 @@ impl Painter {
                         *stroke_width,
                         place.opacity.min(1.0) as f32,
                     );
+                }
+                Item::Shader {
+                    place,
+                    w,
+                    h,
+                    frag,
+                    resolution,
+                    time,
+                    uniforms,
+                } => {
+                    tally.items += 1;
+                    if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
+                        continue;
+                    }
+                    let shader = match self.shaders.get(frag) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            out.missing.push(format!("shader: {e}"));
+                            continue;
+                        }
+                    };
+                    let transform = parent * placed(place, *w, *h);
+                    // as many pixels as it covers in the frame, times its resolution (a soft field asks for few)
+                    let k = transform.as_coeffs();
+                    let scale = (k[0] * k[3] - k[1] * k[2]).abs().sqrt();
+                    let px = |v: f64| ((v * scale * resolution).ceil() as u32).clamp(1, 4096);
+                    let size = [px(*w), px(*h)];
+                    let key = {
+                        use std::hash::{Hash, Hasher};
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        (out.shaders.len(), frag).hash(&mut h);
+                        h.finish()
+                    };
+                    out.shaders.push(ShaderJob {
+                        key,
+                        block: shader.block(
+                            [size[0] as f32, size[1] as f32],
+                            *time as f32,
+                            uniforms,
+                        ),
+                        shader,
+                        size,
+                    });
+                    out.ops.push(Op::Picture(PicturePrim {
+                        transform,
+                        size: [*w as f32, *h as f32],
+                        radius: 0.0,
+                        border: 0.0,
+                        fill: [0.0; 4],
+                        stroke: [0.0; 4],
+                        opacity: place.opacity.min(1.0) as f32,
+                        picture: SHADER_PICTURE | (out.shaders.len() - 1) as u32,
+                        uv: [(1.0 / w) as f32, 0.0, 0.0, (1.0 / h) as f32, 0.0, 0.0],
+                        dest: [0.0, 0.0, *w as f32, *h as f32],
+                    }));
                 }
                 Item::Image {
                     place,
