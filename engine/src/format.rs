@@ -515,6 +515,8 @@ thread_local! {
     static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
+    /// while the preview asks where elements are drawn: each element's run of items, as it draws it
+    static MARKS: std::cell::RefCell<Option<Vec<crate::boxes::Mark>>> = const { std::cell::RefCell::new(None) };
     /// the one piece of a line in depth being drawn, when its pieces are ordered among the other elements one by one
     static PIECE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
@@ -3945,6 +3947,41 @@ impl Comp {
         self.sampled(t, Some(&|item: &Item| (cell.borrow_mut())(item)))
     }
 
+    /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
+    pub fn boxes(
+        &self,
+        t: f64,
+        ids: &[&str],
+        measure: Option<&Measure>,
+    ) -> Vec<crate::boxes::PreviewBox> {
+        let (frame, marks) = self.marked(t, measure);
+        let cx = Cx {
+            paths: &self.paths,
+            measure,
+        };
+        crate::boxes::boxes(&frame, &marks, ids, &|i: &Item| cx.text_size(i))
+    }
+
+    /// The elements under a frame point at `t`, front to back (core/preview-boxes.ts `hit`).
+    pub fn hit(&self, t: f64, x: f64, y: f64, measure: Option<&Measure>) -> Vec<String> {
+        let (frame, marks) = self.marked(t, measure);
+        let cx = Cx {
+            paths: &self.paths,
+            measure,
+        };
+        crate::boxes::hit(&frame, &marks, x, y, &|i: &Item| cx.text_size(i))
+    }
+
+    /// The frame at `t` and the run of items each element drew in it.
+    fn marked(&self, t: f64, measure: Option<&Measure>) -> (Frame, Vec<crate::boxes::Mark>) {
+        MARKS.with(|m| *m.borrow_mut() = Some(vec![]));
+        let frame = self.sampled(t, measure);
+        (
+            frame,
+            MARKS.with(|m| m.borrow_mut().take()).unwrap_or_default(),
+        )
+    }
+
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
         // nothing is laid out yet this frame: size("id") reads 0 until its row lays it
         LAID.with(|m| m.borrow_mut().clear());
@@ -3972,7 +4009,7 @@ impl Comp {
 }
 
 /// How a text's laid-out size is measured.
-type Measure<'a> = dyn Fn(&Item) -> [f64; 2] + 'a;
+pub type Measure<'a> = dyn Fn(&Item) -> [f64; 2] + 'a;
 
 /// What sampling a frame reads besides time: the path cache, and how a text is measured.
 struct Cx<'a> {
@@ -4995,6 +5032,31 @@ impl Node {
     }
 
     fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
+        let start = items.len();
+        self.draw(t, cx, items);
+        if items.len() > start && !self.id.is_empty() {
+            MARKS.with(|m| {
+                if let Some(m) = m.borrow_mut().as_mut() {
+                    m.push(crate::boxes::Mark {
+                        id: self.id.clone(),
+                        start,
+                        end: items.len(),
+                        container: !self.children.is_empty()
+                            && !matches!(
+                                self.kind,
+                                Kind::Union
+                                    | Kind::Intersect
+                                    | Kind::Subtract
+                                    | Kind::Xor
+                                    | Kind::Morph
+                            ),
+                    })
+                }
+            });
+        }
+    }
+
+    fn draw(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
         let place = self.place(t);
         match self.kind {
             // a plain rounded rectangle is drawn by its distance field, not as a path

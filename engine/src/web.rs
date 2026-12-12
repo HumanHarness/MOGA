@@ -141,6 +141,26 @@ impl WebEngine {
         self.read(&frame).await
     }
 
+    /// Where the elements named (a JSON array of ids) are drawn at `t` seconds, as JSON: core/preview-boxes.ts
+    /// `PreviewBox[]`.
+    pub fn boxes(&mut self, t: f64, ids: &str) -> Result<String, JsValue> {
+        let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
+        let ids: Vec<String> = serde_json::from_str(ids).map_err(|e| js(&e.to_string()))?;
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let painter = std::cell::RefCell::new(&mut self.painter);
+        let measure = |item: &crate::scene::Item| painter.borrow_mut().measure(item, None);
+        let got = comp.boxes(t, &ids, Some(&measure));
+        serde_json::to_string(&got).map_err(|e| js(&e.to_string()))
+    }
+
+    /// The elements under the frame point (x, y) at `t` seconds, front to back, as a JSON array of ids.
+    pub fn hit(&mut self, t: f64, x: f64, y: f64) -> Result<String, JsValue> {
+        let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
+        let painter = std::cell::RefCell::new(&mut self.painter);
+        let measure = |item: &crate::scene::Item| painter.borrow_mut().measure(item, None);
+        serde_json::to_string(&comp.hit(t, x, y, Some(&measure))).map_err(|e| js(&e.to_string()))
+    }
+
     fn frame_at(&mut self, t: f64) -> Result<Frame, JsValue> {
         let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
         let painter = &mut self.painter;
