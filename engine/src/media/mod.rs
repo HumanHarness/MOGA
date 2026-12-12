@@ -447,6 +447,50 @@ impl Media {
         self.frame += 1;
     }
 
+    /// Frames a clip will show at still `k` soon, when it comes into view after a cut: decoded ahead and kept, so the
+    /// cut does not wait on a seek. Asking again replaces what was asked before; a clip playing on in view needs none.
+    pub fn preroll(&mut self, src: &str, k: i64, fps: f64) {
+        let rate = Rate::from_f64(fps);
+        if self.given.contains_key(&(src.to_owned(), k)) {
+            return;
+        }
+        let frame = self.frame;
+        let Ok(clip) = self.clip(src) else { return };
+        let plan = clip
+            .plans
+            .entry(rate)
+            .or_insert_with(|| still_frames(clip.decoder.timing(), rate));
+        let Some(&last) = plan.last() else { return };
+        let k = k.max(0) as usize;
+        let index = plan.get(k).copied().unwrap_or(last);
+        let in_view = clip.drawn + 1 >= frame;
+        if clip
+            .last
+            .as_ref()
+            .is_some_and(|l| l.0 == index || (in_view && l.0 < index))
+        {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Source::Ahead(r) = &mut clip.decoder {
+            // the cut's first frame and the next two it shows
+            let mut frames = vec![index];
+            for &i in plan.iter().skip(k + 1) {
+                if frames.len() == 3 {
+                    break;
+                }
+                if i > *frames.last().unwrap() {
+                    frames.push(i);
+                }
+            }
+            // out of view, the frames it was reading on from are no longer wanted: the cut's come first
+            if !in_view {
+                r.ask(std::iter::empty());
+            }
+            r.pin(frames);
+        }
+    }
+
     /// How long a frame of the clip takes to decode, in milliseconds (a moving average), and how many decode at once;
     /// None when it is not read ahead.
     pub fn read_ms(&self, src: &str) -> Option<(f64, usize)> {
@@ -813,6 +857,40 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         panic!("never reached frame 300");
+    }
+
+    #[test]
+    fn a_cut_read_ahead_comes_into_view_at_once() {
+        let (mut m, _) = counted(400, 80, Pace::Live);
+        for k in 0..5 {
+            m.next_frame();
+            shown(&mut m, k, 30.0);
+        }
+        // cut away; while away, the film says it comes back at frame 200 soon
+        for _ in 0..6 {
+            m.next_frame();
+            m.preroll("c.mp4", 200, 30.0);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(shown(&mut m, 200, 30.0), 200);
+        assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
+        // and plays on from there
+        m.next_frame();
+        assert!(shown(&mut m, 201, 30.0) >= 200);
+    }
+
+    #[test]
+    fn a_clip_read_ahead_before_it_is_ever_shown_opens_at_once() {
+        let (mut m, decoded) = counted(100, 80, Pace::Live);
+        m.preroll("c.mp4", 40, 30.0);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(shown(&mut m, 40, 30.0), 40);
+        assert!(t.elapsed().as_millis() < 20, "waited {:?}", t.elapsed());
+        assert_eq!(decoded.lock().unwrap()[..3], [40, 41, 42]);
     }
 
     #[test]

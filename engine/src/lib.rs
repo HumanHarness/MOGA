@@ -269,6 +269,20 @@ impl Painter {
     }
 
     /// The primitives of one frame.
+    /// Reads ahead the clips a frame soon to come shows (sampled some time ahead of the one drawn), so a cut to one
+    /// does not wait on a seek ([`media::Media::preroll`]).
+    pub fn preroll(&mut self, soon: &Frame) {
+        let Some(m) = &mut self.media else { return };
+        for item in &soon.items {
+            if let Item::Video {
+                src, still, fps, ..
+            } = item
+            {
+                m.preroll(src, *still, *fps);
+            }
+        }
+    }
+
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
         if let Some(m) = &mut self.media {
             m.next_frame();

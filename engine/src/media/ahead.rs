@@ -79,6 +79,10 @@ pub(super) struct Reader {
     asked: Vec<usize>,
     /// whether anything has come back yet
     started: bool,
+    /// the frames asked for last, before the pinned ones are added
+    base: Vec<usize>,
+    /// frames a coming cut will show ([`Reader::pin`]): asked for behind the others, and kept until shown
+    pinned: Vec<usize>,
     /// how long a frame takes to decode, in milliseconds: a moving average, 0.8 of the old and 0.2 of the newest, as
     /// the stage's read-ahead keeps it (runtime/preview-frames.ts)
     pub read_ms: f64,
@@ -110,6 +114,8 @@ impl Reader {
             failed: HashMap::new(),
             asked: Vec::new(),
             started: false,
+            pinned: Vec::new(),
+            base: Vec::new(),
             read_ms: 0.0,
             workers,
         }
@@ -183,7 +189,12 @@ impl Reader {
     /// decoding stay taken, so going back never decodes one twice at once.
     fn let_go(&mut self, at: usize) {
         let kept = self.ready.split_off(&at);
-        let gone = std::mem::replace(&mut self.ready, kept);
+        let mut gone = std::mem::replace(&mut self.ready, kept);
+        for i in &self.pinned {
+            if let Some(p) = gone.remove(i) {
+                self.ready.insert(*i, p);
+            }
+        }
         let failed: Vec<usize> = self.failed.keys().copied().filter(|&i| i < at).collect();
         if gone.is_empty() && failed.is_empty() {
             return;
@@ -200,6 +211,22 @@ impl Reader {
         drop(gone);
     }
 
+    /// Frames a coming cut will show (replacing the ones pinned before): decoded behind the ones asked for, and kept
+    /// until one of them is shown, so the cut does not wait on a seek.
+    pub fn pin(&mut self, frames: Vec<usize>) {
+        if frames != self.pinned {
+            self.pinned = frames;
+            self.ask(self.base.clone());
+        }
+    }
+
+    /// A frame was shown: pins for the cut that showed it are done.
+    fn shown(&mut self, index: usize) {
+        if self.pinned.contains(&index) {
+            self.pinned.clear();
+        }
+    }
+
     /// Takes in what came back since.
     fn drain(&mut self) {
         while let Ok(r) = self.read.try_recv() {
@@ -209,8 +236,14 @@ impl Reader {
 
     /// Asks for `frames`, in order, leaving out the ones already back.
     pub fn ask(&mut self, frames: impl IntoIterator<Item = usize>) {
-        let frames: Vec<usize> = frames
-            .into_iter()
+        self.base = frames.into_iter().collect();
+        let mut seen = HashSet::new();
+        let frames: Vec<usize> = self
+            .base
+            .iter()
+            .chain(&self.pinned)
+            .copied()
+            .filter(|i| seen.insert(*i))
             .filter(|i| !self.ready.contains_key(i) && !self.failed.contains_key(i))
             .collect();
         if frames != self.asked {
@@ -235,7 +268,9 @@ impl Reader {
         self.ask(std::iter::once(index).chain(next));
         loop {
             if let Some(p) = self.ready.get(&index) {
-                return Ok(p.clone());
+                let p = p.clone();
+                self.shown(index);
+                return Ok(p);
             }
             if let Some(e) = self.failed.remove(&index) {
                 return Err(e);
@@ -259,6 +294,7 @@ impl Reader {
         self.drain();
         let (&at, p) = self.ready.range(..=index).next_back()?;
         let p = p.clone();
+        self.shown(at);
         self.let_go(at);
         self.ask(next);
         Some((at, p))
