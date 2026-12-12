@@ -1,0 +1,274 @@
+# Camera layers
+
+Date: 2026-12-12 · Status: proposed
+
+How a camera works in MOGA 1.0, modelled on After Effects' camera layer. This document takes stock of what exists,
+then decides each part: the camera as a layer, one-node and two-node cameras, the lens and depth of field, several
+cameras over time, the switch that puts a layer in depth, parents and nulls, the camera tools on the preview, how it
+is written in the TSX format, and how the timeline shows and edits it. It refines the "Cameras are layers" section of
+[render-graph.md](render-graph.md#cameras-are-layers) and builds on [depth space](document-model.md#depth-space).
+
+Every idea borrowed from After Effects is adopted only after it passes an A/B comparison (the last section lists
+them). The engine draws in linear light ([colour.md](colour.md)), so depth-of-field and motion blur are averaged in
+linear light; nothing here adds a Chromium path.
+
+## Where it stands (feature/wgpu, 2026-12-12)
+
+### The old TypeScript core (the Chromium stage)
+
+- **The camera is a property, not a layer.** A composition or a group has one `camera` (`core/types.ts` `Camera`),
+  compiled to a pseudo-layer `@camera` (`core/core.ts`). It spans its whole composition and has no start or end of
+  its own.
+- **What it is.** `x`, `y` (the world point at the frame's centre), `z` (push in or pull back), `zoom`, `roll`, `lens`
+  (px; 0 is a flat camera), `focus` (a z, or `"@id"` that follows an element), `aperture`, `motionBlur` (the
+  shutter). There is no rotation other than `roll`: the camera always looks straight down the z axis.
+- **Elements face the camera.** In a depth space every element stays flat and parallel to the picture plane, placed
+  and scaled by its `z` (`core/depth.ts` `project`). A turned element is a `tiltX`/`tiltY` drawn in its own
+  perspective, and a card (`card` naming another element) turns with it as one plane (`runtime/depth.ts`).
+- **What is not seen by it.** `fixed: true` is drawn on the frame, over the whole depth space.
+- **Depth of field** is thin-lens: `aperture · lens · |1/d − 1/d_focus|`, capped at 120 px (`core/depth.ts`
+  `lensBlur`). A flat camera blurs `aperture` px for each unit of z away from `focus`.
+- **Shared spaces** (`space: "shared"`) collapse a nested composition into the outer depth space, as After Effects'
+  collapsed 3D precomps do (`core/collapse.ts`).
+
+### The engine (`engine/src/format.rs`)
+
+- **`<Camera>` is an element** of any container: `x`, `y`, `z`, `lens`, `zoom`, `roll`, `aperture`, `focus` (a number
+  only), `shutter`. "The last camera in a container is the one used" (`fn camera`): it has no time range, so there is
+  no switching between cameras yet.
+- **The moga-promo fixes are in:** `front` (drawn over every depth, still placed and blurred by it), lines in depth
+  (`<Path points>`) ordered piece by piece by depth, depth of field (`Cam::lens_blur`, the same formula), and motion
+  blur from the camera's shutter and an element's own `motionBlur` (`cam_prev` is the camera a shutter ago).
+- **Turning in depth** exists only on `<Group>`: `rotateX`, `rotateY`, `originZ` and its own `perspective`, drawn flat
+  then laid down turned (a warp). It does not go through the camera.
+- **Time** of a `<Group>` (start, duration, speed, offset, time remap, fps) is evaluated, and keyframes go through
+  `eval::keys` (PR 1103): hold, linear, smooth, bezier, three handle modes, named curves, springs, and positions with
+  a spatial path (`position={[{ at, value: [x, y], path: { in, out } }]}`, `eval::path`).
+- **The converter** (`engine/convert.ts`) writes a composition's camera as one `<Camera id="camera">`, baked to a key
+  every frame (`cameraProps` per frame), so a followed focus becomes numbers and the authored eases are lost.
+
+### The Studio and the timeline
+
+- There is **no camera row** on the timeline and no way to add, move or delete a camera from the UI. With nothing
+  selected, the parameters panel shows the open composition's `@camera` values and keyframes (`adjusted.ts`
+  `valueFocus`, `param-rows.tsx`), and `edit_elements` / `set_props` edit `@camera` like an element.
+- There is **no 3D switch, no parent column, no null** and no camera tool on the preview. The preview's transform
+  box (TB35, in progress) reports boxes in the camera's space (`parent`), but cannot move a camera.
+- `studio/features/camera.tsx` is the webcam panel for screen recordings, unrelated to this.
+
+### What is missing against After Effects
+
+| After Effects                                                    | MOGA today                                           |
+| ---------------------------------------------------------------- | ---------------------------------------------------- |
+| a camera is a layer with in and out points; the topmost one wins | one camera per container, all the time               |
+| one-node and two-node (point of interest) cameras                | neither: the camera cannot turn, only roll           |
+| position, point of interest, orientation, X/Y/Z rotation         | x, y, z, roll                                        |
+| zoom, focal length, film size, angle of view                     | `lens` (px) and `zoom` (a magnification)             |
+| depth of field: focus distance, aperture, f-stop, blur level     | `focus` (a z or an element), `aperture`              |
+| 3D layer switch; 2D layers are not seen by the camera            | everything in a depth space is in depth; `fixed`     |
+| layers are planes that turn in 3D and are seen at an angle       | layers face the camera; tilt has its own perspective |
+| parenting (transform only) and null objects                      | groups (also time and opacity) and cards             |
+| orbit, pan and dolly tools; views other than the active camera   | none                                                 |
+| camera layer, keyframes and motion path on the timeline          | parameters panel only                                |
+
+## Decision (proposed)
+
+### 1. A camera is a layer
+
+As in After Effects and as render-graph.md proposed:
+
+- **A `<Camera>` has a time range** like a `<Group>`: `start` and `duration` (default: its container's whole time).
+  It is not drawn.
+- **Several cameras, the topmost live one wins.** At time t the active camera of a container is the last `<Camera>`
+  in it (the last in the source is the topmost layer, as for drawing) whose range holds t. With one camera at 0–10 s
+  below another at 0–5 s, the upper one is used for 0–5 s and the lower one for 5–10 s. A cut between cameras is a
+  hard cut on a frame boundary.
+- **No live camera:** the container is flat, as today (a flat camera's pan and zoom included). After Effects uses a
+  default 50 mm camera when there are 3D layers and none; MOGA keeps "no camera, no perspective" so that every
+  existing document draws the same.
+- **Motion blur across a cut.** The shutter's start is read from the camera active at t, evaluated a shutter earlier
+  (`cam_prev` of the same camera), never from the camera that was active a shutter earlier, so a cut does not smear
+  the first frame of the new shot.
+- **Older documents** (`camera` on a composition or group) are read as one camera layer at the top of their
+  container, spanning it.
+
+### 2. One-node and two-node cameras
+
+- **Position.** The eye is at `(x, y, z + lens)`: as today, `x`, `y` is the world point at the frame's centre when the
+  camera is not turned, and `z` pushes in (lower) or pulls back. A document that does not turn its camera keeps every
+  pixel.
+- **One-node** (the default): it looks where it is turned. `rotateX` (tilt, up and down), `rotateY` (pan, left and
+  right) and `roll` (about the view axis), degrees, applied in After Effects' order (Y, then X, then Z). After Effects
+  also has `Orientation` (an X/Y/Z triple that turns the shortest way); MOGA leaves it out, since two rotations that
+  mean nearly the same thing are the camera's most common confusion. Spins of several turns are keyframed on the
+  rotations.
+- **Two-node:** `target={[x, y, z]}` (After Effects' point of interest) makes it look at that point at every frame;
+  `rotateX`/`rotateY` then add to the aim, and `roll` still turns about the view axis. `target="@id"` aims at an
+  element's centre and follows it.
+- **Auto-orient along its path:** `orient="path"` turns a one-node camera along its position's motion path (After
+  Effects' Orient Along Path). Lint refuses `orient="path"` together with `target`.
+
+### 3. Lens
+
+- **`lens` stays the one stored value**, in px: the distance from the eye to the plane drawn at life size. It is
+  exactly After Effects' `Zoom`, so a value copied from After Effects means the same here.
+- **Written as millimetres too.** `lens="50mm"` reads as a focal length on a 36 mm wide film (After Effects' default
+  film size), turned into px by the composition's width: `lens = width · mm / 36`. Like `"80f"` for times, the unit is
+  written and the source keeps it; the Studio shows lens in mm, the angle of view
+  (`2 · atan(width / 2 / lens)`) and px side by side. Keyframes on `lens` interpolate px, so a zoom moves evenly.
+- **`zoom`** stays a 2D magnification of the result (not After Effects' Zoom): a punch-in that does not change the
+  perspective.
+
+### 4. Depth of field
+
+- **`aperture`** (px, After Effects' Aperture) and **`focusDistance`** (px from the eye along the view axis, After
+  Effects' Focus Distance) are the camera's own. The Studio also shows the f-stop (`lens / aperture`) and takes
+  either. After Effects' `Blur Level` is left out: it only scales `aperture`.
+- **`focus` stays the short way to write it**: a world `z` (in focus is the plane at that z, valid only while the
+  camera is not turned; lint says to write `focusDistance` once it is) or `"@id"`, which follows that element's depth
+  in view (as After Effects users do with `length(position, pointOfInterest)` or "Link Focus to Layer"). A pull is
+  keyframes from `"@title"` to `"@hero"`, as today. Writing both `focus` and `focusDistance` is a lint error.
+- **The blur** is today's thin-lens circle of confusion, now from each element's depth along the view axis (not its
+  z), averaged in linear light, still capped. A bokeh shape (After Effects' iris shape, rotation, roundness, highlight
+  gain) is later and passes an A/B first.
+
+### 5. In depth or flat: the 3D switch
+
+- **A layer is in depth or flat.** In depth, the active camera sees it: it is a plane in the world, placed by its
+  `x`, `y`, `z` and turned by `rotateX`, `rotateY`, `rotate` (its anchor may be set back with `originZ`), seen
+  through the camera with real perspective (a plane turned away from the lens is drawn as the camera sees it, not
+  facing it). Flat, it is drawn on the frame as on a screen in front of the lens, untouched by the camera: today's
+  `fixed`.
+- **The default does not change.** In a container with a camera every element is in depth unless `fixed`, as today.
+  After Effects' default is the other way (2D until switched); MOGA keeps its own so documents and agents that write
+  depth spaces need no new attribute. The timeline shows the switch as After Effects does (a cube column), writing
+  `fixed`.
+- **Ordering, as After Effects composites.** Consecutive layers in depth are one depth run, sorted by distance from
+  the eye along the view axis (lines in depth piece by piece, `front` over the run). A flat layer or an adjustment
+  layer between them ends the run and is composited where it stands in the order. Today a fixed layer is drawn over
+  the whole space wherever it stands; the new order changes pixels only where a flat layer sits under layers in
+  depth, so it comes with a lint (`depth/flat-between`) first and a render version (`meta.render`) before it applies,
+  as render-graph.md planned for adjustments.
+- **Tilt becomes rotation in depth.** Under a camera, `tiltX`/`tiltY` and a group's `rotateX`/`rotateY` turn the plane
+  in the world and are seen through the camera (the group's own `perspective` is ignored, with a lint note). With no
+  camera they keep their own perspective, as today.
+- **Planes that cut through each other** are not split (each plane is sorted whole, as in After Effects' Advanced 3D
+  without intersections). Lint notes two planes in depth that intersect on screen for more than a few frames.
+
+### 6. Parents and nulls
+
+- **`parent="id"`** links a layer's transform to another layer of the same container, as After Effects' parenting
+  does: position, rotation (in depth too) and scale, never opacity, time or effects. A chain is allowed; a cycle is
+  an error with its chain. A camera can have a parent and be one.
+- **`<Null>`** is a layer that is never drawn and has a transform and a time range only: After Effects' null object.
+  The usual rig is a camera parented to a null at the centre of a scene, the null turned on `rotateY` to orbit.
+- **How they differ from what exists:** a `<Group>` holds its children (their time, opacity, mask, blend); a parent
+  only moves them. A card is a parent whose children are also drawn in its plane as one surface. The glossary's
+  Card entry ("Avoid: parent, rig") changes to say how a card differs from a parent.
+
+### 7. Keyframes and motion paths
+
+The camera's values are keyframed as any value, in the model of `eval::keys` (PR 1103): hold, linear, smooth, bezier,
+three handle modes, named curves and springs as presets, and the source writes the keys back.
+
+- **Position and target are spatial and three-dimensional.** `position={[{ at, value: [x, y, z], path: { in: [dx,
+dy, dz], out: [dx, dy, dz] } }]}` and the same for `target`. This extends `eval::path` (today `[x, y]`) to three
+  components; the timing of a segment (`ease`, `spring`, `in`/`out`) is separate from its route, as for elements.
+  `position` together with `x`, `y` or `z` is a lint error (`position-and-xy`), as for elements; separate `x`, `y`,
+  `z` keyframes are After Effects' Separate Dimensions.
+- **Rotations** are plain numbers per axis (no orientation, so no quaternion interpolation).
+- **The converter** stops baking a key per frame: a camera's authored keys and eases carry over, and a followed focus
+  is written as `focus="@id"`.
+
+### 8. The TSX format
+
+```tsx
+// a two-node camera that pushes in and pulls focus, then a second camera that takes over at 4 s
+<Null id="rig" x={960} y={540} rotateY={[{ at: 0, value: -20 }, { at: 4, value: 20, ease: "inOut" }]} />
+<Camera id="wide" parent="rig" lens="35mm"
+  position={[{ at: 0, value: [0, 0, 400] }, { at: 4, value: [0, -40, 0], path: { in: [0, 0, 120] } }]}
+  target="@title" aperture={40} focus={[{ at: 0, value: "@title" }, { at: 3, value: "@hero" }]}
+  shutter={180} />
+<Camera id="close" start="4s" lens="85mm" x={1200} y={520} z={-300} />
+<Rect id="hero" z={-200} rotateY={30} … />
+<Text id="caption" fixed … />
+```
+
+- Every attribute above is a Spec in `format.rs` (`CAMERA`, a new `NULL`, `parent` and `orient` in `PLACE`), checked
+  with did-you-mean and ranges like every other element.
+- `start`/`duration` on `<Camera>` take the same forms as on `<Group>` (`"80f"`, seconds, beats).
+- A camera keeps an `id`; edits from the timeline are written back by id through the source map.
+
+### 9. The timeline
+
+- **A camera is a row** with its own label colour and icon, its bar spanning `start` to `start + duration`, moved,
+  trimmed and reordered like any layer. Dragging it above or below another camera changes which one wins; the bars of
+  cameras that are not active at a time are drawn dimmed there, so who is filming when is visible at a glance.
+- **Its values in two groups**, as After Effects folds them: 变换 (目标点, 位置, 旋转 X/Y, 滚转) and 镜头 (镜头, 景深:
+  焦距离, 光圈; 快门). The lens shows mm, angle and px; the aperture shows px and f-stop.
+- **Columns for every layer:** the in-depth switch (a cube, writing `fixed`), the motion blur switch, and the parent
+  (a picker, with After Effects' pick whip as a drag onto another row).
+- **Adding a camera** (新建 › 相机) adds a one-node camera at the playhead that frames the composition exactly as it is
+  drawn now (lens from the composition's width at 50 mm), so adding one changes nothing until it moves.
+- Every one of these is an operation in `ops/registry.ts` first (`add_camera`, `edit_elements` on the camera, `parent`
+  as an element field), then the UI; agents get the same.
+
+### 10. Camera tools on the preview
+
+- **Orbit, pan and dolly**, as After Effects' camera tools: orbit turns the active camera about its target (two-node)
+  or about the point under the cursor (one-node); pan moves it in its own x and y; dolly moves it along its view axis
+  towards the cursor. One key (C) cycles them; with the pointer, left drag orbits, middle drag pans, wheel or right
+  drag dollies.
+- **They edit the document.** Each drag is one operation (`move_camera { camera, at, orbit | pan | dolly }`), held and
+  committed as the transform box (TB35) does through the held-value state machine; on a camera with keyframes it sets
+  a keyframe at the playhead, as any value does.
+- **A second view.** The preview's view menu adds 自由视角 (After Effects' custom view): a view that is not saved and
+  not rendered, from which the active camera is drawn as a frustum with its target and its motion path (the 3D path
+  of section 7, with its handles editable, as TB36 does for elements). In that view the tools move the view, not the
+  camera.
+- **对准所选** points the active camera at the selected elements (After Effects' Look at Selected Layers), as one
+  operation.
+
+## Glossary, on acceptance
+
+- **Camera** gains: a layer with its own start and end; several in one composition, the topmost live one films.
+- **Target** (After Effects' point of interest) is added; _Avoid_: point of interest, aim.
+- **Parent** is added (transform only); **Card** changes its _Avoid_ to say how it differs from a parent.
+- **Null** is added; _Avoid_: dummy, empty.
+- **Depth space**'s _Avoid_ keeps "3D layer" as a term; the switch is "in depth" / "flat" (在景深中 / 平面) in text,
+  shown as a cube in the timeline.
+
+## A/B before adopting
+
+Each borrowed rule is drawn both ways from the same project and compared side by side before it is adopted:
+
+| Borrowed from After Effects                      | A (today)                   | B (proposed)                            | Project and frames                                   |
+| ------------------------------------------------ | --------------------------- | --------------------------------------- | ---------------------------------------------------- |
+| planes in real perspective under a turned camera | elements facing the camera  | planes seen at an angle                 | moga-promo's depth shots with a 10° camera pan added |
+| depth runs ended by a flat layer                 | fixed drawn over everything | composited where it stands              | a caption under a card that flies past it            |
+| focus distance along the view axis               | focus on a z plane          | focus by distance                       | a pull from title to hero with the camera turned     |
+| depth of field from depth along the view axis    | from z                      | from view depth                         | the same pull, aperture 40                           |
+| shutter on the composition, not the camera       | camera's `shutter`          | composition's shutter, the layer switch | a whip pan across a cut between two cameras          |
+| `lens="50mm"` from a 36 mm film                  | px only                     | mm accepted                             | none: checked by numbers against After Effects       |
+
+The last row's shutter question is open: After Effects keeps the shutter angle in Composition Settings, so a cut
+between cameras cannot change it. Today MOGA keeps it on the camera. The A/B decides.
+
+## Order of work
+
+1. Engine: camera time ranges and the topmost live camera; motion blur from the same camera across a cut.
+2. Engine: camera rotation and target; layers in depth as planes through one view-projection; depth runs.
+3. Format and converter: `parent`, `<Null>`, `lens="…mm"`, `focusDistance`, `orient`, 3D `position`/`target` paths;
+   the converter writes authored camera keys.
+4. Operations: `add_camera`, `move_camera`, parent; the monkey test adds and moves camera layers (render-graph.md).
+5. Studio: the camera row and the columns; the parameters' 变换 and 镜头 groups.
+6. Studio: orbit, pan and dolly; the free view with the frustum and the 3D path.
+
+Steps 1 and 3 change no pixel of an existing document. Step 2 changes pixels only where a camera turns (which no
+existing document does) or a flat layer sits between layers in depth (lint first, then `meta.render`).
+
+## Sources
+
+- After Effects, [Cameras, lights, and points of interest](https://helpx.adobe.com/after-effects/desktop/work-with-layers/camera-layer/cameras-lights-points-interest.html):
+  zoom, focal length, film size, angle of view, aperture and f-stop, blur level, focus distance.
+- Camera tool names across versions (Orbit, Pan Under Cursor, Dolly): [Adobe Community](https://community.adobe.com/t5/after-effects/unified-camera-tool-not-appearing/td-p/11555734).

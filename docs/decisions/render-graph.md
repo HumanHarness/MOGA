@@ -79,7 +79,8 @@ The composition's steps run bottom to top:
 
 ### Cameras are layers
 
-As in After Effects:
+As in After Effects (the full camera design, from one- and two-node cameras to the timeline and the camera tools,
+is [camera.md](camera.md)):
 
 - **Several cameras.** A composition may hold several camera layers, each with its own start and end.
 - **Topmost live camera wins.** At any frame the active camera is the topmost one live then. For example, with one
