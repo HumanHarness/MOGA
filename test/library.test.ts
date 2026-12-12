@@ -416,8 +416,9 @@ test('search finds Chinese names by pinyin, media files, and keeps a list of kin
   fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
   fs.writeFileSync(path.join(ctx.project.dir, 'media', '背景音乐.mp3'), Buffer.alloc(16));
   const ids = async (q: string, kind?: unknown) => (await run('search', { q, ...(kind ? { kind } : {}) })).map((h: any) => `${h.kind}:${h.id}`);
-  // as written, by whole pinyin, by initials, two characters (no trigram) and three or more (the index)
-  for (const q of ['卡片', 'kapian', 'kp', 'shouye kapian', 'syk']) assert.ok((await ids(q)).includes('asset:heroCard'), q);
+  // as written, by whole pinyin, by initials, two characters (no trigram) and three or more (the index); among assets,
+  // as a commit's id (the time in base 36, and random letters) can hold the same letters
+  for (const q of ['卡片', 'kapian', 'kp', 'shouye kapian', 'syk']) assert.ok((await ids(q, 'asset')).includes('asset:heroCard'), q);
   assert.ok((await ids('beijing')).includes('media:media/背景音乐.mp3'));
   assert.ok((await ids('bjyy', 'media')).includes('media:media/背景音乐.mp3'));
   const mixed = await ids('teaser', ['composition', 'asset']);
