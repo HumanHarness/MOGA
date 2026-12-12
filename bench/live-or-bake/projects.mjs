@@ -21,7 +21,13 @@ export const RUNS = [
   { scenario: 'code-nested-camera', scale: 1 },
   { scenario: 'long-groups', scale: 1 },
 ];
-export const runName = (r) => `${r.scenario}@${r.scale}`;
+/** The sample project's promo film (examples/sample, moga-promo: 60 fps, 94 s, a camera with depth of field and motion
+ * blur), played as the Studio plays it on macOS (fast motion blur) and with full motion blur. */
+export const PROMO_RUNS = [
+  { scenario: 'moga-promo', composition: 'moga-promo', theme: 'light', scale: 1, motion: 'fast' },
+  { scenario: 'moga-promo', composition: 'moga-promo', theme: 'light', scale: 1, motion: 'full' },
+];
+export const runName = (r) => `${r.scenario}@${r.scale}${r.motion && r.motion !== 'fast' ? '-' + r.motion : ''}`;
 
 let checked = false;
 function clip(name, { w, h, hue = 0, grain = 8, secs = 10 }) {
@@ -181,6 +187,10 @@ const SCENARIOS = {
 
 /** Writes the project of a scenario (its media hard-linked) into `dir` and returns its composition's document. */
 export function makeProject(dir, scenario) {
+  if (scenario === 'moga-promo') {
+    fs.cpSync(path.join(repo, 'examples/sample'), dir, { recursive: true });
+    return JSON.parse(fs.readFileSync(path.join(dir, 'compositions/moga-promo.json'), 'utf8'));
+  }
   const s = SCENARIOS[scenario]();
   for (const f of ['media', 'compositions']) fs.mkdirSync(path.join(dir, f), { recursive: true });
   fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: scenario }));

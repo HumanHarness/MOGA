@@ -244,6 +244,3866 @@
       "missedHeavy": 0
     }
   },
+  "promo": [
+    {
+      "motion": "fast",
+      "fps": 60,
+      "refreshMs": 14,
+      "seconds": 95,
+      "drawnPerPass": [5629, 5630],
+      "paceHeavy": 95,
+      "mineHeavy1054": 1,
+      "mine3": {
+        "light": [
+          0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+          41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
+          78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 90, 91, 92, 93, 94
+        ],
+        "edge": [7],
+        "heavy": [6, 89]
+      },
+      "paceP95": {
+        "median": 29
+      },
+      "diskMiB": {
+        "all": 592,
+        "heavyByPace1054": 592,
+        "heavyByFrameTime3": 15.5,
+        "heavyOrEdgeByFrameTime3": 17.2
+      },
+      "perSecond": [
+        {
+          "s": 0,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4323860,
+          "bakeMs": 2430
+        },
+        {
+          "s": 1,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 9,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 11,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 338438,
+          "bakeMs": 541
+        },
+        {
+          "s": 2,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 371356,
+          "bakeMs": 534
+        },
+        {
+          "s": 3,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1425321,
+          "bakeMs": 664
+        },
+        {
+          "s": 4,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2068701,
+          "bakeMs": 569
+        },
+        {
+          "s": 5,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1666405,
+          "bakeMs": 628
+        },
+        {
+          "s": 6,
+          "passes": [
+            {
+              "drawn": 46,
+              "p95": 32,
+              "paceP95": 45
+            },
+            {
+              "drawn": 46,
+              "p95": 28,
+              "paceP95": 44
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "heavy",
+          "mineClass3": "heavy",
+          "bytes": 1866935,
+          "bakeMs": 1292
+        },
+        {
+          "s": 7,
+          "passes": [
+            {
+              "drawn": 58,
+              "p95": 11,
+              "paceP95": 30
+            },
+            {
+              "drawn": 57,
+              "p95": 11,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "edge",
+          "bytes": 1792317,
+          "bakeMs": 660
+        },
+        {
+          "s": 8,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1856013,
+          "bakeMs": 640
+        },
+        {
+          "s": 9,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 59,
+              "p95": 5,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1702202,
+          "bakeMs": 538
+        },
+        {
+          "s": 10,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1326607,
+          "bakeMs": 630
+        },
+        {
+          "s": 11,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4208409,
+          "bakeMs": 1956
+        },
+        {
+          "s": 12,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1999432,
+          "bakeMs": 919
+        },
+        {
+          "s": 13,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 6,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2204342,
+          "bakeMs": 921
+        },
+        {
+          "s": 14,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2758699,
+          "bakeMs": 598
+        },
+        {
+          "s": 15,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3255394,
+          "bakeMs": 593
+        },
+        {
+          "s": 16,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4402228,
+          "bakeMs": 666
+        },
+        {
+          "s": 17,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5123940,
+          "bakeMs": 683
+        },
+        {
+          "s": 18,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 59,
+              "p95": 5,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 7773038,
+          "bakeMs": 1167
+        },
+        {
+          "s": 19,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3200864,
+          "bakeMs": 1098
+        },
+        {
+          "s": 20,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3735460,
+          "bakeMs": 1204
+        },
+        {
+          "s": 21,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4553966,
+          "bakeMs": 731
+        },
+        {
+          "s": 22,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4496367,
+          "bakeMs": 695
+        },
+        {
+          "s": 23,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4039221,
+          "bakeMs": 820
+        },
+        {
+          "s": 24,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4153637,
+          "bakeMs": 1051
+        },
+        {
+          "s": 25,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5457657,
+          "bakeMs": 1035
+        },
+        {
+          "s": 26,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 10,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5810609,
+          "bakeMs": 1326
+        },
+        {
+          "s": 27,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5467171,
+          "bakeMs": 1101
+        },
+        {
+          "s": 28,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1840795,
+          "bakeMs": 765
+        },
+        {
+          "s": 29,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1542383,
+          "bakeMs": 698
+        },
+        {
+          "s": 30,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2271662,
+          "bakeMs": 1211
+        },
+        {
+          "s": 31,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2349883,
+          "bakeMs": 1118
+        },
+        {
+          "s": 32,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2465939,
+          "bakeMs": 926
+        },
+        {
+          "s": 33,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3317212,
+          "bakeMs": 653
+        },
+        {
+          "s": 34,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4977008,
+          "bakeMs": 717
+        },
+        {
+          "s": 35,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 6489119,
+          "bakeMs": 739
+        },
+        {
+          "s": 36,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 7347480,
+          "bakeMs": 1499
+        },
+        {
+          "s": 37,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1770252,
+          "bakeMs": 735
+        },
+        {
+          "s": 38,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1560280,
+          "bakeMs": 869
+        },
+        {
+          "s": 39,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1333582,
+          "bakeMs": 791
+        },
+        {
+          "s": 40,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1808728,
+          "bakeMs": 861
+        },
+        {
+          "s": 41,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2759451,
+          "bakeMs": 1209
+        },
+        {
+          "s": 42,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5049195,
+          "bakeMs": 670
+        },
+        {
+          "s": 43,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5224164,
+          "bakeMs": 669
+        },
+        {
+          "s": 44,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5421658,
+          "bakeMs": 696
+        },
+        {
+          "s": 45,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 6873272,
+          "bakeMs": 1219
+        },
+        {
+          "s": 46,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 10478429,
+          "bakeMs": 1631
+        },
+        {
+          "s": 47,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3447706,
+          "bakeMs": 1211
+        },
+        {
+          "s": 48,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1183704,
+          "bakeMs": 946
+        },
+        {
+          "s": 49,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1030160,
+          "bakeMs": 680
+        },
+        {
+          "s": 50,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 824556,
+          "bakeMs": 568
+        },
+        {
+          "s": 51,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 882562,
+          "bakeMs": 581
+        },
+        {
+          "s": 52,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2783016,
+          "bakeMs": 1049
+        },
+        {
+          "s": 53,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1791735,
+          "bakeMs": 743
+        },
+        {
+          "s": 54,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1565987,
+          "bakeMs": 858
+        },
+        {
+          "s": 55,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2067857,
+          "bakeMs": 983
+        },
+        {
+          "s": 56,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1492500,
+          "bakeMs": 846
+        },
+        {
+          "s": 57,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2867337,
+          "bakeMs": 1078
+        },
+        {
+          "s": 58,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3337295,
+          "bakeMs": 640
+        },
+        {
+          "s": 59,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3434251,
+          "bakeMs": 643
+        },
+        {
+          "s": 60,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3408321,
+          "bakeMs": 628
+        },
+        {
+          "s": 61,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 7471260,
+          "bakeMs": 1117
+        },
+        {
+          "s": 62,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2610727,
+          "bakeMs": 934
+        },
+        {
+          "s": 63,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2954160,
+          "bakeMs": 889
+        },
+        {
+          "s": 64,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 32
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3034475,
+          "bakeMs": 626
+        },
+        {
+          "s": 65,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3165734,
+          "bakeMs": 674
+        },
+        {
+          "s": 66,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 11993369,
+          "bakeMs": 1296
+        },
+        {
+          "s": 67,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4405980,
+          "bakeMs": 1610
+        },
+        {
+          "s": 68,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3675115,
+          "bakeMs": 1451
+        },
+        {
+          "s": 69,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3814037,
+          "bakeMs": 688
+        },
+        {
+          "s": 70,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3801389,
+          "bakeMs": 717
+        },
+        {
+          "s": 71,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1835018,
+          "bakeMs": 664
+        },
+        {
+          "s": 72,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4867780,
+          "bakeMs": 841
+        },
+        {
+          "s": 73,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5747683,
+          "bakeMs": 935
+        },
+        {
+          "s": 74,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5003940,
+          "bakeMs": 883
+        },
+        {
+          "s": 75,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4052718,
+          "bakeMs": 801
+        },
+        {
+          "s": 76,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3686534,
+          "bakeMs": 712
+        },
+        {
+          "s": 77,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2767674,
+          "bakeMs": 742
+        },
+        {
+          "s": 78,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2006625,
+          "bakeMs": 1084
+        },
+        {
+          "s": 79,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2144340,
+          "bakeMs": 727
+        },
+        {
+          "s": 80,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1687327,
+          "bakeMs": 640
+        },
+        {
+          "s": 81,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2783471,
+          "bakeMs": 1016
+        },
+        {
+          "s": 82,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 16552024,
+          "bakeMs": 1666
+        },
+        {
+          "s": 83,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 40566640,
+          "bakeMs": 1860
+        },
+        {
+          "s": 84,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 45062696,
+          "bakeMs": 1604
+        },
+        {
+          "s": 85,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 48570774,
+          "bakeMs": 1423
+        },
+        {
+          "s": 86,
+          "passes": [
+            {
+              "drawn": 57,
+              "p95": 8,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 46234517,
+          "bakeMs": 1579
+        },
+        {
+          "s": 87,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 55410791,
+          "bakeMs": 1457
+        },
+        {
+          "s": 88,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 59,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 51076161,
+          "bakeMs": 1671
+        },
+        {
+          "s": 89,
+          "passes": [
+            {
+              "drawn": 51,
+              "p95": 19,
+              "paceP95": 33
+            },
+            {
+              "drawn": 51,
+              "p95": 18,
+              "paceP95": 32
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "heavy",
+          "bytes": 14407973,
+          "bakeMs": 1424
+        },
+        {
+          "s": 90,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5844219,
+          "bakeMs": 817
+        },
+        {
+          "s": 91,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5479920,
+          "bakeMs": 746
+        },
+        {
+          "s": 92,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5051128,
+          "bakeMs": 715
+        },
+        {
+          "s": 93,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 9,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5027393,
+          "bakeMs": 673
+        },
+        {
+          "s": 94,
+          "passes": [
+            {
+              "drawn": 19,
+              "p95": 10,
+              "paceP95": 28
+            },
+            {
+              "drawn": 19,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1591195,
+          "bakeMs": 265
+        }
+      ]
+    },
+    {
+      "motion": "full",
+      "fps": 60,
+      "refreshMs": 14,
+      "seconds": 95,
+      "drawnPerPass": [5626, 5627],
+      "paceHeavy": 95,
+      "mineHeavy1054": 1,
+      "mine3": {
+        "light": [
+          0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+          41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
+          78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 90, 91, 92, 93, 94
+        ],
+        "edge": [],
+        "heavy": [6, 89]
+      },
+      "paceP95": {
+        "median": 29
+      },
+      "diskMiB": {
+        "all": 623.3,
+        "heavyByPace1054": 623.3,
+        "heavyByFrameTime3": 15.5,
+        "heavyOrEdgeByFrameTime3": 15.5
+      },
+      "perSecond": [
+        {
+          "s": 0,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4323860,
+          "bakeMs": 2382
+        },
+        {
+          "s": 1,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 11,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 338438,
+          "bakeMs": 581
+        },
+        {
+          "s": 2,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 371356,
+          "bakeMs": 524
+        },
+        {
+          "s": 3,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 8,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1425321,
+          "bakeMs": 683
+        },
+        {
+          "s": 4,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2068701,
+          "bakeMs": 594
+        },
+        {
+          "s": 5,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 59,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1666405,
+          "bakeMs": 566
+        },
+        {
+          "s": 6,
+          "passes": [
+            {
+              "drawn": 46,
+              "p95": 33,
+              "paceP95": 46
+            },
+            {
+              "drawn": 46,
+              "p95": 27,
+              "paceP95": 41
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "heavy",
+          "mineClass3": "heavy",
+          "bytes": 1866935,
+          "bakeMs": 1269
+        },
+        {
+          "s": 7,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 11,
+              "paceP95": 31
+            },
+            {
+              "drawn": 58,
+              "p95": 10,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1792317,
+          "bakeMs": 728
+        },
+        {
+          "s": 8,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1856013,
+          "bakeMs": 665
+        },
+        {
+          "s": 9,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1702202,
+          "bakeMs": 551
+        },
+        {
+          "s": 10,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1326607,
+          "bakeMs": 633
+        },
+        {
+          "s": 11,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5671333,
+          "bakeMs": 22117
+        },
+        {
+          "s": 12,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1999432,
+          "bakeMs": 923
+        },
+        {
+          "s": 13,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2204342,
+          "bakeMs": 931
+        },
+        {
+          "s": 14,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 32
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2758699,
+          "bakeMs": 613
+        },
+        {
+          "s": 15,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3255394,
+          "bakeMs": 626
+        },
+        {
+          "s": 16,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4402228,
+          "bakeMs": 654
+        },
+        {
+          "s": 17,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5123940,
+          "bakeMs": 678
+        },
+        {
+          "s": 18,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 58,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 10935931,
+          "bakeMs": 6451
+        },
+        {
+          "s": 19,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3131233,
+          "bakeMs": 4719
+        },
+        {
+          "s": 20,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3735460,
+          "bakeMs": 1220
+        },
+        {
+          "s": 21,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4553966,
+          "bakeMs": 723
+        },
+        {
+          "s": 22,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 3,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4496367,
+          "bakeMs": 701
+        },
+        {
+          "s": 23,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4039221,
+          "bakeMs": 807
+        },
+        {
+          "s": 24,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 4,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4153637,
+          "bakeMs": 981
+        },
+        {
+          "s": 25,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5457657,
+          "bakeMs": 1048
+        },
+        {
+          "s": 26,
+          "passes": [
+            {
+              "drawn": 58,
+              "p95": 11,
+              "paceP95": 28
+            },
+            {
+              "drawn": 59,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 8332003,
+          "bakeMs": 2919
+        },
+        {
+          "s": 27,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 6874931,
+          "bakeMs": 6641
+        },
+        {
+          "s": 28,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 2,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1840795,
+          "bakeMs": 790
+        },
+        {
+          "s": 29,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1594288,
+          "bakeMs": 737
+        },
+        {
+          "s": 30,
+          "passes": [
+            {
+              "drawn": 58,
+              "p95": 8,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2386985,
+          "bakeMs": 8072
+        },
+        {
+          "s": 31,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2349883,
+          "bakeMs": 1233
+        },
+        {
+          "s": 32,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2465939,
+          "bakeMs": 979
+        },
+        {
+          "s": 33,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3317212,
+          "bakeMs": 691
+        },
+        {
+          "s": 34,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 59,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4977008,
+          "bakeMs": 723
+        },
+        {
+          "s": 35,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 6489119,
+          "bakeMs": 795
+        },
+        {
+          "s": 36,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 11557009,
+          "bakeMs": 9676
+        },
+        {
+          "s": 37,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1897628,
+          "bakeMs": 3063
+        },
+        {
+          "s": 38,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1560280,
+          "bakeMs": 892
+        },
+        {
+          "s": 39,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1431872,
+          "bakeMs": 5661
+        },
+        {
+          "s": 40,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 2,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1808728,
+          "bakeMs": 1471
+        },
+        {
+          "s": 41,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2759451,
+          "bakeMs": 1219
+        },
+        {
+          "s": 42,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5049195,
+          "bakeMs": 711
+        },
+        {
+          "s": 43,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5224164,
+          "bakeMs": 670
+        },
+        {
+          "s": 44,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5421658,
+          "bakeMs": 738
+        },
+        {
+          "s": 45,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 9,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 10091910,
+          "bakeMs": 2959
+        },
+        {
+          "s": 46,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 10,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 16309998,
+          "bakeMs": 11362
+        },
+        {
+          "s": 47,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3751492,
+          "bakeMs": 4784
+        },
+        {
+          "s": 48,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 59,
+              "p95": 7,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1183704,
+          "bakeMs": 949
+        },
+        {
+          "s": 49,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 2,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 32
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1030160,
+          "bakeMs": 703
+        },
+        {
+          "s": 50,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 824556,
+          "bakeMs": 602
+        },
+        {
+          "s": 51,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 31
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 882562,
+          "bakeMs": 642
+        },
+        {
+          "s": 52,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 59,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3549773,
+          "bakeMs": 7463
+        },
+        {
+          "s": 53,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1863422,
+          "bakeMs": 2055
+        },
+        {
+          "s": 54,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 9,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1565987,
+          "bakeMs": 922
+        },
+        {
+          "s": 55,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2605544,
+          "bakeMs": 7707
+        },
+        {
+          "s": 56,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1492500,
+          "bakeMs": 873
+        },
+        {
+          "s": 57,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 3,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2867337,
+          "bakeMs": 1133
+        },
+        {
+          "s": 58,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3337295,
+          "bakeMs": 651
+        },
+        {
+          "s": 59,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3434251,
+          "bakeMs": 644
+        },
+        {
+          "s": 60,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3408321,
+          "bakeMs": 631
+        },
+        {
+          "s": 61,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 10536415,
+          "bakeMs": 7686
+        },
+        {
+          "s": 62,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4456443,
+          "bakeMs": 4730
+        },
+        {
+          "s": 63,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 8,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2954160,
+          "bakeMs": 881
+        },
+        {
+          "s": 64,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 31
+            },
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3034475,
+          "bakeMs": 690
+        },
+        {
+          "s": 65,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 32
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3165734,
+          "bakeMs": 671
+        },
+        {
+          "s": 66,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 13733446,
+          "bakeMs": 7489
+        },
+        {
+          "s": 67,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4438234,
+          "bakeMs": 1973
+        },
+        {
+          "s": 68,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3675115,
+          "bakeMs": 1434
+        },
+        {
+          "s": 69,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3814037,
+          "bakeMs": 697
+        },
+        {
+          "s": 70,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 3801389,
+          "bakeMs": 719
+        },
+        {
+          "s": 71,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1835018,
+          "bakeMs": 684
+        },
+        {
+          "s": 72,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4899762,
+          "bakeMs": 930
+        },
+        {
+          "s": 73,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 6325323,
+          "bakeMs": 1485
+        },
+        {
+          "s": 74,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5558376,
+          "bakeMs": 1266
+        },
+        {
+          "s": 75,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4288804,
+          "bakeMs": 895
+        },
+        {
+          "s": 76,
+          "passes": [
+            {
+              "drawn": 59,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 4057739,
+          "bakeMs": 930
+        },
+        {
+          "s": 77,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 9,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2834252,
+          "bakeMs": 887
+        },
+        {
+          "s": 78,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 9,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2438935,
+          "bakeMs": 6873
+        },
+        {
+          "s": 79,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 4,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2144340,
+          "bakeMs": 720
+        },
+        {
+          "s": 80,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 32
+            },
+            {
+              "drawn": 60,
+              "p95": 9,
+              "paceP95": 32
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1687327,
+          "bakeMs": 637
+        },
+        {
+          "s": 81,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 2860824,
+          "bakeMs": 5747
+        },
+        {
+          "s": 82,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 16552024,
+          "bakeMs": 2227
+        },
+        {
+          "s": 83,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 40566640,
+          "bakeMs": 1905
+        },
+        {
+          "s": 84,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 45062696,
+          "bakeMs": 1643
+        },
+        {
+          "s": 85,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 48570774,
+          "bakeMs": 1485
+        },
+        {
+          "s": 86,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 46234517,
+          "bakeMs": 1712
+        },
+        {
+          "s": 87,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 55410791,
+          "bakeMs": 1516
+        },
+        {
+          "s": 88,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 7,
+              "paceP95": 30
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 51076161,
+          "bakeMs": 1715
+        },
+        {
+          "s": 89,
+          "passes": [
+            {
+              "drawn": 52,
+              "p95": 18,
+              "paceP95": 32
+            },
+            {
+              "drawn": 51,
+              "p95": 18,
+              "paceP95": 33
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "heavy",
+          "bytes": 14407973,
+          "bakeMs": 1417
+        },
+        {
+          "s": 90,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5844219,
+          "bakeMs": 808
+        },
+        {
+          "s": 91,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5479920,
+          "bakeMs": 777
+        },
+        {
+          "s": 92,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 8,
+              "paceP95": 28
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5051128,
+          "bakeMs": 721
+        },
+        {
+          "s": 93,
+          "passes": [
+            {
+              "drawn": 60,
+              "p95": 6,
+              "paceP95": 29
+            },
+            {
+              "drawn": 60,
+              "p95": 5,
+              "paceP95": 28
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 5027393,
+          "bakeMs": 739
+        },
+        {
+          "s": 94,
+          "passes": [
+            {
+              "drawn": 19,
+              "p95": 5,
+              "paceP95": 29
+            },
+            {
+              "drawn": 19,
+              "p95": 10,
+              "paceP95": 29
+            }
+          ],
+          "paceClass": "heavy",
+          "mineClass1054": "light",
+          "mineClass3": "light",
+          "bytes": 1591195,
+          "bakeMs": 283
+        }
+      ]
+    }
+  ],
   "runs": [
     {
       "run": "4k-three-clips@0.5",

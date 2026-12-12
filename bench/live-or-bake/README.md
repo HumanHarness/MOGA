@@ -92,3 +92,40 @@ node bench/live-or-bake/report.mjs                    # summary.json: per second
 ```
 
 The live and read-split scripts open a visible NSH window. Raw data: [live-1920.json](live-1920.json) and [live-2560.json](live-2560.json) give every frame drawn, as `[frame, ms to done, ms of script, ms to the next animation frame, late video layers]`. The `headless-*.json` files hold the profile, trial, whole-second capture and baked bytes per second. [read-split.json](read-split.json) and [summary.json](summary.json) are also here.
+
+## C. A film that drops frames: the sample's promo, with PR 1054's pace rule
+
+The promo drops frames live in 2 of its 95 seconds: seconds 6 and 89, in both passes and at both motion-blur levels. The depth-of-field push in 44–49 s is not one of them. On this machine, every one of its frames was drawn at full rate. The stage's new "pace" message (PR 1054, `runtime/frame-pace.ts`) can't tell these seconds apart. With the rule in `studio/features/pace-book.ts` (heavy when the p95 gap exceeds 1.5 × 1000 / fps), all 95 seconds come out heavy. The reason is the display: the stage's animation frames come 13.9 ms apart here. A 60 fps film therefore shows some frames after two of them, and the p95 gap is 28–32 ms in every second that plays in time. That is above the rule's 25 ms. Baking only the seconds that drop frames would take 15.5 MiB, against 592 MiB for the whole film as it bakes today. The pace rule would bake all 592 MiB.
+
+The film is `examples/sample` › `moga-promo`: 1920 × 1080, 60 fps, 94.3 s. A camera with `aperture: 5` and `motionBlur: 120` travels through every scene, so depth of field and motion blur are on all film long. It played in the same stage as A, with the same messages and nothing baked. It loaded at preview scale 1 in a 1920 × 1080 window, which shows the film at its size, so the bake scale is already 1. The theme was the film's light one. Motion was `fast` (the Studio's default on macOS) and `full`. Each motion level got one warm-up pass and two recorded passes. The rule was fed both passes in order, as the Studio would hear them. Raw data: [live-promo.json](live-promo.json), with each pass's frames and its `pace` messages; [promo-disk-fast.json](promo-disk-fast.json) and [promo-disk-full.json](promo-disk-full.json); and the `promo` part of [summary.json](summary.json).
+
+| Second          | Motion | Frame time p95 (ms), pass 1 / 2 | `pace` p95 (ms), pass 1 / 2 | Frames drawn / 60, pass 1 / 2 | Classes (B = 16.7 ms) | PR 1054 rule |
+| --------------- | ------ | ------------------------------: | --------------------------: | ----------------------------: | --------------------- | ------------ |
+| 6               | fast   |                         32 / 28 |                     45 / 44 |                       46 / 46 | heavy                 | heavy        |
+| 6               | full   |                         33 / 27 |                     46 / 41 |                       46 / 46 | heavy                 | heavy        |
+| 7               | fast   |                         11 / 11 |                     30 / 30 |                       58 / 57 | edge                  | heavy        |
+| 89              | fast   |                         19 / 18 |                     33 / 32 |                       51 / 51 | heavy                 | heavy        |
+| 89              | full   |                         18 / 18 |                     32 / 33 |                       52 / 51 | heavy                 | heavy        |
+| 44–49           | both   |                            2–10 |                       28–32 |                         59–60 | light                 | heavy        |
+| the other 86–87 | both   |                            2–11 |                       28–32 |                         57–60 | light                 | heavy        |
+
+- **Both passes agree.** Seconds 6 and 89 dropped frames in both passes and at both motion levels: 46 and 51–52 of 60 drawn. Every other second drew 57–60. In the three classes, seconds 6 and 89 are heavy at both motion levels, second 7 is edge at `fast`, and every other second is light.
+- **`pace` and the frame time differ.** `pace` times the gap between frames painted, so it can't be shorter than the display's frame interval. Here a second that plays in time reads 28–32 ms. A second that drops frames reads about one display frame (14 ms) above the frame time: 41–46 against 27–33 ms in second 6, and 32–33 against 18–19 ms in second 89. The stage sent a `pace` for every second of every pass (95 / 95).
+- **Depth of field is light here.** Seconds 44–49 drew 59–60 of 60 frames, with p95 frame times of 2–10 ms at both motion levels. WebKit on the Mac most likely draws the CSS lens blur on its compositor, off the page's thread; I did not confirm that separately. The iPad's 0.1–3.9 s frames don't occur on this machine, so this film has no depth-of-field second to catch here.
+- **What would separate them.** A threshold one display frame above the budget (B + 13.9 = 30.6 ms) still calls 4–14 seconds heavy, because the gaps are quantized and read in whole milliseconds. Twice the budget (33.3 ms) finds second 6 but misses 89. The frames the clock skipped are what separate the two seconds cleanly. That is 60 minus the frames drawn, which is 14 and 8–9 in the seconds that drop and at most 3 elsewhere. A per-second count of skipped frames, or a threshold that takes the display's own interval into account, would make the rule hold on this display.
+
+| Disk (MiB)                                           | `fast` | `full` |
+| ---------------------------------------------------- | -----: | -----: |
+| The whole film, as frame preview bakes it today      |  592.0 |  623.3 |
+| Only the seconds PR 1054's rule calls heavy (all 95) |  592.0 |  623.3 |
+| Only the seconds that drop frames (6, 89)            |   15.5 |   15.5 |
+| Those plus the edge second (7)                       |   17.2 |   15.5 |
+
+Each second baked on its own, at scale 1 with frame preview on. The whole film took 89.8 s to bake at `fast` and 209.1 s at `full`. A second takes 0.8–52.8 MiB; second 89 takes 13.7 MiB, and second 6 takes 1.8 MiB because most of its frames repeat earlier ones. Because I set the scale to 1 in the first place, step 3's re-run at preview scale 1 wasn't needed.
+
+```sh
+heavy node bench/live-or-bake/live.mjs --runs moga-promo@1,moga-promo@1-full > bench/live-or-bake/live-promo.json
+heavy node bench/live-or-bake/promo-disk.mjs --motion fast > bench/live-or-bake/promo-disk-fast.json
+heavy node bench/live-or-bake/promo-disk.mjs --motion full > bench/live-or-bake/promo-disk-full.json
+node bench/live-or-bake/report.mjs
+```

@@ -14,14 +14,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { RUNS, runName, makeProject } from './projects.mjs';
+import { RUNS, PROMO_RUNS, runName, makeProject } from './projects.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
 const [W, H] = opt('--window', '1920x1080').split('x').map(Number);
 const PASSES = Number(opt('--passes', 2));
 const only = opt('--runs', '')?.split(',').filter(Boolean);
-const runs = RUNS.filter((r) => !only.length || only.includes(runName(r)));
+const runs = (only.length ? [...RUNS, ...PROMO_RUNS] : RUNS).filter((r) => !only.length || only.includes(runName(r)));
 assert.ok(runs.length, 'no run selected');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-or-bake-'));
@@ -37,7 +37,7 @@ for (const r of runs)
     const dir = path.join(tmp, r.scenario);
     makeProject(dir, r.scenario);
     const ctx = createContext(dir);
-    const c = ctx.project.compiled({ composition: 'film' });
+    const c = ctx.project.compiled({ composition: r.composition ?? 'film' });
     projects.set(r.scenario, { ctx, handler: createStageHandler(ctx.project), fps: c.meta.fps, frames: c.frames });
   }
 
@@ -67,10 +67,30 @@ const server = await listen(async (req, res) => {
       return res.end(JSON.stringify({ index: run.index }));
     }
     if (url.pathname === '/trial/current')
-      return res.end(JSON.stringify({ scenario: current.scenario, scale: current.scale, passes: current.passes, fps: current.fps, frames: current.frames }));
+      return res.end(
+        JSON.stringify({
+          scenario: current.scenario,
+          composition: current.composition ?? 'film',
+          motion: current.motion ?? 'fast',
+          theme: current.theme ?? 'dark',
+          scale: current.scale,
+          passes: current.passes,
+          fps: current.fps,
+          frames: current.frames,
+        }),
+      );
     if (url.pathname === '/trial/result') {
       const got = JSON.parse(await receive(req));
-      report.push({ scenario: current.scenario, scale: current.scale, fps: current.fps, frames: current.frames, window: [W, H], ...got });
+      report.push({
+        scenario: current.scenario,
+        composition: current.composition ?? 'film',
+        motion: current.motion ?? 'fast',
+        scale: current.scale,
+        fps: current.fps,
+        frames: current.frames,
+        window: [W, H],
+        ...got,
+      });
       console.error(`${runName(current)}: ${got.passes.map((p) => `${p.frames.length} frames drawn`).join(', ')}`);
       return res.end('ok');
     }

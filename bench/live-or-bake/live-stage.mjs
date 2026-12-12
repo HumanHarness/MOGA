@@ -80,14 +80,20 @@ async function pass(fps) {
     ch.port2.postMessage(i);
     requestAnimationFrame((t) => (row[3] = t - start));
   };
+  // the stage's own timing of each second played live (runtime/frame-pace.ts), where the stage sends it
+  const pace = [];
+  const paced = (m) => m.type === 'pace' && pace.push({ second: m.second, frames: m.frames, p95Ms: m.p95Ms, fps: m.fps });
   heard.add(time);
+  heard.add(paced);
   post({ type: 'play', t: 0 });
   await until((m) => m.type === 'ended', 600000);
   heard.delete(time);
+  await sleep(200);
+  heard.delete(paced);
   on = false;
   document.removeEventListener('moga:frame', lateFrame, true);
   await sleep(500);
-  return rows.map((r) => r.map((v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)));
+  return { frames: rows.map((r) => r.map((v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))), pace };
 }
 
 try {
@@ -102,12 +108,22 @@ try {
     hearReplies();
     const refreshMs = await refresh();
     // as the Studio loads a composition into its preview (studio/features/preview-stage.ts), nothing baked
-    post({ type: 'load', composition: 'film', theme: 'dark', motion: 'fast', previewScale: 1, bakeScale: run.scale, tune: null, group: '', seq: 1 });
+    post({
+      type: 'load',
+      composition: run.composition,
+      theme: run.theme,
+      motion: run.motion,
+      previewScale: 1,
+      bakeScale: run.scale,
+      tune: null,
+      group: '',
+      seq: 1,
+    });
     await until((m) => m.type === 'loaded' && m.seq === 1);
     await sleep(1000);
     await pass(run.fps); // warm: decoders, the page's layers, the clips' indexes
     const passes = [];
-    for (let i = 0; i < run.passes; i++) passes.push({ frames: await pass(run.fps) });
+    for (let i = 0; i < run.passes; i++) passes.push(await pass(run.fps));
     const r = await fetch('/trial/result', {
       method: 'POST',
       body: JSON.stringify({

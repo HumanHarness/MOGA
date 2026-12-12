@@ -158,6 +158,81 @@ const classes = runs.map((r) => ({
       }
     : null,
 }));
-const summary = { classes, disk, trial, runs };
+// ---- the sample's promo film (live-promo.json, promo-disk-*.json): per second, my frame time and the stage's own
+// "pace" (runtime/frame-pace.ts), classed by PR 1054's rule (studio/features/pace-book.ts record, fed the passes in
+// order as the Studio would hear them) and by the three classes above
+const { record } = await import('../../studio/features/pace-book.ts');
+const promoLive = fs.existsSync(path.join(here, 'live-promo.json')) ? read('live-promo.json').report : [];
+const promoDisk = Object.fromEntries(
+  fs
+    .readdirSync(here)
+    .filter((f) => /^promo-disk-.*\.json$/.test(f) && fs.statSync(path.join(here, f)).size > 0)
+    .map((f) => {
+      const d = read(f);
+      return [d.motion, d];
+    }),
+);
+const promo = promoLive.map((l) => {
+  const { fps, frames } = l;
+  const seconds = Math.ceil(frames / fps);
+  const paceBook = new Map(),
+    mineBook = new Map();
+  const per = [];
+  for (let s = 0; s < seconds; s++) {
+    const passes = l.passes.map((p) => {
+      const rows = p.frames.filter((row) => Math.floor(row[0] / fps) === s);
+      const pace = p.pace.find((x) => x.second === s);
+      return {
+        drawn: rows.length,
+        p95: round(
+          quantile(
+            rows.map((row) => frameMs(row, l.refreshMs)),
+            0.95,
+          ),
+        ),
+        paceP95: pace?.p95Ms ?? null,
+      };
+    });
+    let pace, mine;
+    for (const x of passes) {
+      if (x.paceP95 != null) pace = record(paceBook, s, x.paceP95, fps).pace;
+      mine = record(mineBook, s, x.p95, fps).pace;
+    }
+    const all = l.passes.flatMap((p) => p.frames.filter((row) => Math.floor(row[0] / fps) === s).map((row) => frameMs(row, l.refreshMs)));
+    const d = promoDisk[l.motion]?.seconds.find((x) => x.s === s);
+    per.push({
+      s,
+      passes,
+      paceClass: pace,
+      mineClass1054: mine,
+      mineClass3: classify(quantile(all, 0.95), fps),
+      bytes: d?.bytes ?? null,
+      bakeMs: d?.ms ?? null,
+    });
+  }
+  const sum = (keep) => per.reduce((n, x) => n + (keep(x) ? (x.bytes ?? 0) : 0), 0);
+  const count = (k, v) => per.filter((x) => x[k] === v).length;
+  return {
+    motion: l.motion,
+    fps,
+    refreshMs: l.refreshMs,
+    seconds: per.length,
+    drawnPerPass: l.passes.map((p) => p.frames.length),
+    paceHeavy: count('paceClass', 'heavy'),
+    mineHeavy1054: count('mineClass1054', 'heavy'),
+    mine3: Object.fromEntries(CLASSES.map((c) => [c, per.filter((x) => x.mineClass3 === c).map((x) => x.s)])),
+    paceP95: { median: round(median(per.flatMap((x) => x.passes.map((p) => p.paceP95)).filter((v) => v != null))) },
+    diskMiB: promoDisk[l.motion]
+      ? {
+          all: MiB(sum(() => true)),
+          heavyByPace1054: MiB(sum((x) => x.paceClass === 'heavy')),
+          heavyByFrameTime3: MiB(sum((x) => x.mineClass3 === 'heavy')),
+          heavyOrEdgeByFrameTime3: MiB(sum((x) => x.mineClass3 !== 'light')),
+        }
+      : null,
+    perSecond: per,
+  };
+});
+const summary = { classes, disk, trial, promo, runs };
 fs.writeFileSync(path.join(here, 'summary.json'), JSON.stringify(summary, null, 1) + '\n');
-console.log(JSON.stringify({ classes, disk, trial }, null, 1));
+console.log(JSON.stringify({ classes, disk, trial, promo: promo.map((p) => ({ ...p, perSecond: undefined })) }, null, 1));
