@@ -789,7 +789,12 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
-      else if (libraryFile(String(p0.tag))) libraryComponent(w, l, depth, place, P, n0, n1, t0);
+      else if (libraryFile(String(p0.tag))) {
+        // a mark of one's own waits for path parameters: the TSX draws the built-in one
+        const own = (k: string) => P(n0)['attr:' + k] ?? (P(n0).attrs as Record<string, unknown> | undefined)?.[k];
+        if (p0.tag === 'logo-draw' && String(own('d') ?? '').trim()) why('logo-draw: a mark of its own (d) waits for path parameters');
+        libraryComponent(w, l, depth, place, P, n0, n1, t0);
+      }
       else why(`component <${p0.tag}>`);
       break;
     }
