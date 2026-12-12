@@ -280,3 +280,76 @@ Rust now decodes a frame in three quarters of Node's time (31.7 against 41.8 ms 
 - At 120 fps, 4K now shows 568–569 of 600: about 114 frames a second, against about 80 before the change. 8 threads at 37 ms come to about 215 frames a second of decode, so decoding is no longer the limit at 120 fps. The 31–32 missed frames are not broken down by step.
 - At 60 fps, 7–8 of 600 are missed, as before.
 - Against the WebView path (D): 4K from disk 61 frames/s at 6 reads, 91 from memory. wgpu with the hardware checksum shows 114 at 120 fps.
+
+### E, fourth round: reused decode buffers and zstd contexts (PR 1095, aab35cc)
+
+PR 1095 keeps each thread's zstd context and output buffer; `--fresh` makes new ones per frame, as before. It also says why a frame was missed. Alternating with and without `--fresh`, two rounds each, 1-minute load 2.4–4.6. Raw data: [wgpu-pr1095.json](wgpu-pr1095.json).
+
+|                                      |         Kept (default) |   `--fresh` |
+| ------------------------------------ | ---------------------: | ----------: |
+| 1080p decode, one thread (median ms) |              6.9 / 6.9 |   7.0 / 7.0 |
+| 4K decode, one thread                |            31.4 / 31.4 | 31.6 / 31.7 |
+| 4K window, 60 fps: shown / 600       |              592 / 593 |   593 / 593 |
+| 4K window, 120 fps: shown / 600      | 567 (and 7, see below) |   568 / 566 |
+
+- Keeping the buffers and contexts makes no measurable difference here: 0.1–0.3 ms on a 31 ms decode.
+- **Where the ~30 frames missed at 120 fps go:** almost all are decoded in time but passed over. At 120 fps, 24–29 of 600 were "decoded but passed", 6–9 "in flight" (still decoding when due) and 0–3 "not started". At 60 fps it was 3–4 / 4 / 0. Drawing a 4K frame takes 6.3–6.7 ms (p95 6.8–9.2) at 60 and 120 fps alike, against an 8.3 ms frame at 120 fps. So the misses at 120 fps come from presenting rather than decoding.
+- **One run stalled.** In the first 120 fps run without `--fresh`, only 7 of 600 frames were shown, with 567 "not started": the reads stopped being started. In 9 more runs of the same command (4 with, 4 without `--fresh`, and the one in the table) it did not happen again: 565–574 shown. 1 in 10 runs is a read scheduler that can stop. It is in the JSON as the first `window-fps120` run.
+
+## F. How a baked frame is packed: one setting at a time (hill climbing)
+
+What it would gain to pack a baked frame another way, measured on real bakes. Every combination of row predictor (none / up, today's MUP1 / Paeth), compressor (zstd at levels −5…3, today 1; LZ4) and independent chunks per frame (1, today; 2, 4, 8) was encoded and decoded. Each chunk is predicted on its own, so the chunks decode on their own threads. The checksum was tried as SHA-256 (with the Arm instructions), BLAKE3, xxh3-64 and xxh3-128. Rust: a small crate, [codec/](codec/) (zstd, lz4_flex, blake3, xxhash-rust, sha2 with `asm`). Node: [codec-climb.mjs](codec-climb.mjs) (zlib's zstd, SHA-256 from OpenSSL; Node has no LZ4, BLAKE3 or xxh3 built in). Both ran on the same 20 frames of each film (every 15th of 300), and every variant was checked to give the exact pixels back. Films: 4k-three-clips at 4K and 1080p, and 1080-grid (1080p: four clips and an overlay). 1-minute load 1.2–4.0. Raw data: [codec-climb.json](codec-climb.json).
+
+Measures per frame (medians): bytes; encode (predict and compress, one thread); decode on one thread (the CPU a frame costs); and latency, every chunk on its own thread (how soon one frame is back when threads are free, as on a jump or the start of play). These decodes write into a buffer and include the predictor. They come out higher than `moga-baked --decode-only` (for example 34 against 25 ms for 4K zstd with today's format); the sampled frames differ and `moga-baked` was not run on this sample.
+
+**4K (3840 × 2160), Rust.** Every row differs from today's format in one setting:
+
+| Variant                        |        MB | Encode ms | Decode ms | Latency ms | Change                                     |
+| ------------------------------ | --------: | --------: | --------: | ---------: | ------------------------------------------ |
+| **today: up, zstd 1, 1 chunk** | **14.32** |  **66.8** |  **34.1** |   **33.8** |                                            |
+| zstd 2                         |     14.24 |     106.2 |      39.8 |       39.7 | 0.6 % smaller, 17 % slower: no             |
+| zstd 3                         |     14.40 |     157.5 |      43.1 |       43.1 | no                                         |
+| zstd −1                        |     22.25 |      61.0 |      27.3 |       27.5 | 55 % bigger: no                            |
+| zstd −5                        |     24.08 |      46.0 |      24.9 |       24.7 | 68 % bigger: no                            |
+| 8 chunks                       |     14.36 |      67.0 |      34.6 |    **6.4** | **5.3 × less latency, 0.3 % bigger: kept** |
+| Paeth                          |     13.53 |     126.0 |      86.4 |       86.8 | 5.5 % smaller, 2.5 × slower: no            |
+| no predictor                   |     20.27 |      59.2 |      25.7 |       25.7 | 42 % bigger: no                            |
+| LZ4 (up)                       |     23.52 |      65.1 |      21.8 |       21.9 | 64 % bigger: no                            |
+| LZ4, no predictor              |     25.92 |      39.9 |   **7.1** |        7.1 | 81 % bigger: no, but see below             |
+
+Checksum of a 4K frame's payload (14 MB): SHA-256 6.25 ms, BLAKE3 7.52, **xxh3-64 / xxh3-128 0.40**. Node's SHA-256: 5.65.
+
+**The climb.** It starts from today's format. Each step changes one setting and keeps the change only if it improves the frame's latency and the bytes grow by no more than 10 %:
+
+1. zstd level: no level helps. Higher levels are slower for under 1 % fewer bytes, and lower levels cost 55–68 % more bytes. Level 1 stays.
+2. Chunks: 8 chunks cut latency from 33.8 to 6.4 ms for 0.3 % more bytes. Kept. The CPU per frame stays the same (34.6 ms), so it does not raise playback throughput when all threads are busy; it helps where a frame is wanted alone (a jump, the start of play, scrub).
+3. Predictor: Paeth saves 5.5 % of the bytes but decodes 2.5 times slower; no predictor costs 42 % more bytes. Up stays.
+4. Compressor: LZ4 costs 64 % more bytes than zstd (with the predictor), or 81 % (without). Not kept. Without the predictor it decodes in 7.1 ms of CPU against 34.6, a quarter of the CPU, so it is the choice if disk is cheap and CPU is not.
+5. Checksum: xxh3-128 instead of SHA-256 takes 0.4 ms instead of 6.25, 15 % of the CPU of a frame. Kept. It still finds a damaged or truncated file, but it is not a cryptographic hash: someone could make a file that passes on purpose. Its job here is to find damage, not tampering.
+6. A second pass from the new point (up, zstd 1, 8 chunks, xxh3): no level or compressor improves it within the byte limit.
+
+Result for a 4K frame: about 35 ms of CPU instead of 40 (−13 %); a frame back in about 6.8 ms instead of 40 when threads are free; 0.3 % more bytes. At 1080p (both films) the same steps win the same way. Latency goes from 7.5 to 1.6 ms (footage) and from 8.5 to 1.7 ms (grid). The checksum goes from 1.6–1.8 ms to 0.1. Every other change loses on the same terms.
+
+| 1080p, Rust       | footage: MB / decode / latency | grid: MB / decode / latency |
+| ----------------- | -----------------------------: | --------------------------: |
+| today             |               3.87 / 7.5 / 7.5 |            3.81 / 8.6 / 8.5 |
+| 8 chunks          |               3.90 / 7.5 / 1.6 |            3.83 / 8.7 / 1.7 |
+| zstd 2            |               3.93 / 9.3 / 9.2 |          3.83 / 10.0 / 10.0 |
+| zstd −1           |               6.50 / 5.0 / 5.0 |            5.92 / 7.0 / 7.0 |
+| Paeth             |             3.64 / 20.4 / 20.4 |          3.48 / 21.5 / 21.6 |
+| LZ4, no predictor |               6.65 / 1.6 / 1.6 |            6.92 / 1.7 / 1.7 |
+
+**Node.** zstd itself costs the same in Node as in Rust (for example 4K today: 33.8 against 34.1 ms decode). Undoing the predictor in JavaScript is slow (about 12 ms for a 4K frame; Rust takes 0.8), and Paeth in JavaScript takes 195 ms. With 8 chunks on libuv's pool, Node's latency only falls from 34.6 to 14.8 ms (3.6 at 1080p), because the predictor is then undone on one thread. Node's level −1 rows read as level 3 (the same times as level 3), so they are left out.
+
+**Ranked, for the frame format:**
+
+1. xxh3-128 instead of SHA-256: −6 ms of CPU per 4K frame (−15 %), no byte change. In Node it needs a package (Node has none built in).
+2. 8 independent chunks: one frame back 5× sooner when threads are free, +0.3 % bytes, same CPU. It changes the format.
+3. (If disk is cheap) LZ4 without a predictor: a fifth of the CPU per frame, +81 % bytes.
+   Kept as they are: zstd level 1 and the up predictor.
+
+```sh
+cd bench/live-or-bake/codec && CARGO_TARGET_DIR=../../../out/bench/live-or-bake/codec-target heavy cargo build --release
+heavy out/bench/live-or-bake/codec-target/release/codec-climb --dir out/bench/live-or-bake/baked-inputs/4k-three-clips@1 --every 15
+UV_THREADPOOL_SIZE=8 heavy node bench/live-or-bake/codec-climb.mjs out/bench/live-or-bake/baked-inputs/4k-three-clips@1 --every 15
+```

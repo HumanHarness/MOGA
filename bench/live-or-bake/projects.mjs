@@ -2,6 +2,7 @@
 // that harness builds them: the same documents (edit 0, nothing edited here) and the same clips derived from one 1080p
 // source (hue shifts and film grain, so no two clips compress alike). Clips are kept in out/bench/live-or-bake/media so
 // the scripts of this folder share them.
+import { heavyLadder } from './heavy-ladder.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +27,11 @@ export const RUNS = [
 export const PROMO_RUNS = [
   { scenario: 'moga-promo', composition: 'moga-promo', theme: 'light', scale: 1, motion: 'fast' },
   { scenario: 'moga-promo', composition: 'moga-promo', theme: 'light', scale: 1, motion: 'full' },
+];
+/** A film made to drop frames step by step (heavy-ladder.mjs), at fast and full motion blur. */
+export const HEAVY_RUNS = [
+  { scenario: 'heavy-ladder', scale: 1, motion: 'fast' },
+  { scenario: 'heavy-ladder', scale: 1, motion: 'full' },
 ];
 export const runName = (r) => `${r.scenario}@${r.scale}${r.motion && r.motion !== 'fast' ? '-' + r.motion : ''}`;
 
@@ -190,6 +196,13 @@ export function makeProject(dir, scenario) {
   if (scenario === 'moga-promo') {
     fs.cpSync(path.join(repo, 'examples/sample'), dir, { recursive: true });
     return JSON.parse(fs.readFileSync(path.join(dir, 'compositions/moga-promo.json'), 'utf8'));
+  }
+  if (scenario === 'heavy-ladder') {
+    for (const f of ['media', 'compositions']) fs.mkdirSync(path.join(dir, f), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: scenario }));
+    const doc = heavyLadder();
+    fs.writeFileSync(path.join(dir, 'compositions', 'film.json'), JSON.stringify(doc));
+    return doc;
   }
   const s = SCENARIOS[scenario]();
   for (const f of ['media', 'compositions']) fs.mkdirSync(path.join(dir, f), { recursive: true });

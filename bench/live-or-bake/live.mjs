@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { RUNS, PROMO_RUNS, runName, makeProject } from './projects.mjs';
+import { RUNS, PROMO_RUNS, HEAVY_RUNS, runName, makeProject } from './projects.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -25,7 +25,7 @@ const [W, H] = opt('--window', '1920x1080').split('x').map(Number);
 const PASSES = Number(opt('--passes', 2));
 const only = opt('--runs', '')?.split(',').filter(Boolean);
 const BAKED = args.includes('--baked');
-const runs = (only.length ? [...RUNS, ...PROMO_RUNS] : RUNS).filter((r) => !only.length || only.includes(runName(r)));
+const runs = (only.length ? [...RUNS, ...PROMO_RUNS, ...HEAVY_RUNS] : RUNS).filter((r) => !only.length || only.includes(runName(r)));
 assert.ok(runs.length, 'no run selected');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-or-bake-'));
