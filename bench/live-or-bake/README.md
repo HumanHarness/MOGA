@@ -193,3 +193,30 @@ The 1-minute load at each start is in the runs' order: read before 3.0 / 2.9, af
 UV_THREADPOOL_SIZE=8 heavy node bench/live-or-bake/read-split.mjs > read-1076-after-1.json
 heavy node bench/live-or-bake/live.mjs --baked --window 2560x1440 --runs 4k-three-clips@1,4k-three-clips@0.5 --passes 2 > baked-play-after.json
 ```
+
+## E. Baked frames straight to a GPU texture: wgpu, no browser (PR 1087)
+
+`moga-baked` (engine bin, branch `claude/live-or-bake-wgpu-bench`, PR 1087, commit b6ce5528) reads the same baked frames, decodes them on N worker threads, uploads each with `write_texture` and draws it in a window at the film's rate (Metal, no vsync, Apple M2 Pro). It starts a read only when it can arrive in time, as the stage does. Inputs are the whole-film bakes from `bake-inputs.mjs` (4k-three-clips, 30 fps, 300 frames, 1080p and 4K). Each configuration ran twice, each run starting once the 1-minute load was under 5 (it was 2.0–4.8). Raw data: [wgpu-baked.json](wgpu-baked.json).
+
+**Only the first loop counts.** Every run used `--loops 2`, and in every run the second loop showed nothing. The worker threads end when they reach the end of the list (`take()` returns `None`), so after the first loop no frame is read again. Shown is therefore at most 300 of 600. The figures below are the first loop: shown out of 300. The timings are of the frames shown, so they are all from the first loop. I did not change the engine code.
+
+| Frames | Film fps | Threads | Shown / 300, run 1 / 2 | Read ms (median / p95) | Decode ms | Upload ms |    GPU ms | Between frames shown, ms (median / p95) |
+| ------ | -------: | ------: | ---------------------: | ---------------------: | --------: | --------: | --------: | --------------------------------------: |
+| 1080p  |       30 |       4 |              300 / 298 |              0.3 / 0.5 |   18 / 21 | 1.0 / 1.1 | 1.3 / 1.4 |                             33.3 / 33.3 |
+| 1080p  |       30 |       6 |              299 / 299 |              0.4 / 0.5 |   18 / 21 | 1.0 / 1.1 | 1.3 / 1.4 |                             33.3 / 33.3 |
+| 1080p  |       30 |       8 |              299 / 299 |              0.3 / 0.5 |   18 / 22 | 0.9 / 1.1 | 1.3 / 1.4 |                             33.3 / 33.3 |
+| 4K     |       30 |       4 |              299 / 299 |              1.2 / 3.0 |   70 / 83 | 3.7 / 4.1 | 2.6 / 2.7 |                             33.3 / 33.3 |
+| 4K     |       30 |       6 |              299 / 299 |              1.2 / 2.1 |   71 / 82 | 3.7 / 4.0 | 2.6 / 2.7 |                             33.3 / 33.3 |
+| 4K     |       30 |       8 |              299 / 299 |              1.2 / 2.2 |   71 / 87 | 3.7 / 4.1 | 2.6 / 2.7 |                             33.3 / 33.3 |
+| 4K     |       60 |       8 |                    296 |              1.2 / 2.5 |  76 / 102 | 3.8 / 4.0 | 2.6 / 2.7 |                             16.7 / 16.7 |
+| 4K     |      120 |       8 |                    195 |              2.0 / 4.2 |  86 / 107 | 3.5 / 4.1 | 2.6 / 3.9 |                              8.3 / 25.0 |
+
+- **30 fps keeps up at every thread count**, at 1080p and 4K. 0–2 frames are missed per run; which frames they were is not reported.
+- **4K at 60 fps keeps up with 8 threads** (296 of 300). The WebView path reached 61 frames/s at 6 reads from disk and 91 from memory (D), which is only just at 60 with nothing to spare. At 120 fps it shows 195 of 300, so about 78 frames a second. That is its ceiling here.
+- **Getting a frame onto the GPU is cheap.** Upload plus drawing takes 3.7 + 2.6 ms for a 4K frame and 1.0 + 1.3 ms for 1080p, close to the Metal control in B (0.9–2.8 / 0.3–0.5 ms upload). In the WebView, 4K takes about 15 ms over HTTP plus 3 ms for putImageData.
+- **Decoding is what is left, and it is slower here than in Node.** Rust's decode (checksum, zstd, row predictor) takes a median 71 ms for a 4K frame and 18 ms for 1080p. Node's single-frame parts in B add up to about 43 ms and 10 ms (SHA 4.8 + zstd 28.8 + restore 9.8 for 4K). Running several at once costs a little (4 threads 70 ms, 8 threads 71–76), so most of the gap is in the decode itself. Where it goes (the `sha2` and `zstd` crates' builds, the predictor loop) is not measured here. On decode alone, 8 threads at 71 ms come to about 110 4K frames/s, while 78 were shown at 120 fps. At Node's 43 ms that limit would be about 185.
+
+```sh
+cd engine && heavy cargo build --release --bin moga-baked
+heavy engine/target/release/moga-baked --list out/bench/live-or-bake/baked-inputs/4k-three-clips@1/frames.txt --width 3840 --height 2160 --fps 30 --threads 8 --loops 2
+```
