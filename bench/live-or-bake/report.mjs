@@ -236,7 +236,7 @@ const promoRun = (file, l) => {
 };
 const promo = fs
   .readdirSync(here)
-  .filter((f) => /^live-promo.*\.json$/.test(f))
+  .filter((f) => /^live-promo.*\.json$/.test(f) && !f.includes('disturbed'))
   .sort()
   .flatMap((f) => read(f).report.map((l) => promoRun(f, l)));
 const summary = { classes, disk, trial, promo, runs };

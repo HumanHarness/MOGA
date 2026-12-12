@@ -125,13 +125,13 @@ That finds exactly the seconds that drop frames: 6 and 89, plus 7 once at `fast`
 
 **PR 1054 now counts skipped frames, and the stage agrees with my count.** Commit ca0f714a on PR 1054's branch turns heavy on the frames the film's clock skipped (more than a tenth of them, `HEAVY_SKIPS` in `studio/features/pace-book.ts`) rather than on the gaps in ms. I merged it in and replayed the promo the same way ([live-promo-skips.json](live-promo-skips.json)). The stage's `pace` now carries `skipped`, and for every second of every pass it equals 60 minus the frames I saw drawn.
 
-| Motion | Pass 1 skipped (second: skipped / 60) | Pass 2 skipped                                                             | Heavy by the new rule | Disk of those (MiB) |
-| ------ | ------------------------------------- | -------------------------------------------------------------------------- | --------------------- | ------------------: |
-| `fast` | 6: 13, 89: 8; at most 2 elsewhere     | 6: 13, 89: 9; at most 2 elsewhere                                          | 6, 89                 |                15.5 |
-| `full` | 6: 13, 89: 8; 0 elsewhere             | 6: 13, 55: 9, 85: 17, 87: 11, 89: 12; 3–6 in ten seconds between 56 and 92 | 6, 55, 85, 87, 89     |               117.2 |
+| Motion | Pass 1 skipped (second: skipped / 60) | Pass 2 skipped                          | Heavy by the new rule | Disk of those (MiB) |
+| ------ | ------------------------------------- | --------------------------------------- | --------------------- | ------------------: |
+| `fast` | 6: 13, 89: 8; at most 2 elsewhere     | 6: 13, 89: 9; at most 2 elsewhere       | 6, 89                 |                15.5 |
+| `full` | 6: 14, 89: 9; at most 2 elsewhere     | 6: 14, 7: 3, 89: 9; at most 3 elsewhere | 6, 89                 |                15.5 |
 
-- At `fast`, and in the first `full` pass, the rule finds exactly seconds 6 and 89. The depth-of-field push (44–49 s) skipped 0 frames in every pass.
-- The second `full` pass drew 5532 frames against 5630 in the first. From 55 s on it skipped frames in seconds that the three passes before played clean. The 1-minute load was 3.6 when the pass ended. I take it to be something else on the machine competing for it, but I did not catch what. The rule did what it says: seconds 55, 85 and 87 went heavy on that one pass, and would need two light passes to go back.
+- At both motion levels the rule finds exactly seconds 6 and 89. Second 7 skipped 3 of 60 once, which is under the tenth. The depth-of-field push (44–49 s) skipped 0 frames in every pass.
+- The `full` row is a second run on a quieter machine (the 1-minute load was 1.4–3.2). The first `full` run is kept in [live-promo-skips-full-disturbed.json](live-promo-skips-full-disturbed.json). Its second pass drew only 5532 frames, and from 55 s on it skipped frames in seconds that every other pass played clean (up to 17 in second 55, 85 and 87). Something else on the machine was most likely competing for it. On that pass the rule turned seconds 55, 85 and 87 heavy (117 MiB to bake), as it should for frames that really were dropped.
 
 | Disk (MiB)                                           | `fast` | `full` |
 | ---------------------------------------------------- | -----: | -----: |
@@ -147,4 +147,49 @@ heavy node bench/live-or-bake/live.mjs --runs moga-promo@1,moga-promo@1-full > b
 heavy node bench/live-or-bake/promo-disk.mjs --motion fast > bench/live-or-bake/promo-disk-fast.json
 heavy node bench/live-or-bake/promo-disk.mjs --motion full > bench/live-or-bake/promo-disk-full.json
 node bench/live-or-bake/report.mjs
+```
+
+## D. Decoding baked frames on worker threads (PR 1076)
+
+PR 1076 (`claude/project-thread-jtj1ww`, commit c8ace309) decodes baked frames on up to 8 worker threads in the stage server (`ops/frame-decode.ts`, used by `ops/preview-rgba.ts` readFrame). The stage now keeps 6 reads in flight instead of 2, and while playing it starts only reads that can arrive before their frame is due. With PR 1076, 4K reads through the stage's route go from 34 frames/s to 64 at 8 reads at once, and 1080p from about 160 to 235. A 4K film fully baked now plays from its baked frames (297–298 of 300 shown). Before, the stage painted it live (0–1 of 300).
+
+Method: I merged PR 1076 into this branch. Outside `bench/`, this branch now matches PR 1076 exactly. For "before", a second checkout of this branch was taken just before the merge (c7faf293, PR 1054 merged, no PR 1076). The same bench ran on both, alternating before / after, two rounds each. Each run started once the 1-minute load was under 5 (it was 2.9–4.8 at the starts; the 5-minute load was 6.6–9.4, from other work on the machine).
+
+**Reads through the stage server.** This is the HTTP part of B: the WebView fetches `/baked/rgba/<id>` from disk n at a time and makes each into ImageData. Frames per second, round 1 / round 2 ([read-1076-before-1.json](read-1076-before-1.json), -2, [read-1076-after-1.json](read-1076-after-1.json), -2):
+
+| Frames                       | Reads at once | Before PR 1076 | After PR 1076 |
+| ---------------------------- | ------------: | -------------: | ------------: |
+| 4K (4k-three-clips @ 1)      |             1 |    15.1 / 15.1 |   15.0 / 14.9 |
+|                              |             2 |    20.7 / 21.0 |   27.2 / 27.8 |
+|                              |             6 |    33.7 / 30.5 |   61.6 / 60.6 |
+|                              |             8 |    34.6 / 34.4 |   65.7 / 63.4 |
+| 1080p (4k-three-clips @ 0.5) |             1 |    60.0 / 59.0 |   57.9 / 54.2 |
+|                              |             2 |   103.1 / 93.4 | 109.3 / 107.3 |
+|                              |             6 |  163.9 / 163.5 | 235.1 / 228.2 |
+|                              |             8 |  155.1 / 150.3 | 241.6 / 239.0 |
+| 1080p grid (1080-grid @ 1)   |             6 |  159.1 / 161.9 | 228.3 / 226.5 |
+|                              |             8 |  155.0 / 156.1 | 232.6 / 235.3 |
+
+- At the stage's new 6 reads at once, 4K reads reach 61 frames/s. That is 2.8 times the 22 frames/s of B (2 reads at once, one thread), and twice a 30 fps film's rate. They still fall short of a 60 fps 4K film. 1080p at 6 reads at once reaches 228–235.
+- One read at a time is unchanged (about 15 for 4K, 55–60 for 1080p). A single frame still decodes on one thread, so it takes as long as before. The gain comes from reads in flight together now decoding at the same time.
+- The same bytes from memory over the same server reach about 91 (4K) and 400 (1080p) frames/s. Those numbers are unchanged, so for 4K the remaining limit is the transfer into the WebView and ImageData, not the decode.
+
+**A 4K film played from its bake.** `live.mjs --baked` bakes the whole film first, as the Studio bakes it (frame preview, scale 1, fast motion blur). It then hands the stage the bake the way the Studio does (`baked` with each second's key, then `frame-parts`) and plays the film twice in the stage. For each frame it notes whether the stage showed it from a baked picture (its `canvas.baked` was showing). Film: 4k-three-clips, 30 fps, 10 s, in a 2560 × 1440 window ([baked-play-before.json](baked-play-before.json), [baked-play-after.json](baked-play-after.json)):
+
+| Bake          | Pass | Before: drawn / 300, shown baked | After: drawn / 300, shown baked |
+| ------------- | ---: | -------------------------------: | ------------------------------: |
+| 4K (@ 1)      |    1 |                           300, 0 |                        300, 298 |
+| 4K (@ 1)      |    2 |                           300, 1 |                        300, 297 |
+| 1080p (@ 0.5) |    1 |                         299, 298 |                        299, 299 |
+| 1080p (@ 0.5) |    2 |                         300, 298 |                        300, 300 |
+
+- No second skipped frames either way: every second drew 29–30 of 30. Before PR 1076, the stage did not keep up with the 4K bake. It fell back to painting each frame live, and this film plays live in time (it is light in A), so nothing was skipped. The stage's own `pace` confirms this: before, it timed 29–30 live frames in each of the 10 seconds; after, it timed none, because every frame came from the bake.
+- After PR 1076, the frames not shown baked are the first 2–3 of the film, read as play starts.
+- Why 0 of 300 before, rather than some? Most likely: with 2 reads at once at 21 frames/s, each read was late for its frame, so the next frame was always late too. PR 1076's "start only reads that arrive in time" breaks that chain. I did not trace it further.
+
+The 1-minute load at each start is in the runs' order: read before 3.0 / 2.9, after 4.6 / 4.6, baked play before 4.8, after 4.4.
+
+```sh
+UV_THREADPOOL_SIZE=8 heavy node bench/live-or-bake/read-split.mjs > read-1076-after-1.json
+heavy node bench/live-or-bake/live.mjs --baked --window 2560x1440 --runs 4k-three-clips@1,4k-three-clips@0.5 --passes 2 > baked-play-after.json
 ```

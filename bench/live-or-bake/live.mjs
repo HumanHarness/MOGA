@@ -52,7 +52,15 @@ const bakes = new Map();
 if (BAKED) {
   for (const r of runs) {
     const { ctx } = projects.get(r.scenario);
-    const look = { composition: r.composition ?? 'film', theme: r.theme ?? 'dark', scale: r.scale, previewScale: 1, motion: r.motion ?? 'fast', keep: 64, framePreview: true };
+    const look = {
+      composition: r.composition ?? 'film',
+      theme: r.theme ?? 'dark',
+      scale: r.scale,
+      previewScale: 1,
+      motion: r.motion ?? 'fast',
+      keep: 64,
+      framePreview: true,
+    };
     const t = performance.now();
     const baked = await registry.run('bake', look, ctx);
     const st = await registry.run('bake_status', look, ctx);
@@ -104,7 +112,7 @@ const server = await listen(async (req, res) => {
           passes: current.passes,
           fps: current.fps,
           frames: current.frames,
-          ...(bakes.get(runName(current)) ?? {}),
+          ...bakes.get(runName(current)),
         }),
       );
     if (url.pathname === '/trial/result') {
