@@ -7,13 +7,13 @@
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { rpc } from '../api';
-import { composition, refresh, tell } from '../store';
+import { composition, playhead, refresh, tell } from '../store';
 import { here, scoped } from '../scope';
 import type { Adapter } from './held-value';
 import { held } from './held-param';
 import { changedSince } from './held-timing';
-import { keysInput, pickedAfter } from './key-pick';
-import { rows } from './timeline-rows';
+import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
+import { keyParams, rows } from './timeline-rows';
 
 /** The keyframes picked, by key-pick.ts's ids. */
 export const keyPicked = scoped<ReadonlySet<string>>(new Set());
@@ -89,6 +89,51 @@ export function deletePickedKeys(w = here(), picked: ReadonlySet<string> = keyPi
   const base = r.version ? { base: r.version } : {};
   void rpc('delete_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ...base }, w).then(
     () => w.run(refresh),
+    (e: unknown) => w.run(() => tell(said(e))),
+  );
+  return true;
+}
+
+/** The keyframes copied on the timeline (the floating toolbar's copy), for ⌘V to paste at the playhead. */
+export const keyClip = scoped<readonly CopiedKey[]>([]);
+
+/** The picked keyframes copied, with their values and eases. False when none are picked. */
+export function copyPickedKeys(picked: ReadonlySet<string> = keyPicked()): boolean {
+  const fps = rows()?.fps ?? 30;
+  const copied = [...picked].map(keyOf).flatMap((k) => {
+    const p = keyParams()[k.element];
+    const stop = p?.params.find((x) => x.name === k.name)?.stops?.find((s) => Math.round(s.t * fps) === k.frame);
+    if (!p || !stop) return [];
+    return [{ element: k.element, name: k.name, at: Math.round(p.start * fps) + k.frame, v: stop.v, ...(stop.ease !== undefined ? { ease: stop.ease } : {}) }];
+  });
+  if (!copied.length) return false;
+  keyClip.set(copied);
+  tell(tr('timeline.keys_copied', { count: copied.length }));
+  return true;
+}
+
+/** ⌘V: the copied keyframes pasted at the playhead, the earliest there, one change (paste_keyframes); picked after.
+ * False when none are copied. */
+export function pasteKeys(w = here()): boolean {
+  const copied = keyClip();
+  const r = rows();
+  if (!copied.length || !r) return false;
+  const fps = r.fps;
+  const starts = Object.fromEntries(Object.entries(keyParams()).map(([id, p]) => [id, Math.round(p.start * fps)]));
+  const keys = pastedKeys(copied, Math.round(playhead() * fps), starts);
+  if (!keys.length) return false;
+  const base = r.version ? { base: r.version } : {};
+  void rpc(
+    'paste_keyframes',
+    {
+      composition: composition(),
+      at: Math.round(playhead() * fps) / fps,
+      keys: copied.map((k) => ({ element: k.element, value: k.name, t: k.at / fps, v: k.v, ...(k.ease !== undefined ? { ease: k.ease } : {}) })),
+      ...base,
+    },
+    w,
+  ).then(
+    () => w.run(() => (keyPicked.set(new Set(keys.map(keyId))), refresh())),
     (e: unknown) => w.run(() => tell(said(e))),
   );
   return true;

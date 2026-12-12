@@ -28,7 +28,19 @@ import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
 import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
-import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyCopying, keyPicked, keyShift, type PickedDrag } from './held-picked';
+import {
+  cancelPicked,
+  copyPickedKeys,
+  deletePickedKeys,
+  dropPicked,
+  easePicked,
+  holdPicked,
+  keyBox,
+  keyCopying,
+  keyPicked,
+  keyShift,
+  type PickedDrag,
+} from './held-picked';
 import { DRAG_PX } from './param-looks';
 
 export type KeyParam = ElementParams['params'][number];
@@ -382,7 +394,7 @@ const pickedTimes = () => {
 };
 
 /** With two or more keyframes picked, a toolbar floats over the lanes above them: their ease (the one they share, else
- * 自定义) and delete. `left` places it on the panel from a moment on the composition's clock. */
+ * 自定义), copy (⌘V pastes them at the playhead) and delete. `left` places it on the panel from a moment on the composition's clock. */
 export function KeyToolbar(props: { left: (t: number) => number }) {
   const w = here();
   const ks = () => pickedTimes();
@@ -410,6 +422,7 @@ export function KeyToolbar(props: { left: (t: number) => number }) {
           size="sm"
           testID="timeline-key-ease"
         />
+        <IconButton icon="copy" label={tr('timeline.keys_copy')} size="sm" onPress={() => void copyPickedKeys()} testID="timeline-key-copy" />
         <IconButton icon="trash" label={tr('timeline.keys_delete')} size="sm" onPress={() => void deletePickedKeys(w)} testID="timeline-key-delete" />
       </View>
     </If>

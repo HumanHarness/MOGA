@@ -1,8 +1,8 @@
 // Keyframes picked on the timeline's keyframe rows (studio/features/key-pick.ts): what a press picks, where a move
-// leaves them, and how far a drag may take them.
+// leaves them, how far a drag may take them, what a box picks, and where a paste puts them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampMove, keyId, keysInBox, keysInput, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
+import { clampMove, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
 
 const a = keyId({ element: 'intro', name: 'scale', frame: 6 });
 const b = keyId({ element: 'intro', name: 'opacity', frame: 0 });
@@ -53,4 +53,17 @@ test('a box over the lanes picks the keyframes of every keyframe row it overlaps
   );
   // over layer rows alone: none
   assert.equal(keysInBox(slots, 30, 2, 20, 0, 9).size, 0);
+});
+
+test("pasted keyframes: the earliest at the playhead, the rest as far after, from each element's start; a gone element's left out", () => {
+  const copied = [
+    { element: 'a', name: 'x', at: 40, v: 1, ease: 'linear' },
+    { element: 'b', name: 'scale', at: 30, v: 2 },
+    { element: 'gone', name: 'x', at: 35, v: 3 },
+  ];
+  // b's is the earliest: at the playhead; a's ten frames after, its element starting five frames in
+  assert.deepEqual(pastedKeys(copied, 100, { a: 5, b: 0 }), [
+    { element: 'a', name: 'x', frame: 105, v: 1, ease: 'linear' },
+    { element: 'b', name: 'scale', frame: 100, v: 2 },
+  ]);
 });

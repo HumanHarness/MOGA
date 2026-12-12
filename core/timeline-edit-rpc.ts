@@ -96,6 +96,35 @@ export const timelineEditInputs = {
       copy: { type: 'boolean', description: 'Copies them there instead (Alt+drag): the keyframes moved from stay too' },
     },
   },
+  paste_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys', 'at'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      keys: {
+        type: 'array',
+        minItems: 1,
+        items: {
+          type: 'object',
+          required: ['element', 'value', 't', 'v'],
+          properties: {
+            element: KEYS.items.properties.element,
+            value: KEYS.items.properties.value,
+            t: { type: 'number', description: "Where it was copied from, seconds on the composition's clock: the keyframes keep their distances" },
+            v: { description: 'Its value, as element_params gives a stop' },
+            ease: { description: 'The curve into it, as element_params gives a stop (left out: the default)' },
+          },
+        },
+      },
+      at: { type: 'number', description: "Where the earliest goes, seconds on the composition's clock (the playhead)" },
+      elements: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Element ids or names to paste them onto, each taking every value copied (left out: each to the element it came from)',
+      },
+    },
+  },
   delete_keyframes: {
     type: 'object',
     required: ['composition', 'keys'],
@@ -166,6 +195,7 @@ export type TimelineEditResults = {
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   move_keyframes: { keys: number };
+  paste_keyframes: { keys: number };
   delete_keyframes: { keys: number };
   ease_keyframes: { keys: number };
 };

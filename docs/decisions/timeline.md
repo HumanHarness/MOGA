@@ -258,8 +258,13 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   keyframe's popover.
 - **Then (TB15).** Alt held as the picked keyframes are dragged copies them: `move_keyframes { copy: true }` writes the
   copies where they are let go and keeps the ones dragged from, drawn faint there while held; the copies are picked
-  after. A copy onto any keyframe of the same value is refused. Still to come: the toolbar's curve area and copy, and
-  `locked` refused by the timeline operations still to come.
+  after. A copy onto any keyframe of the same value is refused.
+- **Then (TB16).** The floating toolbar's copy keeps the picked keyframes with their values and eases; ⌘V pastes them
+  at the playhead, the earliest there and the rest as far after as they were (`paste_keyframes { keys, at }`, one
+  change, over any keyframe on those frames), onto the elements they came from, and picks them; `elements` pastes them
+  onto others instead (an agent's, for now). ⌘C is not bound: it stays the system's copy of selected text, so the
+  toolbar's button copies. Still to come: the toolbar's curve area, and `locked` refused by the timeline operations
+  still to come.
 
 ## 7. Interactions
 

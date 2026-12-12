@@ -20,7 +20,7 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
-import { deletePickedKeys } from './features/held-picked';
+import { deletePickedKeys, pasteKeys } from './features/held-picked';
 import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
@@ -274,6 +274,15 @@ export const ACTIONS: Action[] = [
     // back
     keys: 'backspace',
     run: () => void (deleteFocusedKey() || deletePickedKeys() || deletePicked()),
+  },
+  {
+    id: 'paste-keys',
+    get label() {
+      return tr('shortcut.paste_keys');
+    },
+    // the keyframes the timeline's toolbar copied, at the playhead (held-picked.ts); nothing when none were
+    keys: 'mod+v',
+    run: () => void pasteKeys(),
   },
   {
     id: 'cite',

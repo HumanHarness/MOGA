@@ -198,6 +198,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.layout('id:timeline-key-box')).toBeNull();
     await app.wait(400);
     await app.screenshot(out(`timeline-panel-key-box-${colorScheme}`));
+    // the toolbar's copy, the playhead a little after them, and ⌘V pastes both there, picked; one undo takes them out
+    await app.press('id:timeline-key-copy');
+    const r = app.layout('id:timeline-ruler')!;
+    const last = app.layout('id:timeline-key-intro-scale-1')!;
+    await app.drag('id:timeline-ruler', { x: last.x + last.width / 2 + 30 - (r.x + r.width / 2) });
+    await app.keyboard.press('mod+v');
+    await app.waitFor('id:timeline-key-intro-scale-3', { timeout: 10000 });
+    await app.wait(400);
+    await app.screenshot(out(`timeline-panel-key-paste-${colorScheme}`));
+    await app.keyboard.press('mod+z');
+    await app.wait(2000);
+    expect(app.layout('id:timeline-key-intro-scale-2')).toBeNull();
     // resting on the first keyframe opens its popover; a value typed there is written on that keyframe, whatever the
     // playhead, and its delete takes that keyframe alone out
     expect(app.layout('id:timeline-key-popover')).toBeNull();
