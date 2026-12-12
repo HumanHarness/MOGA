@@ -220,3 +220,35 @@ heavy node bench/live-or-bake/live.mjs --baked --window 2560x1440 --runs 4k-thre
 cd engine && heavy cargo build --release --bin moga-baked
 heavy engine/target/release/moga-baked --list out/bench/live-or-bake/baked-inputs/4k-three-clips@1/frames.txt --width 3840 --height 2160 --fps 30 --threads 8 --loops 2
 ```
+
+### E, second round: the same frames decoded in Rust and in Node, and loops that work (43a7952)
+
+The coordinator fixed `--loops` in 43a7952: workers now keep reading into the next pass. It also added per-step decode times (`decodeSteps`) and `--decode-only` (every listed frame decoded on one thread, no window). In this round, Rust and Node decode the very same files one after another on one thread, alternating, two rounds each. Node uses [decode-split.mjs](decode-split.mjs), which times `readFrame` as the stage server calls it (since PR 1076 that hands the decode to a worker thread) and, inline on its own thread, the same calls as `ops/frame-decode.ts` step by step. The two rounds agree to within 0.4 ms. All 600 frames are row-predicted (MUP1); files average 3.9 MB (1080p) and 14.2 MB (4K). Raw data: [wgpu-decode.json](wgpu-decode.json).
+
+| Frames | Step (median ms)                        | Rust (`--decode-only`) | Node (inline) |
+| ------ | --------------------------------------- | ---------------------: | ------------: |
+| 1080p  | read the file                           |                    0.3 |           0.6 |
+|        | checksum (SHA-256)                      |                   10.6 |           1.5 |
+|        | zstd                                    |                    5.0 |           5.2 |
+|        | undo the row predictor                  |                    0.2 |           2.5 |
+|        | **decode in all**                       |               **15.7** |       **9.3** |
+|        | Node `readFrame` (read + worker decode) |                        |          11.0 |
+| 4K     | read the file                           |                    2.0 |           2.0 |
+|        | checksum (SHA-256)                      |                   39.0 |           5.6 |
+|        | zstd                                    |                   24.5 |          24.6 |
+|        | undo the row predictor                  |                    0.8 |          12.0 |
+|        | **decode in all**                       |               **63.4** |      **42.0** |
+|        | Node `readFrame` (read + worker decode) |                        |          45.0 |
+
+- **On the same frames, Rust is slower only because of its checksum.** SHA-256 takes 7 times as long in Rust as in Node (39 against 5.6 ms for a 4K frame). zstd is the same in both (24.5 ms), and Rust undoes the row predictor 15 times faster (0.8 against 12 ms). Node's SHA-256 comes from OpenSSL, which uses the CPU's SHA instructions. The Rust build looks like it does not use them, but I did not check how `sha2` (0.10.9, default features) is built here. With a checksum at Node's speed, a 4K frame would decode in Rust in about 31 ms, against 42 in Node.
+- The cloud's x86 result (Rust 60 ms, Node 119 ms on one synthetic frame) and this one differ in the checksum and in the predictor. On this Mac, the predictor is where Node loses and the checksum is where Rust loses.
+
+**The window bench with both passes** (4K, 8 threads, `--loops 2`, two runs each, 1-minute load 2.1–4.4):
+
+| Film fps | Shown / 600, run 1 / 2 | Decode ms (median / p95) | checksum | zstd | unfilter | Upload | GPU | Between frames shown (median / p95) |
+| -------: | ---------------------: | -----------------------: | -------: | ---: | -------: | -----: | --: | ----------------------------------: |
+|       60 |              591 / 591 |                 76 / 101 |     45.5 | 31.4 |      1.4 |    3.7 | 2.6 |                         16.7 / 16.7 |
+|      120 |              395 / 410 |                 85 / 103 |       49 |   35 |      1.4 |    3.6 | 2.6 |                      8.3 / 25 to 33 |
+
+- At 60 fps, 9 of 600 frames are missed (1.5 %), so both passes keep up. At 120 fps, 395–410 of 600 are shown: about 79–82 frames a second, the same ceiling as the first round.
+- With 8 decoding at once, each step takes longer than alone (checksum 45 against 39 ms, zstd 31 against 24.5). 8 threads at 76 ms come to about 105 frames/s of decode; 80 are shown.
