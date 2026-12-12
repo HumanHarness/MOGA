@@ -294,6 +294,10 @@ _Avoid_: colour profile, gamut (for the space itself), HDR mode
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
 _Avoid_: animation preset, effect
 
+**Graph view** (节点图):
+The Studio's view of how a composition's data flows: each element a box, each reference (`ref`, `prop`, `size`) a wire, kept in step with the TSX it shows; box positions live in `compositions/<name>.graph.json` ([decision](docs/decisions/graph-view.md)).
+_Avoid_: node editor, node (for an element), patch
+
 **Keyframe**:
 A value an element's prop moves to at a time, by hand rather than by a motion preset.
 _Avoid_: anim segment

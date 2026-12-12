@@ -1,0 +1,72 @@
+# The graph view: how data flows, beside the parameter panel
+
+Status: **decided 2026-12-13 by VeReach; not built.** Part of MOGA 1.0
+([what 1.0 takes](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later), item 9). Borrowed from Caddis's
+node-based procedural rendering, with one difference: the source stays TSX, and the graph is a view of it.
+
+## Why two views
+
+- **The parameter panel** ([parameters a person can tune](gpu-engine.md#parameters-a-person-can-tune-in-what-an-ai-wrote-accepted-not-built))
+  shows the few values an effect exposes, as sliders and swatches: the quick way to tune what an AI wrote.
+- **The graph view** (节点图) shows how the effect is built: each element a box, each reference a wire. It is the
+  lower level, for changing a key step inside, the way one sometimes edits an expression and sometimes only the values
+  it reads.
+
+The timeline owns when (an element's time range and keyframes); the graph owns how data flows, as in Caddis.
+
+## What the graph shows
+
+| In the TSX                                                                | In the graph                                                                                  |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| An element with an id                                                     | a box titled by its id, with its kind's icon                                                  |
+| `ref("a")`, `ref("a").out` as an attribute's whole value                  | a wire from `a`'s output to that input                                                        |
+| `ref`, `prop`, `size` inside an expression                                | a wire marked "through expression"                                                            |
+| A literal                                                                 | a value on the input, dragged as in the panel                                                 |
+| Keyframes                                                                 | marks on the input; opened, the curve                                                         |
+| An expression                                                             | one line of formula beside the input; it may be opened as a read-only graph of its operations |
+| A container's children (`Group`, `Repeat`, `Instances`, `Solver`, `Loop`) | a region drawn around them                                                                    |
+| The order of children                                                     | the order they are drawn in, shown as one "stacking" lane                                     |
+| An instance of a component                                                | a folded box; double-click opens the component's own graph                                    |
+
+The rules a file keeps so this is always possible (literal ids, typed outputs, regions, `when` for a switch) are in
+[tsx-expressions](tsx-expressions.md#references-one-way-to-name-another-element).
+
+## How an edit in the graph is written back
+
+Every gesture is one of a few edits to the tree, written back through the source spans and printed in the canonical
+layout ([tsx-format](tsx-format.md#recommend): every write is printed canonically, comments and order kept). One
+gesture is one step of undo; dragging a value previews the compiled value without parsing again and writes the source
+once, when it is let go.
+
+- **Drag a value, change a colour**: the literal's span (built).
+- **Connect a wire to an input**: its value becomes `ref("src")` or `ref("src").out`. Over keyframes, the person is
+  asked first whether to drop them.
+- **Disconnect a wire**: the input takes the value it had at the playhead, so the picture does not jump.
+- **Add an element**: inserted in its container, just before its first downstream element; a drawn element goes where
+  the person put it in the stacking lane, since the order of drawn elements is the stacking order. Its id is its
+  kind's name with the next free number (`noise1`, `noise2`).
+- **Delete an element**: removed; every reference to it is cut as above, and the person is told which.
+- **Rename an id**: one edit that renames the element, every `ref`, `prop` and `size` naming it, and its key in the
+  layout file. In live sync a rename is a removal and an addition, so an edit another device makes to the old id at the
+  same time is dropped, and the person is told (as sync tells of any dropped change).
+- **Pack a selection**: a new component file takes the selected elements; wires crossing the boundary become its
+  parameters.
+- **Edit an expression**: that attribute's text, compiled again.
+
+## Where the boxes sit
+
+Beside the composition, in `compositions/<name>.graph.json`:
+`{ "boxes": { "spine": [120, 80] }, "collapsed": [] }`, keyed by element id, never in the TSX.
+
+- An agent neither needs nor should move boxes, and a moved box in the TSX would be a source change to sync and merge.
+- It syncs with the project like any JSON file, merged by key (`core/sync-patch.ts`), so two devices moving different
+  boxes both keep their moves.
+- Without it the graph is laid out in layers automatically; losing it loses no content. A rename moves its key, ids
+  that are gone are dropped on save, and a new box without a place goes to the right of what feeds it.
+
+## Open
+
+- Point sets, fields, `Instances` and the Solver's elements (`Emitter`, `Advect`, `Kill`) come after 1.0 with the
+  point-set type; until then the graph shows the elements 1.0 has, and wires between them.
+- How the Solver keeps its checkpoints (memory, then the bake store, keyed by the Solver segment's hash) is the engine
+  work's to settle.

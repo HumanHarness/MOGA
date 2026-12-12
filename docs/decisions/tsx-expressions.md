@@ -32,27 +32,92 @@ keeps that rule, so any frame can be drawn alone, preview and export agree, and 
 - **References and functions are resolved when compiling.** A dependency graph of (element id, parameter) nodes,
   evaluated in topological order; functions are inlined.
 
+## References: one way to name another element
+
+Decided 2026-12-13 by VeReach with the [graph view](graph-view.md), so that a wire in the graph and a reference in an
+expression are the same thing. Three spellings, each for one kind of thing:
+
+| Written                      | Reads                                                                          | In the graph view                  |
+| ---------------------------- | ------------------------------------------------------------------------------ | ---------------------------------- |
+| `ref("id")`, `ref("id").out` | an element's output: its main one, or a named one (`.level`, `.prev`, `.size`) | a wire from that output            |
+| `prop("id", "x", t?)`        | another element's parameter (an input), at another time too                    | a wire marked "through expression" |
+| `size("id")`                 | `ref("id").size`, kept as the short form                                       | as `ref`                           |
+
+- **`ref` and `prop` are not one function.** A parameter and an output may share a name (a text's `size`), and only a
+  parameter has a value at another time. An attribute whose whole value is `ref(...)` is a plain wire; a reference
+  inside a longer expression is a wire into that expression (`t => ref("audio").level * 40 + 10`). Arithmetic stays
+  an expression: the source never spells `sin(t * 2) * 40` as elements that add and multiply.
+- **Ids are string literals.** Never a variable, a parameter of a function of one's own, or a string put together, so
+  the compiler and the graph find every wire without running anything, and renaming an id rewrites every `ref`, `prop`
+  and `size` naming it in one edit.
+- **Outputs are typed**: Number, Vec2, Color, Path, Points, Text, Image, Mask, Field. Each kind of element declares its
+  outputs in the compiler's table of kinds. A Number goes where a Field is wanted (a constant field); a Field or a Path
+  becomes an Image only through an element that draws it. A wrong type is a compile error that names what fits there.
+- **Containers are regions.** The children of a `Group`, `Repeat`, `Instances`, `Solver` or `Loop` are inside it; a
+  reference from outside to an element inside is a compile error, and `ref("sim").prev` (a Solver's last step) is read
+  only inside that Solver.
+- **Errors at compile time**: an unknown id (with the nearest ids), a wrong type, a reference into a region, a cycle
+  (with its path), and a value per element used where only a value per frame is allowed.
+- **Audio drives values** (decided for 1.0): `ref("music").level` (loudness, 0 to 1) and `ref("music").band(k)` (one of a
+  fixed set of frequency bands) of an audio element. They are read from an analysis of the file made once, when it is
+  imported, at the frame rate, so a value still depends only on `t` and frames stay cacheable (the analysis's hash is
+  part of the key).
+
+## Domains: how often an expression runs
+
+The same syntax compiles to one of three things, by where it is written:
+
+- **Per frame** `t => …`: once a frame, on the stack machine. Every tier below.
+- **Per element** `(t, p) => …`: once per copy, unit or point, with `p.i` (index), `p.n` (how many), `p.u` (0 to 1
+  along them), `p.id`, `p.x`, `p.y` and the point's own columns. Each text unit (tier 1) and each copy of a `<Repeat>`
+  are this domain; `(t, i) => …` on a `<Repeat>` stays as the short form for `p.i`. It compiles to a native loop over
+  all of them on several threads (the stack machine was 4.6 times slower in the prototype), later to WGSL; the result
+  does not depend on the order or the number of threads.
+- **Field** `(t, p) => …`, where `p` is a point in space, evaluated where it is sampled: after 1.0, with the point-set
+  type (it changes the format's version).
+
+**Which to write** (the agent guide and lint say so): a small calculation per frame is an expression; one per point or
+per pixel is a `(t, p)` function; points, shapes, pictures, fields, text and any step worth its own parameters are
+elements.
+
+**How many** (the owner: as many as the hardware allows). Starting targets, raised as they are met: per-element
+expressions for 1,000,000 elements in 8 ms of CPU a frame on the Mac (all cores), and as many instanced copies drawn
+at 30 fps at 1080p; `<Repeat>`'s ceiling of 100,000 copies rises to what that measures. Speed is tuned by hill
+climbing on a fixed benchmark (`moga-play --report`, the same projects every run): change one thing, keep it only if
+the frame time drops and the frames stay the same.
+
+## What a file may not do
+
+The subset only parses, it never runs, so every element and wire is found statically:
+
+- One element is one box in the graph, with an id (lint adds a missing one).
+- `const` names, functions of one's own and `map` over written data (tiers 1 to 3) are inlined or unrolled when
+  compiling; nothing else holds a value.
+- No spread attributes, computed element names or `cond && <X />`: an element shown or not says so with `when={…}`
+  (tier 1), so the switch is visible in the graph too.
+- An expression is pure: it reads `t`, `p`, parameters and references only.
+
 ## Tier 1: needed for the component rewrite and most AE use (first)
 
-| What                          | Written                                                                                                                  | Notes                                                                                                                                                                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Conditions                    | `a > b`, `===`, `&&`, `\|\|`, `!`, `c ? a : b`                                                                           | a `select` instruction; booleans are a type                                                                                                                                                                                                |
-| Local names                   | `(t) => { const k = clamp(t / 0.4, 0, 1); return k * k; }`                                                               | `const` only (no reassignment), a block of `const`s and one `return`; slots in the stack machine                                                                                                                                           |
-| Keyframes under an expression | `value` as above                                                                                                         | drag edits the keys                                                                                                                                                                                                                        |
-| Noise                         | `noise(x, seed)`, `wiggle(freq, amp, seed?)`                                                                             | seeded, smooth; the seed defaults to a hash of the element's id and parameter, so two wiggles differ without a seed and stay the same every run                                                                                            |
-| Loops of keyframes            | `loopOut("cycle" \| "pingpong" \| "offset" \| "continue")`, `loopIn(...)`                                                | time-evaluation work (`eval::keys`)                                                                                                                                                                                                        |
-| A value at another time       | `valueAt(t - 0.2)` of the same parameter's keyframes                                                                     | its keyframes only, never its own expression at another time (that is state)                                                                                                                                                               |
-| Easing by name                | `ease("out(4)", s)`, `ease(token("spring.bouncy"), s)`                                                                   | the curve names `eval::keys` already reads; `s` in [0, 1]                                                                                                                                                                                  |
-| Tokens                        | `token("shape.corner.large")` (16), `token("motion.duration.medium-2")` (0.3), `token("typescale.body-large.fontSize")`  | a token that is one number (px, seconds, a number), with or without `md.sys.`, read when compiling. A colour is written as one (`fill="{md.sys.color.primary}"`), so it follows the theme; a spring or easing token goes to `ease`         |
-| The element's own time        | `duration` (seconds), `start`                                                                                            | the clip or instance it is in; a component times its exit with `t > duration - 0.4`                                                                                                                                                        |
-| A string parameter            | `len(title)`, `empty(kicker)`, `cjk(title)`                                                                              | numbers and booleans from a string parameter (characters, empty, has Chinese, Japanese or Korean); strings themselves are not computed with                                                                                                |
-| Drawn or not                  | `when={!empty(kicker)}` on any element                                                                                   | false: not drawn and not laid out (its gap goes too); may depend on `t`                                                                                                                                                                    |
-| Each unit of a text           | in `unitY`, `unitOpacity`, `unitScale`, `unitBlur`: `(t, u, units) => ease("out(3)", clamp((t - u * 0.05) / 0.3, 0, 1))` | `u` is the unit's index and `units` how many there are, as `i` is in `<Repeat>`; `split="auto"` splits Chinese, Japanese and Korean by character and other text by word (`"chars"`, `"words"` as today); `stagger` stays as the short form |
+| What                          | Written                                                                                                                 | Notes                                                                                                                                                                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conditions                    | `a > b`, `===`, `&&`, `\|\|`, `!`, `c ? a : b`                                                                          | a `select` instruction; booleans are a type                                                                                                                                                                                                                                  |
+| Local names                   | `(t) => { const k = clamp(t / 0.4, 0, 1); return k * k; }`                                                              | `const` only (no reassignment), a block of `const`s and one `return`; slots in the stack machine                                                                                                                                                                             |
+| Keyframes under an expression | `value` as above                                                                                                        | drag edits the keys                                                                                                                                                                                                                                                          |
+| Noise                         | `noise(x, seed)`, `noise(x, y, seed)`, `wiggle(freq, amp, seed?)`, `hash(p.id, seed)`                                   | seeded, smooth (`hash` is not smooth: a number in [0, 1) per key, for a copy's own random value, by id and never by index); the seed defaults to a hash of the element's id and parameter, so two wiggles differ without a seed and stay the same every run                  |
+| Loops of keyframes            | `loopOut("cycle" \| "pingpong" \| "offset" \| "continue")`, `loopIn(...)`                                               | time-evaluation work (`eval::keys`)                                                                                                                                                                                                                                          |
+| A value at another time       | `valueAt(t - 0.2)` of the same parameter's keyframes                                                                    | its keyframes only, never its own expression at another time (that is state)                                                                                                                                                                                                 |
+| Easing by name                | `ease("out(4)", s)`, `ease(token("spring.bouncy"), s)`                                                                  | the curve names `eval::keys` already reads; `s` in [0, 1]                                                                                                                                                                                                                    |
+| Tokens                        | `token("shape.corner.large")` (16), `token("motion.duration.medium-2")` (0.3), `token("typescale.body-large.fontSize")` | a token that is one number (px, seconds, a number), with or without `md.sys.`, read when compiling. A colour is written as one (`fill="{md.sys.color.primary}"`), so it follows the theme; a spring or easing token goes to `ease`                                           |
+| The element's own time        | `duration` (seconds), `start`                                                                                           | the clip or instance it is in; a component times its exit with `t > duration - 0.4`                                                                                                                                                                                          |
+| A string parameter            | `len(title)`, `empty(kicker)`, `cjk(title)`                                                                             | numbers and booleans from a string parameter (characters, empty, has Chinese, Japanese or Korean); strings themselves are not computed with                                                                                                                                  |
+| Drawn or not                  | `when={!empty(kicker)}` on any element                                                                                  | false: not drawn and not laid out (its gap goes too); may depend on `t`                                                                                                                                                                                                      |
+| Each unit of a text           | in `unitY`, `unitOpacity`, `unitScale`, `unitBlur`: `(t, p) => ease("out(3)", clamp((t - p.i * 0.05) / 0.3, 0, 1))`     | the per-element domain above: `p.i` is the unit's index, `p.n` how many there are and `p.u` its place from 0 to 1; `split="auto"` splits Chinese, Japanese and Korean by character and other text by word (`"chars"`, `"words"` as today); `stagger` stays as the short form |
 
 ## Tier 2: what makes it more than AE (next)
 
 - **Vectors and colours** as above.
-- **Another element's parameter**: `prop("card", "x")`, `prop("card", "opacity", t - 0.1)` (its value, at another time
+- **Another element's parameter and outputs** ([references](#references-one-way-to-name-another-element)): `ref("id")`, `ref("id").out` and `prop("card", "x")`, `prop("card", "opacity", t - 0.1)` (its value, at another time
   too). `size("id")` joins the same graph, and stops being "0 until laid out this frame": the graph says what is laid
   out first.
   - **Cycles** are compile errors that name the path (`card.x → title.y → card.x`). A parameter reading itself at
