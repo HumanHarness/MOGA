@@ -94,6 +94,8 @@ export type Item =
       matrix: [number, number, number, number, number, number];
       opacity?: number;
       clip?: [number, number];
+      /** the clip's corner radii: top left, top right, bottom right, bottom left */
+      corners?: [number, number, number, number];
     }
   | { kind: 'pop' };
 export type Frame = {

@@ -20,6 +20,7 @@ pub mod media;
 pub mod morph;
 pub mod scene;
 pub mod shapes;
+pub mod svg;
 pub mod time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -60,7 +61,61 @@ pub struct Prims {
     pub pictures: Vec<Arc<media::Picture>>,
     /// Pictures and clips it could not draw, and why: their box is drawn without them.
     pub missing: Vec<String>,
+    /// The colour look-up tables its grades use, each once ([`GradeOp::lut`] indexes it).
+    pub luts: Vec<Arc<media::Cube>>,
 }
+
+/// A layer's colour grade (core/grade.ts) as the shader applies it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GradeOp {
+    /// white balance gains, linear light
+    pub wb: [f32; 3],
+    /// 2^exposure
+    pub gain: f32,
+    /// 1 + contrast
+    pub contrast: f32,
+    pub saturation: f32,
+    pub lut_mix: f32,
+    /// how much of the graded picture: the adjustment's opacity
+    pub mix: f32,
+    /// into [`Prims::luts`]
+    pub lut: Option<usize>,
+}
+
+impl GradeOp {
+    fn of(g: &scene::Grade, lut: Option<usize>) -> Self {
+        let clamp = |v: f64, a: f64, b: f64| v.clamp(a, b);
+        // white balance, normalised so a grey's luma stays (core/grade.ts balance)
+        let (t, k) = (clamp(g.temperature, -1.0, 1.0), clamp(g.tint, -1.0, 1.0));
+        let r = 2f64.powf(0.3 * t + 0.15 * k);
+        let gg = 2f64.powf(-0.3 * k);
+        let b = 2f64.powf(-0.3 * t + 0.15 * k);
+        let y = 0.2126 * r + 0.7152 * gg + 0.0722 * b;
+        GradeOp {
+            wb: [(r / y) as f32, (gg / y) as f32, (b / y) as f32],
+            gain: 2f64.powf(clamp(g.exposure, -8.0, 8.0)) as f32,
+            contrast: (1.0 + clamp(g.contrast, -1.0, 1.0)) as f32,
+            saturation: clamp(g.saturation, 0.0, 2.0) as f32,
+            lut_mix: clamp(g.lut_mix, 0.0, 1.0) as f32,
+            mix: clamp(g.mix, 0.0, 1.0) as f32,
+            lut,
+        }
+    }
+
+    /// Changes nothing: no layer is needed for it.
+    fn neutral(&self) -> bool {
+        self.mix <= 0.0
+            || (self.wb.iter().all(|w| (w - 1.0).abs() < 1e-6)
+                && self.gain == 1.0
+                && self.contrast == 1.0
+                && self.saturation == 1.0
+                && (self.lut.is_none() || self.lut_mix <= 0.0))
+    }
+}
+
+/// A layer's clip: the box placed by the affine, its size and its corner radii (top left, top right, bottom right,
+/// bottom left).
+pub type Clip = (Affine, [f32; 2], [f32; 4]);
 
 pub enum Op {
     /// A box: its fill under a border drawn inside its edge, corners rounded (CSS border-box).
@@ -73,7 +128,9 @@ pub enum Op {
     /// `opacity`, inside `clip` (a w × h box placed by the affine) when there is one.
     Push {
         opacity: f32,
-        clip: Option<(Affine, [f32; 2])>,
+        clip: Option<Clip>,
+        /// graded as it is laid down
+        grade: Option<GradeOp>,
         blend: scene::LayerBlend,
         mask: Option<scene::MaskMode>,
         /// motion blur, in screen pixels
@@ -91,6 +148,8 @@ pub struct BoxPrim {
     pub transform: Affine,
     pub size: [f32; 2],
     pub radius: f32,
+    /// each corner's own radius (top left, top right, bottom right, bottom left), in place of `radius`
+    pub corners: Option<[f32; 4]>,
     pub border: f32,
     pub fill: Rgba,
     pub stroke: Rgba,
@@ -231,12 +290,38 @@ impl Painter {
                     matrix,
                     opacity,
                     clip,
+                    corners,
+                    grade,
                     blend,
                     mask,
                     streak,
                     blur,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // a grade's table, read once and kept in the frame's list
+                    let grade = grade.as_ref().map(|g| {
+                        let lut = g.lut.as_deref().and_then(|src| {
+                            let got = match &mut self.media {
+                                None => Err(media::Error("no media to read from".into())),
+                                Some(m) => m.lut(src),
+                            };
+                            match got {
+                                Ok(c) => Some(match out.luts.iter().position(|q| q.id == c.id) {
+                                    Some(i) => i,
+                                    None => {
+                                        out.luts.push(c);
+                                        out.luts.len() - 1
+                                    }
+                                }),
+                                Err(e) => {
+                                    out.missing.push(format!("{src}: {e}"));
+                                    None
+                                }
+                            }
+                        });
+                        GradeOp::of(g, lut)
+                    });
+                    let grade = grade.filter(|g| !g.neutral());
                     // in screen pixels, scaled as the layer is
                     let blur = {
                         let k = m.as_coeffs();
@@ -259,11 +344,21 @@ impl Painter {
                         || *blend != scene::LayerBlend::Normal
                         || mask.is_some()
                         || streak.is_some()
-                        || blur > 0.0;
+                        || blur > 0.0
+                        || grade.is_some();
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
-                            clip: clip.map(|[w, h]| (m, [w as f32, h as f32])),
+                            grade,
+                            clip: clip.map(|[w, h]| {
+                                (
+                                    m,
+                                    [w as f32, h as f32],
+                                    corners
+                                        .unwrap_or_default()
+                                        .map(|r| r.clamp(0.0, w.min(h) / 2.0) as f32),
+                                )
+                            }),
                             blend: *blend,
                             mask: *mask,
                             streak,
@@ -283,6 +378,7 @@ impl Painter {
                     w,
                     h,
                     radius,
+                    corners,
                     fill,
                     stroke,
                     stroke_width,
@@ -298,10 +394,12 @@ impl Painter {
                     {
                         continue;
                     }
+                    let most = |r: f64| r.max(0.0).min(w / 2.0).min(h / 2.0) as f32;
                     out.ops.push(Op::Box(BoxPrim {
                         transform: parent * placed(place, *w, *h),
                         size: [*w as f32, *h as f32],
-                        radius: radius.max(0.0).min(w / 2.0).min(h / 2.0) as f32,
+                        radius: most(*radius),
+                        corners: corners.map(|c| c.map(most)),
                         border: if stroke.is_some() {
                             stroke_width.max(0.0) as f32
                         } else {
@@ -490,6 +588,36 @@ impl Painter {
                     if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
                         continue;
                     }
+                    if matches!(item, Item::Image { .. }) && is_svg(src) {
+                        let got = match &mut self.media {
+                            None => Err(media::Error("no media to draw from".into())),
+                            Some(m) => m.svg(src),
+                        };
+                        let picture = match got {
+                            Ok(p) => Some(p),
+                            Err(e) => {
+                                out.missing.push(format!("{src}: {e}"));
+                                None
+                            }
+                        };
+                        draw_svg(
+                            &mut out,
+                            parent * placed(place, *w, *h),
+                            picture.as_deref(),
+                            src,
+                            SvgBox {
+                                w: *w,
+                                h: *h,
+                                fit: fit.as_deref().unwrap_or("cover"),
+                                radius: *radius,
+                                fill: fill.as_deref().and_then(color),
+                                stroke: stroke.as_deref().and_then(color),
+                                stroke_width: *stroke_width,
+                                opacity: place.opacity.min(1.0) as f32,
+                            },
+                        );
+                        continue;
+                    }
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
                         (Some(m), Item::Video { still, fps, .. }) => m.still(src, *still, *fps),
@@ -516,6 +644,7 @@ impl Painter {
                                     transform,
                                     size: [*w as f32, *h as f32],
                                     radius,
+                                    corners: None,
                                     border: border as f32,
                                     fill: fill.unwrap_or([0.0; 4]),
                                     stroke: stroke.unwrap_or([0.0; 4]),
@@ -881,6 +1010,7 @@ impl Painter {
                             out.ops.push(Op::Push {
                                 opacity: 1.0,
                                 clip: None,
+                                grade: None,
                                 blend: scene::LayerBlend::Normal,
                                 mask: None,
                                 streak: None,
@@ -941,6 +1071,122 @@ impl Painter {
 }
 
 /// A path filled and stroked (as SVG strokes it: centred on the outline, round caps and joins), placed by `m`.
+fn is_svg(src: &str) -> bool {
+    let s = src.split(['?', '#']).next().unwrap_or(src);
+    s.len() > 4 && s[s.len() - 4..].eq_ignore_ascii_case(".svg")
+}
+
+/// The box an SVG picture is drawn into, as an `<Image>` gives it.
+struct SvgBox<'a> {
+    w: f64,
+    h: f64,
+    fit: &'a str,
+    radius: f64,
+    fill: Option<Rgba>,
+    stroke: Option<Rgba>,
+    stroke_width: f64,
+    opacity: f32,
+}
+
+/// An SVG picture as vectors: the box's fill, the shapes fitted inside its border as `object-fit` fits them (clipped
+/// to the box when they overflow it or it is rounded), then the border. Several shapes fading together are laid down
+/// as one layer, so where they overlap they fade as one picture does.
+fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: SvgBox) {
+    let border = if b.stroke.is_some() {
+        b.stroke_width.max(0.0)
+    } else {
+        0.0
+    };
+    let radius = b.radius.max(0.0).min(b.w / 2.0).min(b.h / 2.0);
+    let size = [b.w as f32, b.h as f32];
+    if let Some(fill) = b.fill {
+        out.ops.push(Op::Box(BoxPrim {
+            transform: m,
+            size,
+            radius: radius as f32,
+            corners: None,
+            border: 0.0,
+            fill,
+            stroke: [0.0; 4],
+            opacity: b.opacity,
+        }));
+    }
+    if let Some(svg) = svg.filter(|s| !s.shapes.is_empty()) {
+        for a in &svg.approximated {
+            out.missing.push(format!("{src}: {a}"));
+        }
+        let (sw, sh) = (svg.size.0.max(1e-6), svg.size.1.max(1e-6));
+        let (cw, ch) = ((b.w - 2.0 * border).max(0.0), (b.h - 2.0 * border).max(0.0));
+        let (kx, ky) = match b.fit {
+            "fill" => (cw / sw, ch / sh),
+            "contain" => {
+                let k = (cw / sw).min(ch / sh);
+                (k, k)
+            }
+            "none" => (1.0, 1.0),
+            "scale-down" => {
+                let k = (cw / sw).min(ch / sh).min(1.0);
+                (k, k)
+            }
+            _ => {
+                let k = (cw / sw).max(ch / sh);
+                (k, k)
+            }
+        };
+        let (dw, dh) = (sw * kx, sh * ky);
+        let inner = m
+            * Affine::translate((border + (cw - dw) / 2.0, border + (ch - dh) / 2.0))
+            * Affine::scale_non_uniform(kx, ky);
+        let overflows = dw > cw + 1e-6 || dh > ch + 1e-6;
+        let layer = overflows || radius > 0.0 || (b.opacity < 1.0 && svg.shapes.len() > 1);
+        if layer {
+            let r = (radius - border).max(0.0) as f32;
+            out.ops.push(Op::Push {
+                opacity: b.opacity,
+                clip: (overflows || radius > 0.0).then(|| {
+                    (
+                        m * Affine::translate((border, border)),
+                        [cw as f32, ch as f32],
+                        [r; 4],
+                    )
+                }),
+                grade: None,
+                blend: scene::LayerBlend::Normal,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+            });
+        }
+        let opacity = if layer { 1.0 } else { b.opacity };
+        for s in &svg.shapes {
+            path_prim(
+                out,
+                inner,
+                &s.path,
+                s.fill,
+                s.stroke,
+                s.stroke_width,
+                opacity,
+            );
+        }
+        if layer {
+            out.ops.push(Op::Pop);
+        }
+    }
+    if let Some(stroke) = b.stroke {
+        out.ops.push(Op::Box(BoxPrim {
+            transform: m,
+            size,
+            radius: radius as f32,
+            corners: None,
+            border: border as f32,
+            fill: [0.0; 4],
+            stroke,
+            opacity: b.opacity,
+        }));
+    }
+}
+
 fn path_prim(
     out: &mut Prims,
     m: Affine,
