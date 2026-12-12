@@ -105,7 +105,14 @@ The proposal:
   ticks do not divide (rare, such as 1/2997) is rounded to the nearest tick, once.
 - `still_frames` compares integers: still _k_ starts at `k · den · TICKS / num` and takes the frame by ffmpeg's rule with
   exact halves, so the 1e-9 goes away; `framesOf` in TypeScript does the same.
-- Exports write the exact fraction as the container's rate, and drop-frame timecode for 29.97 and 59.94.
+- Exports write the exact fraction as the container's rate, and drop-frame timecode for 29.97, 59.94 and 119.88 (a
+  rate over 1001 whose rounded base is a multiple of 30; 23.976 has none), dropping base / 15 frame numbers a minute.
+- Taken from FilmCraft (`craft-libs` `crates/time`, rev 5de3996): the frame a time falls in is
+  `floor(t · num / (TICKS · den))` and a frame's start `ceil(f · TICKS · den / num)`, with 128-bit products; a decimal
+  rate within 0.005 of a standard one is that fraction; an MP4, which stores only frame durations, gets its rate from
+  the mean of the durations near the median, snapped to a standard fraction within 0.5 % (phone footage stamped in
+  whole milliseconds reads as 30, not 29.94), else `n/1000`. MXF, AVI and Y4M store a fraction and keep it. Which
+  source frame a still shows stays ffmpeg's rule, so renders keep matching.
 - One small Rust module, `engine/src/time.rs`, holds `Rate { num, den }` and the tick helpers. Evaluation takes a
   frame as (index, rate) and asks for `t = n · den / num` once per frame, so 29.97 never accumulates; eases and keys
   stay in `f64` seconds, being continuous in `t`. Evaluation's video still (`eval/media.rs`) calls `still_frames`
