@@ -1012,6 +1012,27 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_on_screen_is_not_read_ahead_from_where_it_began() {
+        let (m, _) = counted(400, 1, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        // d.mp4 has shown since 0 s (read ahead then too); drawing its frame 25, the sample ahead is its frame 29
+        p.media.as_mut().unwrap().still("d.mp4", 0, 30.0).unwrap();
+        p.preroll_from(0.0, 0.5, &film(0.5), |_, t| film(t));
+        for k in 1..=25 {
+            p.media.as_mut().unwrap().next_frame();
+            p.media.as_mut().unwrap().still("d.mp4", k, 30.0).unwrap();
+        }
+        for _ in 0..3 {
+            p.preroll_from(0.84, 0.99, &film(0.99), |_, t| film(t));
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // it is read ahead from the frame sampled, never from its first frames behind the playhead (shown and let go,
+        // on BEAR-PC they were read again with a seek back four times in a second)
+        assert_eq!(p.cuts.get(&("d.mp4".to_owned(), 0)), Some(&None));
+    }
+
+    #[test]
     fn an_export_reads_a_cut_ahead_too() {
         let (mut m, _) = counted(400, 40, Pace::Every);
         m.next_frame();

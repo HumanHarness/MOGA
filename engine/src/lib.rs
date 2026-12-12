@@ -233,9 +233,9 @@ pub struct Painter {
     pub media: Option<media::Media>,
     /// how many ops and segments the last frame had: the next is made that roomy, not grown as it goes
     room: (usize, usize),
-    /// the first still of each cut found ahead, by clip and the still the cut would show at time 0
-    /// ([`Painter::preroll_from`])
-    cuts: HashMap<(String, i64), i64>,
+    /// the first still of each cut found ahead, by clip and the still the cut would show at time 0; none for one
+    /// already on screen when found ([`Painter::preroll_from`])
+    cuts: HashMap<(String, i64), Option<i64>>,
 }
 
 impl Painter {
@@ -345,11 +345,12 @@ impl Painter {
             let b = base(still, soon, fps);
             let key = (src.clone(), b);
             let first = match self.cuts.get(&key) {
-                Some(&k) => k,
+                Some(&k) => k.unwrap_or(still),
                 None => {
                     // a cut found in the frames between: the earliest time it shows, to within a few milliseconds
                     let (mut lo, mut hi) = (if soon < now { 0.0 } else { now }, soon);
                     let mut at = sample(self, lo);
+                    let on_screen = soon >= now && shows(&at, &src, b, lo);
                     if shows(&at, &src, b, lo) {
                         hi = lo;
                     } else {
@@ -374,8 +375,9 @@ impl Painter {
                     if self.cuts.len() > 256 {
                         self.cuts.clear();
                     }
-                    self.cuts.insert(key, first);
-                    first
+                    // a clip already on screen is read on from where it is, not from where it began
+                    self.cuts.insert(key, (!on_screen).then_some(first));
+                    if on_screen { still } else { first }
                 }
             };
             if let Some(m) = &mut self.media {
