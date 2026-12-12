@@ -63,7 +63,7 @@ async function engine(): Promise<Answer> {
     }
   }
   const [{ start, contextOf, registry }, { server }, { flush, PROJECT }] = await Promise.all([import('./moga.ts'), import('./serve.ts'), import('./store.ts')]);
-  await start();
+  await start(() => {}, { app: true });
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   const answer: Answer = (r, to, closed) =>
     handle(

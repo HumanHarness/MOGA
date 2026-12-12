@@ -41,6 +41,16 @@ const EXPECT = {
   FencedLast: 'Kept violated',
   // a room that answers nothing, with no watchdog on the copy: it waits for good, and its edits never leave it
   NoWatchdog: 'Answered violated',
+  // a copy's process ends with a change on its way (a phone's system kills the app) and starts again from what it kept:
+  // its id, last number and that change, written before it was sent, and what it agreed with the room, written a moment
+  // after, so maybe an older revision. It comes back as the same copy with the change unsure, as after a drop: every
+  // rule holds, Knows too
+  Quit: 'pass',
+  // ...and a quit, then a drop (or two quits), with two copies
+  QuitTwice: 'pass',
+  // before: it came back under a new id with nothing on its way, so the room never fenced the old id's numbers and the
+  // change still on the wire landed after the copy had measured it again (Knows is left out: it breaks at once)
+  Forget: 'Once or Kept violated',
 };
 
 check(here, 'Room', EXPECT);
