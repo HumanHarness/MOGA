@@ -1,0 +1,1455 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Vibe video · MOGA 宣传片",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "theme": "dark",
+    "seed": "classic-blue",
+    "duration": 58,
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "wall",
+      "type": "code",
+      "start": 0,
+      "end": 6.5,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('wall');</script>",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "title",
+      "type": "text",
+      "start": 2.6,
+      "end": 6.1,
+      "props": {
+        "text": "Vibe video",
+        "x": 960,
+        "y": 500,
+        "w": 1400,
+        "fontSize": 132,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "center",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 3.1
+        }
+      ]
+    },
+    {
+      "id": "title-sub",
+      "type": "text",
+      "start": 3,
+      "end": 6.1,
+      "props": {
+        "text": "说清楚要什么，Agent 写代码，MOGA 出片",
+        "x": 960,
+        "y": 610,
+        "w": 1400,
+        "fontSize": 36,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "center"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 2.7
+        }
+      ]
+    },
+    {
+      "id": "ground",
+      "type": "code",
+      "start": 6.3,
+      "end": 58,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('ground');</script>",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "brand",
+      "type": "code",
+      "start": 6.5,
+      "end": 52.6,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('brand');</script>",
+        "x": 1750,
+        "y": 66,
+        "w": 200,
+        "h": 44
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "chapter-mark",
+      "type": "code",
+      "start": 6.5,
+      "end": 32.5,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('chapters');</script>",
+        "x": 196,
+        "y": 330,
+        "w": 92,
+        "h": 92
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "ch1-index",
+      "type": "text",
+      "start": 6.6,
+      "end": 13,
+      "props": {
+        "text": "01 / 04",
+        "x": 450,
+        "y": 420,
+        "w": 600,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 600,
+        "align": "left",
+        "letterSpacing": 0.2
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 6
+        }
+      ]
+    },
+    {
+      "id": "ch1-title",
+      "type": "text",
+      "start": 6.65,
+      "end": 13,
+      "props": {
+        "text": "发布片",
+        "x": 450,
+        "y": 484,
+        "w": 600,
+        "fontSize": 64,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.95
+        }
+      ]
+    },
+    {
+      "id": "ch1-line1",
+      "type": "text",
+      "start": 6.8,
+      "end": 13,
+      "props": {
+        "text": "产品发布、App 上线、倒计时",
+        "x": 450,
+        "y": 556,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.8
+        }
+      ]
+    },
+    {
+      "id": "ch1-line2",
+      "type": "text",
+      "start": 6.9,
+      "end": 13,
+      "props": {
+        "text": "改完文案就出片",
+        "x": 450,
+        "y": 598,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.7
+        }
+      ]
+    },
+    {
+      "id": "ch1-panel",
+      "type": "code",
+      "start": 6.5,
+      "end": 13,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('launch');</script>",
+        "x": 1230,
+        "y": 520,
+        "w": 1280,
+        "h": 760
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "ch2-index",
+      "type": "text",
+      "start": 13.1,
+      "end": 19.5,
+      "props": {
+        "text": "02 / 04",
+        "x": 450,
+        "y": 420,
+        "w": 600,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 600,
+        "align": "left",
+        "letterSpacing": 0.2
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 6
+        }
+      ]
+    },
+    {
+      "id": "ch2-title",
+      "type": "text",
+      "start": 13.15,
+      "end": 19.5,
+      "props": {
+        "text": "数据动效",
+        "x": 450,
+        "y": 484,
+        "w": 600,
+        "fontSize": 64,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.95
+        }
+      ]
+    },
+    {
+      "id": "ch2-line1",
+      "type": "text",
+      "start": 13.3,
+      "end": 19.5,
+      "props": {
+        "text": "周报、增长、排行",
+        "x": 450,
+        "y": 556,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.8
+        }
+      ]
+    },
+    {
+      "id": "ch2-line2",
+      "type": "text",
+      "start": 13.4,
+      "end": 19.5,
+      "props": {
+        "text": "数字一改，图跟着动",
+        "x": 450,
+        "y": 598,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.7
+        }
+      ]
+    },
+    {
+      "id": "ch2-panel",
+      "type": "code",
+      "start": 13,
+      "end": 19.5,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('data');</script>",
+        "x": 1230,
+        "y": 520,
+        "w": 1280,
+        "h": 760
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "ch3-index",
+      "type": "text",
+      "start": 19.6,
+      "end": 26,
+      "props": {
+        "text": "03 / 04",
+        "x": 450,
+        "y": 420,
+        "w": 600,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 600,
+        "align": "left",
+        "letterSpacing": 0.2
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 6
+        }
+      ]
+    },
+    {
+      "id": "ch3-title",
+      "type": "text",
+      "start": 19.65,
+      "end": 26,
+      "props": {
+        "text": "实拍与 3D",
+        "x": 450,
+        "y": 484,
+        "w": 600,
+        "fontSize": 64,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.95
+        }
+      ]
+    },
+    {
+      "id": "ch3-line1",
+      "type": "text",
+      "start": 19.8,
+      "end": 26,
+      "props": {
+        "text": "three.js、着色器、实拍素材",
+        "x": 450,
+        "y": 556,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.8
+        }
+      ]
+    },
+    {
+      "id": "ch3-line2",
+      "type": "text",
+      "start": 19.9,
+      "end": 26,
+      "props": {
+        "text": "放在同一条时间线上",
+        "x": 450,
+        "y": 598,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.7
+        }
+      ]
+    },
+    {
+      "id": "ch4-index",
+      "type": "text",
+      "start": 26.1,
+      "end": 32.5,
+      "props": {
+        "text": "04 / 04",
+        "x": 450,
+        "y": 420,
+        "w": 600,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 600,
+        "align": "left",
+        "letterSpacing": 0.2
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 6
+        }
+      ]
+    },
+    {
+      "id": "ch4-title",
+      "type": "text",
+      "start": 26.15,
+      "end": 32.5,
+      "props": {
+        "text": "讲解课",
+        "x": 450,
+        "y": 484,
+        "w": 600,
+        "fontSize": 64,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.95
+        }
+      ]
+    },
+    {
+      "id": "ch4-line1",
+      "type": "text",
+      "start": 26.3,
+      "end": 32.5,
+      "props": {
+        "text": "原理、教程、论文",
+        "x": 450,
+        "y": 556,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.8
+        }
+      ]
+    },
+    {
+      "id": "ch4-line2",
+      "type": "text",
+      "start": 26.4,
+      "end": 32.5,
+      "props": {
+        "text": "一步一步讲给人看",
+        "x": 450,
+        "y": 598,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.7
+        }
+      ]
+    },
+    {
+      "id": "ch4-panel",
+      "type": "code",
+      "start": 26,
+      "end": 32.5,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('explain');</script>",
+        "x": 1230,
+        "y": 520,
+        "w": 1280,
+        "h": 760
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "ch3-rings",
+      "type": "component",
+      "start": 19.5,
+      "end": 22.8,
+      "props": {
+        "tag": "footage-shot",
+        "x": 1230,
+        "y": 470,
+        "w": 1160,
+        "h": 640,
+        "attrs": {
+          "shot": "chrome-rings",
+          "loop": 10
+        }
+      },
+      "motion": [
+        {
+          "use": "grow",
+          "at": 0
+        }
+      ],
+      "allow": {
+        "overlap": "the chapter's panel"
+      }
+    },
+    {
+      "id": "ch3-rings-cap",
+      "type": "text",
+      "start": 19.95,
+      "end": 22.8,
+      "props": {
+        "text": "three.js · 着色器实时渲染",
+        "x": 1230,
+        "y": 856,
+        "w": 1160,
+        "fontSize": 22,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 2.45
+        }
+      ]
+    },
+    {
+      "id": "ch3-panel",
+      "type": "code",
+      "start": 22.8,
+      "end": 26,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('grade');</script>",
+        "x": 1230,
+        "y": 520,
+        "w": 1280,
+        "h": 760
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "market-panel",
+      "type": "code",
+      "start": 32.5,
+      "end": 41.5,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('market');</script>",
+        "x": 1230,
+        "y": 520,
+        "w": 1280,
+        "h": 760
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "market-title",
+      "type": "text",
+      "start": 32.6,
+      "end": 36.7,
+      "props": {
+        "text": "素材市场",
+        "x": 450,
+        "y": 484,
+        "w": 600,
+        "fontSize": 64,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 3.7
+        }
+      ]
+    },
+    {
+      "id": "market-line1",
+      "type": "text",
+      "start": 32.8,
+      "end": 36.7,
+      "props": {
+        "text": "工程、组件、音效",
+        "x": 450,
+        "y": 556,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 3.5
+        }
+      ]
+    },
+    {
+      "id": "market-line2",
+      "type": "text",
+      "start": 32.9,
+      "end": 36.7,
+      "props": {
+        "text": "每一个都带完整工程",
+        "x": 450,
+        "y": 598,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 3.4
+        }
+      ]
+    },
+    {
+      "id": "open-title1",
+      "type": "text",
+      "start": 36.7,
+      "end": 41.5,
+      "props": {
+        "text": "看中哪支，",
+        "x": 450,
+        "y": 448,
+        "w": 600,
+        "fontSize": 60,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4.4
+        }
+      ]
+    },
+    {
+      "id": "open-title2",
+      "type": "text",
+      "start": 36.8,
+      "end": 41.5,
+      "props": {
+        "text": "点「打开工程」",
+        "x": 450,
+        "y": 520,
+        "w": 600,
+        "fontSize": 60,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4.3
+        }
+      ]
+    },
+    {
+      "id": "open-line1",
+      "type": "text",
+      "start": 37,
+      "end": 41.5,
+      "props": {
+        "text": "整套工程进 Studio",
+        "x": 450,
+        "y": 590,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4.1
+        }
+      ]
+    },
+    {
+      "id": "open-line2",
+      "type": "text",
+      "start": 37.1,
+      "end": 41.5,
+      "props": {
+        "text": "Agent 按你的话直接改",
+        "x": 450,
+        "y": 632,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4
+        }
+      ]
+    },
+    {
+      "id": "taste-panel",
+      "type": "code",
+      "start": 41.5,
+      "end": 47.5,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('taste');</script>",
+        "x": 1230,
+        "y": 520,
+        "w": 1280,
+        "h": 760
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "taste-title1",
+      "type": "text",
+      "start": 41.6,
+      "end": 47.5,
+      "props": {
+        "text": "哪里不对，",
+        "x": 450,
+        "y": 448,
+        "w": 600,
+        "fontSize": 60,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.5
+        }
+      ]
+    },
+    {
+      "id": "taste-title2",
+      "type": "text",
+      "start": 41.7,
+      "end": 47.5,
+      "props": {
+        "text": "圈出来",
+        "x": 450,
+        "y": 520,
+        "w": 600,
+        "fontSize": 60,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.4
+        }
+      ]
+    },
+    {
+      "id": "taste-line1",
+      "type": "text",
+      "start": 41.9,
+      "end": 47.5,
+      "props": {
+        "text": "说一次，记成规则",
+        "x": 450,
+        "y": 590,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.2
+        }
+      ]
+    },
+    {
+      "id": "taste-line2",
+      "type": "text",
+      "start": 42,
+      "end": 47.5,
+      "props": {
+        "text": "之后每支都按它 lint",
+        "x": 450,
+        "y": 632,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 5.1
+        }
+      ]
+    },
+    {
+      "id": "cache-panel",
+      "type": "code",
+      "start": 47.5,
+      "end": 52.6,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('cache');</script>",
+        "x": 1230,
+        "y": 520,
+        "w": 1280,
+        "h": 760
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "cache-title1",
+      "type": "text",
+      "start": 47.6,
+      "end": 52.6,
+      "props": {
+        "text": "改一处，",
+        "x": 450,
+        "y": 448,
+        "w": 600,
+        "fontSize": 60,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4.6
+        }
+      ]
+    },
+    {
+      "id": "cache-title2",
+      "type": "text",
+      "start": 47.7,
+      "end": 52.6,
+      "props": {
+        "text": "只重渲那一处",
+        "x": 450,
+        "y": 520,
+        "w": 600,
+        "fontSize": 60,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "left",
+        "split": "char"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4.5
+        }
+      ]
+    },
+    {
+      "id": "cache-line1",
+      "type": "text",
+      "start": 47.9,
+      "end": 52.6,
+      "props": {
+        "text": "帧缓存：没变的帧",
+        "x": 450,
+        "y": 590,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4.3
+        }
+      ]
+    },
+    {
+      "id": "cache-line2",
+      "type": "text",
+      "start": 48,
+      "end": 52.6,
+      "props": {
+        "text": "直接复用",
+        "x": 450,
+        "y": 632,
+        "w": 600,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        },
+        {
+          "use": "fade-out",
+          "at": 4.2
+        }
+      ]
+    },
+    {
+      "id": "end-logo",
+      "type": "code",
+      "start": 52.7,
+      "end": 58,
+      "props": {
+        "html": "<canvas></canvas><script type=\"module\">import { mount } from '/media/vv.js'; mount('logo');</script>",
+        "x": 960,
+        "y": 380,
+        "w": 200,
+        "h": 200
+      },
+      "allow": {
+        "overlap": "a panel of the film, drawn by its own code"
+      }
+    },
+    {
+      "id": "end-name",
+      "type": "text",
+      "start": 53.2,
+      "end": 58,
+      "props": {
+        "text": "MOGA",
+        "x": 960,
+        "y": 600,
+        "w": 1200,
+        "fontSize": 96,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "align": "center"
+      },
+      "motion": [
+        {
+          "use": "tracking-in",
+          "at": 0
+        }
+      ]
+    },
+    {
+      "id": "end-line",
+      "type": "text",
+      "start": 53.5,
+      "end": 58,
+      "props": {
+        "text": "你的审美，AI 记得住。",
+        "x": 960,
+        "y": 700,
+        "w": 1200,
+        "fontSize": 44,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 600,
+        "align": "center"
+      },
+      "motion": [
+        {
+          "use": "rise-soft",
+          "at": 0
+        }
+      ]
+    },
+    {
+      "id": "end-tools",
+      "type": "text",
+      "start": 54,
+      "end": 58,
+      "props": {
+        "text": "Claude Code · Codex · DeepSeek",
+        "x": 960,
+        "y": 780,
+        "w": 1200,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "align": "center"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": 0
+        }
+      ]
+    },
+    {
+      "id": "end-url",
+      "type": "text",
+      "start": 54.2,
+      "end": 58,
+      "props": {
+        "text": "trymoga.app",
+        "x": 960,
+        "y": 830,
+        "w": 1200,
+        "fontSize": 26,
+        "color": "{md.sys.color.primary}",
+        "fontWeight": 600,
+        "align": "center"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": 0
+        }
+      ]
+    },
+    {
+      "id": "sfx-wall-in",
+      "type": "audio",
+      "start": "0f",
+      "props": {
+        "src": "media:whoosh-slow-airy-03",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-circle",
+      "type": "audio",
+      "start": "60f",
+      "props": {
+        "src": "media:swoosh-cloth-04",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-note",
+      "type": "audio",
+      "start": "93f",
+      "props": {
+        "src": "media:pop-soft-01",
+        "volume": 0.6
+      }
+    },
+    {
+      "id": "sfx-title",
+      "type": "audio",
+      "start": "156f",
+      "props": {
+        "src": "media:impact-soft-thud-03",
+        "volume": 0.7
+      }
+    },
+    {
+      "id": "sfx-cut0",
+      "type": "audio",
+      "start": "381f",
+      "props": {
+        "src": "media:whoosh-fast-soft-01",
+        "volume": 0.35
+      }
+    },
+    {
+      "id": "sfx-cut1",
+      "type": "audio",
+      "start": "774f",
+      "props": {
+        "src": "media:whoosh-fast-soft-01",
+        "volume": 0.35
+      }
+    },
+    {
+      "id": "sfx-cut2",
+      "type": "audio",
+      "start": "1164f",
+      "props": {
+        "src": "media:whoosh-fast-soft-01",
+        "volume": 0.35
+      }
+    },
+    {
+      "id": "sfx-cut3",
+      "type": "audio",
+      "start": "1554f",
+      "props": {
+        "src": "media:whoosh-fast-soft-01",
+        "volume": 0.35
+      }
+    },
+    {
+      "id": "sfx-cut4",
+      "type": "audio",
+      "start": "1944f",
+      "props": {
+        "src": "media:whoosh-fast-soft-01",
+        "volume": 0.35
+      }
+    },
+    {
+      "id": "sfx-cut5",
+      "type": "audio",
+      "start": "2484f",
+      "props": {
+        "src": "media:whoosh-fast-soft-01",
+        "volume": 0.35
+      }
+    },
+    {
+      "id": "sfx-cut6",
+      "type": "audio",
+      "start": "2844f",
+      "props": {
+        "src": "media:whoosh-fast-soft-01",
+        "volume": 0.35
+      }
+    },
+    {
+      "id": "sfx-notify",
+      "type": "audio",
+      "start": "486f",
+      "props": {
+        "src": "media:ding-notification-01",
+        "volume": 0.4
+      }
+    },
+    {
+      "id": "sfx-count0",
+      "type": "audio",
+      "start": "438f",
+      "props": {
+        "src": "media:tick-soft-02",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-count1",
+      "type": "audio",
+      "start": "516f",
+      "props": {
+        "src": "media:tick-soft-02",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-count2",
+      "type": "audio",
+      "start": "594f",
+      "props": {
+        "src": "media:tick-soft-02",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-flaps",
+      "type": "audio",
+      "start": "810f",
+      "props": {
+        "src": "media:tick-counter-04",
+        "volume": 0.45
+      }
+    },
+    {
+      "id": "sfx-bars",
+      "type": "audio",
+      "start": "1020f",
+      "props": {
+        "src": "media:pop-trio-05",
+        "volume": 0.4
+      }
+    },
+    {
+      "id": "sfx-rings",
+      "type": "audio",
+      "start": "1170f",
+      "props": {
+        "src": "media:riser-tonal-02",
+        "volume": 0.3
+      }
+    },
+    {
+      "id": "sfx-pick",
+      "type": "audio",
+      "start": "2100f",
+      "props": {
+        "src": "media:click-mouse-03",
+        "volume": 0.6
+      }
+    },
+    {
+      "id": "sfx-open",
+      "type": "audio",
+      "start": "2163f",
+      "props": {
+        "src": "media:click-soft-ui-01",
+        "volume": 0.6
+      }
+    },
+    {
+      "id": "sfx-agent-done",
+      "type": "audio",
+      "start": "2382f",
+      "props": {
+        "src": "media:ding-success-02",
+        "volume": 0.45
+      }
+    },
+    {
+      "id": "sfx-taste-circle",
+      "type": "audio",
+      "start": "2511f",
+      "props": {
+        "src": "media:swoosh-cloth-04",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-taste-note",
+      "type": "audio",
+      "start": "2550f",
+      "props": {
+        "src": "media:pop-bright-02",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-rule",
+      "type": "audio",
+      "start": "2610f",
+      "props": {
+        "src": "media:impact-stamp-08",
+        "volume": 0.5
+      }
+    },
+    {
+      "id": "sfx-lint-bad",
+      "type": "audio",
+      "start": "2782f",
+      "props": {
+        "src": "media:ding-error-05",
+        "volume": 0.45
+      }
+    },
+    {
+      "id": "sfx-logo",
+      "type": "audio",
+      "start": "3162f",
+      "props": {
+        "src": "media:impact-logo-sting-07",
+        "volume": 0.7
+      }
+    }
+  ]
+}

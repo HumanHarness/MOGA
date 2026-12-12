@@ -1,0 +1,140 @@
+{
+  "name": "Vibe video · MOGA 宣传片",
+  "lang": "zh",
+  "bundles": {
+    "@moga/sfx-click": {
+      "name": "@moga/sfx-click",
+      "version": "1.0.0",
+      "hash": "sha256-2610e3606b95158998a2c2a16893d7bd408b65419156b7880d5411d9b921f523",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-2610e3606b95158998a2c2a16893d7bd408b65419156b7880d5411d9b921f523",
+      "folder": "MOGA SFX · Click",
+      "items": {
+        "media:sfx/click/click-button-down-07.ogg": "sha256-9e5901bb168fb82884726b5185f8dda10e9e2ae14c6be74b76db3ca08d2f611c",
+        "media:sfx/click/click-crisp-02.ogg": "sha256-1c4ac9f5f584b307245e69f607db18d050227d09fa64c1a1c0c61f8ffed8c6a7",
+        "media:sfx/click/click-glass-06.ogg": "sha256-69fffedbe2745f54d8cdf329ac6ce96d698352a9f39ca7b902721e9555d1e5ce",
+        "media:sfx/click/click-mouse-03.ogg": "sha256-ed060eb29bc50cb624391929af472ca39e7ca9d15fec4afdf1d3ff2e8f94c041",
+        "media:sfx/click/click-select-08.ogg": "sha256-167f584fe4da8f369d7026a25e295db248ae59494e4040049f2b1681ec239490",
+        "media:sfx/click/click-soft-ui-01.ogg": "sha256-13264d37845c46528c5aba0759da6c03a564c96556dbc052a10759cf137eb474",
+        "media:sfx/click/click-toggle-04.ogg": "sha256-0a8811219a0e69beb9d1866ce8a5a2464777ffb5ea24f692c5749f6bcfbeddfd",
+        "media:sfx/click/click-wood-05.ogg": "sha256-22aa9ddbee03ab1eae0e9e663a3436f6c0655a629338e6049a896be9eeb3e55e"
+      },
+      "license": "CC0-1.0"
+    },
+    "@moga/sfx-ding": {
+      "name": "@moga/sfx-ding",
+      "version": "1.0.0",
+      "hash": "sha256-30c1f0b32429a207b6487ac52c20a15f7873fe45541f28f322be21a62465fb85",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-30c1f0b32429a207b6487ac52c20a15f7873fe45541f28f322be21a62465fb85",
+      "folder": "MOGA SFX · Ding",
+      "items": {
+        "media:sfx/ding/ding-error-05.ogg": "sha256-a026b900e06d7995c2b207370d77776d43ce2de6935a1665d377b06911af6d64",
+        "media:sfx/ding/ding-glass-04.ogg": "sha256-02de013ff8f3b8d8c44d17ccc0f0c8e1086282d88df1fd19e93ec9f0c00ae493",
+        "media:sfx/ding/ding-notification-01.ogg": "sha256-76ba1101a76c27a51a00ba7b865562aec618a6174efb7ce33f5cefb512365678",
+        "media:sfx/ding/ding-soft-bell-03.ogg": "sha256-525dcabeb446a99a46ddfb44708aa07d763c4fbb65d0a9a275cdd935a7daf09a",
+        "media:sfx/ding/ding-sparkle-06.ogg": "sha256-20dd9cef3c277bbbf6e0d26b529c192c913194e768f599c7672f142e412981bf",
+        "media:sfx/ding/ding-success-02.ogg": "sha256-fcc3be33c06b6e9faef736c17c71e4015ac524a6a5af62a5c34e7cd96ae43d36"
+      },
+      "license": "CC0-1.0"
+    },
+    "@moga/sfx-impact": {
+      "name": "@moga/sfx-impact",
+      "version": "1.0.0",
+      "hash": "sha256-18f8d2517a75b644163b8a3419fbf206b68037a819fd8cc525be0b14616cba73",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-18f8d2517a75b644163b8a3419fbf206b68037a819fd8cc525be0b14616cba73",
+      "folder": "MOGA SFX · Impact",
+      "items": {
+        "media:sfx/impact/impact-boom-01.ogg": "sha256-423c06c42f24b8d3b687104bd44eb69462473e7976de9426406f8df256962839",
+        "media:sfx/impact/impact-cinematic-05.ogg": "sha256-6e7502259b6d92b9214a92b9bbe2c6ec4fc064c1ac4dbf0e5bd4ef1028069e77",
+        "media:sfx/impact/impact-logo-sting-07.ogg": "sha256-1dc3fdc54468c1c7afb75357be5b4f4a331bb49a1dfce80f8a060202d786c17d",
+        "media:sfx/impact/impact-metal-04.ogg": "sha256-264ef717c384690d3f2ead1003863c4053e0946b9e1805ae09372ace09a873bf",
+        "media:sfx/impact/impact-punchy-02.ogg": "sha256-9eaa57e4f5606371a36e84726ef643675a1eaaabee3390e9579caead9c51f543",
+        "media:sfx/impact/impact-slam-06.ogg": "sha256-2fb25b036c0c6d675c8458107537aaba154804b12c192e24b68ccd9035001529",
+        "media:sfx/impact/impact-soft-thud-03.ogg": "sha256-4e6c82648c61a656b06116055ccd7e2788192530ca58e453f2cf7cb68559811e",
+        "media:sfx/impact/impact-stamp-08.ogg": "sha256-0785b2fdfce376220edd9edeeb4527734aee9c4a35cac925da7481f685e224bf"
+      },
+      "license": "CC0-1.0"
+    },
+    "@moga/sfx-pop": {
+      "name": "@moga/sfx-pop",
+      "version": "1.0.0",
+      "hash": "sha256-845a0fa74cc08b3e99fa8f2292129e904129dfd270b152829de35f575eae9f32",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-845a0fa74cc08b3e99fa8f2292129e904129dfd270b152829de35f575eae9f32",
+      "folder": "MOGA SFX · Pop",
+      "items": {
+        "media:sfx/pop/pop-bright-02.ogg": "sha256-16cf2bf91e5bc1e14770a6fd137e222be615359eb445aa8522f48523ffc63417",
+        "media:sfx/pop/pop-bubble-03.ogg": "sha256-83f0ad49b4e9ba77f1a12a946580a4781e29d19ac90c5363ae80b042450cd762",
+        "media:sfx/pop/pop-cork-06.ogg": "sha256-37b0e015a3fc092023b024d495c53436e616663caab896f26d42644bc0f58867",
+        "media:sfx/pop/pop-low-04.ogg": "sha256-12c12a6f55a22751ea8312284fb4400f7a54690a69c8ab0a472b53e31fd590ff",
+        "media:sfx/pop/pop-soft-01.ogg": "sha256-0732ce8c7ea4a0c0985217c4d807dcedccab0aee9a3908debe8f0f253776cac9",
+        "media:sfx/pop/pop-trio-05.ogg": "sha256-32500d5f15b9795471b2f5d14d046e88b4ef7c5c053362778e70eeeba179cb1e"
+      },
+      "license": "CC0-1.0"
+    },
+    "@moga/sfx-riser": {
+      "name": "@moga/sfx-riser",
+      "version": "1.0.0",
+      "hash": "sha256-7780dacb6221fc71529c6f9c6fe35abfc1e240af6c1927d4fe1b52877e049016",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-7780dacb6221fc71529c6f9c6fe35abfc1e240af6c1927d4fe1b52877e049016",
+      "folder": "MOGA SFX · Riser",
+      "items": {
+        "media:sfx/riser/riser-noise-01.ogg": "sha256-e2fde55ab50acc073b7c8b57d3789157e83eec11fa8df83577aea03c5c0c73ee",
+        "media:sfx/riser/riser-shepard-05.ogg": "sha256-c184338837891e59ba29630b3645fbf3d39511500cf4953a3a3f703f88e35d5e",
+        "media:sfx/riser/riser-short-04.ogg": "sha256-7efa844e70094185cb9342600d4cc2bffa8c5b0265e591648665f7f97071089a",
+        "media:sfx/riser/riser-sub-swell-06.ogg": "sha256-6a19fa577f6e48bee576bd16ba026f45a73d4111799de775f2edb133f31a3a29",
+        "media:sfx/riser/riser-tension-03.ogg": "sha256-26ca1cfe72fea1a46a9249afdc5299b6631231f8917b570aabba7c914c3266d5",
+        "media:sfx/riser/riser-tonal-02.ogg": "sha256-2950e009348fe1f9fcb9ae4c49226b1f61eca15d9f0c7f88c84d3b3faae4a13a"
+      },
+      "license": "CC0-1.0"
+    },
+    "@moga/sfx-swoosh": {
+      "name": "@moga/sfx-swoosh",
+      "version": "1.0.0",
+      "hash": "sha256-8fa8cec1ca1630bdb8fa9a1cc185ff13ffb247f7ee33c90ae0edb6339e3b6d0b",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-8fa8cec1ca1630bdb8fa9a1cc185ff13ffb247f7ee33c90ae0edb6339e3b6d0b",
+      "folder": "MOGA SFX · Swoosh",
+      "items": {
+        "media:sfx/swoosh/swoosh-cloth-04.ogg": "sha256-0d4071bb1175a09b7a95eda92c4e643ac0d5db996b43d0beea6bccba73c3598c",
+        "media:sfx/swoosh/swoosh-double-flick-06.ogg": "sha256-d16d08753edd33055e92aa84a351ee5036505a1c144f510406abb8176b88567b",
+        "media:sfx/swoosh/swoosh-quick-down-02.ogg": "sha256-03b91f0e31270f8c9c6f00c2d44db1e09f60cdccaa84d8e33925c61575eac244",
+        "media:sfx/swoosh/swoosh-quick-up-01.ogg": "sha256-909d9b90b54b88c1dbde28d22730860ddc3aab08544443d0f599076faee7ac2a",
+        "media:sfx/swoosh/swoosh-swipe-soft-05.ogg": "sha256-1c57e8a757247c01062f63d8ed4d45bdd1a17de735a53c105f6aa8cc26c66989",
+        "media:sfx/swoosh/swoosh-whip-03.ogg": "sha256-c01a60778ce1334b146674defd2118c61aa2b9bfd9d2263fcbd433f1d6a2dcd1"
+      },
+      "license": "CC0-1.0"
+    },
+    "@moga/sfx-tick": {
+      "name": "@moga/sfx-tick",
+      "version": "1.0.0",
+      "hash": "sha256-cb94820074aac008ee1d96b26594bdec2e47398cc16d976c83fd03a2f5815c04",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-cb94820074aac008ee1d96b26594bdec2e47398cc16d976c83fd03a2f5815c04",
+      "folder": "MOGA SFX · Tick",
+      "items": {
+        "media:sfx/tick/tick-clock-01.ogg": "sha256-43237ebc70ee87237763c15f118f24dc2438f8f09b7c8400480bad8bd8bacf84",
+        "media:sfx/tick/tick-counter-04.ogg": "sha256-a79880cb62987384c1bc4faefbe98036546cb34be5654c72e1f7dfc53d95a0fc",
+        "media:sfx/tick/tick-metronome-03.ogg": "sha256-9742cdee207f8f78dacb8bd4931ceca2ac8f70270e25bbdd76611c0d0ed0ab7b",
+        "media:sfx/tick/tick-soft-02.ogg": "sha256-0b28d01c0edeb2c13f557b63dda382c45109e181e962a23c61fbb22614deb122"
+      },
+      "license": "CC0-1.0"
+    },
+    "@moga/sfx-whoosh": {
+      "name": "@moga/sfx-whoosh",
+      "version": "1.0.0",
+      "hash": "sha256-33edbf3b2c704ab7b315f342eac79c5821eb3e955c25d88184f8eb4c251bb932",
+      "url": "https://hub.trymoga.app/v1/blobs/sha256-33edbf3b2c704ab7b315f342eac79c5821eb3e955c25d88184f8eb4c251bb932",
+      "folder": "MOGA SFX · Whoosh",
+      "items": {
+        "media:sfx/whoosh/whoosh-deep-04.ogg": "sha256-dc025eb245ba274f43107f4502e094982ac75d561fd22e9abf8edb28ec4eea68",
+        "media:sfx/whoosh/whoosh-double-06.ogg": "sha256-bf3a7704d5a3d70c2ba2f06a7167f32ca2d9ba9db6fe80e38a61408ba9ffcd7b",
+        "media:sfx/whoosh/whoosh-fast-bright-02.ogg": "sha256-eb3199a1a01d86c2516e242a97e5a0a031837c5cdda850363b0eee3fff5fcfba",
+        "media:sfx/whoosh/whoosh-fast-soft-01.ogg": "sha256-ce99720603da5ec6d590e92879624c5d5beff1b21c00dd17ab1fc82a4077688f",
+        "media:sfx/whoosh/whoosh-heavy-09.ogg": "sha256-0bfb1edd390ae66c5f9e23661e870c6c588df73a4eda54ad8e27d54c9e694b81",
+        "media:sfx/whoosh/whoosh-reverse-07.ogg": "sha256-86a4c87f2b3b977175177af1f5880a2607c5c3ac5a58201dbee0323d3a87560b",
+        "media:sfx/whoosh/whoosh-short-tight-05.ogg": "sha256-2ae58d396285712bb345cce81336520530fc2246423fde3001d3ec5bb6c43137",
+        "media:sfx/whoosh/whoosh-slow-airy-03.ogg": "sha256-6dd20de29b215a1c6830f76969175d6377fba4c601c12f3aa6c99ca5b0ee32df",
+        "media:sfx/whoosh/whoosh-tonal-08.ogg": "sha256-22281cf3fbda47a296e47834aac52b53b79a38731dfaf93e83d81b6bcded664f",
+        "media:sfx/whoosh/whoosh-wind-pass-10.ogg": "sha256-d054b27894a547fe13515c4c4b2d8f7422c4e8bff7e765501111a382bae91f8f"
+      },
+      "license": "CC0-1.0"
+    }
+  }
+}
