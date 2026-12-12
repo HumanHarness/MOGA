@@ -1,0 +1,147 @@
+// Bringing packages in from MOGA Hub and publishing to it, as the Studio does: importing a package (or one item of a
+// bundle, or a project package as a new project), which imported packages the Hub has a newer version of, what a
+// bundle of a folder or of picked items would hold, the tags a package would carry, and publishing one. The inputs the
+// operation registry and the Studio's Hono client share, and what each answers (copies of ops/package-format.ts,
+// ops/packages.ts, ops/bundles.ts, ops/project-package.ts and ops/hub.ts; test/publish-rpc.types.ts keeps them the
+// same).
+import { AS_INPUT } from './account-rpc.ts';
+import { LICENSES } from './library.ts';
+import { ITEMS, PACKAGE_TAGS } from './library-rpc.ts';
+import type { ProjectEntry } from './project-info.ts';
+
+/** ops/package-format.ts's BUNDLE_KINDS: what a bundle holds. */
+export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut', 'token', 'media', 'composition'] as const;
+export type BundleKind = (typeof BUNDLE_KINDS)[number];
+
+/** The library items a bundle is made of, instead of a folder. */
+export const BUNDLE_ITEMS = {
+  type: 'array',
+  minItems: 1,
+  items: { type: 'object', required: ['kind', 'name'], properties: { kind: { type: 'string' }, name: { type: 'string' } } },
+  description:
+    'Instead of folder: the library items to bundle, as browse names them ({ kind, name }; a media file by its path, media/<file>). What a bundle cannot carry is left out (skipped, with why)',
+} as const;
+export const publishInputs = {
+  hub_import: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      name: { type: 'string', description: '<name> or <name>@<version>' },
+      as: { type: 'string' },
+      replace: { type: 'boolean', default: false },
+      items: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          "A bundle only: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max) or a name only one item has. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
+      },
+    },
+  },
+  hub_outdated: {
+    type: 'object',
+    properties: { project: { type: 'boolean', default: false, description: 'Only the project itself (no call to the Hub when it came from no package)' } },
+  },
+  folder_bundle: {
+    type: 'object',
+    properties: { folder: { type: 'string' }, items: BUNDLE_ITEMS },
+  },
+  package_tags: {
+    type: 'object',
+    properties: { tag: { type: 'string' }, folder: { type: 'string' }, items: ITEMS, whole_project: { type: 'boolean' } },
+  },
+  hub_publish: {
+    type: 'object',
+    required: ['version'],
+    properties: {
+      tag: { type: 'string' },
+      folder: {
+        type: 'string',
+        description: 'A library folder to publish as a bundle, instead of tag',
+      },
+      items: BUNDLE_ITEMS,
+      whole_project: { type: 'boolean', description: 'Publish the whole project (pack_project_package), instead of tag or folder' },
+      media: { type: 'boolean', description: "Publish media alone as a media package (pack_media): folder's media, or files" },
+      files: { type: 'array', items: { type: 'string' }, description: 'media: true: the media files (media/… paths), instead of folder' },
+      composition: { type: 'string', description: 'whole_project: the composition its cover shows (default the first)' },
+      cover: {
+        type: 'string',
+        description: 'A picture file for its card, in place of the packed covers (as hub_cover)',
+      },
+      cover_data: { type: 'string', description: 'The cover itself, base64' },
+      version: { type: 'string' },
+      name: {
+        type: 'string',
+        description: 'e.g. @acme/price-ticker (default the tag)',
+      },
+      title: { type: 'string' },
+      description: { type: 'string' },
+      license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
+      tags: PACKAGE_TAGS,
+      request_public: { type: 'boolean', description: 'Ask MOGA to list it on the Marketplace (hub_request_public; a Marketplace creator only)' },
+      private: { type: 'boolean', description: 'Keep it private even if you are a trusted publisher' },
+      space: { type: 'string', description: 'A new package: an organization of yours (org_…, hub_orgs) to own it, counted in its space' },
+      preview: { type: 'boolean', default: true },
+      item_covers: {
+        type: 'boolean',
+        default: true,
+        description: "A bundle: give each component and colour look in it a cover of its own, so the market's card for it shows it",
+      },
+      as: AS_INPUT,
+    },
+  },
+} as const;
+
+/** ops/packages.ts's ImportResult: one component package copied in. */
+export type ImportResult = {
+  tag: string;
+  name: string;
+  version: string;
+  hash: string;
+  files: string[];
+  already?: boolean;
+  replaced?: { version: string; modified: boolean };
+};
+/** ops/bundles.ts's BundleImport: a bundle (or some of its items) brought in. */
+export type BundleImport = {
+  name: string;
+  version: string;
+  hash: string;
+  folder: string;
+  added: string[];
+  updated: string[];
+  replaced: string[];
+  already: string[];
+  renamed?: Record<string, string>;
+  required?: string[];
+  related?: string[];
+  license: string;
+};
+/** ops/project-package.ts's PackageOrigin: the project package a project was opened from. */
+export type PackageOrigin = { package: string; version: string; hash: string; title: string; license: string; url?: string };
+/** ops/hub.ts's ProjectOpened: a project package opened as a new project. */
+export type ProjectOpened = ProjectEntry & { later?: number; from: PackageOrigin; opened: true };
+/** ops/hub.ts's Outdated: an imported package (or the project itself) the Hub has another version of, or took down. */
+export type Outdated = {
+  tag: string;
+  name: string;
+  version: string;
+  latest: string | null;
+  modified?: boolean;
+  takenDown?: string;
+  bundle?: boolean;
+  project?: true;
+};
+/** ops/bundles.ts's Skipped: what a bundle leaves out, with why. */
+export type Skipped = { kind: string; name: string; why: string };
+/** ops/hub.ts's Published: what the Hub says of a package sent to it. */
+export type Published = { name: string; version: string; hash: string; latest?: string; already?: boolean; visibility?: 'public' | 'private'; review?: string };
+
+export type PublishResults = {
+  hub_import: ImportResult | BundleImport | ProjectOpened;
+  hub_outdated: Outdated[];
+  folder_bundle: { items: { kind: BundleKind; name: string }[]; skipped: Skipped[]; brought?: string[] };
+  package_tags: { tags: string[]; description?: string };
+  hub_publish:
+    | (Published & { file: string; items: number; previews: number; warnings?: string[] })
+    | (Published & { file: string; cover?: string; item_covers?: number; warnings?: string[]; skipped?: unknown[] });
+};

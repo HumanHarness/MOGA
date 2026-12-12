@@ -46,6 +46,7 @@ import { usageInputs, type UsageResults } from './usage-rpc.ts';
 import { orgInputs, type OrgResults } from './org-rpc.ts';
 import { billingInputs, type BillingResults } from './billing-rpc.ts';
 import { marketInputs, type MarketResults } from './market-rpc.ts';
+import { publishInputs, type PublishResults } from './publish-rpc.ts';
 import { exportInputs, type ExportResults } from './export-rpc.ts';
 import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
 import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
@@ -116,6 +117,7 @@ export const rpcInputs = {
   ...orgInputs,
   ...billingInputs,
   ...marketInputs,
+  ...publishInputs,
   ...exportInputs,
   ...diagnosticsInputs,
   ...compositionInputs,
@@ -341,6 +343,7 @@ export type RpcResults = CurvePresetResults &
   OrgResults &
   BillingResults &
   MarketResults &
+  PublishResults &
   ExportResults &
   DiagnosticsResults &
   CompositionResults &
