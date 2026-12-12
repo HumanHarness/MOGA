@@ -58,8 +58,9 @@ pub struct Settings {
     pub rate: Rate,
     /// seconds between keyframes
     pub keyframe: f64,
-    /// The film's sound, already mixed and as long as the film (`ops/sound-mix.ts`): a file whose first audio track is
-    /// written beside the picture as AAC. None: a silent film.
+    /// The film's sound, already mixed (`ops/sound-mix.ts`): a file whose first audio track is written beside the
+    /// picture as AAC, 48 kHz stereo, cut at the film's end (a shorter one ends early, silent after). None: a silent
+    /// film.
     pub sound: Option<PathBuf>,
 }
 

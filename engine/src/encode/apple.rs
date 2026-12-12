@@ -447,7 +447,9 @@ impl Backend for VideoToolbox {
             let end = CMTime::new(self.frames as i64 * 1000, self.timescale);
             if let Some(sound) = &mut self.sound {
                 sound.feed(end.seconds())?;
-                sound.input.markAsFinished();
+                if !sound.done {
+                    sound.input.markAsFinished();
+                }
             }
             self.writer.endSessionAtSourceTime(end);
             let (tx, rx) = std::sync::mpsc::channel();
@@ -570,6 +572,8 @@ impl Sound {
                         Some(b) => self.next = Some(b),
                         None => {
                             self.done = true;
+                            // a sound shorter than the film ends early, or the writer would wait for more to interleave
+                            self.input.markAsFinished();
                             if self.reader.status() == AVAssetReaderStatus::Failed {
                                 return Err(format!(
                                     "AVAssetReader stopped reading the sound: {}",

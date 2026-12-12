@@ -136,9 +136,11 @@ The proposal:
 ## Backlog (in order)
 
 1. ~~Zero-copy decode on Apple~~ (section 2).
-2. **Sound in export.** AVAssetWriter takes an audio input beside the video, added before writing starts (today the
-   video input is made on the first frame, which has to change); the ffmpeg backend takes the mixed track
-   (`ops/sound-mix.ts`) as a second input.
+2. ~~**Sound in export.**~~ `encode::Settings::sound`, the mix from `ops/sound-mix.ts`: on Apple read as PCM by an
+   AVAssetReader and encoded to AAC by the writer, interleaved with the picture; ffmpeg takes it as a second input.
+   Both write 48 kHz stereo AAC ending with the last frame. In sync to the sample on the Mac mini, at no measurable cost
+   to the hardware path (184 frames/s with and without). Mixing itself still needs ffmpeg; on iOS it will need its own
+   mixer (AVAudioEngine offline, or a Rust one).
 3. **`render` through the engine** (section 4), then the CRF to Quality mapping checked on the example films (so far only
    on `film.tsx` and `field.tsx`: 18 → 0.7, 26 → 0.6; Quality is coarse below 0.6).
 4. **Decode ahead** (section 3).

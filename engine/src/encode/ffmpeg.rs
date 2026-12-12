@@ -72,6 +72,14 @@ impl Ffmpeg {
                     "0:v",
                     "-map",
                     "1:a:0",
+                    // 48 kHz stereo, as the hardware path writes; a sound shorter than the film is padded with
+                    // silence, and the film ends with its last frame (-shortest)
+                    "-af",
+                    "apad",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
                     "-c:a",
                     "aac",
                     "-b:a",
