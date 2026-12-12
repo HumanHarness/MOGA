@@ -9,7 +9,7 @@
 // Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move).
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
-import { Scroll, signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
+import { Scroll, signal, Text, untracked, View, type GestureResponderEvent, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -62,6 +62,7 @@ import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
 import { clipMenu } from './timeline-clip-menu';
 import { AddButton } from './timeline-add';
+import { laneDrop } from './timeline-drop';
 import { DRAG_PX } from './param-looks';
 
 export const TIMELINE = 'timeline';
@@ -147,6 +148,15 @@ function TimelinePane() {
     // a locked track takes nothing: the clip stays on its own (a locked layer's row is still passed: it is not changed)
     return to.id === from || to.locked ? { track: null, dy: 0 } : { track: to.id, dy: to.top - me.top };
   };
+  // the row under a point of the lanes, for library items dropped there (timeline-drop.ts)
+  const rowAt = (ly: number) => {
+    let y = 0;
+    for (const r of shown()) {
+      y += LANE + keyRowsOf(r).length * KEY_ROW;
+      if (ly < y) return { row: r.id, locked: !!r.locked || !!r.layer?.locked };
+    }
+    return { row: null, locked: false };
+  };
   const box = () => {
     const b = keyBox();
     return b && { left: Math.min(b.x0, b.x1), top: Math.min(b.y0, b.y1), width: Math.abs(b.x1 - b.x0), height: Math.abs(b.y1 - b.y0) };
@@ -197,7 +207,12 @@ function TimelinePane() {
                 ))}
               </View>
               <HeaderGap />
-              <View class="relative flex-1" onLayout={(e) => width.set(e.bounds.size.width)} testID="timeline-lanes">
+              <View
+                class="relative flex-1"
+                onLayout={(e) => width.set(e.bounds.size.width)}
+                ref={(v: ViewRef) => laneDrop.set({ ref: v, at: (lx, ly) => ({ t: lx * (length() / Math.max(1, width())), ...rowAt(ly) }) })}
+                testID="timeline-lanes"
+              >
                 {shown().map((r) => (
                   <>
                     <Lane row={r} x={x} per={() => length() / Math.max(1, width())} trackAt={trackAt} />

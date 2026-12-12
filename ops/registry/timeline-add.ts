@@ -1,17 +1,46 @@
-// New elements from the timeline (docs/decisions/timeline.md §7.3): the ＋ adds a text, a shape, an adjustment element
-// or an empty composition at the playhead, on the picked track (up to the nearest free one, as a paste goes) or above
-// the picked row; one change, one undo. Part of the operation registry (DP6); inputs in core/timeline-edit-rpc.ts.
+// New elements on the timeline (docs/decisions/timeline.md §7.3): the ＋ adds a text, a shape, an adjustment element or
+// an empty composition at the playhead, and the library's videos, pictures, sounds and compositions are dropped in at the
+// drop time; on a track (up to the nearest free one, as a paste goes) or above a row; one change, one undo. Part of the
+// operation registry (DP6); inputs in core/timeline-edit-rpc.ts.
+import fs from 'node:fs';
+import path from 'node:path';
 import { mutateComposition } from './editing.ts';
 import { MG } from '../project.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { isTrackComposition, trackIssues, trackLabels } from '../../core/tracks.ts';
 import { checkBase, find, partId, placeAll, timeOf } from './timeline-edit.ts';
 import { liftFree } from './timeline-paste.ts';
+import { measureMedia } from '../media-info.ts';
+import { mediaTypeOf } from '../media-meta.ts';
+import { mediaTable } from '../media-ids.ts';
 import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import type { Doc, Layer, Props, Time } from '../../core/types.ts';
 
-/** How long a new element lasts unless told (docs/decisions/timeline.md §7.3: 3 s). */
+/** How long a new element, a picture or a component lasts unless told (docs/decisions/timeline.md §7.3: 3 s). */
 const LASTS = 3;
+
+type Item = { kind?: string; media?: string; composition?: string };
+
+/** A media file of the project: its element (fitted in the frame, centred) and how long it plays (seconds, null: 3 s). */
+function mediaElement(dir: string, id: string, w: number, h: number): { el: Omit<Layer, 'id'>; seconds: number | null } {
+  const entry = mediaTable(dir)[id];
+  if (!entry) throw new Error(`no media "${id}" in the project (the library lists them)`);
+  const file = path.isAbsolute(entry.path) ? entry.path : path.join(dir, entry.path);
+  const type = mediaTypeOf(file);
+  if (!type) throw new Error(`media "${id}" is not a picture, video or sound`);
+  let info: { width?: number; height?: number; duration?: number } = {};
+  try {
+    if (fs.existsSync(file)) info = measureMedia(file);
+  } catch {
+    // unreadable: its kind's defaults (the whole frame, 3 s)
+  }
+  const src = `media:${id}`;
+  if (type === 'audio') return { el: { type: 'audio', props: { src, in: 0 } }, seconds: info.duration ?? null };
+  const k = info.width && info.height ? Math.min(w / info.width, h / info.height) : 1;
+  const box = info.width && info.height ? { w: Math.round(info.width * k), h: Math.round(info.height * k) } : { w, h };
+  const props = { src, x: Math.round(w / 2), y: Math.round(h / 2), ...box, ...(type === 'video' ? { in: 0 } : {}) } as Props;
+  return { el: { type, props }, seconds: type === 'video' ? (info.duration ?? null) : null };
+}
 
 /** A new element of a kind, sized to the frame it is drawn in. */
 function made(kind: string, id: string, w: number, h: number, text: string | undefined, shows: string | undefined): Layer {
@@ -27,7 +56,7 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
   rpcOperation('add_elements', {
     fr: 'FR1',
     description:
-      "Add new elements as the timeline's ＋ does, in one change: each a text (text, centred), a shape (a rectangle a quarter of the frame), an adjustment element (grades what is drawn under it) or an empty composition (a new composition of this one's size and frame rate, as long as the element, nested here), from start (seconds) to end (default 3 s on). Track compositions: on track (default the top track); one that lands on another goes up to the nearest track free over its time, onto a new track on top when none is, covering nothing. Layer compositions: just above row (an element id; default on top). base: the version it was worked out on. Answers each new element's window (and the composition made, for an empty one).",
+      "Add elements as the timeline's ＋ and a drop from the library do, in one change. Each item is a kind (a text, centred; a shape, a rectangle a quarter of the frame; an adjustment element, grading what is drawn under it; or an empty composition, made at this one's size and frame rate and nested), a media id (a video or a picture fitted in the frame and centred, or a sound; a video or sound plays its whole file, a picture lasts 3 s) or a composition to nest (its own length). They start at start (seconds): layout after (default) puts each where the one before ends, stack all at start. A kind lasts to end, default 3 s. Track compositions: on track (default the top track); one that lands on another goes up to the nearest track free over its time, onto a new track on top when none is, covering nothing. Layer compositions: just above row (an element id; default on top), each above the one before. base: the version it was worked out on. Answers each new element's window (and the compositions made, the tracks added).",
     mutates: true,
     run(ctx, i) {
       const raw = ctx.project.get('compositions', i.composition) as Doc;
@@ -45,23 +74,37 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
       const row = i.row === undefined ? null : find(placed, i.row);
       if (row && row.list !== raw.elements) throw new Error(`"${row.el.id}" is inside a group: add above the group`);
       const from = Math.round(i.start * fps);
-      const to = i.end !== undefined ? Math.round(i.end * fps) : from + LASTS * fps;
-      if (to <= from) throw new Error('end must come after start');
-      const kinds: string[] = i.items.map((x: { kind: string }) => x.kind);
-      // a track a new element goes on: the given one, else the top one, never a locked one
+      const kindLength = (i.end !== undefined ? Math.round(i.end * fps) : from + LASTS * fps) - from;
+      if (kindLength <= 0) throw new Error('end must come after start');
+      // a track new elements go on: the given one, else the top one, never a locked one
       const top = [...(raw.tracks ?? [])].reverse().find((t) => !t.locked)?.id;
       const onto = i.track ?? top;
       if (tracks && onto !== undefined && trackOf.get(onto)?.locked) throw new Error(`${labels.get(onto)} is locked`);
-      const made_: string[] = [];
-      const answer: TimedElement[] = [];
-      const newTracks: string[] = [];
       const names = new Set(ctx.project.list('compositions'));
-      const nests = kinds.map((k) => {
-        if (k !== 'composition') return undefined;
-        const all = new Set([...names, ...made_]);
-        const name = all.has(`${i.composition}-part`) ? partId(`${i.composition}-part`, all)[0] : `${i.composition}-part`;
-        made_.push(name);
-        return name;
+      const made_: string[] = [];
+      // each item: its element (no id yet), the id it would like, and how many frames it lasts
+      const items = (i.items as Item[]).map((it) => {
+        const given = [it.kind, it.media, it.composition].filter((x) => x !== undefined).length;
+        if (given !== 1) throw new Error('an item is one of kind, media or composition');
+        if (it.media !== undefined) {
+          const m = mediaElement(ctx.project.dir, it.media, width, height);
+          return { el: m.el, want: it.media, frames: m.seconds ? Math.max(1, Math.round(m.seconds * fps)) : LASTS * fps };
+        }
+        if (it.composition !== undefined) {
+          if (!names.has(it.composition)) throw new Error(`no composition "${it.composition}"`);
+          if (it.composition === i.composition) throw new Error(`a composition cannot show itself`);
+          const nested = ctx.project.compiled({ composition: it.composition });
+          const frames = Math.max(1, Math.round((nested.frames / nested.meta.fps) * fps));
+          return { el: { type: 'composition', props: { composition: it.composition, in: 0 } } as Omit<Layer, 'id'>, want: it.composition, frames };
+        }
+        let shows: string | undefined;
+        if (it.kind === 'composition') {
+          const all = new Set([...names, ...made_]);
+          shows = all.has(`${i.composition}-part`) ? partId(`${i.composition}-part`, all)[0] : `${i.composition}-part`;
+          made_.push(shows);
+        }
+        const { id: _, ...el } = made(it.kind!, it.kind!, width, height, i.text, shows);
+        return { el, want: it.kind!, frames: kindLength };
       });
       // refused on a stale base before an empty composition is made for it
       checkBase(ctx.project, i.composition, i.base, (doc) =>
@@ -73,11 +116,13 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
           name,
           () => ({
             version: MG.DOC_VERSION,
-            meta: { width, height, fps, duration: (to - from) / fps, background: 'transparent' },
+            meta: { width, height, fps, duration: kindLength / fps, background: 'transparent' },
             elements: [],
           }),
           true,
         );
+      const answer: TimedElement[] = [];
+      const newTracks: string[] = [];
       mutateComposition(ctx, i.composition, (d) => {
         const list = (d.elements ??= []);
         if (tracks && onto === undefined) {
@@ -86,20 +131,22 @@ export const TIMELINE_ADD_OPERATIONS: Operation[] = [
         }
         const taken = new Set(placeAll(d, fps, bpm, length).keys());
         let at = row ? list.findIndex((x) => x.id === row.el.id) + 1 : list.length;
-        kinds.forEach((kind, n) => {
-          const id = taken.has(kind) ? partId(kind, taken)[0] : kind;
+        let next = from;
+        for (const it of items) {
+          const want = it.want.replace(/[^\p{L}\p{N}_-]+/gu, '-') || 'element';
+          const id = taken.has(want) ? partId(want, taken)[0] : want;
           taken.add(id);
-          const el = made(kind, id, width, height, i.text, nests[n]);
-          el.start = timeOf(from, fps);
-          el.end = timeOf(to, fps);
+          const begin = i.layout === 'stack' ? from : next;
+          const el = { id, ...structuredClone(it.el), start: timeOf(begin, fps), end: timeOf(begin + it.frames, fps) } as Layer;
           if (tracks) el.track = onto ?? 'v1';
           list.splice(at++, 0, el);
           if (tracks) {
             const t = liftFree(d, el, fps, bpm, length);
             if (t) newTracks.push(t);
           }
-          answer.push({ element: id, start: from / fps, end: to / fps });
-        });
+          next = begin + it.frames;
+          answer.push({ element: id, start: begin / fps, end: (begin + it.frames) / fps });
+        }
         if (tracks) {
           const overlap = trackIssues(d, fr).find((x) => x.rule === 'track/overlap');
           if (overlap) throw new Error(overlap.message);
