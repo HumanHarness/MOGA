@@ -9,7 +9,7 @@
     },
     {
       "name": "@ai-sdk/anthropic",
-      "version": "4.0.113",
+      "version": "4.0.115",
       "license": "Apache-2.0",
       "url": "https://github.com/vercel/ai/tree/HEAD/packages/anthropic"
     },
@@ -69,7 +69,7 @@
     },
     {
       "name": "fflate",
-      "version": "0.8.2",
+      "version": "0.8.4",
       "license": "MIT",
       "url": "https://github.com/101arrowz/fflate"
     },
@@ -87,13 +87,13 @@
     },
     {
       "name": "@fontsource/noto-serif",
-      "version": "5.3.0",
+      "version": "5.3.1",
       "license": "OFL-1.1",
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/noto-serif"
     },
     {
       "name": "@fontsource/roboto",
-      "version": "5.3.0",
+      "version": "5.3.1",
       "license": "OFL-1.1",
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/roboto"
     },

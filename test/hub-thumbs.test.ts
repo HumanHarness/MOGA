@@ -52,10 +52,10 @@ function writeTile(dir: string, label: string) {
 }
 
 /** A w × h PNG filled with one colour. */
-function solidPng(w: number, h: number, rgb: [number, number, number]): Buffer {
+function solidPng(w: number, h: number, rgb: [number, number, number]): Uint8Array<ArrayBuffer> {
   const png = new PNG({ width: w, height: h });
   for (let i = 0; i < w * h; i++) png.data.set([...rgb, 255], i * 4);
-  return PNG.sync.write(png);
+  return new Uint8Array(PNG.sync.write(png));
 }
 
 test('a thumbnail is the picture 640 pixels wide, never wider than it was', async () => {
