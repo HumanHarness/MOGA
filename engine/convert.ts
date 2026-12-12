@@ -899,6 +899,7 @@ const renamed: Record<string, Record<string, string>> = {
   'section-head': { scale: 'zoom' },
   'spec-table': { scale: 'zoom', step: 'pace' },
   'record-list': { scale: 'zoom', step: 'pace' },
+  'boot-readout': { scale: 'zoom', step: 'pace' },
   'ticker-band': { speed: 'pace' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
@@ -974,6 +975,17 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
     const t = specTable(a);
     const pick = (kind: string) => t.body.flatMap((r) => t.cols.map((_, j) => (t.kind(r[j] ?? '') === kind ? (r[j] ?? '') : '')));
     return { head: t.head, cn: pick('cn'), en: pick('en'), v: pick('v'), tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')) };
+  }
+  // boot-readout: its rows, `LABEL|中文|value`, the value in `vals` or, when Chinese, in `cjkVals`
+  if (tag === 'boot-readout') {
+    const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
+    const cjk = (v: string) => /[\u4e00-\u9fff]/.test(v);
+    return {
+      tags: r.map((_, i) => String(i + 1).padStart(2, '0')),
+      labels: r.map((c) => (c[1] ? `${c[0] ?? ''}\u2002\u2009${c[1]}` : (c[0] ?? ''))),
+      vals: r.map((c) => (cjk(c[2] ?? '') ? '' : (c[2] ?? ''))),
+      cjkVals: r.map((c) => (cjk(c[2] ?? '') ? (c[2] ?? '') : '')),
+    };
   }
   // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
   if (tag === 'record-list') {
