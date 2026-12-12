@@ -1,7 +1,8 @@
 // The timeline's operations (docs/decisions/timeline.md §5): each writes the times a gesture on the timeline means,
 // in one commit, and keeps the invariants of §3. Part of the operation registry (DP6); inputs in core/timeline-edit-rpc.ts.
 import { elementOf, mutateComposition, paramTarget } from './editing.ts';
-import { elementParams, paramSegments, type ElementParams, type Stop } from '../../core/params.ts';
+import { elementParams, paramSegments, splitStop, type ElementParams, type Stop } from '../../core/params.ts';
+import { mixValue } from '../../core/core.ts';
 import { MG, type Project } from '../project.ts';
 import * as history from '../history.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
@@ -274,6 +275,100 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
         if (moved.length) answer = { ...answer, moved };
       });
       return answer;
+    },
+  }),
+  rpcOperation('split_element', {
+    fr: 'FR1',
+    description:
+      "Split an element in two at a composition time (at, strictly inside it), as B does on the timeline: the element ends there and a copy of it (id <id>-2, or the next free number) starts there, on the same track (track composition) or as the row right above it (layer composition), showing on from where the first stopped (a video's, sound's or nested composition's in moves on by as much). Every keyframed value gets a keyframe at the cut on both sides, holding the value there, and the motion each side keeps is what played, so no frame changes. Refused at or outside its edges, on a locked track or element, inside a sequence, or on a composition nested inline. base: the version it was worked out on. Answers both elements' windows and the new id (added).",
+    mutates: true,
+    run(ctx, i) {
+      const raw = ctx.project.get('compositions', i.composition) as Doc;
+      const c = ctx.project.compiled({ composition: i.composition });
+      const { fps, bpm } = c.meta;
+      const fr = (t: Time) => Math.round(MG.toFrames(t, fps, bpm) + 1e-9);
+      const length = raw.meta?.duration !== undefined ? fr(raw.meta.duration) : c.frames;
+      const t = find(placeAll(raw, fps, bpm, length), i.element);
+      const el = t.el;
+      const id = el.id;
+      const cut = fr(i.at);
+      const tracks = isTrackComposition(raw);
+      const track = el.track !== undefined ? (raw.tracks ?? []).find((x) => x.id === el.track) : undefined;
+      if (cut <= t.from || cut >= t.to) throw new Error(`"${id}" runs ${timeOf(t.from, fps)}–${timeOf(t.to, fps)}: cut strictly inside it`);
+      if (tracks && t.list !== (raw.elements ?? [])) throw new Error(`"${id}" is inside a group: split the group on its track`);
+      if (t.inSequence) throw new Error(`"${id}" is a part of a sequence: change its dur (edit_elements)`);
+      if (track?.locked) throw new Error(`"${id}" is on ${trackLabels(raw.tracks ?? []).get(track.id)}, which is locked`);
+      if (el.locked) throw new Error(`"${id}" is locked: unlock it first (set_layers locked false)`);
+      if (MG.isGroup(el)) throw new Error(`"${id}" is a composition nested inline: nest it as a composition of its own to split it`);
+      const rel = cut - t.from;
+      const relS = rel / fps;
+      // each keyframed value cut in two at the cut, with the value and motion there (as set_param split)
+      const l = paramTarget(c, id, raw);
+      const tag = l.type === 'component' && typeof l.props.tag === 'string' ? l.props.tag : undefined;
+      const { params } = elementParams(l, tag ? ctx.project.components()[tag] : undefined, fps, c.tokens, [], el.anim);
+      const mix = (a: unknown, b: unknown, k: number) => mixValue(a as never, b as never, k, c.tokens, c.meta.theme);
+      const at = MG.layerProps(l, relS, c);
+      const cuts = params.flatMap((p) => {
+        const stops = ('stops' in p ? (p.stops as Stop[]) : undefined) ?? [];
+        if (!p.keyable || !stops.length) return [];
+        const both = splitStop(stops, relS, fps, mix, at[p.prop] ?? p.value);
+        const f = (s: Stop) => Math.round(s.t * fps);
+        return [
+          {
+            prop: p.prop,
+            left: both.filter((s) => f(s) <= rel),
+            right: both.filter((s) => f(s) >= rel).map((s, k) => ({ ...s, t: (f(s) - rel) / fps, ...(k === 0 ? { ease: undefined } : {}) })),
+          },
+        ];
+      });
+      let added = '';
+      mutateComposition(ctx, i.composition, (d) => {
+        checkBase(ctx.project, i.composition, i.base, (doc) => {
+          const p = placeAll(doc, fps, bpm, length).get(id);
+          return p ? [p.from, p.to, p.el.props?.in ?? null, p.el.track ?? null, p.el.anim ?? null] : null;
+        });
+        const placed = placeAll(d, fps, bpm, length);
+        const here = placed.get(id)!;
+        const mine = here.el;
+        const taken = new Set(placed.keys());
+        // a part of a part counts on from the first: a-2 split again gives a-3
+        const stem = id.replace(/-\d+$/, '');
+        let n = 2;
+        while (taken.has(`${stem}-${n}`)) n++;
+        added = `${stem}-${n}`;
+        const right = structuredClone(mine) as Layer;
+        right.id = added;
+        if (mine.name) right.name = `${mine.name.replace(/ \d+$/, '')} ${n}`;
+        mine.end = timeOf(cut - here.offset, fps);
+        right.start = timeOf(cut - here.offset, fps);
+        if (SOURCE_KINDS.has(mine.type ?? '')) {
+          const rate = Number(mine.props?.rate ?? 1);
+          right.props = { ...right.props, in: Math.round((Number(mine.props?.in ?? 0) + relS * rate) * 1000) / 1000 };
+        }
+        // the right part's moments are from its own start: everything moves back by the cut
+        const shiftAt = (a: Time | undefined) => timeOf(fr(a ?? 0) - rel, fps);
+        const keyed = new Set(cuts.map((x) => x.prop));
+        right.anim = (right.anim ?? []).filter((s) => !keyed.has(s.prop)).map((s) => ({ ...s, at: shiftAt(s.at) }));
+        mine.anim = (mine.anim ?? []).filter((s) => !keyed.has(s.prop));
+        for (const x of cuts) {
+          mine.anim.push(...paramSegments(x.prop, x.left));
+          right.anim.push(...paramSegments(x.prop, x.right));
+        }
+        if (!mine.anim.length) delete mine.anim;
+        if (!right.anim.length) delete right.anim;
+        for (const m of right.motion ?? []) m.at = shiftAt(m.at);
+        if (right.typing) right.typing.at = shiftAt(right.typing.at);
+        for (const s of right.path ?? []) s.at = shiftAt(s.at);
+        // the same track; in a layer composition the row right above (drawn over it, later in the list)
+        here.list.splice(here.list.indexOf(mine) + 1, 0, right);
+      });
+      return {
+        elements: [
+          { element: id, start: t.from / fps, end: cut / fps },
+          { element: added, start: cut / fps, end: t.to / fps },
+        ],
+        added,
+      };
     },
   }),
   rpcOperation('set_layers', {
