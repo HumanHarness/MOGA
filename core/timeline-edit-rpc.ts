@@ -93,6 +93,7 @@ export const timelineEditInputs = {
       base: editFields.base,
       keys: KEYS,
       by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-)' },
+      copy: { type: 'boolean', description: 'Copies them there instead (Alt+drag): the keyframes moved from stay too' },
     },
   },
   delete_keyframes: {

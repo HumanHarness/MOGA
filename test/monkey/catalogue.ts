@@ -259,8 +259,8 @@ export const OPERATIONS: readonly Operation[] = [
     name: 'key-move',
     on: KINDS,
     enabled: (_, e) => !!e && !e.locked && placedKeys(e).length > 0,
-    // Keyframes dragged on the timeline's keyframe rows (move_keyframes): one by a few frames either way, never onto
-    // another of its value or earlier to before the element's start (which the operation refuses).
+    // Keyframes dragged on the timeline's keyframe rows (move_keyframes, now and then copy): one by a few frames either
+    // way, never onto another of its value or earlier to before the element's start (which the operation refuses).
     make: (s, e, r) => {
       const k = pick(r, placedKeys(e!));
       const fps = s.doc.meta?.fps ?? 30;
@@ -268,7 +268,9 @@ export const OPERATIONS: readonly Operation[] = [
         .filter((o) => o.value === k.value && o.t !== k.t)
         .map((o) => Math.round(o.t * fps));
       const ok = [-3, -1, 1, 2, 5].filter((by) => (by > 0 || Math.round(k.t * fps) + by >= 0) && !others.includes(Math.round(k.t * fps) + by));
-      return { op: 'move_keyframes', input: { composition: s.name, keys: [k], by: ok.length ? pick(r, ok) : 1 } };
+      // now and then copied instead (Alt+drag): the one dragged from stays, so by 0 would land on it
+      const copy = pick(r, [false, false, true]);
+      return { op: 'move_keyframes', input: { composition: s.name, keys: [k], by: ok.length ? pick(r, ok) : 1, ...(copy ? { copy } : {}) } };
     },
   },
   {

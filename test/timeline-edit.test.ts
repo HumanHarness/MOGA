@@ -374,7 +374,7 @@ test('timeline_rows: a layer with keyframes says how many of its values have the
   assert.equal(of('a'), undefined);
 });
 
-test('move_keyframes and delete_keyframes: picked keyframes across values move by frames or go, one change each; refused onto another, before the start, on a locked element, or on a stale base', async () => {
+test('move_keyframes and delete_keyframes: picked keyframes across values move (or are copied) by frames or go, one change each; refused onto another, before the start, on a locked element, or on a stale base', async () => {
   await put('keys', {
     version: 2,
     meta,
@@ -400,6 +400,14 @@ test('move_keyframes and delete_keyframes: picked keyframes across values move b
     [2.5, 1],
   ]);
   assert.deepEqual(await stopsOf('b', 'scale'), [[1.5, 2]]);
+  // copied (Alt+drag): the ones moved from stay; refused onto any keyframe of the value
+  await run('move_keyframes', { composition: 'keys', by: 5, copy: true, keys: [{ element: 'b', value: 'scale', t: 1.5 }] });
+  assert.deepEqual(await stopsOf('b', 'scale'), [
+    [1.5, 2],
+    [2, 2],
+  ]);
+  await assert.rejects(run('move_keyframes', { composition: 'keys', by: 15, copy: true, keys: [{ element: 'a', value: 'opacity', t: 1 }] }), /land on another/);
+  await run('delete_keyframes', { composition: 'keys', keys: [{ element: 'b', value: 'scale', t: 2 }] });
   // the base it was worked out on is stale now: refused, nothing written
   await assert.rejects(run('delete_keyframes', { composition: 'keys', base, keys: [{ element: 'a', value: 'opacity', t: 1 }] }), /changed since/);
   await assert.rejects(run('move_keyframes', { composition: 'keys', by: 15, keys: [{ element: 'a', value: 'opacity', t: 1 }] }), /land on another/);

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
 import { createContext } from '../../ops/context.ts';
+import * as commits from '../../ops/history.ts';
 import { registry } from '../../ops/registry.ts';
 import { child, film, other } from './fixture.ts';
 import { kindOfFile, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Rand, type State, type Step } from './catalogue.ts';
@@ -38,6 +39,8 @@ export async function monkeyProject(media: Media) {
   await registry.run('put_composition', { name: 'child', composition: child }, ctx);
   await registry.run('put_composition', { name: 'other', composition: other }, ctx);
   await registry.run('put_composition', { name: ROOT, composition: film }, ctx);
+  // the compositions as made are where the walk starts: never undone past (the film gone, nothing left to key)
+  const made = commits.stacks(ctx.project).done.length;
   const read = (name: string) => fs.readFileSync(path.join(dir, 'compositions', name + '.json'), 'utf8');
   /** The project's compositions now, by name. */
   const names = () =>
@@ -85,7 +88,7 @@ export async function monkeyProject(media: Media) {
         files: mediaFiles(),
         missing,
         variants,
-        undoable: history.undo ? 1 : 0,
+        undoable: history.undo && commits.stacks(ctx.project).done.length > made ? 1 : 0,
         redoable: history.redo ? 1 : 0,
       };
       const next = nextStep(s, r);
