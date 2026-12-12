@@ -150,24 +150,30 @@ impl Readback {
         let (w, h) = self.size;
         let (cw, ch) = self.layout.chroma(w, h);
         let bytes = self.layout.bits().div_ceil(8);
-        {
+        let (yrow, uvrow) = ((w * bytes) as usize, (cw * 2 * bytes) as usize);
+        let result = {
             let data = buffer.slice(..).get_mapped_range();
-            let (yrow, uvrow) = ((w * bytes) as usize, (cw * 2 * bytes) as usize);
-            self.packed.clear();
-            self.packed.reserve(yrow * h as usize + uvrow * ch as usize);
-            for r in 0..h {
-                let at = (r * self.rows.0) as usize;
-                self.packed.extend_from_slice(&data[at..at + yrow]);
+            if (yrow, uvrow) == (self.rows.0 as usize, self.rows.1 as usize) {
+                // rows already a multiple of 256 bytes (1280 or 3840 wide): packed as copied, handed over in place
+                take(n, &data[..yrow * h as usize + uvrow * ch as usize])
+            } else {
+                self.packed.clear();
+                self.packed.reserve(yrow * h as usize + uvrow * ch as usize);
+                for r in 0..h {
+                    let at = (r * self.rows.0) as usize;
+                    self.packed.extend_from_slice(&data[at..at + yrow]);
+                }
+                let base = (self.rows.0 * h) as usize;
+                for r in 0..ch {
+                    let at = base + (r * self.rows.1) as usize;
+                    self.packed.extend_from_slice(&data[at..at + uvrow]);
+                }
+                take(n, &self.packed)
             }
-            let base = (self.rows.0 * h) as usize;
-            for r in 0..ch {
-                let at = base + (r * self.rows.1) as usize;
-                self.packed.extend_from_slice(&data[at..at + uvrow]);
-            }
-        }
+        };
         buffer.unmap();
         self.spare.push(buffer);
-        take(n, &self.packed)?;
+        result?;
         Ok(true)
     }
 }
