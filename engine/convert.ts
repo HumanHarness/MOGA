@@ -788,6 +788,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
+      else if (libraryFile(String(p0.tag))) libraryComponent(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -816,6 +817,75 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     depth--;
   } else if (clip) w.line(--depth, '</Group>');
   if (windowed) w.line(depth - 1, '</Group>');
+}
+
+/** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), if it has one. */
+function libraryFile(tag: string): string | null {
+  const root = path.resolve(import.meta.dirname, 'library');
+  for (const pack of fs.readdirSync(root, { withFileTypes: true })) {
+    const f = path.join(root, pack.name, `${tag}.tsx`);
+    if (pack.isDirectory() && fs.existsSync(f)) return f;
+  }
+  return null;
+}
+
+/** A component's parameters as its file declares them (`name: { type: 'number', default: 0.2, … }`). */
+function libraryParams(file: string): { name: string; type: string; default: string | number }[] {
+  const block = /export const params = \{([\s\S]*?)\n\};/.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? '';
+  return [...block.matchAll(/^\s*(\w+): \{ type: '(\w+)', default: ('[^']*'|[-\d.]+)/gm)].map((m) => ({
+    name: m[1]!,
+    type: m[2]!,
+    default: m[3]!.startsWith("'") ? m[3]!.slice(1, -1) : Number(m[3]),
+  }));
+}
+
+/** A component's props named otherwise in its TSX (one taken by a group's own attribute). */
+const renamed: Record<string, Record<string, string>> = { 'title-card': { start: 'delay' } };
+
+/** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
+ * number keyed where it moves), timed by the element (its `duration` is how long the element is on screen), at its
+ * place, and scaled as the stage scales it (1 at a box 1080 high). */
+function libraryComponent(
+  w: Writer,
+  l: CompiledLayer,
+  depth: number,
+  place: string[],
+  P: (n: number) => Record<string, any>,
+  n0: number,
+  n1: number,
+  t0: number,
+) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const tag = String(P(n0).tag);
+  const file = libraryFile(tag)!;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const names = Object.fromEntries(Object.entries(renamed[tag] ?? {}).map(([k, v]) => [v, k]));
+  const attrs: string[] = [];
+  for (const d of libraryParams(file)) {
+    const k = names[d.name] ?? d.name;
+    if (d.type === 'string') {
+      const v = a(n0, k);
+      if (v != null && String(v) !== d.default) attrs.push(`${d.name}=${str(String(v))}`);
+      continue;
+    }
+    const v = (n: number) => {
+      const x = a(n, k);
+      return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
+    };
+    const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
+    if (at) attrs.push(at);
+  }
+  const end = Number(l.end) - Number(l.start);
+  if (Number.isFinite(end) && end > 0) attrs.push(`duration={${sec(end)}}`);
+  const k = (Number(P(n0).h) || 1080) / 1080;
+  const Tag = w.import(tagOf(tag), path.relative(out, file));
+  if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${str(l.id)} ${[...place, ...attrs].join(' ')} />`);
+  else {
+    w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+    w.line(depth + 1, `<${Tag} id="c" scale={${num(k)}} ${attrs.join(' ')} />`);
+    w.line(depth, '</Group>');
+  }
 }
 
 /** An icon (Lucide's nodes, 24 × 24) as SVG path data. */

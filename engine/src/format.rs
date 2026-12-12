@@ -559,11 +559,74 @@ thread_local! {
     static MEASURING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// the one piece of a line in depth being drawn, when its pieces are ordered among the other elements one by one
     static PIECE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    /// how the frame being drawn measures text (its `Cx`), while it is drawn (see `Drawing`)
+    static CX: std::cell::Cell<*const ()> = const { std::cell::Cell::new(std::ptr::null()) };
 }
 
-/// An element's place and size as laid out so far this frame (`size("id")`).
+/// An element's place and size as laid out this frame (`size("id")`). One not laid out yet (drawn after what reads
+/// it: a plate under the row it backs) is laid out now, from the containers being drawn: its size, and where its row
+/// lays it when its row is laid out with it.
 fn laid_of(id: &str, field: usize) -> f64 {
+    if let Some(v) = LAID.with(|m| m.borrow().get(id).copied()) {
+        return v[field];
+    }
+    let cx = CX.get();
+    let depth = MEASURING.get();
+    if cx.is_null() || depth > 16 {
+        return 0.0;
+    }
+    MEASURING.set(depth + 1);
+    // SAFETY: `Drawing` holds the pointer only while the `Cx` it points at is borrowed by the frame being drawn
+    let cx = unsafe { &*(cx as *const Cx) };
+    let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
+    for &(ptr, len, at) in scopes.iter().rev() {
+        // SAFETY: as in `measure_of`
+        let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let at = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            cam_prev: None,
+            ..at
+        };
+        if let Some((n, at)) = holder(siblings, id, at) {
+            let (size, _) = n.extent(at, cx);
+            if n.id == id && LAID.with(|m| !m.borrow().contains_key(id)) {
+                lay(id, None, size);
+            }
+            break;
+        }
+    }
+    MEASURING.set(depth);
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+}
+
+/// The element among `nodes` that is `id` or lays it out (the row or column it is in), at its own time.
+fn holder<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, At)> {
+    if let Some(n) = nodes.iter().find(|n| n.id == id) {
+        return Some((n, at));
+    }
+    nodes.iter().find_map(|n| match n.kind {
+        Kind::Group => holder(&n.children, id, n.group_time(at)),
+        Kind::Row | Kind::Column => holder(&n.children, id, at).map(|_| (n, at)),
+        _ => None,
+    })
+}
+
+/// A frame being drawn: `size("id")` lays out with its `Cx` while it is held.
+struct Drawing;
+
+impl Drawing {
+    fn enter(cx: &Cx) -> Drawing {
+        CX.set(cx as *const Cx as *const ());
+        Drawing
+    }
+}
+
+impl Drop for Drawing {
+    fn drop(&mut self) {
+        CX.set(std::ptr::null());
+    }
 }
 
 /// A container being drawn, on `SCOPE` while it is: popped when dropped, so the slice it points at outlives its entry.
@@ -701,7 +764,7 @@ pub enum Op {
 }
 
 /// What a number from a string parameter says of it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TextFn {
     /// `len(s)`: its characters
     Len,
@@ -709,21 +772,44 @@ pub enum TextFn {
     Empty,
     /// `cjk(s)`: 1 when it has Chinese, Japanese or Korean
     Cjk,
+    /// `words(s)`: its words, not counting Chinese, Japanese or Korean characters (which part words as spaces do)
+    Words,
+    /// `unitsOf(s)`: the units it rises in a word or character at a time: each word, and each Chinese, Japanese or
+    /// Korean character on its own (`unitsOf(s) - words(s)` of them)
+    Units,
+    /// `side === "right"`: 1 when it is this text
+    Is(Arc<str>),
 }
 
 impl TextFn {
-    fn of(self, s: &str) -> f64 {
+    fn of(&self, s: &str) -> f64 {
         let yes = |c: bool| if c { 1.0 } else { 0.0 };
         match self {
             TextFn::Len => s.chars().count() as f64,
             TextFn::Empty => yes(s.is_empty()),
             TextFn::Cjk => yes(s.chars().any(is_cjk)),
+            TextFn::Words | TextFn::Units => {
+                let (mut n, mut in_word) = (0usize, false);
+                for c in s.chars() {
+                    if is_cjk(c) {
+                        n += (*self == TextFn::Units) as usize;
+                        in_word = false;
+                    } else if c.is_whitespace() {
+                        in_word = false;
+                    } else if !in_word {
+                        n += 1;
+                        in_word = true;
+                    }
+                }
+                n as f64
+            }
+            TextFn::Is(v) => yes(s == &**v),
         }
     }
 }
 
 /// Han, kana, Hangul and their punctuation and full-width forms
-fn is_cjk(c: char) -> bool {
+pub(crate) fn is_cjk(c: char) -> bool {
     matches!(c as u32,
         0x1100..=0x11ff | 0x2e80..=0x2fdf | 0x3000..=0x30ff | 0x3130..=0x318f | 0x31f0..=0x31ff
         | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0xff00..=0xffef
@@ -1061,24 +1147,29 @@ impl Expr {
     }
 
     /// with each parameter replaced by the value an instance gave it
-    fn fill(&self, args: &[Expr], texts: &[String]) -> Expr {
+    fn fill(&self, args: &[Expr], texts: &[String], prefix: &str) -> Expr {
         match self {
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
             Expr::Text(f, k) => Expr::Num(f.of(texts.get(*k).map_or("", String::as_str))),
-            Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args, texts))),
+            Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args, texts, prefix))),
             Expr::Bin(op, a, b) => Expr::Bin(
                 *op,
-                Box::new(a.fill(args, texts)),
-                Box::new(b.fill(args, texts)),
+                Box::new(a.fill(args, texts, prefix)),
+                Box::new(b.fill(args, texts, prefix)),
             ),
-            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.fill(args, texts)).collect()),
+            Expr::Call(f, xs) => {
+                Expr::Call(*f, xs.iter().map(|a| a.fill(args, texts, prefix)).collect())
+            }
             Expr::Cond(c, a, b) => Expr::Cond(
-                Box::new(c.fill(args, texts)),
-                Box::new(a.fill(args, texts)),
-                Box::new(b.fill(args, texts)),
+                Box::new(c.fill(args, texts, prefix)),
+                Box::new(a.fill(args, texts, prefix)),
+                Box::new(b.fill(args, texts, prefix)),
             ),
-            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fill(args, texts))),
-            Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fill(args, texts))),
+            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fill(args, texts, prefix))),
+            Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fill(args, texts, prefix))),
+            // the instance's own element: its id under the instance's
+            Expr::Size(id, f) => Expr::Size(Arc::from(format!("{prefix}/{id}")), *f),
+            Expr::Measure(id, f) => Expr::Measure(Arc::from(format!("{prefix}/{id}")), *f),
             e => e.clone(),
         }
     }
@@ -1356,7 +1447,7 @@ const TEXT: &[Spec] = &[
     p("align", Type::Align, false, None),
     p("w", Type::Number, false, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
-    p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+    p("letterSpacing", Type::Number, true, Some((-1.0, 1.0))),
     // a counter: `value` written where the text says `{}`, rounded to `digits` places
     p("value", Type::Number, true, None),
     p("digits", Type::Number, false, Some((0.0, 6.0))),
@@ -1374,6 +1465,11 @@ const TEXT: &[Spec] = &[
     p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
     p("unitBlur", Type::Number, true, Some((0.0, 1e3))),
     p("unitWeight", Type::Number, true, Some((1.0, 1000.0))),
+    // each unit seen only inside its line's box (a little more above and below), so a unit moved by unitY rises out of
+    // a mask
+    p("unitMask", Type::Bool, false, None),
+    // its lines this many times its size apart (1.15 unless set)
+    p("lineHeight", Type::Number, false, Some((0.5, 5.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -1419,7 +1515,7 @@ const GROUP: &[Spec] = &[
 /// `gap` between them (a child as long as zero takes its gap with it), `padding` around them (or `paddingX`, `paddingY`,
 /// or each side's: `paddingLeft`, `paddingRight`, `paddingTop`, `paddingBottom`), `justify` along the line
 /// ("start", "center", "end" or "between", which parts them evenly across the room left) and `align` across it
-/// ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
+/// ("start", "center" or "end"; "left", "top", "right" and "bottom" too). It hugs its children unless given `w` or `h`, and draws `fill`,
 /// `stroke` and `radius` behind them, and `clip` keeps them inside its box; it turns and scales about `originX`, `originY` (shares of its box, ½ by
 /// default). Each child keeps its own x and y as a nudge from where it is laid.
 const ROW: &[Spec] = &[
@@ -3414,12 +3510,12 @@ impl Compiler<'_, '_> {
             );
         }
         if name == "ease" {
-            let (Some(Expression::StringLiteral(n)), Some(s), 2) =
+            let (Some(Expression::StringLiteral(n)), Some(s), 2 | 3) =
                 (args.first(), args.get(1), args.len())
             else {
                 return bad(
                     self,
-                    "`ease` takes a curve's name and a progress from 0 to 1: `ease(\"out(3)\", s)`"
+                    "`ease` takes a curve's name and a progress from 0 to 1, `ease(\"out(3)\", s)`, or seconds into a move and how long it takes, `ease(\"out(3)\", t - 0.2, 0.6)`"
                         .into(),
                     c.span,
                     None,
@@ -3437,7 +3533,16 @@ impl Compiler<'_, '_> {
                     Some("a curve such as \"out(3)\", \"inOutSine\", \"outBack(1.4)\", linear, smooth, hold, or a motion token \"{md.sys.motion.spring.…}\"".into()),
                 );
             };
-            let s = self.lower(s, spec, el)?;
+            let mut s = self.lower(s, spec, el)?;
+            // seconds into a move: a curve over its duration, a spring over the time it takes to settle (as the
+            // stage's ctx.ease(ease, s, dur) moves; a spring is as long as it is)
+            if let Some(d) = args.get(2) {
+                let d = match e {
+                    Ease::Spring { k, z } => Expr::Num(crate::eval::ease::settle_time(k, z, 1e-3)),
+                    _ => self.lower(d, spec, el)?,
+                };
+                s = Expr::Bin(Op::Div, Box::new(s), Box::new(d));
+            }
             return Some(Expr::Ease(Arc::new(e), Box::new(s)));
         }
         let Some(own) = self.own.clone() else {
@@ -3734,6 +3839,44 @@ impl Compiler<'_, '_> {
                 let a = self.lower(&u.argument, spec, el)?;
                 Some(Expr::Bin(Op::Eq, Box::new(a), Box::new(Expr::Num(0.0))))
             }
+            // a string parameter against a string: `side === "right"` (or !==)
+            Expression::BinaryExpression(b)
+                if b.operator.is_equality()
+                    && matches!(
+                        (unparen(&b.left), unparen(&b.right)),
+                        (Expression::Identifier(_), Expression::StringLiteral(_))
+                            | (Expression::StringLiteral(_), Expression::Identifier(_))
+                    ) =>
+            {
+                let ((Expression::Identifier(a), Expression::StringLiteral(v))
+                | (Expression::StringLiteral(v), Expression::Identifier(a))) =
+                    (unparen(&b.left), unparen(&b.right))
+                else {
+                    unreachable!()
+                };
+                let Some(k) = self
+                    .scope
+                    .iter()
+                    .position(|d| d.name == a.name.as_str() && d.ty == Type::String)
+                else {
+                    return bad(
+                        self,
+                        &format!(
+                            "only a string parameter of the component is compared with a string, as `side === \"right\"`; `{}` is not one",
+                            a.name
+                        ),
+                        b.span,
+                        None,
+                    );
+                };
+                let is = Expr::Text(TextFn::Is(Arc::from(v.value.as_str().unwrap_or(""))), k);
+                Some(match b.operator {
+                    BinaryOperator::StrictInequality | BinaryOperator::Inequality => {
+                        Expr::Bin(Op::Eq, Box::new(is), Box::new(Expr::Num(0.0)))
+                    }
+                    _ => is,
+                })
+            }
             Expression::BinaryExpression(b) => {
                 let op = match b.operator {
                     BinaryOperator::Addition => Op::Add,
@@ -3804,6 +3947,8 @@ impl Compiler<'_, '_> {
                     "len" => Some(TextFn::Len),
                     "empty" => Some(TextFn::Empty),
                     "cjk" => Some(TextFn::Cjk),
+                    "words" => Some(TextFn::Words),
+                    "unitsOf" => Some(TextFn::Units),
                     _ => None,
                 };
                 if let Some(f) = text {
@@ -4867,7 +5012,7 @@ impl Comp {
     }
 
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
-        // nothing is laid out yet this frame: size("id") reads 0 until its row lays it
+        // nothing is laid out yet this frame: size("id") lays out what it reads
         LAID.with(|m| m.borrow_mut().clear());
         // its colour tokens, and those of every composition inside it, read in its scheme and theme
         LOOK.set((self.scheme, self.theme));
@@ -4881,6 +5026,7 @@ impl Comp {
             paths: &self.paths,
             measure,
         };
+        let _drawing = Drawing::enter(&cx);
         contents(&self.nodes, at, false, &cx, &mut items);
         Frame {
             width: self.width,
@@ -5172,8 +5318,12 @@ impl Node {
                 .iter()
                 .map(|(k, v)| {
                     let v = match v {
-                        Param::Expr(p) if p.uses_arg => {
-                            Param::Expr(Program::new(&p.expr.fill(nums, texts)))
+                        Param::Expr(p)
+                            if p.uses_arg
+                                || p.expr
+                                    .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..))) =>
+                        {
+                            Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
                         }
                         Param::Arg(i) => {
                             Param::Fixed(Value::Str(texts.get(*i).cloned().unwrap_or_default()))
@@ -5192,15 +5342,19 @@ impl Node {
     }
 
     /// a split text's units, each at its own time
-    /// how its text splits into units: "chars" or "words", with "auto" by character where it has Chinese, Japanese or
-    /// Korean and by word elsewhere
+    /// how its text splits into units: "chars" or "words"; "auto" splits each Chinese, Japanese or Korean character
+    /// on its own and other text by word, so it comes to "chars" or "words" unless the text mixes them
     fn split(&self, t: At) -> Option<String> {
         let split = self.str("split")?;
         Some(if split == "auto" {
-            if self.text(t).chars().any(is_cjk) {
+            let text = self.text(t);
+            let cjk = text.chars().filter(|&c| is_cjk(c)).count();
+            if cjk == 0 {
+                "words".into()
+            } else if cjk == text.chars().filter(|c| !c.is_whitespace()).count() {
                 "chars".into()
             } else {
-                "words".into()
+                split
             }
         } else {
             split
@@ -5214,6 +5368,8 @@ impl Node {
         let text = self.text(t);
         let n = if split == "words" {
             text.split_whitespace().count()
+        } else if split == "auto" {
+            TextFn::Units.of(&text) as usize
         } else {
             text.chars().filter(|c| !c.is_whitespace()).count()
         };
@@ -5990,6 +6146,10 @@ impl Node {
             typed: self.prop("typed").map(|_| self.num("typed", t, 0.0)),
             hold: self.bool("hold"),
             caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
+            line_height: self
+                .prop("lineHeight")
+                .map(|_| self.num("lineHeight", t, 1.15)),
+            unit_mask: self.bool("unitMask"),
         }
     }
 
@@ -6091,9 +6251,10 @@ impl Node {
         let mut size = [0.0; 2];
         size[main] = fixed(main).unwrap_or(content + pads[main]);
         size[cross] = fixed(cross).unwrap_or(thick + pads[cross]);
+        // left and top are the start, right and bottom the end (a component passes its side on: `align={side}`)
         let at = |k: &str, d: &str| match self.str(k).as_deref().unwrap_or(d) {
-            "start" => 0.0,
-            "end" => 1.0,
+            "start" | "left" | "top" => 0.0,
+            "end" | "right" | "bottom" => 1.0,
             _ => 0.5,
         };
         let (mut justify, align) = (at("justify", "start"), at("align", "center"));
@@ -8162,6 +8323,61 @@ export default (
     }
 
     #[test]
+    fn a_plate_drawn_under_a_row_reads_its_size_before_it_is_laid() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "strap.tsx",
+                r##"export const params = { name: { type: "string", default: "Ada" } };
+export default () => (
+  <Group id="strap">
+    <Group id="wipe" clip w={(t) => size("words").w * t} h={(t) => size("words").h}>
+      <Rect id="plate" x={(t) => size("words").w / 2} y={(t) => size("words").h / 2} w={(t) => size("words").w} h={(t) => size("bar").h} fill="#000" />
+    </Group>
+    <Row id="words" padding={10}>
+      <Rect id="bar" w={10} h={(t) => 30 + t * 10} fill="#f00" />
+      <Text id="name" text={name} size={20} />
+    </Row>
+  </Group>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Strap from "./strap.tsx";
+export default (
+  <Composition id="c" width={400} height={400}>
+    <Group id="late" start={1}>
+      <Strap id="s" x={100} y={300} name="Ada Lovelace" />
+    </Group>
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        // at 1.5 s: the group's own time is 0.5, so the bar is 35 high and the row 55; the text (12 characters at
+        // 0.55 em of 20) is 132 wide, the row 10 + 10 + 132 + 10 = 162
+        let items = comp.frame(1.5).items;
+        let plate = items
+            .iter()
+            .find_map(|i| match i {
+                Item::Box { w, h, .. } if *w > 100.0 => Some(((w * 1e6).round() / 1e6, *h)),
+                _ => None,
+            })
+            .expect("the plate");
+        assert_eq!(plate, (162.0, 35.0));
+        let clip = items
+            .iter()
+            .find_map(|i| match i {
+                Item::Push { clip: Some(c), .. } => Some(c.map(|v| (v * 1e6).round() / 1e6)),
+                _ => None,
+            })
+            .expect("the wipe");
+        assert_eq!(clip, [81.0, 55.0]);
+    }
+
+    #[test]
     fn a_text_counts_its_value() {
         let src = r##"export default (
   <Composition id="c" width={400} height={200}>
@@ -8248,12 +8464,16 @@ export default (
                 r##"export const params = {
   title: { type: "string", default: "Make it move" },
   kicker: { type: "string", default: "" },
+  side: { type: "string", default: "left" },
 };
 export default () => (
   <Column id="block" gap={10}>
     <Text id="kicker" text={kicker} size={20} when={!empty(kicker)} />
     <Rect id="long" w={len(title) > 14 ? 80 : 128} h={10} fill="#000" />
     <Rect id="cjk" w={cjk(title) ? 1 : 2} h={10} fill="#000" />
+    <Rect id="counts" w={words(title) * 100 + unitsOf(title)} h={10} fill="#000" />
+    <Rect id="side" w={side === "right" ? 2 : 1} h={side !== "left" ? 2 : 1} fill="#000" />
+    <Rect id="timed" w={(t) => ease("out(2)", t - 1, 2) * 100} h={(t) => ease("{md.sys.motion.spring.expressive.spatial.fast}", t - 1, 99)} fill="#000" />
     <Rect id="eased" w={t => { const k = clamp(t, 0, 1); const k2 = k * k; return k2 * 100; }} h={10} fill="#000" />
     <Rect id="wig" w={t => 100 + wiggle(2, 10)} h={10} fill="#000" />
     <Text id="title" text={title} size={40} split="auto" unitOpacity={(t, u, units) => u / units} />
@@ -8266,7 +8486,8 @@ export default () => (
 export default (
   <Composition id="c" width={400} height={400}>
     <Card id="en" x={100} y={200} title="A rather long title here" />
-    <Card id="zh" x={300} y={200} title="让它动起来" kicker="第一章" />
+    <Card id="zh" x={300} y={200} title="让它动起来" kicker="第一章" side="right" />
+    <Card id="mixed" x={300} y={300} title="MOGA 让 it move" />
   </Composition>
 );"##,
             ),
@@ -8294,6 +8515,25 @@ export default (
         assert_eq!(node("zh/long").num("w", at(0.0), 0.0), 128.0);
         assert_eq!(node("en/cjk").num("w", at(0.0), 0.0), 2.0);
         assert_eq!(node("zh/cjk").num("w", at(0.0), 0.0), 1.0);
+        // words, and units: each word and each Chinese character
+        assert_eq!(node("en/counts").num("w", at(0.0), 0.0), 505.0);
+        assert_eq!(node("zh/counts").num("w", at(0.0), 0.0), 5.0);
+        assert_eq!(node("mixed/counts").num("w", at(0.0), 0.0), 304.0);
+        // an ease over seconds: a curve over its duration, a spring as long as it settles
+        assert!((node("en/timed").num("w", at(2.0), 0.0) - 75.0).abs() < 1e-9);
+        assert_eq!(node("en/timed").num("w", at(0.5), 0.0), 0.0);
+        let spring = |t: f64| node("en/timed").num("h", at(t), 0.0);
+        assert!(
+            spring(1.2) > 1.0,
+            "a fast spring swings past {}",
+            spring(1.2)
+        );
+        assert_eq!(spring(3.0), 1.0);
+        // a string parameter compared with a string
+        assert_eq!(node("en/side").num("w", at(0.0), 0.0), 1.0);
+        assert_eq!(node("en/side").num("h", at(0.0), 0.0), 1.0);
+        assert_eq!(node("zh/side").num("w", at(0.0), 0.0), 2.0);
+        assert_eq!(node("zh/side").num("h", at(0.0), 0.0), 2.0);
         assert!(!node("en/kicker").drawn(at(0.0)) && node("zh/kicker").drawn(at(0.0)));
         // named steps
         assert!((node("en/eased").num("w", at(0.5), 0.0) - 25.0).abs() < 1e-9);
@@ -8309,14 +8549,17 @@ export default (
         assert_eq!(units("en/title").len(), 5);
         assert_eq!(units("zh/title").len(), 5);
         assert_eq!(units("en/title")[2].opacity, 0.4);
-        // the English card draws no kicker: three texts in all (its title, and the Chinese kicker and title)
+        // mixed: each word, and each Chinese character, as the stage's masked lines split it
+        assert_eq!(units("mixed/title").len(), 4);
+        // the English card draws no kicker: three texts in all (its title, and the Chinese kicker and title), and the
+        // mixed card's title
         let texts = comp
             .frame(0.0)
             .items
             .iter()
             .filter(|i| matches!(i, Item::Text { .. }))
             .count();
-        assert_eq!(texts, 3);
+        assert_eq!(texts, 4);
     }
 
     #[test]

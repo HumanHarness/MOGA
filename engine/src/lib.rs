@@ -846,6 +846,8 @@ impl Painter {
                     typed,
                     hold,
                     caret,
+                    line_height,
+                    unit_mask,
                 } => {
                     tally.items += 1;
                     let Some(brush) = color(c) else { continue };
@@ -864,10 +866,13 @@ impl Painter {
                         letter_spacing: *letter_spacing,
                         locale,
                         units,
-                        words: split.as_deref() == Some("words"),
+                        words: matches!(split.as_deref(), Some("words" | "auto")),
+                        cjk_alone: split.as_deref() == Some("auto"),
                         typed: *typed,
                         hold: *hold,
                         caret: *caret as f32,
+                        line_height: *line_height,
+                        unit_mask: *unit_mask,
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -898,7 +903,7 @@ impl Painter {
         b.push_default(StyleProperty::FontSize(s.size));
         b.push_default(StyleProperty::FontWeight(FontWeight::new(s.weight)));
         b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
-            1.15,
+            s.line_height.unwrap_or(1.15) as f32,
         )));
         // the stage's .layer.text: -0.01em unless the element sets its own (em)
         b.push_default(StyleProperty::LetterSpacing(
@@ -964,6 +969,7 @@ impl Painter {
             split,
             typed,
             hold,
+            line_height,
             ..
         } = item
         else {
@@ -981,10 +987,13 @@ impl Painter {
             letter_spacing: *letter_spacing,
             locale,
             units,
-            words: split.as_deref() == Some("words"),
+            words: matches!(split.as_deref(), Some("words" | "auto")),
+            cjk_alone: split.as_deref() == Some("auto"),
             typed: *typed,
             hold: *hold,
             caret: 0.0,
+            line_height: *line_height,
+            unit_mask: false,
         };
         let shown = match typed.map(|n| n.max(0.0)) {
             Some(n) if !hold => {
@@ -1050,7 +1059,14 @@ impl Painter {
                     in_word = false;
                     continue;
                 }
-                if s.words {
+                if s.cjk_alone && format::is_cjk(ch) {
+                    if in_word {
+                        n += 1;
+                    }
+                    in_word = false;
+                    out[i..i + ch.len_utf8()].fill(Some(n));
+                    n += 1;
+                } else if s.words {
                     in_word = true;
                     out[i..i + ch.len_utf8()].fill(Some(n));
                 } else {
@@ -1135,6 +1151,7 @@ impl Painter {
                         }
                     }
                     let mut blur = 0.0f32;
+                    let mut masked = false;
                     if let Some(&(byte, adv)) = starts.get(gi)
                         && let Some(look) = unit_of
                             .get(byte)
@@ -1149,6 +1166,7 @@ impl Painter {
                             * Affine::scale(look.scale)
                             * Affine::translate((-cx, -cy));
                         opacity *= look.opacity.clamp(0.0, 1.0);
+                        masked = s.unit_mask;
                         let k = m.as_coeffs();
                         blur = (look.blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32;
                         blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
@@ -1175,7 +1193,22 @@ impl Painter {
                         }
                         soft = blur;
                     }
-                    let f = flatten(&(at * (*outline).clone()), &mut out.segments);
+                    let mut f = flatten(&(at * (*outline).clone()), &mut out.segments);
+                    if masked {
+                        // the stage's `.m`: the line's box, padded 0.06em above and 0.14em below
+                        let em = s.size as f64;
+                        let lm = line.metrics();
+                        f = clip_band(
+                            &mut out.segments,
+                            f,
+                            m,
+                            lm.block_min_coord as f64 - 0.06 * em,
+                            lm.block_max_coord as f64 + 0.14 * em,
+                        );
+                        if f.1 == 0 {
+                            continue;
+                        }
+                    }
                     out.ops.push(Op::Path(PathPrim {
                         paint: None,
                         bounds: bounds_of(&out.segments, &[f]),
@@ -1475,9 +1508,13 @@ struct TextStyle<'a> {
     locale: Option<&'a str>,
     units: &'a [crate::scene::UnitLook],
     words: bool,
+    /// split by word, with each Chinese, Japanese or Korean character a unit of its own
+    cjk_alone: bool,
     typed: Option<f64>,
     hold: bool,
     caret: f32,
+    line_height: Option<f64>,
+    unit_mask: bool,
 }
 
 /// A glyph's outline at `size` px, y down, its origin on the baseline.
@@ -1560,6 +1597,48 @@ fn flatten_tol(
         _ => {}
     });
     edge(segs, last, first);
+    (start, segs.len() as u32 - start)
+}
+
+/// Keeps what the last `range` of `segs` (the edges of a filled path, in pixels) covers between y0 and y1 of the space
+/// `m` places in pixels: each edge pressed into the band (a part beyond it laid along its edge), which leaves every
+/// point inside covered as it was and nothing outside covered. Returns the new range, in place of the old.
+fn clip_band(
+    segs: &mut Vec<[f32; 4]>,
+    range: (u32, u32),
+    m: Affine,
+    y0: f64,
+    y1: f64,
+) -> (u32, u32) {
+    let back = m.inverse();
+    let edges: Vec<[f32; 4]> = segs.drain(range.0 as usize..).collect();
+    let start = segs.len() as u32;
+    let press = |p: Point| m * Point::new(p.x, p.y.clamp(y0, y1));
+    for e in edges {
+        let (a, b) = (
+            back * Point::new(e[0] as f64, e[1] as f64),
+            back * Point::new(e[2] as f64, e[3] as f64),
+        );
+        let mut cuts = [0.0, 1.0, 1.0, 1.0];
+        let mut n = 1;
+        for y in [y0, y1] {
+            let k = (y - a.y) / (b.y - a.y);
+            if k > 0.0 && k < 1.0 {
+                cuts[n] = k;
+                n += 1;
+            }
+        }
+        cuts[1..n].sort_by(f64::total_cmp);
+        cuts[n] = 1.0;
+        for w in cuts[..=n].windows(2) {
+            let (p, q) = (press(a.lerp(b, w[0])), press(a.lerp(b, w[1])));
+            let (p, q) = ([p.x as f32, p.y as f32], [q.x as f32, q.y as f32]);
+            // a flat edge covers nothing, as flatten leaves them out
+            if p[1] != q[1] {
+                segs.push([p[0], p[1], q[0], q[1]]);
+            }
+        }
+    }
     (start, segs.len() as u32 - start)
 }
 
@@ -1651,4 +1730,39 @@ pub fn color(css: &str) -> Option<Rgba> {
         return None;
     }
     Some([r * a, g * a, b * a, a])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// what edges cover, signed (the shoelace sum over them)
+    fn area(segs: &[[f32; 4]]) -> f64 {
+        segs.iter()
+            .map(|e| (e[0] as f64 + e[2] as f64) / 2.0 * (e[3] as f64 - e[1] as f64))
+            .sum()
+    }
+
+    #[test]
+    fn a_band_keeps_what_a_shape_covers_inside_it_however_the_space_is_turned() {
+        let square = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, -10.0, 4.0, 10.0), 0.1);
+        for m in [
+            Affine::IDENTITY,
+            Affine::translate((50.0, 20.0)) * Affine::rotate(0.7) * Affine::scale(3.0),
+        ] {
+            let mut segs = vec![[9.0, 9.0, 9.0, 10.0]];
+            let f = flatten(&(m * square.clone()), &mut segs);
+            let whole = area(&segs[f.0 as usize..]).abs();
+            let f = clip_band(&mut segs, f, m, 0.0, 5.0);
+            assert_eq!(segs[0], [9.0, 9.0, 9.0, 10.0], "what came before is kept");
+            let kept = area(&segs[f.0 as usize..]).abs();
+            let k = m.determinant().abs();
+            assert!((whole - 80.0 * k).abs() < 1e-3 * k, "{whole}");
+            assert!((kept - 20.0 * k).abs() < 1e-3 * k, "{kept}");
+            // wholly outside: nothing
+            let f = flatten(&(m * square.clone()), &mut segs);
+            let f = clip_band(&mut segs, f, m, 20.0, 30.0);
+            assert!(area(&segs[f.0 as usize..]).abs() < 1e-3 * k);
+        }
+    }
 }
