@@ -11,6 +11,7 @@
   },
   "ignorePatterns": [
     "engine/fixture/source/**/*.tsx",
+    "engine/library/**/*.tsx",
     ".agents/**",
     ".claude/**",
     "examples/**/media/**",

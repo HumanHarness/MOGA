@@ -1,7 +1,10 @@
 // The engine's own source format: what an agent writes, compiled by the engine itself (engine/src/format.rs).
+import Cookie6 from '../../library/m3e/cookie-6.tsx';
+import SoftBurst from '../../library/m3e/soft-burst.tsx';
+
 export default (
   <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
-    <Box
+    <Rect
       id="card"
       x={960}
       y={540}
@@ -18,25 +21,24 @@ export default (
         { at: 0.9, value: 1, spring: { bounce: 0.25, duration: 0.7 } },
       ]}
     />
-    <Shape
+    <Morph
       id="star"
-      shape="cookie-6"
-      to="soft-burst"
       x={520}
       y={540}
-      w={220}
-      h={220}
       fill="#6b4f8a"
-      morph={[
+      progress={[
         { at: 0.4, value: 0 },
         { at: 1.6, value: 1, spring: { bounce: 0.35, duration: 0.9 } },
       ]}
-      turn={[
+      rotate={[
         { at: 0, value: -90 },
         { at: 2, value: 0, ease: 'out' },
       ]}
-    />
-    <Shape id="ring" shape="circle" x={520} y={540} w={300} h={300} scale={(t) => 1 + 0.04 * sin(t * PI * 2)} stroke="#4d5d8f" strokeWidth={10} />
+    >
+      <Cookie6 id="cookie" size={220} />
+      <SoftBurst id="burst" size={220} />
+    </Morph>
+    <Ellipse id="ring" x={520} y={540} w={300} h={300} scale={(t) => 1 + 0.04 * sin(t * PI * 2)} stroke="#4d5d8f" strokeWidth={10} />
     <Group
       id="titles"
       x={1180}

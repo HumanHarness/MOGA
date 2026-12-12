@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod format;
 pub mod gpu;
 pub mod media;
+pub mod morph;
 pub mod scene;
 pub mod shapes;
 #[cfg(target_arch = "wasm32")]

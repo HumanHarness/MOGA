@@ -212,8 +212,16 @@ nodes laid over it.
    its `fill` and `stroke`, and the children's own colours are not used (`engine/fixture/source/paths.tsx`). Boolean
    operations and offsets run on flattened polygons through `i_overlay` (pure Rust, so the same in Wasm), cached by
    a hash of every value the result is made from; a frame of that fixture with an animated cut samples in 0.09 ms.
-   `Box`, `Shape` and `Text` are still built in and draw at once; `Box` keeps its SDF as a fast path for a rounded
-   rectangle.)
+   Any other outline is `<Path d>` (SVG path data, parsed once when the source is compiled). There is no built-in
+   house shape: the M3 Expressive shapes are an ordinary component library of paths (`engine/library/m3e`,
+   generated from the component's own code), imported like any component. A plain filled `<Rect>` is drawn by its
+   signed distance, not as a path; that is the renderer's choice, not an element.)
+   - **Morph is a path operation**, not a property of a shape: `<Morph progress>` turns its children, any outlines
+     (path makers, `<Path>`, combiners, groups and placed components of them), into one another in order, 0 the first
+     and n − 1 the last. Each contour is resampled by length, contours pair by size (a missing one grows from a
+     point), and each is turned and started where its points travel least. The matching is kept for each set of
+     shapes; a frame only blends points, and at a whole number the morph draws the child's own path
+     (`engine/fixture/source/morph.tsx`). The poster's 1,331 shapes are 1,331 morphs between library components.
    - **Point sets** are a kind of their own: a list of points with attributes (position, size, rotation, colour, id).
      Particles, clones, scatters and connecting lines are built on them, and drawing a path at every point of a set is
      one instanced draw on the GPU. The prototype's first form is `<Repeat count columns gap>`: copies of its children on a

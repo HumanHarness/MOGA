@@ -5,10 +5,13 @@
 //! ```tsx
 //! export default (
 //!   <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
-//!     <Box id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+//!     <Rect id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
 //!       opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
-//!     <Shape id="star" shape="cookie-6" to="soft-burst" x={700} y={540} w={180} h={180} fill="#6b4f8a"
-//!       morph={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]} />
+//!     <Morph id="star" x={700} y={540} fill="#6b4f8a"
+//!       progress={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]}>
+//!       <Star id="from" points={6} radius={90} inner={0.6} />
+//!       <Ellipse id="to" w={180} h={180} />
+//!     </Morph>
 //!     <Text id="title" text="Frames on the GPU" x={1080} y={500} size={64} color="#2a3a6a" />
 //!   </Composition>
 //! );
@@ -50,7 +53,11 @@ pub struct Comp {
 }
 
 #[derive(Default)]
-pub struct PathCache(std::sync::Mutex<HashMap<u64, Arc<BezPath>>>);
+pub struct PathCache(
+    std::sync::Mutex<HashMap<u64, Arc<BezPath>>>,
+    /// morphs' shapes matched up, keyed by the shapes
+    std::sync::Mutex<HashMap<u64, Arc<crate::morph::Prepared>>>,
+);
 
 impl Clone for PathCache {
     fn clone(&self) -> Self {
@@ -73,6 +80,19 @@ impl PathCache {
         self.len() == 0
     }
 
+    /// the shapes of a morph matched up, once for each set of shapes
+    fn morph(&self, key: u64, paths: impl FnOnce() -> Vec<BezPath>) -> Arc<crate::morph::Prepared> {
+        if let Some(p) = self.1.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return p.clone();
+        }
+        let p = Arc::new(crate::morph::Prepared::new(&paths()));
+        let mut m = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 1024 {
+            m.clear();
+        }
+        m.entry(key).or_insert(p).clone()
+    }
+
     /// the path for `key` (a hash of everything it is made from), built once
     fn get(&self, key: u64, build: impl FnOnce() -> BezPath) -> Arc<BezPath> {
         if let Some(p) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
@@ -86,6 +106,13 @@ impl PathCache {
         }
         m.entry(key).or_insert(p).clone()
     }
+}
+
+fn path_key(d: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    d.hash(&mut h);
+    h.finish()
 }
 
 fn key_of(parts: &[u64]) -> u64 {
@@ -245,12 +272,12 @@ fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
-    Box,
-    Shape,
     Rect,
     Ellipse,
     Polygon,
     Star,
+    Path,
+    Morph,
     Union,
     Intersect,
     Subtract,
@@ -275,6 +302,8 @@ pub enum Value {
     Num(f64),
     Str(String),
     Bool(bool),
+    /// SVG path data, parsed once when the source is compiled, and the key it is cached under
+    Path(Arc<BezPath>, u64),
 }
 
 #[derive(Debug, Clone)]
@@ -604,7 +633,7 @@ pub enum Type {
     String,
     Color,
     Bool,
-    Shape,
+    PathData,
     Align,
     Blend,
     Mask,
@@ -635,26 +664,6 @@ const PLACE: &[Spec] = &[
     p("rotate", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
-];
-const BOX: &[Spec] = &[
-    p("w", Type::Number, true, Some((0.0, 1e5))),
-    p("h", Type::Number, true, Some((0.0, 1e5))),
-    p("radius", Type::Number, true, Some((0.0, 1e5))),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
-    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
-];
-const SHAPE: &[Spec] = &[
-    p("w", Type::Number, true, Some((0.0, 1e5))),
-    p("h", Type::Number, true, Some((0.0, 1e5))),
-    p("shape", Type::Shape, false, None),
-    p("to", Type::Shape, false, None),
-    p("morph", Type::Number, true, Some((-1.0, 2.0))),
-    p("turn", Type::Number, true, None),
-    p("ends", Type::Bool, false, None),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
-    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
@@ -700,6 +709,26 @@ const STAR: &[Spec] = &[
     p("points", Type::Number, true, Some((2.0, 256.0))),
     p("radius", Type::Number, true, Some((0.0, 1e5))),
     p("inner", Type::Number, true, Some((0.0, 1.0))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+/// any outline, as SVG path data, in its own units around (0, 0)
+const PATH: &[Spec] = &[
+    p("d", Type::PathData, false, None),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+/// one outline turning into the next: its children are paths, `progress` runs from 0 (the first) to n − 1 (the last)
+const MORPH: &[Spec] = &[
+    p("progress", Type::Number, true, Some((0.0, 1e4))),
     DRAW[0],
     DRAW[1],
     DRAW[2],
@@ -775,12 +804,12 @@ const GROUP: &[Spec] = &[
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     let own: &[Spec] = match kind {
         None => COMP,
-        Some(Kind::Box) => BOX,
-        Some(Kind::Shape) => SHAPE,
         Some(Kind::Rect) => RECT,
         Some(Kind::Ellipse) => ELLIPSE,
         Some(Kind::Polygon) => POLYGON,
         Some(Kind::Star) => STAR,
+        Some(Kind::Path) => PATH,
+        Some(Kind::Morph) => MORPH,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Image) => IMAGE,
         Some(Kind::Video) => VIDEO,
@@ -794,12 +823,12 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
 
 fn tag_kind(tag: &str) -> Option<Kind> {
     match tag {
-        "Box" => Some(Kind::Box),
-        "Shape" => Some(Kind::Shape),
         "Rect" => Some(Kind::Rect),
         "Ellipse" => Some(Kind::Ellipse),
         "Polygon" => Some(Kind::Polygon),
         "Star" => Some(Kind::Star),
+        "Path" => Some(Kind::Path),
+        "Morph" => Some(Kind::Morph),
         "Repeat" => Some(Kind::Repeat),
         "Image" => Some(Kind::Image),
         "Video" => Some(Kind::Video),
@@ -814,12 +843,12 @@ fn tag_kind(tag: &str) -> Option<Kind> {
 }
 const TAGS: &[&str] = &[
     "Composition",
-    "Box",
-    "Shape",
     "Rect",
     "Ellipse",
     "Polygon",
     "Star",
+    "Path",
+    "Morph",
     "Repeat",
     "Image",
     "Video",
@@ -1514,7 +1543,7 @@ impl Compiler<'_, '_> {
         let id = id.unwrap_or_default();
         let boolean = matches!(
             kind,
-            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
         );
         let children = if matches!(kind, Kind::Group | Kind::Repeat) || boolean {
             let children = self.children(el, &id);
@@ -1524,7 +1553,7 @@ impl Compiler<'_, '_> {
                         self.error(
                                 "not-a-path",
                                 &format!(
-                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Union, Intersect, Subtract, Xor are)",
+                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, and groups or components of them are)",
                                     ch.id
                                 ),
                                 el.opening_element.span,
@@ -1544,7 +1573,7 @@ impl Compiler<'_, '_> {
             {
                 self.error(
                         "unexpected-children",
-                        &format!("<{tag}> takes no children; only <Group>, <Repeat> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
+                        &format!("<{tag}> takes no children; only <Group>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
                         el.span,
                         Some(&id),
                         None,
@@ -1805,19 +1834,20 @@ impl Compiler<'_, '_> {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
-            Type::Shape if !crate::shapes::known(v) => {
-                let names = crate::shapes::names();
-                let suggestion = closest(v, &names).map(|n| format!("did you mean \"{n}\"?"));
-                self.error(
-                    "unknown-shape",
-                    &format!("there is no shape \"{v}\""),
-                    span,
-                    Some(el),
-                    Some(spec.name),
-                    suggestion,
-                );
-                None
-            }
+            Type::PathData => match BezPath::from_svg(v) {
+                Ok(p) => Some(Param::Fixed(Value::Path(Arc::new(p), path_key(v)))),
+                Err(e) => {
+                    self.error(
+                        "bad-path",
+                        &format!("`{}` is not SVG path data: {e}", spec.name),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("write it as an SVG <path d>: M 0 0 L 100 0 C 120 0 … Z".into()),
+                    );
+                    None
+                }
+            },
             Type::Blend | Type::Mask | Type::Fit => {
                 let (names, what) = match spec.ty {
                     Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
@@ -2476,7 +2506,7 @@ fn type_name(t: Type) -> &'static str {
         Type::String => "string",
         Type::Color => "colour",
         Type::Bool => "true or false",
-        Type::Shape => "shape name",
+        Type::PathData => "SVG path data",
         Type::Align => "alignment",
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
@@ -2656,18 +2686,45 @@ impl Node {
         }
     }
 
+    /// an outline: a path maker, a path combiner, or a group (a placed component too) of nothing but outlines
     fn is_path(&self) -> bool {
-        matches!(
-            self.kind,
+        match self.kind {
             Kind::Rect
-                | Kind::Ellipse
-                | Kind::Polygon
-                | Kind::Star
-                | Kind::Union
-                | Kind::Intersect
-                | Kind::Subtract
-                | Kind::Xor
-        )
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => true,
+            Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
+            _ => false,
+        }
+    }
+
+    /// each child as a path, in this element's space, and a key for all of them
+    fn placed_children(
+        &self,
+        t: At,
+        paths: &PathCache,
+    ) -> (Vec<(Arc<BezPath>, kurbo::Affine)>, Vec<u64>) {
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            ..t
+        };
+        let mut key = vec![self.kind as u64];
+        let mut parts = vec![];
+        for ch in &self.children {
+            let (path, k) = ch.geometry(t, paths);
+            let m = crate::placed(&ch.place(t), 0.0, 0.0);
+            key.push(k);
+            key.extend(m.as_coeffs().map(f64::to_bits));
+            parts.push((path, m));
+        }
+        (parts, key)
     }
 
     fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
@@ -2707,31 +2764,48 @@ impl Node {
     /// its children's keys and places for a boolean, then its offset and trim.
     fn geometry(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
         let base = match self.kind {
-            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
-                let mut key = vec![self.kind as u64];
-                let mut parts = vec![];
-                for ch in &self.children {
-                    let (path, k) = ch.geometry(
-                        At {
-                            dx: 0.0,
-                            dy: 0.0,
-                            ..t
-                        },
-                        paths,
-                    );
-                    let m = crate::placed(
-                        &ch.place(At {
-                            dx: 0.0,
-                            dy: 0.0,
-                            ..t
-                        }),
-                        0.0,
-                        0.0,
-                    );
-                    key.push(k);
-                    key.extend(m.as_coeffs().map(f64::to_bits));
-                    parts.push((path, m));
+            Kind::Path => match self.props.get("d") {
+                Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
+                // filled in from a component's parameter: parsed once per text
+                Some(Param::Fixed(Value::Str(d))) => {
+                    let k = path_key(d);
+                    (paths.get(k, || BezPath::from_svg(d).unwrap_or_default()), k)
                 }
+                _ => (Arc::new(BezPath::new()), 0),
+            },
+            // a group's outlines together, each where the group places it
+            Kind::Group => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                (
+                    paths.get(key, || {
+                        let mut out = BezPath::new();
+                        for (p, m) in &parts {
+                            out.extend(*m * (**p).clone());
+                        }
+                        out
+                    }),
+                    key,
+                )
+            }
+            Kind::Morph => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                let prepared = paths.morph(key, || {
+                    parts.iter().map(|(p, m)| *m * (**p).clone()).collect()
+                });
+                let progress = self.num("progress", t, 0.0);
+                // only the matching is kept; the blend is a few hundred multiplies a frame
+                let k = progress.clamp(0.0, self.children.len().saturating_sub(1) as f64);
+                let key = if k.fract() == 0.0 {
+                    key_of(&[key, k.to_bits()])
+                } else {
+                    key_of(&[key, progress.to_bits()])
+                };
+                (prepared.at(progress), key)
+            }
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
+                let (parts, key) = self.placed_children(t, paths);
                 let key = key_of(&key);
                 let kind = self.kind;
                 (
@@ -2806,35 +2880,29 @@ impl Node {
     fn paint(&self, t: At, paths: &PathCache, items: &mut Vec<Item>) {
         let place = self.place(t);
         match self.kind {
-            Kind::Box => items.push(Item::Box {
-                place,
-                w: self.num("w", t, 100.0),
-                h: self.num("h", t, 100.0),
-                radius: self.num("radius", t, 0.0),
-                fill: self.str("fill"),
-                stroke: self.str("stroke"),
-                stroke_width: self.num("strokeWidth", t, 2.0),
-            }),
-            Kind::Shape => {
-                let from = self.str("shape").unwrap_or_else(|| "circle".into());
-                items.push(Item::Shape {
+            // a plain rounded rectangle is drawn by its distance field, not as a path
+            Kind::Rect
+                if self.str("stroke").is_none()
+                    && self.num("offset", t, 0.0) == 0.0
+                    && self.num("trimStart", t, 0.0) <= 0.0
+                    && self.num("trimEnd", t, 1.0) >= 1.0 =>
+            {
+                items.push(Item::Box {
                     place,
                     w: self.num("w", t, 100.0),
                     h: self.num("h", t, 100.0),
-                    to: self.str("to").unwrap_or_else(|| from.clone()),
-                    from,
-                    morph: self.num("morph", t, 0.0),
-                    rotation: self.num("turn", t, 0.0),
-                    ends: self.bool("ends"),
+                    radius: self.num("radius", t, 0.0),
                     fill: self.str("fill"),
-                    stroke: self.str("stroke"),
-                    stroke_width: self.num("strokeWidth", t, 0.0),
+                    stroke: None,
+                    stroke_width: 0.0,
                 })
             }
             Kind::Rect
             | Kind::Ellipse
             | Kind::Polygon
             | Kind::Star
+            | Kind::Path
+            | Kind::Morph
             | Kind::Union
             | Kind::Intersect
             | Kind::Subtract
@@ -3039,11 +3107,14 @@ mod tests {
     const FILM: &str = r##"// a card fades in, a star morphs
 export default (
   <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
-    <Box id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+    <Rect id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
       opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
     {/* the star */}
-    <Shape id="star" shape="cookie-6" to="soft-burst" x={700} y={540} w={180} h={180} fill="#6b4f8a"
-      morph={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]} />
+    <Morph id="star" x={700} y={540} fill="#6b4f8a"
+      progress={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]}>
+      <Star id="from" points={6} radius={90} inner={0.6} />
+      <Ellipse id="to" w={180} h={180} />
+    </Morph>
     <Group id="titles" x={1080} y={500}>
       <Text id="title" text="Frames on the GPU" size={64} color="#2a3a6a" />
     </Group>
@@ -3074,7 +3145,7 @@ export default (
         let src = FILM
             .replace("radius={28}", "radus={28}")
             .replace("ease: \"out\"", "ease: \"otu\"")
-            .replace("shape=\"cookie-6\"", "shape=\"cooky-6\"")
+            .replace("<Ellipse id=\"to\"", "<Elipse id=\"to\"")
             .replace("x={700}", "x={pos}");
         let out = compile(&src);
         let codes: Vec<_> = out
@@ -3092,7 +3163,7 @@ export default (
             "{codes:?}"
         );
         assert!(
-            codes.contains(&("unknown-shape", Some("did you mean \"cookie-6\"?".into()))),
+            codes.contains(&("unknown-element", Some("did you mean <Ellipse>?".into()))),
             "{codes:?}"
         );
         assert!(codes.iter().any(|c| c.0 == "not-literal"), "{codes:?}");
@@ -3122,7 +3193,7 @@ export default (
 
     #[test]
     fn every_element_needs_an_id() {
-        let out = compile(&FILM.replace("<Box id=\"card\"", "<Box"));
+        let out = compile(&FILM.replace("<Rect id=\"card\"", "<Rect"));
         assert!(out.diagnostics.iter().any(|d| d.code == "missing-id"));
     }
 
@@ -3193,7 +3264,7 @@ export default (
     <Star id="a" x={50} points={5} radius={20} inner={0.4} fill="#000" />
     <Star id="b" x={150} points={5} radius={20} inner={0.4} fill="#000" />
     <Polygon id="p" sides={6} radius={20} rotate={t => t * 90} fill="#000" />
-    <Rect id="r" w={40} h={20} radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} fill="#000" />
+    <Rect id="r" w={40} h={20} radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} stroke="#000" />
   </Composition>
 );"##;
         let out = compile(src);
@@ -3288,11 +3359,11 @@ export default (
         );
         // at 1.5 s the late group is half a second in, at double speed, from 0.5: its children see 1.5
         let f = comp.frame(1.5);
-        let Item::Geometry { path, .. } = &f.items[1] else {
+        // (a plain rectangle, so drawn by its distance field)
+        let Item::Box { w, .. } = &f.items[1] else {
             panic!("{:?}", f.items[1])
         };
-        let b = kurbo::Shape::bounding_box(path.as_ref());
-        assert!((b.width() - 15.0).abs() < 1e-6, "{b:?}");
+        assert!((w - 15.0).abs() < 1e-6, "{w}");
         assert!(comp.frame(3.0).items.len() == 5);
 
         let codes = |src: &str| -> Vec<_> {
@@ -3344,6 +3415,63 @@ export default (
             "{:#?}",
             out.diagnostics
         );
+    }
+
+    #[test]
+    fn any_outlines_morph_into_one_another() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "lib/blob.tsx",
+                r##"export const params = { size: { type: "number", default: 100 } };
+export default () => (<Group id="root" scale={size / 100}><Path id="outline" d="M-50 0 C-50 -60 50 -60 50 0 C50 60 -50 60 -50 0 Z" /></Group>);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Blob from "./lib/blob.tsx";
+export default (
+  <Composition id="c" width={400} height={400}>
+    <Morph id="m" x={200} y={200} fill="#000" progress={t => t}>
+      <Rect id="square" w={100} h={100} />
+      <Blob id="blob" size={200} />
+      <Path id="tri" d="M0 -50 L50 50 L-50 50 Z" />
+    </Morph>
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let path_at = |t: f64| match &comp.frame(t).items[0] {
+            Item::Geometry { path, .. } => path.clone(),
+            other => panic!("{other:?}"),
+        };
+        let size = |t: f64| kurbo::Shape::bounding_box(path_at(t).as_ref()).width();
+        // the square at 0, the component (a placed group, at twice its size) at 1, the triangle at 2
+        assert!((size(0.0) - 100.0).abs() < 1e-6);
+        assert!((size(1.0) - 200.0).abs() < 1e-6, "{}", size(1.0));
+        assert!((size(2.0) - 100.0).abs() < 1e-6);
+        let half = size(0.5);
+        assert!(half > 100.0 && half < 200.0, "{half}");
+        // at rest the shape is the very path a lone element would draw, so it is drawn like one
+        assert!(Arc::ptr_eq(&path_at(1.0), &path_at(1.0)));
+
+        // path data is checked where it is written; a morph takes only outlines
+        let bad = compile(
+            r##"export default (
+  <Composition id="c" width={400} height={400}>
+    <Path id="p" d="M0 0 Q" fill="#000" />
+    <Morph id="m"><Rect id="r" /><Text id="t" text="no" /></Morph>
+  </Composition>
+);"##,
+        );
+        let codes: Vec<_> = bad.diagnostics.iter().map(|d| (d.code, d.line)).collect();
+        assert!(codes.contains(&("bad-path", 3)), "{codes:?}");
+        assert!(codes.contains(&("not-a-path", 4)), "{codes:?}");
+        // and the old built-in shapes are gone: shapes come from paths and components
+        let gone = compile(&FILM.replace("<Rect id=\"card\"", "<Box id=\"card\""));
+        assert!(gone.diagnostics.iter().any(|d| d.code == "unknown-element"));
     }
 
     #[test]
