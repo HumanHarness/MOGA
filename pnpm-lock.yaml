@@ -40,7 +40,7 @@ importers:
         version: 8.20.0
       altcha-lib:
         specifier: 2.10.0
-        version: 2.10.0(cors@2.8.6)(express@5.3.0)(hono@4.13.23)
+        version: 2.10.0(cors@2.8.6)(express@5.3.0)(hono@5.0.1)
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -51,17 +51,17 @@ importers:
         specifier: 0.8.4
         version: 0.8.4
       hono:
-        specifier: 4.13.23
-        version: 4.13.23
+        specifier: 5.0.1
+        version: 5.0.1
       pinyin-pro:
         specifier: 3.29.5
         version: 3.29.5
       pixelmatch:
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^8.0.0
+        version: 8.0.0
       playwright:
-        specifier: 1.65.0
-        version: 1.65.0
+        specifier: 1.66.0
+        version: 1.66.0
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -72,8 +72,8 @@ importers:
         specifier: 0.1.1
         version: 0.1.1
       unpdf:
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.1.0
+        version: 3.1.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -102,9 +102,6 @@ importers:
       '@types/path-browserify':
         specifier: ^1.0.3
         version: 1.0.3
-      '@types/pixelmatch':
-        specifier: ^5.2.6
-        version: 5.2.6
       '@types/pngjs':
         specifier: ^6.0.5
         version: 6.0.5
@@ -1178,9 +1175,6 @@ packages:
   '@types/path-browserify@1.0.3':
     resolution: {integrity: sha512-ZmHivEbNCBtAfcrFeBCiTjdIc2dey0l7oCGNGpSuRTy8jP6UVND7oUowlvDujBy8r2Hoa8bfFUOCiPWfmtkfxw==}
 
-  '@types/pixelmatch@5.2.6':
-    resolution: {integrity: sha512-wC83uexE5KGuUODn6zkm9gMzTwdY5L0chiK+VrKcDfEjzxh1uadlWTvOmAbCpnM9zx/Ww3f8uKlYQVnO/TrqVg==}
-
   '@types/pngjs@6.0.5':
     resolution: {integrity: sha512-0k5eKfrA83JOZPppLtS2C7OUtyNAl2wKNxfyYl9Q5g9lPkgBl/9hNyAu6HuEH2J4XmIv2znEpkDd0SaZVxW6iQ==}
 
@@ -1802,6 +1796,10 @@ packages:
     resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.1:
+    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+    engines: {node: '>=22.12.0'}
+
   http-errors@2.0.1:
     resolution: {integrity: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==}
     engines: {node: '>= 0.8'}
@@ -2201,8 +2199,8 @@ packages:
   pinyin-pro@3.29.5:
     resolution: {integrity: sha512-Fk5YoRmtdHqJWqAuzYVG/NzvzeCbaG+ZEwbY6Nbps3QAIrvQQEtcm49frcyCM8i2b5najnzPDtYqrHRYTTiuwQ==}
 
-  pixelmatch@5.3.0:
-    resolution: {integrity: sha512-o8mkY4E/+LNUf6LzX96ht6k6CEDi65k9G2rjMtBe9Oo+VPKSvl+0GKHuH/AlG+GA5LPG/i5hrekkxUc3s2HU+Q==}
+  pixelmatch@8.0.0:
+    resolution: {integrity: sha512-cIqOLfh5k52us715qf3B3+kTOxZv+WDv77HN7xokLScYQGYQHi4m/ynoDIPpvF2LvCyUJGyvzY64i0QCXtzu1g==}
     hasBin: true
 
   pkce-challenge@5.0.2:
@@ -2213,19 +2211,15 @@ packages:
     resolution: {integrity: sha512-NPE8TDbzl/3YQYY7CSS228s3g2ollTFnc+Qi3tqmqJp9Vg2ovUpixcJEo2HJScN2Ez+kEaal6y70c0ehqJBJeA==}
     engines: {node: '>=10'}
 
-  playwright-core@1.65.0:
-    resolution: {integrity: sha512-vNSKgH6YqtN7cdT/L334zo0a+YwkrpicyrHJlWWPIm/Q+Nn2SWInil01oT0mbu96U4GgoRtCYQD9CzJQgju+lA==}
+  playwright-core@1.66.0:
+    resolution: {integrity: sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==}
     engines: {node: '>=20'}
     hasBin: true
 
-  playwright@1.65.0:
-    resolution: {integrity: sha512-F3AMWcR44qMBt4kq+6Kb6mX7bjGXshktKFOPULd7reED6ZJWevjbNRqysP7q+AATE9kdPEZBibex1BYsvpVoeA==}
+  playwright@1.66.0:
+    resolution: {integrity: sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==}
     engines: {node: '>=20'}
     hasBin: true
-
-  pngjs@6.0.0:
-    resolution: {integrity: sha512-TRzzuFRRmEoSW/p1KVAmiOgPco2Irlah+bGFCeNfJXxxYGwSw7YwAOAcd7X28K/m5bjBWKsC29KyoMfHbypayg==}
-    engines: {node: '>=12.13.0'}
 
   pngjs@7.0.0:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
@@ -2498,8 +2492,8 @@ packages:
   unenv@2.0.0-rc.24:
     resolution: {integrity: sha512-i7qRCmY42zmCwnYlh9H2SvLEypEFGye5iRmEMKjcGi7zk9UquigRjFtTLz0TYqr0ZGLZhaMHl/foy1bZR+Cwlw==}
 
-  unpdf@2.2.3:
-    resolution: {integrity: sha512-fDdQW4Wh+fYow4W0/Cid+Hh4ql1hw3RxhpwXCVHrDzwOpcptqww5QejjssClz7l/srO1S8ObdYswXQbtg+bjbg==}
+  unpdf@3.1.0:
+    resolution: {integrity: sha512-QR8UEfSvfKoj6dJ94p9Ao91ozcyGQlUHwYs3/ev0fYXW++WMBo7KFQYQ9VAvnDzbx+WHeaf/ZsacUaUqnWfhYg==}
     peerDependencies:
       '@napi-rs/canvas': ^0.1.69 || ^1.0.0
       pdfjs-dist: '*'
@@ -3383,10 +3377,6 @@ snapshots:
 
   '@types/path-browserify@1.0.3': {}
 
-  '@types/pixelmatch@5.2.6':
-    dependencies:
-      '@types/node': 26.6.12
-
   '@types/pngjs@6.0.5':
     dependencies:
       '@types/node': 26.6.12
@@ -3498,11 +3488,11 @@ snapshots:
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
-  altcha-lib@2.10.0(cors@2.8.6)(express@5.3.0)(hono@4.13.23):
+  altcha-lib@2.10.0(cors@2.8.6)(express@5.3.0)(hono@5.0.1):
     optionalDependencies:
       cors: 2.8.6
       express: 5.3.0
-      hono: 4.13.23
+      hono: 5.0.1
 
   asn1.js@4.10.1:
     dependencies:
@@ -4013,6 +4003,8 @@ snapshots:
 
   hono@4.13.23: {}
 
+  hono@5.0.1: {}
+
   http-errors@2.0.1:
     dependencies:
       depd: 2.0.0
@@ -4412,9 +4404,9 @@ snapshots:
 
   pinyin-pro@3.29.5: {}
 
-  pixelmatch@5.3.0:
+  pixelmatch@8.0.0:
     dependencies:
-      pngjs: 6.0.0
+      pngjs: 7.0.0
 
   pkce-challenge@5.0.2: {}
 
@@ -4422,13 +4414,11 @@ snapshots:
     dependencies:
       find-up: 5.0.0
 
-  playwright-core@1.65.0: {}
+  playwright-core@1.66.0: {}
 
-  playwright@1.65.0:
+  playwright@1.66.0:
     dependencies:
-      playwright-core: 1.65.0
-
-  pngjs@6.0.0: {}
+      playwright-core: 1.66.0
 
   pngjs@7.0.0: {}
 
@@ -4797,7 +4787,7 @@ snapshots:
     dependencies:
       pathe: 2.0.3
 
-  unpdf@2.2.3: {}
+  unpdf@3.1.0: {}
 
   unpipe@1.0.0: {}
 
