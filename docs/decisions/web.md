@@ -137,7 +137,7 @@ frames in. That cannot run on the web: WebCodecs answers later, on the event loo
 `media/ahead.rs` already is natively: the engine **asks for a list of frames** and **takes what has arrived**; a frame
 not back is held by the last one shown (preview) or awaited (export). Natively the reader threads stay behind it; on
 the web a small TypeScript driver in the engine worker demuxes with mediabunny and decodes with `VideoDecoder`, and
-hands each `VideoFrame` in. Which frame a still shows stays `still_frames` in Rust, so the web shows the frame a render
+hands each `VideoFrame` in. Only a clip's first frame (or one back in view after a cut) and exports block today; with cut pre-roll (PR 1098) the web preview never blocks, and a web export is an async loop awaiting each frame. `Media::insert` stays the web's way in until the driver lands. AVFoundation, Media Foundation and ffmpeg open a clip by path, so natively the files seam hands them a path. Which frame a still shows stays `still_frames` in Rust, so the web shows the frame a render
 shows, and `moga-media`'s forward and shuffled check gets a web runner (`engine/web/check.ts`).
 
 Into the GPU: `copyExternalImageToTexture` from the `VideoFrame`, with nothing through Wasm memory. For colour, the
@@ -255,18 +255,18 @@ _Proposed._
 <a id="seams"></a>
 _Proposed._ Everything not in this table is the same code everywhere, with no `cfg(target_arch)`.
 
-| Seam (Rust)            | Desktop                                         | Web                                               | Today                                                             |
-| ---------------------- | ----------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
-| Surface                | NSH's device and view; a texture headless       | `OffscreenCanvas` in the engine worker; a texture | `HtmlCanvasElement` only (`web.rs`)                               |
-| Decode (`media`)       | AVFoundation, Media Foundation, ffmpeg, threads | WebCodecs driver, frames handed in                | blocking `Decoder::frame`; web stub                               |
-| Encode (`encode`)      | VideoToolbox, ffmpeg; NVENC/MF next             | `VideoEncoder` + mediabunny                       | none on wasm                                                      |
-| Files (new)            | `std::fs`                                       | OPFS read-only sync handles                       | `std::fs` in `media`, `fonts.rs`, `media/baked.rs`                |
-| Fonts                  | bytes from the project and the shipped faces    | the same bytes                                    | stylesheet paths read from disk (`fonts.rs`); `addFont` on web    |
-| Work in parallel (new) | `std::thread`                                   | a pool of workers, buffers transferred            | `std::thread` in `media/ahead.rs`, `Frames::workers`              |
-| Clock (new)            | `Instant`                                       | `performance.now()` (`web-time`)                  | `std::time::Instant` (panics on wasm32) in `baked.rs`, `ahead.rs` |
-| Read back              | `map_async` + poll                              | `map_async`, awaited                              | both, separately                                                  |
-| Baked frames           | `zstd` crate, threads                           | `zstd-sys` in Wasm, decode workers                | native only                                                       |
-| Sound mix              | Rust mixer                                      | the same Rust                                     | ffmpeg (`ops/sound-mix.ts`), Web Audio on web                     |
+| Seam (Rust)            | Desktop                                          | Web                                               | Today                                                             |
+| ---------------------- | ------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------- |
+| Surface                | NSH's device and view; a texture headless        | `OffscreenCanvas` in the engine worker; a texture | `HtmlCanvasElement` only (`web.rs`)                               |
+| Decode (`media`)       | AVFoundation, Media Foundation, ffmpeg, threads  | WebCodecs driver, frames handed in                | blocking `Decoder::frame`; web stub                               |
+| Encode (`encode`)      | VideoToolbox, ffmpeg; NVENC/MF next              | `VideoEncoder` + mediabunny                       | none on wasm                                                      |
+| Files (new)            | a path for decoders that open by path; `std::fs` | OPFS read-only sync handles                       | `std::fs` in `media`, `fonts.rs`, `media/baked.rs`                |
+| Fonts                  | bytes from the project and the shipped faces     | the same bytes                                    | stylesheet paths read from disk (`fonts.rs`); `addFont` on web    |
+| Work in parallel (new) | `std::thread`                                    | a pool of workers, buffers transferred            | `std::thread` in `media/ahead.rs`, `Frames::workers`              |
+| Clock (new)            | `Instant`                                        | `performance.now()` (`web-time`)                  | `std::time::Instant` (panics on wasm32) in `baked.rs`, `ahead.rs` |
+| Read back              | `map_async` + poll                               | `map_async`, awaited                              | both, separately                                                  |
+| Baked frames           | `zstd` crate, threads                            | `zstd-sys` in Wasm, decode workers                | native only                                                       |
+| Sound mix              | Rust mixer                                       | the same Rust                                     | ffmpeg (`ops/sound-mix.ts`), Web Audio on web                     |
 
 CI builds the engine for `wasm32-unknown-unknown` on every PR and runs `engine/web/check.ts` (Wasm against native),
 so a native-only call breaks the build where it is added, not months later. The toolchain is pinned in
@@ -284,7 +284,7 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 3   | `engine/src/web.rs` API (`load`, `drawAt(seconds)`)                                                                                                                                             | a second API beside the native binaries; seconds, not frames          | the engine protocol (rule 1), frames as (index, rate) with the time work     | 1 wk                              |
 | 4   | `ops/engine-render.ts` (`spawn` of `moga-gpu` per render)                                                                                                                                       | a process per call; nothing like it on the web                        | `EngineHost` in TS: a long-lived process natively, the worker on the web     | 1 wk _(1.0)_                      |
 | 5   | `engine/src/media/mod.rs` `Decoder::frame`, `media/web.rs` stub                                                                                                                                 | decoding blocks; the web cannot                                       | ask-and-take seam (section 4); WebCodecs driver; web runner of `moga-media`  | 2 wk                              |
-| 6   | `media::Backend::open_picture(&Path)`, `fonts.rs` (`std::fs`), `media/baked.rs` (`std::fs::read`)                                                                                               | the engine reads files itself                                         | the files seam; OPFS read-only handles on the web                            | 4 d                               |
+| 6   | `media::Backend::open_picture(&Path)`, `fonts.rs` (`std::fs`), `media/baked.rs` (`std::fs::read`)                                                                                               | the engine reads files itself                                         | the files seam: natives keep a path, the web gets OPFS read-only handles     | 4 d                               |
 | 7   | `media/baked.rs`, `media/ahead.rs` (`Instant`, `std::thread`), `Frames::workers`                                                                                                                | compiled out on wasm32, and `Instant` panics there                    | clock and work-in-parallel seams                                             | 2 d                               |
 | 8   | `engine/src/encode/mod.rs` (nothing on wasm32)                                                                                                                                                  | no export in the browser                                              | WebCodecs backend + mediabunny, asynchronous `submit` everywhere             | 2 wk                              |
 | 9   | `ops/sound-mix.ts`, `ops/sound-conform.ts` (ffmpeg), `web/src/audio-mix.ts` (Web Audio)                                                                                                         | two mixers, neither in the engine                                     | a Rust mixer; `AudioEncoder` AAC or Opus                                     | 1.5 wk                            |
