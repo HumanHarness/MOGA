@@ -45,8 +45,8 @@ The composition a new project starts with, `main` (主合成, Main in English): 
 _Avoid_: default composition, root composition, entry composition, 默认合成
 
 **Element**:
-One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment.
-_Avoid_: layer, track, item, node
+One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment. In the TSX format of 1.0 the general word for any tag in a composition: a child of the composition is a **layer**, a child of a layer a **node**.
+_Avoid_: track, item
 
 **Video element**:
 An element that plays footage from the project's media, with its own sound.
@@ -72,9 +72,17 @@ _Avoid_: picture layer, bitmap
 An element drawn by code: one of the project's components, a sandboxed page, or a captured piece of a website.
 _Avoid_: component layer, html layer, kit component, effect
 
+**Layer** (图层):
+A child of a composition: one thing in its stack (a video, picture, text, sound, camera, null, adjustment, imported composition, or a generic `<Layer>` of shapes, generators and effects), later ones drawn over earlier ones; what changes it is written inside it as nodes ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)). In the JSON documents of MOGA 0.x the word for it is element.
+_Avoid_: track, clip (for the layer itself)
+
+**Node** (节点):
+A child of a layer: a shape, text, generator, path operation or effect, evaluated in its layer's time; a node never has a time of its own ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
+_Avoid_: layer (for a node), sub-layer
+
 **Group**:
-A folder of rows in the timeline (`<Group>`), nested as deep as wanted, that draws nothing and takes no place in the stacking order: no transform, effect or time of its own; its bar runs from its earliest child's start to its latest child's end ([decision](docs/decisions/tsx-expressions.md#effects-groups-mattes-and-stacking)).
-_Avoid_: composition, precomp, layer folder; group for what moves its children together (that is a `Transform`)
+A folder of rows in the timeline (`<Group>`), nested as deep as wanted, that draws nothing and takes no place in the stacking order: no transform, effect or time of its own; its bar runs from its earliest child's start to its latest child's end ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)).
+_Avoid_: composition, precomp, layer folder; group for what moves its children together (that is a `<Layer>`)
 
 **Adjustment element**:
 An element that colour-grades everything drawn before it in its composition (exposure, contrast, saturation, white balance, curve, a LUT), mixed in by its opacity; what comes after it is drawn over it ungraded. With `to` it grades only the elements it names, wherever they are; a grade inside an element is that element's effect.

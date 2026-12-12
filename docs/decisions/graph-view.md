@@ -8,7 +8,7 @@ node-based procedural rendering, with one difference: the source stays TSX, and 
 
 - **The parameter panel** ([parameters a person can tune](gpu-engine.md#parameters-a-person-can-tune-in-what-an-ai-wrote-accepted-not-built))
   shows the few values an effect exposes, as sliders and swatches: the quick way to tune what an AI wrote.
-- **The graph view** (节点图) shows how the effect is built: each element a box, each reference a wire. It is the
+- **The graph view** (节点图) shows how the effect is built: each layer a box, each reference a wire, and inside each layer its own graph of nodes. It is the
   lower level, for changing a key step inside, the way one sometimes edits an expression and sometimes only the values
   it reads.
 
@@ -16,23 +16,32 @@ The timeline owns when (an element's time range and keyframes); the graph owns h
 
 ## What the graph shows
 
-| In the TSX                                                                    | In the graph                                                                                  |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| An element with an id                                                         | a box titled by its id, with its kind's icon                                                  |
-| `ref("a")`, `ref("a").out` as an attribute's whole value                      | a wire from `a`'s output to that input                                                        |
-| `ref`, `prop`, `size` inside an expression                                    | a wire marked "through expression"                                                            |
-| A literal                                                                     | a value on the input, dragged as in the panel                                                 |
-| Keyframes                                                                     | marks on the input; opened, the curve                                                         |
-| An expression                                                                 | one line of formula beside the input; it may be opened as a read-only graph of its operations |
-| A container's children (`Transform`, `Repeat`, `Instances`, `Solver`, `Loop`) | a region drawn around them                                                                    |
-| The order of children                                                         | the order they are drawn in, shown as one "stacking" lane                                     |
-| An element's effects (its effect children)                                    | a chain inside its box, in the order they apply                                               |
-| `matte={ref(…)}`, an adjustment's `to`                                        | wires, as any reference                                                                       |
-| A `<Group>` (a timeline folder)                                               | nothing: the graph shows data, not folders                                                    |
-| An instance of a component                                                    | a folded box; double-click opens the component's own graph                                    |
+Two levels, as the [layers and nodes](tsx-expressions.md#layers-and-nodes) decision has them
+([prototype](https://claude.ai/artifact/SGF3iTnNSEa8nNeiaXr27V)):
+
+- **A layer's graph** (shown for the selected layer): its nodes in source order, each path operation with the shapes it
+  works on under it, side inputs above their effect, ending in what the layer shows.
+- **The composition's graph**: each layer a box, in stacking order, with the references that cross layers: `prop`
+  (a Null as a controller), `parent`, `matte`, an adjustment's `to`, a sound's `level`. No picture wires, since no
+  picture crosses layers but a matte.
+
+| In the TSX                                                      | In the graph                                                                                  |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| A layer or a node with an id                                    | a box titled by its id, with its kind's icon                                                  |
+| `ref("a")`, `ref("a").out` as an attribute's whole value        | a wire from `a`'s output to that input                                                        |
+| `ref`, `prop`, `size` inside an expression                      | a wire marked "through expression"                                                            |
+| A literal                                                       | a value on the input, dragged as in the panel                                                 |
+| Keyframes                                                       | marks on the input; opened, the curve                                                         |
+| An expression                                                   | one line of formula beside the input; it may be opened as a read-only graph of its operations |
+| A region (a layer; inside it a `Repeat`, `Instances`, `Solver`) | a region drawn around them                                                                    |
+| The order of children                                           | the order they are drawn in, shown as one "stacking" lane                                     |
+| A layer's nodes                                                 | its own graph, opened from its box                                                            |
+| `matte={ref(…)}`, an adjustment's `to`                          | wires, as any reference                                                                       |
+| A `<Group>` (a timeline folder)                                 | nothing: the graph shows data, not folders                                                    |
+| An instance of a component                                      | a folded box; double-click opens the component's own graph                                    |
 
 The rules a file keeps so this is always possible (literal ids, typed outputs, regions, `when` for a switch) are in
-[tsx-expressions](tsx-expressions.md#references-one-way-to-name-another-element).
+[tsx-expressions](tsx-expressions.md#references-one-way-to-name-another-element) and [layers and nodes](tsx-expressions.md#layers-and-nodes).
 
 ## How an edit in the graph is written back
 

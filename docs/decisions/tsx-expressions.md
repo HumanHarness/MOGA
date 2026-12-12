@@ -34,34 +34,40 @@ keeps that rule, so any frame can be drawn alone, preview and export agree, and 
 
 ## References: one way to name another element
 
-Decided 2026-12-13 by VeReach with the [graph view](graph-view.md), so that a wire in the graph and a reference in an
-expression are the same thing. Three spellings, each for one kind of thing:
+Decided 2026-12-13 by VeReach with the [graph view](graph-view.md). References come in four kinds, each with its
+own reach:
 
-| Written                      | Reads                                                                          | In the graph view                  |
-| ---------------------------- | ------------------------------------------------------------------------------ | ---------------------------------- |
-| `ref("id")`, `ref("id").out` | an element's output: its main one, or a named one (`.level`, `.prev`, `.size`) | a wire from that output            |
-| `prop("id", "x", t?)`        | another element's parameter (an input), at another time too                    | a wire marked "through expression" |
-| `size("id")`                 | `ref("id").size`, kept as the short form                                       | as `ref`                           |
+| Written                                      | Reads                                                                             | Reaches                              |
+| -------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------ |
+| `in={ref("id")}`, `ref("id").out`            | a node's output (a picture, a path, points; `.prev` of a Solver)                  | nodes of the same layer only         |
+| `prop("id", "x", t?)`, `size("id")`          | another layer's or node's parameter (a Null as a controller), at another time too | anything in the same composition     |
+| `parent={ref("id")}`                         | another layer's transform, followed                                               | layers of the same composition       |
+| `ref("music").level`, `ref("music").band(k)` | a sound's loudness and bands                                                      | audio layers of the same composition |
 
+- **A picture never crosses layers**, except a track matte ([layers and nodes](#layers-and-nodes)). Several pictures put
+  together are a composition. Reading another layer's picture as numbers (`sample`) comes after 1.0, at full
+  resolution on the GPU: a reduced picture would defeat its point, and its edge cases (a layer not there at that time,
+  layers sampling each other, preview and export at different sizes) need their own design.
+- **Time is the composition's.** A reference reads what is shown at that moment of the composition: a video starting at
+  2 s whose clip starts at 0 s is at its 1 s at the composition's 3 s, through its own speed. Outside a layer's time
+  a parameter reads its value at the nearest end (first or last), keyframes and expressions alike.
 - **`ref` and `prop` are not one function.** A parameter and an output may share a name (a text's `size`), and only a
-  parameter has a value at another time. An attribute whose whole value is `ref(...)` is a plain wire; a reference
-  inside a longer expression is a wire into that expression (`t => ref("audio").level * 40 + 10`). Arithmetic stays
-  an expression: the source never spells `sin(t * 2) * 40` as elements that add and multiply.
+  parameter has a value at another time. A reference inside a longer expression is a wire into that expression
+  (`t => ref("music").level * 40 + 10`). Arithmetic stays an expression: the source never spells `sin(t * 2) * 40` as
+  nodes that add and multiply.
 - **Ids are string literals.** Never a variable, a parameter of a function of one's own, or a string put together, so
-  the compiler and the graph find every wire without running anything, and renaming an id rewrites every `ref`, `prop`
-  and `size` naming it in one edit.
-- **Outputs are typed**: Number, Vec2, Color, Path, Points, Text, Image, Mask, Field. Each kind of element declares its
-  outputs in the compiler's table of kinds. A Number goes where a Field is wanted (a constant field); a Field or a Path
-  becomes an Image only through an element that draws it. A wrong type is a compile error that names what fits there.
-- **Containers are regions.** The children of a `Transform`, `Repeat`, `Instances`, `Solver` or `Loop` are inside it; a
-  reference from outside to an element inside is a compile error, and `ref("sim").prev` (a Solver's last step) is read
-  only inside that Solver.
-- **Errors at compile time**: an unknown id (with the nearest ids), a wrong type, a reference into a region, a cycle
+  the compiler and the graph find every wire without running anything, and renaming an id rewrites every reference to
+  it in one edit.
+- **Outputs are typed**: Number, Vec2, Color, Path, Points, Text, Image. Each kind of node declares its outputs in the
+  compiler's table of kinds. A Path becomes an Image only through a fill or a stroke. A wrong type is a compile error
+  that names what fits there.
+- **Regions.** A layer, and inside it a `Repeat`, `Instances` or `Solver`, is a region: a picture reference from
+  outside into it is a compile error, and `ref("sim").prev` (a Solver's last step) is read only inside that Solver.
+- **Errors at compile time**: an unknown id (with the nearest ids), a wrong type, a reference past its reach, a cycle
   (with its path), and a value per element used where only a value per frame is allowed.
-- **Audio drives values** (decided for 1.0): `ref("music").level` (loudness, 0 to 1) and `ref("music").band(k)` (one of a
-  fixed set of frequency bands) of an audio element. They are read from an analysis of the file made once, when it is
-  imported, at the frame rate, so a value still depends only on `t` and frames stay cacheable (the analysis's hash is
-  part of the key).
+- **Audio drives values** (decided for 1.0): `level` (loudness, 0 to 1) and `band(k)` (one of a fixed set of frequency
+  bands) are read from an analysis of the file made once, when it is imported, at the frame rate, so a value still
+  depends only on `t` and frames stay cacheable (the analysis's hash is part of the key).
 
 ## Domains: how often an expression runs
 
@@ -90,50 +96,78 @@ the frame time drops and the frames stay the same.
 
 The subset only parses, it never runs, so every element and wire is found statically:
 
-- One element is one box in the graph, with an id (lint adds a missing one).
-- An effect is a child of what it changes, never a sibling wired to it ([effects](#effects-groups-mattes-and-stacking)).
+- One element is one layer or one node, with an id (lint adds a missing one).
+- An effect is a child of what it changes, never a sibling wired to it ([layers and nodes](#layers-and-nodes)).
 - `const` names, functions of one's own and `map` over written data (tiers 1 to 3) are inlined or unrolled when
   compiling; nothing else holds a value.
 - No spread attributes, computed element names or `cond && <X />`: an element shown or not says so with `when={…}`
   (tier 1), so the switch is visible in the graph too.
 - An expression is pure: it reads `t`, `p`, parameters and references only.
 
-## Effects, groups, mattes and stacking
+## Layers and nodes
 
-Decided 2026-12-13 by VeReach: an effect is written inside what it changes, as After Effects' effect controls hang on
-a layer; a wire (`ref`) is only for what crosses between elements.
+Decided 2026-12-13 by VeReach, after the [prototype](https://claude.ai/artifact/SGF3iTnNSEa8nNeiaXr27V): a composition is
+a stack of layers, as in After Effects; what changes a layer is written inside it, as a small graph of nodes.
 
-- **A group is only a folder.** `<Group>` is how the timeline folds rows: groups nest in groups, hold any number of
-  elements (several videos included), and draw nothing. A group takes no slot in the stacking order: its children
-  stack as if it were not there, in the container that holds it. It has no transform, opacity, effect or time of its
-  own; its bar in the timeline runs from its earliest child's start to its latest child's end (worked out, never
-  written), and dragging it moves every child (each one's own start and end is written). An effect put on a group is a
-  compile error that says to put it in the element it changes.
-- **What does draw as one.** A **composition** is its own file with its own size, frame rate and time (After Effects'
-  precomposition), used again elsewhere; trimming, speed or a loop over several elements makes them one. A
-  **`<Transform>`** moves, scales, fades or masks its children together and may carry effects (applied to them put
-  together, so it is drawn to an offscreen picture first; without effects it costs nothing more). It is the engine's
-  container that was called `Group` until 2026-12-13; the converter renames it.
-- **Effects nest in an element.** An **effect** (`Blur`, `Glow`, `Shader`, `Grade`, `Displace`…) is not a layer. The
-  effect children of an element are its effect stack, applied in source order, top first, as the effect controls panel
-  lists them: `<Video id="clip" …><Shader … /><Glow radius={18} /></Video>`. The video is drawn once. In the graph an
-  element's effect stack is a chain inside its box.
-- **Where an effect applies, three ways.** Inside an element or a `Transform`: that alone. As a layer of its own (an
-  adjustment, as [grading](grading.md) built it): everything under it in its composition or `Transform` (a group does
-  not stop it). As a layer with `to={[ref("a"), ref("b")]}`: only the elements named, wherever they are in the stack,
-  as if each carried it last in its own stack with the same values. The third is freer than After Effects, where an
-  adjustment applies only to what is under it; in the timeline it shows as wires from the adjustment's row.
-- **Mattes and other inputs are wires.** `matte={ref("logo")}` on any element takes any other element in its container
-  as its matte, not only the one next to it. Connecting a matte in the Studio writes `show={false}` on its source, as
-  After Effects turns off the matte layer's eye: computed, not put in the picture. The eye in the timeline adds or
-  removes that attribute. A displacement map or a second input is a wire the same way.
-- **Stacking: later in the source is on top; the timeline shows it upside down.** The source keeps the painter's order
-  of HTML, SVG, React and canvas (and of MOGA's JSON): what comes later is drawn over what came before. The timeline
-  shows the last element in the top row, as After Effects and Figma do. So "an adjustment applies to what comes before
-  it in the source" and "to every layer under it in the timeline" are the same rule. An effect stack is not turned
-  upside down: it is an order of work, not of stacking.
-- **Three views of one source**: the timeline (stacking and time), the inspector (the selected element's parameters
-  and effect stack), the [graph view](graph-view.md) (how data flows: references, mattes and `to` as wires).
+- **A file is a composition.** Using another composition is importing its file and writing its tag as a layer; the
+  compositions of a project form a graph without cycles (checked). A component is a composition that declares
+  parameters (`<LowerThird name="…" />`).
+- **The children of `<Composition>` are layers.** Their order in the source is the stacking order: later is drawn over
+  earlier, as in HTML, SVG and MOGA's JSON. The timeline shows the last one in the top row, as After Effects and Figma
+  do. There is no separate order number: dragging a layer in the timeline moves its block in the source. Ids are for
+  references and renames only.
+- **The tag is the layer's kind.** `<Video>`, `<Image>`, `<Text>`, `<Audio>`, `<Camera>`, `<Null>`, an imported
+  composition, an adjustment (`<Grade>`, or any image effect at the top level), and the generic `<Layer>`. Not
+  `<Layer type="video">`: the compiler looks up parameters, errors and completion by tag.
+- **What has its own time is only ever a layer**: a video, a sound, a composition. Nodes have no time of their own and
+  are evaluated in their layer's time. Several pictures put together are a composition (its own file), never one layer:
+  four videos in a split screen are a composition imported as one layer, with effects on it.
+- **Inside a layer, children are nodes**, evaluated in source order on the layer's current picture:
+  - a source node (a shape with a fill or stroke, text, a generator, `Instances`) is drawn over the current picture;
+  - an image effect (`Blur`, `Glow`, `Grade`, `Shadow`, a `Shader` filter) replaces the current picture with itself
+    applied to it, or to the node `in={ref("…")}` names in the same layer;
+  - a path operation (`Union`, `Subtract`, `Intersect`, `Xor`, `Morph`, `Repeat`, `Row`, `Column`, trimming) works on its
+    own children and draws the result as a source node does;
+  - the layer shows the last current picture.
+    The same tag is a layer at the top and a node inside a layer: its place says which (a `<Grade>` at the top is an
+    adjustment layer, inside a video it is that video's grade).
+- **The generic `<Layer>`** is After Effects' shape layer and more: shapes and text that move together (what the engine
+  called `Group`, and this decision briefly `Transform`, until 2026-12-13; the converter renames it), particles,
+  a shader that makes the whole picture. It holds no video, image or composition. In the timeline it is one row: opened,
+  it shows its transform (its own keyframes) and its contents (its nodes, each opened to its parameters), never
+  layers inside a layer. The inspector's Add menu offers every node a file can hold.
+- **What each layer takes** (anything else is a compile error that says where it goes):
+
+  | Layer                       | Nodes it takes                                                                                              |
+  | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+  | Video, Image, a composition | image effects only: `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter, `Displace`                          |
+  | Text                        | image effects; the per-unit animation is the text's own parameters (`unitY`, `unitOpacity`…)                |
+  | `Layer`                     | sources (shapes, text, `Path` with fill or stroke, generators, `Instances`), path operations, image effects |
+  | Audio                       | none in 1.0 (fades and filters later)                                                                       |
+  | Camera, Null                | none                                                                                                        |
+
+  For example: `<Video><Union>…</Union></Video>` is refused ("a path operation goes in a `<Layer>`"); a bare `<Path>`
+  with no fill or stroke as a layer's last node is refused ("nothing is drawn: give it a stroke or a fill");
+  `<Layer><Video /></Layer>` is refused ("a video is a layer of its own; several pictures together are a
+  composition").
+
+- **Effects on a whole composition.** Per use: nest them under its tag (`<Intro><Blur /></Intro>`), as on a video.
+  Every time it is used: an effect at the top of its own file, above every layer, is an adjustment over everything
+  below it, as After Effects' adjustment layer is. No separate output node is needed.
+- **Where an adjustment applies**: everything under it, or with `to={[ref("a"), ref("b")]}` only the layers named,
+  wherever they are (freer than After Effects).
+- **A group is only a folder.** `<Group>` folds rows in the timeline; groups nest; it draws nothing, takes no place in
+  the stacking order, and has no transform, effect or time of its own. Its bar runs from its earliest child's start to
+  its latest child's end (worked out, never written), and dragging it moves every child. An effect on a group is a
+  compile error that says to put it in what it changes.
+- **The eye is `show={false}`**: computed, not put in the picture.
+- **Mattes.** A layer's own vector mask (`mask`) is applied before its effects; its track matte (`matte={ref("logo")}`,
+  any other layer of the same composition) after its effects and transform, in the composition's space, as in After
+  Effects. Connecting a matte in the Studio turns off its source's eye. This is the one reference to another layer's
+  picture.
+- **An effect's children are its side input** (`<Displace><Noise /></Displace>`): fed to it, never drawn alone.
+- **Three views of one source**: the timeline (layers and time), the inspector (the selected layer's parameters,
+  contents and effects), the [graph view](graph-view.md) (each layer's own graph).
 
 ## When a reference breaks: the rest still draws
 
