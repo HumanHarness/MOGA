@@ -218,10 +218,12 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   by `timeline_rows`' `layer.keys`) to those with keyframes alone; a row's header has ‹, the keyframe toggle
   (`set_param { t, split }` puts one in with the value there, `{ t, remove }` takes it out) and ›, and its lane the
   value's keyframes as diamonds (`studio/features/timeline-keys.tsx`, values read with the rows by `element_params`).
-  The rows scroll; a row's right-click menu renames it and picks its label as a double press and its icon do. Still to
-  come: the number field in a key row's header, picking, moving and the popover of keyframes, a drag down a switch
-  column, the head drawn as a pentagon, the cache bar's hatching and hover, snapping on the ruler, and `locked` refused
-  by the timeline operations still to come.
+  The rows scroll; a row's right-click menu renames it and picks its label as a double press and its icon do.
+- **Then (TB7).** A key row's header has its value at the playhead as a number field (`studio/features/held-key.ts`,
+  the `key` adapter of the held values: drawn in the row and on the stage while held, written once with `set_param`, on
+  the keyframe at the playhead when the value has keyframes, where it rests when it has none). Still to come: picking,
+  moving and the popover of keyframes, a drag down a switch column, the head drawn as a pentagon, the cache bar's
+  hatching and hover, snapping on the ruler, and `locked` refused by the timeline operations still to come.
 
 ## 7. Interactions
 

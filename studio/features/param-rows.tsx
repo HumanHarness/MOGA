@@ -48,7 +48,7 @@ function colorPresets(composition: string): { title: string; items: ColorPreset[
 const isToken = (v: string) => /^\{[^{}]+\}$/.test(v);
 
 /** A number's step: its own, else one fit to its range (a hundredth of 0–1, a tenth up to 20, whole above). */
-function stepOf(x: Param) {
+export function stepOf(x: Pick<Param, 'step' | 'min' | 'max'>) {
   if (x.step) return x.step;
   const span = x.min !== undefined && x.max !== undefined ? x.max - x.min : undefined;
   return span !== undefined ? (span <= 2 ? 0.01 : span <= 20 ? 0.1 : 1) : 0.1;

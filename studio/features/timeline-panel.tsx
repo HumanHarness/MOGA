@@ -46,7 +46,7 @@ const HEAD_MAX = 520;
 const DOT = 14;
 
 /** How wide the row headers are, on this device. */
-const headWidth = scoped(260);
+const headWidth = scoped(320);
 /** What the search field holds: rows whose name has it show. */
 const query = scoped('');
 /** The row whose label colours are open to pick from (its type icon pressed), if any. */
