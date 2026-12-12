@@ -28,6 +28,9 @@
 //! (`[0.2, 0, 0, 1]`); `spring: { bounce, duration }`, `{ stiffness, damping }` or `"{md.sys.motion.spring.…}"`.
 //! A `"bezier"` segment goes through the handles `out: [seconds, value]` of the key before and `in: [-seconds,
 //! value]` of its own; `handles: "auto" | "linked" | "broken"` (written handles are broken unless it says linked).
+//! `position` keys a point moving along a path (`crate::eval::path`): `{ at, value: [x, y], path: { in: [dx, dy],
+//! out: [dx, dy] } }`, the tangents in px from the key (smooth through the points when left out); its ease, spring
+//! and `in`/`out` handles time the travel along the curve, `[seconds, fraction of the segment]`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -375,6 +378,8 @@ pub enum Value {
 pub enum Param {
     Fixed(Value),
     Keys(Vec<Key>),
+    /// a position's keys along a motion path (`position`), read as `x` and `y`
+    Path(Arc<Vec<PathKey>>),
     /// `t => 540 + 40 * sin(t * 2)`: drawn every frame, shown in the timeline, not draggable
     Expr(Program),
     /// inside a component: a string or colour parameter, by its index, filled in by each instance
@@ -724,6 +729,10 @@ impl Expr {
 /// Keys and how a segment eases into its key are the engine's one key model (`crate::eval::keys`): what the source
 /// writes compiles to it, and the timeline edits it.
 pub use crate::eval::keys::{Ease, Handle, HandleMode, Key};
+pub use crate::eval::path::{PathKey, sample_path};
+
+/// A position key's point and its spatial tangents (in, out), parsed beside its timing.
+type PathPoint = ([f64; 2], Option<[f64; 2]>, Option<[f64; 2]>);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what each element takes
@@ -732,6 +741,8 @@ pub use crate::eval::keys::{Ease, Handle, HandleMode, Key};
 #[serde(rename_all = "lowercase")]
 pub enum Type {
     Number,
+    /// a position moving along a motion path: keys of points, see `crate::eval::path`
+    Motion,
     String,
     Color,
     Bool,
@@ -765,6 +776,8 @@ const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) 
 const PLACE: &[Spec] = &[
     p("x", Type::Number, true, None),
     p("y", Type::Number, true, None),
+    // x and y together, moving along a path with its own tangents (keys only; a still position is x and y)
+    p("position", Type::Motion, true, None),
     p("rotate", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
     // a stretch along its own x or y, on top of scale
@@ -2024,6 +2037,26 @@ impl Compiler<'_, '_> {
                 props.insert(spec.name, param);
             }
         }
+        // a position and its own x or y would say two things about one place
+        if props.contains_key("position") {
+            for side in ["x", "y"] {
+                if props.contains_key(side) {
+                    let span = e.opening_element.attributes.iter().find_map(|a| match a {
+                        JSXAttributeItem::Attribute(a) if attr_name(a) == side => Some(a.span),
+                        _ => None,
+                    });
+                    let el = id.clone().unwrap_or_default();
+                    self.error(
+                        "position-and-xy",
+                        &format!("`{side}` and `position` both place this element; a position moving along a path holds x and y"),
+                        span.unwrap_or(e.opening_element.span),
+                        Some(&el),
+                        Some(side),
+                        Some(format!("remove `{side}`, or key it inside `position` as value: [x, y]")),
+                    );
+                }
+            }
+        }
         (id, props)
     }
 
@@ -2198,6 +2231,9 @@ impl Compiler<'_, '_> {
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
                 self.color_keys(arr, spec, el)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Motion => {
+                self.keys(arr, spec, el, path)
             }
             Expression::ArrayExpression(arr) if spec.ty == Type::Points => {
                 let mut out = vec![];
@@ -2630,6 +2666,9 @@ impl Compiler<'_, '_> {
 
     fn keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         let mut keys = vec![];
+        // a position's keys: each one's point and spatial tangents, beside its timing in `keys`
+        let motion = spec.ty == Type::Motion;
+        let mut points: Vec<PathPoint> = vec![];
         let mut ok = true;
         for (i, item) in arr.elements.iter().enumerate() {
             let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) else {
@@ -2646,6 +2685,7 @@ impl Compiler<'_, '_> {
             };
             let (mut at, mut value, mut ease) = (None, None, Ease::Linear);
             let (mut input, mut out, mut mode) = (None, None, None);
+            let (mut point, mut path_in, mut path_out) = (None, None, None);
             for prop in &o.properties {
                 let ObjectPropertyKind::ObjectProperty(prop) = prop else {
                     self.error(
@@ -2663,6 +2703,65 @@ impl Compiler<'_, '_> {
                 let v = unparen(&prop.value);
                 let kp = format!("{path}/keys/{i}/{key}");
                 match key.as_str() {
+                    "value" if motion => match self.pair(v, &kp) {
+                        Some(xy) => {
+                            point = Some(xy);
+                            value = Some(0.0);
+                        }
+                        None => {
+                            self.error(
+                                "not-literal",
+                                "a position key's `value` is a point: [x, y]",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                        }
+                    },
+                    "path" if motion => {
+                        let Expression::ObjectExpression(po) = v else {
+                            self.error(
+                                "not-literal",
+                                "a key's path is its tangents: { in: [dx, dy], out: [dx, dy] }",
+                                v.span(),
+                                Some(el),
+                                Some(spec.name),
+                                None,
+                            );
+                            ok = false;
+                            continue;
+                        };
+                        for pp in &po.properties {
+                            let ObjectPropertyKind::ObjectProperty(pp) = pp else {
+                                continue;
+                            };
+                            let side = key_name(&pp.key);
+                            let pv = unparen(&pp.value);
+                            match (side.as_str(), self.pair(pv, &format!("{kp}/{side}"))) {
+                                ("in", Some(xy)) => path_in = Some(xy),
+                                ("out", Some(xy)) => path_out = Some(xy),
+                                ("in" | "out", None) => {
+                                    self.error("not-literal", &format!("a path's `{side}` tangent is [dx, dy] in px from the key"), pv.span(), Some(el), Some(spec.name), None);
+                                    ok = false;
+                                }
+                                (other, _) => {
+                                    let suggestion = closest(other, &["in", "out"])
+                                        .map(|n| format!("did you mean `{n}`?"));
+                                    self.error(
+                                        "unknown-prop",
+                                        &format!("a key's path has no `{other}`"),
+                                        pp.key.span(),
+                                        Some(el),
+                                        Some(spec.name),
+                                        suggestion,
+                                    );
+                                    ok = false;
+                                }
+                            }
+                        }
+                    }
                     "at" | "value" => match number(v) {
                         Some(n) => {
                             self.out.editable.push(Editable {
@@ -2762,6 +2861,7 @@ impl Compiler<'_, '_> {
                     key.input = input.unwrap_or_default();
                     key.out = out.unwrap_or_default();
                     keys.push(key);
+                    points.push((point.unwrap_or_default(), path_in, path_out));
                 }
                 _ => {
                     // no start read from "wherever it was": every key says where and what
@@ -2800,7 +2900,45 @@ impl Compiler<'_, '_> {
             );
             return None;
         }
+        if motion {
+            let path = keys
+                .into_iter()
+                .zip(points)
+                .map(|(k, (value, path_in, path_out))| PathKey {
+                    at: k.at,
+                    value,
+                    ease: k.ease,
+                    mode: k.mode,
+                    input: k.input,
+                    out: k.out,
+                    path_in,
+                    path_out,
+                })
+                .collect();
+            return ok.then(|| Param::Path(Arc::new(path)));
+        }
         ok.then_some(Param::Keys(keys))
+    }
+
+    /// `[a, b]` of number literals, each editable at `{path}/0` and `{path}/1`.
+    fn pair(&mut self, x: &Expression, path: &str) -> Option<[f64; 2]> {
+        let Expression::ArrayExpression(a) = x else {
+            return None;
+        };
+        let items: Vec<&Expression> = a
+            .elements
+            .iter()
+            .filter_map(|e| e.as_expression())
+            .collect();
+        if items.len() != 2
+            || a.elements.len() != 2
+            || !items.iter().all(|e| number(unparen(e)).is_some())
+        {
+            return None;
+        }
+        let x0 = self.editable_number(unparen(items[0]), format!("{path}/0"))?;
+        let x1 = self.editable_number(unparen(items[1]), format!("{path}/1"))?;
+        Some([x0, x1])
     }
 
     /// A number literal written where the timeline may drag it: recorded with its path so write-back finds it.
@@ -3129,6 +3267,7 @@ fn type_name(t: Type) -> &'static str {
         Type::Bool => "true or false",
         Type::PathData => "SVG path data",
         Type::Points => "a list of points, [x, y] or [x, y, z]",
+        Type::Motion => "position keys: [{ at, value: [x, y] }]",
         Type::Align => "alignment",
         Type::Blend => "blend mode",
         Type::Mask => "mask mode",
@@ -3810,6 +3949,9 @@ impl Node {
 
     fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
         let at = at.into();
+        if let ("x" | "y", Some(Param::Path(keys))) = (k, self.props.get("position")) {
+            return sample_path(keys, at.t)[(k == "y") as usize];
+        }
         match self.props.get(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
             Some(Param::Keys(keys)) => sample(keys, at.t),
@@ -3905,7 +4047,7 @@ impl Node {
             match p {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg,
-                Param::Keys(_) | Param::Arg(_) => false,
+                Param::Keys(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
         *self.memo.0.get_or_init(|| {
@@ -5068,6 +5210,69 @@ export default (
         );
         assert!(codes.iter().any(|c| c.0 == "out-of-range"), "{codes:?}");
         assert!(codes.iter().any(|c| c.0 == "bad-ease"), "{codes:?}");
+    }
+
+    #[test]
+    fn a_position_moves_along_its_path() {
+        let keys = r#"[
+              { at: 0, value: [200, 540] },
+              { at: 1, value: [960, 300], ease: "outCubic", path: { in: [-200, 200] } },
+            ]"#;
+        let src = FILM.replace("x={960} y={540}", &format!("position={{{keys}}}"));
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.as_ref().unwrap();
+        let card = comp.nodes.iter().find(|n| n.id == "card").unwrap();
+        let Some(Param::Path(path)) = card.props.get("position") else {
+            panic!("no path")
+        };
+        assert_eq!(path[1].path_in, Some([-200.0, 200.0]));
+        assert_eq!(
+            (card.num("x", 0.0, 0.0), card.num("y", 0.0, 0.0)),
+            (200.0, 540.0)
+        );
+        assert!(
+            (card.num("x", 1.0, 0.0) - 960.0).abs() < 1e-6
+                && (card.num("y", 1.0, 0.0) - 300.0).abs() < 1e-6
+        );
+        // off the straight line, on the side its tangent pulls it
+        let (x, y) = (
+            card.num("x", 0.5, 0.0) - 200.0,
+            card.num("y", 0.5, 0.0) - 540.0,
+        );
+        let off = (760.0 * y - -240.0 * x) / 760f64.hypot(240.0);
+        assert!(off > 1.0, "{off}");
+
+        let paths: Vec<&str> = out.editable.iter().map(|e| e.path.as_str()).collect();
+        for p in [
+            "card/position/keys/1/value/0",
+            "card/position/keys/1/path/in/1",
+            "card/position/keys/1/at",
+        ] {
+            assert!(paths.contains(&p), "{p} in {paths:?}");
+        }
+        let edited = write_back(&src, "card/position/keys/1/path/in/1", 80.0).unwrap();
+        assert!(edited.contains("path: { in: [-200, 80] }"));
+    }
+
+    #[test]
+    fn a_position_and_its_own_x_is_an_error() {
+        let src = FILM.replace(
+            "x={960} y={540}",
+            "x={960} position={[{ at: 0, value: [0, 0] }, { at: 1, value: [10, 0] }]}",
+        );
+        let out = compile(&src);
+        let codes: Vec<_> = out.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, ["position-and-xy"]);
+        let src = FILM.replace(
+            "x={960} y={540}",
+            "position={[{ at: 0, value: [0, 0], path: { up: [1, 2] } }, { at: 1, value: 4 }]}",
+        );
+        let codes: Vec<_> = compile(&src).diagnostics.iter().map(|d| d.code).collect();
+        assert!(
+            codes.contains(&"unknown-prop") && codes.contains(&"not-literal"),
+            "{codes:?}"
+        );
     }
 
     #[test]

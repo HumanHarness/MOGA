@@ -5,9 +5,11 @@
 //!
 //! - [`ease`]: springs, CSS cubic beziers, the named curves
 //! - [`keys`]: a keyframed number at `t` (hold, linear, smooth, bezier; handles; the presets)
+//! - [`path`]: a position along a motion path, its timing kept apart from its curve
 
 pub mod ease;
 pub mod keys;
+pub mod path;
 
 #[cfg(test)]
 mod golden;
