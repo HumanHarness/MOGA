@@ -231,6 +231,8 @@ pub struct Painter {
     outlines: HashMap<GlyphKey, Arc<BezPath>>,
     /// Where pictures and video frames come from; none draws their boxes only.
     pub media: Option<media::Media>,
+    /// how many ops and segments the last frame had: the next is made that roomy, not grown as it goes
+    room: (usize, usize),
 }
 
 impl Painter {
@@ -248,6 +250,7 @@ impl Painter {
             layout: LayoutContext::new(),
             outlines: HashMap::new(),
             media: None,
+            room: (0, 0),
         }
     }
 
@@ -308,12 +311,18 @@ impl Painter {
             width: frame.width.round() as u32,
             height: frame.height.round() as u32,
             ground: frame.ground.as_deref().and_then(color).unwrap_or([0.0; 4]),
+            ops: Vec::with_capacity(self.room.0.max(frame.items.len())),
+            segments: Vec::with_capacity(self.room.1),
             ..Default::default()
         };
         let mut tally = Tally::default();
         // a standard library path drawn more than once this frame is flattened once: (path, stroke width, scale
         // bucket) → its fill and stroke ranges, in the path's own units
-        let mut shared: HashMap<(usize, u64, i32), ((u32, u32), (u32, u32))> = HashMap::new();
+        let mut shared: HashMap<
+            (usize, u64, i32),
+            ((u32, u32), (u32, u32)),
+            std::hash::BuildHasherDefault<format::Fx>,
+        > = HashMap::default();
         // the matrices pushed so far, innermost last, and whether each opened a layer to close with it
         let mut stack: Vec<(Affine, bool)> = vec![(Affine::IDENTITY, false)];
         let locale = frame.lang.as_deref();
@@ -788,6 +797,7 @@ impl Painter {
             }
         }
         tally.segments = out.segments.len();
+        self.room = (out.ops.len(), out.segments.len());
         (out, tally)
     }
 
