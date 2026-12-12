@@ -7,6 +7,11 @@ import path from 'node:path';
 import { home } from '../ops/projects.ts';
 import { writeFileAtomic } from '../ops/write-atomic.ts';
 
+/** The custom services after the first (`custom`): a person may keep several OpenAI-compatible addresses (a model on
+ * each of two computers of their network, and one in the cloud), each with its own key and model. */
+export const MORE_CUSTOM_IDS = ['custom-2', 'custom-3', 'custom-4', 'custom-5', 'custom-6', 'custom-7', 'custom-8', 'custom-9'] as const;
+/** A custom service: `custom` or one after it. */
+export const isCustom = (id: string | undefined | null) => id === 'custom' || (MORE_CUSTOM_IDS as readonly string[]).includes(id ?? '');
 export type ProviderId =
   | 'deepseek'
   | 'opencode-go'
@@ -27,7 +32,8 @@ export type ProviderId =
   | 'fireworks'
   | 'ollama'
   | 'lmstudio'
-  | 'custom';
+  | 'custom'
+  | (typeof MORE_CUSTOM_IDS)[number];
 export type Provider = {
   id: ProviderId;
   label: string;
@@ -231,19 +237,67 @@ export const PROVIDERS: Provider[] = [
   { id: 'lmstudio', label: 'LM Studio（本机）', url: 'http://localhost:1234/v1', models: [], browser: true, local: true, openList: true },
   { id: 'custom', label: '自定义（OpenAI 兼容）', url: '', models: [], browser: true },
 ];
-export const providerOf = (id: string): Provider | undefined => PROVIDERS.find((p) => p.id === id);
+const CUSTOM = PROVIDERS.find((p) => p.id === 'custom')!;
+/** A service by id: one of PROVIDERS, or a custom one after the first (`custom-2` …), which is `custom` under its id. */
+export const providerOf = (id: string): Provider | undefined =>
+  PROVIDERS.find((p) => p.id === id) ?? (isCustom(id) ? { ...CUSTOM, id: id as ProviderId } : undefined);
 
 export type ProviderSettings = {
   /** The provider the `api` engine runs on. */
   active?: ProviderId;
   keys: Partial<Record<ProviderId, string>>;
   models: Partial<Record<ProviderId, string>>;
-  /** The custom provider's base URL. */
+  /** The first custom provider's base URL. */
   url?: string;
+  /** The base URLs of the custom providers after the first, by id (`custom-2` …). */
+  urls?: Partial<Record<ProviderId, string>>;
   /** Model ids added by hand, per service: ones it takes but does not list (a custom service with no model list, or a
    * model a service's list leaves out). Listed with its own models everywhere a model is picked. */
   added?: Partial<Record<ProviderId, string[]>>;
 };
+
+/** A custom service's base URL ('' for any other, or one with none yet). */
+export const customUrl = (id: string, s: ProviderSettings): string =>
+  id === 'custom' ? (s.url ?? '') : isCustom(id) ? (s.urls?.[id as ProviderId] ?? '') : '';
+/** Sets (or, with '', clears) a custom service's base URL. */
+export function setCustomUrl(s: ProviderSettings, id: string, url: string) {
+  if (id === 'custom') s.url = url;
+  else if (isCustom(id)) {
+    s.urls = { ...s.urls, [id]: url };
+    if (!url) delete s.urls[id as ProviderId];
+    if (!Object.keys(s.urls).length) delete s.urls;
+  }
+}
+/** Every service a person can set up, in order: PROVIDERS, the custom ones after the first that have an address, then
+ * (once every custom one has an address) the next free one, to add another. A custom one with an address is named by
+ * its host, so several stand apart. */
+export function services(s: ProviderSettings): Provider[] {
+  const more = MORE_CUSTOM_IDS.filter((id) => customUrl(id, s));
+  const next = customUrl('custom', s) ? MORE_CUSTOM_IDS.find((id) => !customUrl(id, s)) : undefined;
+  return [...PROVIDERS, ...[...more, ...(next ? [next] : [])].map((id) => providerOf(id)!)].map((p) => named(p, s));
+}
+/** A service as a person reads it: a custom one with an address named by its host. */
+function named(p: Provider, s: ProviderSettings): Provider {
+  const at = customUrl(p.id, s);
+  return isCustom(p.id) && at ? { ...p, label: `自定义 · ${hostOf(at)}` } : p;
+}
+function hostOf(url: string) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+/** Forgets a custom service: its address, key, model and models added by hand. The active service, when it was that
+ * one, becomes another custom one with an address, else none. */
+export function forgetCustom(s: ProviderSettings, id: ProviderId) {
+  setCustomUrl(s, id, '');
+  delete s.keys[id];
+  delete s.models[id];
+  if (s.added) delete s.added[id];
+  if (s.active === id) s.active = (['custom', ...MORE_CUSTOM_IDS] as ProviderId[]).find((c) => customUrl(c, s));
+  if (!s.active) delete s.active;
+}
 
 /** The model ids added by hand for a service (ProviderSettings.added). */
 export const addedModels = (p: Provider, s: ProviderSettings): string[] => s.added?.[p.id] ?? [];
@@ -293,8 +347,8 @@ export function webBlocked(e: unknown, url: string): Error | null {
   return new Error(`网页版连不上 ${host}：这个服务不允许网页直接访问（CORS）。请用桌面版 MOGA，或换一家服务。`);
 }
 export function endpoint(p: Provider, s: ProviderSettings): string {
-  const own = p.id === 'custom' ? (s.url ?? '') : p.url;
-  return (route.via?.(p) ?? (p.id === 'custom' ? viaKnown(own) : null) ?? own).replace(/\/$/, '');
+  const own = isCustom(p.id) ? customUrl(p.id, s) : p.url;
+  return (route.via?.(p) ?? (isCustom(p.id) ? viaKnown(own) : null) ?? own).replace(/\/$/, '');
 }
 
 /** On the web, a custom address that is a listed service's (ModelArts MaaS's address pasted as a custom one) goes
@@ -327,7 +381,7 @@ export function keyOf(p: Provider, s: ProviderSettings): string | undefined {
 }
 /** It needs no key: a server on this computer, or a custom one at a plain-http address, which is a server on the
  * person's own network (Ollama or LM Studio on another computer, reached from a phone); a key given is still sent. */
-export const keyless = (p: Provider, s: ProviderSettings) => !!p.local || (p.id === 'custom' && /^http:\/\//i.test(s.url ?? ''));
+export const keyless = (p: Provider, s: ProviderSettings) => !!p.local || (isCustom(p.id) && /^http:\/\//i.test(customUrl(p.id, s)));
 /** Whether a provider can be called as things stand: a key, or none needed. */
 export const hasKey = (p: Provider, s: ProviderSettings) => !!(keyless(p, s) || keyOf(p, s));
 
@@ -338,7 +392,8 @@ export type Need = 'service' | 'key' | 'url' | 'model';
 /** The provider the `api` engine would use now, with its key and model, or what it still needs (`need`) and why. */
 export function active(s = readProviders(), id?: string): Active | { missing: string; need: Need } {
   // a conversation may name another service with a key than the one Settings made active (the composer's API models)
-  const p = (id ?? s.active) && providerOf((id ?? s.active)!);
+  const found = (id ?? s.active) && providerOf((id ?? s.active)!);
+  const p = found ? named(found, s) : undefined;
   if (!p) return { missing: '还没选模型服务：在设置里选一家，填上 key', need: 'service' };
   const key = keyOf(p, s) ?? (keyless(p, s) ? p.id : undefined);
   if (!key) return { missing: `${p.label} 还没有 key`, need: 'key' };
@@ -416,7 +471,7 @@ export async function serviceModels(
   // …/openai/v1 and lists at /v1/models on the same host
   const also = p.listAlso && base.endsWith(p.listAlso.from) ? [base.slice(0, -p.listAlso.from.length) + p.listAlso.to] : [];
   // a custom one's beside it on its own host, through the relay when that host is a listed service's (viaKnown)
-  const beside = p.id === 'custom' ? siblings((s.url ?? '').replace(/\/$/, '')).map((x) => viaKnown(x) ?? x) : [];
+  const beside = isCustom(p.id) ? siblings(customUrl(p.id, s).replace(/\/$/, '')).map((x) => viaKnown(x) ?? x) : [];
   const lists = [base, ...also, ...beside];
   for (const at of lists) {
     const all = await readList(p, at, headers, signal);
@@ -451,7 +506,7 @@ async function readList(p: Provider, base: string, headers: Record<string, strin
     } catch (e) {
       if (signal?.aborted) throw e;
       // a custom service the web version cannot reach: said, not taken for one with no list
-      const blocked = p.id === 'custom' ? webBlocked(e, base) : null;
+      const blocked = isCustom(p.id) ? webBlocked(e, base) : null;
       if (blocked) throw blocked;
       return 'unreachable'; // a local server that is not running, or no network
     }
