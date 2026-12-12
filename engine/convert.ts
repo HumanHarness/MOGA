@@ -390,7 +390,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
           const a = A(k, name, d, N(k, d));
           if (a) units.push(a);
         }
-        if (varies('char:fontWeight')) why('unit weight');
+        // a weight wave: each unit at its own weight, unset units at the text's
+        const base = Number(p0.fontWeight) || 700;
+        const wave = A('char:fontWeight', 'unitWeight', base, N('char:fontWeight', base));
+        if (wave) units.push(wave);
       }
       const a = [
         A('fontSize', 'size', 16),
