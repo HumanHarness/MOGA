@@ -197,11 +197,12 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
       attr('lens', (n) => Number(p(n).lens) || 0, n0, n1, fps, g.start, 0),
       attr('zoom', (n) => (p(n).zoom === undefined ? 1 : Number(p(n).zoom)), n0, n1, fps, g.start, 1),
       attr('roll', (n) => Number(p(n).roll) || 0, n0, n1, fps, g.start, 0),
+      attr('aperture', (n) => Number(p(n).aperture) || 0, n0, n1, fps, g.start, 0),
+      attr('focus', (n) => Number(p(n).focus) || 0, n0, n1, fps, g.start, 0),
     ].filter(Boolean);
     const shutter = Number(p(n0).motionBlur) || 0;
     if (shutter) a.push(`shutter={${num(shutter)}}`);
     w.line(depth, `<Camera id="camera" ${a.join(' ')} />`);
-    if (Number(cam.props.aperture)) w.missing.push({ id: '@camera', why: 'depth of field (aperture)' });
   }
   const layers = new Map(g.layers.map((l) => [l.id, l]));
   const groups = new Map(c.groups.map((x) => [x.id, x]));
@@ -247,6 +248,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     A('scale', 'scale', 1),
     A('opacity', 'opacity', 1, (n) => Math.max(0, Math.min(1, N('opacity', 1)(n)))),
     A('z'),
+    A('blur'),
   ]);
   if (l.fixed) place.push('fixed');
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
@@ -257,7 +259,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     for (let n = n0; n <= n1; n++) if (P(n)[k] !== v) return true;
     return false;
   };
-  if (varies('blur') || Number(p0.blur) > 0.05) why('blur');
   // clip: the element shows only inside a rounded box in its container's space (clipX, clipY its centre), when the
   // box has an area; a mask of that box
   const clipped = (n: number) => !!(Number(P(n).clipW) && Number(P(n).clipH));
@@ -329,11 +330,11 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
           ['char:opacity', 'unitOpacity', 1],
           ['char:y', 'unitY', 0],
           ['char:scale', 'unitScale', 1],
+          ['char:blur', 'unitBlur', 0],
         ] as const) {
           const a = A(k, name, d, N(k, d));
           if (a) units.push(a);
         }
-        if (varies('char:blur')) why('unit blur');
         if (varies('char:fontWeight')) why('unit weight');
       }
       const a = [

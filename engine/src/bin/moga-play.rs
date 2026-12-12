@@ -159,6 +159,7 @@ impl App {
             0,
             moga_gpu::scene::Item::Push {
                 streak: None,
+                blur: 0.0,
                 matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,

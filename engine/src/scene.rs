@@ -198,6 +198,9 @@ pub enum Item {
         /// as a shutter open while it moved
         #[serde(default, skip_serializing_if = "Option::is_none")]
         streak: Option<[f64; 2]>,
+        /// Gaussian blur, standard deviation in its own units (CSS `filter: blur()`)
+        #[serde(default)]
+        blur: f64,
     },
     /// ends a masked push's mask; its content follows
     MaskEnd,
@@ -235,4 +238,7 @@ pub struct UnitLook {
     pub dy: f64,
     pub scale: f64,
     pub opacity: f64,
+    /// Gaussian blur, σ in the text's units
+    #[serde(default)]
+    pub blur: f64,
 }

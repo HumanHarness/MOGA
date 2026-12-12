@@ -72,6 +72,8 @@ pub enum Op {
         mask: Option<scene::MaskMode>,
         /// motion blur, in screen pixels
         streak: Option<[f32; 2]>,
+        /// Gaussian blur, standard deviation in screen pixels (0 none)
+        blur: f32,
     },
     /// a masked push's mask is done; what follows is its content
     MaskEnd,
@@ -226,23 +228,32 @@ impl Painter {
                     blend,
                     mask,
                     streak,
+                    blur,
                 } => {
                     let m = parent * Affine::new(*matrix);
+                    // in screen pixels, scaled as the layer is
+                    let blur = {
+                        let k = m.as_coeffs();
+                        (*blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32
+                    };
+                    let blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
                     // in screen pixels: the move turned and scaled as the container is
-                    let streak = streak.map(|[dx, dy]| {
-                        let k = parent.as_coeffs();
-                        [
-                            (k[0] * dx + k[2] * dy) as f32,
-                            (k[1] * dx + k[3] * dy) as f32,
-                        ]
-                    })
-                    .filter(|[x, y]| x.hypot(*y) >= 1.0);
+                    let streak = streak
+                        .map(|[dx, dy]| {
+                            let k = parent.as_coeffs();
+                            [
+                                (k[0] * dx + k[2] * dy) as f32,
+                                (k[1] * dx + k[3] * dy) as f32,
+                            ]
+                        })
+                        .filter(|[x, y]| x.hypot(*y) >= 1.0);
                     // a layer only where it changes something: each one costs a pass and a texture
                     let opens = *opacity < 1.0
                         || clip.is_some()
                         || *blend != scene::LayerBlend::Normal
                         || mask.is_some()
-                        || streak.is_some();
+                        || streak.is_some()
+                        || blur > 0.0;
                     if opens {
                         out.ops.push(Op::Push {
                             opacity: opacity.clamp(0.0, 1.0) as f32,
@@ -250,6 +261,7 @@ impl Painter {
                             blend: *blend,
                             mask: *mask,
                             streak,
+                            blur,
                         });
                     }
                     stack.push((m, opens));
@@ -646,6 +658,8 @@ impl Painter {
             }
             out
         };
+        // the blur of the layer the glyphs are going into now (0: none open)
+        let mut soft = 0.0f32;
         for line in layout.lines() {
             let lw = line.metrics().advance as f64;
             let first = line.items().find_map(|i| match i {
@@ -703,6 +717,7 @@ impl Painter {
                     }
                     let mut at = m * Affine::translate((g.x as f64 + dx, g.y as f64));
                     let mut opacity = place.opacity.min(1.0);
+                    let mut blur = 0.0f32;
                     if let Some(&(byte, adv)) = starts.get(gi)
                         && let Some(look) = unit_of
                             .get(byte)
@@ -717,9 +732,29 @@ impl Painter {
                             * Affine::scale(look.scale)
                             * Affine::translate((-cx, -cy));
                         opacity *= look.opacity.clamp(0.0, 1.0);
+                        let k = m.as_coeffs();
+                        blur = (look.blur * (k[0] * k[3] - k[1] * k[2]).abs().sqrt()) as f32;
+                        blur = if blur >= 0.25 { blur.min(200.0) } else { 0.0 };
                     }
                     if opacity <= 0.0 {
                         continue;
+                    }
+                    // glyphs in a row as soft as one another share one blurred layer
+                    if blur != soft {
+                        if soft > 0.0 {
+                            out.ops.push(Op::Pop);
+                        }
+                        if blur > 0.0 {
+                            out.ops.push(Op::Push {
+                                opacity: 1.0,
+                                clip: None,
+                                blend: scene::LayerBlend::Normal,
+                                mask: None,
+                                streak: None,
+                                blur,
+                            });
+                        }
+                        soft = blur;
                     }
                     let f = flatten(&(at * (*outline).clone()), &mut out.segments);
                     out.ops.push(Op::Path(PathPrim {
@@ -733,6 +768,9 @@ impl Painter {
                     }));
                 }
             }
+        }
+        if soft > 0.0 {
+            out.ops.push(Op::Pop);
         }
     }
 }

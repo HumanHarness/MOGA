@@ -40,7 +40,7 @@ struct LayerPrim {
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
   clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
-  streak: vec4<f32>,  // motion blur: the move in px, copies along it
+  streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -208,6 +208,27 @@ fn layer_color(in: Out) -> vec4<f32> {
     }
   }
   return sum / f32(n) * k;
+}
+
+// One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
+@fragment
+fn blur_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let n = i32(l.streak.w);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let s = l.streak.z;
+  var sum = vec4(0.0);
+  var total = 0.0;
+  for (var i = -n; i <= n; i++) {
+    let d = l.streak.xy * f32(i);
+    let w = exp(-dot(d, d) / (2.0 * s * s));
+    total += w;
+    let at = vec2<i32>(floor(in.pos.xy + d));
+    if (all(at >= vec2(0)) && all(at < size)) {
+      sum += textureLoad(layer_tex, at, 0) * w;
+    }
+  }
+  return sum / total;
 }
 
 @fragment

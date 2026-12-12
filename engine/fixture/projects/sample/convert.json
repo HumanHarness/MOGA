@@ -8,16 +8,6 @@
       "why": "unit weight"
     },
     {
-      "composition": "el-logo-charge",
-      "id": "tagline",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-type-name-hold",
-      "id": "kick",
-      "why": "unit blur"
-    },
-    {
       "composition": "el-panel-vague-hold",
       "id": "in-t0",
       "why": "typing (drawn whole)"
@@ -33,46 +23,11 @@
       "why": "typing (drawn whole)"
     },
     {
-      "composition": "el-panel-vague-hold",
-      "id": "cap",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-panel-vague-hold",
-      "id": "cap2",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-panel-repeat",
-      "id": "q1",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-panel-repeat",
-      "id": "q2",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-ch1",
-      "id": "sub",
-      "why": "unit blur"
-    },
-    {
       "composition": "el-panel-chat",
       "id": "in-t",
       "why": "typing (drawn whole)"
     },
     {
-      "composition": "el-panel-chat",
-      "id": "st-s2",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-ch2",
-      "id": "sub",
-      "why": "unit blur"
-    },
-    {
       "composition": "el-panel-circle",
       "id": "fb-up",
       "why": "component <m3e-icon-button>"
@@ -88,36 +43,6 @@
       "why": "typing (drawn whole)"
     },
     {
-      "composition": "el-ch3",
-      "id": "sub",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-panel-review",
-      "id": "st-s",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-type-lint",
-      "id": "h",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "f3",
-      "why": "blur"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "f2",
-      "why": "blur"
-    },
-    {
-      "composition": "el-panel-taste",
-      "id": "f1",
-      "why": "blur"
-    },
-    {
       "composition": "el-panel-taste",
       "id": "fb-up",
       "why": "component <m3e-icon-button>"
@@ -131,21 +56,6 @@
       "composition": "el-panel-taste",
       "id": "fb-fn",
       "why": "typing (drawn whole)"
-    },
-    {
-      "composition": "el-ch4",
-      "id": "sub",
-      "why": "unit blur"
-    },
-    {
-      "composition": "el-outro",
-      "id": "made",
-      "why": "unit blur"
-    },
-    {
-      "composition": "moga-promo",
-      "id": "@camera",
-      "why": "depth of field (aperture)"
     },
     {
       "composition": "moga-promo",

@@ -675,6 +675,8 @@ const PLACE: &[Spec] = &[
     p("fixed", Type::Bool, false, None),
     // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
     p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
+    // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
+    p("blur", Type::Number, true, Some((0.0, 1e3))),
 ];
 const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
 const DRAW: [Spec; 6] = [
@@ -789,13 +791,14 @@ const TEXT: &[Spec] = &[
     p("w", Type::Number, false, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
-    // a text animator: split into "chars" or "words", each unit reads unitY, unitScale and unitOpacity `stagger`
+    // a text animator: split into "chars" or "words", each unit reads unitY, unitScale, unitOpacity and unitBlur `stagger`
     // seconds after the one before
     p("split", Type::Split, false, None),
     p("stagger", Type::Number, false, Some((-60.0, 60.0))),
     p("unitY", Type::Number, true, None),
     p("unitScale", Type::Number, true, Some((0.0, 100.0))),
     p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
+    p("unitBlur", Type::Number, true, Some((0.0, 1e3))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -2770,6 +2773,10 @@ pub struct Cam {
     pub roll: f64,
     /// how long its shutter is open, in degrees of a frame (0: no motion blur)
     pub shutter: f64,
+    /// depth of field: the blur (px) of something infinitely far when the focus is at life size
+    pub aperture: f64,
+    /// the depth in focus
+    pub focus: f64,
 }
 
 impl Cam {
@@ -2888,6 +2895,7 @@ impl Node {
                     dy: self.num("unitY", at, 0.0),
                     scale: self.num("unitScale", at, 1.0),
                     opacity: self.num("unitOpacity", at, 1.0),
+                    blur: self.num("unitBlur", at, 0.0),
                 }
             })
             .collect()
@@ -2904,7 +2912,9 @@ impl Node {
             (own, t.cam_prev.or(t.cam))
         } else {
             match (t.cam, t.cam_prev) {
-                (Some(cam), Some(prev)) if !self.bool("fixed") && (self.kind != Kind::Group || self.placed()) => {
+                (Some(cam), Some(prev))
+                    if !self.bool("fixed") && (self.kind != Kind::Group || self.placed()) =>
+                {
                     (cam.shutter, Some(prev))
                 }
                 _ => return None,
@@ -2924,6 +2934,39 @@ impl Node {
         // as the stage: a streak longer than 300 px is cut to it
         let k = (300.0 / len).min(1.0);
         Some([dx * k, dy * k])
+    }
+
+    /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
+    /// that sees it (core/depth.ts lensBlur; a flat camera blurs `aperture` px for each unit of z away from focus).
+    fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
+        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+            return 0.0;
+        }
+        let own = self.num("blur", t, 0.0);
+        let own = if own > 0.0 {
+            own * self.place(t).scale.abs()
+        } else {
+            0.0
+        };
+        let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
+        let z = self.num("z", t, 0.0);
+        let lens = match (t.cam, flat) {
+            (Some(cam), _) if seen && cam.aperture > 0.0 => {
+                let d = cam.lens + cam.z - z;
+                let df = cam.lens + cam.z - cam.focus;
+                if d <= 0.0 || df <= 0.0 {
+                    120.0
+                } else {
+                    (cam.aperture * cam.lens * (1.0 / d - 1.0 / df).abs()).min(120.0)
+                }
+            }
+            (None, Some(cam)) if seen && cam.aperture > 0.0 => {
+                (cam.aperture * (z - cam.focus).abs()).min(120.0)
+            }
+            _ => 0.0,
+        };
+        // blurs one over another spread as the root of their squares
+        own.hypot(lens)
     }
 
     /// whether it has a place of its own, rather than its container's
@@ -3313,6 +3356,7 @@ impl Node {
                     blend,
                     mask,
                     streak: None,
+                    blur: 0.0,
                 });
                 let inner = At {
                     t: inner_t,
@@ -3336,6 +3380,7 @@ impl Node {
                     blend: Default::default(),
                     mask: None,
                     streak: None,
+                    blur: 0.0,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -3411,6 +3456,7 @@ fn contents(
             blend: Default::default(),
             mask: None,
             streak: None,
+            blur: 0.0,
         });
     }
     // depth orders what has it (nearer over farther), the rest keep their order
@@ -3420,19 +3466,23 @@ fn contents(
         order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
     }
     for (n, ch) in order {
-        let streak = (!(n == 0 && masked)).then(|| ch.streak(inner)).flatten();
-        if let Some(streak) = streak {
+        let mask = n == 0 && masked;
+        let streak = (!mask).then(|| ch.streak(inner)).flatten();
+        let blur = ch.blur(inner, flat);
+        let layer = streak.is_some() || blur > 0.0;
+        if layer {
             items.push(Item::Push {
                 matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,
                 blend: Default::default(),
                 mask: None,
-                streak: Some(streak),
+                streak,
+                blur,
             });
         }
         ch.paint(inner, paths, items);
-        if streak.is_some() {
+        if layer {
             items.push(Item::Pop);
         }
         if n == 0 && masked {
@@ -3455,6 +3505,8 @@ fn camera(children: &[Node], t: At) -> Option<Cam> {
         zoom: c.num("zoom", t, 1.0),
         roll: c.num("roll", t, 0.0),
         shutter: c.num("shutter", t, 0.0),
+        aperture: c.num("aperture", t, 0.0),
+        focus: c.num("focus", t, 0.0),
     })
 }
 
