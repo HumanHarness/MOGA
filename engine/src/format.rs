@@ -1314,6 +1314,9 @@ const ROW: &[Spec] = &[
 const CAMERA: &[Spec] = &[
     // the point it looks at (After Effects' point of interest), moving along its own path like a position
     p("target", Type::Motion, true, None),
+    // turned about its eye: pan (right is positive) and tilt (up is positive), degrees, after `target` aims it
+    p("rotateX", Type::Number, true, None),
+    p("rotateY", Type::Number, true, None),
     p("start", Type::Number, false, None),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("lens", Type::Number, true, Some((0.0, 1e6))),
@@ -2106,6 +2109,38 @@ impl Compiler<'_, '_> {
             }
             self.settle(&mut n.children, width);
         }
+        // a camera's target and focus that follow an element name one of its siblings
+        for n in nodes.iter() {
+            for name in ["target", "focus"] {
+                let Some(Param::Fixed(Value::Str(r))) = n.props.get(name) else {
+                    continue;
+                };
+                let want = r.trim_start_matches('@');
+                if nodes.iter().any(|m| m.id == want) {
+                    continue;
+                }
+                let ids: Vec<&str> = nodes
+                    .iter()
+                    .map(|n| n.id.as_str())
+                    .filter(|i| !i.is_empty())
+                    .collect();
+                let span = self
+                    .parents
+                    .get(&format!("{}/{name}", n.id))
+                    .copied()
+                    .unwrap_or_default();
+                let sug = closest(want, &ids).map(|s| format!("did you mean \"@{s}\"?"));
+                let el = n.id.clone();
+                self.error(
+                    "unknown-ref",
+                    &format!("`{name}` \"{r}\" is no element beside this camera"),
+                    span,
+                    Some(&el),
+                    Some(name),
+                    sug,
+                );
+            }
+        }
         let named = |n: &Node| match n.props.get("parent") {
             Some(Param::Fixed(Value::Str(p))) => Some(p.clone()),
             _ => None,
@@ -2129,7 +2164,11 @@ impl Compiler<'_, '_> {
                         .map(|n| n.id.as_str())
                         .filter(|i| !i.is_empty())
                         .collect();
-                    let span = self.parents.get(&nodes[at].id).copied().unwrap_or_default();
+                    let span = self
+                        .parents
+                        .get(&format!("{}/parent", nodes[at].id))
+                        .copied()
+                        .unwrap_or_default();
                     let sug = closest(&want, &ids).map(|s| format!("did you mean \"{s}\"?"));
                     let el = nodes[at].id.clone();
                     self.error("unknown-parent", &format!("`parent` \"{want}\" is no layer of this container; a parent is a sibling"), span, Some(&el), Some("parent"), sug);
@@ -2142,7 +2181,11 @@ impl Compiler<'_, '_> {
                         .chain([&p])
                         .map(|&c| nodes[c].id.as_str())
                         .collect();
-                    let span = self.parents.get(&nodes[at].id).copied().unwrap_or_default();
+                    let span = self
+                        .parents
+                        .get(&format!("{}/parent", nodes[at].id))
+                        .copied()
+                        .unwrap_or_default();
                     let el = nodes[at].id.clone();
                     self.error(
                         "parent-cycle",
@@ -2505,15 +2548,19 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        if props.contains_key("parent") {
-            let span = e.opening_element.attributes.iter().find_map(|a| match a {
-                JSXAttributeItem::Attribute(a) if attr_name(a) == "parent" => Some(a.span),
-                _ => None,
-            });
-            self.parents.insert(
-                id.clone().unwrap_or_default(),
-                span.unwrap_or(e.opening_element.span),
-            );
+        // where a reference to a sibling is written, for what `settle` finds wrong with it
+        for name in ["parent", "target", "focus"] {
+            if let Some(Param::Fixed(Value::Str(_))) = props.get(name) {
+                let span = e.opening_element.attributes.iter().find_map(|a| match a {
+                    JSXAttributeItem::Attribute(a) if attr_name(a) == name => Some(a.span),
+                    _ => None,
+                });
+                let el = id.clone().unwrap_or_default();
+                self.parents.insert(
+                    format!("{el}/{name}"),
+                    span.unwrap_or(e.opening_element.span),
+                );
+            }
         }
         (id, props)
     }
@@ -2522,6 +2569,12 @@ impl Compiler<'_, '_> {
     /// `"12px"` and `"12"` to `{12}`).
     fn string(&mut self, v: &str, span: Span, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         match spec.ty {
+            // an element followed (`target="@title"`, `focus="@hero"`): its centre, found among the camera's siblings
+            Type::Number | Type::Motion
+                if matches!(spec.name, "target" | "focus") && v.trim().starts_with('@') =>
+            {
+                Some(Param::Fixed(Value::Str(v.trim().to_owned())))
+            }
             // a focal length on 36 mm film, turned into px by the composition's width once it is known (`settle`)
             Type::Number if spec.name == "lens" && v.trim().ends_with("mm") => {
                 match v.trim().trim_end_matches("mm").trim().parse::<f64>() {
@@ -4545,7 +4598,7 @@ pub struct At {
 }
 
 /// A container's camera, as core/depth.ts has it.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cam {
     pub x: f64,
     pub y: f64,
@@ -4559,9 +4612,107 @@ pub struct Cam {
     pub aperture: f64,
     /// the depth in focus
     pub focus: f64,
+    /// where it looks: right, down and forward, unit vectors in its container (looking along −z when not turned)
+    pub axes: [[f64; 3]; 3],
+}
+
+const AHEAD: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+
+impl Default for Cam {
+    fn default() -> Self {
+        Cam {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            lens: 0.0,
+            zoom: 1.0,
+            roll: 0.0,
+            shutter: 0.0,
+            aperture: 0.0,
+            focus: 0.0,
+            axes: AHEAD,
+        }
+    }
+}
+
+thread_local! {
+    /// draw what a turned camera sees as facing it (the A of camera.md's first A/B), not as planes at an angle
+    pub static FACING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Right, down and forward of a camera looking along `forward` (no roll: right stays level), then panned by `pan` and
+/// tilted by `tilt` degrees.
+fn aim(forward: [f64; 3], pan: f64, tilt: f64) -> [[f64; 3]; 3] {
+    let n = (forward[0].powi(2) + forward[1].powi(2) + forward[2].powi(2)).sqrt();
+    let f = if n > 1e-9 {
+        forward.map(|v| v / n)
+    } else {
+        [0.0, 0.0, -1.0]
+    };
+    // as angles: yaw to the right of −z, pitch up (y is down)
+    let yaw = f[0].atan2(-f[2]) + pan.to_radians();
+    let pitch = (-f[1]).clamp(-1.0, 1.0).asin() + tilt.to_radians();
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let f = [sy * cp, -sp, -cy * cp];
+    let r = [cy, 0.0, sy];
+    // down = right × forward
+    let d = [
+        r[1] * f[2] - r[2] * f[1],
+        r[2] * f[0] - r[0] * f[2],
+        r[0] * f[1] - r[1] * f[0],
+    ];
+    [r, d, f]
 }
 
 impl Cam {
+    /// whether it looks anywhere but straight along −z
+    pub fn turned(&self) -> bool {
+        self.axes != AHEAD
+    }
+
+    /// a point in its own space: right, down, and how far ahead of the eye (the eye is `lens` in front of z)
+    fn view(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
+        let v = [x - self.x, y - self.y, z - (self.z + self.lens)];
+        self.axes.map(|a| a[0] * v[0] + a[1] * v[1] + a[2] * v[2])
+    }
+
+    /// the depth a point has along the view axis, as the z that depth would be when not turned (z itself then)
+    fn depth_z(&self, x: f64, y: f64, z: f64) -> f64 {
+        self.z + self.lens - self.view(x, y, z)[2]
+    }
+
+    /// The plane at depth z, as a projective map (row by row) from its (x, y) to the frame.
+    fn plane(&self, z: f64, [w, h]: [f64; 2]) -> [f64; 9] {
+        let [r, d, f] = self.axes;
+        let o = self.view(0.0, 0.0, z);
+        let k = self.lens * self.zoom;
+        let (sn, cs) = (-self.roll).to_radians().sin_cos();
+        // screen right and down, rolled: the rows a point's view is read through
+        let sx = [
+            cs * r[0] - sn * d[0],
+            cs * r[1] - sn * d[1],
+            cs * o[0] - sn * o[1],
+        ];
+        let sy = [
+            sn * r[0] + cs * d[0],
+            sn * r[1] + cs * d[1],
+            sn * o[0] + cs * o[1],
+        ];
+        let ahead = [f[0], f[1], o[2]];
+        let row = |a: [f64; 3], c: f64| {
+            [
+                k * a[0] + c * ahead[0],
+                k * a[1] + c * ahead[1],
+                k * a[2] + c * ahead[2],
+            ]
+        };
+        let [a, b] = [row(sx, w / 2.0), row(sy, h / 2.0)];
+        [
+            a[0], a[1], a[2], b[0], b[1], b[2], ahead[0], ahead[1], ahead[2],
+        ]
+    }
+
     /// depth-of-field blur (px) of something at depth z (core/depth.ts lensBlur)
     fn lens_blur(&self, z: f64) -> f64 {
         if self.aperture <= 0.0 {
@@ -4579,10 +4730,10 @@ impl Cam {
     /// where a point at depth z lands: its centre on screen, its scale, and how much of it shows (none once it has
     /// passed the camera)
     fn project(&self, x: f64, y: f64, z: f64, [w, h]: [f64; 2]) -> (f64, f64, f64, f64) {
-        let d = self.lens + self.z - z;
+        let [vx, vy, d] = self.view(x, y, z);
         let s = self.lens / d * self.zoom;
         let (sn, cs) = (-self.roll).to_radians().sin_cos();
-        let (dx, dy) = ((x - self.x) * s, (y - self.y) * s);
+        let (dx, dy) = (vx * s, vy * s);
         let seen = ((d - 0.05 * self.lens) / (0.2 * self.lens)).clamp(0.0, 1.0);
         (
             w / 2.0 + dx * cs - dy * sn,
@@ -4809,7 +4960,13 @@ impl Node {
         let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
         // a line in depth is blurred piece by piece, each at its own distance
         let seen = seen && !(self.points().is_some() && t.cam.is_some());
-        let z = self.world_z(t);
+        let z = match t.cam {
+            Some(cam) => {
+                let [x, y, z] = self.world(t);
+                cam.depth_z(x, y, z)
+            }
+            None => self.world_z(t),
+        };
         let lens = match (t.cam, flat) {
             (Some(cam), _) if seen && cam.aperture > 0.0 => cam.lens_blur(z),
             (None, Some(cam)) if seen && cam.aperture > 0.0 => {
@@ -5032,6 +5189,13 @@ impl Node {
             let mean = pts.iter().map(|q| q[2]).sum::<f64>() / pts.len() as f64;
             return Some(self.num("z", t, 0.0) + mean * k);
         }
+        // under a turned camera every placed element has a depth along the view axis
+        if let Some(cam) = t.cam.filter(|c| c.turned())
+            && (self.kind != Kind::Group || self.placed())
+        {
+            let [x, y, z] = self.world(t);
+            return Some(cam.depth_z(x, y, z));
+        }
         if self.props.contains_key("z") || self.parent.is_some() {
             return Some(self.world_z(t));
         }
@@ -5174,6 +5338,22 @@ impl Node {
         match &self.parent {
             Some(up) => up.carry(t, out.0, out.1, out.2, out.3, out.4),
             None => out,
+        }
+    }
+
+    /// Its centre in its container: x, y and z, carried by the layers it follows.
+    fn world(&self, t: At) -> [f64; 3] {
+        let (x, y, z) = (
+            self.num("x", t, 0.0) + t.dx,
+            self.num("y", t, 0.0) + t.dy,
+            self.num("z", t, 0.0),
+        );
+        match &self.parent {
+            Some(up) => {
+                let (x, y, z, _, _) = up.carry(t, x, y, z, 0.0, 1.0);
+                [x, y, z]
+            }
+            None => [x, y, z],
         }
     }
 
@@ -5910,13 +6090,14 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
     let flat = filming(children, inner).and_then(|c| {
-        let cam = camera(c, inner);
+        let cam = camera(c, children, inner);
         if cam.lens > 0.0 {
             inner.cam = Some(cam);
             // the shutter opened a moment ago on this same camera, never on the one filming then (a cut does not smear)
             inner.cam_prev = (cam.shutter > 0.0).then(|| {
                 camera(
                     c,
+                    children,
                     At {
                         t: inner.t - cam.shutter / 360.0 / inner.fps,
                         ..inner
@@ -6095,7 +6276,58 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
         if piece.is_some() {
             PIECE.with(|c| c.set(piece));
         }
-        ch.paint(inner, cx, items);
+        // under a turned camera an element is a plane at its depth, seen at an angle: drawn flat around its centre and
+        // laid down through the plane's projective map (camera.md, point 5)
+        let plane = inner.cam.filter(|c| {
+            c.turned()
+                && !FACING.with(|f| f.get())
+                && piece.is_none()
+                && !ch.bool("fixed")
+                && ch.points().is_none()
+                && !matches!(ch.kind, Kind::Camera | Kind::Null | Kind::Audio)
+                && (ch.kind != Kind::Group || ch.placed())
+        });
+        match plane {
+            Some(cam) => {
+                let [x, y, z] = ch.world(inner);
+                let (sx, sy, s, seen) = cam.project(x, y, z, inner.size);
+                if seen > 0.0 && s > 0.0 {
+                    // the flat layer: the element at the scale its centre is seen, its centre where it is seen
+                    let m = kurbo::Affine::translate((sx, sy))
+                        * kurbo::Affine::scale(s)
+                        * kurbo::Affine::translate((-x, -y));
+                    let h = cam.plane(z, inner.size);
+                    let mi = m.inverse().as_coeffs();
+                    let mi = [mi[0], mi[2], mi[4], mi[1], mi[3], mi[5], 0.0, 0.0, 1.0];
+                    let mut warp = [0.0; 9];
+                    for r in 0..3 {
+                        for c in 0..3 {
+                            warp[r * 3 + c] = (0..3).map(|k| mi[r * 3 + k] * h[k * 3 + c]).sum();
+                        }
+                    }
+                    items.push(Item::Push {
+                        matrix: m.as_coeffs(),
+                        opacity: seen,
+                        clip: None,
+                        corners: None,
+                        grade: None,
+                        blend: Default::default(),
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: Some(warp),
+                    });
+                    let flat = At {
+                        cam: None,
+                        cam_prev: None,
+                        ..inner
+                    };
+                    ch.paint(flat, cx, items);
+                    items.push(Item::Pop);
+                }
+            }
+            None => ch.paint(inner, cx, items),
+        }
         if piece.is_some() {
             PIECE.with(|c| c.set(None));
         }
@@ -6207,8 +6439,20 @@ fn filming(children: &[Node], t: At) -> Option<&Node> {
     })
 }
 
-/// a camera at `t` (its container's own time), carried by the layers it follows
-fn camera(c: &Node, t: At) -> Cam {
+/// The centre of the element `"@id"` names among `siblings`, in their container, carried by what it follows.
+fn followed(siblings: &[Node], name: &str, t: At) -> Option<[f64; 3]> {
+    let n = siblings
+        .iter()
+        .find(|n| n.id == name.trim_start_matches('@'))?;
+    let (mut x, mut y, mut z) = (n.num("x", t, 0.0), n.num("y", t, 0.0), n.num("z", t, 0.0));
+    if let Some(up) = &n.parent {
+        (x, y, z, _, _) = up.carry(t, x, y, z, 0.0, 1.0);
+    }
+    Some([x, y, z])
+}
+
+/// a camera at `t` (its container's own time), carried by the layers it follows, aimed at its target
+fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
     let (mut x, mut y, mut z, mut roll) = (
         c.num("x", t, 0.0),
         c.num("y", t, 0.0),
@@ -6219,12 +6463,19 @@ fn camera(c: &Node, t: At) -> Cam {
         (x, y, z, roll, _) = up.carry(t, x, y, z, roll, 1.0);
     }
     let lens = c.num("lens", t, 0.0);
-    // a distance in focus from the eye is the depth `lens + z - distance` while the camera is not turned
-    let focus = match c.props.contains_key("focusDistance") {
-        true => lens + z - c.num("focusDistance", t, 0.0),
-        false => c.num("focus", t, 0.0),
+    let eye = [x, y, z + lens];
+    let target = match c.props.get("target") {
+        Some(Param::Path(m)) => Some(sample_path(&m.keys, t.t)),
+        Some(Param::Fixed(Value::Str(name))) => followed(siblings, name, t),
+        _ => None,
     };
-    Cam {
+    let (pan, tilt) = (c.num("rotateY", t, 0.0), c.num("rotateX", t, 0.0));
+    let axes = match target {
+        Some(p) => aim([p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]], pan, tilt),
+        None if pan == 0.0 && tilt == 0.0 => AHEAD,
+        None => aim([0.0, 0.0, -1.0], pan, tilt),
+    };
+    let mut cam = Cam {
         x,
         y,
         z,
@@ -6233,8 +6484,18 @@ fn camera(c: &Node, t: At) -> Cam {
         roll,
         shutter: c.num("shutter", t, 0.0),
         aperture: c.num("aperture", t, 0.0),
-        focus,
-    }
+        focus: 0.0,
+        axes,
+    };
+    // in focus: a depth, a distance from the eye along the view axis, or an element's depth in view
+    cam.focus = if c.props.contains_key("focusDistance") {
+        lens + z - c.num("focusDistance", t, 0.0)
+    } else if let Some(Param::Fixed(Value::Str(name))) = c.props.get("focus") {
+        followed(siblings, name, t).map_or(0.0, |[x, y, z]| cam.depth_z(x, y, z))
+    } else {
+        c.num("focus", t, 0.0)
+    };
+    cam
 }
 
 /// The stage's font families, as display-list.ts names them.
@@ -7187,7 +7448,7 @@ export default (
             size: [720.0, 400.0],
             ..0.0.into()
         };
-        let cam = super::camera(&comp.nodes[1], at);
+        let cam = super::camera(&comp.nodes[1], &comp.nodes, at);
         assert_eq!((cam.x, cam.y, cam.lens), (360.0, 200.0, 1000.0));
         // 50 mm on 36 mm film over 720 px is 1000 px; in focus 1000 px from the eye is the plane at z 0
         assert_eq!(cam.focus, 0.0);
@@ -7218,6 +7479,120 @@ export default (
         assert!(got[0].1.contains("a → c → b → a"), "{}", got[0].1);
         let got = codes(r##"<Camera id="cam" lens="0mm" />"##);
         assert_eq!(got[0].0, "bad-lens");
+    }
+
+    #[test]
+    fn a_camera_aims_at_its_target_and_pulls_focus_to_an_element() {
+        let src = r##"export default (
+  <Composition id="c" width={1280} height={720} fps={30} duration={4}>
+    <Camera id="cam" x={640} y={360} lens={1000} aperture={20} target="@hero" focus="@hero" />
+    <Rect id="hero" x={1400} y={360} z={-300} w={200} h={200} fill="#e33" />
+    <Rect id="side" x={640} y={360} z={-300} w={200} h={200} fill="#33e" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let at = At {
+            fps: 30.0,
+            size: [1280.0, 720.0],
+            ..0.0.into()
+        };
+        let cam = super::camera(&comp.nodes[0], &comp.nodes, at);
+        assert!(cam.turned());
+        // what it aims at is at the frame's centre, and in focus
+        let (x, y, _, seen) = cam.project(1400.0, 360.0, -300.0, [1280.0, 720.0]);
+        assert!(
+            (x - 640.0).abs() < 1e-6 && (y - 360.0).abs() < 1e-6 && seen == 1.0,
+            "{x} {y}"
+        );
+        assert!(cam.lens_blur(cam.depth_z(1400.0, 360.0, -300.0)) < 1e-9);
+        // seen at an angle: each element is a plane laid down through a projective map whose centre lands where its
+        // centre projects
+        let f = comp.frame(0.0);
+        let warps: Vec<[f64; 9]> = f
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Push {
+                    warp: Some(w),
+                    matrix,
+                    ..
+                } => {
+                    let m = kurbo::Affine::new(*matrix).as_coeffs();
+                    let m = [m[0], m[2], m[4], m[1], m[3], m[5], 0.0, 0.0, 1.0];
+                    let mut out = [0.0; 9];
+                    for r in 0..3 {
+                        for c in 0..3 {
+                            out[r * 3 + c] = (0..3).map(|k| m[r * 3 + k] * w[k * 3 + c]).sum();
+                        }
+                    }
+                    Some(out)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(warps.len(), 2);
+        let at_frame = |h: &[f64; 9], x: f64, y: f64| {
+            let w = h[6] * x + h[7] * y + h[8];
+            [
+                (h[0] * x + h[1] * y + h[2]) / w,
+                (h[3] * x + h[4] * y + h[5]) / w,
+            ]
+        };
+        // drawn last is nearer: the hero is ahead, the other off to the left and nearer the eye along the view axis
+        let hero = warps
+            .iter()
+            .map(|h| at_frame(h, 1400.0, 360.0))
+            .find(|p| (p[0] - 640.0).abs() < 1e-6);
+        assert!(hero.is_some(), "{warps:?}");
+        // turned away from the eye, a plane's far edge is drawn shorter than its near one
+        let side = warps
+            .iter()
+            .find(|h| at_frame(h, 640.0, 360.0)[0] < 640.0)
+            .unwrap();
+        let tall = |x: f64| at_frame(side, x, 460.0)[1] - at_frame(side, x, 260.0)[1];
+        assert!(
+            tall(540.0) > tall(740.0) + 1.0,
+            "{} {}",
+            tall(540.0),
+            tall(740.0)
+        );
+        // facing the camera (the A of the A/B), nothing is warped
+        FACING.with(|f| f.set(true));
+        let facing = comp.frame(0.0);
+        FACING.with(|f| f.set(false));
+        assert!(
+            !facing
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Push { warp: Some(_), .. }))
+        );
+    }
+
+    #[test]
+    fn a_camera_not_turned_draws_as_before_and_a_missing_element_is_named() {
+        let plain = r##"export default (
+  <Composition id="c" width={1280} height={720} fps={30} duration={4}>
+    <Camera id="cam" x={640} y={360} lens={1000} />
+    <Rect id="hero" x={900} y={360} z={-300} w={200} h={200} fill="#e33" />
+  </Composition>
+);"##;
+        let ahead = plain.replace(
+            "lens={1000} />",
+            "lens={1000} target={[640, 360, -2000]} />",
+        );
+        let a = format!("{:?}", compile(plain).comp.unwrap().frame(0.0).items);
+        assert_eq!(
+            a,
+            format!("{:?}", compile(&ahead).comp.unwrap().frame(0.0).items)
+        );
+        let bad = plain.replace("lens={1000} />", r#"lens={1000} target="@hreo" />"#);
+        let d = &compile(&bad).diagnostics[0];
+        assert_eq!(
+            (d.code, d.suggestion.as_deref()),
+            ("unknown-ref", Some("did you mean \"@hero\"?"))
+        );
     }
 
     /// The colours of the boxes and lines a frame draws, in the order it draws them.

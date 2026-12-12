@@ -79,6 +79,8 @@ fn run() -> Result<(), String> {
             "--to" => to = args.next().and_then(|v| v.parse().ok()),
             "--step" => step = args.next().and_then(|v| v.parse().ok()).unwrap_or(1).max(1),
             "--check" => check = true,
+            // a turned camera sees elements facing it, not as planes at an angle (camera.md A/B row 1)
+            "--facing" => moga_gpu::format::FACING.with(|f| f.set(true)),
             "--faces" => faces = args.next(),
             "--out" => out = args.next(),
             "--repeat" => repeat = args.next().and_then(|v| v.parse().ok()).unwrap_or(0),
