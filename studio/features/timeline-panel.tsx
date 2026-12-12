@@ -9,7 +9,7 @@
 // Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move).
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
-import { Scroll, signal, Text, View, type GestureResponderEvent } from 'nsh';
+import { Scroll, signal, Text, untracked, View, type GestureResponderEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -60,6 +60,7 @@ import { SNAP_PX, snapNear, stopAtNeighbours } from './timeline-snap';
 import { sweptRows, type Slot } from './switch-sweep';
 import { setParamsView, snapping } from './params';
 import { LaneCurves } from './timeline-curves';
+import { clipMenu } from './timeline-clip-menu';
 import { DRAG_PX } from './param-looks';
 
 export const TIMELINE = 'timeline';
@@ -512,24 +513,38 @@ function Lane(props: { row: TimelineRow; x: (t: number) => number; per: () => nu
     const m = moveDraft();
     return !!m?.dy && props.row.clips.some((c) => c.element === m.element);
   };
+  const w = here();
+  // the right-click menu of the clip under the pointer: one for the lane, so a clip drawn anew while dragged keeps its view
+  // (the clip is kept when it opens: the pointer leaves it for the menu)
+  const menuClip = signal<string | null>(null);
+  const menu = () => {
+    const id = menuClip();
+    const c = id ? untracked(() => props.row.clips.find((x) => x.element === id)) : null;
+    return c ? clipMenu(c, untracked(locked), w) : [];
+  };
   return (
-    <View class={`relative ${dim() ? 'opacity-50' : ''}`} style={{ height: LANE, zIndex: lifted() ? 10 : 0 }} testID={`timeline-row-${props.row.id}`}>
-      {props.row.clips.map((c) => (
-        <Clip
-          clip={c}
-          label={props.row.layer ? labelOfRow(props.row) : labelOfClip(c)}
-          icon={props.row.layer ? null : iconOfClip(c)}
-          locked={locked()}
-          inline={!!props.row.layer?.inline}
-          x={props.x}
-          per={props.per}
-          trackAt={(dy) => props.trackAt(props.row.id, dy)}
-          row={props.row.id}
-        />
-      ))}
-    </View>
+    <RightMenu items={menu} onOpenChange={(open) => open && menuClip.set(pointed())}>
+      <View class={`relative ${dim() ? 'opacity-50' : ''}`} style={{ height: LANE, zIndex: lifted() ? 10 : 0 }} testID={`timeline-row-${props.row.id}`}>
+        {props.row.clips.map((c) => (
+          <Clip
+            clip={c}
+            label={props.row.layer ? labelOfRow(props.row) : labelOfClip(c)}
+            icon={props.row.layer ? null : iconOfClip(c)}
+            locked={locked()}
+            inline={!!props.row.layer?.inline}
+            x={props.x}
+            per={props.per}
+            trackAt={(dy) => props.trackAt(props.row.id, dy)}
+            row={props.row.id}
+          />
+        ))}
+      </View>
+    </RightMenu>
   );
 }
+
+/** The clip the pointer is over, for its lane's right-click menu. */
+const pointed = scoped<string | null>(null);
 
 function Clip(props: {
   clip: RowClip;
@@ -645,6 +660,8 @@ function Clip(props: {
     <View
       class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().fill : look().fillSoft}`}
       style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())), transform: [{ translateY: held()?.dy ?? 0 }] }}
+      onMouseEnter={() => pointed.set(c.element)}
+      onMouseLeave={() => pointed() === c.element && pointed.set(null)}
       onStartShouldSetResponder={() => true}
       onResponderGrant={grant}
       onResponderMove={move}
@@ -658,6 +675,12 @@ function Clip(props: {
         </View>
       </If>
       <MiddleText text={c.name ?? c.element} class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${look().on}`} />
+      {/* its own sound turned off (set_layers muted): a crossed speaker at its right end */}
+      <If when={c.muted}>
+        <View class="pl-(--space-1)" accessibilityLabel={tr('timeline.clip_muted')} testID={`timeline-clip-muted-${c.element}`}>
+          <Icon name="volume-x" size={12} tone={look().onTone} />
+        </View>
+      </If>
       {/* while slipped: how far its source moved, in seconds */}
       <If when={slipped() !== null}>
         <Text

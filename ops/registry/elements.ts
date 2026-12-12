@@ -30,6 +30,7 @@ import { TIMELINE_EDIT_OPERATIONS } from './timeline-edit.ts';
 import { TIMELINE_TRACK_OPERATIONS } from './timeline-tracks-edit.ts';
 import { TIMELINE_PASTE_OPERATIONS } from './timeline-paste.ts';
 import { TIMELINE_SLIP_OPERATIONS } from './timeline-slip.ts';
+import { TIMELINE_AUDIO_OPERATIONS } from './timeline-audio.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -705,6 +706,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
   ...TIMELINE_TRACK_OPERATIONS,
   ...TIMELINE_PASTE_OPERATIONS,
   ...TIMELINE_SLIP_OPERATIONS,
+  ...TIMELINE_AUDIO_OPERATIONS,
 ];
 
 /** The elements beside the one with this id (its group's), or undefined when it is not there. */

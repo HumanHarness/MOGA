@@ -30,3 +30,15 @@ export function cut(L: (zh: string, english: string) => string) {
     ],
   };
 }
+
+// `street`, a track composition with a street shot on it, a video whose sound is turned off or split off onto a track
+// under it (studio/test/timeline-clip-sound.test.tsx).
+export function street(L: (zh: string, english: string) => string) {
+  return {
+    version: 2,
+    timeline: 'tracks',
+    meta: { title: L('街景', 'Street'), width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
+    tracks: [{ id: 'v1' }],
+    elements: [{ id: 'street', type: 'video', track: 'v1', start: 0, end: 3, props: { src: 'media:street', in: 0, x: 960, y: 540, w: 1920, h: 1080 } }],
+  };
+}

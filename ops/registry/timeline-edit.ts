@@ -192,6 +192,8 @@ export const TIMELINE_EDIT_OPERATIONS: Operation[] = [
           type: el.type ?? (el.use ? 'asset' : 'shape'),
           ...(el.label ? { label: el.label } : {}),
           ...(typeof shows === 'string' && !MG.isGroup(el) ? { composition: shows } : {}),
+          ...(heard(el) ? { sound: true } : {}),
+          ...(el.muted ? { muted: true } : {}),
           start: p.from / fps,
           end: p.to / fps,
         };

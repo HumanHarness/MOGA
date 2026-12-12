@@ -139,6 +139,19 @@ export const timelineEditInputs = {
       sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
     },
   },
+  separate_audio: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      elements: { ...editFields.elements, description: 'Videos (ids or names) whose own sound becomes an element of its own' },
+      track: {
+        type: 'string',
+        description:
+          'Track compositions: the track the sounds go on (default: the first track below each video free over its time, else a new one right under it)',
+      },
+    },
+  },
   slip_elements: {
     type: 'object',
     required: ['composition', 'elements', 'by'],
@@ -279,7 +292,19 @@ export type TimedElement = {
 
 /** A clip on a timeline row: its element, kind, own label colour and the composition it shows (drawn by them on a
  * track, where any kind goes on any track), and its window in seconds. */
-export type RowClip = { element: string; name?: string; type: string; label?: string; composition?: string; start: number; end: number };
+/** A clip on a track: its kind and label colour, the composition it shows, whether it can be heard (its own sound) and
+ * is muted, and its window. */
+export type RowClip = {
+  element: string;
+  name?: string;
+  type: string;
+  label?: string;
+  composition?: string;
+  sound?: boolean;
+  muted?: boolean;
+  start: number;
+  end: number;
+};
 /** A layer's switches and colour as the timeline row header draws them (docs/decisions/timeline.md#row-header). */
 export type LayerSwitches = {
   off?: boolean;
@@ -317,6 +342,7 @@ export type TimelineEditResults = {
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
   set_track: { tracks: string[] };
+  separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
   add_track: { track: string; tracks: string[] };
