@@ -55,7 +55,7 @@ export default () => (
       id="box"
       x={(t) => {
         const k = duration > 0 ? ease('cubic-bezier(0.7, 0, 0.2, 1)', clamp((t - (duration - 0.45)) / 0.45, 0, 1)) : 0;
-        return exit === 'wipe' ? 960 - 1920 * max(0, k * 1.1 - 0.1) + 0 : 1152;
+        return exit === 'wipe' ? 960 - 1920 * max(0, k * 1.1 - 0.1) : 1152;
       }}
       y={648}
     >
