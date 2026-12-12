@@ -877,12 +877,12 @@ function libraryFile(tag: string): string | null {
 }
 
 /** A component's parameters as its file declares them (`name: { type: 'number', default: 0.2, … }`). */
-function libraryParams(file: string): { name: string; type: string; default: string | number }[] {
+function libraryParams(file: string): { name: string; type: string; default: string | number | string[] }[] {
   const block = /export const params = \{([\s\S]*?)\n\};/.exec(fs.readFileSync(file, 'utf8'))?.[1] ?? '';
-  return [...block.matchAll(/^\s*(\w+): \{ type: '(\w+)', default: ('[^']*'|[-\d.]+)/gm)].map((m) => ({
+  return [...block.matchAll(/^\s*(\w+): \{ type: '(\w+)', default: ('[^']*'|\[[^\]]*\]|[-\d.]+)/gm)].map((m) => ({
     name: m[1]!,
     type: m[2]!,
-    default: m[3]!.startsWith("'") ? m[3]!.slice(1, -1) : Number(m[3]),
+    default: m[3]!.startsWith("'") ? m[3]!.slice(1, -1) : m[3]!.startsWith('[') ? [...m[3]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!) : Number(m[3]),
   }));
 }
 
@@ -892,6 +892,7 @@ const renamed: Record<string, Record<string, string>> = {
   'lower-third': { start: 'delay' },
   'end-card': { start: 'delay' },
   'quote-card': { start: 'delay' },
+  'list-reveal': { start: 'delay' },
   'chapter-card': { start: 'delay' },
   'ring-stat': { start: 'delay', value: 'amount' },
   'unit-grid': { start: 'delay', value: 'amount' },
@@ -928,6 +929,12 @@ function libraryComponent(
   for (const d of libraryParams(file)) {
     if (boxed && (d.name === 'width' || d.name === 'height')) continue;
     const k = names[d.name] ?? d.name;
+    if (d.type === 'list') {
+      const raw = a(n0, k);
+      const v = Array.isArray(raw) ? raw.map(String) : null;
+      if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
+      continue;
+    }
     if (d.type === 'string' || d.type === 'color') {
       const raw = a(n0, k);
       const v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));

@@ -47,6 +47,22 @@ impl Ease {
             "in" => Ease::Curve(Curve::named("inCubic")?),
             "out" => Ease::Curve(Curve::named("outCubic")?),
             "inOut" => Ease::Curve(Curve::named("inOutCubic")?),
+            // CSS's `cubic-bezier(x1, y1, x2, y2)`, its x within 0–1
+            other if other.starts_with("cubic-bezier(") => {
+                let inner = other.strip_prefix("cubic-bezier(")?.strip_suffix(')')?;
+                let v: Vec<f64> = inner
+                    .split(',')
+                    .map(|s| s.trim().parse().ok())
+                    .collect::<Option<_>>()?;
+                let [x1, y1, x2, y2] = v[..] else { return None };
+                if !(0.0..=1.0).contains(&x1)
+                    || !(0.0..=1.0).contains(&x2)
+                    || !v.iter().all(|x| x.is_finite())
+                {
+                    return None;
+                }
+                Ease::CubicBezier([x1, y1, x2, y2])
+            }
             other => Ease::Curve(Curve::named(other)?),
         })
     }
@@ -476,5 +492,10 @@ mod tests {
             assert!(Ease::named(n).is_some(), "{n}");
         }
         assert!(Ease::named("bounceOut").is_none());
+        assert_eq!(
+            Ease::named("cubic-bezier(0.7, 0, 0.2, 1)"),
+            Some(Ease::CubicBezier([0.7, 0.0, 0.2, 1.0]))
+        );
+        assert!(Ease::named("cubic-bezier(1.2, 0, 0.2, 1)").is_none());
     }
 }
