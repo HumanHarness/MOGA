@@ -14,7 +14,7 @@ export const params = {
   hold: { type: 'number', default: 0, min: 0, group: 'Timing' },
   exit: { type: 'number', default: 1, min: 0, max: 1, group: 'Timing' },
   tracking: { type: 'number', default: 0, min: -0.05, max: 0.2, group: 'Look' },
-  focus: { type: 'number', default: 1, min: 0, max: 1, group: 'Look' },
+  focus: { type: 'number', default: 1, group: 'Look' },
 };
 
 export default () => (

@@ -601,14 +601,16 @@ fn laid_of(id: &str, field: usize) -> f64 {
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
 }
 
-/// The element among `nodes` that is `id` or lays it out (the row or column it is in), at its own time.
+/// The element among `nodes` that is `id` or lays it out (the row or column it is directly in), at its own time.
 fn holder<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, At)> {
     if let Some(n) = nodes.iter().find(|n| n.id == id) {
         return Some((n, at));
     }
     nodes.iter().find_map(|n| match n.kind {
         Kind::Group => holder(&n.children, id, n.group_time(at)),
-        Kind::Row | Kind::Column => holder(&n.children, id, at).map(|_| (n, at)),
+        // a row lays out its own children (and says where); one deeper is laid out by what holds it
+        Kind::Row | Kind::Column if n.children.iter().any(|c| c.id == id) => Some((n, at)),
+        Kind::Row | Kind::Column => holder(&n.children, id, at),
         _ => None,
     })
 }
