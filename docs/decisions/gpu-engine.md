@@ -125,7 +125,7 @@ web). The first row is the real question.
 
 Decoding is a seam with a backend per platform (`engine/src/media`), so the phone needs no ffmpeg process: AVFoundation
 on macOS and iOS, MediaCodec on Android (not written yet), WebCodecs in the page on the web (the page hands frames in),
-and an ffmpeg process as the fallback on Linux and Windows. What is shared is the part that makes frames exact: which
+Media Foundation on Windows, and an ffmpeg process as the fallback on Linux. What is shared is the part that makes frames exact: which
 frame of a clip a still shows is chosen in Rust from the clip's frame times (`still_frames`), by the rule ffmpeg's fps
 filter uses and `ops/references.ts` gives the stage, so every backend shows the frame a render shows. A backend only
 decodes frame _i_. `moga-media` checks one against ffmpeg's stills, frame by frame, forward and shuffled (seeking).

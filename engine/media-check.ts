@@ -3,7 +3,7 @@
 // at the film rates MOGA uses, forward and shuffled (seeking), and prints one line per run.
 //
 //   cargo build --release --manifest-path engine/Cargo.toml
-//   node engine/media-check.ts [--backend native|ffmpeg|avfoundation] [--out engine/out/media]
+//   node engine/media-check.ts [--backend native|ffmpeg|avfoundation|mediafoundation] [--out engine/out/media]
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

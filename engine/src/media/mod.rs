@@ -8,7 +8,8 @@
 //! | platform        | video                                  | frames reach the GPU as                       |
 //! | --------------- | -------------------------------------- | --------------------------------------------- |
 //! | macOS, iOS      | AVFoundation (`apple.rs`)              | BGRA from a CVPixelBuffer (IOSurface-backed)  |
-//! | Linux, Windows  | an ffmpeg process (`ffmpeg.rs`)        | RGBA bytes                                    |
+//! | Windows         | Media Foundation (`windows.rs`)        | BGRA bytes                                    |
+//! | Linux           | an ffmpeg process (`ffmpeg.rs`)        | RGBA bytes                                    |
 //! | Android         | MediaCodec (`android.rs`, not yet)     | to be decided: Vulkan import or a copy        |
 //! | the web (Wasm)  | WebCodecs in the page (`web.rs`)       | pictures the page hands in ([`Media::insert`])|
 //!
@@ -33,6 +34,8 @@ pub mod apple;
 pub mod ffmpeg;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(windows)]
+pub mod windows;
 
 #[derive(Debug, Clone)]
 pub struct Error(pub String);
@@ -114,6 +117,11 @@ pub struct Timing {
 /// One open video clip, decoded by a platform's own decoder.
 pub trait Decoder {
     fn timing(&self) -> &Timing;
+    /// The backend decoding it, when not the one it was opened with (a codec Media Foundation has no decoder for
+    /// goes to ffmpeg).
+    fn backend(&self) -> Option<&'static str> {
+        None
+    }
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
@@ -136,15 +144,18 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
     Ok(Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0))
 }
 
-/// This platform's own decoders: AVFoundation on macOS and iOS, ffmpeg on other desktops; on Android and the web
+/// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; on Android and the web
 /// pictures only, until their video backends are written (the web's frames are handed in by the page).
 pub fn native() -> Box<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::AvFoundation);
+    #[cfg(windows)]
+    return Box::new(windows::MediaFoundation);
     #[cfg(all(
         not(target_vendor = "apple"),
         not(target_arch = "wasm32"),
-        not(target_os = "android")
+        not(target_os = "android"),
+        not(windows)
     ))]
     return Box::new(ffmpeg::Ffmpeg::default());
     #[cfg(target_os = "android")]
@@ -165,6 +176,8 @@ pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
         "ffmpeg" => Ok(Box::new(ffmpeg::Ffmpeg::default())),
         #[cfg(target_vendor = "apple")]
         "avfoundation" => Ok(Box::new(apple::AvFoundation)),
+        #[cfg(windows)]
+        "mediafoundation" => Ok(Box::new(windows::MediaFoundation)),
         _ => Err(err(format!("no media backend {name:?} on this platform"))),
     }
 }
@@ -272,6 +285,12 @@ impl Media {
             self.pictures.insert(src.to_owned(), got);
         }
         self.pictures[src].clone()
+    }
+
+    /// The backend that decodes a clip: this one's name, or the one it handed the clip to.
+    pub fn clip_backend(&mut self, src: &str) -> Result<&'static str, Error> {
+        let own = self.backend.name();
+        self.clip(src).map(|c| c.decoder.backend().unwrap_or(own))
     }
 
     /// The clip's size and timing, opening it if it is not open.
