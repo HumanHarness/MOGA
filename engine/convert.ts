@@ -892,9 +892,12 @@ const renamed: Record<string, Record<string, string>> = {
   'lower-third': { start: 'delay' },
   'end-card': { start: 'delay' },
   'quote-card': { start: 'delay' },
+  'stat-tile': { start: 'delay' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
 const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
+/** A component sized by its own box rather than scaled from 1080p: its TSX takes the box as `boxW` × `boxH`. */
+const boxed = new Set(['stat-tile']);
 
 /** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
  * number keyed where it moves), timed by the element (its `duration` is how long the element is on screen), at its
@@ -933,7 +936,12 @@ function libraryComponent(
   }
   const end = Number(l.end) - Number(l.start);
   if (Number.isFinite(end) && end > 0) attrs.push(`duration={${sec(end)}}`);
-  const k = (Number(P(n0).h) || 1080) / 1080;
+  if (boxed.has(tag))
+    for (const [name, k] of [['boxW', 'w'], ['boxH', 'h']] as const) {
+      const at = attr(name, (n) => Number(P(n)[k]) || 0, n0, n1, fps, t0);
+      if (at) attrs.push(at);
+    }
+  const k = boxed.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
   const Tag = w.import(tagOf(tag), path.relative(out, file));
   if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${str(l.id)} ${[...place, ...attrs].join(' ')} />`);
   else {
