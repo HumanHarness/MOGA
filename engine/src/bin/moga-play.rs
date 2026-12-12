@@ -179,6 +179,7 @@ impl App {
                 grade: None,
                 blend: Default::default(),
                 mask: None,
+                warp: None,
             },
         );
         frame.items.push(moga_gpu::scene::Item::Pop);

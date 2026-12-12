@@ -963,6 +963,13 @@ const GROUP: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("clip", Type::Bool, false, None),
+    // turned in depth about its origin (degrees, as CSS rotateX / rotateY), the pivot `originZ` in front of (+) or
+    // behind (−) the plane, seen from `perspective` away (0: no perspective); the group is drawn flat, then laid down
+    // turned
+    p("rotateX", Type::Number, true, None),
+    p("rotateY", Type::Number, true, None),
+    p("perspective", Type::Number, true, Some((0.0, 1e6))),
+    p("originZ", Type::Number, true, None),
 ];
 /// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
 /// `gap` between them (a child as long as zero takes its gap with it), `padding` around them (or `paddingX`, `paddingY`,
@@ -2068,6 +2075,15 @@ impl Compiler<'_, '_> {
             Type::Bool => {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
+            }
+            Type::Color if spec.name == "fill" && crate::paint::Gradient::is_gradient(v) => {
+                match crate::paint::Gradient::parse(v) {
+                    Ok(_) => Some(Param::Fixed(Value::Str(v.to_owned()))),
+                    Err(e) => {
+                        self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
+                        None
+                    }
+                }
             }
             Type::Color
                 if crate::color(v).is_none()
@@ -4040,6 +4056,7 @@ impl Node {
                             mask: None,
                             streak: None,
                             blur,
+                            warp: None,
                         });
                     }
                     items.push(Item::Geometry {
@@ -4143,6 +4160,7 @@ impl Node {
                     mask: None,
                     streak: None,
                     blur: 0.0,
+                    warp: None,
                 });
                 let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
                 if fill.is_some() || stroke.is_some() {
@@ -4223,6 +4241,12 @@ impl Node {
                 } else {
                     [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
                 };
+                let warp = turned(
+                    self.num("rotateX", t, 0.0),
+                    self.num("rotateY", t, 0.0),
+                    self.num("perspective", t, 0.0),
+                    self.num("originZ", t, 0.0),
+                );
                 items.push(Item::Push {
                     matrix,
                     opacity: if through.is_some() {
@@ -4237,6 +4261,7 @@ impl Node {
                     mask,
                     streak: None,
                     blur: 0.0,
+                    warp,
                 });
                 let inner = At {
                     t: inner_t,
@@ -4264,6 +4289,7 @@ impl Node {
                     mask: None,
                     streak: None,
                     blur: 0.0,
+                    warp: None,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -4336,6 +4362,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             mask: None,
             streak: None,
             blur: 0.0,
+            warp: None,
         });
     }
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
@@ -4396,6 +4423,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             mask: None,
             streak: None,
             blur: 0.0,
+            warp: None,
         });
     }
     for (n, ch, piece) in order {
@@ -4418,6 +4446,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 mask: None,
                 streak,
                 blur,
+                warp: None,
             });
         }
         // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
@@ -4442,6 +4471,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 mask: None,
                 streak: None,
                 blur: 0.0,
+                warp: None,
             });
         }
         if piece.is_some() {
@@ -4464,6 +4494,37 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     if flat.is_some() {
         items.push(Item::Pop);
     }
+}
+
+/// A plane turned in depth about its origin and seen in perspective, as a projective map of the plane (row by row):
+/// CSS `perspective(p) translateZ(oz) rotateX(x) rotateY(y) translateZ(−oz)`. None when it is not turned.
+fn turned(x: f64, y: f64, perspective: f64, oz: f64) -> Option<[f64; 9]> {
+    if x == 0.0 && y == 0.0 {
+        return None;
+    }
+    let (sx, cx) = x.to_radians().sin_cos();
+    let (sy, cy) = y.to_radians().sin_cos();
+    // R = rotateX · rotateY, its columns
+    let c1 = [cy, sx * sy, -cx * sy];
+    let c2 = [0.0, cx, sx];
+    let c3 = [sy, -sx * cy, cx * cy];
+    let t = [-oz * c3[0], -oz * c3[1], oz - oz * c3[2]];
+    let k = if perspective > 0.0 {
+        1.0 / perspective
+    } else {
+        0.0
+    };
+    Some([
+        c1[0],
+        c2[0],
+        t[0],
+        c1[1],
+        c2[1],
+        t[1],
+        -c1[2] * k,
+        -c2[2] * k,
+        1.0 - t[2] * k,
+    ])
 }
 
 /// A stroke through points on screen (x, y, half its width there) as an outline to fill: a quad along each span and a
@@ -4599,6 +4660,26 @@ pub fn spring(t: f64, bounce: f64, duration: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_group_turned_on_y_shrinks_the_side_that_moves_away() {
+        assert!(turned(0.0, 0.0, 1000.0, 0.0).is_none());
+        let h = turned(0.0, 40.0, 1000.0, 0.0).unwrap();
+        let at = |x: f64, y: f64| {
+            let w = h[6] * x + h[7] * y + h[8];
+            (
+                (h[0] * x + h[1] * y + h[2]) / w,
+                (h[3] * x + h[4] * y + h[5]) / w,
+            )
+        };
+        // as CSS rotateY: the right edge turns away and comes out smaller, the left turns near and grows
+        let (rx, ry) = at(200.0, 100.0);
+        let (lx, ly) = at(-200.0, 100.0);
+        assert!(rx > 0.0 && lx < 0.0 && rx < -lx);
+        assert!(ry < ly);
+        // the centre stays where it was
+        assert_eq!(at(0.0, 0.0), (0.0, 0.0));
+    }
 
     const FILM: &str = r##"// a card fades in, a star morphs
 export default (

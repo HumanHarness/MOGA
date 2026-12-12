@@ -93,6 +93,10 @@ struct LayerData {
     lut: [f32; 4],
     lut_min: [f32; 4],
     lut_max: [f32; 4],
+    /// turned in depth: from frame pixels to the flat layer's (3 × 3, row by row; w of the last row 1 when set)
+    warp0: [f32; 4],
+    warp1: [f32; 4],
+    warp2: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -113,6 +117,8 @@ struct Open {
     blur: f32,
     /// what has been drawn into it so far, in frame px (empty until something is)
     area: [f32; 4],
+    /// turned in depth: from the flat layer's frame px to where it is seen
+    warp: Option<[f64; 9]>,
 }
 
 const EMPTY: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -452,10 +458,11 @@ impl Renderer {
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
         // the frame's colour tables go after its path segments, in the same buffer (a stage has only four storage
         // buffers everywhere), one after another (rgb, red fastest); each starts where its entries do
-        let mut table: Vec<[f32; 4]> = if prims.luts.is_empty() {
-            vec![]
-        } else {
+        let tables = !prims.luts.is_empty() || !prims.gradients.is_empty();
+        let mut table: Vec<[f32; 4]> = if tables {
             prims.segments.clone()
+        } else {
+            vec![]
         };
         let luts: Vec<(usize, &crate::media::Cube)> = prims
             .luts
@@ -466,6 +473,25 @@ impl Renderer {
                 (at, &**c)
             })
             .collect();
+        // and the gradients: kind and stop count, frame pixels to the gradient's space (a b c d, e f), then each stop's
+        // colour (sRGB, straight) and place; a box or path names one by where it starts, plus 1 (0: none)
+        let gradients: Vec<f32> = prims
+            .gradients
+            .iter()
+            .map(|g| {
+                let at = table.len();
+                let k = g.from_px.as_coeffs().map(|v| v as f32);
+                table.push([g.radial as u32 as f32, g.stops.len() as f32, 0.0, 0.0]);
+                table.push([k[0], k[1], k[2], k[3]]);
+                table.push([k[4], k[5], 0.0, 0.0]);
+                for (place, c) in &g.stops {
+                    table.push(*c);
+                    table.push([*place, 0.0, 0.0, 0.0]);
+                }
+                (at + 1) as f32
+            })
+            .collect();
+        let paint = |i: Option<u32>| i.map_or(0.0, |i| gradients[i as usize]);
         self.frame += 1;
         self.upload(prims);
         let blend = self.blend;
@@ -526,10 +552,10 @@ impl Renderer {
                         size: [b.size[0], b.size[1], b.radius, b.border],
                         fill: space(b.fill, blend),
                         stroke: space(b.stroke, blend),
-                        // a box draws no picture: its uv holds each corner's radius
+                        // a box draws no picture: its uv holds each corner's radius, its dest a gradient fill
                         uv: b.corners.unwrap_or([b.radius; 4]),
                         uv_t: [0.0; 4],
-                        dest: [0.0; 4],
+                        dest: [paint(b.paint), 0.0, 0.0, 0.0],
                     });
                 }
                 Op::Picture(b) => {
@@ -592,7 +618,7 @@ impl Renderer {
                         ranges: [p.fill.0, p.fill.1, p.stroke.0, p.stroke.1],
                         fill: space(p.fill_color, blend),
                         stroke: space(p.stroke_color, blend),
-                        extra: [p.opacity, 0.0, 0.0, 0.0],
+                        extra: [p.opacity, paint(p.paint), 0.0, 0.0],
                         m: [p.matrix[0], p.matrix[1], p.matrix[2], p.matrix[3]],
                         mt: [p.matrix[4], p.matrix[5], 0.0, 0.0],
                     });
@@ -605,6 +631,7 @@ impl Renderer {
                     mask,
                     streak,
                     blur,
+                    warp,
                 } => {
                     let l = match clip {
                         Some((m, [cw, ch], radii)) => {
@@ -676,7 +703,16 @@ impl Renderer {
                         Some(MaskMode::Luma) => 2.0,
                         Some(MaskMode::Inverse) => 3.0,
                     };
+                    if let Some(inv) = warp.and_then(|w| crate::inv3(&w)) {
+                        let f = inv.map(|v| v as f32);
+                        l.warp0 = [f[0], f[1], f[2], 0.0];
+                        l.warp1 = [f[3], f[4], f[5], 0.0];
+                        l.warp2 = [f[6], f[7], f[8], 1.0];
+                        // laid down anywhere it lands: its bounds are worked out from what is drawn into it
+                        l.bounds = full;
+                    }
                     open.push(Open {
+                        warp: *warp,
                         layer: l,
                         blur: *blur,
                         area: EMPTY,
@@ -730,6 +766,29 @@ impl Renderer {
                         reach + l.streak[1].abs() / 2.0 + 1.0,
                     );
                     l.bounds = meet(l.bounds, spread);
+                    if let Some(w) = o.warp {
+                        // where the flat drawing's corners are seen (all of the frame if one is behind the eye)
+                        let mut seen = EMPTY;
+                        for (x, y) in [
+                            (spread[0], spread[1]),
+                            (spread[2], spread[1]),
+                            (spread[0], spread[3]),
+                            (spread[2], spread[3]),
+                        ] {
+                            let (x, y) = (x as f64, y as f64);
+                            let z = w[6] * x + w[7] * y + w[8];
+                            if z <= 1e-6 {
+                                seen = full;
+                                break;
+                            }
+                            let p = [
+                                ((w[0] * x + w[1] * y + w[2]) / z) as f32,
+                                ((w[3] * x + w[4] * y + w[5]) / z) as f32,
+                            ];
+                            seen = union(seen, [p[0], p[1], p[0], p[1]]);
+                        }
+                        l.bounds = clamp_bounds(inflate(seen, 1.0, 1.0), full);
+                    }
                     let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
                     if shows && o.blur > 0.0 {
                         // separable: across into the free texture one deeper, then down back into its own
@@ -790,11 +849,7 @@ impl Renderer {
             bytemuck::cast_slice(&view_size),
             bytemuck::cast_slice(&boxes),
             bytemuck::cast_slice(&paths),
-            bytemuck::cast_slice(if prims.luts.is_empty() {
-                &prims.segments
-            } else {
-                &table
-            }),
+            bytemuck::cast_slice(if tables { &table } else { &prims.segments }),
             bytemuck::cast_slice(&layers),
         ];
         let mut grown = self.group.is_none();

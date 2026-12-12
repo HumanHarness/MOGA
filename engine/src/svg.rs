@@ -16,6 +16,8 @@ pub struct Shape {
     pub fill: Option<Rgba>,
     pub stroke: Option<Rgba>,
     pub stroke_width: f64,
+    /// a gradient fill in place of `fill`, its `from_px` from the picture's own units
+    pub gradient: Option<crate::paint::Laid>,
 }
 
 #[derive(Debug)]
@@ -94,9 +96,15 @@ impl Svg {
             }
         }
         let path = m * path;
+        let gradient = p
+            .fill()
+            .and_then(|f| gradient(f.paint(), f.opacity().get() * opacity, m));
         let fill = p.fill().and_then(|f| {
             if f.rule() == usvg::FillRule::EvenOdd {
                 self.note("even-odd fills are drawn non-zero");
+            }
+            if gradient.is_some() {
+                return Some([0.0, 0.0, 0.0, 1.0]);
             }
             self.paint(f.paint(), f.opacity().get() * opacity)
         });
@@ -120,6 +128,7 @@ impl Svg {
                 fill,
                 stroke,
                 stroke_width,
+                gradient,
             });
         }
     }
@@ -136,7 +145,7 @@ impl Svg {
                 [r, g, b, opacity.clamp(0.0, 1.0)]
             }
             usvg::Paint::LinearGradient(_) | usvg::Paint::RadialGradient(_) => {
-                self.note("gradients are drawn as their average colour");
+                self.note("gradient strokes are drawn as their average colour");
                 let stops = match paint {
                     usvg::Paint::LinearGradient(l) => l.stops(),
                     usvg::Paint::RadialGradient(r) => r.stops(),
@@ -166,6 +175,57 @@ impl Svg {
     }
 }
 
+/// A gradient fill as the GPU reads it, from the picture's units: the path's space is `m` from them, the gradient's
+/// its own transform from the path's. Pad spread only; a radial gradient's focus is taken as its centre.
+fn gradient(paint: &usvg::Paint, opacity: f32, m: Affine) -> Option<crate::paint::Laid> {
+    let aff = |t: usvg::Transform| Affine::new([t.sx, t.ky, t.kx, t.sy, t.tx, t.ty].map(f64::from));
+    let (radial, to_g, base) = match paint {
+        usvg::Paint::LinearGradient(l) => {
+            let (x1, y1, x2, y2) = (l.x1() as f64, l.y1() as f64, l.x2() as f64, l.y2() as f64);
+            let (dx, dy) = (x2 - x1, y2 - y1);
+            let l2 = (dx * dx + dy * dy).max(1e-12);
+            (
+                false,
+                Affine::new([dx / l2, 0.0, dy / l2, 0.0, -(x1 * dx + y1 * dy) / l2, 0.0]),
+                &**l as &usvg::BaseGradient,
+            )
+        }
+        usvg::Paint::RadialGradient(r) => {
+            let (cx, cy, rr) = (r.cx() as f64, r.cy() as f64, (r.r().get() as f64).max(1e-9));
+            (
+                true,
+                Affine::new([1.0 / rr, 0.0, 0.0, 1.0 / rr, -cx / rr, -cy / rr]),
+                &**r as &usvg::BaseGradient,
+            )
+        }
+        usvg::Paint::Pattern(_) | usvg::Paint::Color(_) => return None,
+    };
+    let stops = base
+        .stops()
+        .iter()
+        .map(|s| {
+            let c = s.color();
+            (
+                s.offset().get(),
+                [
+                    c.red as f32 / 255.0,
+                    c.green as f32 / 255.0,
+                    c.blue as f32 / 255.0,
+                    (s.opacity().get() * opacity).clamp(0.0, 1.0),
+                ],
+            )
+        })
+        .collect::<Vec<_>>();
+    if stops.is_empty() {
+        return None;
+    }
+    Some(crate::paint::Laid {
+        radial,
+        from_px: to_g * aff(base.transform()).inverse() * m.inverse(),
+        stops,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +250,22 @@ mod tests {
         assert_eq!(svg.shapes[0].fill, Some([1.0, 0.0, 0.0, 1.0]));
         assert_eq!(svg.shapes[1].fill, Some([0.0, 0.0, 0.5, 0.5]));
         assert_eq!(svg.shapes[1].stroke_width, 4.0);
+        assert!(svg.approximated.is_empty());
+    }
+
+    #[test]
+    fn an_svg_gradient_is_drawn_as_a_gradient() {
+        let svg = Svg::parse(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+                <linearGradient id="a" x2="1"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>
+                <rect width="10" height="10" fill="url(#a)"/>
+            </svg>"##,
+        )
+        .unwrap();
+        let g = svg.shapes[0].gradient.as_ref().unwrap();
+        // objectBoundingBox: 0 at the left edge, 1 at the right
+        assert!(((g.from_px * Point::new(10.0, 5.0)).x - 1.0).abs() < 1e-6);
+        assert_eq!(g.stops.len(), 2);
         assert!(svg.approximated.is_empty());
     }
 }
