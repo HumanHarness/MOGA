@@ -441,8 +441,10 @@ owner:
 
 Required for 1.0, roughly in order (estimates are rough):
 
-1. The project format switches to TSX: `ops/`, MCP, CLI and the timeline read and write the source through spans
-   (dragging a keyframe changes only that value). The largest piece, 4–6 weeks.
+1. The project format switches to TSX: `ops/`, MCP, CLI and the timeline read the source and write it back through
+   the engine's own printer, in one canonical layout (decided in tsx-format.md: comments and order kept, the author's
+   layout not). The engine exposes the tree and the printer to TypeScript, natively and in Wasm, and a tree printed
+   and read again is the same tree. The largest piece, 4–6 weeks.
 2. The Studio previews with the engine: a native surface on the desktop, Wasm on WebGPU in the web version (3–4
    weeks). A browser without WebGPU is told so.
 3. Component import as above: the check at import, and the converter for old components (2–3 weeks).
