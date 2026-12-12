@@ -184,7 +184,7 @@ nesting, media, or the order of adjustments and the camera.
 | 9   | Assets and templates placed in a composition                                                                                                                                                   | `put_asset`, `use_template`, `promote_example`, `import_item`, `update_original`, `pick_variant`                                                   | yes, but `update_original`, `pick_variant` (row 13)      | keys + pixels, files              |
 | 10  | The same change through each edit operation                                                                                                                                                    | `set_props`, `set_param`, `set_keyframe`, `move_element`, `patch_composition`, `put_composition`                                                   | yes, but `set_keyframe` (no `dur`: another motion)       | files: equal to `edit_elements`'s |
 | 11  | History beyond undo and redo                                                                                                                                                                   | `restore`, `revert`, `review_change`, `edit_change`                                                                                                | yes                                                      | files                             |
-| 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | no (models only)                                         | other                             |
+| 12  | Sync: another device's edit, a cloud save brought in                                                                                                                                           | `cloud_pull`, live room                                                                                                                            | yes                                                      | other                             |
 | 13  | Edits that must not change a frame: notes, feedback, examples, rules, folders, tags, chats, references, sites, documents, labels, media info, `clean`, `put_strings` without a language picked | 40 operations                                                                                                                                      | no                                                       | silent                            |
 
 Covered today: shape, text, nested composition and video elements; props with a domain; keyframe tracks; move, trim
@@ -239,7 +239,15 @@ of its own (`past`) takes the last four changes made by the monkey and restores 
 before it (`restore`), restores one element of it (`restore_element`), reverts it (`revert`), accepts or takes it
 back (`review_change`, with or without force), and sets a field it changed back to what it was (`edit_change`). After
 a whole restore, the key monkey holds the compositions, assets, tokens and `moga.json` to those of that version. A
-step that would break the project is refused, and must leave the files as they were.
+step that would break the project is refused, and must leave the files as they were. Row 12: `test/monkey-sync.test.ts` runs
+the monkey on one copy of its project, joined to a room in memory (`test/live-room.ts`) as the app joins one (the
+project's lock, its history, a watcher on its folder); a second copy, joined from an empty folder, takes each change
+in and makes edits of its own before it heard the last one, and now and then goes offline for a few steps, edits,
+and catches up (or takes the room's state whole). The second copy reads its film after every change it hears, as the
+preview does. After each step both copies hold the same files, each copy's kept keys equal a cold project's, and
+their bake keys are equal. `test/monkey-cloud.test.ts` saves the monkey's folder to the cloud (the Hub's Worker in
+this process) every few steps and pulls each save into a folder opened from it, kept open the whole time: the pull
+must not stop at a conflict, and the open folder's kept keys must equal a cold project's.
 
 What the first runs found:
 
@@ -370,6 +378,18 @@ What the first runs found:
   element of that id stood elsewhere by then. It is refused now (`test/sequence.test.ts`; seed 19, step 319).
 - **Mutant:** a restore that leaves in place a file the version did not hold is caught by the files oracle (seed 1,
   step 398). `update_original` and `pick_variant` are not in the monkey (row 9).
+- **A file the media table names where it is not was found again by the next read, but a kept composition missed
+  it.** The compiled composition was kept while the media table and the files it names stayed the same, but a file
+  not where the table says is looked for under media/ (`pathOf`), and a file put there, or written over one there, did
+  not count. On a second copy it showed at once: another device moved a file by hand, the copy took the change before
+  the file's bytes came, and its preview drew nothing until the next edit. Such an entry's inputs now hold what the
+  search reads (`lookedIn` in `ops/media-ids.ts`; `test/import.test.ts`; found by the sync monkey, seed 1, step 19).
+- **A cloud pull stopped at a conflict when this folder had changed a file to just what the other computer saved.**
+  Reading a project writes the media table when it finds a moved file again, so each computer that opened the project
+  wrote the same table, and the next pull (and auto sync) called it a conflict. A file changed here counts now only
+  when it differs from the cloud's save too (`test/cloud-sync.test.ts`; found by the cloud monkey, seed 2, step 20).
+- **Mutants:** dropping what the search reads from the inputs is caught by the sync monkey (seed 1, step 19; seed 2,
+  step 17); a pull that counts every change here as a conflict, by the cloud monkey.
 
 ## Steps
 

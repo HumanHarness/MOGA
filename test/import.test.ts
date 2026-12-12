@@ -167,6 +167,27 @@ test('a compiled composition follows its file: moved by MOGA, moved by hand, or 
   await run('remove', { kind: 'composition', id: 'mug' });
 });
 
+test('a compiled composition finds its missing file once it is back anywhere under media/, put there whole or written over another', async () => {
+  const { src } = await run('import_file', { name: 'jug.webp', data: b64('jug') });
+  await run('put_composition', { name: 'jug', composition: { meta: { duration: 1 }, elements: [{ id: 'pic', type: 'image', props: { src, w: 10, h: 10 } }] } });
+  const compiledSrc = () => ctx.project.compiled({ composition: 'jug' }).groups[0]!.layers[0]!.props.src;
+  const at = (rel: string) => path.join(ctx.project.dir, rel);
+  // gone (another device moved it, and its bytes are still on their way): the stage names where it was
+  fs.rmSync(at('media/jug.webp'));
+  assert.equal(compiledSrc(), '/media/jug.webp');
+  // it comes, in a folder of its own
+  fs.mkdirSync(at('media/pots'), { recursive: true });
+  fs.writeFileSync(at('media/pots/jug.webp'), 'jug');
+  assert.equal(compiledSrc(), '/media/pots/jug.webp');
+  // gone again; then another file in a folder that was already there becomes it, written over in place
+  fs.writeFileSync(at('media/pots/lid.webp'), 'lid');
+  fs.rmSync(at('media/pots/jug.webp'));
+  assert.equal(compiledSrc(), '/media/pots/jug.webp');
+  fs.writeFileSync(at('media/pots/lid.webp'), 'jug');
+  assert.equal(compiledSrc(), '/media/pots/lid.webp');
+  await run('remove', { kind: 'composition', id: 'jug' });
+});
+
 test('an edit that names a file by its path is undone in one step: the id it is read as is written by the edit itself', async () => {
   await run('import_file', { name: 'tea.webp', data: b64('tea') });
   await run('import_file', { name: 'tea2.webp', data: b64('tea2') });
