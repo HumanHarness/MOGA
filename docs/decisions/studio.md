@@ -201,7 +201,12 @@ second it waits for. A trial paint in the bake helper cannot tell them apart (36
 picture back: 2.5–466× the live cost). Past the disk budget, the frames of a second seen playing live in time go
 first, before any farther from the playhead (`frameRank`, `ops/bake-frames.ts`). Reading a baked frame back is decoded
 on worker threads (`ops/frame-decode.ts`: one thread read 4K at 22 fps); the stage reads six at once and, while
-playing, starts only reads that arrive before their frame is due.
+playing, starts only reads that arrive before their frame is due. A frame is written as MOG2
+(`ops/preview-rgba.ts`): eight chunks of rows, each its own Zstandard frame, so one frame decodes on eight threads at
+once, behind an XXH3-128 instead of a SHA-256. Of the encodings tried on real bakes (bench/live-or-bake section F),
+these two won: 6.4 ms instead of 34 for one 4K frame on free threads at 0.3 % more bytes, and 0.4 ms instead of 6.25
+for its checksum, which only has to find a damaged file in a cache. Other zstd levels, the Paeth predictor and LZ4
+lost on size or time. Frames written before stay readable.
 
 **Order.** What goes first:
 
