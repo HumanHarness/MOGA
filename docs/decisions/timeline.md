@@ -234,9 +234,15 @@ along, keyframes across values) is one draft, so at most one value is held at a 
 - **Then (TB9).** A value's name pressed on its key row picks all its keyframes, as in After Effects. With two or more
   picked, the floating toolbar sits over the lanes above them: their ease (the Studio's named eases: smooth, emphasized,
   in, linear, spring; the one they share, else 自定义; a value's first keyframe has none) written with `ease_keyframes`,
-  and delete. Still to come: the toolbar's curve area and copy, the box pick, snapping and Alt+drag copy of keyframes,
-  the popover, a drag down a switch column, the head drawn as a pentagon, the cache bar's hatching and hover, snapping
-  on the ruler, and `locked` refused by the timeline operations still to come.
+  and delete.
+- **Then (TB10).** Snapping ([§7.2](#snapping)): the playhead dragged on the ruler, a clip's edge trimmed and picked
+  keyframes dragged are caught within 8 points by the playhead (as it was when the drag began; not when it is what is
+  dragged), the other clips' edges, the open layers' keyframes (not those dragged) and whole seconds
+  (`studio/features/timeline-snap.ts`, tested alone); several keyframes land by the one nearest a moment. A line down the
+  panel in the tertiary colour shows where while held. The magnet beside the search turns it off and on, one setting
+  with the play bar's. Still to come: the toolbar's curve area and copy, the box pick, Alt+drag copy of keyframes, the
+  popover, a drag down a switch column, the head drawn as a pentagon, the cache bar's hatching and hover, S as the
+  magnet's key, and `locked` refused by the timeline operations still to come.
 
 ## 7. Interactions
 
@@ -256,6 +262,8 @@ One pick, shared with the frame, and the same pick mode switch (default one at a
 - In the add mode a plain click is Ctrl/⌘-click. Esc lets everything go.
 
 ### 7.2 Snapping
+
+<a id="snapping"></a>
 
 On by default, S toggles. Edges and the playhead snap to the playhead, other elements' edges, keyframes and whole
 seconds; a vertical line shows where.

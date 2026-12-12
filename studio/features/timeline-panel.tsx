@@ -33,6 +33,9 @@ import { iconOfTrack, trackLabel } from './labels';
 import { KeyChip, KeyHeader, KeyLane, KeyToolbar, keyRowsOf, toggleOpen } from './timeline-keys';
 import { TimeRuler } from './timeline-ruler';
 import { opened, rows } from './timeline-rows';
+import { panelMoments, snapLine } from './timeline-snapping';
+import { SNAP_PX, snapNear } from './timeline-snap';
+import { setParamsView, snapping } from './params';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -93,14 +96,25 @@ function TimelinePane() {
     >
       <View class="flex-1 px-(--space-2) py-(--space-1)" testID="timeline-panel">
         <View class="flex-row items-stretch pb-(--space-1)">
-          <View style={{ width: headWidth() }}>
-            <TextField
-              value={query()}
-              onChange={(v) => query.set(v)}
-              icon="search"
-              label={tr('timeline.search_layers')}
-              placeholder={tr('timeline.search_layers')}
-              testID="timeline-search"
+          <View class="flex-row items-center gap-(--space-1)" style={{ width: headWidth() }}>
+            <View class="min-w-0 flex-1">
+              <TextField
+                value={query()}
+                onChange={(v) => query.set(v)}
+                icon="search"
+                label={tr('timeline.search_layers')}
+                placeholder={tr('timeline.search_layers')}
+                testID="timeline-search"
+              />
+            </View>
+            {/* the magnet, the play bar's too: drags stop at the playhead, edges, keyframes and whole seconds */}
+            <IconButton
+              icon="magnet"
+              label={snapping() ? tr('timeline.snap_off') : tr('timeline.snap_on')}
+              size="sm"
+              selected={snapping()}
+              onPress={() => setParamsView({ snap: !snapping() })}
+              testID="timeline-snap"
             />
           </View>
           <View style={{ width: GAP }} />
@@ -138,6 +152,14 @@ function TimelinePane() {
             style={{ left: headWidth() + GAP + x(playhead()), pointerEvents: 'none' }}
             testID="timeline-playhead"
           />
+          {/* where a drag snapped */}
+          <If when={snapLine() !== null}>
+            <View
+              class="absolute top-0 bottom-0 w-px bg-tertiary"
+              style={{ left: headWidth() + GAP + x(snapLine() ?? 0), pointerEvents: 'none' }}
+              testID="timeline-snap-line"
+            />
+          </If>
           <KeyToolbar left={(t) => headWidth() + GAP + x(t)} />
         </View>
       </View>
@@ -355,9 +377,11 @@ function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number }
   let x0 = 0;
   let at = 0;
   let drag: EdgeDrag | null = null;
+  let moments: number[] = [];
   const done = () => {
     if (drag) playhead.set(at);
     drag = null;
+    snapLine.set(null);
   };
   const f = () => 1 / (rows()?.fps ?? 30);
   return (
@@ -378,12 +402,16 @@ function Grip(props: { clip: RowClip; edge: 'head' | 'tail'; per: () => number }
           fps: r.fps,
           version: r.version,
         };
+        // the playhead as it was (the drag moves it to the edge) and the other clips' edges
+        moments = panelMoments({ playhead: at, skipClip: c.element });
       }}
       onResponderMove={(e: GestureResponderEvent) => {
         if (!drag) return;
         const raw = drag.at + (inContent(e).pageX - x0) * props.per();
-        // on whole frames, never shorter than one
-        const snapped = Math.round(raw * drag.fps) / drag.fps;
+        // caught by a moment near it, else on whole frames; never shorter than one
+        const near = snapNear(raw, moments, SNAP_PX * props.per());
+        snapLine.set(near);
+        const snapped = Math.round((near ?? raw) * drag.fps) / drag.fps;
         const to = props.edge === 'head' ? Math.max(0, Math.min(c.end - f(), snapped)) : Math.max(c.start + f(), snapped);
         holdEdge(drag, to);
       }}
