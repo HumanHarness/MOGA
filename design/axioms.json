@@ -534,6 +534,8 @@
         "ops/live-files.ts",
         "ops/live-options.ts",
         "ops/live-over.ts",
+        "ops/live-keep.ts",
+        "ops/live-turn.ts",
         "ops/presence.ts",
         "ops/presence-live.ts",
         "ops/project-link.ts",

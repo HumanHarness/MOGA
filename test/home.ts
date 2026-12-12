@@ -17,6 +17,8 @@ process.env.MOGA_CAPTURE_BUILD ??= process.env.MOGA_TEST_TMPROOT;
 const tmp = fs.mkdtempSync(path.join(process.env.MOGA_TEST_TMPROOT, 'moga-t-'));
 process.env.TMPDIR = tmp;
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(tmp, 'home-'));
+// - Keys: a model service's key stays in the test's own providers.json, never in this computer's keychain (agent/secrets.ts).
+process.env.MOGA_KEY_STORE ??= 'file';
 
 const clean = () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
 process.on('exit', clean);

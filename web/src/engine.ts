@@ -74,7 +74,7 @@ async function engine(): Promise<Answer> {
   // MOGA in this page: its plain-http requests go to the app straight from here
   const viaApp = fetchVia(askApp, stopApp);
   route.by = (url) => (appSends(url) ? viaApp : null);
-  await start();
+  await start(() => {}, { app: true });
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   const answer: Answer = (r, to, closed) =>
     handle(

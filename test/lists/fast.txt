@@ -143,6 +143,7 @@ test/live-retry.test.ts
 test/live-sync-fail.test.ts
 test/live-sync-media.test.ts
 test/live-sync-order.test.ts
+test/live-sync-restart.test.ts
 test/live-sync.test.ts
 test/live-view.test.ts
 test/locales.test.ts
@@ -224,6 +225,7 @@ test/sample-package.test.ts
 test/sampler.test.ts
 test/scene-ci.test.ts
 test/search-words.test.ts
+test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts

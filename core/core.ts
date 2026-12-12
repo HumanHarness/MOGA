@@ -641,7 +641,7 @@ export function elementIds(doc: Doc): string[] {
   return out;
 }
 
-export { groupOf, layerOf, layersOf, siblingGroups, prevGroup, nextGroup } from './compiled-layers.ts';
+export { groupOf, layerOf, timedOf, layersOf, siblingGroups, prevGroup, nextGroup } from './compiled-layers.ts';
 
 /**
  * An element with its own times (anim, typing, path) counted from its group's start instead of its own, for checks

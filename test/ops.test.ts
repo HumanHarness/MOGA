@@ -167,6 +167,38 @@ test('a keyframe between frames is reported as timeline/off-frame with the frame
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
 
+test('a sound under a composition whose parts play one after another sits over a part, and moves no part', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/hit.mp3'), '');
+  const part = (id: string, fill: string) => ({ id, type: 'shape', dur: 1, props: { x: 32, y: 24, w: 20, h: 20, fill } });
+  await run('put_composition', {
+    name: 'cuts',
+    composition: {
+      version: 2,
+      meta: { width: 64, height: 48, fps: 10, duration: 2 },
+      sequence: true,
+      elements: [part('one', '#ff0000'), part('two', '#0000ff')],
+    },
+  });
+  const { compile } = await import('../core/core.ts');
+  const before = compile(ctx.project.stageDoc('cuts'), ctx.project.tokens());
+  const first = await run('add_sound', { composition: 'cuts', src: '/media/hit.mp3', dur: 0.5, id: 'hit' });
+  assert.deepEqual(first.element, { id: 'hit', type: 'audio', attach: { to: 'one' }, dur: 0.5, props: { src: 'media:hit' } });
+  const second = await run('add_sound', { composition: 'cuts', src: '/media/hit.mp3', at: 1.2, id: 'tail' });
+  assert.deepEqual(second.element, { id: 'tail', type: 'audio', attach: { to: 'two', at: 0.2 }, props: { src: 'media:hit' } });
+  const c = compile(ctx.project.stageDoc('cuts'), ctx.project.tokens());
+  assert.equal(c.frames, before.frames, 'no part took a turn');
+  assert.deepEqual(
+    c.meta.sounds?.map((x: any) => [x.id, x.at, x.dur]),
+    [
+      ['hit', 0, 0.5],
+      ['tail', 1.2, 0.8],
+    ],
+  );
+});
+
 test('add_sound puts an imported file under the video and refuses one that is not there', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);

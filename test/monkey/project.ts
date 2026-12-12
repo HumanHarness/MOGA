@@ -5,10 +5,25 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Doc } from '../../core/types.ts';
+import { monkeyHub } from './hub.ts';
 import { createContext } from '../../ops/context.ts';
 import { registry } from '../../ops/registry.ts';
-import { ASSETS, CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS, SITES } from './fixture.ts';
-import { kindOfFile, LUTS, MEDIA, nextStep, OUTSIDE, ROOT, type Operation, type Outside, type Past, type Rand, type State, type Step } from './catalogue.ts';
+import { ASSETS, CHIPS, child, DOT, film, other, PAINTS, PIECES, SCHEMAS, SITES, UPSTREAM_CARD } from './fixture.ts';
+import {
+  kindOfFile,
+  LUTS,
+  MEDIA,
+  nextStep,
+  OUTSIDE,
+  ROOT,
+  UPSTREAM,
+  type Operation,
+  type Outside,
+  type Past,
+  type Rand,
+  type State,
+  type Step,
+} from './catalogue.ts';
 import { TEMPLATE } from './asset-ops.ts';
 import type { Layer } from '../../core/types.ts';
 
@@ -75,6 +90,22 @@ export async function monkeyProject(media: Media) {
   await registry.run('export_item', { kind: 'composition', name: 'other', to: out }, ctx);
   await registry.run('export_item', { kind: 'asset', name: 'badge', to: out }, ctx);
   const bundles = { composition: path.join(out, 'other.moga'), asset: path.join(out, 'badge.moga') };
+  // The chip packed (import_package brings it in), and another project with tokens and a card of its own to copy
+  // from and write back to (import_tokens, import_item, update_original).
+  const packed = (await registry.run('pack_component', { tag: 'mk-chip', version: '1.0.0', preview: false }, ctx)) as { file: string };
+  const pkg = path.join(out, 'mk-chip.mogapkg');
+  fs.renameSync(packed.file, pkg);
+  const upDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-monkey-upstream-'));
+  fs.writeFileSync(path.join(upDir, 'moga.json'), JSON.stringify({ name: 'upstream' }));
+  const up = createContext(upDir);
+  await registry.run('put_token', { ref: '{brand.a}', value: '#00838f', type: 'color' }, up);
+  await registry.run('put_token', { ref: '{up.ink}', value: '#4e342e', type: 'color' }, up);
+  await registry.run('put_composition', { name: 'logo-card', composition: UPSTREAM_CARD }, up);
+  const elsewhere = {
+    upstream: ((await registry.run('open_project', { dir: upDir }, ctx)) as { id: string }).id,
+    package: pkg,
+    hub: await monkeyHub(),
+  };
   // Undo never takes the fixture back: undoing its first change would delete the film, which no step may.
   const setup = new Set(((await registry.run('history', { limit: 20 }, ctx)) as { id: string }[]).map((c) => c.id));
   const read = (name: string) => fs.readFileSync(path.join(dir, 'compositions', name + '.json'), 'utf8');
@@ -158,6 +189,7 @@ export async function monkeyProject(media: Media) {
       documents: list('documents').filter((d) => fs.existsSync(path.join(dir, 'documents', d, 'document.json'))),
       sites: list('sites').filter((d) => fs.existsSync(path.join(dir, 'sites', d, 'site.json'))),
       texts: [...texts].sort(),
+      components: list('components').filter((t) => fs.existsSync(path.join(dir, 'components', t, 'component.js'))),
       strings: fs.existsSync(path.join(dir, 'locales/fr.json')) ? Object.keys(json('locales/fr.json')).sort() : [],
     };
   };
@@ -211,6 +243,7 @@ export async function monkeyProject(media: Media) {
         tokens: ownTokens(),
         assets: assets(),
         bundles,
+        elsewhere,
         held: ['assets', 'library/templates']
           .flatMap((d) => (fs.existsSync(path.join(dir, d)) ? fs.readdirSync(path.join(dir, d)).map((f) => fs.readFileSync(path.join(dir, d, f), 'utf8')) : []))
           .join('\n'),
@@ -220,6 +253,7 @@ export async function monkeyProject(media: Media) {
         undoable: history.undo && !setup.has(history.undo.id) ? 1 : 0,
         past: await past(),
         redoable: history.redo ? 1 : 0,
+        step: i,
       };
       const next = nextStep(s, r);
       const { operation, element, step } = next;
@@ -227,6 +261,7 @@ export async function monkeyProject(media: Media) {
       const was = operation.refused && tracked();
       try {
         if (step.op === OUTSIDE) outside(dir, step.input as Outside);
+        else if (step.op === UPSTREAM) await registry.run((step.input as Step).op, (step.input as Step).input, up);
         else await registry.run(step.op, step.input, ctx);
       } catch (e) {
         // a refusal it must meet, and one that changed nothing, is a step too
@@ -238,6 +273,7 @@ export async function monkeyProject(media: Media) {
     remove: () => {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.rmSync(out, { recursive: true, force: true });
+      fs.rmSync(upDir, { recursive: true, force: true });
     },
   };
 }

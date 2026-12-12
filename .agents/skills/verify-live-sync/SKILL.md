@@ -1,6 +1,6 @@
 ---
 name: verify-live-sync
-description: Model-check and stress-test that every copy of a live-synced project ends with the same project as its room, whatever order edits, answers and dropped sockets come in, and that keyframes edited on several devices at once are never lost. Use when a change touches hub/room.ts (RoomCore.receive, Room.webSocketMessage, join, legacyChanges), ops/live-copy.ts (flush, receive, applyRemote), core/sync-patch.ts (diff, apply, `@<prop>`), how keyframes are written (set_param, edit_elements keyframes, the Studio's keyframe popover) or ops/history.ts apply, or when two devices, people or agents end with different projects or lose keyframes.
+description: Model-check and stress-test that every copy of a live-synced project ends with the same project as its room, whatever order edits, answers and dropped sockets come in, and that keyframes edited on several devices at once are never lost. Use when a change touches hub/room.ts (RoomCore.receive, Room.webSocketMessage, join, legacyChanges), ops/live-copy.ts (flush, receive, applyRemote) or ops/live-keep.ts (who a copy is across a restart), core/sync-patch.ts (diff, apply, `@<prop>`), how keyframes are written (set_param, edit_elements keyframes, the Studio's keyframe popover) or ops/history.ts apply, or when two devices, people or agents end with different projects or lose keyframes.
 ---
 
 # Verify live sync
@@ -21,6 +21,8 @@ SEEDS=200 COPIES=4 DROPS=1 node --test test/live-sync-order.test.ts   # the real
 | `Room.cfg` | the code: three copies, three edits, one dropped socket (what it carried may still arrive) and its hello, answered by `state` or `catchup`; copy ids and numbers; the room answers one message at a time | `Agree`, `Kept`, `Once`, `Knows` hold (about 1.04M states, about 1.5 min) |
 | `Before.cfg` | the room before it answered one at a time: a change with media took its revision only after awaiting `bytes()` | `Agree` broken |
 | `Reconnect.cfg` | the copy before it had an id (`Ids = FALSE`): named by its socket, a change on its way forgotten on hello | `Once` broken (`Kept` too, when checked alone) |
+| `Quit.cfg`, `QuitTwice.cfg` | a copy's process ends at any moment and starts again from what it kept: its id, last number and the change on its way (`Keeps = TRUE`, `ops/live-keep.ts`), and what it agreed with the room, maybe some revisions older | every rule holds (about 1.7M and 1.3M states) |
+| `Forget.cfg` | the copy before it kept who it is (`Keeps = FALSE`): a new id each start, the old id never fenced | `Once` broken |
 
 The properties besides `Agree` are checked against an all-knowing copy (ghost variables `took`, `gwait`: which of a copy's changes the room really applied). **`Kept`**: what the room sends never overwrites a change made here that the room does not have, and never leaves as "changed here" a change the room already applied. **`Once`**: the room applies a copy's change only while the copy still stands by it, so never twice. **`Knows`**: the copy's link knows which change it has on its way exactly as the room does. Each part of the fix is needed: without the fence or the dedupe, `Once` breaks; if `state` or `catchup` ignores `last`, `Kept` breaks.
 

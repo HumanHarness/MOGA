@@ -42,6 +42,26 @@ test('a note whose element is gone is lost, not left at a wrong place', async ()
   assert.equal((await placed(n.id)).lost, true);
 });
 
+test('a note can be about a sound under the composition, and follows it when it moves', async () => {
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/beat.mp3'), '');
+  await run('add_sound', { composition: 'teaser', src: 'media/beat.mp3', at: 2, dur: 3, id: 'beat' });
+  const n = await run('add_note', { composition: 'teaser', t: 3, element: 'beat', text: '鼓点太响' });
+  assert.equal((await placed(n.id)).t, 3);
+  const doc = await run('get_composition', { name: 'teaser' });
+  const k = doc.elements.findIndex((l: any) => l.id === 'beat');
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      { op: 'replace', path: `/elements/${k}/start`, value: 4 },
+      { op: 'replace', path: `/elements/${k}/end`, value: 7 },
+    ],
+  });
+  const p = await placed(n.id);
+  assert.equal(p.t, 5);
+  assert.equal(p.lost, undefined);
+});
+
 test('the fix made for a note does not make it out of date', async () => {
   const n = await run('add_note', { composition: 'teaser', t: 6.2, layer: 'cta', text: '按钮太晃' });
   await run('set_props', { composition: 'teaser', layer: 'cta', props: { y: 600 } });

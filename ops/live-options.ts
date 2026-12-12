@@ -1,7 +1,7 @@
 // What live sync's copy (ops/live-copy.ts) is given and what it tells: its socket, options and status.
 import type { Bytes, Device, Files, Origin, RoomPresence } from '../core/sync-patch.ts';
 import type { ManifestFile } from './cloud.ts';
-import type { SyncState } from './live-link.ts';
+import type { Flight, SyncState } from './live-link.ts';
 
 export type { SyncState };
 
@@ -55,6 +55,10 @@ export type MediaMover = {
 /** What the room and this copy last agreed on; fetching: files whose bytes were still on their way here; base: the
  * documents as this copy started, while its first upload is not in the room yet. */
 export type Agreed = { rev: number; files: Files; fetching?: Record<string, Bytes>; base?: Files };
+/** Who this copy is to its room, kept where it outlives the process (sync.md#reconnect): its id, the last number it gave
+ * a change, and the change on its way (`unsure`) when it was sent. A copy that starts again with it says hello as the
+ * same copy, so the room's answer says whether that change landed, as after a dropped socket. */
+export type CopyRecord = { id: string; seq: number; unsure?: Flight };
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
@@ -70,6 +74,12 @@ export type LiveSyncOptions = {
   commit?: (from: Origin | undefined) => void;
   /** What the room and this copy last agreed on, from before a restart. */
   agreed?: Agreed | null;
+  /** This copy as it was before a restart (keep): its id, last number and the change it had on its way. */
+  copy?: CopyRecord | null;
+  /** Keeps who this copy is where it outlives the process, resolving once it is there to stay: before each change goes
+   * out, and once that change's fate is known. Absent: a new id each start (a browser tab, whose storage another tab of
+   * the same browser shares, so it may not claim one id). A failure stops keeping it for as long as this copy runs. */
+  keep?: (c: CopyRecord) => Promise<void>;
   /** Told what the room and this copy agree on now, to keep it. */
   onAgreed?: (a: Agreed) => void;
   /** Told after this copy wrote what the room sent (the Studio shows it). */

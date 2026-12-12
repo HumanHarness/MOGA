@@ -67,7 +67,8 @@ export const NEST_ELEMENTS: Operation = rpcOperation('nest_elements', {
     if (doc.camera && still)
       throw new Error(`"${still.el.id}" stays on the frame while the camera moves (fixed): inside another composition it would move with it`);
     const c = p.compiled({ composition: i.composition });
-    const span = ids.map((id) => MG.layerOf(c, id)!).map((l) => ({ start: l.start, end: l.end }));
+    // a group of elements is compiled as a group, a sound under the composition as neither drawn
+    const span = ids.map((id) => MG.timedOf(c, id)!).map((l) => ({ start: l.start, end: l.end }));
     const from = Math.min(...span.map((s) => s.start));
     const to = Math.max(...span.map((s) => s.end));
     if (!(to > from)) throw new Error(`the elements are never on screen (${from}–${to} s): there is nothing to nest`);

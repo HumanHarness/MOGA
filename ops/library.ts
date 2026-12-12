@@ -148,9 +148,11 @@ export function shotScene(doc: Doc, c: MG.Compiled, g: MG.CompiledGroup): Scene 
     layers: own.filter((l) => !MG.isGroup(l)),
   };
 }
+/** A drawn element, or a sound under a composition (heard, not drawn: no layer). */
+const elementOf = (c: MG.Compiled, id: string) => MG.layerOf(c, id) ?? c.audioLayers?.find((l) => l.id === id);
 /** The shot an element is in. */
 const shotOf = (c: MG.Compiled, id: string): MG.CompiledGroup | undefined => {
-  const l = MG.layerOf(c, id);
+  const l = elementOf(c, id);
   return l ? MG.groupOf(c, l.group) : undefined;
 };
 
@@ -326,7 +328,7 @@ export class Library {
         return judgeTrack();
     }
     function judgeElement(): JudgedExample {
-      const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
+      const kl = i.layer ? elementOf(c, i.layer) : undefined;
       const l = kl && all.find((x) => x.id === kl.id);
       if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
       const g = shotOf(c, kl.id)!;
