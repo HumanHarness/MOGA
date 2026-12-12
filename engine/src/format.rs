@@ -41,7 +41,7 @@
 //! variant="vibrant">`, light, classic-blue and tonal-spot when left out. A host flips [`Comp::theme`] to show the
 //! other theme without compiling again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use kurbo::BezPath;
@@ -560,6 +560,46 @@ pub enum Expr {
     Loop(Arc<Vec<Key>>, Loop, bool, usize),
     /// `ease(name, s)`: how far an ease has gone at progress s
     Ease(Arc<Ease>, Box<Expr>),
+    /// `sum(items, (item, j) => …)`: over a list parameter (by its index), the body once for each item, its item and
+    /// index in the two places from `slot`; added up when an instance fills the list in
+    Sum(usize, usize, Box<Expr>),
+}
+
+/// Where a component's own `duration` and `start` are among an instance's values: its last two, after its parameters
+/// and whatever a `map` or `sum` puts in between.
+const ARG_DURATION: usize = usize::MAX - 1;
+const ARG_START: usize = usize::MAX;
+
+/// The id of what holds a `map`'s template until an instance copies it (`Node::filled`).
+const EACH: &str = "\u{0}each";
+
+/// A list parameter's items, as an instance holds them: joined by the unit separator.
+const LIST_SEP: char = '\u{1f}';
+
+fn list_items(s: &str) -> Vec<&str> {
+    if s.is_empty() {
+        vec![]
+    } else {
+        s.split(LIST_SEP).collect()
+    }
+}
+
+/// The values an instance gives, with one copy of a `map` or `sum` in the two places from `slot`: its item and its
+/// index.
+fn with_item(
+    args: &[Expr],
+    texts: &[String],
+    slot: usize,
+    item: &str,
+    n: usize,
+) -> (Vec<Expr>, Vec<String>) {
+    let mut args = args.to_vec();
+    let mut texts = texts.to_vec();
+    let at = slot.min(args.len().saturating_sub(2));
+    args.splice(at..at, [Expr::Num(0.0), Expr::Num(n as f64)]);
+    let at = slot.min(texts.len());
+    texts.splice(at..at, [item.to_owned(), n.to_string()]);
+    (args, texts)
 }
 
 thread_local! {
@@ -798,6 +838,8 @@ pub enum TextFn {
     Units,
     /// `side === "right"`: 1 when it is this text
     Is(Arc<str>),
+    /// `items.length`: a list parameter's items
+    Count,
 }
 
 impl TextFn {
@@ -823,6 +865,7 @@ impl TextFn {
                 n as f64
             }
             TextFn::Is(v) => yes(s == &**v),
+            TextFn::Count => list_items(s).len() as f64,
         }
     }
 }
@@ -953,7 +996,7 @@ impl Program {
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
                 // unfilled: the parameter's place holds nothing
-                Expr::Arg(_) | Expr::Text(..) => code.push(Inst::Num(0.0)),
+                Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => code.push(Inst::Num(0.0)),
                 Expr::Keys(k) => {
                     code.push(Inst::Keys(tb.keys.len()));
                     tb.keys.push(k.clone());
@@ -990,7 +1033,7 @@ impl Program {
         emit(&e, &mut code, &mut tb);
         let Tables { keys, names, eases } = tb;
         Program {
-            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..))),
+            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..))),
             expr: written,
             keys,
             names,
@@ -1160,7 +1203,7 @@ impl Expr {
                 Expr::Bin(_, a, b) => a.has(f) || b.has(f),
                 Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
                 Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
-                Expr::KeysAt(_, a) | Expr::Ease(_, a) => a.has(f),
+                Expr::KeysAt(_, a) | Expr::Ease(_, a) | Expr::Sum(_, _, a) => a.has(f),
                 _ => false,
             }
     }
@@ -1168,7 +1211,25 @@ impl Expr {
     /// with each parameter replaced by the value an instance gave it
     fn fill(&self, args: &[Expr], texts: &[String], prefix: &str) -> Expr {
         match self {
+            Expr::Arg(ARG_DURATION) => args
+                .len()
+                .checked_sub(2)
+                .map_or(Expr::Num(0.0), |k| args[k].clone()),
+            Expr::Arg(ARG_START) => args.last().cloned().unwrap_or(Expr::Num(0.0)),
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
+            // unrolled: each item's body, its sizes read from that item's copy of what a `map` made
+            Expr::Sum(k, slot, body) => {
+                let list = texts.get(*k).cloned().unwrap_or_default();
+                list_items(&list)
+                    .iter()
+                    .enumerate()
+                    .map(|(n, item)| {
+                        let (args, texts) = with_item(args, texts, *slot, item, n);
+                        body.copy_ids(&|_| true, n).fill(&args, &texts, prefix)
+                    })
+                    .reduce(|a, b| Expr::Bin(Op::Add, Box::new(a), Box::new(b)))
+                    .unwrap_or(Expr::Num(0.0))
+            }
             Expr::Text(f, k) => Expr::Num(f.of(texts.get(*k).map_or("", String::as_str))),
             Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args, texts, prefix))),
             Expr::Bin(op, a, b) => Expr::Bin(
@@ -1193,6 +1254,24 @@ impl Expr {
         }
     }
 
+    /// as in copy n of what a `map` made: each size or position it reads of an element `own` names, of that
+    /// element's copy n
+    fn copy_ids(&self, own: &dyn Fn(&str) -> bool, n: usize) -> Expr {
+        let go = |a: &Expr| Box::new(a.copy_ids(own, n));
+        match self {
+            Expr::Size(id, f) if own(id) => Expr::Size(Arc::from(format!("{id}-{n}")), *f),
+            Expr::Measure(id, f) if own(id) => Expr::Measure(Arc::from(format!("{id}-{n}")), *f),
+            Expr::Neg(a) => Expr::Neg(go(a)),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
+            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.copy_ids(own, n)).collect()),
+            Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
+            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
+            Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
+            // a sum's own sizes are of its items' copies, which it names as it adds them up
+            e => e.clone(),
+        }
+    }
+
     /// constant parts worked out once, at compile time
     fn fold(&self) -> Expr {
         let e = match self {
@@ -1206,6 +1285,7 @@ impl Expr {
             },
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fold())),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fold())),
+            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, Box::new(a.fold())),
             e => e.clone(),
         };
         let constant = match &e {
@@ -1222,7 +1302,7 @@ impl Expr {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
-            Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) => 0.0,
+            Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => 0.0,
             Expr::Keys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
@@ -1274,6 +1354,9 @@ pub struct Motion {
 #[serde(rename_all = "lowercase")]
 pub enum Type {
     Number,
+    /// a component's list of strings: `items: { type: "list", default: ["a", "b"] }`, which `items.map(…)` draws
+    /// once for each
+    List,
     /// a position moving along a motion path: keys of points, see `crate::eval::path`
     Motion,
     String,
@@ -2181,6 +2264,102 @@ impl Compiler<'_, '_> {
     }
 
     /// `{ size: { type: "number", default: 80, min: 0, max: 400, group: "Look", id: "size" }, … }`
+    /// Into a `map` or `sum` over a list parameter: its item (a string) and index (a number) are named in the two
+    /// places the scope has next. Some((the list's index, the first place)).
+    fn each_enter(
+        &mut self,
+        list: &IdentifierReference,
+        f: &ArrowFunctionExpression,
+        el: &str,
+    ) -> Option<(usize, usize)> {
+        let Some(k) = self
+            .scope
+            .iter()
+            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+        else {
+            self.error(
+                "bad-list",
+                &format!("`{}` is not a list parameter of the component", list.name),
+                list.span,
+                Some(el),
+                None,
+                None,
+            );
+            return None;
+        };
+        let names: Vec<Option<String>> = f
+            .params
+            .items
+            .iter()
+            .map(|p| match &p.pattern {
+                BindingPattern::BindingIdentifier(b) => Some(b.name.to_string()),
+                _ => None,
+            })
+            .collect();
+        if names.is_empty() || names.len() > 2 || names.iter().any(Option::is_none) {
+            self.error(
+                "bad-list",
+                "name the item and its index: `(item, n) => …`",
+                f.params.span,
+                Some(el),
+                None,
+                None,
+            );
+            return None;
+        }
+        let slot = self.scope.len();
+        let decl = |name: &str, ty| ParamDecl {
+            id: name.to_owned(),
+            name: intern(name),
+            ty,
+            default: None,
+            default_text: None,
+            min: None,
+            max: None,
+            group: None,
+        };
+        self.scope
+            .push(decl(names[0].as_deref().unwrap(), Type::String));
+        let index = names
+            .get(1)
+            .cloned()
+            .flatten()
+            .unwrap_or_else(|| "\u{0}".into());
+        self.scope.push(decl(&index, Type::Number));
+        // the index shadows `i` (a copy's index in a Repeat) when named so, as in `items.map((item, i) => …)`
+        self.locals.push((index, Expr::Arg(slot + 1)));
+        Some((k, slot))
+    }
+
+    fn each_leave(&mut self) {
+        self.scope.truncate(self.scope.len() - 2);
+        self.locals.pop();
+    }
+
+    /// A list parameter's items: an array of strings.
+    fn list(&mut self, a: &ArrayExpression, el: &str) -> Option<Vec<String>> {
+        let mut out = vec![];
+        for e in &a.elements {
+            match e.as_expression().map(unparen) {
+                Some(Expression::StringLiteral(s)) => {
+                    out.push(s.value.as_str().unwrap_or("").replace(LIST_SEP, " "))
+                }
+                _ => {
+                    self.error(
+                        "bad-list",
+                        "a list is an array of strings: [\"one\", \"two\"]",
+                        e.span(),
+                        Some(el),
+                        None,
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
+        Some(out)
+    }
+
     fn params(&mut self, x: &Expression) -> Vec<ParamDecl> {
         let Expression::ObjectExpression(o) = x else {
             self.error(
@@ -2265,18 +2444,24 @@ impl Compiler<'_, '_> {
                             Some("number") => Type::Number,
                             Some("color") => Type::Color,
                             Some("string") => Type::String,
+                            Some("list") => Type::List,
                             other => {
                                 let got = other.unwrap_or("");
-                                let sug = closest(got, &["number", "color", "string"])
+                                let sug = closest(got, &["number", "color", "string", "list"])
                                     .map(|n| format!("did you mean \"{n}\"?"));
-                                self.error("bad-params", &format!("a parameter's type is number, color or string, not \"{got}\""), f.value.span(), None, Some(&name), sug);
+                                self.error("bad-params", &format!("a parameter's type is number, color, string or list, not \"{got}\""), f.value.span(), None, Some(&name), sug);
                                 Type::Number
                             }
                         }
                     }
                     "default" => {
                         decl.default = number(&f.value);
-                        decl.default_text = text;
+                        decl.default_text = match unparen(&f.value) {
+                            Expression::ArrayExpression(a) => {
+                                self.list(a, &name).map(|l| l.join(&LIST_SEP.to_string()))
+                            }
+                            _ => text,
+                        };
                     }
                     "min" => decl.min = number(&f.value),
                     "max" => decl.max = number(&f.value),
@@ -2596,12 +2781,76 @@ impl Compiler<'_, '_> {
                 JSXChild::ExpressionContainer(c)
                     if matches!(c.expression, JSXExpression::EmptyExpression(_)) => {}
                 JSXChild::Element(el) => nodes.extend(self.element(el, parent)),
+                JSXChild::ExpressionContainer(c)
+                    if self.in_component && Self::mapped(c).is_some() =>
+                {
+                    let (list, f) = Self::mapped(c).unwrap();
+                    nodes.extend(self.each(list, f, parent));
+                }
                 other => {
                     self.error("not-literal", "only elements can be children here; a computed child belongs in a Code layer", other.span(), Some(parent), None, None);
                 }
             }
         }
         nodes
+    }
+
+    /// `{items.map((item, n) => <… />)}`: the list and the function drawing each item.
+    fn mapped<'a, 'b>(
+        c: &'b JSXExpressionContainer<'a>,
+    ) -> Option<(&'b IdentifierReference<'a>, &'b ArrowFunctionExpression<'a>)> {
+        let Expression::CallExpression(call) = unparen(c.expression.as_expression()?) else {
+            return None;
+        };
+        let Expression::StaticMemberExpression(m) = &call.callee else {
+            return None;
+        };
+        let (Expression::Identifier(list), "map", Some(Expression::ArrowFunctionExpression(f))) = (
+            &m.object,
+            m.property.name.as_str(),
+            call.arguments.first().and_then(|a| a.as_expression()),
+        ) else {
+            return None;
+        };
+        Some((list, f))
+    }
+
+    /// What a `map` draws for each item: a template an instance copies once per item (`Node::filled`), held in a
+    /// node the copies replace.
+    fn each(
+        &mut self,
+        list: &IdentifierReference,
+        f: &ArrowFunctionExpression,
+        parent: &str,
+    ) -> Option<Node> {
+        let (k, slot) = self.each_enter(list, f, parent)?;
+        let body = f.body.as_expression().map(unparen);
+        let template = match body {
+            Some(Expression::JSXElement(el)) => self.element(el, parent),
+            _ => {
+                self.error(
+                    "bad-list",
+                    "a map draws one element for each item: `items.map((item, n) => <Row id=\"row\" …/>)`",
+                    f.span,
+                    Some(parent),
+                    None,
+                    None,
+                );
+                None
+            }
+        };
+        self.each_leave();
+        Some(Node {
+            id: EACH.into(),
+            kind: Kind::Group,
+            props: Props::from_iter([
+                ("list", Param::Fixed(Value::Num(k as f64))),
+                ("slot", Param::Fixed(Value::Num(slot as f64))),
+            ]),
+            children: vec![template?],
+            parent: None,
+            memo: Memo::default(),
+        })
     }
 
     /// One element and what it holds.
@@ -2766,17 +3015,13 @@ impl Compiler<'_, '_> {
             // inside another component, outside a group of its own: to the end of that one's instance
             (None, None) => Expr::Bin(
                 Op::Sub,
-                Box::new(Expr::Arg(self.scope.len())),
+                Box::new(Expr::Arg(ARG_DURATION)),
                 Box::new(Expr::Num(start)),
             ),
         });
         nums.push(Expr::Num(start));
         Some(Node {
-            children: c
-                .body
-                .iter()
-                .map(|n| n.filled(&id, &nums, &texts))
-                .collect(),
+            children: Node::filled_all(&c.body, &id, &nums, &texts),
             id,
             kind: Kind::Group,
             props: own,
@@ -3214,6 +3459,9 @@ impl Compiler<'_, '_> {
             Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
                 self.color_keys(arr, spec, el)
             }
+            Expression::ArrayExpression(arr) if spec.ty == Type::List => self
+                .list(arr, el)
+                .map(|l| Param::Fixed(Value::Str(l.join(&LIST_SEP.to_string())))),
             // a still point: one key, nothing to travel
             Expression::ArrayExpression(arr)
                 if spec.ty == Type::Motion
@@ -3770,7 +4018,11 @@ impl Compiler<'_, '_> {
                     && self.in_component
                     && self.clip.is_empty() =>
             {
-                Some(Expr::Arg(self.scope.len() + (i.name == "start") as usize))
+                Some(Expr::Arg(if i.name == "start" {
+                    ARG_START
+                } else {
+                    ARG_DURATION
+                }))
             }
             Expression::Identifier(i) if i.name == "duration" || i.name == "start" => {
                 let (start, duration) = self.clip.last().copied().unwrap_or((0.0, 5.0));
@@ -3804,6 +4056,21 @@ impl Compiler<'_, '_> {
                     );
                 }
                 Some(Expr::Arg(k))
+            }
+            // items.length: how many items a list parameter has
+            Expression::StaticMemberExpression(m)
+                if m.property.name == "length"
+                    && matches!(&m.object, Expression::Identifier(o) if self.scope.iter().any(|d| d.name == o.name.as_str() && d.ty == Type::List)) =>
+            {
+                let Expression::Identifier(o) = &m.object else {
+                    unreachable!()
+                };
+                let k = self
+                    .scope
+                    .iter()
+                    .position(|d| d.name == o.name.as_str())
+                    .unwrap();
+                Some(Expr::Text(TextFn::Count, k))
             }
             // positionOf("id").x: where an element is this frame
             Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "positionOf")) =>
@@ -4008,6 +4275,46 @@ impl Compiler<'_, '_> {
                 };
                 if name == "wiggle" {
                     return self.wiggle(c, spec, el);
+                }
+                if name == "sum" {
+                    let list = c
+                        .arguments
+                        .first()
+                        .and_then(|a| a.as_expression())
+                        .map(unparen);
+                    let f = c
+                        .arguments
+                        .get(1)
+                        .and_then(|a| a.as_expression())
+                        .map(unparen);
+                    let (
+                        Some(Expression::Identifier(list)),
+                        Some(Expression::ArrowFunctionExpression(f)),
+                        2,
+                    ) = (list, f, c.arguments.len())
+                    else {
+                        return bad(
+                            self,
+                            "`sum` takes a list parameter and what each item adds: `sum(items, (item, j) => …)`",
+                            c.span,
+                            None,
+                        );
+                    };
+                    let Some((k, slot)) = self.each_enter(list, f, el) else {
+                        return None;
+                    };
+                    let body = f.body.as_expression().map(unparen);
+                    let out = match body {
+                        Some(b) => self.lower(b, spec, el),
+                        _ => bad(
+                            self,
+                            "write what each item adds as an expression: `(item, j) => …`",
+                            f.span,
+                            None,
+                        ),
+                    };
+                    self.each_leave();
+                    return Some(Expr::Sum(k, slot, Box::new(out?)));
                 }
                 if matches!(name, "valueAt" | "loopOut" | "loopIn" | "ease") {
                     return self.time_call(name, c, spec, el);
@@ -4920,6 +5227,7 @@ fn type_name(t: Type) -> &'static str {
     match t {
         Type::Number => "number",
         Type::String => "string",
+        Type::List => "list of strings",
         Type::Color => "colour",
         Type::Bool => "true or false",
         Type::PathData => "SVG path data",
@@ -5417,11 +5725,63 @@ impl Node {
                     (*k, v)
                 })
                 .collect(),
-            children: self
-                .children
+            children: Node::filled_all(&self.children, prefix, nums, texts),
+        }
+    }
+
+    /// Elements in an instance, each `map` drawn once for each item of its list.
+    fn filled_all(nodes: &[Node], prefix: &str, nums: &[Expr], texts: &[String]) -> Vec<Node> {
+        let mut out = vec![];
+        for n in nodes {
+            if n.id != EACH {
+                out.push(n.filled(prefix, nums, texts));
+                continue;
+            }
+            let at = |k: &str| match n.props.get(k) {
+                Some(Param::Fixed(Value::Num(v))) => *v as usize,
+                _ => 0,
+            };
+            let (list, slot) = (at("list"), at("slot"));
+            let Some(template) = n.children.first() else {
+                continue;
+            };
+            let mut own = HashSet::new();
+            template.ids(&mut own);
+            let items = texts.get(list).cloned().unwrap_or_default();
+            for (k, item) in list_items(&items).into_iter().enumerate() {
+                let (nums, texts) = with_item(nums, texts, slot, item, k);
+                out.push(template.copied(&own, k).filled(prefix, &nums, &texts));
+            }
+        }
+        out
+    }
+
+    fn ids(&self, out: &mut HashSet<String>) {
+        out.insert(self.id.clone());
+        self.children.iter().for_each(|c| c.ids(out));
+    }
+
+    /// Copy n of a `map`'s template: each id, and each size it reads of an element of the template, with `-n` after it.
+    fn copied(&self, own: &HashSet<String>, n: usize) -> Node {
+        Node {
+            parent: None,
+            memo: Memo::default(),
+            id: format!("{}-{n}", self.id),
+            kind: self.kind,
+            props: self
+                .props
                 .iter()
-                .map(|c| c.filled(prefix, nums, texts))
+                .map(|(k, v)| {
+                    let v = match v {
+                        Param::Expr(p) => {
+                            Param::Expr(Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
+                        }
+                        v => v.clone(),
+                    };
+                    (*k, v)
+                })
                 .collect(),
+            children: self.children.iter().map(|c| c.copied(own, n)).collect(),
         }
     }
 
@@ -8492,6 +8852,81 @@ export default (
             .unwrap()
             .num("h", At::default(), 0.0);
         assert_eq!(h, 2.0);
+    }
+
+    #[test]
+    fn a_list_parameter_draws_its_template_once_for_each_item() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "list.tsx",
+                r##"export const params = { items: { type: "list", default: ["a"] }, pace: { type: "number", default: 1 } };
+export default () => (
+  <Column id="list" gap={10}>
+    <Rect id="pill" w={10} h={(t) => sum(items, (item, j) => size("row").h * (j < 2 ? 1 : 0))} fill="#000" />
+    {items.map((item, i) => (
+      <Row id="row" x={(t) => sum(items, (it, j) => (j < i ? pace + words(it) : 0))} y={items.length * 100 + i + duration}>
+        <Text id="label" text={item} size={20} />
+        <Text id="mark" text="{}" value={i + 1} size={20} />
+      </Row>
+    ))}
+  </Column>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import List from "./list.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={8}>
+    <List id="l" items={["one two", "three", "four five six"]} duration={4} />
+    <List id="d" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let list = find(&comp.nodes, "l/list").unwrap();
+        let ids: Vec<&str> = list.children.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["l/pill", "l/row-0", "l/row-1", "l/row-2"]);
+        let at = At::default();
+        assert_eq!(
+            find(&comp.nodes, "l/label-1")
+                .unwrap()
+                .str("text")
+                .as_deref(),
+            Some("three")
+        );
+        assert_eq!(find(&comp.nodes, "l/mark-2").unwrap().text(at), "3");
+        let num = |id: &str, k: &str| find(&comp.nodes, id).unwrap().num(k, at, -1.0);
+        // each row after the ones before it: their pace and words
+        assert_eq!(num("l/row-0", "x"), 0.0);
+        assert_eq!(num("l/row-1", "x"), 3.0);
+        assert_eq!(num("l/row-2", "x"), 5.0);
+        assert_eq!(num("l/row-2", "y"), 306.0);
+        // the default list: one item
+        assert_eq!(
+            find(&comp.nodes, "d/label-0")
+                .unwrap()
+                .str("text")
+                .as_deref(),
+            Some("a")
+        );
+        assert!(find(&comp.nodes, "d/row-1").is_none());
+        let Some(Param::Expr(p)) = find(&comp.nodes, "l/pill").unwrap().props.get("h") else {
+            panic!("the pill's height is an expression");
+        };
+        assert!(format!("{:?}", p.expr).contains("l/row-2"));
     }
 
     #[test]
