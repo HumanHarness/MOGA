@@ -418,5 +418,21 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
-10. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
+10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled).
+    1. A person or an AI writes only a `shade(uv)` function; the engine generates the bindings, the time input and the
+       entry point. Its declared parameters go to the parameters panel (`defineParams`).
+    2. Our compile and lint check parses and validates it with naga, which needs no GPU, so it runs on the server, the
+       command line and Wasm. An AI gets structured errors: file, line, column, message and span.
+    3. A shader that fails to compile keeps rendering with its last version that compiled.
+    4. The cache key is the source, the generated wrapper, the naga and wgpu versions and the backend together; on
+       Vulkan, wgpu's pipeline cache as well.
+    5. Platforms: iOS through naga to MSL, tested against Metal's limits; Android on Vulkan first, with fewer features
+       when it falls back to GLES; on the web the browser compiles the WGSL, but naga still runs so every platform
+       reports the same errors.
+    6. Code that depends on resolution (`textureLoad`, `textureDimensions`) is discouraged; one that uses it renders at
+       1:1 pixels.
+    7. Optional: import Shadertoy GLSL through naga's GLSL front end.
+    8. Open: Caddis shows no guard against a shader that loops forever beyond the system's GPU timeout; ours is still
+       to be decided.
+11. **Later:** mobile-only engine work (on hold); the third benchmark (`examples/sample` promo.json: pictures, video,
     music).
