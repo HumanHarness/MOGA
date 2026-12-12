@@ -483,10 +483,10 @@ export class LiveSync {
           for (const f of this.stamps.changed(this.byDesign)) this.dirty.add(f); // a write no operation said it made is a change here
           const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
           const files = new Set([...here, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
-          const base = this.pick(here, sent);
+          const base = pickFiles(this.shadow!, here, sent);
           const [local, theirs] = [this.read(here), diffFiles(this.shadow, m.files, files)];
           this.shadow = m.files;
-          const next = this.pick(files, onWay ? sent : []);
+          const next = pickFiles(this.shadow!, files, onWay ? sent : []);
           const mine = this.tsx.measure(base, local, here, next, sent);
           this.overs.note(overlap(mine, theirs, undefined));
           // a change of this copy's to what another copy removed meanwhile cannot stay: dropped, and counted
@@ -627,7 +627,7 @@ export class LiveSync {
       const here = new Set([...this.dirty, ...sent.map((c) => c.file)]);
       const files = new Set([...here, ...m.changes.map((c) => c.file)]);
       // what changed here since this copy's change on its way was sent: an undo of it right after is a change too
-      const [base, local] = [this.pick(here, sent), this.read(here)];
+      const [base, local] = [pickFiles(this.shadow!, here, sent), this.read(here)];
       if (m.by !== this.you) this.overs.heard(m.over, this.o.device, m.from?.device, shadow);
       applyAll(shadow, m.changes);
       this.rev = m.rev;
@@ -646,14 +646,6 @@ export class LiveSync {
       for (const f of this.dirty) if (same(shadow[f], next[f]) && !mine.some((c) => c.file === f)) this.dirty.delete(f);
     });
     return took;
-  }
-
-  /** A copy of the room's files at these paths, with these changes on top. */
-  private pick(files: Iterable<string>, on: Change[] = []): Files {
-    const out: Files = {};
-    for (const f of files) if (this.shadow![f] !== undefined) out[f] = structuredClone(this.shadow![f]);
-    applyAll(out, on);
-    return out;
   }
 
   /** The files on disk at these paths (absent ones left out; one still to come from the Hub as the cloud names it). */
