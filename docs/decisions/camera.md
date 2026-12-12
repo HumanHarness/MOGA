@@ -161,9 +161,19 @@ As in After Effects and as render-graph.md proposed:
 - **`parent="id"`** links a layer's transform to another layer of the same container, as After Effects' parenting
   does: position, rotation (in depth too) and scale, never opacity, time or effects. A chain is allowed; a cycle is
   an error with its chain. A camera can have a parent and be one.
-- **`<Null>` is a new kind of layer**: never drawn, with a transform (in depth too), a time range, a parent of its
-  own, and controls (section 6a). After Effects' null object. The usual rig is a camera parented to a null at the
-  centre of a scene, the null turned on `rotateY` to orbit.
+- **`<Null>` is a new kind of layer**, as After Effects' null object:
+  - **What it has:** position (`x`, `y`, `z`), `rotate` (and `rotateX`, `rotateY` in depth), `scale`, an anchor
+    (`originX`, `originY`, `originZ`) and a size (`w`, `h`, default 100 × 100, as After Effects' null), a time range,
+    a parent of its own, and controls (section 6a).
+  - **Never in a frame.** It paints no pixel in a render, a still, a preview frame or a frame key, and a click on the
+    preview passes through it to what is under it.
+  - **Drawn on the preview only while selected.** Selected on the timeline (or in the layer list), its box is drawn
+    on the preview, outlined in its label colour with its anchor, and the transform box (TB35) moves, scales and turns
+    it there like any element. It is reported by `boxes(t, ids)` only when asked for by id, never by a hit test.
+  - **A controller.** What follows it, through `parent` or by reading its values (`prop("rig", "x")`,
+    `prop("rig", "rotate")`, a control of section 6a), changes as it is dragged: one handle drives a whole set of
+    changes. The usual rig is a camera parented to a null at the centre of a scene, the null turned on `rotateY` to
+    orbit.
 - **How they differ from what exists:** a `<Group>` holds its children (their time, opacity, mask, blend); a parent
   only moves them. A card is a parent whose children are also drawn in its plane as one surface. The glossary's
   Card entry ("Avoid: parent, rig") changes to say how a card differs from a parent.
