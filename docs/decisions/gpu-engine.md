@@ -380,6 +380,35 @@ Each category is mapped in the prototype's notes page (link above). Roughly:
 - **A third: built into the engine, done properly first.** Multi-pass blur, glow, lens blur, motion blur, colour
   management, video decode and encode, particle simulation, tracking, optical flow.
 
+## Layout: a row that hugs what it holds (accepted, being built)
+
+Seven of extract taste's components (pill headline, chat bubble, studio window, …) let the browser measure text and
+set things side by side. The format had no layout: every place was a fixed number. Two references:
+
+- **Figma auto layout**: a frame lays its children along one axis with a gap and padding; each axis of the frame is
+  _hug_ (as small as its children plus padding), _fixed_ or _fill_ (a child takes the space left); min and max bound
+  it. The frame itself draws a fill and corners, so a bubble is just a frame around a text.
+- **Caddis**: the Text node outputs its measured `width`, `height` and `lineCount`, which drive other nodes (its own
+  example: a rectangle sized to the text behind it). Its Layout node is a grid of tracks (shares, pixels, or driven by
+  a measured size) whose gutters _collapse_ with a track that animates to zero, so neighbours slide over without a gap
+  snapping shut. ([Text](https://caddis-docs.pages.dev/nodes/text), [Layout](https://caddis-docs.pages.dev/nodes/layout))
+
+What MOGA takes, as basic building blocks:
+
+1. **`<Row>` and `<Column>`**: children laid along one axis, `gap`, `padding`, `align` across the axis (start, center,
+   end) and `justify` along it. The container hugs its children unless given `w`/`h`; a child with `grow` takes a share
+   of what's left (Figma's fill). It is a Group otherwise (placed, scaled, faded, clipped) and can draw `fill`,
+   `stroke` and `radius` behind its children, so a bubble is a Row around a Text.
+2. **Sizes are measured when the frame is drawn**: a Text's size comes from its laid-out glyphs at that frame, so a
+   translated or edited text still fits, and a child whose width or opacity animates moves its neighbours every frame.
+3. **Gaps collapse** (Caddis): a child as wide as zero takes its gap with it, so a pill growing from nothing parts the
+   words smoothly.
+4. **Bind to a measured size**: an expression can read an element's measured size, `size("title").w`, so anything
+   (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
+   an element reads sizes measured before it.
+
+Not taken: grids with spanning cells, constraints solving, wrapping rows (later, if a scene needs them).
+
 ## Backlog (in order; this list is the record of what is left)
 
 Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and
