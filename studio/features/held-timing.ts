@@ -3,6 +3,7 @@
 // clip will start or end; the panel puts it back when let go); letting go writes one trim_elements, against the version
 // the rows were read at, so a change made meanwhile elsewhere is refused and said, never written over. The rows keep the
 // dragged edge until they have read the trim back. Modelled in formal/timeline-held/TimelineHeld.tla.
+// A clip's body dragged moves it the same way (`move`): drawn over while held, one move_elements when let go.
 // Design: docs/decisions/timeline.md#held.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
@@ -69,3 +70,48 @@ export const holdEdge = (d: EdgeDrag, to: number) => held().hold(edgeHeld(d), to
 export const dropEdge = (d: EdgeDrag) => held().commit(edgeHeld(d).key);
 /** The drag given up: the clip keeps its edge. */
 export const cancelEdge = (d: EdgeDrag) => held().cancel(edgeHeld(d).key);
+
+/** A clip being dragged along the timeline: which clip, where it started, and the version of the rows it was pressed on. */
+export type MoveDrag = { composition: string; element: string; start: number; fps: number; version: string | null };
+
+/** How far a clip is drawn from where the document has it (seconds) while it is held or being written; null: where it is. */
+export const moveDraft = scoped<{ element: string; by: number } | null>(null);
+
+/** The `move` adapter: the clip drawn that far over while held, one move_elements by whole frames when let go, the
+ * rows keeping it there until they have read the move back. The playhead stays where it is. */
+export function moveHeld(d: MoveDrag): Adapter {
+  const w = here();
+  const show = (by: number | null) => w.run(() => moveDraft.set(by === null ? null : { element: d.element, by }));
+  return {
+    key: `move:${d.element}`,
+    doc: () => 0,
+    draw: (by) => show(Number(by)),
+    write: (by) => {
+      const frames = frameOf(Number(by), d.fps);
+      if (!frames) return Promise.resolve(true);
+      return rpc('move_elements', { composition: d.composition, elements: [d.element], by: frames, ...(d.version ? { base: d.version } : {}) }, w).then(
+        () => true,
+        (e: unknown) => {
+          w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e)));
+          return false;
+        },
+      );
+    },
+    settle: async (written) => {
+      if (!(await written.catch(() => false))) return;
+      await w.run(refresh);
+    },
+    drop: (v) => {
+      const now = w.run(() => untracked(moveDraft));
+      if (now?.element === d.element && now.by === v) show(null);
+    },
+    undraw: () => show(null),
+  };
+}
+
+/** The clip moved under the hand by `by` seconds: drawn, nothing written. */
+export const holdMove = (d: MoveDrag, by: number) => held().hold(moveHeld(d), by);
+/** The clip let go: written once, when it moved a frame or more. */
+export const dropMove = (d: MoveDrag) => held().commit(moveHeld(d).key);
+/** The drag given up: the clip stays. */
+export const cancelMove = (d: MoveDrag) => held().cancel(moveHeld(d).key);
