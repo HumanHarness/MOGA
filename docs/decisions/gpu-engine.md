@@ -418,7 +418,8 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 9. **Engine hooks for baked preview** (asked by the live-or-bake work): a call that draws one external RGBA frame
    (`media::Picture` through `Op::Picture` today), and a per-frame report `{ frame, sampleMs, encodeMs, gpuMs }` from the
    stage; frame keys for wgpu frames (`core/bake-key.ts` plus a renderer field until the Rust compile step has its own).
-10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled).
+10. **WGSL shader components** (from how Caddis does it: naga 28 compiles at run time, nothing is precompiled). A
+    candidate, adopted only after an A/B test (see item 11).
     1. A person or an AI writes only a `shade(uv)` function; the engine generates the bindings, the time input and the
        entry point. Its declared parameters go to the parameters panel (`defineParams`).
     2. Our compile and lint check parses and validates it with naga, which needs no GPU, so it runs on the server, the
@@ -437,42 +438,48 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
 11. **Lessons from other wgpu renderers** (a survey of Vello/vello_gpu, Graphite, Bevy, Rerun's re_renderer, rend3, Iced,
     GPUI, Ruffle and glyphon/cosmic-text, written without reading `engine/`; estimates are theirs, and each point
     says where the engine stands today).
+
+    **Candidates, not a plan.** Nothing here (or in item 10) is copied as is. Each point is first measured before and
+    after on MOGA's own scenes (the poster, moga-promo, extract taste): frame time on the Mac (Metal) and on a
+    phone-class device, GPU memory, and, for pictures that should not change, the pixel difference or PSNR against
+    today's output. It is adopted only when the gain is clear and worth its cost; otherwise its results are written
+    down here and it is dropped. Each point names the measure that decides it.
     1. **Data textures for GLES and WebGL2** (1–2 weeks). The pipelines read five storage buffers today (`gpu.rs`
        bind group 0; pictures already share the boxes' buffer to stay inside downlevel limits). Put the records in an
        `Rgba32Uint` texture read with `textureLoad` (width a power of two, rows wrapped, at most 4096), as vello_gpu,
        re_renderer and GPUI do; GPUI shares one record layout between both shaders and pins it with a unit test.
        Fallback: chunked uniform arrays (at most 4 KiB a block on WebGL2). This is also the web's WebGL2 path: Rerun
-       uses WebGL by default on Firefox and Safari, and Graphite uses WebGL2.
+       uses WebGL by default on Firefox and Safari, and Graphite uses WebGL2. Decided by: runs on GLES/WebGL2 at all, then frame time against storage buffers where both run; pixels unchanged.
     2. **Texture lifetimes in a render graph, reused within a frame** (1–2 weeks). Today the working textures are kept
        by nesting depth at the frame's size (`Rgba16Float`). Each pass declares its inputs and outputs, intermediate
        textures are lent from first to last use (rend3) and a pass with no output is dropped; with vello_gpu's
-       odd/even pages by depth and Graphite's 64 px size buckets. Saves the most memory on phones.
+       odd/even pages by depth and Graphite's 64 px size buckets. Saves the most memory on phones. Decided by: GPU memory on a phone-class device for scenes with nested layers and blur; frame time no worse.
     3. **A resource pool across frames with a byte budget** (days). Rerun's reference-counted pool: reused the next
        frame when the description matches, otherwise destroyed a frame later; bytes counted, capped on phones. Not
-       Ruffle's dropping of the offscreen pool every frame. (Pictures already live two frames past their last use.)
+       Ruffle's dropping of the offscreen pool every frame. (Pictures already live two frames past their last use.) Decided by: frame time spikes when layers appear and go (scrubbing), and peak GPU memory.
     4. **Cache keys only on what a subtree reads** (1–2 weeks). Partly done: an outline that reads neither `t` nor `i`
        is kept on its element (PR 1052), and the path cache is keyed by parameter values. Still to do: the same static
        check for whole drawn subtrees (Graphite), with a many-entry LRU rather than Graphite's single entry, so
-       scrubbing back and forth doesn't redo work.
+       scrubbing back and forth doesn't redo work. Decided by: CPU sample time per frame while playing and while scrubbing back and forth.
     5. **GPUI's Slug-style analytic coverage for paths** (2–3 weeks): the CPU bins segments and records each bin's
        starting winding, the fragment shader works out exact coverage. No MSAA or triangulation, independent of scale,
        and it draws skrifa glyph outlines too. The engine already draws paths and glyphs with exact coverage and no
-       MSAA; benchmark against today's Draw before changing anything.
+       MSAA; benchmark against today's Draw before changing anything. Decided by: frame time on path- and text-heavy frames, and PSNR against today's coverage (must not drop).
     6. **Two kinds of blend modes** (Ruffle; about 1 week and 2 days). Those the fixed pipeline can do stay in the
        current pass; the rest break the batch and read a copy of the backdrop. Offscreen layers sized by content
        bounds plus the filter's reach, not the full screen (blurred layers already composite only their area grown by
-       3σ). GPUI's erf rounded-rectangle blur, so a box's shadow or glow needs no offscreen blur.
+       3σ). GPUI's erf rounded-rectangle blur, so a box's shadow or glow needs no offscreen blur. Decided by: frame time and GPU memory for shadows and glows; PSNR of the erf shadow against today's blurred layer.
     7. **Two paths for text** (about 1 week). Steady sizes from a glyph atlas (R8 masks plus RGBA colour, evicted by
        generation before it grows); sizes or rotations that animate, and large text, as outlines (point 5), cached by
-       (font, glyph) whatever the size; subpixel binning off while animating so nothing shimmers.
+       (font, glyph) whatever the size; subpixel binning off while animating so nothing shimmers. Decided by: frame time on text-heavy scenes, and no visible shimmer in animated sizes (PSNR frame to frame).
     8. **Pipeline cache and deterministic export** (2–3 days). Pipelines cached by (shader, defines, format, sample
        count). Preview skips one that isn't ready; export blocks before frame 0 until every known variant is warm
-       (Bevy). Export fixes sample count, tolerances and bin sizes so results don't vary by device.
+       (Bevy). Export fixes sample count, tolerances and bin sizes so results don't vary by device. Decided by: time to the first frame of an export, and identical pixels for one export on two devices.
     9. **Blur** (about 1 week). Downsample, then a separable Gaussian using linear sampling to halve the taps, then
        upsample; σ in device space; bounds grown before allocating (vello_gpu). Today: a full-resolution separable
-       Gaussian with a stride of σ/8, σ already in screen pixels.
+       Gaussian with a stride of σ/8, σ already in screen pixels. Decided by: frame time at large σ and PSNR against today's full-resolution blur.
     10. **At most 2–4 submissions in flight** (Rerun), and rebuilding GPU resources from the paths kept on the CPU when
-        the device is lost (Bevy) (days).
+        the device is lost (Bevy) (days). Decided by: latency and frame time under load; recovery after a forced device loss.
 
     To avoid: compute-based Vello (experimental, no GLES or WebGL); a Bevy-style scheduled render graph; core
     rasterization built on compute or indirect draws (only as optional fast paths); 8-bit intermediate textures
