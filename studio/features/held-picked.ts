@@ -19,6 +19,8 @@ import { rows } from './timeline-rows';
 export const keyPicked = scoped<ReadonlySet<string>>(new Set());
 /** How many frames over the picked keyframes are drawn while they are held or being written (0: where they are). */
 export const keyShift = scoped(0);
+/** A box being drawn over the lanes to pick the keyframes inside it, in points from the lanes' top-left (null: none). */
+export const keyBox = scoped<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
 
 /** A drag of the picked keyframes: which, in which composition, at what frame rate, and the version of the rows it was
  * pressed on. */

@@ -26,8 +26,8 @@ import { EASES, easeName, stepOf } from './param-rows';
 import { Picker } from '../ui/select';
 import { togglesOne } from '../ui/held';
 import { inContent } from '../ui/zoom';
-import { clampMove, keyId, keyOf, pressed } from './key-pick';
-import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyPicked, keyShift, type PickedDrag } from './held-picked';
+import { clampMove, keyId, keyOf, keysInBox, pressed, type LaneSlot } from './key-pick';
+import { cancelPicked, deletePickedKeys, dropPicked, easePicked, holdPicked, keyBox, keyPicked, keyShift, type PickedDrag } from './held-picked';
 import { DRAG_PX } from './param-looks';
 
 export type KeyParam = ElementParams['params'][number];
@@ -128,7 +128,16 @@ export function KeyHeader(props: { row: TimelineRow; param: KeyParam }) {
   );
 }
 
-export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: number) => number; per: () => number }) {
+/** A keyframe row's slot for a box drawn over the lanes (key-pick.ts keysInBox). */
+export function laneSlotOf(r: TimelineRow, k: KeyParam, h: number): LaneSlot {
+  const p = keyParams()[r.id];
+  const fps = rows()?.fps ?? p?.fps ?? 30;
+  return { h, key: { element: r.id, name: k.name, start: p?.start ?? 0, frames: (k.stops ?? []).map((s) => frameOf(s.t, fps)) } };
+}
+
+/** A keyframe row's lane. Pressed where there is no keyframe it lets the picked ones go; dragged from there it draws a box
+ * across the lanes and picks the keyframes inside (Shift, ⌘ or Ctrl adds them to those picked). */
+export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: number) => number; per: () => number; lanes: () => readonly LaneSlot[] }) {
   const p = () => keyParams()[props.row.id]!;
   const fps = () => rows()?.fps ?? p().fps;
   const at = (t: number) => props.x(p().start + t);
@@ -137,12 +146,38 @@ export function KeyLane(props: { row: TimelineRow; param: KeyParam; x: (t: numbe
   // a picked keyframe is drawn as many frames over as the picked ones are held
   const shown = (t: number) => (keyPicked().has(idOf(t)) ? t + keyShift() / fps() : t);
   const locked = () => !!props.row.locked || !!props.row.layer?.locked;
+  let page = { x: 0, y: 0 };
+  let origin = { x: 0, y: 0 };
+  let add = false;
   return (
     <View
       class="relative"
       style={{ height: 28 }}
       onStartShouldSetResponder={() => true}
-      onResponderRelease={() => keyPicked.set(new Set())}
+      onResponderGrant={(e: GestureResponderEvent) => {
+        const lanes = props.lanes();
+        const at = lanes.findIndex((s) => s.key?.element === props.row.id && s.key.name === props.param.name);
+        const top = lanes.slice(0, Math.max(0, at)).reduce((y, s) => y + s.h, 0);
+        const c = inContent(e);
+        page = { x: c.pageX, y: c.pageY };
+        origin = { x: e.locationX, y: top + e.locationY };
+        add = !!e.modifiers?.shift || togglesOne(e.modifiers);
+      }}
+      onResponderMove={(e: GestureResponderEvent) => {
+        const c = inContent(e);
+        const dx = c.pageX - page.x;
+        const dy = c.pageY - page.y;
+        if (!keyBox() && Math.hypot(dx, dy) < DRAG_PX) return;
+        keyBox.set({ x0: origin.x, y0: origin.y, x1: origin.x + dx, y1: origin.y + dy });
+      }}
+      onResponderRelease={() => {
+        const b = keyBox();
+        keyBox.set(null);
+        if (!b) return keyPicked.set(new Set());
+        const inside = keysInBox(props.lanes(), fps(), b.y0, b.y1, b.x0 * props.per(), b.x1 * props.per());
+        keyPicked.set(add ? new Set([...keyPicked(), ...inside]) : inside);
+      }}
+      onResponderTerminate={() => keyBox.set(null)}
       testID={`timeline-key-lane-${props.row.id}-${props.param.name}`}
     >
       {stops()

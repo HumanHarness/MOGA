@@ -2,7 +2,7 @@
 // leaves them, and how far a drag may take them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampMove, keyId, keysInput, pickedAfter, pressed } from '../studio/features/key-pick.ts';
+import { clampMove, keyId, keysInBox, keysInput, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
 
 const a = keyId({ element: 'intro', name: 'scale', frame: 6 });
 const b = keyId({ element: 'intro', name: 'opacity', frame: 0 });
@@ -29,4 +29,28 @@ test('a drag never takes them earlier than the element start; one already before
   assert.equal(clampMove(new Set([a]), 4), 4);
   assert.equal(clampMove(new Set([c]), -1), 0);
   assert.equal(clampMove(new Set([c]), 2), 2);
+});
+
+test('a box over the lanes picks the keyframes of every keyframe row it overlaps, between its two moments', () => {
+  // intro's row (32), its Scale and X rows (28 each), card's row (32), its Opacity row (28); 30 fps
+  const slots: LaneSlot[] = [
+    { h: 32 },
+    { h: 28, key: { element: 'intro', name: 'scale', start: 0, frames: [0, 30, 60] } },
+    { h: 28, key: { element: 'intro', name: 'x', start: 0, frames: [15] } },
+    { h: 32 },
+    { h: 28, key: { element: 'card', name: 'opacity', start: 1, frames: [0, 15] } },
+  ];
+  const ids = (s: Set<string>) => [...s].sort();
+  // over Scale and X, from 0.4 s to 1.2 s
+  assert.deepEqual(
+    ids(keysInBox(slots, 30, 40, 70, 0.4, 1.2)),
+    [keyId({ element: 'intro', name: 'scale', frame: 30 }), keyId({ element: 'intro', name: 'x', frame: 15 })].sort(),
+  );
+  // drawn up and left, down to card's Opacity: its keyframes sit at 1 s and 1.5 s on the composition's clock
+  assert.deepEqual(
+    ids(keysInBox(slots, 30, 140, 100, 1.6, 0.9)),
+    [keyId({ element: 'card', name: 'opacity', frame: 0 }), keyId({ element: 'card', name: 'opacity', frame: 15 })].sort(),
+  );
+  // over layer rows alone: none
+  assert.equal(keysInBox(slots, 30, 2, 20, 0, 9).size, 0);
 });

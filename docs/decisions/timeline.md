@@ -247,9 +247,11 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   them all: one undo. S turns the magnet off and on.
 - **Then (TB12).** The playhead's head is drawn as a short cap and a pentagon pointing down at its line (a canvas, in
   the primary colour); the cache bar hatches stale stretches with thin diagonal strokes in their old colour, and a
-  stretch hovered says what it is and how many frames (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效). Still to come: the
-  toolbar's curve area and copy, the box pick, Alt+drag copy of keyframes, the popover, and `locked` refused by the
-  timeline operations still to come.
+  stretch hovered says what it is and how many frames (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效).
+- **Then (TB13).** A drag from a keyframe row's empty lane draws a box across the lanes (a faint primary fill) and, let
+  go, picks every keyframe inside it, across values and layers (Shift, ⌘ or Ctrl adds them to those picked); a press
+  there without a drag still lets the picked ones go. Picking writes nothing. Still to come: the toolbar's curve area
+  and copy, Alt+drag copy of keyframes, the popover, and `locked` refused by the timeline operations still to come.
 
 ## 7. Interactions
 
