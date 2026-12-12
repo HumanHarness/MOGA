@@ -17,6 +17,7 @@ import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
 import { migrate } from '../core/migrate.ts';
 import { applyAll, diff as changesBetween, formatFile } from '../core/sync-patch.ts';
+import { signalWrite } from './write-signal.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
 export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
@@ -289,6 +290,8 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
     // only our own: a lock taken as left behind while this change ran (its process stalled past staleMs) is the next
     // holder's now, and removing it would let a third change in beside that one
     if (ownerOf(lock)?.token === me.token) fs.rmSync(lock, { recursive: true, force: true });
+    // every change ends here, whichever process made it: live sync looks at the files now (ops/write-signal.ts)
+    signalWrite(projectDir);
   }
 }
 /** Who holds a lock: its process and a token of that one hold. */

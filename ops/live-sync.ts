@@ -28,6 +28,7 @@ import { sealOf, trySealOf } from './seal.ts';
 import { Project, viewOnly, type ShareView } from './project.ts';
 import * as history from './history.ts';
 import { atomicWrites, writeFileAtomic } from './write-atomic.ts';
+import { onWritten, WRITTEN } from './write-signal.ts';
 import { LiveSync, type Agreed, type CopyRecord, type MediaMover, type Socket, type SyncStatus } from './live-copy.ts';
 import { presenceLink, type PresenceLink } from './presence-live.ts';
 import { keptLink, linkOf, markUnmade, moveLink, unmade, type LinkState } from './project-link.ts';
@@ -101,66 +102,24 @@ export function commitOf(from: Origin | undefined): { author: history.Author; op
 export const ROOM = /^[A-Za-z0-9_-]{8,64}$/;
 
 /** How this MOGA hears of the files written in a project: the web version's file system tells every write; on a
- * computer, a watcher on the folder (any process: the app, the CLI, an agent's MCP server, an editor). Answers how to
- * stop listening. */
+ * computer, an operation in any process (the app, the CLI, an agent's MCP server) says it wrote (ops/write-signal.ts),
+ * and what this process writes beside a file and renames over it (a conversation as it is saved) is told at once. No
+ * folder watcher: live sync finds what anything else wrote (an editor, git) by its files' stamps (ops/live-stamps.ts).
+ * Answers how to stop listening. */
 export const writes: { watch: (dir: string, f: (abs: string) => void) => () => void } = {
   watch(dir, f) {
-    // Linux's recursive watch stops reporting what happens in a folder put in place by a rename (a package installed)
-    // or deleted and made again (a component undone and started again): after each burst of writes it watches the
-    // folder anew, and the folders written in meanwhile are heard whole (a folder stands for every file in it), so a
-    // file saved before the new watch began is not missed.
-    let w: fs.FSWatcher;
-    let closed = false;
-    /** The watch now, and the one before it while the new one starts. */
-    const watching = new Set<fs.FSWatcher>();
-    let again: ReturnType<typeof setTimeout> | null = null;
-    const written = new Set<string>();
-    const open = () => {
-      w = fs.watch(dir, { recursive: true }, (_, name) => {
-        if (!name) return;
-        const abs = path.join(dir, String(name));
-        f(abs);
-        if (process.platform !== 'linux') return;
-        // the project's folder itself is not heard whole: that would read every file it holds
-        if (path.dirname(abs) !== path.resolve(dir)) written.add(path.dirname(abs));
-        if (again) clearTimeout(again);
-        again = setTimeout(() => {
-          again = null;
-          // the old watch hears the rest of the folder while the new one starts; the folders written in are heard whole
-          // now and again once the old one stops, for a file saved while the new one was still starting
-          const old = w;
-          const folders = [...written];
-          written.clear();
-          // the folder gone meanwhile (the project deleted): nothing more to hear
-          if (!fs.existsSync(dir)) return;
-          open();
-          for (const d of folders) f(d);
-          setTimeout(() => {
-            old.close();
-            watching.delete(old);
-            if (!closed) for (const d of folders) f(d);
-          }, 200).unref();
-        }, 20);
-      });
-      // a folder gone by the time it is listed (Linux) is an error event: without a listener it ends the process
-      w.on('error', () => {});
-      watching.add(w);
-    };
-    open();
-    // and what this process writes beside a file and renames over it (a conversation as it is saved), which Linux's
-    // watch stops reporting
+    const marker = path.join(path.resolve(dir), WRITTEN);
+    const stop = onWritten(dir, () => f(marker));
     const root = path.resolve(dir) + path.sep;
     const heard = (file: string) => path.resolve(file).startsWith(root) && f(path.resolve(file));
     atomicWrites.add(heard);
     return () => {
-      closed = true;
-      if (again) clearTimeout(again);
-      for (const x of watching) x.close();
-      watching.clear();
+      stop();
       atomicWrites.delete(heard);
     };
   },
 };
+
 /** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,
  * and pokes live sync when one ends. */
 export const turns = { running: (_dir: string) => false };
