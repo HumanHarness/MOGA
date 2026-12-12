@@ -160,6 +160,9 @@ pub enum Item {
         /// its lines balanced (CSS text-wrap: balance): as many as at its width, each as near the others' length
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         balance: bool,
+        /// its box only as wide as its longest line, up to `w` (CSS width: fit-content)
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hug: bool,
         /// a run of it (bytes from, to) marked: drawn in `mark_color` mixed in by `mark_progress`, underlined 0.09em
         /// high at the foot of its line for that share of each line it is on (a highlighter running under it)
         #[serde(default, skip_serializing_if = "Option::is_none")]

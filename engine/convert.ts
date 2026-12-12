@@ -788,6 +788,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
       else if (libraryFile(String(p0.tag))) libraryComponent(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
@@ -817,6 +818,52 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     depth--;
   } else if (clip) w.line(--depth, '</Group>');
   if (windowed) w.line(depth - 1, '</Group>');
+}
+
+/** A <subtitle-track> as its lines: one engine/library/motion/subtitle-line.tsx instance each, shown from the frame its
+ * line cuts on to the frame it cuts off, as the track times them (its spans: a cue keeps its time, a line without one
+ * follows the last; each stays its reading time, cut two frames before the next). */
+function subtitleTrack(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const lines = (
+    Array.isArray(a(n0, 'lines')) ? (a(n0, 'lines') as unknown[]) : ['Place one element.', 'Key the few things it exposes.', 'Then say what to change.']
+  ).map(String);
+  const cues = Array.isArray(a(n0, 'cues')) ? (a(n0, 'cues') as unknown[]).map(Number) : [];
+  const cjk = /[぀-ヿ㐀-鿿가-힯＀-￯]/g;
+  const readTime = (s: string) => Math.max(1.5, 0.6 + s.replace(cjk, ' ').split(/\s+/).filter(Boolean).length / 3 + (s.match(cjk) ?? []).length / 6);
+  const gap = 2 / fps;
+  const spans: { at: number; to: number }[] = [];
+  let t = 0;
+  for (const [i, text] of lines.entries()) {
+    const at = Math.max(Number.isFinite(cues[i]) ? cues[i]! : t, t);
+    spans.push({ at, to: at + readTime(text) });
+    t = at + readTime(text) + gap;
+  }
+  spans.forEach((s, i) => {
+    const next = spans[i + 1];
+    if (next && s.to > next.at - gap) s.to = next.at - gap;
+  });
+  const Tag = w.import('SubtitleLine', path.relative(out, path.resolve(import.meta.dirname, 'library/motion/subtitle-line.tsx')));
+  const size = Number(a(n0, 'size')) || 40;
+  const k = (Number(P(n0).h) || 1080) / 1080;
+  const lift = attr('lift', (n) => Number(a(n, 'lift')) || 0, n0, n1, fps, t0, 0);
+  // the element's own time at the parent's t (its frames: on and off on whole frames)
+  const local = sec(l.start - t0);
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  for (const [i, s] of spans.entries()) {
+    const attrs = [
+      `text=${str(lines[i]!)}`,
+      size !== 40 ? `size={${num(size)}}` : '',
+      a(n0, 'position') === 'top' ? 'edge="top"' : '',
+      lift ?? '',
+      k !== 1 ? `scale={${num(k)}}` : '',
+      `when={(t) => { const f = floor((t - ${local}) * ${fps} + 0.5) / ${fps}; return f >= ${sec(s.at)} && f < ${sec(s.to)}; }}`,
+    ].filter(Boolean);
+    w.line(depth + 1, `<${Tag} id=${str(`line-${i + 1}`)} ${attrs.join(' ')} />`);
+  }
+  w.line(depth, '</Group>');
 }
 
 /** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), if it has one. */

@@ -462,8 +462,25 @@ impl KeyColor {
 }
 
 /// A colour as written, with a colour token read in the scheme and theme being drawn.
+/// The two colours of a CSS `light-dark(a, b)`.
+fn light_dark(css: &str) -> Option<(&str, &str)> {
+    let both = css.trim().strip_prefix("light-dark(")?.strip_suffix(')')?;
+    let mut depth = 0;
+    let (i, _) = both.char_indices().find(|&(_, c)| {
+        depth += (c == '(') as i32 - (c == ')') as i32;
+        c == ',' && depth == 0
+    })?;
+    Some((both[..i].trim(), both[i + 1..].trim()))
+}
+
 fn shown(css: &str) -> String {
     let (scheme, theme) = LOOK.get();
+    // CSS light-dark(a, b): a in a light theme, b in a dark one (either a token or a colour)
+    let css = match light_dark(css) {
+        Some((_, dark)) if theme == Theme::Dark => dark,
+        Some((light, _)) => light,
+        None => css,
+    };
     tokens::resolve(css, scheme, theme).unwrap_or_else(|| css.to_owned())
 }
 
@@ -1447,7 +1464,7 @@ const TEXT: &[Spec] = &[
     p("weight", Type::Number, false, Some((1.0, 1000.0))),
     p("color", Type::Color, false, None),
     p("align", Type::Align, false, None),
-    p("w", Type::Number, false, Some((0.0, 1e5))),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, true, Some((-1.0, 1.0))),
     // a counter: `value` written where the text says `{}`, rounded to `digits` places
@@ -1474,6 +1491,8 @@ const TEXT: &[Spec] = &[
     p("lineHeight", Type::Number, false, Some((0.5, 5.0))),
     // wrapped lines balanced, as CSS text-wrap: balance
     p("balance", Type::Bool, false, None),
+    // its box only as wide as its longest line, up to w (CSS fit-content)
+    p("hug", Type::Bool, false, None),
     // a run of its words marked (the first place they are found): in markColor as markProgress goes 0 → 1, a line
     // in markColor running under them
     p("mark", Type::String, false, None),
@@ -3008,6 +3027,27 @@ impl Compiler<'_, '_> {
                         None
                     }
                 }
+            }
+            Type::Color if light_dark(v).is_some() => {
+                let (a, b) = light_dark(v).unwrap();
+                let ok = [a, b].iter().all(|c| {
+                    if tokens::reference(c).is_some() {
+                        self.color_token(c, span, spec, el).is_some()
+                    } else {
+                        crate::color(c).is_some() || ::color::parse_color(c).is_ok()
+                    }
+                });
+                if !ok {
+                    self.error(
+                        "bad-color",
+                        &format!("`{v}`: light-dark takes two colours or colour tokens"),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                }
+                ok.then(|| Param::Fixed(Value::Str(v.trim().to_owned())))
             }
             Type::Color if tokens::reference(v).is_some() => self
                 .color_token(v, span, spec, el)
@@ -6195,6 +6235,7 @@ impl Node {
                 .map(|_| self.num("lineHeight", t, 1.15)),
             unit_mask: self.bool("unitMask"),
             balance: self.bool("balance"),
+            hug: self.bool("hug"),
             mark: self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
                 let text = self.text(t);
                 text.find(&m).map(|i| [i, i + m.len()])
@@ -8371,6 +8412,33 @@ export default (
         };
         // the row is 150 wide; the slot's centre (130) is 55 right of the row's (75); the factor is 1 at t = 0.5
         assert_eq!(last(0.5), (55.0, 150.0));
+    }
+
+    #[test]
+    fn light_dark_picks_the_colour_of_the_theme() {
+        assert_eq!(
+            light_dark("light-dark(rgb(1, 2, 3), {md.sys.color.on-surface})"),
+            Some(("rgb(1, 2, 3)", "{md.sys.color.on-surface}"))
+        );
+        assert_eq!(light_dark("#fff"), None);
+        let src = |theme: &str| {
+            format!(
+                r##"export default (
+  <Composition id="c" width={{400}} height={{200}} theme="{theme}">
+    <Rect id="r" w={{10}} h={{10}} fill="light-dark(#ff0000, #0000ff)" />
+  </Composition>
+);"##
+            )
+        };
+        for (theme, want) in [("light", "#ff0000"), ("dark", "#0000ff")] {
+            let out = compile(&src(theme));
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            match &out.comp.unwrap().frame(0.0).items[0] {
+                Item::Box { fill, .. } => assert_eq!(fill.as_deref(), Some(want)),
+                i => panic!("{i:?}"),
+            }
+        }
+        assert!(compile(&src("light").replace("#0000ff", "nope")).errors() > 0);
     }
 
     #[test]

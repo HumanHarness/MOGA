@@ -29,4 +29,7 @@ Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`example
    The converter writes a component whose tag has a file here as an instance of it. Fades read a few dB lower than
    still frames: the engine blends in linear light.
 
-Props that are lists (`lines`, `items`, `cues`) wait for array parameters in the format.
+A component made of a list becomes several elements, each on screen for its own time: `subtitle-track` is one
+`subtitle-line.tsx` instance a line, written by the converter (`subtitleTrack`). Props that are lists of what one
+element draws (`list-reveal`'s `items`) wait for array parameters in the format. A colour that differs by theme is
+written `light-dark(a, b)`.

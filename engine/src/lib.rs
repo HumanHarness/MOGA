@@ -849,6 +849,7 @@ impl Painter {
                     line_height,
                     unit_mask,
                     balance,
+                    hug,
                     mark,
                     mark_color,
                     mark_progress,
@@ -878,6 +879,7 @@ impl Painter {
                         line_height: *line_height,
                         unit_mask: *unit_mask,
                         balance: *balance,
+                        hug: *hug,
                         mark: mark.map(|[a, b]| {
                             (
                                 a..b,
@@ -958,7 +960,12 @@ impl Painter {
         };
         // a text with a width is a box of that width with its lines aligned in it; one without is as wide as its
         // longest line
-        let box_w = s.w.unwrap_or(layout.width() as f64);
+        // hugging: as wide as its longest line (laid out at `w`), never wider
+        let box_w = match s.w {
+            Some(w) if s.hug => w.min(layout.width() as f64),
+            Some(w) => w,
+            None => layout.width() as f64,
+        };
         layout.set_alignment(alignment, AlignmentOptions::default());
         // balanced: the narrowest width that keeps as many lines (its box stays as wide)
         let mut wrap_w = box_w as f32;
@@ -999,6 +1006,7 @@ impl Painter {
             hold,
             line_height,
             balance,
+            hug,
             ..
         } = item
         else {
@@ -1024,6 +1032,7 @@ impl Painter {
             line_height: *line_height,
             unit_mask: false,
             balance: *balance,
+            hug: *hug,
             mark: None,
         };
         let shown = match typed.map(|n| n.max(0.0)) {
@@ -1599,6 +1608,7 @@ struct TextStyle<'a> {
     line_height: Option<f64>,
     unit_mask: bool,
     balance: bool,
+    hug: bool,
     /// a run marked: its bytes, its colour, how far it has turned to it and its underline has run (0–1)
     mark: Option<(std::ops::Range<usize>, Rgba, f32)>,
 }
