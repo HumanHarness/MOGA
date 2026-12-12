@@ -12,6 +12,7 @@
 pub mod apple_surface;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod baked;
+pub mod boxes;
 pub mod colour;
 pub mod encode;
 pub mod eval;
