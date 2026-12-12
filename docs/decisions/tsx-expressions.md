@@ -91,11 +91,66 @@ the frame time drops and the frames stay the same.
 The subset only parses, it never runs, so every element and wire is found statically:
 
 - One element is one box in the graph, with an id (lint adds a missing one).
+- An effect is a child of what it changes, never a sibling wired to it ([effects](#effects-groups-mattes-and-stacking)).
 - `const` names, functions of one's own and `map` over written data (tiers 1 to 3) are inlined or unrolled when
   compiling; nothing else holds a value.
 - No spread attributes, computed element names or `cond && <X />`: an element shown or not says so with `when={…}`
   (tier 1), so the switch is visible in the graph too.
 - An expression is pure: it reads `t`, `p`, parameters and references only.
+
+## Effects, groups, mattes and stacking
+
+Decided 2026-12-13 by VeReach: an effect is written inside what it changes, as After Effects' effect controls hang on
+a layer; a wire (`ref`) is only for what crosses between elements.
+
+- **Three things, kept apart.** A **composition** is its own file with its own size, frame rate and time (After
+  Effects' precomposition), and can be used again elsewhere. A **group** is not one: no size and no time of its own,
+  its children timed in the composition that holds it, and its length worked out from them (from the earliest start to the latest end, never written); in the timeline it is a folder row that folds, holding any
+  number of elements (several videos included), with its own transform, opacity and effects. Dragging its bar in the timeline moves every child (each one's own start and end is written); its ends are not dragged. Trimming it, or needing its own time (speed, a loop, use elsewhere), makes it a composition. An **effect** (`Blur`, `Glow`, `Shader`, `Grade`, `Displace`…) is not a layer.
+- **Effects nest in an element.** The effect children of an element are its effect stack, applied in source order, top
+  first, as the effect controls panel lists them:
+  `<Video id="clip" …><Shader … /><Glow radius={18} /></Video>`. The video is drawn once. Effects inside a group apply
+  to the group put together, so a group with effects is drawn to an offscreen picture first; one without is only a
+  transform for its children and costs nothing more. In the graph an element's effect stack is a chain inside its box.
+- **Where an effect applies, three ways.** Inside an element or a group: that alone. As a layer of its own (an
+  adjustment, as [grading](grading.md) built it): everything under it in its container. As a layer with
+  `to={[ref("a"), ref("b")]}`: only the elements named, wherever they are in the stack, as if each carried it last in
+  its own stack with the same values. The third is freer than After Effects, where an adjustment applies only to what
+  is under it; in the timeline it shows as wires from the adjustment's row.
+- **Mattes and other inputs are wires.** `matte={ref("logo")}` on any element takes any other element in its container
+  as its matte, not only the one next to it. Connecting a matte in the Studio writes `show={false}` on its source, as
+  After Effects turns off the matte layer's eye: computed, not put in the picture. The eye in the timeline adds or
+  removes that attribute. A displacement map or a second input is a wire the same way.
+- **Stacking: later in the source is on top; the timeline shows it upside down.** The source keeps the painter's order
+  of HTML, SVG, React and canvas (and of MOGA's JSON): what comes later is drawn over what came before. The timeline
+  shows the last element in the top row, as After Effects and Figma do. So "an adjustment applies to what comes before
+  it in the source" and "to every layer under it in the timeline" are the same rule. An effect stack is not turned
+  upside down: it is an order of work, not of stacking.
+- **Three views of one source**: the timeline (stacking and time), the inspector (the selected element's parameters
+  and effect stack), the [graph view](graph-view.md) (how data flows: references, mattes and `to` as wires).
+
+## When a reference breaks: the rest still draws
+
+A broken reference never stops a whole composition from drawing. What can be degraded is, per attribute or element;
+the value it falls back to depends on the source alone, so every device, the preview and the export draw the same.
+
+| What                                                                                   | What is drawn                                                                                                                                       | Code                                                           |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| A reference to an id that is gone, of the wrong type, or into a region                 | that attribute takes its kind's default; the element is marked; everything else draws                                                               | `unknown-ref` (with the nearest ids), `ref-type`, `ref-region` |
+| A cycle                                                                                | every attribute on it takes its default; the error names the whole cycle                                                                            | `cycle`                                                        |
+| One expression that does not compile                                                   | that attribute only                                                                                                                                 | its own code                                                   |
+| A media file or an imported file missing, a component tag unknown                      | a placeholder box                                                                                                                                   | `missing-file`, `unknown-component`                            |
+| A file that does not parse, a format version it does not know, no composition exported | the whole file fails; the preview keeps its last good compile, and live sync holds the file until it parses ([tsx-format](tsx-format.md#recommend)) | `parse`, `version`, `no-export`                                |
+
+- The default, never "the last value it had": that would differ between devices and between preview and export. The
+  last good compile is kept only for a file that does not parse, and only in the preview.
+- Exporting with a degraded attribute asks first; a file that fails whole is not exported.
+- A reference left dangling by a sync merge is handled the same way: the merge never fails (it works on the tree, not
+  on what references mean), the compiler degrades, the person is told.
+- Deleting an element in the Studio cuts every reference to it and gives each input the value it had at the playhead
+  ([graph view](graph-view.md)).
+- Checked: no edit or sync makes the compiler or the renderer panic, and every dangling reference has exactly one
+  diagnostic ([tsx-format](tsx-format.md#checked)).
 
 ## Tier 1: needed for the component rewrite and most AE use (first)
 

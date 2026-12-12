@@ -506,6 +506,9 @@ Required for 1.0, roughly in order (estimates are rough):
    element's parameter, functions of one's own), then tier 3 (mapping literal data). With them (decided 2026-12-13):
    references to other elements' outputs (`ref("id").out`, typed), the per-element domain `(t, p) => …` compiled to a
    native loop on several threads, `hash` and 2D `noise`, and values driven by audio (`ref("music").level`, `.band(k)`).
+   Effects nest in what they change, an adjustment may name what it applies to (`to`), mattes are wires, and a broken
+   reference degrades one attribute instead of the whole composition ([tsx-expressions](tsx-expressions.md#effects-groups-mattes-and-stacking)),
+   tested as [tsx-format](tsx-format.md#checked) lists.
 9. The parameter panel and the graph view, both in 1.0 (decided by the owner, 2026-12-13): the panel as
    [parameters a person can tune](#parameters-a-person-can-tune-in-what-an-ai-wrote-accepted-not-built), the graph as
    [graph-view](graph-view.md), each writing back through the source spans.
