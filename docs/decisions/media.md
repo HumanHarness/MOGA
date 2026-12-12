@@ -78,7 +78,7 @@ Until projects are TSX themselves, the conversion runs at export time, cached by
 ## 5. Time is counted in integer ticks, frame rates are fractions
 
 <a id="ticks"></a>
-_Proposed; to settle with the time evaluation work before code changes._
+_Proposed; agreed with the time evaluation work, both sides (Rust and TypeScript) built here._
 
 Today a clip's frame times and a composition's frame rate are `f64` seconds, and which frame a still shows is rounded
 from them. Floating point lands just under a halfway point (24 fps footage at 60 fps, still 122 is 122.4999…), so the
@@ -100,6 +100,12 @@ The proposal:
 - `still_frames` compares integers: still _k_ starts at `k · den · TICKS / num` and takes the frame by ffmpeg's rule with
   exact halves, so the 1e-9 goes away; `framesOf` in TypeScript does the same.
 - Exports write the exact fraction as the container's rate, and drop-frame timecode for 29.97 and 59.94.
+- One small Rust module, `engine/src/time.rs`, holds `Rate { num, den }` and the tick helpers. Evaluation takes a
+  frame as (index, rate) and asks for `t = n · den / num` once per frame, so 29.97 never accumulates; eases and keys
+  stay in `f64` seconds, being continuous in `t`. Evaluation's video still (`eval/media.rs`) calls `still_frames`
+  rather than repeating the rule.
+- Compile snaps document times (`"80f"`, seconds, beats) to frames with the same fraction, so a key at `"48f"` lands on
+  the frame's boundary.
 
 ## Ownership
 
@@ -108,7 +114,9 @@ The proposal:
   `encode-compare.ts`, and `ops/render.ts`'s engine route.
 - The engine work owns everything else in `engine/` and how its window enters the Studio.
 - The live-or-bake work owns the stage's read-ahead and baked frames (`runtime/preview-frames.ts`,
-  `runtime/frame-budget.ts`, `ops/preview-rgba.ts`, `ops/registry/bake*`). Its rule for read-ahead, which the engine
+  `runtime/frame-budget.ts`, `ops/preview-rgba.ts`, `ops/registry/bake*`).
+- Frame time (section 5) is this work's on both sides: `engine/src/time.rs`, `still_frames`, and in TypeScript
+  `framesOf`, compile's `toFrames` and `fps` in the schema; the time evaluation work uses them. Its rule for read-ahead, which the engine
   mirrors: keep a running average of how long one read takes, and while playing start reads only for frames at least
   that far ahead of the playhead; drop reads for frames the playhead has passed.
 
