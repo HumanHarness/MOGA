@@ -11,7 +11,8 @@ import { requestOperation } from '../studio/operation-client.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { PROVIDERS } from '../agent/providers.ts';
-import { PROVIDER_IDS } from '../core/model-rpc.ts';
+import { MORE_CUSTOM_IDS, PROVIDER_IDS } from '../core/model-rpc.ts';
+import { MORE_CUSTOM_IDS as AGENT_CUSTOM_IDS } from '../agent/providers.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -21,6 +22,7 @@ test('the Studio names every model service agent/providers.ts knows, in its orde
     PROVIDER_IDS,
     PROVIDERS.map((p) => p.id),
   );
+  assert.deepEqual(MORE_CUSTOM_IDS, AGENT_CUSTOM_IDS);
 });
 
 test('model services are set up and a project lists its plugins through HTTP and Hono', async (t) => {
@@ -55,9 +57,10 @@ test('model services are set up and a project lists its plugins through HTTP and
   assert.deepEqual([custom?.hasKey, custom?.model, custom?.added, custom?.url], [false, 'my-model', ['my-model'], 'https://127.0.0.1:9/v1']);
   const there = await (await requestOperation(scoped, 'list_providers', {})).json();
   assert.deepEqual(there.ok ? there.result : null, listed.result);
+  // every service, then (the custom one having an address) the next custom one, empty, to add another
   assert.deepEqual(
     listed.result.providers.map((p) => p.id),
-    [...PROVIDER_IDS],
+    [...PROVIDER_IDS, 'custom-2'],
   );
 
   // with no key a service answers the models it suggests, read from nowhere

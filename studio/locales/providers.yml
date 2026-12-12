@@ -211,6 +211,16 @@ providers.remove_model:
   de: '%{id} entfernen'
   fr: 'Retirer %{id}'
   pt: 'Remover %{id}'
+providers.remove_custom:
+  en: 'Remove this address'
+  zh: '删除这个地址'
+  zh-Hant: '刪除這個位址'
+  ja: 'このアドレスを削除'
+  ko: '이 주소 삭제'
+  es: 'Quitar esta dirección'
+  de: 'Diese Adresse entfernen'
+  fr: 'Retirer cette adresse'
+  pt: 'Remover este endereço'
 providers.no_match:
   en: 'No model matches'
   zh: '没有对得上的模型'

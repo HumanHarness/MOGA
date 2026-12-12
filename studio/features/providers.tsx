@@ -16,7 +16,7 @@ import { engines, loadAgentModels, uiLocale } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { providerSetup, type Answer, type Setup } from './provider-setup';
 
-import type { ModelInfo, ProviderId, ProviderRow } from '../../core/model-rpc.ts';
+import { isCustom, type ModelInfo, type ProviderId, type ProviderRow } from '../../core/model-rpc.ts';
 export type { ProviderRow };
 type ModelList = { live: boolean; models: ModelInfo[] };
 export const providers = signal<{ active: string | null; providers: ProviderRow[] } | null>(null);
@@ -74,7 +74,7 @@ function providerForm() {
         provider: id(),
         ...(key().trim() ? { key: key().trim() } : {}),
         ...(m ? { model: m } : {}),
-        ...(id() === 'custom' ? { url: url().trim() } : {}),
+        ...(isCustom(id()) ? { url: url().trim() } : {}),
       });
     } catch (e) {
       setup.refuse(ask, (e as Error).message);
@@ -108,6 +108,26 @@ function providerForm() {
       modelId.set('');
       model.set(m);
     });
+  /** Forgets a custom service with its address, key and models (remove_provider); the form moves to the one active
+   * after it. */
+  const removeService = async () => {
+    try {
+      const r = await rpc('remove_provider', { provider: id() });
+      batch(() => {
+        chosen.set(r.active);
+        key.set('');
+        model.set(null);
+        modelId.set('');
+        urlTyped.set(null);
+        status.set(null);
+      });
+      await loadProviders();
+      engines.set(await rpc('list_engines', {}));
+      void loadAgentModels(true);
+    } catch (e) {
+      status.set({ ok: false, text: (e as Error).message });
+    }
+  };
   /** Forgets a model id added by hand (remove_model). */
   const removeModel = async (m: string) => {
     try {
@@ -121,7 +141,7 @@ function providerForm() {
   };
   /** Nothing to save with: no key typed or kept, and the service needs one (a custom one at a plain-http address, a
    * server on the person's own network, needs none: agent/providers.ts keyless). */
-  const empty = () => !key().trim() && !row()?.hasKey && !row()?.local && !(id() === 'custom' && /^http:\/\//i.test(url().trim()));
+  const empty = () => !key().trim() && !row()?.hasKey && !row()?.local && !(isCustom(id()) && /^http:\/\//i.test(url().trim()));
   const keyHint = () =>
     row()?.local
       ? tr('providers.local')
@@ -145,7 +165,7 @@ function providerForm() {
       const r = await rpc('list_models', {
         provider: id(),
         ...(typed.length >= 16 ? { key: typed } : {}),
-        ...(id() === 'custom' ? { url: url().trim() } : {}),
+        ...(isCustom(id()) ? { url: url().trim() } : {}),
       });
       if (n === asked) read_.set({ id: of, list: r });
     } catch (e) {
@@ -169,16 +189,56 @@ function providerForm() {
       ? tr('providers.loading_models')
       : models()?.live
         ? tr('providers.n_models', { n: shown, name: row()?.label ?? '' })
-        : id() === 'custom'
+        : isCustom(id())
           ? tr('providers.type_model')
           : tr('providers.suggested');
   const live = () => (models()?.live ? { provider: id(), models: models()!.models } : null);
-  return { chosen, key, url, model, modelId, typeModel, takeModel, removeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live };
+  return {
+    chosen,
+    key,
+    url,
+    model,
+    modelId,
+    typeModel,
+    takeModel,
+    removeModel,
+    removeService,
+    status,
+    busy,
+    id,
+    row,
+    pick,
+    save,
+    empty,
+    keyHint,
+    models,
+    footer,
+    live,
+  };
 }
 
 export function ProviderSettings() {
-  const { key, url, model, modelId, typeModel, takeModel, removeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } =
-    providerForm();
+  const {
+    key,
+    url,
+    model,
+    modelId,
+    typeModel,
+    takeModel,
+    removeModel,
+    removeService,
+    status,
+    busy,
+    id,
+    row,
+    pick,
+    save,
+    empty,
+    keyHint,
+    models,
+    footer,
+    live,
+  } = providerForm();
   void loadProviders();
   const current = () => model() ?? row()?.model ?? null;
   return (
@@ -197,7 +257,7 @@ export function ProviderSettings() {
           takeModel(m);
         }}
       />
-      <If when={id() === 'custom'}>
+      <If when={isCustom(id())}>
         <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="settings-url" />
         <TextField
           value={modelId()}
@@ -221,6 +281,10 @@ export function ProviderSettings() {
         />
         <If when={row()?.keyUrl}>
           <Button label={tr('providers.get_key')} variant="text" onPress={() => void openUrl(row()!.keyUrl!).catch(() => {})} testID="settings-key-link" />
+        </If>
+        {/* a saved custom address is forgotten here; another is added by picking the empty 自定义 in the list */}
+        <If when={isCustom(id()) && row()?.url}>
+          <Button label={tr('providers.remove_custom')} variant="text" onPress={() => void removeService()} testID="settings-remove-custom" />
         </If>
       </View>
       <If when={status()}>
@@ -289,7 +353,8 @@ export function OfferPicker(props: {
   /** Only this service's models (the setup's last step, once the service is picked): the button says the model alone. */
   only?: string;
 }) {
-  const setUp = (p: ProviderRow) => (p.hasKey && !p.local) || p.id === props.provider;
+  // a custom service with an address is set up, with a key or (one on the local network) without
+  const setUp = (p: ProviderRow) => (p.hasKey && !p.local) || (isCustom(p.id) && !!p.url) || p.id === props.provider;
   const offers = computed<Offer[]>(() =>
     (providers()?.providers ?? []).flatMap((p): Offer[] => {
       if (props.only && p.id !== props.only) return [];
@@ -335,11 +400,11 @@ export function OfferPicker(props: {
         if (o) return props.onPick(o.provider, o.model);
         // a model id typed for a custom service
         const [p, m] = id.split(SEP);
-        if (p === 'custom' && m) props.onPick(p, m);
+        if (isCustom(p) && m) props.onPick(p!, m);
       }}
       typed={
-        props.provider === 'custom'
-          ? (q) => ({ id: ['custom', q].join(SEP), label: tr('providers.use_model', { id: q }), family: OTHER, keywords: [q] })
+        isCustom(props.provider)
+          ? (q) => ({ id: [props.provider, q].join(SEP), label: tr('providers.use_model', { id: q }), family: OTHER, keywords: [q] })
           : undefined
       }
       placement="bottom"
@@ -473,7 +538,7 @@ function ServiceStep(props: { id: string; onPick: (p: ProviderRow) => void }) {
 export function KeySetup() {
   const { key, url, model, modelId, typeModel, takeModel, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
   /** A custom service with no model id kept and no list read from it: step 3 is the id to type, not a list. */
-  const typeOnly = () => id() === 'custom' && !row()?.added?.length && !(models()?.live && models()!.models.length);
+  const typeOnly = () => isCustom(id()) && !row()?.added?.length && !(models()?.live && models()!.models.length);
   const modelField = (label: string) => (
     <TextField
       value={modelId()}
@@ -515,7 +580,7 @@ export function KeySetup() {
             if (p.free) model.set(p.free.model);
           }}
         />
-        <If when={id() === 'custom'}>
+        <If when={isCustom(id())}>
           <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="chat-setup-url" />
         </If>
       </View>
@@ -568,7 +633,7 @@ export function KeySetup() {
           />
         </View>
         {/* a custom service with ids kept: they are in the list above, and one more can be added here */}
-        <If when={id() === 'custom' && !typeOnly()}>{modelField(tr('providers.add_model_id'))}</If>
+        <If when={isCustom(id()) && !typeOnly()}>{modelField(tr('providers.add_model_id'))}</If>
       </View>
       <If when={status()}>
         <Text
