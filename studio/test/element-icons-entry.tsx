@@ -3,7 +3,7 @@
 // elements in tabs of their own (element-icons.test.tsx); F8 puts the composition teaser in front, F9 it again. F7
 // deletes it.
 import { keymap } from 'nsh';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { loadProject, openTab, playhead } from '../store';
 import '../App';
 
@@ -37,7 +37,7 @@ const DEMO = {
 keymap.bind(
   {
     f6: () =>
-      void op('put_composition', { name: 'icons-demo', composition: DEMO })
+      void rpc('put_composition', { name: 'icons-demo', composition: DEMO })
         .then(() => loadProject())
         .then(() => {
           for (const id of ['wave', 'grade', 'star']) openTab({ kind: 'doc', name: `layer:icons-demo##${id}` });
