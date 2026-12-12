@@ -35,42 +35,77 @@ pub fn decode_timed(
     size: usize,
     steps: &mut Steps,
 ) -> Result<Vec<u8>, Miss> {
-    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
-    let t = std::time::Instant::now();
-    if bytes.len() < 32 {
-        return Err(Miss::Corrupt);
-    }
-    let (sum, packed) = bytes.split_at(32);
-    let mut h = Sha256::new();
-    h.update(name.as_bytes());
-    h.update(packed);
-    if h.finalize().as_slice() != sum {
-        return Err(Miss::Corrupt);
-    }
-    steps.checksum = ms(t);
-    let filtered = packed.len() >= 8 && &packed[..4] == MAGIC;
-    let width = if filtered {
-        u32::from_le_bytes(packed[4..8].try_into().unwrap()) as usize
-    } else {
-        0
-    };
-    if filtered && (width == 0 || !size.is_multiple_of(4 * width)) {
-        return Err(Miss::Unreadable);
-    }
-    let t = std::time::Instant::now();
     let mut px = vec![0u8; size];
-    let n = zstd::bulk::decompress_to_buffer(if filtered { &packed[8..] } else { packed }, &mut px)
-        .map_err(|_| Miss::Unreadable)?;
-    if n != size {
-        return Err(Miss::Unreadable);
-    }
-    steps.zstd = ms(t);
-    let t = std::time::Instant::now();
-    if filtered {
-        unfilter(&mut px, width);
-    }
-    steps.unfilter = ms(t);
+    Decoder::new().decode_into(name, bytes, &mut px, steps)?;
     Ok(px)
+}
+
+/// Decodes frame after frame on one thread, keeping its Zstandard context, into buffers the caller keeps: no
+/// allocation per frame (a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first written).
+pub struct Decoder {
+    zstd: zstd::bulk::Decompressor<'static>,
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Decoder {
+    pub fn new() -> Self {
+        Self {
+            zstd: zstd::bulk::Decompressor::new().expect("a Zstandard context"),
+        }
+    }
+
+    /// Decodes into `out`, exactly the frame's size; times its steps into `steps`.
+    pub fn decode_into(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        out: &mut [u8],
+        steps: &mut Steps,
+    ) -> Result<(), Miss> {
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+        let size = out.len();
+        let t = std::time::Instant::now();
+        if bytes.len() < 32 {
+            return Err(Miss::Corrupt);
+        }
+        let (sum, packed) = bytes.split_at(32);
+        let mut h = Sha256::new();
+        h.update(name.as_bytes());
+        h.update(packed);
+        if h.finalize().as_slice() != sum {
+            return Err(Miss::Corrupt);
+        }
+        steps.checksum = ms(t);
+        let filtered = packed.len() >= 8 && &packed[..4] == MAGIC;
+        let width = if filtered {
+            u32::from_le_bytes(packed[4..8].try_into().unwrap()) as usize
+        } else {
+            0
+        };
+        if filtered && (width == 0 || !size.is_multiple_of(4 * width)) {
+            return Err(Miss::Unreadable);
+        }
+        let t = std::time::Instant::now();
+        let n = self
+            .zstd
+            .decompress_to_buffer(if filtered { &packed[8..] } else { packed }, out)
+            .map_err(|_| Miss::Unreadable)?;
+        if n != size {
+            return Err(Miss::Unreadable);
+        }
+        steps.zstd = ms(t);
+        let t = std::time::Instant::now();
+        if filtered {
+            unfilter(out, width);
+        }
+        steps.unfilter = ms(t);
+        Ok(())
+    }
 }
 
 /// Undoes the row predictor in place: each 32-bit little-endian pixel adds the one a row above, wrapping.
