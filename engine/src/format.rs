@@ -368,6 +368,9 @@ pub enum Kind {
     Row,
     Column,
     Grade,
+    /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
+    /// uniform it declares given by the attribute of its name
+    Shader,
 }
 
 #[derive(Debug, Clone)]
@@ -608,8 +611,8 @@ impl Compiler<'_, '_> {
         }
         let (draw, out) = (draws[0], outs[0]);
         let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        let mut ok = self.unresolved(layer, &nodes, &ids);
         let mut drawn = vec![];
-        let mut ok = true;
         for (r, span) in &draw.refs {
             match nodes.iter().find(|n| n.id == *r) {
                 Some(n) if at.get(r).is_some_and(|a| *a > draw.span.start) => {
@@ -624,7 +627,25 @@ impl Compiler<'_, '_> {
                         Some(format!("move `{r}` above <Draw>")),
                     );
                 }
-                Some(n) => drawn.push(n.clone()),
+                Some(n) => {
+                    if n.is_path()
+                        && !n.props.contains_key("fill")
+                        && !n.props.contains_key("stroke")
+                    {
+                        let mut d = self.diag(
+                            Severity::Warning,
+                            "draws-nothing",
+                            format!("`{r}` is a Path with no fill or stroke: <Draw> lists it, and it draws nothing"),
+                            *span,
+                        );
+                        d.element = Some(layer.to_owned());
+                        d.suggestion = Some(format!(
+                            "give `{r}` a fill or a stroke, or take it into a path operation"
+                        ));
+                        self.out.diagnostics.push(d);
+                    }
+                    drawn.push(n.clone())
+                }
                 None => {
                     ok = false;
                     self.error(
@@ -670,8 +691,14 @@ impl Compiler<'_, '_> {
                 Some("move <Output> to the end of the layer".into()),
             );
         }
+        let taken: std::collections::HashSet<String> = self
+            .read
+            .iter()
+            .filter(|n| takes_in(n.kind))
+            .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
+            .collect();
         for n in &nodes {
-            if !draw.refs.iter().any(|(r, _)| *r == n.id) {
+            if !draw.refs.iter().any(|(r, _)| *r == n.id) && !taken.contains(&n.id) {
                 let mut d = self.diag(
                     Severity::Warning,
                     "unused",
@@ -692,6 +719,145 @@ impl Compiler<'_, '_> {
             }
         }
         if ok { drawn } else { vec![] }
+    }
+
+    /// The references that named no node above them in this layer: one below it (`node-order`), one of another layer
+    /// (`node-cross-layer`) or none (`node-missing`). False when there were any.
+    fn unresolved(&mut self, layer: &str, nodes: &[Node], ids: &[&str]) -> bool {
+        for n in nodes {
+            self.elsewhere.insert(n.id.clone(), layer.to_owned());
+        }
+        let pending = std::mem::take(&mut self.pending);
+        for (by, r, span) in &pending {
+            if ids.contains(&r.as_str()) {
+                self.error(
+                    "node-order",
+                    &format!(
+                        "`{r}` is written below `{by}`, which takes it; an input is written above"
+                    ),
+                    *span,
+                    Some(layer),
+                    Some("in"),
+                    Some(format!("move `{r}` above `{by}`")),
+                );
+            } else if let Some(other) = self
+                .elsewhere
+                .get(r)
+                .filter(|l| l.as_str() != layer)
+                .cloned()
+            {
+                self.error(
+                    "node-cross-layer",
+                    &format!("`{by}` takes `{r}`, a node of layer `{other}`; a node takes only nodes of its own layer"),
+                    *span,
+                    Some(layer),
+                    Some("in"),
+                    Some("a picture never crosses layers: use a composition or a matte".into()),
+                );
+            } else {
+                self.error(
+                    "node-missing",
+                    &format!("`{by}` names `{r}`, which is not a node of layer `{layer}`"),
+                    *span,
+                    Some(layer),
+                    Some("in"),
+                    closest(r, ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                );
+            }
+        }
+        pending.is_empty()
+    }
+}
+
+/// Whether an element of this kind takes its inputs as references, `in={[ref("a"), ref("b")]}`.
+fn takes_in(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+    )
+}
+
+fn has_attr(e: &JSXElement, name: &str) -> bool {
+    e.opening_element
+        .attributes
+        .iter()
+        .any(|a| matches!(a, JSXAttributeItem::Attribute(a) if attr_name(a) == name))
+}
+
+impl Compiler<'_, '_> {
+    /// A path operation's inputs, when it names them (`in={[ref("ring"), ref("bar")]}`): each a Path written above it in
+    /// its layer, as many as it takes. `None` when it has no `in` (its children are its inputs, the older form).
+    fn inputs(&mut self, el: &JSXElement, kind: Kind, tag: &str, id: &str) -> Option<Vec<Node>> {
+        if !takes_in(kind) {
+            return None;
+        }
+        let value = el.opening_element.attributes.iter().find_map(|a| match a {
+            JSXAttributeItem::Attribute(a) if attr_name(a) == "in" => Some(a),
+            _ => None,
+        })?;
+        let Some(layer) = self.layer.clone() else {
+            self.error(
+                "bad-ref",
+                &format!("<{tag}> `{id}` names its inputs, which only a node in a <Layer> does"),
+                value.span,
+                Some(id),
+                Some("in"),
+                Some("put it and its inputs in a <Layer>, or write the inputs inside it".into()),
+            );
+            return Some(vec![]);
+        };
+        let refs = match &value.value {
+            Some(JSXAttributeValue::ExpressionContainer(c)) => match c.expression.as_expression() {
+                Some(x) => self.refs(unparen(x), tag, &layer, false),
+                None => vec![],
+            },
+            _ => {
+                self.error(
+                    "bad-ref",
+                    &format!("<{tag}>'s `in` names nodes as in={{[ref(\"a\"), ref(\"b\")]}}"),
+                    value.span,
+                    Some(id),
+                    Some("in"),
+                    None,
+                );
+                vec![]
+            }
+        };
+        let mut taken = vec![];
+        for (r, span) in &refs {
+            match self.read.iter().find(|n| n.id == *r) {
+                Some(n) if !n.is_path() => self.error(
+                    "node-type",
+                    &format!("<{tag}> `{id}` takes Paths; `{r}` is not one"),
+                    *span,
+                    Some(id),
+                    Some("in"),
+                    Some(
+                        "a shape, a Path or a path operation is a Path; text and copies are not"
+                            .into(),
+                    ),
+                ),
+                Some(n) => taken.push(n.clone()),
+                None => self.pending.push((id.to_owned(), r.clone(), *span)),
+            }
+        }
+        let n = refs.len();
+        let (least, most, says) = match kind {
+            Kind::Subtract => (2, usize::MAX, "two or more Paths: the first minus the rest"),
+            Kind::Morph => (2, 2, "exactly two Paths: from and to"),
+            _ => (1, usize::MAX, "one or more Paths"),
+        };
+        if n < least || n > most {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` takes {says}; it names {n}"),
+                value.span,
+                Some(id),
+                Some("in"),
+                None,
+            );
+        }
+        Some(taken)
     }
 }
 
@@ -900,6 +1066,9 @@ pub enum Expr {
     /// `sum(items, (item, j) => …)`: over a list parameter (by its index), the body once for each item, its item and
     /// index in the two places from `slot`; added up when an instance fills the list in
     Sum(usize, usize, Box<Expr>),
+    /// `num(values[j])`: a number from a list parameter's item (by the list's index and the item's), worked out when
+    /// an instance fills the list in and the index is known
+    TextAt(TextFn, usize, Box<Expr>),
 }
 
 /// Where a component's own `duration` and `start` are among an instance's values: its last two, after its parameters
@@ -909,6 +1078,43 @@ const ARG_START: usize = usize::MAX;
 
 /// The id of what holds a `map`'s template until an instance copies it (`Node::filled`).
 const EACH: &str = "\u{0}each";
+
+/// The numbers written in a text, in order: `-12.5` in "x -12.5px" (a sign only right before the digits).
+fn numbers_in(s: &str) -> impl Iterator<Item = f64> + '_ {
+    let b = s.as_bytes();
+    let mut i = 0;
+    std::iter::from_fn(move || {
+        while i < b.len() {
+            let start = i;
+            let neg = b[i] == b'-'
+                && b.get(i + 1)
+                    .is_some_and(|c| c.is_ascii_digit() || *c == b'.');
+            let mut j = i + neg as usize;
+            let digits = |j: &mut usize| {
+                let from = *j;
+                while *j < b.len() && b[*j].is_ascii_digit() {
+                    *j += 1;
+                }
+                *j > from
+            };
+            let whole = digits(&mut j);
+            let frac = j < b.len() && b[j] == b'.' && {
+                let mut k = j + 1;
+                let f = digits(&mut k);
+                if f {
+                    j = k;
+                }
+                f
+            };
+            if whole || frac {
+                i = j;
+                return s[start..j].parse().ok();
+            }
+            i += 1;
+        }
+        None
+    })
+}
 
 /// A list parameter's items, as an instance holds them: joined by the unit separator.
 const LIST_SEP: char = '\u{1f}';
@@ -1177,6 +1383,10 @@ pub enum TextFn {
     Is(Arc<str>),
     /// `items.length`: a list parameter's items
     Count,
+    /// `num(s, k)`: the k-th number written in it (from 0), 0 when it has none
+    Num(usize),
+    /// `has(s, "click")`: 1 when it holds this text
+    Has(Arc<str>),
 }
 
 impl TextFn {
@@ -1203,6 +1413,8 @@ impl TextFn {
             }
             TextFn::Is(v) => yes(s == &**v),
             TextFn::Count => list_items(s).len() as f64,
+            TextFn::Num(k) => numbers_in(s).nth(*k).unwrap_or(0.0),
+            TextFn::Has(v) => yes(s.contains(&**v)),
         }
     }
 }
@@ -1231,6 +1443,10 @@ pub enum Func {
     Rand,
     /// smooth noise in about [-1, 1] along x, the same for the same seed every run (Perlin's, in one dimension)
     Noise,
+    /// `hash(a, b)`: a number in [0, 1) from two integers, as the motion packs' `hash` (kinetic.ts) gives it
+    Hash,
+    /// `seeded(seed, n)`: draw n (from 0) of mulberry32 seeded with `seed`, as the packs' `rng(seed)` gives in turn
+    Seeded,
 }
 
 /// name, function, how many arguments
@@ -1247,6 +1463,8 @@ const FUNCS: &[(&str, Func, usize)] = &[
     ("mix", Func::Mix, 3),
     ("rand", Func::Rand, 1),
     ("noise", Func::Noise, 2),
+    ("hash", Func::Hash, 2),
+    ("seeded", Func::Seeded, 2),
 ];
 
 /// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
@@ -1333,7 +1551,9 @@ impl Program {
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
                 // unfilled: the parameter's place holds nothing
-                Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => code.push(Inst::Num(0.0)),
+                Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) | Expr::TextAt(..) => {
+                    code.push(Inst::Num(0.0))
+                }
                 Expr::Keys(k) => {
                     code.push(Inst::Keys(tb.keys.len()));
                     tb.keys.push(k.clone());
@@ -1370,7 +1590,12 @@ impl Program {
         emit(&e, &mut code, &mut tb);
         let Tables { keys, names, eases } = tb;
         Program {
-            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..))),
+            uses_arg: e.has(&|x| {
+                matches!(
+                    x,
+                    Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) | Expr::TextAt(..)
+                )
+            }),
             expr: written,
             keys,
             names,
@@ -1529,6 +1754,34 @@ fn call(f: Func, a: &[f64]) -> f64 {
             // a one-dimensional gradient noise reaches ±0.5: doubled, it spans about [-1, 1]
             (2.0 * v).clamp(-1.0, 1.0)
         }
+        Func::Hash => {
+            let (a, b) = (int32(a[0]), int32(a[1]));
+            let mut x =
+                a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_add(0x632b_e5ab).wrapping_mul(0x85eb_ca6b);
+            x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
+            x = (x ^ (x >> 12)).wrapping_mul(0x297a_2d39);
+            (x ^ (x >> 15)) as f64 / 4_294_967_296.0
+        }
+        Func::Seeded => {
+            let seed = match int32(a[0]) {
+                0 => 1,
+                s => s,
+            };
+            let n = a[1].max(0.0).floor() as u32;
+            let s = seed.wrapping_add(0x6d2b_79f5u32.wrapping_mul(n.wrapping_add(1)));
+            let mut t = (s ^ (s >> 15)).wrapping_mul(s | 1);
+            t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
+            (t ^ (t >> 14)) as f64 / 4_294_967_296.0
+        }
+    }
+}
+
+/// A number as JavaScript's `x | 0` and `x >>> 0` take it: whole, modulo 2^32.
+fn int32(x: f64) -> u32 {
+    if x.is_finite() {
+        (x.trunc().rem_euclid(4_294_967_296.0)) as u32
+    } else {
+        0
     }
 }
 
@@ -1540,7 +1793,10 @@ impl Expr {
                 Expr::Bin(_, a, b) => a.has(f) || b.has(f),
                 Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
                 Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
-                Expr::KeysAt(_, a) | Expr::Ease(_, a) | Expr::Sum(_, _, a) => a.has(f),
+                Expr::KeysAt(_, a)
+                | Expr::Ease(_, a)
+                | Expr::Sum(_, _, a)
+                | Expr::TextAt(_, _, a) => a.has(f),
                 _ => false,
             }
     }
@@ -1568,6 +1824,16 @@ impl Expr {
                     .unwrap_or(Expr::Num(0.0))
             }
             Expr::Text(f, k) => Expr::Num(f.of(texts.get(*k).map_or("", String::as_str))),
+            Expr::TextAt(f, k, at) => {
+                let list = texts.get(*k).map_or("", String::as_str);
+                let item = match at.fill(args, texts, prefix).fold() {
+                    Expr::Num(n) if n >= 0.0 => {
+                        list_items(list).get(n as usize).copied().unwrap_or("")
+                    }
+                    _ => "",
+                };
+                Expr::Num(f.of(item))
+            }
             Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args, texts, prefix))),
             Expr::Bin(op, a, b) => Expr::Bin(
                 *op,
@@ -1604,6 +1870,7 @@ impl Expr {
             Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
+            Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, go(a)),
             // a sum's own sizes are of its items' copies, which it names as it adds them up
             e => e.clone(),
         }
@@ -1623,6 +1890,7 @@ impl Expr {
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fold())),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fold())),
             Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, Box::new(a.fold())),
+            Expr::TextAt(f, k, a) => Expr::TextAt(f.clone(), *k, Box::new(a.fold())),
             e => e.clone(),
         };
         let constant = match &e {
@@ -1639,7 +1907,13 @@ impl Expr {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
-            Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => 0.0,
+            Expr::I
+            | Expr::U
+            | Expr::Units
+            | Expr::Arg(_)
+            | Expr::Text(..)
+            | Expr::Sum(..)
+            | Expr::TextAt(..) => 0.0,
             Expr::Keys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
@@ -1856,6 +2130,15 @@ const IMAGE: &[Spec] = &[
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
 ];
+/// its box, its fragment shader, and how finely it draws (a share of the box's pixels: a soft field needs few); each
+/// `u…` attribute gives the uniform of its name (a number, keys or an expression; or a colour), `name_i` an array's
+/// element i
+const SHADER: &[Spec] = &[
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("frag", Type::String, false, None),
+    p("resolution", Type::Number, false, Some((0.05, 1.0))),
+];
 /// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
 /// clip, at `speed`
 const VIDEO: &[Spec] = &[
@@ -1889,7 +2172,7 @@ const TEXT: &[Spec] = &[
     p("letterSpacing", Type::Number, true, Some((-1.0, 1.0))),
     // a counter: `value` written where the text says `{}`, rounded to `digits` places
     p("value", Type::Number, true, None),
-    p("digits", Type::Number, false, Some((0.0, 6.0))),
+    p("digits", Type::Number, true, Some((0.0, 6.0))),
     // typed out: how many of its characters show (a fraction: the last one fading in), the rest taking no room unless
     // `hold`; and a caret after the last one shown, at this opacity
     p("typed", Type::Number, true, Some((0.0, 1e6))),
@@ -1918,6 +2201,29 @@ const TEXT: &[Spec] = &[
     p("mark", Type::String, false, None),
     p("markColor", Type::Color, false, None),
     p("markProgress", Type::Number, true, Some((0.0, 1.0))),
+    // how thick its line is, times its own: 0 colours the run with no line
+    p("markLine", Type::Number, true, Some((0.0, 10.0))),
+    // "line" (a line under the run, the run turning to markColor) or "fill" (a highlighter: a box of markColor growing
+    // behind it, 0.06em past each end, its words turning to markText once the box is half way)
+    p("markStyle", Type::String, false, None),
+    p("markText", Type::Color, false, None),
+    // its width on the face's wdth axis, in % (CSS font-stretch)
+    p("stretch", Type::Number, true, Some((25.0, 400.0))),
+    // figures all one width (CSS font-variant-numeric: tabular-nums)
+    p("tabular", Type::Bool, false, None),
+    // in capitals (CSS text-transform: uppercase)
+    p("upper", Type::Bool, false, None),
+    // its glyphs outlined (CSS -webkit-text-stroke); color="transparent" leaves them hollow
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e3))),
+    // a unit shown as another character: `unitGlyph` k ≥ 0 shows glyphs[k] in its place (a decode's scramble), -1 its
+    // own character, -2 nothing
+    p("glyphs", Type::String, false, None),
+    p("unitGlyph", Type::Number, true, None),
+    // each unit turned about the horizontal line through its origin, in degrees (a flip in), through perspective(6em)
+    p("unitRotateX", Type::Number, true, None),
+    // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
+    p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -2058,6 +2364,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
         Some(Kind::Image) => IMAGE,
+        Some(Kind::Shader) => SHADER,
         Some(Kind::Video) => VIDEO,
         Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
@@ -2082,6 +2389,7 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
         "Image" => Some(Kind::Image),
+        "Shader" => Some(Kind::Shader),
         "Video" => Some(Kind::Video),
         "Union" => Some(Kind::Union),
         "Intersect" => Some(Kind::Intersect),
@@ -2112,6 +2420,7 @@ const TAGS: &[&str] = &[
     "Repeat",
     "Image",
     "Video",
+    "Shader",
     "Union",
     "Intersect",
     "Subtract",
@@ -2282,6 +2591,9 @@ fn compile_file(
         clip: vec![],
         layer: None,
         wires: vec![],
+        read: vec![],
+        pending: vec![],
+        elsewhere: HashMap::new(),
         parents: HashMap::new(),
         measures: vec![],
     };
@@ -2434,6 +2746,12 @@ struct Compiler<'s, 'r> {
     layer: Option<String>,
     /// the `<Draw>` and `<Output>` read in the layer being read, in source order
     wires: Vec<Wire>,
+    /// the nodes of the layer being read, as far as it has been read: what an `in={[ref(…)]}` can name
+    read: Vec<Node>,
+    /// each `ref` a node's `in` wrote that names no node above it, (node, id, where), said once the layer is read
+    pending: Vec<(String, String, Span)>,
+    /// every node of a layer read so far, with its layer: a reference to one from another layer is `node-cross-layer`
+    elsewhere: HashMap<String, String>,
 }
 
 /// A `<Draw>` or an `<Output>` in a layer: its id, where it is, and the nodes its `in` names.
@@ -3135,7 +3453,15 @@ impl Compiler<'_, '_> {
                 // a comment: {/* … */}
                 JSXChild::ExpressionContainer(c)
                     if matches!(c.expression, JSXExpression::EmptyExpression(_)) => {}
-                JSXChild::Element(el) => nodes.extend(self.element(el, parent)),
+                JSXChild::Element(el) => {
+                    let n = self.element(el, parent);
+                    if let Some(n) = &n
+                        && self.layer.as_deref() == Some(parent)
+                    {
+                        self.read.push(n.clone());
+                    }
+                    nodes.extend(n);
+                }
                 JSXChild::ExpressionContainer(c)
                     if self.in_component && Self::mapped(c).is_some() =>
                 {
@@ -3284,16 +3610,44 @@ impl Compiler<'_, '_> {
                 self.layer.clone()
             };
             let outer_wires = std::mem::take(&mut self.wires);
-            let mut children = self.children(el, &id);
+            let (outer_read, outer_pending) = if tag == "Layer" {
+                (
+                    std::mem::take(&mut self.read),
+                    std::mem::take(&mut self.pending),
+                )
+            } else {
+                (vec![], vec![])
+            };
+            let written = self.children(el, &id);
+            let mut children = match self.inputs(el, kind, &tag, &id) {
+                Some(taken) => {
+                    if !written.is_empty() {
+                        self.error(
+                            "unexpected-children",
+                            &format!("<{tag}> `{id}` takes its inputs from `in`; it holds no children as well"),
+                            el.span,
+                            Some(&id),
+                            Some("in"),
+                            Some("write each input as a node above it, and name it in `in`".into()),
+                        );
+                    }
+                    taken
+                }
+                None => written,
+            };
             if tag == "Layer" {
                 children = self.drawn(el, &id, children);
             }
             self.wires = outer_wires;
+            if tag == "Layer" {
+                self.read = outer_read;
+                self.pending = outer_pending;
+            }
             self.layer = outer_layer;
             if timed {
                 self.clip.pop();
             }
-            if boolean {
+            if boolean && !has_attr(el, "in") {
                 for ch in &children {
                     if !ch.is_path() {
                         self.error(
@@ -3332,6 +3686,19 @@ impl Compiler<'_, '_> {
             }
             vec![]
         };
+        if kind == Kind::Shader
+            && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
+            && let Err(e) = crate::shader::prepare(frag)
+        {
+            self.error(
+                "bad-shader",
+                &format!("the shader does not compile: {e}"),
+                el.opening_element.span,
+                Some(&id),
+                Some("frag"),
+                Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
+            );
+        }
         if props.contains_key("mask") && children.len() < 2 {
             self.error(
                 "mask-needs-content",
@@ -3480,10 +3847,39 @@ impl Compiler<'_, '_> {
                 }
             };
             let name = attr_name(a);
-            if name == "id" {
+            // a path operation's inputs are references, read by the element itself (`inputs`)
+            if name == "id" || (name == "in" && kind.is_some_and(takes_in)) {
                 continue;
             }
-            let Some(spec) = specs.iter().find(|s| s.name == name) else {
+            // a shader's uniform: a colour when written as one (or as a colour parameter), else a number
+            let uniform = (kind == Some(Kind::Shader) && is_uniform(&name)).then(|| {
+                let colour = match &a.value {
+                    Some(JSXAttributeValue::StringLiteral(_)) => true,
+                    Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                        match c.expression.as_expression().map(unparen) {
+                            Some(Expression::StringLiteral(_)) => true,
+                            Some(Expression::Identifier(i)) => self
+                                .scope
+                                .iter()
+                                .any(|d| d.name == i.name.as_str() && d.ty == Type::Color),
+                            _ => false,
+                        }
+                    }
+                    _ => false,
+                };
+                Spec {
+                    name: intern(&name),
+                    ty: if colour { Type::Color } else { Type::Number },
+                    keys: true,
+                    range: None,
+                }
+            });
+            let Some(spec) = specs
+                .iter()
+                .copied()
+                .find(|s| s.name == name)
+                .or(uniform.as_ref())
+            else {
                 let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
                 let suggestion = (name == "focus" && names.contains(&"focusDistance"))
                     .then(|| "a camera focuses `focusDistance` px ahead of its eye (After Effects' Focus Distance); to follow an element, key it to `depthOf(\"id\")`".to_owned())
@@ -3840,6 +4236,19 @@ impl Compiler<'_, '_> {
             Expression::StringLiteral(s) => {
                 self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
             }
+            // a long string over lines, as a shader's source: a template with nothing put in it
+            Expression::TemplateLiteral(tl)
+                if tl.expressions.is_empty() && tl.quasis.len() == 1 =>
+            {
+                let q = &tl.quasis[0];
+                let text = q
+                    .value
+                    .cooked
+                    .as_ref()
+                    .and_then(|c| c.as_str())
+                    .map_or_else(|| q.value.raw.to_string(), str::to_owned);
+                self.string(&text, tl.span, spec, el, path)
+            }
             Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
                 Some(Param::Fixed(Value::Bool(b.value)))
             }
@@ -3931,7 +4340,13 @@ impl Compiler<'_, '_> {
                     .position(|d| d.name == id.name.as_str())
                     .unwrap();
                 let d = &self.scope[k];
-                if d.ty != spec.ty && !(spec.ty == Type::String && d.ty == Type::Color) {
+                // a string parameter may be SVG path data (`d={mark}`), checked when an instance gives it
+                if d.ty != spec.ty
+                    && !(spec.ty == Type::String && d.ty == Type::Color)
+                    && !(spec.ty == Type::PathData && d.ty == Type::String)
+                    // a list's item may be a colour: `{swatches.map((c, i) => <Rect fill={c} />)}`
+                    && !(spec.ty == Type::Color && d.ty == Type::String)
+                {
                     self.type_error(
                         id.span,
                         spec,
@@ -4721,12 +5136,40 @@ impl Compiler<'_, '_> {
                         None,
                     );
                 }
-                let text = match name {
-                    "len" => Some(TextFn::Len),
-                    "empty" => Some(TextFn::Empty),
-                    "cjk" => Some(TextFn::Cjk),
-                    "words" => Some(TextFn::Words),
-                    "unitsOf" => Some(TextFn::Units),
+                let second = c
+                    .arguments
+                    .get(1)
+                    .and_then(|a| a.as_expression())
+                    .map(unparen);
+                let text = match (name, second) {
+                    ("len", None) => Some(TextFn::Len),
+                    ("empty", None) => Some(TextFn::Empty),
+                    ("cjk", None) => Some(TextFn::Cjk),
+                    ("words", None) => Some(TextFn::Words),
+                    ("unitsOf", None) => Some(TextFn::Units),
+                    ("num", None) => Some(TextFn::Num(0)),
+                    ("num", Some(k)) => match number(k) {
+                        Some(k) if k >= 0.0 && k.fract() == 0.0 => Some(TextFn::Num(k as usize)),
+                        _ => {
+                            return bad(
+                                self,
+                                "`num(s, k)` reads the k-th number in s: k is a whole number, as `num(pos, 1)`",
+                                k.span(),
+                                None,
+                            );
+                        }
+                    },
+                    ("has", Some(Expression::StringLiteral(v))) => {
+                        Some(TextFn::Has(Arc::from(v.value.as_str().unwrap_or(""))))
+                    }
+                    ("has", _) => {
+                        return bad(
+                            self,
+                            "`has(s, \"text\")` asks whether s holds a text written out",
+                            c.span,
+                            None,
+                        );
+                    }
                     _ => None,
                 };
                 if let Some(f) = text {
@@ -4736,12 +5179,23 @@ impl Compiler<'_, '_> {
                         .and_then(|a| a.as_expression())
                         .map(unparen);
                     let k = match arg {
-                        Some(Expression::Identifier(a)) if c.arguments.len() == 1 => self
+                        Some(Expression::Identifier(a)) => self
                             .scope
                             .iter()
                             .position(|d| d.name == a.name.as_str() && d.ty == Type::String),
                         _ => None,
                     };
+                    // an item of a list: `num(values[j])`
+                    if let Some(Expression::ComputedMemberExpression(m)) = arg
+                        && let Expression::Identifier(list) = &m.object
+                        && let Some(k) = self
+                            .scope
+                            .iter()
+                            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+                    {
+                        let at = self.lower(&m.expression, spec, el)?;
+                        return Some(Expr::TextAt(f, k, Box::new(at)));
+                    }
                     return match k {
                         Some(k) => Some(Expr::Text(f, k)),
                         None => bad(
@@ -6105,7 +6559,18 @@ impl Node {
                             Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
                         }
                         Param::Arg(i) => {
-                            Param::Fixed(Value::Str(texts.get(*i).cloned().unwrap_or_default()))
+                            let v = texts.get(*i).cloned().unwrap_or_default();
+                            let path = specs(Some(self.kind))
+                                .iter()
+                                .any(|s| s.name == *k && s.ty == Type::PathData);
+                            match path.then(|| BezPath::from_svg(&v)) {
+                                Some(Ok(p)) => Param::Fixed(Value::Path(Arc::new(p), path_key(&v))),
+                                Some(Err(_)) => Param::Fixed(Value::Path(
+                                    Arc::new(BezPath::new()),
+                                    path_key(""),
+                                )),
+                                None => Param::Fixed(Value::Str(v)),
+                            }
                         }
                         v => v.clone(),
                     };
@@ -6212,6 +6677,8 @@ impl Node {
             "unitOpacity",
             "unitBlur",
             "unitWeight",
+            "unitGlyph",
+            "unitRotateX",
         ]
         .iter()
         .any(|k| matches!(self.prop(k), Some(Param::Expr(p)) if p.uses_u));
@@ -6231,6 +6698,14 @@ impl Node {
                         .props
                         .contains_key("unitWeight")
                         .then(|| self.num("unitWeight", at, 700.0)),
+                    rotate_x: self
+                        .props
+                        .contains_key("unitRotateX")
+                        .then(|| self.num("unitRotateX", at, 0.0)),
+                    glyph: self
+                        .props
+                        .contains_key("unitGlyph")
+                        .then(|| self.num("unitGlyph", at, -1.0).floor().clamp(-2.0, 1e6) as i32),
                 }
             })
             .collect()
@@ -6946,6 +7421,11 @@ impl Node {
     /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
     fn text(&self, t: At) -> String {
         let text = self.str("text").unwrap_or_default();
+        let text = if self.bool("upper") {
+            text.to_uppercase()
+        } else {
+            text
+        };
         if !self.props.contains_key("value") {
             return text;
         }
@@ -6989,6 +7469,19 @@ impl Node {
             }),
             mark_color: self.color("markColor", t),
             mark_progress: self.num("markProgress", t, 1.0).clamp(0.0, 1.0),
+            stretch: self.prop("stretch").map(|_| self.num("stretch", t, 100.0)),
+            tabular: self.bool("tabular"),
+            stroke: self.color("stroke", t),
+            stroke_width: self.num("strokeWidth", t, 1.0).max(0.0),
+            glyphs: self.str("glyphs").filter(|g| !g.is_empty()),
+            mark_line: self
+                .prop("markLine")
+                .map(|_| self.num("markLine", t, 1.0).max(0.0)),
+            unit_origin_y: self
+                .prop("unitOriginY")
+                .map(|_| self.num("unitOriginY", t, 0.5)),
+            mark_fill: self.str("markStyle").as_deref() == Some("fill"),
+            mark_text: self.color("markText", t),
         }
     }
 
@@ -6998,7 +7491,9 @@ impl Node {
     fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
         let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
         match self.kind {
-            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video => (wh(100.0), [0.0, 0.0]),
+            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video | Kind::Shader => {
+                (wh(100.0), [0.0, 0.0])
+            }
             Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
             Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
             Kind::Group => {
@@ -7267,6 +7762,34 @@ impl Node {
             // seen through, or heard: nothing to draw
             Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade => {}
             Kind::Text => items.push(self.text_item(place, t)),
+            Kind::Shader => items.push(Item::Shader {
+                place,
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                frag: self.str("frag").unwrap_or_default(),
+                resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
+                time: t.t,
+                uniforms: self
+                    .props
+                    .keys()
+                    .filter(|k| is_uniform(k) && !SHADER.iter().any(|s| s.name == **k))
+                    .map(|k| {
+                        let v = match self.props.get(*k) {
+                            Some(Param::Fixed(Value::Str(_)) | Param::Colors(_))
+                            | Some(Param::Arg(_)) => self
+                                .color(k, t)
+                                .and_then(|c| crate::color(&c))
+                                .map(|[r, g, b, a]| {
+                                    let k = if a > 0.0 { 1.0 / a } else { 0.0 };
+                                    vec![(r * k) as f64, (g * k) as f64, (b * k) as f64, a as f64]
+                                })
+                                .unwrap_or_default(),
+                            _ => vec![self.num(k, t, 0.0)],
+                        };
+                        (k.to_string(), v)
+                    })
+                    .collect(),
+            }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
                 let (s, c) = place.rotate.to_radians().sin_cos();
@@ -7857,6 +8380,16 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
     }
 }
 
+/// A `<Shader>` attribute naming one of its uniforms: `u` and a capital, digit or underscore after it (`uSpeed`,
+/// `uC_0`).
+fn is_uniform(name: &str) -> bool {
+    let mut c = name.chars();
+    c.next() == Some('u')
+        && c.next()
+            .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// The stage's font families, as display-list.ts names them.
 fn family(font: &str) -> String {
     match font {
@@ -7993,6 +8526,121 @@ mod tests {
             "{:?}",
             wrong.diagnostics
         );
+    }
+
+    /// A layer whose nodes are `body`, drawing `draw`.
+    fn layer_drawing(body: &str, draw: &str) -> String {
+        layer(&format!(
+            "{body}\n      <Draw id=\"draw\" in={{[{draw}]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        ))
+    }
+
+    #[test]
+    fn a_union_named_by_ref_draws_as_the_union_that_nests_them() {
+        let refs = compile(&layer_drawing(
+            &format!(
+                "{SHAPES}\n      <Union id=\"badge\" in={{[ref(\"ring\"), ref(\"bar\")]}} fill=\"#f5a524\" />"
+            ),
+            "ref(\"badge\")",
+        ));
+        assert!(refs.diagnostics.is_empty(), "{:?}", refs.diagnostics);
+        let nested = compile(&layer_drawing(
+            "      <Union id=\"badge\" fill=\"#f5a524\">\n        <Ellipse id=\"ring\" w={64} h={64} />\n        <Rect id=\"bar\" w={30} h={90} />\n      </Union>",
+            "ref(\"badge\")",
+        ));
+        assert!(nested.diagnostics.is_empty(), "{:?}", nested.diagnostics);
+        let (a, b) = (refs.comp.unwrap(), nested.comp.unwrap());
+        assert_eq!(
+            format!("{:?}", a.frame(0.5).items),
+            format!("{:?}", b.frame(0.5).items)
+        );
+    }
+
+    #[test]
+    fn a_node_another_takes_is_not_unused_and_draws_through_it() {
+        let out = compile(&layer_drawing(
+            "      <Ellipse id=\"ring\" w={64} h={64} />\n      <Rect id=\"bar\" w={30} h={90} />\n      <Subtract id=\"cut\" in={[ref(\"ring\"), ref(\"bar\")]} fill=\"#222\" />",
+            "ref(\"cut\")",
+        ));
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let ids: Vec<String> = out.comp.unwrap().nodes[0]
+            .children
+            .iter()
+            .map(|n| n.id.clone())
+            .collect();
+        assert_eq!(ids, ["cut"]);
+    }
+
+    #[test]
+    fn inputs_are_paths_above_as_many_as_the_node_takes() {
+        let typ = compile(&layer_drawing(
+            "      <Text id=\"words\" text=\"hi\" />\n      <Union id=\"u\" in={[ref(\"words\")]} fill=\"#222\" />",
+            "ref(\"u\")",
+        ));
+        assert!(codes(&typ).contains(&"node-type"), "{:?}", typ.diagnostics);
+        let arity = compile(&layer_drawing(
+            "      <Ellipse id=\"ring\" w={64} h={64} />\n      <Morph id=\"m\" in={[ref(\"ring\")]} fill=\"#222\" />",
+            "ref(\"m\")",
+        ));
+        assert!(
+            codes(&arity).contains(&"node-arity"),
+            "{:?}",
+            arity.diagnostics
+        );
+        let below = compile(&layer_drawing(
+            "      <Union id=\"u\" in={[ref(\"ring\")]} fill=\"#222\" />\n      <Ellipse id=\"ring\" w={64} h={64} />",
+            "ref(\"u\")",
+        ));
+        assert!(
+            codes(&below).contains(&"node-order"),
+            "{:?}",
+            below.diagnostics
+        );
+        let missing = compile(&layer_drawing(
+            "      <Ellipse id=\"ring\" w={64} h={64} />\n      <Union id=\"u\" in={[ref(\"rign\")]} fill=\"#222\" />",
+            "ref(\"u\")",
+        ));
+        let d = missing
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "node-missing")
+            .expect("node-missing");
+        assert_eq!(d.suggestion.as_deref(), Some("did you mean ref(\"ring\")?"));
+    }
+
+    #[test]
+    fn a_node_takes_nothing_from_another_layer() {
+        let src = r##"export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={1}>
+    <Layer id="a">
+      <Ellipse id="ring" w={64} h={64} fill="#222" />
+      <Draw id="a-draw" in={[ref("ring")]} />
+      <Output id="a-out" in={ref("a-draw")} />
+    </Layer>
+    <Layer id="b">
+      <Rect id="bar" w={30} h={90} />
+      <Union id="u" in={[ref("ring"), ref("bar")]} fill="#222" />
+      <Draw id="b-draw" in={[ref("u")]} />
+      <Output id="b-out" in={ref("b-draw")} />
+    </Layer>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert!(
+            codes(&out).contains(&"node-cross-layer"),
+            "{:?}",
+            out.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_path_drawn_bare_is_said_to_draw_nothing() {
+        let out = compile(&layer_drawing(
+            "      <Ellipse id=\"ring\" w={64} h={64} />",
+            "ref(\"ring\")",
+        ));
+        assert_eq!(codes(&out), ["draws-nothing"]);
+        assert_eq!(out.diagnostics[0].severity, Severity::Warning);
     }
 
     #[test]
@@ -9383,6 +10031,169 @@ export default (
             .unwrap()
             .num("h", At::default(), 0.0);
         assert_eq!(h, 2.0);
+    }
+
+    #[test]
+    fn a_string_parameter_draws_as_path_data() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "logo.tsx",
+                r##"export const params = { mark: { type: "string", default: "M0 0 L10 0 L10 10 Z" } };
+export default () => (<Path id="p" d={mark} fill="#000" />);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Logo from "./logo.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Logo id="a" />
+    <Logo id="b" mark="M0 0 L40 0 L40 40 L0 40 Z" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let width = |i: usize| match comp.nodes[i].children[0].props.get("d") {
+            Some(Param::Fixed(Value::Path(p, _))) => kurbo::Shape::bounding_box(&**p).width(),
+            other => panic!("path data, not {other:?}"),
+        };
+        assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn a_list_reads_numbers_from_its_items_and_another_lists_item_by_index() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "chart.tsx",
+                r##"export const params = { labels: { type: "list", default: [] }, values: { type: "list", default: [] }, stops: { type: "list", default: [] } };
+export default () => (
+  <Column id="bars">
+    {labels.map((label, i) => (
+      <Rect id="bar" w={num(values[i]) * 10} h={has(label, "!") ? 30 : 20} x={num(stops[i + 1], 1) - num(stops[i], 1)} fill="#000" />
+    ))}
+  </Column>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Chart from "./chart.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Chart id="c" labels={["Search", "Social!"]} values={["42", "31.5"]} stops={["0 0", "10 -5 click", "20 7.5"]} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let num = |id: &str, k: &str| find(&comp.nodes, id).unwrap().num(k, At::default(), -1.0);
+        assert_eq!((num("c/bar-0", "w"), num("c/bar-1", "w")), (420.0, 315.0));
+        assert_eq!((num("c/bar-0", "h"), num("c/bar-1", "h")), (20.0, 30.0));
+        assert_eq!((num("c/bar-0", "x"), num("c/bar-1", "x")), (-5.0, 12.5));
+    }
+
+    #[test]
+    fn a_shader_takes_its_uniforms_from_its_attributes_and_says_when_it_does_not_compile() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={2}>
+    <Shader id="s" w={200} h={100} uSpeed={(t) => t * 2} uTint="#ff0000" uC_1={3}
+      frag={`uniform float uSpeed;
+uniform vec3 uTint;
+uniform float uC[2];
+void main() { gl_FragColor = vec4(uTint * uSpeed + uC[1], 1.0); }`} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let frame = comp.frame(1.0);
+        let Some(Item::Shader {
+            uniforms, w, time, ..
+        }) = frame
+            .items
+            .iter()
+            .find(|i| matches!(i, Item::Shader { .. }))
+        else {
+            panic!("a shader");
+        };
+        assert_eq!((*w, *time), (200.0, 1.0));
+        let get = |k: &str| {
+            uniforms
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+        };
+        assert_eq!(get("uSpeed"), Some(vec![2.0]));
+        assert_eq!(get("uTint"), Some(vec![1.0, 0.0, 0.0, 1.0]));
+        assert_eq!(get("uC_1"), Some(vec![3.0]));
+        let bad = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={2}>
+    <Shader id="s" w={200} h={100} frag="void main() { gl_FragColor = vec4(nope); }" />
+  </Composition>
+);"##,
+        );
+        assert!(
+            bad.diagnostics.iter().any(|d| d.code == "bad-shader"),
+            "{:#?}",
+            bad.diagnostics
+        );
+    }
+
+    #[test]
+    fn hash_and_seeded_give_the_packs_numbers() {
+        // from kinetic.ts hash() and kit.ts rng(), run in Node
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} {b}");
+        close(call(Func::Hash, &[3.0, 7.0]), 0.024642112432047725);
+        close(call(Func::Hash, &[-5.0, 123456.0]), 0.9938423680141568);
+        close(call(Func::Hash, &[0.0, 0.0]), 0.6089126321021467);
+        close(call(Func::Seeded, &[42.0, 0.0]), 0.6011037519201636);
+        close(call(Func::Seeded, &[42.0, 1.0]), 0.44829055899754167);
+        close(call(Func::Seeded, &[42.0, 2.0]), 0.8524657934904099);
+        close(call(Func::Seeded, &[0.0, 0.0]), 0.6270739405881613);
+    }
+
+    #[test]
+    fn a_text_takes_capitals_figures_of_one_width_a_stretch_and_an_outline() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Text id="a" text="Big 01" upper tabular stretch={125} color="transparent" stroke="#111" strokeWidth={2} />
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let n = &comp.nodes[0];
+        let Item::Text {
+            text,
+            stretch,
+            tabular,
+            stroke,
+            stroke_width,
+            ..
+        } = n.text_item(n.place(At::default()), At::default())
+        else {
+            panic!("a text");
+        };
+        assert_eq!(text, "BIG 01");
+        assert_eq!((stretch, tabular, stroke_width), (Some(125.0), true, 2.0));
+        assert!(stroke.is_some());
     }
 
     #[test]

@@ -171,6 +171,48 @@ pub enum Item {
         mark_color: Option<String>,
         #[serde(default)]
         mark_progress: f64,
+        /// its width on the face's wdth axis, in % (CSS font-stretch; 100 unless set)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stretch: Option<f64>,
+        /// figures all one width (OpenType tnum, CSS font-variant-numeric: tabular-nums)
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tabular: bool,
+        /// its glyphs outlined `stroke_width` px wide, centred on their edges (CSS -webkit-text-stroke); hollow when its
+        /// colour is transparent
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke: Option<String>,
+        #[serde(default)]
+        stroke_width: f64,
+        /// the characters a unit's `glyph` picks from
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        glyphs: Option<String>,
+        /// how thick the mark's underline is, times its own (0: a run coloured with no line); 1 unless set
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_line: Option<f64>,
+        /// the mark a highlighter's box behind its words (`markStyle="fill"`) rather than a line under them
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mark_fill: bool,
+        /// the marked words' colour once a highlighter's box is past half way under them
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_text: Option<String>,
+        /// where a unit scales and turns about, down its line's box (0 its top, 1 its foot); none: 0.35 em above the
+        /// baseline
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit_origin_y: Option<f64>,
+    },
+    /// A w × h box drawn by its own fragment shader (`crate::shader`): `frag` at `resolution` of its pixels, seconds
+    /// `time` into its element, each uniform it declares from `uniforms` (by name; a colour as straight sRGB 0–1)
+    Shader {
+        place: Place,
+        w: f64,
+        h: f64,
+        frag: String,
+        #[serde(default = "one")]
+        resolution: f64,
+        #[serde(default)]
+        time: f64,
+        #[serde(default)]
+        uniforms: Vec<(String, Vec<f64>)>,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
@@ -320,4 +362,11 @@ pub struct UnitLook {
     /// its own font weight (a variable face moves smoothly), laid out with it; none: the text's
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<f64>,
+    /// what it shows in its character's place: the text's `glyphs` at this index (centred in the character's advance),
+    /// -1 its own character, -2 nothing; none: its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<i32>,
+    /// turned about the horizontal line through its origin, in degrees (CSS rotateX, seen through perspective(6em))
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotate_x: Option<f64>,
 }

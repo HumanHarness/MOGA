@@ -1,11 +1,13 @@
-// Layers hold nodes; nothing is drawn that a layer's Draw does not list, and its Output names what it shows.
+// Layers hold nodes; a node takes the nodes above it that its `in` names; nothing is drawn that a layer's Draw does not list, and its Output names what it shows.
 export default (
   <Composition id="layers" width={1280} height={720} fps={30} duration={3} background="#f8f6fc">
     <Layer id="badge" x={420} y={360} rotate={(t) => t * 20}>
-      <Ellipse id="ring" w={220} h={220} fill="#b0bff4" />
+      <Ellipse id="ring" w={220} h={220} />
+      <Ellipse id="hole" w={150} h={150} />
+      <Subtract id="donut" in={[ref('ring'), ref('hole')]} fill="#b0bff4" />
       <Rect id="bar" w={60} h={180} radius={30} fill="#2a3a6a" />
       <Star id="spark" points={5} radius={40} inner={0.5} fill="#f5a524" />
-      <Draw id="badge-draw" in={[ref('ring'), ref('bar'), ref('spark')]} />
+      <Draw id="badge-draw" in={[ref('donut'), ref('bar'), ref('spark')]} />
       <Output id="badge-out" in={ref('badge-draw')} />
     </Layer>
     <Layer

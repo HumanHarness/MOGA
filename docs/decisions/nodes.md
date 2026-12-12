@@ -306,10 +306,12 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 - **Then (TB2).** `in={[ref("a"), ref("b")]}` on the path combiners (`Union`, `Intersect`, `Subtract`, `Xor`), `Morph`
   and `Trim`: a node another takes is drawn through it. The engine reads the node table of [§4](#node-catalogue) for
   every port's type and count. Lint `node-type`, `node-arity`, `node-cross-layer`, `node-cycle`, `draws-nothing`.
-  Nested inputs (today's `<Union><Rect /><Ellipse /></Union>`) still compile, and `engine/convert.ts` rewrites them
-  to `in`, and every `Group` that holds shapes to a `<Layer>` with its `Draw` and `Output`, with the same frames.
-  Checks: a test per lint code, its message and its fix; every fixture converted draws the same frames; `N1`–`N5` as
-  functions the monkey will call; the table test of [§9](#checks).
+  Nested inputs (today's `<Union><Rect /><Ellipse /></Union>`) still compile. Checks: a test per lint code, its
+  message and its fix; a Union by reference draws as the Union that nests the same shapes. `Trim` and the table test
+  of [§9](#checks) come with the node table (TB6).
+- **Then (TB2b).** `engine/convert.ts` writes the new form: nested inputs as `in`, and every `Group` that holds shapes
+  as a `<Layer>` with its `Draw` and `Output`, with the same frames; a `Group` that times, masks or nests layers stays
+  until `Group` becomes a folder only. Checks: every fixture and example converted draws the same frames.
 - **Then (TB3).** An error stops only its layer: the engine skips a layer with an error of [§5](#lint) and draws the
   rest; an attribute error draws that attribute's default. The Studio marks the layer's row and timeline bar and lists
   the message. Checks: the oracle that an error in one layer leaves every other layer's frames as they were (`N8`);
