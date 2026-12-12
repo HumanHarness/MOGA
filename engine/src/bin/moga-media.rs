@@ -1,0 +1,231 @@
+//! Checks a media backend against what renders show: for each still of a clip at a frame rate, the frame the backend
+//! decodes (engine/src/media) beside the still ffmpeg's fps filter makes (what `moga still` and renders paint).
+//!
+//!   moga-media <clip> [--fps 30] [--backend native|ffmpeg|avfoundation] [--stills N] [--shuffle] [--out dir]
+//!
+//! For each still it finds which of the reference stills around it the decoded frame looks most like: that must be
+//! the still itself, or the backend shows the wrong frame. PSNR says how alike they are (a backend that converts
+//! colour its own way, AVFoundation's BT.709, is not bit-exact to ffmpeg's). `--shuffle` asks for the stills in a
+//! scrambled order, so seeking is checked as well as playing forward. Prints a JSON summary; exits 1 on a wrong frame.
+
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use moga_gpu::media::{self, Layout, Media};
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("moga-media: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let (mut clip, mut fps, mut backend, mut stills, mut shuffle, mut out) = (
+        None::<String>,
+        30.0f64,
+        "native".to_owned(),
+        None::<usize>,
+        false,
+        None::<String>,
+    );
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--fps" => {
+                fps = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("--fps <rate>")?
+            }
+            "--backend" => backend = args.next().ok_or("--backend <name>")?,
+            "--stills" => stills = args.next().and_then(|v| v.parse().ok()),
+            "--shuffle" => shuffle = true,
+            "--out" => out = args.next(),
+            _ if !a.starts_with("--") && clip.is_none() => clip = Some(a),
+            _ => return Err(format!("unknown argument {a}")),
+        }
+    }
+    let clip = clip.ok_or("a clip is required")?;
+    let path = std::path::Path::new(&clip)
+        .canonicalize()
+        .map_err(|e| format!("{clip}: {e}"))?;
+    let src = path.to_string_lossy().into_owned();
+    let mut m = Media::new(media::backend(&backend).map_err(|e| e.to_string())?, "/");
+
+    let t = Instant::now();
+    let timing = m.timing(&src).map_err(|e| e.to_string())?;
+    let open_ms = t.elapsed().as_secs_f64() * 1e3;
+    let plan = media::still_frames(&timing, fps);
+    let n = stills.unwrap_or(plan.len()).min(plan.len());
+
+    // the reference: ffmpeg's fps filter, the stills a render paints
+    let first = m.still(&src, 0, fps).map_err(|e| e.to_string())?;
+    let (w, h) = first.shown();
+    let reference = reference(&path, fps, w, h, n)?;
+
+    let mut order: Vec<usize> = (0..n).collect();
+    if shuffle {
+        // a fixed scramble: every run asks in the same order
+        let mut x = 0x9e3779b97f4a7c15u64;
+        for i in (1..order.len()).rev() {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            order.swap(i, (x % (i as u64 + 1)) as usize);
+        }
+    }
+    if let Some(dir) = &out {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
+    }
+    let mut m = Media::new(media::backend(&backend).map_err(|e| e.to_string())?, "/");
+    m.timing(&src).map_err(|e| e.to_string())?;
+    let (mut wrong, mut worst, mut decode_ms) = (vec![], f64::INFINITY, vec![]);
+    for &k in &order {
+        let t = Instant::now();
+        let pic = m
+            .still(&src, k as i64, fps)
+            .map_err(|e| format!("still {k}: {e}"))?;
+        decode_ms.push(t.elapsed().as_secs_f64() * 1e3);
+        let rgb = upright_rgb(&pic);
+        if rgb.len() != (w * h * 3) as usize {
+            return Err(format!(
+                "still {k}: {}x{} after its turn, not {w}x{h}",
+                pic.shown().0,
+                pic.shown().1
+            ));
+        }
+        // the reference still it is most like, among those around it
+        let (lo, hi) = (k.saturating_sub(3), (k + 3).min(n - 1));
+        let (best, like) = (lo..=hi)
+            .map(|j| (j, psnr(&rgb, &reference[j])))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        let own = psnr(&rgb, &reference[k]);
+        // a still that looks the same as its neighbour (a held frame) is right whichever of them matches best
+        if best != k && own + 0.01 < like {
+            wrong.push(serde_json::json!({ "still": k, "frame": plan[k], "looksLike": best, "psnr": like, "own": own }));
+        }
+        worst = worst.min(own);
+        if let Some(dir) = &out {
+            write_png(&format!("{dir}/{k:05}.png"), w, h, &rgb)?;
+        }
+    }
+    decode_ms.sort_by(f64::total_cmp);
+    let pct = |p: f64| decode_ms[((decode_ms.len() - 1) as f64 * p) as usize];
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "clip": clip,
+            "backend": m.backend(),
+            "fps": fps,
+            "size": [w, h],
+            "frames": timing.times.len(),
+            "stills": n,
+            "order": if shuffle { "shuffled" } else { "forward" },
+            "openMs": open_ms,
+            "decodeMs": { "median": pct(0.5), "p90": pct(0.9), "max": pct(1.0) },
+            "worstPsnr": worst,
+            "wrong": wrong,
+        }))
+        .unwrap()
+    );
+    if !wrong.is_empty() {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// The first `n` stills ffmpeg's fps filter makes of the clip, as RGB at w × h.
+fn reference(
+    path: &std::path::Path,
+    fps: f64,
+    w: u32,
+    h: u32,
+    n: usize,
+) -> Result<Vec<Vec<u8>>, String> {
+    let mut child = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(path)
+        .args(["-vf", &format!("fps={fps},scale={w}:{h}:flags=bicubic")])
+        .args([
+            "-frames:v",
+            &n.to_string(),
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("ffmpeg: {e}"))?;
+    let mut out = child.stdout.take().unwrap();
+    let mut stills = vec![];
+    for _ in 0..n {
+        let mut buf = vec![0u8; (w * h * 3) as usize];
+        if out.read_exact(&mut buf).is_err() {
+            break;
+        }
+        stills.push(buf);
+    }
+    let _ = child.wait();
+    if stills.len() < n {
+        return Err(format!("ffmpeg made {} stills, not {n}", stills.len()));
+    }
+    Ok(stills)
+}
+
+/// A picture as RGB rows, turned upright.
+fn upright_rgb(p: &media::Picture) -> Vec<u8> {
+    let (w, h) = (p.width as usize, p.height as usize);
+    let (sw, sh) = p.shown();
+    let (sw, sh) = (sw as usize, sh as usize);
+    let mut out = vec![0u8; sw * sh * 3];
+    for y in 0..sh {
+        for x in 0..sw {
+            // the stored pixel shown at (x, y)
+            let (u, v) = match p.turn {
+                1 => (y, h - 1 - x),
+                2 => (w - 1 - x, h - 1 - y),
+                3 => (w - 1 - y, x),
+                _ => (x, y),
+            };
+            let i = (v * w + u) * 4;
+            let px = &p.pixels[i..i + 4];
+            let rgb = match p.layout {
+                Layout::Rgba8 => [px[0], px[1], px[2]],
+                Layout::Bgra8 => [px[2], px[1], px[0]],
+            };
+            out[(y * sw + x) * 3..(y * sw + x) * 3 + 3].copy_from_slice(&rgb);
+        }
+    }
+    out
+}
+
+fn psnr(a: &[u8], b: &[u8]) -> f64 {
+    let se: f64 = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| {
+            let d = x as f64 - y as f64;
+            d * d
+        })
+        .sum();
+    let mse = se / a.len() as f64;
+    if mse == 0.0 {
+        f64::INFINITY
+    } else {
+        10.0 * (255.0 * 255.0 / mse).log10()
+    }
+}
+
+fn write_png(file: &str, w: u32, h: u32, rgb: &[u8]) -> Result<(), String> {
+    let f = std::fs::File::create(file).map_err(|e| format!("{file}: {e}"))?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut wr = enc.write_header().map_err(|e| e.to_string())?;
+    wr.write_image_data(rgb).map_err(|e| e.to_string())
+}

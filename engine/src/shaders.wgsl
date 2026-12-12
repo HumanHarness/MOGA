@@ -20,6 +20,9 @@ struct BoxPrim {
   size: vec4<f32>,    // w h radius border
   fill: vec4<f32>,
   stroke: vec4<f32>,
+  uv: vec4<f32>,      // a picture's (pictures.wgsl): box space to texture coordinates, a b c d
+  uv_t: vec4<f32>,    // e f
+  dest: vec4<f32>,    // where the picture lies in the box: x0 y0 x1 y1
 };
 
 struct PathPrim {
@@ -36,7 +39,8 @@ struct LayerPrim {
   inv: vec4<f32>,     // frame pixels to the clip's space
   inv_t: vec4<f32>,   // e f, clip units per pixel, opacity
   bounds: vec4<f32>,
-  clip: vec4<f32>,    // w h, 1 when it clips
+  clip: vec4<f32>,    // w h, 1 when it clips, mask mode (1 alpha, 2 luma, 3 inverse)
+  streak: vec4<f32>,  // motion blur: the move in px, copies along it (a blur pass: step x y, σ, taps)
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -45,6 +49,7 @@ struct LayerPrim {
 @group(0) @binding(3) var<storage, read> segs: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> layers: array<LayerPrim>;
 @group(1) @binding(0) var layer_tex: texture_2d<f32>;
+@group(2) @binding(0) var mask_tex: texture_2d<f32>;
 
 struct Out {
   @builtin(position) pos: vec4<f32>,
@@ -179,12 +184,64 @@ fn layer_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> O
 
 @fragment
 fn layer_fs(in: Out) -> @location(0) vec4<f32> {
+  return layer_color(in);
+}
+
+fn layer_color(in: Out) -> vec4<f32> {
   let l = layers[in.index];
   var k = l.inv_t.w;
   if (l.clip.z > 0.0) {
     k = k * coverage(rounded(to_local(l.inv, l.inv_t, in.pos.xy), l.clip.xy, 0.0), l.inv_t.z);
   }
-  return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+  if (l.streak.z < 1.5) {
+    return textureLoad(layer_tex, vec2<i32>(in.pos.xy), 0) * k;
+  }
+  // motion blur: the layer averaged at copies spread evenly along its move, centred on where it is now
+  let n = i32(l.streak.z);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  var sum = vec4(0.0);
+  for (var i = 0; i < n; i++) {
+    let u = f32(i) / f32(n - 1) - 0.5;
+    let at = vec2<i32>(floor(in.pos.xy - l.streak.xy * u));
+    if (all(at >= vec2(0)) && all(at < size)) {
+      sum += textureLoad(layer_tex, at, 0);
+    }
+  }
+  return sum / f32(n) * k;
+}
+
+// One direction of a Gaussian blur: streak holds the step between taps (px, x y), σ, and the taps either side.
+@fragment
+fn blur_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let n = i32(l.streak.w);
+  let size = vec2<i32>(textureDimensions(layer_tex));
+  let s = l.streak.z;
+  var sum = vec4(0.0);
+  var total = 0.0;
+  for (var i = -n; i <= n; i++) {
+    let d = l.streak.xy * f32(i);
+    let w = exp(-dot(d, d) / (2.0 * s * s));
+    total += w;
+    let at = vec2<i32>(floor(in.pos.xy + d));
+    if (all(at >= vec2(0)) && all(at < size)) {
+      sum += textureLoad(layer_tex, at, 0) * w;
+    }
+  }
+  return sum / total;
+}
+
+@fragment
+fn masked_fs(in: Out) -> @location(0) vec4<f32> {
+  let l = layers[in.index];
+  let m = textureLoad(mask_tex, vec2<i32>(in.pos.xy), 0);
+  var k = m.a;
+  if (l.clip.w > 2.5) {
+    k = 1.0 - m.a;
+  } else if (l.clip.w > 1.5) {
+    k = dot(m.rgb, vec3(0.2126, 0.7152, 0.0722));
+  }
+  return layer_color(in) * k;
 }
 
 // The present pass: the working texture (RGBA16F) onto the output (8-bit, sRGB-encoded), one triangle over the frame.

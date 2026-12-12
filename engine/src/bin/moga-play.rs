@@ -152,15 +152,22 @@ impl App {
         self.last = Some(now);
         // real time, looping over the composition
         let t = (now - start).as_secs_f64() % self.comp.duration.max(1e-3);
-        let mut frame = self.comp.frame(t);
+        let painter = &mut self.painter;
+        let mut frame = self
+            .comp
+            .frame_with(t, &mut |item| painter.measure(item, None));
         // drawn at the window's size: the composition scaled to fit
         let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
         frame.items.insert(
             0,
             moga_gpu::scene::Item::Push {
+                streak: None,
+                blur: 0.0,
                 matrix: [k, 0.0, 0.0, k, 0.0, 0.0],
                 opacity: 1.0,
                 clip: None,
+                blend: Default::default(),
+                mask: None,
             },
         );
         frame.items.push(moga_gpu::scene::Item::Pop);
@@ -217,8 +224,7 @@ fn run() -> Result<(), String> {
         }
     }
     let source = source.ok_or("--source <file.tsx> is required")?;
-    let text = std::fs::read_to_string(&source).map_err(|e| format!("{source}: {e}"))?;
-    let compiled = format::compile(&text);
+    let compiled = format::compile_files(&source, &|p| std::fs::read_to_string(p).ok());
     if compiled.errors() > 0 {
         println!(
             "{}",
@@ -228,6 +234,14 @@ fn run() -> Result<(), String> {
     }
     let comp = compiled.comp.ok_or("nothing compiled")?;
     let mut painter = Painter::new(device_fonts);
+    // pictures and clips beside the source
+    painter.media = Some(moga_gpu::media::Media::new(
+        moga_gpu::media::native(),
+        std::path::Path::new(&source)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| ".".into()),
+    ));
     let runtime = std::path::Path::new(&source)
         .canonicalize()
         .ok()

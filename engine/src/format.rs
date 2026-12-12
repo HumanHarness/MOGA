@@ -5,10 +5,13 @@
 //! ```tsx
 //! export default (
 //!   <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
-//!     <Box id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+//!     <Rect id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
 //!       opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
-//!     <Shape id="star" shape="cookie-6" to="soft-burst" x={700} y={540} w={180} h={180} fill="#6b4f8a"
-//!       morph={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]} />
+//!     <Morph id="star" x={700} y={540} fill="#6b4f8a"
+//!       progress={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]}>
+//!       <Star id="from" points={6} radius={90} inner={0.6} />
+//!       <Ellipse id="to" w={180} h={180} />
+//!     </Morph>
 //!     <Text id="title" text="Frames on the GPU" x={1080} y={500} size={64} color="#2a3a6a" />
 //!   </Composition>
 //! );
@@ -29,7 +32,7 @@ use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
-use crate::scene::{Frame, Item, Place};
+use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what compiles
@@ -49,8 +52,42 @@ pub struct Comp {
     pub paths: PathCache,
 }
 
+/// An element's parameters by name. Read many times a frame (every element, every parameter), so hashed with FxHash's
+/// multiply-and-rotate instead of SipHash: the names are the program's own, not an attacker's.
+pub type Props = HashMap<&'static str, Param, std::hash::BuildHasherDefault<Fx>>;
+
 #[derive(Default)]
-pub struct PathCache(std::sync::Mutex<HashMap<(Kind, [u64; 6]), Arc<BezPath>>>);
+pub struct Fx(u64);
+
+impl std::hash::Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut b = [0u8; 8];
+            b[..chunk.len()].copy_from_slice(chunk);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(b))
+                .wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+    fn write_u8(&mut self, i: u8) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+#[derive(Default)]
+pub struct PathCache(
+    std::sync::Mutex<HashMap<u64, Arc<BezPath>, std::hash::BuildHasherDefault<Fx>>>,
+    /// morphs' shapes matched up, keyed by the shapes
+    std::sync::Mutex<HashMap<u64, Arc<crate::morph::Prepared>, std::hash::BuildHasherDefault<Fx>>>,
+);
 
 impl Clone for PathCache {
     fn clone(&self) -> Self {
@@ -73,23 +110,112 @@ impl PathCache {
         self.len() == 0
     }
 
-    fn get(&self, kind: Kind, p: [f64; 6]) -> Arc<BezPath> {
-        let key = (kind, p.map(f64::to_bits));
+    /// the shapes of a morph matched up, once for each set of shapes
+    fn morph(&self, key: u64, paths: impl FnOnce() -> Vec<BezPath>) -> Arc<crate::morph::Prepared> {
+        if let Some(p) = self.1.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return p.clone();
+        }
+        let p = Arc::new(crate::morph::Prepared::new(&paths()));
+        let mut m = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 1024 {
+            m.clear();
+        }
+        m.entry(key).or_insert(p).clone()
+    }
+
+    /// the path for `key` (a hash of everything it is made from), built once
+    fn get(&self, key: u64, build: impl FnOnce() -> BezPath) -> Arc<BezPath> {
+        if let Some(p) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return p.clone();
+        }
+        // built unlocked: a boolean builds its children's paths through the same cache
+        let p = Arc::new(build());
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if m.len() > 4096 {
             m.clear();
         }
-        m.entry(key)
-            .or_insert_with(|| {
-                let path = build(kind, [p[0], p[1], p[2], p[3]]);
-                Arc::new(if p[4] > 0.0 || p[5] < 1.0 {
-                    trim(&path, p[4], p[5])
-                } else {
-                    path
-                })
-            })
-            .clone()
+        m.entry(key).or_insert(p).clone()
     }
+}
+
+fn path_key(d: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    d.hash(&mut h);
+    h.finish()
+}
+
+fn key_of(parts: &[u64]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut h);
+    h.finish()
+}
+
+const FLAT: f64 = 0.05;
+
+/// a path as polygons, for boolean operations and offsets
+fn contours(path: &BezPath, m: kurbo::Affine) -> Vec<Vec<[f64; 2]>> {
+    let mut out: Vec<Vec<[f64; 2]>> = vec![];
+    kurbo::flatten(m * path.clone(), FLAT, |el| match el {
+        kurbo::PathEl::MoveTo(p) => out.push(vec![[p.x, p.y]]),
+        kurbo::PathEl::LineTo(p) => {
+            if let Some(c) = out.last_mut() {
+                c.push([p.x, p.y])
+            }
+        }
+        _ => {}
+    });
+    out.retain(|c| c.len() >= 3);
+    out
+}
+
+fn from_shapes(shapes: Vec<Vec<Vec<[f64; 2]>>>) -> BezPath {
+    let mut p = BezPath::new();
+    for c in shapes.into_iter().flatten() {
+        for (i, q) in c.iter().enumerate() {
+            if i == 0 {
+                p.move_to((q[0], q[1]))
+            } else {
+                p.line_to((q[0], q[1]))
+            }
+        }
+        p.close_path();
+    }
+    p
+}
+
+/// the union, intersection, difference (from the first) or exclusive or of paths, each already placed
+pub fn boolean(rule: Kind, parts: &[Vec<Vec<[f64; 2]>>]) -> BezPath {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::single::SingleFloatOverlay;
+    let rule = match rule {
+        Kind::Intersect => OverlayRule::Intersect,
+        Kind::Subtract => OverlayRule::Difference,
+        Kind::Xor => OverlayRule::Xor,
+        _ => OverlayRule::Union,
+    };
+    let Some((first, rest)) = parts.split_first() else {
+        return BezPath::new();
+    };
+    let mut acc = first.clone();
+    for next in rest {
+        acc = acc
+            .overlay(next, rule, FillRule::NonZero)
+            .into_iter()
+            .flatten()
+            .collect();
+    }
+    from_shapes(vec![acc])
+}
+
+/// a path grown (or, below zero, shrunk) by `by`, its corners rounded
+pub fn offset(path: &BezPath, by: f64) -> BezPath {
+    use i_overlay::mesh::float::outline::offset::OutlineOffset;
+    use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+    let style = OutlineStyle::new(by).line_join(LineJoin::Round(0.1));
+    from_shapes(contours(path, kurbo::Affine::IDENTITY).outline(&style))
 }
 
 /// The part of a path from `start` to `end`, as fractions of its length (After Effects' trim paths).
@@ -176,23 +302,54 @@ fn build(kind: Kind, [a, b, c, d]: [f64; 4]) -> BezPath {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
-    Box,
-    Shape,
     Rect,
     Ellipse,
     Polygon,
     Star,
+    Path,
+    Morph,
+    Camera,
+    Audio,
+    Union,
+    Intersect,
+    Subtract,
+    Xor,
     Repeat,
+    Image,
+    Video,
     Text,
     Group,
+    Row,
+    Column,
 }
 
 #[derive(Debug, Clone)]
 pub struct Node {
     pub id: String,
     pub kind: Kind,
-    pub props: HashMap<&'static str, Param>,
+    pub props: Props,
     pub children: Vec<Node>,
+    /// its outline, kept when nothing under it moves (see `still`)
+    pub memo: Memo,
+}
+
+/// An element's outline, worked out once when neither it nor anything under it changes with time. A copy starts empty.
+#[derive(Default)]
+pub struct Memo(
+    std::sync::OnceLock<bool>,
+    std::sync::OnceLock<(Arc<BezPath>, u64)>,
+);
+
+impl Clone for Memo {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl std::fmt::Debug for Memo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Memo")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -200,6 +357,10 @@ pub enum Value {
     Num(f64),
     Str(String),
     Bool(bool),
+    /// SVG path data, parsed once when the source is compiled, and the key it is cached under
+    Path(Arc<BezPath>, u64),
+    /// points in space, x y z (z 0 when left out)
+    Points(Arc<Vec<[f64; 3]>>),
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +369,53 @@ pub enum Param {
     Keys(Vec<Key>),
     /// `t => 540 + 40 * sin(t * 2)`: drawn every frame, shown in the timeline, not draggable
     Expr(Program),
+    /// inside a component: a string or colour parameter, by its index, filled in by each instance
+    Arg(usize),
+    /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
+    Colors(Vec<(f64, [f32; 4])>),
+}
+
+/// A parameter a component declares (`export const params = { size: { type: "number", default: 80, … } }`), as a
+/// geometry node group declares its interface. The id is what keyframes attach to; the name can change.
+#[derive(Debug, Clone, Serialize)]
+pub struct ParamDecl {
+    pub id: String,
+    pub name: &'static str,
+    #[serde(rename = "type")]
+    pub ty: Type,
+    pub default: Option<f64>,
+    #[serde(rename = "defaultText", skip_serializing_if = "Option::is_none")]
+    pub default_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+/// A component: its declared parameters and the elements it draws, compiled once and placed by each instance.
+#[derive(Debug, Clone)]
+pub struct Component {
+    pub params: Vec<ParamDecl>,
+    pub body: Vec<Node>,
+}
+
+/// A name that lives as long as the program: parameter names are keys of a node's props, as built-in names are.
+fn intern(s: &str) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = NAMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = set.get(s) {
+        return n;
+    }
+    let n: &'static str = Box::leak(s.to_owned().into_boxed_str());
+    set.insert(n);
+    n
 }
 
 /// A value computed from `t` (seconds). Plain arithmetic and a few pure functions, so a frame still depends on `t` alone.
@@ -217,6 +425,10 @@ pub enum Expr {
     T,
     /// the index of the copy being drawn, inside `<Repeat>`; 0 elsewhere
     I,
+    /// a component's declared parameter, by its index; replaced by the value an instance gives it
+    Arg(usize),
+    /// a keyframed value an instance gave a parameter
+    Keys(Arc<Vec<Key>>),
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
@@ -267,6 +479,11 @@ const FUNCS: &[(&str, Func, usize)] = &[
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
     code: Vec<Inst>,
+    keys: Vec<Arc<Vec<Key>>>,
+    /// as written, for an instance to put its values in
+    expr: Expr,
+    /// reads a component's parameter, so it is only complete inside an instance
+    pub uses_arg: bool,
     /// false when the value is the same at every time, so a cache keyed on parameters can keep it
     pub uses_t: bool,
     /// reads `i`, so each copy in a `<Repeat>` gets its own value
@@ -278,6 +495,8 @@ enum Inst {
     Num(f64),
     T,
     I,
+    /// a keyframe list from the program's table
+    Keys(usize),
     Neg,
     Bin(Op),
     Call(Func),
@@ -285,31 +504,41 @@ enum Inst {
 
 impl Program {
     pub fn new(e: &Expr) -> Program {
-        fn emit(e: &Expr, code: &mut Vec<Inst>) {
+        fn emit(e: &Expr, code: &mut Vec<Inst>, keys: &mut Vec<Arc<Vec<Key>>>) {
             match e {
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
                 Expr::I => code.push(Inst::I),
+                // unfilled: the parameter's place holds nothing
+                Expr::Arg(_) => code.push(Inst::Num(0.0)),
+                Expr::Keys(k) => {
+                    code.push(Inst::Keys(keys.len()));
+                    keys.push(k.clone());
+                }
                 Expr::Neg(a) => {
-                    emit(a, code);
+                    emit(a, code, keys);
                     code.push(Inst::Neg);
                 }
                 Expr::Bin(op, a, b) => {
-                    emit(a, code);
-                    emit(b, code);
+                    emit(a, code, keys);
+                    emit(b, code, keys);
                     code.push(Inst::Bin(*op));
                 }
                 Expr::Call(f, args) => {
-                    args.iter().for_each(|a| emit(a, code));
+                    args.iter().for_each(|a| emit(a, code, keys));
                     code.push(Inst::Call(*f));
                 }
             }
         }
+        let written = e.clone();
         let e = e.fold();
-        let mut code = vec![];
-        emit(&e, &mut code);
+        let (mut code, mut keys) = (vec![], vec![]);
+        emit(&e, &mut code, &mut keys);
         Program {
-            uses_t: code.contains(&Inst::T),
+            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_))),
+            expr: written,
+            keys,
+            uses_t: code.contains(&Inst::T) || code.iter().any(|i| matches!(i, Inst::Keys(_))),
             uses_i: code.contains(&Inst::I),
             code,
         }
@@ -322,6 +551,7 @@ impl Program {
                 Inst::Num(n) => st.push(n),
                 Inst::T => st.push(t),
                 Inst::I => st.push(i),
+                Inst::Keys(k) => st.push(sample(&self.keys[k], t)),
                 Inst::Neg => {
                     let a = st.pop().unwrap_or(0.0);
                     st.push(-a);
@@ -381,6 +611,27 @@ fn call(f: Func, a: &[f64]) -> f64 {
 }
 
 impl Expr {
+    fn has(&self, f: &dyn Fn(&Expr) -> bool) -> bool {
+        f(self)
+            || match self {
+                Expr::Neg(a) => a.has(f),
+                Expr::Bin(_, a, b) => a.has(f) || b.has(f),
+                Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
+                _ => false,
+            }
+    }
+
+    /// with each parameter replaced by the value an instance gave it
+    fn fill(&self, args: &[Expr]) -> Expr {
+        match self {
+            Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
+            Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args))),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.fill(args)), Box::new(b.fill(args))),
+            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.fill(args)).collect()),
+            e => e.clone(),
+        }
+    }
+
     /// constant parts worked out once, at compile time
     fn fold(&self) -> Expr {
         let e = match self {
@@ -402,7 +653,8 @@ impl Expr {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
-            Expr::I => 0.0,
+            Expr::I | Expr::Arg(_) => 0.0,
+            Expr::Keys(k) => sample(k, t),
             Expr::Neg(a) => -a.eval(t),
             Expr::Bin(op, a, b) => bin(*op, a.eval(t), b.eval(t)),
             Expr::Call(f, args) => {
@@ -413,7 +665,7 @@ impl Expr {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Key {
     pub at: f64,
     pub value: f64,
@@ -440,8 +692,13 @@ pub enum Type {
     String,
     Color,
     Bool,
-    Shape,
+    PathData,
+    Points,
+    Split,
     Align,
+    Blend,
+    Mask,
+    Fit,
 }
 
 #[derive(Clone, Copy)]
@@ -467,34 +724,27 @@ const PLACE: &[Spec] = &[
     p("y", Type::Number, true, None),
     p("rotate", Type::Number, true, None),
     p("scale", Type::Number, true, Some((0.0, 100.0))),
+    // a stretch along its own x or y, on top of scale
+    p("scaleX", Type::Number, true, Some((-1e4, 1e4))),
+    p("scaleY", Type::Number, true, Some((-1e4, 1e4))),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
+    // depth, for a container's camera: nearer is larger, and drawn over what is farther
+    p("z", Type::Number, true, None),
+    // not seen through the camera: drawn where it is, as on a screen in front of the lens
+    p("fixed", Type::Bool, false, None),
+    // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
+    p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
+    // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
+    p("blur", Type::Number, true, Some((0.0, 1e3))),
 ];
-const BOX: &[Spec] = &[
-    p("w", Type::Number, true, Some((0.0, 1e5))),
-    p("h", Type::Number, true, Some((0.0, 1e5))),
-    p("radius", Type::Number, true, Some((0.0, 1e5))),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
-    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
-];
-const SHAPE: &[Spec] = &[
-    p("w", Type::Number, true, Some((0.0, 1e5))),
-    p("h", Type::Number, true, Some((0.0, 1e5))),
-    p("shape", Type::Shape, false, None),
-    p("to", Type::Shape, false, None),
-    p("morph", Type::Number, true, Some((-1.0, 2.0))),
-    p("turn", Type::Number, true, None),
-    p("ends", Type::Bool, false, None),
-    p("fill", Type::Color, false, None),
-    p("stroke", Type::Color, false, None),
-    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
-];
-const DRAW: [Spec; 5] = [
+const BOOLEAN: &[Spec] = &[DRAW[0], DRAW[1], DRAW[2], DRAW[3], DRAW[4], DRAW[5]];
+const DRAW: [Spec; 6] = [
     p("fill", Type::Color, false, None),
     p("stroke", Type::Color, false, None),
     p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
     p("trimStart", Type::Number, true, Some((0.0, 1.0))),
     p("trimEnd", Type::Number, true, Some((0.0, 1.0))),
+    p("offset", Type::Number, true, Some((-1e4, 1e4))),
 ];
 const RECT: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -505,6 +755,7 @@ const RECT: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
 ];
 const ELLIPSE: &[Spec] = &[
     p("w", Type::Number, true, Some((0.0, 1e5))),
@@ -514,6 +765,7 @@ const ELLIPSE: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
 ];
 const POLYGON: &[Spec] = &[
     p("sides", Type::Number, true, Some((3.0, 256.0))),
@@ -523,6 +775,7 @@ const POLYGON: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
 ];
 const STAR: &[Spec] = &[
     p("points", Type::Number, true, Some((2.0, 256.0))),
@@ -533,6 +786,56 @@ const STAR: &[Spec] = &[
     DRAW[2],
     DRAW[3],
     DRAW[4],
+    DRAW[5],
+];
+/// any outline, as SVG path data, in its own units around (0, 0); or a line through `points`, which may lie in depth:
+/// seen through a container's perspective camera each point is projected, and the stroke is as thick as its distance
+/// draws it
+const PATH: &[Spec] = &[
+    p("d", Type::PathData, false, None),
+    p("points", Type::Points, false, None),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+/// one outline turning into the next: its children are paths, `progress` runs from 0 (the first) to n − 1 (the last)
+const MORPH: &[Spec] = &[
+    p("progress", Type::Number, true, Some((-1e4, 1e4))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+    DRAW[3],
+    DRAW[4],
+    DRAW[5],
+];
+const FITS: &[&str] = &["cover", "contain", "fill", "none", "scale-down"];
+const IMAGE: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("fit", Type::Fit, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+];
+/// a video is an image whose picture follows time: from `start` (composition seconds), `offset` seconds into the
+/// clip, at `speed`
+const VIDEO: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("fit", Type::Fit, false, None),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("fill", Type::Color, false, None),
+    p("stroke", Type::Color, false, None),
+    p("strokeWidth", Type::Number, true, Some((0.0, 1e4))),
+    p("start", Type::Number, false, None),
+    p("offset", Type::Number, false, Some((0.0, 1e6))),
+    p("speed", Type::Number, false, Some((0.0, 100.0))),
 ];
 const REPEAT: &[Spec] = &[
     p("count", Type::Number, true, Some((0.0, 100000.0))),
@@ -550,6 +853,20 @@ const TEXT: &[Spec] = &[
     p("w", Type::Number, false, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+    // typed out: how many of its characters show (a fraction: the last one fading in), the rest taking no room unless
+    // `hold`; and a caret after the last one shown, at this opacity
+    p("typed", Type::Number, true, Some((0.0, 1e6))),
+    p("hold", Type::Bool, false, None),
+    p("caret", Type::Number, true, Some((0.0, 1.0))),
+    // a text animator: split into "chars" or "words", each unit reads unitY, unitScale, unitOpacity and unitBlur `stagger`
+    // seconds after the one before
+    p("split", Type::Split, false, None),
+    p("stagger", Type::Number, false, Some((-60.0, 60.0))),
+    p("unitY", Type::Number, true, None),
+    p("unitScale", Type::Number, true, Some((0.0, 100.0))),
+    p("unitOpacity", Type::Number, true, Some((0.0, 1.0))),
+    p("unitBlur", Type::Number, true, Some((0.0, 1e3))),
+    p("unitWeight", Type::Number, true, Some((1.0, 1000.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -560,19 +877,85 @@ const COMP: &[Spec] = &[
 ];
 const EASES: &[&str] = &["linear", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
+const BLENDS: &[&str] = &["normal", "multiply", "screen", "add"];
+const MASKS: &[&str] = &["alpha", "luma", "inverse"];
+const SPLITS: &[&str] = &["chars", "words"];
+/// a group is a container: its own time (from `start`, for `duration`, at `speed`, from `offset` into its children's
+/// time), a blend mode, and a mask (its first child)
+const GROUP: &[Spec] = &[
+    p("start", Type::Number, false, None),
+    p("duration", Type::Number, false, Some((0.0, 86400.0))),
+    p("speed", Type::Number, false, Some((-100.0, 100.0))),
+    p("offset", Type::Number, false, None),
+    p("blend", Type::Blend, false, None),
+    p("mask", Type::Mask, false, None),
+    // its children's time as a value of its own (a time remap), in place of speed and offset
+    p("time", Type::Number, true, None),
+    // its children seen only on frames of this rate, as a composition keeps its own frames inside another
+    p("fps", Type::Number, false, Some((0.0, 1000.0))),
+    // a w × h box from (0, 0), which `clip` keeps its children inside
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("clip", Type::Bool, false, None),
+];
+/// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
+/// `gap` between them (a child as long as zero takes its gap with it), `padding` around them, `justify` along the line
+/// and `align` across it ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
+/// `stroke` and `radius` behind them, and `clip` keeps them inside its box. Each child keeps its own x and y as a nudge from where it is laid.
+const ROW: &[Spec] = &[
+    p("gap", Type::Number, true, Some((-1e5, 1e5))),
+    p("padding", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingX", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingY", Type::Number, true, Some((0.0, 1e5))),
+    p("justify", Type::String, false, None),
+    p("align", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    p("clip", Type::Bool, false, None),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
+/// how its container sees the elements in it: from (x, y, z), `lens` pixels from the picture plane (0: flat, no
+/// perspective), magnified by `zoom`, turned by `roll`; not drawn itself. The last camera in a container is the one used.
+const CAMERA: &[Spec] = &[
+    p("lens", Type::Number, true, Some((0.0, 1e6))),
+    p("zoom", Type::Number, true, Some((0.0, 1e3))),
+    p("roll", Type::Number, true, None),
+    p("aperture", Type::Number, true, Some((0.0, 1e3))),
+    p("focus", Type::Number, true, None),
+    // motion blur for everything it sees: how long the shutter is open, in degrees of a frame (180: half a frame)
+    p("shutter", Type::Number, false, Some((0.0, 720.0))),
+];
+/// sound: played, not drawn
+const AUDIO: &[Spec] = &[
+    p("src", Type::String, false, None),
+    p("volume", Type::Number, true, Some((0.0, 10.0))),
+    p("start", Type::Number, false, None),
+    p("offset", Type::Number, false, Some((0.0, 1e6))),
+    p("fadeIn", Type::Number, false, Some((0.0, 1e4))),
+    p("fadeOut", Type::Number, false, Some((0.0, 1e4))),
+];
 
 fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
     let own: &[Spec] = match kind {
         None => COMP,
-        Some(Kind::Box) => BOX,
-        Some(Kind::Shape) => SHAPE,
         Some(Kind::Rect) => RECT,
         Some(Kind::Ellipse) => ELLIPSE,
         Some(Kind::Polygon) => POLYGON,
         Some(Kind::Star) => STAR,
+        Some(Kind::Path) => PATH,
+        Some(Kind::Morph) => MORPH,
+        Some(Kind::Camera) => CAMERA,
+        Some(Kind::Audio) => AUDIO,
         Some(Kind::Repeat) => REPEAT,
+        Some(Kind::Image) => IMAGE,
+        Some(Kind::Video) => VIDEO,
+        Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
-        Some(Kind::Group) => &[],
+        Some(Kind::Group) => GROUP,
+        Some(Kind::Row | Kind::Column) => ROW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     place.iter().chain(own.iter()).collect()
@@ -580,29 +963,49 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
 
 fn tag_kind(tag: &str) -> Option<Kind> {
     match tag {
-        "Box" => Some(Kind::Box),
-        "Shape" => Some(Kind::Shape),
         "Rect" => Some(Kind::Rect),
         "Ellipse" => Some(Kind::Ellipse),
         "Polygon" => Some(Kind::Polygon),
         "Star" => Some(Kind::Star),
+        "Path" => Some(Kind::Path),
+        "Morph" => Some(Kind::Morph),
+        "Camera" => Some(Kind::Camera),
+        "Audio" => Some(Kind::Audio),
         "Repeat" => Some(Kind::Repeat),
+        "Image" => Some(Kind::Image),
+        "Video" => Some(Kind::Video),
+        "Union" => Some(Kind::Union),
+        "Intersect" => Some(Kind::Intersect),
+        "Subtract" => Some(Kind::Subtract),
+        "Xor" => Some(Kind::Xor),
         "Text" => Some(Kind::Text),
         "Group" => Some(Kind::Group),
+        "Row" => Some(Kind::Row),
+        "Column" => Some(Kind::Column),
         _ => None,
     }
 }
 const TAGS: &[&str] = &[
     "Composition",
-    "Box",
-    "Shape",
     "Rect",
     "Ellipse",
     "Polygon",
     "Star",
+    "Path",
+    "Morph",
+    "Camera",
+    "Audio",
     "Repeat",
+    "Image",
+    "Video",
+    "Union",
+    "Intersect",
+    "Subtract",
+    "Xor",
     "Text",
     "Group",
+    "Row",
+    "Column",
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -619,6 +1022,9 @@ pub enum Severity {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
+    /// the file it is in, when it is not the one compiled (a component it imports)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     pub severity: Severity,
     /// stable, for an agent to act on: `unknown-prop`, `not-literal`, `missing-id`, `out-of-range`…
     pub code: &'static str,
@@ -670,6 +1076,11 @@ pub struct Output {
     /// the source with lint's fixes applied, when there were any
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fixed: Option<String>,
+    /// when the file is a component: the parameters it declares, as the timeline shows them
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<ParamDecl>,
+    #[serde(skip)]
+    pub component: Option<Component>,
 }
 
 impl Output {
@@ -684,8 +1095,60 @@ impl Output {
 // ---------------------------------------------------------------------------------------------------------------------
 // compiling
 
-/// Parses, checks and compiles `source`. The composition is there when there are no errors.
+/// Parses, checks and compiles `source`, a file with no imports. The composition is there when there are no errors.
 pub fn compile(source: &str) -> Output {
+    compile_files("main.tsx", &|p| {
+        (p == "main.tsx").then(|| source.to_owned())
+    })
+}
+
+/// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
+/// None when there is no such file). Imports are static and relative (`import Badge from "./badge.tsx"`); a cycle is an
+/// error. A file whose default export is a component (not a `<Composition>`) compiles on its own too: its declared
+/// parameters come back in `params`.
+pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Output {
+    let project = std::cell::RefCell::new(Project {
+        read,
+        done: HashMap::new(),
+        chain: vec![],
+    });
+    let Some(source) = read(entry) else {
+        let mut out = Output::default();
+        out.diagnostics.push(Diagnostic {
+            file: Some(entry.into()),
+            severity: Severity::Error,
+            code: "missing-file",
+            message: format!("there is no file at {entry}"),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            element: None,
+            param: None,
+            expected: None,
+            suggestion: None,
+            fix: None,
+        });
+        return out;
+    };
+    compile_file(&source, entry, None, &project)
+}
+
+struct Project<'r> {
+    read: &'r dyn Fn(&str) -> Option<String>,
+    /// components compiled so far, by path (None when they failed)
+    done: HashMap<String, Option<Arc<Component>>>,
+    /// the files being compiled, outermost first: an import of one of them is a cycle
+    chain: Vec<String>,
+}
+
+/// `file` names the file in diagnostics when it is not the entry.
+fn compile_file(
+    source: &str,
+    path: &str,
+    file: Option<String>,
+    project: &std::cell::RefCell<Project<'_>>,
+) -> Output {
     let alloc = Allocator::default();
     let parsed = oxc_parser::Parser::new(&alloc, source, SourceType::tsx()).parse();
     let mut c = Compiler {
@@ -693,6 +1156,11 @@ pub fn compile(source: &str) -> Output {
         lines: line_starts(source),
         out: Output::default(),
         fixes: vec![],
+        file,
+        path: path.to_owned(),
+        project,
+        components: HashMap::new(),
+        scope: vec![],
     };
     for d in parsed.diagnostics.errors() {
         let at = d.labels.first().map(|l| l.offset() as u32).unwrap_or(0);
@@ -706,20 +1174,64 @@ pub fn compile(source: &str) -> Output {
         c.out.diagnostics.push(diag);
     }
     if c.out.errors() == 0 {
-        let root = parsed.program.body.iter().find_map(|s| match s {
-            Statement::ExportDefaultDeclaration(d) => d.declaration.as_expression().map(unparen),
-            _ => None,
-        });
+        project.borrow_mut().chain.push(path.to_owned());
+        c.imports(&parsed.program);
+        let mut root = None;
+        let mut params = None;
+        for st in &parsed.program.body {
+            match st {
+                Statement::ExportDefaultDeclaration(d) => root = Some(&d.declaration),
+                Statement::ExportDeclaration(n) => {
+                    if let Declaration::VariableDeclaration(v) = &n.declaration {
+                        for d in &v.declarations {
+                            if matches!(&d.id, BindingPattern::BindingIdentifier(b) if b.name == "params")
+                            {
+                                params = d.init.as_ref().map(unparen);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         match root {
-            Some(Expression::JSXElement(e)) => c.out.comp = c.comp(e),
-            Some(other) => c.error(
-                "not-composition",
-                "the default export must be a <Composition> element",
-                other.span(),
-                None,
-                None,
-                None,
-            ),
+            Some(ExportDefaultDeclarationKind::FunctionDeclaration(f)) => {
+                let body = f.body.as_ref().and_then(|b| {
+                    b.statements.iter().find_map(|s| match s {
+                        Statement::ReturnStatement(r) => r.argument.as_ref().map(unparen),
+                        _ => None,
+                    })
+                });
+                c.component(params, body, f.span);
+            }
+            Some(d) => match d.as_expression().map(unparen) {
+                Some(Expression::JSXElement(e)) => {
+                    if params.is_some() {
+                        c.error("params-on-composition", "`params` belongs to a component; a composition takes none", e.span, None, None, None);
+                    }
+                    c.out.comp = c.comp(e)
+                }
+                Some(Expression::ArrowFunctionExpression(f)) => {
+                    let body = f.body.as_expression().map(unparen).or_else(|| {
+                        f.body.as_function_body().and_then(|b| {
+                            b.statements.iter().find_map(|s| match s {
+                                Statement::ReturnStatement(r) => r.argument.as_ref().map(unparen),
+                                _ => None,
+                            })
+                        })
+                    });
+                    c.component(params, body, f.span);
+                }
+                Some(other) => c.error(
+                    "not-composition",
+                    "the default export must be a <Composition> element, or a component: `export default (props) => (<Group …>…</Group>)`",
+                    other.span(),
+                    None,
+                    None,
+                    None,
+                ),
+                None => {}
+            },
             None => c.error(
                 "no-export",
                 "nothing is exported: write `export default (<Composition …>…</Composition>);`",
@@ -729,12 +1241,14 @@ pub fn compile(source: &str) -> Output {
                 None,
             ),
         }
+        project.borrow_mut().chain.pop();
     }
     if !c.fixes.is_empty() {
         c.out.fixed = Some(apply(source, &c.fixes));
     }
     if c.out.errors() > 0 {
         c.out.comp = None;
+        c.out.component = None;
     }
     c.out
 }
@@ -746,14 +1260,41 @@ fn unparen<'b, 'a>(e: &'b Expression<'a>) -> &'b Expression<'a> {
     }
 }
 
-struct Compiler<'s> {
+/// `from`'s folder joined with a relative `spec`, `.` and `..` worked out.
+fn resolve(from: &str, spec: &str) -> String {
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for seg in spec.split('/') {
+        match seg {
+            "." | "" => {}
+            ".." => {
+                if parts.last().is_some_and(|p| *p != "..") && !parts.is_empty() {
+                    parts.pop();
+                } else {
+                    parts.push("..");
+                }
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+struct Compiler<'s, 'r> {
     src: &'s str,
     lines: Vec<u32>,
     out: Output,
     fixes: Vec<Splice>,
+    file: Option<String>,
+    path: String,
+    project: &'s std::cell::RefCell<Project<'r>>,
+    /// imported components, by the name this file gives them
+    components: HashMap<String, Arc<Component>>,
+    /// inside a component: the parameters it declares, which its elements' values may name
+    scope: Vec<ParamDecl>,
 }
 
-impl Compiler<'_> {
+impl Compiler<'_, '_> {
     fn line_col(&self, offset: u32) -> (u32, u32) {
         let line = self.lines.partition_point(|&s| s <= offset).max(1) - 1;
         let start = self.lines[line] as usize;
@@ -771,6 +1312,7 @@ impl Compiler<'_> {
         let (line, column) = self.line_col(span.start);
         let (end_line, end_column) = self.line_col(span.end);
         Diagnostic {
+            file: self.file.clone(),
             severity,
             code,
             message,
@@ -803,6 +1345,269 @@ impl Compiler<'_> {
         self.out.diagnostics.push(d);
     }
 
+    /// `import Badge from "./badge.tsx"`: each import compiled (once per project) and named for this file's elements.
+    fn imports(&mut self, program: &oxc_ast::ast::Program<'_>) {
+        for st in &program.body {
+            let Statement::ImportDeclaration(imp) = st else {
+                continue;
+            };
+            let spec = imp.source.value.as_str().unwrap_or("").to_owned();
+            let local = imp.specifiers.as_ref().and_then(|ss| {
+                ss.iter().find_map(|s| match s {
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(d) => {
+                        Some(d.local.name.to_string())
+                    }
+                    _ => None,
+                })
+            });
+            let Some(local) = local else {
+                self.error(
+                    "bad-import",
+                    "import a component by its default export: `import Badge from \"./badge.tsx\"`",
+                    imp.span,
+                    None,
+                    None,
+                    None,
+                );
+                continue;
+            };
+            if !(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx") {
+                self.error(
+                    "bad-import",
+                    &format!("\"{spec}\" is not a relative path to a .tsx file; imports are static and relative"),
+                    imp.source.span,
+                    None,
+                    None,
+                    Some(format!("\"./{}.tsx\"", local.to_lowercase())),
+                );
+                continue;
+            }
+            let path = resolve(&self.path, &spec);
+            let chain = self.project.borrow().chain.clone();
+            if let Some(at) = chain.iter().position(|p| *p == path) {
+                let mut cycle = chain[at..].to_vec();
+                cycle.push(path.clone());
+                self.error(
+                    "import-cycle",
+                    &format!("importing \"{spec}\" closes a cycle: {}", cycle.join(" → ")),
+                    imp.source.span,
+                    None,
+                    None,
+                    Some("move what both files need into a third file that imports neither".into()),
+                );
+                continue;
+            }
+            let done = self.project.borrow().done.get(&path).cloned();
+            let component = match done {
+                Some(c) => c,
+                None => {
+                    let text = (self.project.borrow().read)(&path);
+                    let Some(text) = text else {
+                        self.error(
+                            "missing-file",
+                            &format!("there is no file at {path}"),
+                            imp.source.span,
+                            None,
+                            None,
+                            None,
+                        );
+                        continue;
+                    };
+                    let out = compile_file(&text, &path, Some(path.clone()), self.project);
+                    // a composition placed in another is a component of no parameters: a group the composition's size,
+                    // its ground and its elements kept inside it
+                    let c = match out.comp {
+                        Some(comp) => Some(Arc::new(comp.as_component())),
+                        None => out.component.map(Arc::new),
+                    };
+                    self.out.diagnostics.extend(out.diagnostics);
+                    self.project
+                        .borrow_mut()
+                        .done
+                        .insert(path.clone(), c.clone());
+                    c
+                }
+            };
+            if let Some(c) = component {
+                self.components.insert(local, c);
+            }
+        }
+    }
+
+    /// A component file: `export const params = {…}` and `export default (props) => (<Group …>…</Group>)`.
+    fn component(&mut self, params: Option<&Expression>, body: Option<&Expression>, span: Span) {
+        if let Some(p) = params {
+            self.scope = self.params(p);
+        }
+        let Some(Expression::JSXElement(root)) = body else {
+            self.error(
+                "not-composition",
+                "a component returns one element: `(props) => (<Group id=\"root\">…</Group>)`",
+                body.map_or(span, |b| b.span()),
+                None,
+                None,
+                None,
+            );
+            return;
+        };
+        let body: Vec<Node> = self.element(root, "component").into_iter().collect();
+        self.out.params = self.scope.clone();
+        self.out.component = Some(Component {
+            params: self.scope.clone(),
+            body,
+        });
+    }
+
+    /// `{ size: { type: "number", default: 80, min: 0, max: 400, group: "Look", id: "size" }, … }`
+    fn params(&mut self, x: &Expression) -> Vec<ParamDecl> {
+        let Expression::ObjectExpression(o) = x else {
+            self.error(
+                "bad-params",
+                "params is an object: `{ size: { type: \"number\", default: 80 } }`",
+                x.span(),
+                None,
+                None,
+                None,
+            );
+            return vec![];
+        };
+        let mut out: Vec<ParamDecl> = vec![];
+        for prop in &o.properties {
+            let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                self.error(
+                    "bad-params",
+                    "write each parameter out; a spread is not allowed",
+                    prop.span(),
+                    None,
+                    None,
+                    None,
+                );
+                continue;
+            };
+            let Some(name) = prop.key.static_name() else {
+                continue;
+            };
+            let name = name.display().to_string();
+            if matches!(name.as_str(), "t" | "i" | "PI")
+                || specs(Some(Kind::Group)).iter().any(|s| s.name == name)
+            {
+                self.error(
+                    "bad-params",
+                    &format!("`{name}` is taken (by time, the copy index, PI, or a group's own attribute); name the parameter otherwise"),
+                    prop.key.span(),
+                    None,
+                    Some(&name),
+                    None,
+                );
+                continue;
+            }
+            let Expression::ObjectExpression(d) = unparen(&prop.value) else {
+                self.error(
+                    "bad-params",
+                    &format!(
+                        "`{name}` is described by an object: {{ type: \"number\", default: 0 }}"
+                    ),
+                    prop.value.span(),
+                    None,
+                    Some(&name),
+                    None,
+                );
+                continue;
+            };
+            let mut decl = ParamDecl {
+                id: name.clone(),
+                name: intern(&name),
+                ty: Type::Number,
+                default: None,
+                default_text: None,
+                min: None,
+                max: None,
+                group: None,
+            };
+            for f in &d.properties {
+                let ObjectPropertyKind::ObjectProperty(f) = f else {
+                    continue;
+                };
+                let key = f
+                    .key
+                    .static_name()
+                    .map(|k| k.display().to_string())
+                    .unwrap_or_default();
+                let text = match unparen(&f.value) {
+                    Expression::StringLiteral(s) => s.value.as_str().map(str::to_owned),
+                    _ => None,
+                };
+                match key.as_str() {
+                    "type" => {
+                        decl.ty = match text.as_deref() {
+                            Some("number") => Type::Number,
+                            Some("color") => Type::Color,
+                            Some("string") => Type::String,
+                            other => {
+                                let got = other.unwrap_or("");
+                                let sug = closest(got, &["number", "color", "string"])
+                                    .map(|n| format!("did you mean \"{n}\"?"));
+                                self.error("bad-params", &format!("a parameter's type is number, color or string, not \"{got}\""), f.value.span(), None, Some(&name), sug);
+                                Type::Number
+                            }
+                        }
+                    }
+                    "default" => {
+                        decl.default = number(&f.value);
+                        decl.default_text = text;
+                    }
+                    "min" => decl.min = number(&f.value),
+                    "max" => decl.max = number(&f.value),
+                    "group" => decl.group = text,
+                    "id" => match text {
+                        Some(id) if !id.is_empty() => decl.id = id,
+                        _ => self.error(
+                            "bad-params",
+                            "a parameter's id is a non-empty string",
+                            f.value.span(),
+                            None,
+                            Some(&name),
+                            None,
+                        ),
+                    },
+                    other => {
+                        let sug = closest(other, &["type", "default", "min", "max", "group", "id"])
+                            .map(|n| format!("did you mean `{n}`?"));
+                        self.error("bad-params", &format!("a parameter takes type, default, min, max, group and id, not `{other}`"), f.key.span(), None, Some(&name), sug);
+                    }
+                }
+            }
+            if out.iter().any(|p| p.id == decl.id) {
+                self.error(
+                    "bad-params",
+                    &format!("two parameters share the id \"{}\"", decl.id),
+                    prop.span,
+                    None,
+                    Some(&name),
+                    None,
+                );
+            }
+            out.push(decl);
+        }
+        out
+    }
+
+    /// How an instance's attributes are checked: a group's own, then the component's parameters.
+    fn instance_specs(c: &Component) -> Vec<Spec> {
+        c.params
+            .iter()
+            .map(|d| Spec {
+                name: d.name,
+                ty: d.ty,
+                keys: d.ty == Type::Number,
+                range: match (d.min, d.max) {
+                    (None, None) => None,
+                    (lo, hi) => Some((lo.unwrap_or(f64::MIN), hi.unwrap_or(f64::MAX))),
+                },
+            })
+            .collect()
+    }
+
     fn comp(&mut self, e: &JSXElement) -> Option<Comp> {
         let tag = tag_name(e);
         if tag != "Composition" {
@@ -816,7 +1621,7 @@ impl Compiler<'_> {
             );
             return None;
         }
-        let (id, props) = self.attrs(e, None);
+        let (id, props) = self.attrs(e, None, &[]);
         let num = |k: &str, d: f64| match props.get(k) {
             Some(Param::Fixed(Value::Num(v))) => *v,
             _ => d,
@@ -846,55 +1651,7 @@ impl Compiler<'_> {
                 // a comment: {/* … */}
                 JSXChild::ExpressionContainer(c)
                     if matches!(c.expression, JSXExpression::EmptyExpression(_)) => {}
-                JSXChild::Element(el) => {
-                    let tag = tag_name(el);
-                    let Some(kind) = tag_kind(&tag) else {
-                        let suggestion =
-                            closest(&tag, TAGS).map(|t| format!("did you mean <{t}>?"));
-                        self.error(
-                            "unknown-element",
-                            &format!(
-                                "<{tag}> is not an element the engine draws (inside `{parent}`)"
-                            ),
-                            el.opening_element.name.span(),
-                            None,
-                            None,
-                            suggestion,
-                        );
-                        continue;
-                    };
-                    let (id, props) = self.attrs(el, Some(kind));
-                    let id = id.unwrap_or_default();
-                    let children = if matches!(kind, Kind::Group | Kind::Repeat) {
-                        self.children(el, &id)
-                    } else {
-                        if el
-                            .children
-                            .iter()
-                            .any(|c| !matches!(c, JSXChild::Text(t) if t.value.trim().is_empty()))
-                        {
-                            self.error(
-                                "unexpected-children",
-                                &format!("<{tag}> takes no children; only <Group> and <Repeat> do"),
-                                el.span,
-                                Some(&id),
-                                None,
-                                Some(if kind == Kind::Text {
-                                    "write the words as text=\"…\"".into()
-                                } else {
-                                    "wrap them in a <Group>".into()
-                                }),
-                            );
-                        }
-                        vec![]
-                    };
-                    nodes.push(Node {
-                        id,
-                        kind,
-                        props,
-                        children,
-                    });
-                }
+                JSXChild::Element(el) => nodes.extend(self.element(el, parent)),
                 other => {
                     self.error("not-literal", "only elements can be children here; a computed child belongs in a Code layer", other.span(), Some(parent), None, None);
                 }
@@ -903,15 +1660,156 @@ impl Compiler<'_> {
         nodes
     }
 
+    /// One element and what it holds.
+    fn element(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
+        let tag = tag_name(el);
+        if let Some(c) = self.components.get(&tag).cloned() {
+            return self.instance(el, &tag, &c);
+        }
+        let Some(kind) = tag_kind(&tag) else {
+            let mut names: Vec<&str> = TAGS.to_vec();
+            names.extend(self.components.keys().map(String::as_str));
+            let suggestion = closest(&tag, &names).map(|t| format!("did you mean <{t}>?"));
+            self.error(
+                "unknown-element",
+                &format!("<{tag}> is not an element the engine draws (inside `{parent}`)"),
+                el.opening_element.name.span(),
+                None,
+                None,
+                suggestion,
+            );
+            return None;
+        };
+        let (id, props) = self.attrs(el, Some(kind), &[]);
+        let id = id.unwrap_or_default();
+        let boolean = matches!(
+            kind,
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+        );
+        let children = if matches!(kind, Kind::Group | Kind::Repeat | Kind::Row | Kind::Column)
+            || boolean
+        {
+            let children = self.children(el, &id);
+            if boolean {
+                for ch in &children {
+                    if !ch.is_path() {
+                        self.error(
+                                "not-a-path",
+                                &format!(
+                                    "<{tag}> combines paths; `{}` is not one (Rect, Ellipse, Polygon, Star, Path, Morph, Union, Intersect, Subtract, Xor, and groups or components of them are)",
+                                    ch.id
+                                ),
+                                el.opening_element.span,
+                                Some(&id),
+                                None,
+                                None,
+                            );
+                    }
+                }
+            }
+            children
+        } else {
+            if el
+                .children
+                .iter()
+                .any(|c| !matches!(c, JSXChild::Text(t) if t.value.trim().is_empty()))
+            {
+                self.error(
+                        "unexpected-children",
+                        &format!("<{tag}> takes no children; only <Group>, <Row>, <Column>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
+                        el.span,
+                        Some(&id),
+                        None,
+                        Some(if kind == Kind::Text {
+                            "write the words as text=\"…\"".into()
+                        } else {
+                            "wrap them in a <Group>".into()
+                        }),
+                    );
+            }
+            vec![]
+        };
+        if props.contains_key("mask") && children.len() < 2 {
+            self.error(
+                "mask-needs-content",
+                "a masked group's first child is the mask; what it shows comes after it",
+                el.opening_element.span,
+                Some(&id),
+                Some("mask"),
+                Some("put the mask shape first, then what it reveals".into()),
+            );
+        }
+        Some(Node {
+            id,
+            kind,
+            props,
+            children,
+            memo: Memo::default(),
+        })
+    }
+
+    /// A component placed: a group (with a group's own attributes) holding the component's elements, each value that
+    /// names a parameter filled in with what this instance gives it.
+    fn instance(&mut self, el: &JSXElement, tag: &str, c: &Component) -> Option<Node> {
+        let extra = Self::instance_specs(c);
+        let (id, props) = self.attrs(el, Some(Kind::Group), &extra);
+        let id = id.unwrap_or_default();
+        if el
+            .children
+            .iter()
+            .any(|ch| !matches!(ch, JSXChild::Text(t) if t.value.trim().is_empty()))
+        {
+            self.error(
+                "unexpected-children",
+                &format!("<{tag}> is a component and takes no children; give it its parameters"),
+                el.span,
+                Some(&id),
+                None,
+                None,
+            );
+        }
+        let mut nums = vec![];
+        let mut texts = vec![];
+        for d in &c.params {
+            nums.push(match props.get(d.name) {
+                Some(Param::Fixed(Value::Num(v))) => Expr::Num(*v),
+                Some(Param::Keys(k)) => Expr::Keys(Arc::new(k.clone())),
+                Some(Param::Expr(p)) => p.expr.clone(),
+                _ => Expr::Num(d.default.unwrap_or(0.0)),
+            });
+            texts.push(match props.get(d.name) {
+                Some(Param::Fixed(Value::Str(s))) => s.clone(),
+                _ => d.default_text.clone().unwrap_or_default(),
+            });
+        }
+        let own: Props = props
+            .into_iter()
+            .filter(|(k, _)| !c.params.iter().any(|d| d.name == *k))
+            .collect();
+        Some(Node {
+            children: c
+                .body
+                .iter()
+                .map(|n| n.filled(&id, &nums, &texts))
+                .collect(),
+            id,
+            kind: Kind::Group,
+            props: own,
+            memo: Memo::default(),
+        })
+    }
+
     /// The attributes of an element, checked against what it takes.
     fn attrs(
         &mut self,
         e: &JSXElement,
         kind: Option<Kind>,
-    ) -> (Option<String>, HashMap<&'static str, Param>) {
-        let specs = specs(kind);
+        extra: &[Spec],
+    ) -> (Option<String>, Props) {
+        let mut specs: Vec<&Spec> = specs(kind);
+        specs.extend(extra.iter());
         let mut id = None;
-        let mut props = HashMap::new();
+        let mut props = Props::default();
         // the element's id first, so every other finding can name it
         for a in &e.opening_element.attributes {
             if let JSXAttributeItem::Attribute(a) = a
@@ -1077,16 +1975,42 @@ impl Compiler<'_> {
                 self.type_error(span, spec, el, &format!("\"{v}\""));
                 None
             }
-            Type::Color if crate::color(v).is_none() && v != "none" && v != "transparent" => {
+            Type::Color
+                if crate::color(v).is_none()
+                    && ::color::parse_color(v.trim()).is_err()
+                    && v != "none" =>
+            {
                 self.error("bad-color", &format!("`{v}` is not a colour"), span, Some(el), Some(spec.name), Some("a CSS colour: #b0bff4, rgb(176 191 244), oklch(…), or a name such as white".into()));
                 None
             }
-            Type::Shape if !crate::shapes::known(v) => {
-                let names = crate::shapes::names();
-                let suggestion = closest(v, &names).map(|n| format!("did you mean \"{n}\"?"));
+            Type::PathData => match BezPath::from_svg(v) {
+                Ok(p) => Some(Param::Fixed(Value::Path(Arc::new(p), path_key(v)))),
+                Err(e) => {
+                    self.error(
+                        "bad-path",
+                        &format!("`{}` is not SVG path data: {e}", spec.name),
+                        span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("write it as an SVG <path d>: M 0 0 L 100 0 C 120 0 … Z".into()),
+                    );
+                    None
+                }
+            },
+            Type::Blend | Type::Mask | Type::Fit | Type::Split => {
+                let (names, what) = match spec.ty {
+                    Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
+                    Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
+                    Type::Split => (SPLITS, "split is chars or words"),
+                    _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
+                };
+                if names.contains(&v) {
+                    return Some(Param::Fixed(Value::Str(v.to_owned())));
+                }
+                let suggestion = closest(v, names).map(|n| format!("did you mean \"{n}\"?"));
                 self.error(
-                    "unknown-shape",
-                    &format!("there is no shape \"{v}\""),
+                    "bad-value",
+                    &format!("{what}, not \"{v}\""),
                     span,
                     Some(el),
                     Some(spec.name),
@@ -1168,6 +2092,38 @@ impl Compiler<'_> {
             Expression::BooleanLiteral(b) if spec.ty == Type::Bool => {
                 Some(Param::Fixed(Value::Bool(b.value)))
             }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
+                self.color_keys(arr, spec, el)
+            }
+            Expression::ArrayExpression(arr) if spec.ty == Type::Points => {
+                let mut out = vec![];
+                for e in &arr.elements {
+                    let xs: Option<Vec<f64>> = match e.as_expression().map(unparen) {
+                        Some(Expression::ArrayExpression(q)) => q
+                            .elements
+                            .iter()
+                            .map(|v| v.as_expression().and_then(number))
+                            .collect(),
+                        _ => None,
+                    };
+                    match xs.as_deref() {
+                        Some([x, y]) => out.push([*x, *y, 0.0]),
+                        Some([x, y, z]) => out.push([*x, *y, *z]),
+                        _ => {
+                            self.error(
+                                "bad-points",
+                                &format!("`{}` takes points of two or three numbers", spec.name),
+                                arr.span,
+                                Some(el),
+                                Some(spec.name),
+                                Some("points={[[0, 0], [100, 40, -200]]}".into()),
+                            );
+                            return None;
+                        }
+                    }
+                }
+                Some(Param::Fixed(Value::Points(Arc::new(out))))
+            }
             Expression::ArrayExpression(arr) => {
                 if !spec.keys {
                     self.error(
@@ -1184,6 +2140,58 @@ impl Compiler<'_> {
             }
             Expression::ArrowFunctionExpression(f) if spec.ty == Type::Number && spec.keys => {
                 self.arrow(f, spec, el, path)
+            }
+            // inside a component, a value may name a parameter
+            Expression::Identifier(id)
+                if spec.ty != Type::Number
+                    && self.scope.iter().any(|d| d.name == id.name.as_str()) =>
+            {
+                let k = self
+                    .scope
+                    .iter()
+                    .position(|d| d.name == id.name.as_str())
+                    .unwrap();
+                let d = &self.scope[k];
+                if d.ty != spec.ty && !(spec.ty == Type::String && d.ty == Type::Color) {
+                    self.type_error(
+                        id.span,
+                        spec,
+                        el,
+                        &format!("the {} parameter `{}`", type_name(d.ty), d.name),
+                    );
+                    return None;
+                }
+                Some(Param::Arg(k))
+            }
+            Expression::Identifier(_)
+            | Expression::BinaryExpression(_)
+            | Expression::UnaryExpression(_)
+            | Expression::CallExpression(_)
+            | Expression::StaticMemberExpression(_)
+                if !self.scope.is_empty() && spec.ty == Type::Number =>
+            {
+                if !spec.keys {
+                    self.error(
+                        "not-keyframeable",
+                        &format!(
+                            "`{}` takes a fixed number; it cannot follow a parameter",
+                            spec.name
+                        ),
+                        x.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+                let program = Program::new(&self.lower(x, spec, el)?);
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: x.span().start,
+                    end: x.span().end,
+                    computed: true,
+                });
+                Some(Param::Expr(program))
             }
             _ => {
                 let what = match x {
@@ -1252,7 +2260,7 @@ impl Compiler<'_> {
             }
         };
         let program = Program::new(&self.lower(body, spec, el)?);
-        if !program.uses_t && !program.uses_i {
+        if !program.uses_t && !program.uses_i && !program.uses_arg {
             let mut d = self.diag(
                 Severity::Warning,
                 "constant-expression",
@@ -1271,7 +2279,7 @@ impl Compiler<'_> {
             path: path.into(),
             start: f.span.start,
             end: f.span.end,
-            computed: program.uses_t || program.uses_i,
+            computed: program.uses_t || program.uses_i || program.uses_arg,
         });
         Some(Param::Expr(program))
     }
@@ -1287,6 +2295,26 @@ impl Compiler<'_> {
             Expression::Identifier(i) if i.name == "t" => Some(Expr::T),
             Expression::Identifier(i) if i.name == "i" => Some(Expr::I),
             Expression::Identifier(i) if i.name == "PI" => Some(Expr::Num(std::f64::consts::PI)),
+            Expression::Identifier(i) if self.scope.iter().any(|d| d.name == i.name.as_str()) => {
+                let k = self
+                    .scope
+                    .iter()
+                    .position(|d| d.name == i.name.as_str())
+                    .unwrap();
+                if self.scope[k].ty != Type::Number {
+                    return bad(
+                        self,
+                        &format!(
+                            "`{}` is a {} parameter; only number parameters can be computed with",
+                            i.name,
+                            type_name(self.scope[k].ty)
+                        ),
+                        i.span,
+                        None,
+                    );
+                }
+                Some(Expr::Arg(k))
+            }
             Expression::StaticMemberExpression(m)
                 if matches!(&m.object, Expression::Identifier(o) if o.name == "Math")
                     && m.property.name == "PI" =>
@@ -1294,12 +2322,13 @@ impl Compiler<'_> {
                 Some(Expr::Num(std::f64::consts::PI))
             }
             Expression::Identifier(i) => {
-                let names = ["t", "i", "PI"];
+                let mut names = vec!["t", "i", "PI"];
+                names.extend(self.scope.iter().map(|d| d.name));
                 let sug = closest(&i.name, &names).map(|s| format!("did you mean `{s}`?"));
                 bad(
                     self,
                     &format!(
-                        "`{}` is not known here; an expression sees only `t` (seconds), `i` (the copy's index) and `PI`",
+                        "`{}` is not known here; an expression sees only `t` (seconds), `i` (the copy's index), `PI` and a component's declared parameters",
                         i.name
                     ),
                     i.span,
@@ -1393,6 +2422,61 @@ impl Compiler<'_> {
     }
 
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
+    /// `[{ at: 0, value: "#fff" }, { at: 1, value: "rgba(0, 0, 0, 0.5)" }]`
+    fn color_keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str) -> Option<Param> {
+        let mut out = vec![];
+        for item in &arr.elements {
+            let (mut at, mut value) = (None, None);
+            if let Some(Expression::ObjectExpression(o)) = item.as_expression().map(unparen) {
+                for prop in &o.properties {
+                    let ObjectPropertyKind::ObjectProperty(prop) = prop else {
+                        continue;
+                    };
+                    let v = unparen(&prop.value);
+                    match key_name(&prop.key).as_str() {
+                        "at" => at = number(v),
+                        "value" => {
+                            if let Expression::StringLiteral(s) = v {
+                                let css = s.value.as_str().unwrap_or("");
+                                value = Some(crate::color(css).unwrap_or([0.0; 4]));
+                                if crate::color(css).is_none()
+                                    && ::color::parse_color(css.trim()).is_err()
+                                    && css != "none"
+                                {
+                                    self.error(
+                                        "bad-color",
+                                        &format!("`{css}` is not a colour"),
+                                        s.span,
+                                        Some(el),
+                                        Some(spec.name),
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            match (at, value) {
+                (Some(a), Some(v)) => out.push((a, v)),
+                _ => {
+                    self.error(
+                        "bad-keyframe",
+                        "a colour keyframe is { at: 0.5, value: \"#b0bff4\" }",
+                        item.span(),
+                        Some(el),
+                        Some(spec.name),
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Some(Param::Colors(out))
+    }
+
     fn keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str, path: &str) -> Option<Param> {
         let mut keys = vec![];
         let mut ok = true;
@@ -1659,8 +2743,13 @@ fn type_name(t: Type) -> &'static str {
         Type::String => "string",
         Type::Color => "colour",
         Type::Bool => "true or false",
-        Type::Shape => "shape name",
+        Type::PathData => "SVG path data",
+        Type::Points => "a list of points, [x, y] or [x, y, z]",
         Type::Align => "alignment",
+        Type::Blend => "blend mode",
+        Type::Mask => "mask mode",
+        Type::Fit => "fit",
+        Type::Split => "split",
     }
 }
 
@@ -1765,12 +2854,31 @@ impl Comp {
         s
     }
 
-    /// The frame at time `t` (seconds): every value sampled, a pure function of `t`.
+    /// The frame at time `t` (seconds): every value sampled, a pure function of `t`. Texts are measured by an estimate;
+    /// [`Comp::frame_with`] measures them as they are laid out.
     pub fn frame(&self, t: f64) -> Frame {
+        self.sampled(t, None)
+    }
+
+    /// The frame at time `t`, a text's size (for a `<Row>` and `size()`) measured by `measure`: the painter that will
+    /// draw it, so the layout is the one drawn ([`crate::Painter::measure`]).
+    pub fn frame_with(&self, t: f64, measure: &mut dyn FnMut(&Item) -> [f64; 2]) -> Frame {
+        let cell = std::cell::RefCell::new(measure);
+        self.sampled(t, Some(&|item: &Item| (cell.borrow_mut())(item)))
+    }
+
+    fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
         let mut items = vec![];
-        for n in &self.nodes {
-            n.paint(t.into(), &self.paths, &mut items);
-        }
+        let at = At {
+            fps: self.fps,
+            size: [self.width, self.height],
+            ..t.into()
+        };
+        let cx = Cx {
+            paths: &self.paths,
+            measure,
+        };
+        contents(&self.nodes, at, false, &cx, &mut items);
         Frame {
             width: self.width,
             height: self.height,
@@ -1781,6 +2889,39 @@ impl Comp {
     }
 }
 
+/// How a text's laid-out size is measured.
+type Measure<'a> = dyn Fn(&Item) -> [f64; 2] + 'a;
+
+/// What sampling a frame reads besides time: the path cache, and how a text is measured.
+struct Cx<'a> {
+    paths: &'a PathCache,
+    measure: Option<&'a Measure<'a>>,
+}
+
+impl Cx<'_> {
+    /// A text's laid-out size: by the painter when there is one, otherwise estimated from its characters (a CJK
+    /// character an em wide, any other 0.55 em; lines 1.15 em).
+    fn text_size(&self, item: &Item) -> [f64; 2] {
+        if let Some(m) = self.measure {
+            return m(item);
+        }
+        let Item::Text { text, size, w, .. } = item else {
+            return [0.0, 0.0];
+        };
+        let lines = text.split('\n');
+        let width = lines
+            .clone()
+            .map(|l| {
+                l.chars()
+                    .map(|c| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 })
+                    .sum::<f64>()
+            })
+            .fold(0.0, f64::max)
+            * size;
+        [w.unwrap_or(width), lines.count() as f64 * size * 1.15]
+    }
+}
+
 /// Where a value is read: at time `t`, for copy `i` of a `<Repeat>`, which sits `dx`, `dy` from its centre.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct At {
@@ -1788,15 +2929,402 @@ pub struct At {
     pub i: f64,
     pub dx: f64,
     pub dy: f64,
+    /// the composition's frame rate, which picks a video's still
+    pub fps: f64,
+    /// the composition's size, where a camera's centre of view lands
+    pub size: [f64; 2],
+    /// the camera an element is seen through, when its container has one with perspective
+    pub cam: Option<Cam>,
+    /// and where that camera was when its shutter opened, for motion blur (None: no shutter)
+    pub cam_prev: Option<Cam>,
+}
+
+/// A container's camera, as core/depth.ts has it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Cam {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub lens: f64,
+    pub zoom: f64,
+    pub roll: f64,
+    /// how long its shutter is open, in degrees of a frame (0: no motion blur)
+    pub shutter: f64,
+    /// depth of field: the blur (px) of something infinitely far when the focus is at life size
+    pub aperture: f64,
+    /// the depth in focus
+    pub focus: f64,
+}
+
+impl Cam {
+    /// depth-of-field blur (px) of something at depth z (core/depth.ts lensBlur)
+    fn lens_blur(&self, z: f64) -> f64 {
+        if self.aperture <= 0.0 {
+            return 0.0;
+        }
+        let d = self.lens + self.z - z;
+        let df = self.lens + self.z - self.focus;
+        if d <= 0.0 || df <= 0.0 {
+            120.0
+        } else {
+            (self.aperture * self.lens * (1.0 / d - 1.0 / df).abs()).min(120.0)
+        }
+    }
+
+    /// where a point at depth z lands: its centre on screen, its scale, and how much of it shows (none once it has
+    /// passed the camera)
+    fn project(&self, x: f64, y: f64, z: f64, [w, h]: [f64; 2]) -> (f64, f64, f64, f64) {
+        let d = self.lens + self.z - z;
+        let s = self.lens / d * self.zoom;
+        let (sn, cs) = (-self.roll).to_radians().sin_cos();
+        let (dx, dy) = ((x - self.x) * s, (y - self.y) * s);
+        let seen = ((d - 0.05 * self.lens) / (0.2 * self.lens)).clamp(0.0, 1.0);
+        (
+            w / 2.0 + dx * cs - dy * sn,
+            h / 2.0 + dx * sn + dy * cs,
+            s,
+            seen,
+        )
+    }
 }
 
 impl From<f64> for At {
     fn from(t: f64) -> At {
-        At { t, ..At::default() }
+        At {
+            t,
+            fps: 30.0,
+            ..At::default()
+        }
+    }
+}
+
+impl Comp {
+    fn as_component(self) -> Component {
+        let num = |v: f64| Param::Fixed(Value::Num(v));
+        let mut children = vec![];
+        if let Some(bg) = self.background.filter(|b| b != "transparent") {
+            children.push(Node {
+                memo: Memo::default(),
+                id: "ground".into(),
+                kind: Kind::Rect,
+                props: Props::from_iter([
+                    ("x", num(self.width / 2.0)),
+                    ("y", num(self.height / 2.0)),
+                    ("w", num(self.width)),
+                    ("h", num(self.height)),
+                    ("fill", Param::Fixed(Value::Str(bg))),
+                ]),
+                children: vec![],
+            });
+        }
+        children.extend(self.nodes);
+        Component {
+            params: vec![],
+            body: vec![Node {
+                memo: Memo::default(),
+                id: self.id,
+                kind: Kind::Group,
+                props: Props::from_iter([
+                    ("w", num(self.width)),
+                    ("h", num(self.height)),
+                    ("clip", Param::Fixed(Value::Bool(true))),
+                    ("duration", num(self.duration)),
+                    ("fps", num(self.fps)),
+                ]),
+                children,
+            }],
+        }
     }
 }
 
 impl Node {
+    /// This element in an instance: its id under the instance's, each parameter it names given the instance's value.
+    fn filled(&self, prefix: &str, nums: &[Expr], texts: &[String]) -> Node {
+        Node {
+            memo: Memo::default(),
+            id: format!("{prefix}/{}", self.id),
+            kind: self.kind,
+            props: self
+                .props
+                .iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        Param::Expr(p) if p.uses_arg => {
+                            Param::Expr(Program::new(&p.expr.fill(nums)))
+                        }
+                        Param::Arg(i) => {
+                            Param::Fixed(Value::Str(texts.get(*i).cloned().unwrap_or_default()))
+                        }
+                        v => v.clone(),
+                    };
+                    (*k, v)
+                })
+                .collect(),
+            children: self
+                .children
+                .iter()
+                .map(|c| c.filled(prefix, nums, texts))
+                .collect(),
+        }
+    }
+
+    /// a split text's units, each at its own time
+    fn units(&self, t: At) -> Vec<crate::scene::UnitLook> {
+        let Some(split) = self.str("split") else {
+            return vec![];
+        };
+        let text = self.str("text").unwrap_or_default();
+        let n = if split == "words" {
+            text.split_whitespace().count()
+        } else {
+            text.chars().filter(|c| !c.is_whitespace()).count()
+        };
+        let each = self.num("stagger", t, 1.0 / 30.0);
+        (0..n)
+            .map(|i| {
+                let at = At {
+                    t: t.t - i as f64 * each,
+                    ..t
+                };
+                crate::scene::UnitLook {
+                    dy: self.num("unitY", at, 0.0),
+                    scale: self.num("unitScale", at, 1.0),
+                    opacity: self.num("unitOpacity", at, 1.0),
+                    blur: self.num("unitBlur", at, 0.0),
+                    weight: self
+                        .props
+                        .contains_key("unitWeight")
+                        .then(|| self.num("unitWeight", at, 700.0)),
+                }
+            })
+            .collect()
+    }
+
+    /// How far it moved while the shutter was open, when it is motion blurred: by its own `motionBlur`, or by the
+    /// shutter of the camera that sees it. A container that is not placed passes the camera's shutter on to what it holds.
+    fn streak(&self, t: At) -> Option<[f64; 2]> {
+        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+            return None;
+        }
+        let own = self.num("motionBlur", t, 0.0);
+        let (angle, prev_cam) = if own > 0.0 {
+            (own, t.cam_prev.or(t.cam))
+        } else {
+            match (t.cam, t.cam_prev) {
+                (Some(cam), Some(prev))
+                    if !self.bool("fixed")
+                        && (self.kind != Kind::Group || self.placed())
+                        && self.points().is_none() =>
+                {
+                    (cam.shutter, Some(prev))
+                }
+                _ => return None,
+            }
+        };
+        let now = self.place(t);
+        let then = self.place(At {
+            t: t.t - angle / 360.0 / t.fps,
+            cam: t.cam.and(prev_cam),
+            ..t
+        });
+        let (dx, dy) = (now.x - then.x, now.y - then.y);
+        let len = dx.hypot(dy);
+        if len < 1.0 {
+            return None;
+        }
+        // as the stage: a streak longer than 300 px is cut to it
+        let k = (300.0 / len).min(1.0);
+        Some([dx * k, dy * k])
+    }
+
+    /// How soft it is drawn, px in its container: its own `blur` as it is scaled, and the depth of field of the camera
+    /// that sees it (core/depth.ts lensBlur; a flat camera blurs `aperture` px for each unit of z away from focus).
+    fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
+        if matches!(self.kind, Kind::Camera | Kind::Audio) {
+            return 0.0;
+        }
+        let own = self.num("blur", t, 0.0);
+        let own = if own > 0.0 {
+            own * self.place(t).scale.abs()
+        } else {
+            0.0
+        };
+        let seen = !self.bool("fixed") && (self.kind != Kind::Group || self.placed());
+        // a line in depth is blurred piece by piece, each at its own distance
+        let seen = seen && !(self.points().is_some() && t.cam.is_some());
+        let z = self.num("z", t, 0.0);
+        let lens = match (t.cam, flat) {
+            (Some(cam), _) if seen && cam.aperture > 0.0 => cam.lens_blur(z),
+            (None, Some(cam)) if seen && cam.aperture > 0.0 => {
+                (cam.aperture * (z - cam.focus).abs()).min(120.0)
+            }
+            _ => 0.0,
+        };
+        // blurs one over another spread as the root of their squares
+        own.hypot(lens)
+    }
+
+    fn points(&self) -> Option<&Arc<Vec<[f64; 3]>>> {
+        match self.props.get("points") {
+            Some(Param::Fixed(Value::Points(p))) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// A line through points in depth, seen through a perspective camera: each point placed (x, y, z, scale) and
+    /// projected, its stroke as wide as each point's distance draws it, drawn from trimStart to trimEnd of its length in
+    /// space. In pieces along its length (as core/depth.ts paints it), each an outline to fill in the container's units
+    /// with the depth-of-field blur of its own distance.
+    fn line_in_depth(&self, t: At, cam: Cam) -> Vec<(BezPath, f64)> {
+        let pts = self.points().unwrap();
+        let (k, o) = (
+            self.num("scale", t, 1.0),
+            [
+                self.num("x", t, 0.0) + t.dx,
+                self.num("y", t, 0.0) + t.dy,
+                self.num("z", t, 0.0),
+            ],
+        );
+        let world: Vec<[f64; 3]> = pts
+            .iter()
+            .map(|q| [o[0] + q[0] * k, o[1] + q[1] * k, o[2] + q[2] * k])
+            .collect();
+        if world.len() < 2 {
+            return vec![];
+        }
+        // length along it at each point
+        let mut at = vec![0.0];
+        for w in world.windows(2) {
+            let d = ((w[1][0] - w[0][0]).powi(2)
+                + (w[1][1] - w[0][1]).powi(2)
+                + (w[1][2] - w[0][2]).powi(2))
+            .sqrt();
+            at.push(at.last().unwrap() + d);
+        }
+        let total = *at.last().unwrap();
+        let (a, b) = (
+            self.num("trimStart", t, 0.0).clamp(0.0, 1.0) * total,
+            self.num("trimEnd", t, 1.0).clamp(0.0, 1.0) * total,
+        );
+        if b <= a || total <= 0.0 {
+            return vec![];
+        }
+        let point = |s: f64| {
+            let i = at.partition_point(|&x| x < s).clamp(1, world.len() - 1);
+            let span = at[i] - at[i - 1];
+            let u = if span > 0.0 {
+                ((s - at[i - 1]) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (p, q) = (world[i - 1], world[i]);
+            [
+                p[0] + (q[0] - p[0]) * u,
+                p[1] + (q[1] - p[1]) * u,
+                p[2] + (q[2] - p[2]) * u,
+            ]
+        };
+        let half = self.num("strokeWidth", t, 8.0) * k / 2.0;
+        let n = (total / 60.0).ceil().clamp(1.0, 96.0) as usize;
+        let mut out = vec![];
+        for p in 0..n {
+            let (s0, s1) = (
+                a.max(p as f64 / n as f64 * total),
+                b.min((p + 1) as f64 / n as f64 * total),
+            );
+            if s1 - s0 < 1e-6 {
+                continue;
+            }
+            let mut piece = vec![point(s0)];
+            piece.extend(
+                world
+                    .iter()
+                    .zip(&at)
+                    .filter(|(_, x)| **x > s0 && **x < s1)
+                    .map(|(q, _)| *q),
+            );
+            piece.push(point(s1));
+            let seen: Vec<(f64, f64, f64)> = piece
+                .iter()
+                .map(|q| {
+                    let (x, y, s, v) = cam.project(q[0], q[1], q[2], t.size);
+                    (x, y, if v > 0.0 { half * s } else { 0.0 })
+                })
+                .collect();
+            let mean_z = piece.iter().map(|q| q[2]).sum::<f64>() / piece.len() as f64;
+            out.push((stroke_outline(&seen), cam.lens_blur(mean_z)));
+        }
+        out
+    }
+
+    /// whether it has a place of its own, rather than its container's
+    fn placed(&self) -> bool {
+        ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
+            .iter()
+            .any(|k| self.props.contains_key(k))
+    }
+
+    /// its depth for ordering: its own z, or for a group that is not placed, that of the first of its elements that has
+    /// one
+    fn depth(&self, t: At) -> Option<f64> {
+        if let Some(pts) = self.points().filter(|p| !p.is_empty()) {
+            // a line in depth stands where its points do, on average
+            let k = self.num("scale", t, 1.0);
+            let mean = pts.iter().map(|q| q[2]).sum::<f64>() / pts.len() as f64;
+            return Some(self.num("z", t, 0.0) + mean * k);
+        }
+        if self.props.contains_key("z") {
+            return Some(self.num("z", t, 0.0));
+        }
+        if self.kind == Kind::Group && !self.placed() {
+            return self.children.iter().find_map(|c| c.depth(t));
+        }
+        None
+    }
+
+    /// an outline: a path maker, a path combiner, or a group (a placed component too) of nothing but outlines
+    fn is_path(&self) -> bool {
+        match self.kind {
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => true,
+            Kind::Group => !self.children.is_empty() && self.children.iter().all(Node::is_path),
+            _ => false,
+        }
+    }
+
+    /// each child as a path, in this element's space, and a key for all of them
+    fn placed_children(
+        &self,
+        t: At,
+        paths: &PathCache,
+    ) -> (Vec<(Arc<BezPath>, kurbo::Affine)>, Vec<u64>) {
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            ..t
+        };
+        let mut key = Vec::with_capacity(1 + self.children.len() * 7);
+        key.push(self.kind as u64);
+        let mut parts = Vec::with_capacity(self.children.len());
+        for ch in &self.children {
+            let (path, k) = ch.geometry(t, paths);
+            let m = crate::placed(&ch.place(t), 0.0, 0.0);
+            key.push(k);
+            key.extend(m.as_coeffs().map(f64::to_bits));
+            parts.push((path, m));
+        }
+        (parts, key)
+    }
+
     fn num(&self, k: &str, at: impl Into<At>, d: f64) -> f64 {
         let at = at.into();
         match self.props.get(k) {
@@ -1804,6 +3332,38 @@ impl Node {
             Some(Param::Keys(keys)) => sample(keys, at.t),
             Some(Param::Expr(p)) => p.run(at.t, at.i),
             _ => d,
+        }
+    }
+
+    /// a colour at `t`: as written, or between two colour keys
+    fn color(&self, k: &str, t: At) -> Option<String> {
+        match self.props.get(k) {
+            Some(Param::Colors(keys)) => {
+                let i = keys.iter().rposition(|(at, _)| *at <= t.t);
+                let c = match i {
+                    None => keys.first()?.1,
+                    Some(i) => match keys.get(i + 1) {
+                        None => keys[i].1,
+                        Some(b) => {
+                            let a = &keys[i];
+                            let u = ((t.t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0) as f32;
+                            std::array::from_fn(|n| a.1[n] + (b.1[n] - a.1[n]) * u)
+                        }
+                    },
+                };
+                if c[3] <= 0.0 {
+                    return Some("transparent".into());
+                }
+                let un = |v: f32| ((v / c[3]).clamp(0.0, 1.0) * 255.0).round();
+                Some(format!(
+                    "rgba({}, {}, {}, {})",
+                    un(c[0]),
+                    un(c[1]),
+                    un(c[2]),
+                    c[3]
+                ))
+            }
+            _ => self.str(k),
         }
     }
 
@@ -1819,47 +3379,138 @@ impl Node {
     }
 
     fn place(&self, t: At) -> Place {
-        Place {
+        let mut p = Place {
             x: self.num("x", t, 0.0) + t.dx,
             y: self.num("y", t, 0.0) + t.dy,
             rotate: self.num("rotate", t, 0.0),
             scale: self.num("scale", t, 1.0),
+            scale_x: self.num("scaleX", t, 1.0),
+            scale_y: self.num("scaleY", t, 1.0),
             anchor_x: None,
             anchor_y: None,
             opacity: self.num("opacity", t, 1.0).clamp(0.0, 1.0),
+        };
+        if let Some(cam) = t.cam
+            && !self.bool("fixed")
+        {
+            let (x, y, s, seen) = cam.project(p.x, p.y, self.num("z", t, 0.0), t.size);
+            p = Place {
+                x,
+                y,
+                rotate: p.rotate - cam.roll,
+                scale: p.scale * s,
+                opacity: p.opacity * seen,
+                ..p
+            };
         }
+        p
     }
 
-    fn paint(&self, t: At, paths: &PathCache, items: &mut Vec<Item>) {
-        let place = self.place(t);
-        match self.kind {
-            Kind::Box => items.push(Item::Box {
-                place,
-                w: self.num("w", t, 100.0),
-                h: self.num("h", t, 100.0),
-                radius: self.num("radius", t, 0.0),
-                fill: self.str("fill"),
-                stroke: self.str("stroke"),
-                stroke_width: self.num("strokeWidth", t, 2.0),
-            }),
-            Kind::Shape => {
-                let from = self.str("shape").unwrap_or_else(|| "circle".into());
-                items.push(Item::Shape {
-                    place,
-                    w: self.num("w", t, 100.0),
-                    h: self.num("h", t, 100.0),
-                    to: self.str("to").unwrap_or_else(|| from.clone()),
-                    from,
-                    morph: self.num("morph", t, 0.0),
-                    rotation: self.num("turn", t, 0.0),
-                    ends: self.bool("ends"),
-                    fill: self.str("fill"),
-                    stroke: self.str("stroke"),
-                    stroke_width: self.num("strokeWidth", t, 0.0),
-                })
+    /// This element as a path in its own space, and the key it is cached under: its kind and parameter values, then
+    /// its children's keys and places for a boolean, then its offset and trim.
+    fn geometry(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
+        if self.still() {
+            return self.memo.1.get_or_init(|| self.outline(t, paths)).clone();
+        }
+        self.outline(t, paths)
+    }
+
+    /// Whether this element's outline and everything under it (shapes and places) is the same at every time and in
+    /// every copy, so `geometry` can keep it. Its own place and colours don't count: the outline is in its own space.
+    fn still(&self) -> bool {
+        fn fixed(p: &Param) -> bool {
+            match p {
+                Param::Fixed(_) | Param::Colors(_) => true,
+                Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg,
+                Param::Keys(_) | Param::Arg(_) => false,
             }
-            Kind::Rect | Kind::Ellipse | Kind::Polygon | Kind::Star => {
-                let [a, b, c, d] = match self.kind {
+        }
+        *self.memo.0.get_or_init(|| {
+            self.props
+                .iter()
+                .all(|(k, p)| PLACE.iter().any(|s| s.name == *k) || fixed(p))
+                && self
+                    .children
+                    .iter()
+                    .all(|c| c.still() && c.props.values().all(fixed))
+        })
+    }
+
+    fn outline(&self, t: At, paths: &PathCache) -> (Arc<BezPath>, u64) {
+        let base = match self.kind {
+            Kind::Path => match self.props.get("d") {
+                Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
+                // a line through points, flat: their x and y
+                _ if self.points().is_some() => {
+                    let pts = self.points().unwrap();
+                    let k = key_of(
+                        &pts.iter()
+                            .flat_map(|q| [q[0].to_bits(), q[1].to_bits()])
+                            .collect::<Vec<_>>(),
+                    );
+                    (
+                        paths.get(k, || {
+                            let mut b = BezPath::new();
+                            for (i, q) in pts.iter().enumerate() {
+                                if i == 0 {
+                                    b.move_to((q[0], q[1]));
+                                } else {
+                                    b.line_to((q[0], q[1]));
+                                }
+                            }
+                            b
+                        }),
+                        k,
+                    )
+                }
+                // filled in from a component's parameter: parsed once per text
+                Some(Param::Fixed(Value::Str(d))) => {
+                    let k = path_key(d);
+                    (paths.get(k, || BezPath::from_svg(d).unwrap_or_default()), k)
+                }
+                _ => (Arc::new(BezPath::new()), 0),
+            },
+            // a group's outlines together, each where the group places it
+            Kind::Group => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                (
+                    paths.get(key, || {
+                        let mut out = BezPath::new();
+                        for (p, m) in &parts {
+                            out.extend(*m * (**p).clone());
+                        }
+                        out
+                    }),
+                    key,
+                )
+            }
+            Kind::Morph => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                let prepared = paths.morph(key, || {
+                    parts.iter().map(|(p, m)| *m * (**p).clone()).collect()
+                });
+                let progress = self.num("progress", t, 0.0);
+                // only the matching is kept; the blend is a few hundred multiplies a frame
+                let key = key_of(&[key, progress.to_bits()]);
+                // a morph held at one progress (most of a poster's) is blended once
+                (paths.get(key, || (*prepared.at(progress)).clone()), key)
+            }
+            Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor => {
+                let (parts, key) = self.placed_children(t, paths);
+                let key = key_of(&key);
+                let kind = self.kind;
+                (
+                    paths.get(key, || {
+                        let polys: Vec<_> = parts.iter().map(|(p, m)| contours(p, *m)).collect();
+                        boolean(kind, &polys)
+                    }),
+                    key,
+                )
+            }
+            _ => {
+                let p = match self.kind {
                     Kind::Rect => [
                         self.num("w", t, 100.0),
                         self.num("h", t, 100.0),
@@ -1873,71 +3524,433 @@ impl Node {
                         0.0,
                         0.0,
                     ],
-                    _ => [
+                    Kind::Star => [
                         self.num("points", t, 5.0).round(),
                         self.num("radius", t, 50.0),
                         self.num("inner", t, 0.5),
                         0.0,
                     ],
+                    _ => return (Arc::new(BezPath::new()), 0),
                 };
-                let p = [
-                    a,
-                    b,
-                    c,
-                    d,
-                    self.num("trimStart", t, 0.0),
-                    self.num("trimEnd", t, 1.0),
-                ];
+                let key = key_of(&[
+                    self.kind as u64,
+                    p[0].to_bits(),
+                    p[1].to_bits(),
+                    p[2].to_bits(),
+                    p[3].to_bits(),
+                ]);
+                let kind = self.kind;
+                (paths.get(key, || build(kind, p)), key)
+            }
+        };
+        let (by, ts, te) = (
+            self.num("offset", t, 0.0),
+            self.num("trimStart", t, 0.0),
+            self.num("trimEnd", t, 1.0),
+        );
+        if by == 0.0 && ts <= 0.0 && te >= 1.0 {
+            return base;
+        }
+        let key = key_of(&[base.1, by.to_bits(), ts.to_bits(), te.to_bits()]);
+        let (path, _) = base;
+        (
+            paths.get(key, || {
+                let grown = if by != 0.0 {
+                    offset(&path, by)
+                } else {
+                    (*path).clone()
+                };
+                if ts > 0.0 || te < 1.0 {
+                    trim(&grown, ts, te)
+                } else {
+                    grown
+                }
+            }),
+            key,
+        )
+    }
+
+    /// A text as drawn at `t`, at `place`.
+    fn text_item(&self, place: Place, t: At) -> Item {
+        Item::Text {
+            place,
+            text: self.str("text").unwrap_or_default(),
+            family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
+            size: self.num("size", t, 48.0),
+            weight: self.num("weight", t, 700.0),
+            color: self.color("color", t).unwrap_or_else(|| "#000".into()),
+            align: self.str("align"),
+            w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
+            wrap: self.bool("wrap"),
+            letter_spacing: self
+                .props
+                .get("letterSpacing")
+                .map(|_| self.num("letterSpacing", t, 0.0)),
+            units: self.units(t),
+            split: self.str("split"),
+            typed: self.props.get("typed").map(|_| self.num("typed", t, 0.0)),
+            hold: self.bool("hold"),
+            caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
+        }
+    }
+
+    /// How large it is laid out in a `<Row>` or `<Column>` (its box, before its own scale and turn, as CSS lays out
+    /// before transforms), and where its centre is from where it is placed (a group's box starts at its place, a path
+    /// sits where its points are).
+    fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
+        let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
+        match self.kind {
+            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video => (wh(100.0), [0.0, 0.0]),
+            Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
+            Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
+            Kind::Group => {
+                let [w, h] = wh(0.0);
+                ([w, h], [w / 2.0, h / 2.0])
+            }
+            Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => {
+                let b = kurbo::Shape::bounding_box(&*self.geometry(t, cx.paths).0);
+                if b.area() <= 0.0 && b.width() <= 0.0 && b.height() <= 0.0 {
+                    return ([0.0, 0.0], [0.0, 0.0]);
+                }
+                ([b.width(), b.height()], [b.center().x, b.center().y])
+            }
+            _ => ([0.0, 0.0], [0.0, 0.0]),
+        }
+    }
+
+    /// A row's or column's children where they are laid (the offset each is placed by, from the row's centre), and
+    /// the row's own size.
+    fn laid<'a>(&'a self, t: At, cx: &Cx) -> (Vec<(&'a Node, [f64; 2])>, [f64; 2]) {
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            ..t
+        };
+        let main = if self.kind == Kind::Column { 1 } else { 0 };
+        let cross = 1 - main;
+        let pad = self.num("padding", t, 0.0);
+        let pads = [
+            self.props
+                .get("paddingX")
+                .map_or(pad, |_| self.num("paddingX", t, 0.0)),
+            self.props
+                .get("paddingY")
+                .map_or(pad, |_| self.num("paddingY", t, 0.0)),
+        ];
+        let gap = self.num("gap", t, 0.0);
+        let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
+            .children
+            .iter()
+            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio))
+            .map(|c| {
+                let (size, centre) = c.extent(t, cx);
+                (c, size, centre)
+            })
+            .collect();
+        // each gap before a child shrinks with it as it shrinks below the gap, so one growing from nothing parts its
+        // neighbours smoothly (Caddis's collapsing gutters)
+        let gaps: Vec<f64> = kids
+            .iter()
+            .enumerate()
+            .map(|(i, (_, size, _))| {
+                if i == 0 || gap == 0.0 {
+                    0.0
+                } else {
+                    gap * (size[main] / gap.abs()).clamp(0.0, 1.0)
+                }
+            })
+            .collect();
+        let content = kids.iter().map(|k| k.1[main]).sum::<f64>() + gaps.iter().sum::<f64>();
+        let fixed = |axis: usize| {
+            let k = if axis == 0 { "w" } else { "h" };
+            self.props.contains_key(k).then(|| self.num(k, t, 0.0))
+        };
+        let thick = kids.iter().map(|k| k.1[cross]).fold(0.0, f64::max);
+        let mut size = [0.0; 2];
+        size[main] = fixed(main).unwrap_or(content + 2.0 * pads[main]);
+        size[cross] = fixed(cross).unwrap_or(thick + 2.0 * pads[cross]);
+        let at = |k: &str, d: &str| match self.str(k).as_deref().unwrap_or(d) {
+            "start" => 0.0,
+            "end" => 1.0,
+            _ => 0.5,
+        };
+        let (justify, align) = (at("justify", "start"), at("align", "center"));
+        let mut pos =
+            -size[main] / 2.0 + pads[main] + (size[main] - 2.0 * pads[main] - content) * justify;
+        let slots = kids
+            .iter()
+            .zip(&gaps)
+            .map(|((c, sz, centre), g)| {
+                pos += g;
+                let mut o = [0.0; 2];
+                o[main] = pos + sz[main] / 2.0 - centre[main];
+                o[cross] = -size[cross] / 2.0
+                    + pads[cross]
+                    + (size[cross] - 2.0 * pads[cross] - sz[cross]) * align
+                    + sz[cross] / 2.0
+                    - centre[cross];
+                pos += sz[main];
+                (*c, o)
+            })
+            .collect();
+        (slots, size)
+    }
+
+    fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
+        let place = self.place(t);
+        match self.kind {
+            // a plain rounded rectangle is drawn by its distance field, not as a path
+            Kind::Rect
+                if self.color("stroke", t).is_none()
+                    && self.num("offset", t, 0.0) == 0.0
+                    && self.num("trimStart", t, 0.0) <= 0.0
+                    && self.num("trimEnd", t, 1.0) >= 1.0 =>
+            {
+                items.push(Item::Box {
+                    place,
+                    w: self.num("w", t, 100.0),
+                    h: self.num("h", t, 100.0),
+                    radius: self.num("radius", t, 0.0),
+                    fill: self.color("fill", t),
+                    stroke: None,
+                    stroke_width: 0.0,
+                })
+            }
+            Kind::Path if self.points().is_some() && t.cam.is_some() && !self.bool("fixed") => {
+                let Some(stroke) = self.color("stroke", t) else {
+                    return;
+                };
+                let opacity = self.num("opacity", t, 1.0).clamp(0.0, 1.0);
+                let own = self.num("blur", t, 0.0);
+                for (path, lens) in self.line_in_depth(t, t.cam.unwrap()) {
+                    let blur = own.hypot(lens);
+                    if blur > 0.0 {
+                        items.push(Item::Push {
+                            matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                            opacity: 1.0,
+                            clip: None,
+                            blend: Default::default(),
+                            mask: None,
+                            streak: None,
+                            blur,
+                        });
+                    }
+                    items.push(Item::Geometry {
+                        place: Place {
+                            x: 0.0,
+                            y: 0.0,
+                            rotate: 0.0,
+                            scale: 1.0,
+                            scale_x: 1.0,
+                            scale_y: 1.0,
+                            anchor_x: Some(0.0),
+                            anchor_y: Some(0.0),
+                            opacity,
+                        },
+                        path: Arc::new(path),
+                        fill: Some(stroke.clone()),
+                        stroke: None,
+                        stroke_width: 0.0,
+                    });
+                    if blur > 0.0 {
+                        items.push(Item::Pop);
+                    }
+                }
+            }
+            Kind::Rect
+            | Kind::Ellipse
+            | Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => {
                 items.push(Item::Geometry {
                     place,
-                    path: paths.get(self.kind, p),
-                    fill: self.str("fill"),
-                    stroke: self.str("stroke"),
+                    path: self.geometry(t, cx.paths).0,
+                    fill: self.color("fill", t),
+                    stroke: self.color("stroke", t),
                     stroke_width: self.num("strokeWidth", t, 2.0),
                 });
             }
-            Kind::Text => items.push(Item::Text {
+            Kind::Image => items.push(Item::Image {
                 place,
-                text: self.str("text").unwrap_or_default(),
-                family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
-                size: self.num("size", t, 48.0),
-                weight: self.num("weight", t, 700.0),
-                color: self.str("color").unwrap_or_else(|| "#000".into()),
-                align: self.str("align"),
-                w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
-                wrap: self.bool("wrap"),
-                letter_spacing: self
-                    .props
-                    .get("letterSpacing")
-                    .map(|_| self.num("letterSpacing", t, 0.0)),
+                w: self.num("w", t, 100.0),
+                h: self.num("h", t, 100.0),
+                src: self.str("src").unwrap_or_default(),
+                fit: self.str("fit"),
+                radius: self.num("radius", t, 0.0),
+                fill: self.color("fill", t),
+                stroke: self.color("stroke", t),
+                stroke_width: self.num("strokeWidth", t, 0.0),
             }),
+            Kind::Video => {
+                let start = self.num("start", t, 0.0);
+                let local =
+                    self.num("offset", t, 0.0) + (t.t - start).max(0.0) * self.num("speed", t, 1.0);
+                items.push(Item::Video {
+                    place,
+                    w: self.num("w", t, 100.0),
+                    h: self.num("h", t, 100.0),
+                    src: self.str("src").unwrap_or_default(),
+                    still: (local * t.fps + 1e-9).floor() as i64,
+                    fps: t.fps,
+                    fit: self.str("fit"),
+                    radius: self.num("radius", t, 0.0),
+                    fill: self.color("fill", t),
+                    stroke: self.color("stroke", t),
+                    stroke_width: self.num("strokeWidth", t, 0.0),
+                })
+            }
+            // seen through, or heard: nothing to draw
+            Kind::Camera | Kind::Audio => {}
+            Kind::Text => items.push(self.text_item(place, t)),
+            Kind::Row | Kind::Column => {
+                let (slots, [w, h]) = self.laid(t, cx);
+                let (s, c) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                // its box from (0, 0), which `clip` keeps its children inside (CSS overflow: hidden)
+                let (a, b) = (-w / 2.0, -h / 2.0);
+                items.push(Item::Push {
+                    matrix: [
+                        c * kx,
+                        s * kx,
+                        -s * ky,
+                        c * ky,
+                        place.x + c * kx * a - s * ky * b,
+                        place.y + s * kx * a + c * ky * b,
+                    ],
+                    opacity: place.opacity,
+                    clip: self.bool("clip").then_some([w, h]),
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                });
+                let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
+                if fill.is_some() || stroke.is_some() {
+                    items.push(Item::Box {
+                        place: crate::scene::Place {
+                            x: w / 2.0,
+                            y: h / 2.0,
+                            rotate: 0.0,
+                            scale: 1.0,
+                            scale_x: 1.0,
+                            scale_y: 1.0,
+                            anchor_x: None,
+                            anchor_y: None,
+                            opacity: 1.0,
+                        },
+                        w,
+                        h,
+                        radius: self.num("radius", t, 0.0),
+                        fill,
+                        stroke,
+                        stroke_width: self.num("strokeWidth", t, 0.0),
+                    });
+                }
+                for (ch, [dx, dy]) in slots {
+                    let at = At {
+                        dx: dx + w / 2.0,
+                        dy: dy + h / 2.0,
+                        cam: None,
+                        cam_prev: None,
+                        ..t
+                    };
+                    contents(std::slice::from_ref(ch), at, false, cx, items);
+                }
+                items.push(Item::Pop);
+            }
             Kind::Group => {
+                // a group's own time: nothing outside [start, start + duration), its children at
+                // (t − start) · speed + offset
+                let start = self.num("start", t, 0.0);
+                if t.t < start || t.t >= start + self.num("duration", t, f64::INFINITY) {
+                    return;
+                }
+                let inner_t = if self.props.contains_key("time") {
+                    self.num("time", t, 0.0)
+                } else {
+                    (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
+                };
+                let fps = self.num("fps", t, 0.0);
+                let (inner_t, inner_fps) = if fps > 0.0 {
+                    ((inner_t * fps + 1e-6).floor() / fps, fps)
+                } else {
+                    (inner_t, t.fps)
+                };
                 // a group places its children: T(x, y) · R · S, its opacity over all of them as one
                 let (s, c) = place.rotate.to_radians().sin_cos();
-                let k = place.scale;
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                let blend = match self.str("blend").as_deref() {
+                    Some("multiply") => LayerBlend::Multiply,
+                    Some("screen") => LayerBlend::Screen,
+                    Some("add") => LayerBlend::Add,
+                    _ => LayerBlend::Normal,
+                };
+                let mask = match self.str("mask").as_deref() {
+                    Some("alpha") => Some(MaskMode::Alpha),
+                    Some("luma") => Some(MaskMode::Luma),
+                    Some("inverse") => Some(MaskMode::Inverse),
+                    _ => None,
+                };
+                let clip = self
+                    .bool("clip")
+                    .then(|| [self.num("w", t, 0.0), self.num("h", t, 0.0)]);
+                // a group that is not placed itself (no x, y, z, rotate or scale) is only a container of time, mask
+                // or blend: what it holds is still seen by the camera outside it
+                let through = t.cam.filter(|_| !self.placed());
+                let matrix = if through.is_some() {
+                    [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+                } else {
+                    [c * kx, s * kx, -s * ky, c * ky, place.x, place.y]
+                };
                 items.push(Item::Push {
-                    matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
-                    opacity: place.opacity,
-                    clip: None,
+                    matrix,
+                    opacity: if through.is_some() {
+                        self.num("opacity", t, 1.0).clamp(0.0, 1.0)
+                    } else {
+                        place.opacity
+                    },
+                    clip,
+                    blend,
+                    mask,
+                    streak: None,
+                    blur: 0.0,
                 });
                 let inner = At {
+                    t: inner_t,
+                    fps: inner_fps,
                     dx: 0.0,
                     dy: 0.0,
+                    cam: through,
+                    cam_prev: through.and(t.cam_prev),
                     ..t
                 };
-                for ch in &self.children {
-                    ch.paint(inner, paths, items);
-                }
+                contents(&self.children, inner, mask.is_some(), cx, items);
                 items.push(Item::Pop);
             }
             Kind::Repeat => {
                 // copies of its children on a grid around its place; each copy reads its index as `i`
                 let (s, c) = place.rotate.to_radians().sin_cos();
-                let k = place.scale;
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
                 items.push(Item::Push {
-                    matrix: [c * k, s * k, -s * k, c * k, place.x, place.y],
+                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
                     opacity: place.opacity,
                     clip: None,
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -1952,15 +3965,167 @@ impl Node {
                         i: n as f64,
                         dx: (col - (cols as f64 - 1.0) / 2.0) * gx,
                         dy: (row - (rows as f64 - 1.0) / 2.0) * gy,
+                        cam: None,
+                        ..t
                     };
                     for ch in &self.children {
-                        ch.paint(at, paths, items);
+                        ch.paint(at, cx, items);
                     }
                 }
                 items.push(Item::Pop);
             }
         }
     }
+}
+
+/// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
+/// when it is masked.
+fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut Vec<Item>) {
+    // the last camera in it sees its children: with perspective each is placed where its depth projects;
+    // flat, the whole group is moved, turned and zoomed about the frame's centre
+    let flat = camera(children, inner).and_then(|cam| {
+        if cam.lens > 0.0 {
+            inner.cam = Some(cam);
+            inner.cam_prev = (cam.shutter > 0.0)
+                .then(|| {
+                    camera(
+                        children,
+                        At {
+                            t: inner.t - cam.shutter / 360.0 / inner.fps,
+                            ..inner
+                        },
+                    )
+                })
+                .flatten();
+            None
+        } else {
+            Some(cam)
+        }
+    });
+    if let Some(cam) = flat {
+        let (s, c) = (-cam.roll).to_radians().sin_cos();
+        let (cs, sn) = (c * cam.zoom, s * cam.zoom);
+        let [w, h] = inner.size;
+        items.push(Item::Push {
+            matrix: [
+                cs,
+                sn,
+                -sn,
+                cs,
+                w / 2.0 - (cs * cam.x - sn * cam.y),
+                h / 2.0 - (sn * cam.x + cs * cam.y),
+            ],
+            opacity: 1.0,
+            clip: None,
+            blend: Default::default(),
+            mask: None,
+            streak: None,
+            blur: 0.0,
+        });
+    }
+    // depth orders what has it (nearer over farther), the rest keep their order
+    let mut order: Vec<(usize, &Node)> = children.iter().enumerate().collect();
+    let depths: Vec<Option<f64>> = children.iter().map(|c| c.depth(inner)).collect();
+    if depths.iter().any(Option::is_some) {
+        order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
+    }
+    for (n, ch) in order {
+        let mask = n == 0 && masked;
+        let streak = (!mask).then(|| ch.streak(inner)).flatten();
+        let blur = ch.blur(inner, flat);
+        let layer = streak.is_some() || blur > 0.0;
+        if layer {
+            items.push(Item::Push {
+                matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                opacity: 1.0,
+                clip: None,
+                blend: Default::default(),
+                mask: None,
+                streak,
+                blur,
+            });
+        }
+        ch.paint(inner, cx, items);
+        if layer {
+            items.push(Item::Pop);
+        }
+        if n == 0 && masked {
+            items.push(Item::MaskEnd);
+        }
+    }
+    if flat.is_some() {
+        items.push(Item::Pop);
+    }
+}
+
+/// A stroke through points on screen (x, y, half its width there) as an outline to fill: a quad along each span and a
+/// disc at each point, all wound the same way (positive area), so filling them nonzero joins them.
+fn stroke_outline(seen: &[(f64, f64, f64)]) -> BezPath {
+    let mut out = BezPath::new();
+    let disc = |out: &mut BezPath, (x, y, r): (f64, f64, f64)| {
+        if r > 0.0 {
+            let n = (r.sqrt() * 6.0).clamp(12.0, 96.0) as usize;
+            for i in 0..n {
+                let a = i as f64 / n as f64 * std::f64::consts::TAU;
+                let p = (x + r * a.cos(), y + r * a.sin());
+                if i == 0 {
+                    out.move_to(p);
+                } else {
+                    out.line_to(p);
+                }
+            }
+            out.close_path();
+        }
+    };
+    for w in seen.windows(2) {
+        let ((x0, y0, r0), (x1, y1, r1)) = (w[0], w[1]);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len = dx.hypot(dy);
+        if len > 1e-9 && (r0 > 0.0 || r1 > 0.0) {
+            let (nx, ny) = (-dy / len, dx / len);
+            let mut q = [
+                (x0 + nx * r0, y0 + ny * r0),
+                (x1 + nx * r1, y1 + ny * r1),
+                (x1 - nx * r1, y1 - ny * r1),
+                (x0 - nx * r0, y0 - ny * r0),
+            ];
+            let area: f64 = (0..4)
+                .map(|i| {
+                    let (p, n) = (q[i], q[(i + 1) % 4]);
+                    p.0 * n.1 - n.0 * p.1
+                })
+                .sum();
+            if area < 0.0 {
+                q.reverse();
+            }
+            out.move_to(q[0]);
+            for p in &q[1..] {
+                out.line_to(*p);
+            }
+            out.close_path();
+        }
+        disc(&mut out, w[0]);
+    }
+    if let Some(last) = seen.last() {
+        disc(&mut out, *last);
+    }
+    out
+}
+
+/// the last camera among a container's elements, at `t` (the container's own time)
+fn camera(children: &[Node], t: At) -> Option<Cam> {
+    let c = children.iter().rev().find(|c| c.kind == Kind::Camera)?;
+    Some(Cam {
+        x: c.num("x", t, 0.0),
+        y: c.num("y", t, 0.0),
+        z: c.num("z", t, 0.0),
+        lens: c.num("lens", t, 0.0),
+        zoom: c.num("zoom", t, 1.0),
+        roll: c.num("roll", t, 0.0),
+        shutter: c.num("shutter", t, 0.0),
+        aperture: c.num("aperture", t, 0.0),
+        focus: c.num("focus", t, 0.0),
+    })
 }
 
 /// The stage's font families, as display-list.ts names them.
@@ -2030,11 +4195,14 @@ mod tests {
     const FILM: &str = r##"// a card fades in, a star morphs
 export default (
   <Composition id="film" width={1920} height={1080} fps={30} duration={4} background="#f8f6fc">
-    <Box id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
+    <Rect id="card" x={960} y={540} w={640} h={320} radius={28} fill="#b0bff4"
       opacity={[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }]} />
     {/* the star */}
-    <Shape id="star" shape="cookie-6" to="soft-burst" x={700} y={540} w={180} h={180} fill="#6b4f8a"
-      morph={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]} />
+    <Morph id="star" x={700} y={540} fill="#6b4f8a"
+      progress={[{ at: 0.4, value: 0 }, { at: 1.4, value: 1, spring: { bounce: 0.3, duration: 0.8 } }]}>
+      <Star id="from" points={6} radius={90} inner={0.6} />
+      <Ellipse id="to" w={180} h={180} />
+    </Morph>
     <Group id="titles" x={1080} y={500}>
       <Text id="title" text="Frames on the GPU" size={64} color="#2a3a6a" />
     </Group>
@@ -2065,7 +4233,7 @@ export default (
         let src = FILM
             .replace("radius={28}", "radus={28}")
             .replace("ease: \"out\"", "ease: \"otu\"")
-            .replace("shape=\"cookie-6\"", "shape=\"cooky-6\"")
+            .replace("<Ellipse id=\"to\"", "<Elipse id=\"to\"")
             .replace("x={700}", "x={pos}");
         let out = compile(&src);
         let codes: Vec<_> = out
@@ -2083,7 +4251,7 @@ export default (
             "{codes:?}"
         );
         assert!(
-            codes.contains(&("unknown-shape", Some("did you mean \"cookie-6\"?".into()))),
+            codes.contains(&("unknown-element", Some("did you mean <Ellipse>?".into()))),
             "{codes:?}"
         );
         assert!(codes.iter().any(|c| c.0 == "not-literal"), "{codes:?}");
@@ -2113,7 +4281,7 @@ export default (
 
     #[test]
     fn every_element_needs_an_id() {
-        let out = compile(&FILM.replace("<Box id=\"card\"", "<Box"));
+        let out = compile(&FILM.replace("<Rect id=\"card\"", "<Rect"));
         assert!(out.diagnostics.iter().any(|d| d.code == "missing-id"));
     }
 
@@ -2184,7 +4352,7 @@ export default (
     <Star id="a" x={50} points={5} radius={20} inner={0.4} fill="#000" />
     <Star id="b" x={150} points={5} radius={20} inner={0.4} fill="#000" />
     <Polygon id="p" sides={6} radius={20} rotate={t => t * 90} fill="#000" />
-    <Rect id="r" w={40} h={20} radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} fill="#000" />
+    <Rect id="r" w={40} h={20} radius={[{ at: 0, value: 0 }, { at: 1, value: 10 }]} stroke="#000" />
   </Composition>
 );"##;
         let out = compile(src);
@@ -2243,5 +4411,377 @@ export default (
         assert_eq!(stars[5].0.rotate, 5.0 * 30.0 + 45.0);
         assert!(Arc::ptr_eq(stars[0].1, stars[11].1));
         assert_ne!(stars[1].0.opacity, stars[2].0.opacity);
+    }
+
+    #[test]
+    fn groups_are_containers_with_time_blend_and_mask() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Group id="late" start={1} duration={2} speed={2} offset={0.5} blend="screen">
+      <Rect id="bar" w={t => t * 10} h={10} fill="#000" />
+    </Group>
+    <Group id="masked" mask="luma">
+      <Ellipse id="hole" w={50} h={50} fill="#fff" />
+      <Rect id="under" w={100} h={100} fill="#f00" />
+    </Group>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        // before its start, only the masked group draws: push, mask, end, content, pop
+        let f = comp.frame(0.5);
+        let kinds: Vec<_> = f
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Push { mask, blend, .. } => format!("push {mask:?} {blend:?}"),
+                Item::MaskEnd => "end".into(),
+                Item::Pop => "pop".into(),
+                _ => "draw".into(),
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            ["push Some(Luma) Normal", "draw", "end", "draw", "pop"]
+        );
+        // at 1.5 s the late group is half a second in, at double speed, from 0.5: its children see 1.5
+        let f = comp.frame(1.5);
+        // (a plain rectangle, so drawn by its distance field)
+        let Item::Box { w, .. } = &f.items[1] else {
+            panic!("{:?}", f.items[1])
+        };
+        assert!((w - 15.0).abs() < 1e-6, "{w}");
+        assert!(comp.frame(3.0).items.len() == 5);
+
+        let codes = |src: &str| -> Vec<_> {
+            compile(src)
+                .diagnostics
+                .iter()
+                .map(|d| (d.code, d.suggestion.clone()))
+                .collect()
+        };
+        let typo = codes(&src.replace("mask=\"luma\"", "mask=\"lumma\""));
+        assert!(
+            typo.contains(&("bad-value", Some("did you mean \"luma\"?".into()))),
+            "{typo:?}"
+        );
+        let empty = codes(&src.replace("<Rect id=\"under\" w={100} h={100} fill=\"#f00\" />", ""));
+        assert_eq!(empty[0].0, "mask-needs-content", "{empty:?}");
+    }
+
+    #[test]
+    fn a_row_hugs_its_children_and_collapses_gaps() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Row id="r" x={200} y={100} gap={10} padding={5} fill="#eee">
+      <Rect id="a" w={100} h={40} fill="#000" />
+      <Rect id="b" w={50} h={20} fill="#000" />
+      <Rect id="z" w={4} h={20} fill="#000" />
+    </Row>
+  </Composition>
+);"##;
+        let comp = compile(src).comp.unwrap();
+        let f = comp.frame(0.0);
+        let boxes: Vec<(f64, f64, f64)> = f
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { place, w, .. } => Some((place.x, place.y, *w)),
+                _ => None,
+            })
+            .collect();
+        // hug: 100 + 10 + 50 + 4·(4/10) gap + 4 + 2·5 padding; the gap before a 4 px child shrinks to 4
+        let w = 100.0 + 10.0 + 50.0 + 4.0 + 4.0 + 10.0;
+        assert!((boxes[0].2 - w).abs() < 1e-9, "{boxes:?}");
+        assert!((boxes[1].0 - (5.0 + 50.0)).abs() < 1e-9, "{boxes:?}");
+        assert!(
+            (boxes[2].0 - (5.0 + 110.0 + 25.0)).abs() < 1e-9,
+            "{boxes:?}"
+        );
+        // placed in the row's box from (0, 0)
+        assert_eq!(boxes[1].1, 25.0);
+    }
+
+    #[test]
+    fn paths_combine_and_offset() {
+        let area = |p: &BezPath| kurbo::Shape::area(p).abs();
+        let sq = |x: f64| {
+            contours(
+                &kurbo::Shape::to_path(&kurbo::Rect::new(x, 0.0, x + 10.0, 10.0), 0.1),
+                kurbo::Affine::IDENTITY,
+            )
+        };
+        let (a, b) = (sq(0.0), sq(5.0));
+        assert!((area(&boolean(Kind::Union, &[a.clone(), b.clone()])) - 150.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Intersect, &[a.clone(), b.clone()])) - 50.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Subtract, &[a.clone(), b.clone()])) - 50.0).abs() < 1e-6);
+        assert!((area(&boolean(Kind::Xor, &[a.clone(), b])) - 100.0).abs() < 1e-6);
+        let square = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 0.0, 10.0, 10.0), 0.1);
+        // grown by 1 with round corners: 10² + 4·10 + π
+        assert!((area(&offset(&square, 1.0)) - (140.0 + std::f64::consts::PI)).abs() < 0.05);
+        assert!((area(&offset(&square, -1.0)) - 64.0).abs() < 1e-6);
+
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200}>
+    <Subtract id="ring" fill="#000">
+      <Ellipse id="o" w={100} h={100} />
+      <Text id="oops" text="no" />
+    </Subtract>
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert!(
+            out.diagnostics.iter().any(|d| d.code == "not-a-path"),
+            "{:#?}",
+            out.diagnostics
+        );
+    }
+
+    #[test]
+    fn any_outlines_morph_into_one_another() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "lib/blob.tsx",
+                r##"export const params = { size: { type: "number", default: 100 } };
+export default () => (<Group id="root" scale={size / 100}><Path id="outline" d="M-50 0 C-50 -60 50 -60 50 0 C50 60 -50 60 -50 0 Z" /></Group>);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Blob from "./lib/blob.tsx";
+export default (
+  <Composition id="c" width={400} height={400}>
+    <Morph id="m" x={200} y={200} fill="#000" progress={t => t}>
+      <Rect id="square" w={100} h={100} />
+      <Blob id="blob" size={200} />
+      <Path id="tri" d="M0 -50 L50 50 L-50 50 Z" />
+    </Morph>
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let path_at = |t: f64| match &comp.frame(t).items[0] {
+            Item::Geometry { path, .. } => path.clone(),
+            other => panic!("{other:?}"),
+        };
+        let size = |t: f64| kurbo::Shape::bounding_box(path_at(t).as_ref()).width();
+        // the square at 0, the component (a placed group, at twice its size) at 1, the triangle at 2
+        assert!((size(0.0) - 100.0).abs() < 1e-6);
+        assert!((size(1.0) - 200.0).abs() < 1e-6, "{}", size(1.0));
+        assert!((size(2.0) - 100.0).abs() < 1e-6);
+        let half = size(0.5);
+        assert!(half > 100.0 && half < 200.0, "{half}");
+        // at rest the shape is the very path a lone element would draw, so it is drawn like one
+        assert!(Arc::ptr_eq(&path_at(1.0), &path_at(1.0)));
+
+        // path data is checked where it is written; a morph takes only outlines
+        let bad = compile(
+            r##"export default (
+  <Composition id="c" width={400} height={400}>
+    <Path id="p" d="M0 0 Q" fill="#000" />
+    <Morph id="m"><Rect id="r" /><Text id="t" text="no" /></Morph>
+  </Composition>
+);"##,
+        );
+        let codes: Vec<_> = bad.diagnostics.iter().map(|d| (d.code, d.line)).collect();
+        assert!(codes.contains(&("bad-path", 3)), "{codes:?}");
+        assert!(codes.contains(&("not-a-path", 4)), "{codes:?}");
+        // and the old built-in shapes are gone: shapes come from paths and components
+        let gone = compile(&FILM.replace("<Rect id=\"card\"", "<Box id=\"card\""));
+        assert!(gone.diagnostics.iter().any(|d| d.code == "unknown-element"));
+    }
+
+    #[test]
+    fn compositions_nest_with_their_own_time_and_a_camera_sees_depth() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "shot.tsx",
+                r##"export default (
+  <Composition id="shot" width={400} height={200} duration={2} background="#fff">
+    <Rect id="bar" x={200} y={100} w={t => 100 + 100 * t} h={20} fill="#000" />
+  </Composition>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Shot from "./shot.tsx";
+export default (
+  <Composition id="film" width={1000} height={1000}>
+    <Group id="cut" time={t => max(0, t - 1) * 2}>
+      <Shot id="s" />
+    </Group>
+    <Camera id="cam" lens={1000} z={0} />
+    <Rect id="far" x={0} y={0} z={-1000} w={50} h={50} fill="#f00" />
+    <Rect id="near" x={0} y={0} z={500} w={60} h={60} fill="#00f" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let boxes = |t: f64| -> Vec<(f64, f64, f64)> {
+            comp.frame(t)
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Box { w, place, .. } => Some((*w, place.x, place.scale)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // a nested composition draws its ground and its own time: before its start it holds its first frame, then
+        // runs at double speed
+        // (depth orders the far one first, then the nested composition, then the near one)
+        let b = boxes(0.5);
+        assert_eq!(
+            b.iter().map(|b| b.0).collect::<Vec<_>>(),
+            [50.0, 400.0, 100.0, 60.0]
+        );
+        assert_eq!(boxes(1.25)[2].0, 150.0);
+        // and is clipped to its box
+        assert!(comp.frame(0.5).items.iter().any(
+            |i| matches!(i, Item::Push { clip: Some([w, h]), .. } if *w == 400.0 && *h == 200.0)
+        ));
+        // the camera: the far one half size, the near one twice, both at the frame's centre, near drawn last
+        let b = boxes(0.0);
+        let (far, near) = (b[0], b[3]);
+        assert_eq!((far.1, far.2), (500.0, 0.5));
+        assert_eq!((near.1, near.2), (500.0, 2.0));
+        // past its 2 s the nested composition is gone
+        assert_eq!(boxes(3.0).len(), 2);
+    }
+
+    #[test]
+    fn components_are_imported_and_placed_with_their_parameters() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "parts/dot.tsx",
+                r##"export const params = {
+  size: { type: "number", default: 10, min: 0, max: 100, group: "Shape", id: "p-size" },
+  color: { type: "color", default: "#000" },
+};
+export default () => (<Group id="root"><Ellipse id="disc" w={size * 2} h={size * 2} fill={color} rotate={t => t * size} /></Group>);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Dot from "./parts/dot.tsx";
+export default (
+  <Composition id="c" width={200} height={200}>
+    <Dot id="a" x={50} size={[{ at: 0, value: 10 }, { at: 1, value: 30 }]} color="#f00" opacity={0.5} />
+    <Dot id="b" x={150} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        assert_eq!(comp.nodes[0].children[0].children[0].id, "a/disc");
+        let f = comp.frame(0.5);
+        let geo: Vec<_> = f
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Geometry {
+                    place, path, fill, ..
+                } => Some((
+                    place.rotate,
+                    kurbo::Shape::bounding_box(path.as_ref()).width(),
+                    fill.clone(),
+                )),
+                _ => None,
+            })
+            .collect();
+        // a: size keyed 10 → 30, 20 at 0.5 s; b: the default, 10
+        assert_eq!(geo[0], (10.0, 40.0, Some("#f00".into())));
+        assert_eq!(geo[1].1, 20.0);
+        assert_eq!(geo[1].2.as_deref(), Some("#000"));
+
+        // the component alone: its interface, as the timeline shows it
+        let alone = compile_files("parts/dot.tsx", &read);
+        assert_eq!(alone.params[0].id, "p-size");
+        assert_eq!(alone.params[1].ty, Type::Color);
+
+        // a misspelt parameter, a missing file, a cycle
+        let mut bad = files.clone();
+        let typo = files["main.tsx"].replace("color=\"#f00\"", "colr=\"#f00\"");
+        bad.insert("main.tsx", &typo);
+        let read = |p: &str| bad.get(p).map(|s| s.to_string());
+        let codes: Vec<_> = compile_files("main.tsx", &read)
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.suggestion.clone()))
+            .collect();
+        assert!(
+            codes.contains(&("unknown-prop", Some("did you mean `color`?".into()))),
+            "{codes:?}"
+        );
+
+        let cyc: HashMap<&str, &str> = HashMap::from([
+            (
+                "main.tsx",
+                "import A from \"./a.tsx\";\nexport default (<Composition id=\"c\"><A id=\"a\" /></Composition>);",
+            ),
+            (
+                "a.tsx",
+                "import B from \"./b.tsx\";\nexport default () => (<Group id=\"r\"><B id=\"b\" /></Group>);",
+            ),
+            (
+                "b.tsx",
+                "import A from \"./a.tsx\";\nexport default () => (<Group id=\"r\"><A id=\"a\" /></Group>);",
+            ),
+        ]);
+        let read = |p: &str| cyc.get(p).map(|s| s.to_string());
+        let d = compile_files("main.tsx", &read).diagnostics;
+        let cycle = d
+            .iter()
+            .find(|d| d.code == "import-cycle")
+            .expect("a cycle");
+        assert_eq!(cycle.file.as_deref(), Some("b.tsx"));
+        assert!(
+            cycle.message.contains("a.tsx → b.tsx → a.tsx"),
+            "{}",
+            cycle.message
+        );
+        let read = |p: &str| (p == "main.tsx").then(|| files["main.tsx"].to_string());
+        assert!(
+            compile_files("main.tsx", &read)
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "missing-file")
+        );
+    }
+
+    #[test]
+    fn a_video_picks_its_still_from_time() {
+        let src = r##"export default (
+  <Composition id="c" width={200} height={200} fps={25}>
+    <Video id="v" src="clip.mp4" w={100} h={100} start={0.5} offset={1} speed={2} fit="contain" />
+    <Image id="p" src="pic.png" w={100} h={100} fit="cover" />
+  </Composition>
+);"##;
+        let out = compile(src);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let still = |t: f64| match &comp.frame(t).items[0] {
+            Item::Video { still, fps, .. } => (*still, *fps),
+            other => panic!("{other:?}"),
+        };
+        // before it starts it holds `offset`; then (offset + (t − start) · speed) · fps
+        assert_eq!(still(0.0), (25, 25.0));
+        assert_eq!(still(1.5), (75, 25.0));
+        let typo = compile(&src.replace("fit=\"cover\"", "fit=\"cuver\""));
+        assert!(
+            typo.diagnostics
+                .iter()
+                .any(|d| d.suggestion.as_deref() == Some("did you mean \"cover\"?"))
+        );
     }
 }

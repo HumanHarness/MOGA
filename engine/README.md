@@ -9,10 +9,16 @@ decision](../docs/decisions/gpu-engine.md).
 | `src/format.rs`       | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs |
 | `src/fonts.rs`        | The stage's `@font-face` faces, found and loaded by the engine itself                  |
 | `src/shapes.rs`       | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)      |
+| `src/morph.rs`        | Any outlines turned into one another: matched once, blended each frame                 |
+| `library/m3e/`        | The M3 Expressive shapes as components of plain paths (`library/m3e.ts` writes them)   |
 | `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                            |
 | `src/lib.rs`          | `Painter`: fonts, text layout and glyph outlines; a frame as GPU primitives            |
 | `src/gpu.rs`          | `Renderer`: the pipelines, layers, the RGBA16F working texture and the present         |
 | `src/shaders.wgsl`    | Rounded boxes (signed distance), paths and glyphs (exact area coverage), layers        |
+| `src/pictures.wgsl`   | Pictures and video frames: a box with a picture fitted and clipped inside its border   |
+| `src/media/`          | The media seam: pictures, and video by each platform's decoder (AVFoundation, ffmpeg)  |
+| `src/bin/moga-media`  | A media backend against the stills renders paint: the right frame for every still      |
+| `media-check.ts`      | Makes test clips (H.264, HEVC, ProRes, a turned phone video) and runs `moga-media`     |
 | `src/bin/moga-gpu.rs` | Native, no window: display lists to PNG, with timings                                  |
 | `src/web.rs`          | The Wasm build's API: `createEngine(canvas)`, `addFont`, `draw`, `pixels`              |
 | `display-list.ts`     | A composition at a frame as a display list (and what it leaves out, and why)           |
@@ -49,6 +55,18 @@ cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engi
 wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
 node engine/web/check.ts --out engine/out --frames 0,60,119 --play 5
 node engine/web/serve.ts --out engine/out           # then open http://localhost:5190/?play
+# a source compiled and sampled in Wasm, against the native build's PNGs in engine/out/gpu
+node engine/web/check.ts --source stdlib.tsx --out engine/out --frames 0,45 --play 5
+#   then http://localhost:5190/?source=field.tsx&play
+```
+
+Pictures and video: `moga-gpu --media <project>` reads `image` and `video` items' files from the project's folder,
+decoded by this platform's own decoder (AVFoundation on macOS and iOS, ffmpeg elsewhere; `--media-backend ffmpeg` to
+compare). Whether a backend shows the frame a render shows, for every still, forward and seeking:
+
+```sh
+node engine/media-check.ts                    # this platform's own backend
+node engine/media-check.ts --backend ffmpeg   # the fallback
 ```
 
 With no GPU, wgpu needs a software Vulkan driver (`apt install mesa-vulkan-drivers`, lavapipe); headless Chromium

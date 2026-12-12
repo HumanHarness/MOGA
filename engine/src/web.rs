@@ -1,13 +1,16 @@
-//! The same engine in the browser: compiled to Wasm, drawing into a canvas over WebGPU. The page hands it display
-//! lists (engine/display-list.ts, which runs in the page as it runs in Node) and the stage's faces.
+//! The same engine in the browser: compiled to Wasm, drawing into a canvas over WebGPU. The page hands it a source
+//! (the TSX format, compiled and sampled here, as natively) or display lists as JSON (the bridge from current
+//! projects), and the stage's faces.
 //!
 //!   const engine = await createEngine(canvas);
 //!   engine.addFont(bytes, 'Noto Sans SC', new Uint32Array([0x4e00, 0x9fff, …]), 700, false);
-//!   engine.draw(JSON.stringify(frame));
+//!   const { errors } = JSON.parse(engine.load(sourceText));   // diagnostics as JSON, as `moga-gpu --check`
+//!   engine.drawAt(1.25);                                       // seconds
 
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+use crate::format::{self, Comp};
 use crate::gpu::{self, Renderer};
 use crate::scene::Frame;
 use crate::{FaceInfo, Painter};
@@ -18,6 +21,7 @@ pub struct WebEngine {
     config: wgpu::SurfaceConfiguration,
     painter: Painter,
     gpu: Renderer,
+    comp: Option<Comp>,
 }
 
 fn js(e: impl std::fmt::Display) -> JsValue {
@@ -39,10 +43,19 @@ pub async fn create_engine(canvas: HtmlCanvasElement) -> Result<WebEngine, JsVal
         .map_err(|e| js(format!("surface: {e}")))?;
     let (adapter, device, queue) = gpu::device(&instance, Some(&surface)).await.map_err(js)?;
     let caps = surface.get_capabilities(&adapter);
-    // the canvas takes the renderer's own format (WebGPU canvases offer rgba8unorm), so frames draw straight into it
-    if !caps.formats.contains(&gpu::FORMAT) {
-        return Err(js(format!("the canvas does not offer {:?}", gpu::FORMAT)));
-    }
+    // the canvas's preferred format comes first (bgra8unorm on most), so the browser composites it without a copy;
+    // the present pass writes it, and frames read back are drawn into the renderer's own format
+    let format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| {
+            matches!(
+                f,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+            )
+        })
+        .ok_or_else(|| js(format!("the canvas offers none of {:?}", caps.formats)))?;
     let alpha = if caps
         .alpha_modes
         .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
@@ -53,7 +66,7 @@ pub async fn create_engine(canvas: HtmlCanvasElement) -> Result<WebEngine, JsVal
     };
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        format: gpu::FORMAT,
+        format,
         width: w,
         height: h,
         present_mode: wgpu::PresentMode::AutoVsync,
@@ -67,7 +80,8 @@ pub async fn create_engine(canvas: HtmlCanvasElement) -> Result<WebEngine, JsVal
         surface,
         config,
         painter: Painter::new(false),
-        gpu: Renderer::new(device, queue),
+        gpu: Renderer::with_output(device, queue, format),
+        comp: None,
     })
 }
 
@@ -94,10 +108,53 @@ impl WebEngine {
         self.painter.add_font(bytes, face).map(|_| ()).map_err(js)
     }
 
+    /// Compiles a source in the engine's format and keeps it for [`WebEngine::draw_at`]. Answers its diagnostics and
+    /// editable values as JSON, as `moga-gpu --check` prints them; with errors nothing is kept.
+    pub fn load(&mut self, source: &str) -> String {
+        let mut out = format::compile(source);
+        self.comp = out.comp.take();
+        serde_json::to_string(&out).unwrap_or_default()
+    }
+
+    /// As [`WebEngine::load`], for a source that imports components: `files` is JSON, `{ "path": "text", … }`, and
+    /// `entry` the path of the composition.
+    #[wasm_bindgen(js_name = loadFiles)]
+    pub fn load_files(&mut self, entry: &str, files: &str) -> Result<String, JsValue> {
+        let files: std::collections::HashMap<String, String> =
+            serde_json::from_str(files).map_err(|e| js(format!("files: {e}")))?;
+        let mut out = format::compile_files(entry, &|p| files.get(p).cloned());
+        self.comp = out.comp.take();
+        Ok(serde_json::to_string(&out).unwrap_or_default())
+    }
+
+    /// Draws the loaded source at `t` seconds and shows it. Answers the items and glyphs it drew.
+    #[wasm_bindgen(js_name = drawAt)]
+    pub fn draw_at(&mut self, t: f64) -> Result<JsValue, JsValue> {
+        let frame = self.frame_at(t)?;
+        self.show(&frame)
+    }
+
+    /// The loaded source's pixels at `t` seconds, as [`WebEngine::pixels`].
+    #[wasm_bindgen(js_name = pixelsAt)]
+    pub async fn pixels_at(&mut self, t: f64) -> Result<Vec<u8>, JsValue> {
+        let frame = self.frame_at(t)?;
+        self.read(&frame).await
+    }
+
+    fn frame_at(&mut self, t: f64) -> Result<Frame, JsValue> {
+        let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
+        let painter = &mut self.painter;
+        Ok(comp.frame_with(t, &mut |item| painter.measure(item, None)))
+    }
+
     /// Draws one frame (a display list as JSON) and shows it. Answers the items and glyphs it drew.
     pub fn draw(&mut self, frame: &str) -> Result<JsValue, JsValue> {
         let frame = parse(frame)?;
-        let (prims, tally) = self.painter.paint(&frame);
+        self.show(&frame)
+    }
+
+    fn show(&mut self, frame: &Frame) -> Result<JsValue, JsValue> {
+        let (prims, tally) = self.painter.paint(frame);
         if (prims.width, prims.height) != (self.config.width, self.config.height) {
             self.config.width = prims.width.max(1);
             self.config.height = prims.height.max(1);
@@ -123,10 +180,16 @@ impl WebEngine {
     /// check compares, since a headless browser does not always composite a WebGPU canvas.
     pub async fn pixels(&mut self, frame: &str) -> Result<Vec<u8>, JsValue> {
         let frame = parse(frame)?;
-        let (prims, _) = self.painter.paint(&frame);
+        self.read(&frame).await
+    }
+}
+
+impl WebEngine {
+    async fn read(&mut self, frame: &Frame) -> Result<Vec<u8>, JsValue> {
+        let (prims, _) = self.painter.paint(frame);
         let (w, h) = (prims.width, prims.height);
         let target = self.gpu.target(w, h);
-        self.gpu.draw(
+        self.gpu.draw_target(
             &prims,
             &target.create_view(&wgpu::TextureViewDescriptor::default()),
         );

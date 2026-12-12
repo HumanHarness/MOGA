@@ -73,6 +73,23 @@ export type Item =
       letterSpacing?: number;
     }
   | {
+      kind: 'image' | 'video';
+      id: string;
+      place: Place;
+      w: number;
+      h: number;
+      /** a project file, relative to the project's folder (moga-gpu --media <project>), or an absolute path */
+      src: string;
+      /** a video's still at fps, as runtime/preview-clips.ts paint works it out */
+      still?: number;
+      fps?: number;
+      fit?: string;
+      radius: number;
+      fill?: string;
+      stroke?: string;
+      strokeWidth: number;
+    }
+  | {
       kind: 'push';
       matrix: [number, number, number, number, number, number];
       opacity?: number;
@@ -237,6 +254,25 @@ export function displayList(c: Compiled, n: number, theme: string = c.meta.theme
       const shape = m3eShape(p, w, h, (v) => resolve(v, c.tokens, theme));
       if (typeof shape === 'string') out.unsupported.push({ id: l.id, why: shape });
       else out.items.push({ kind: 'shape', id: l.id, place, ...shape });
+      return;
+    }
+    if (l.type === 'image' || l.type === 'video') {
+      const video = l.type === 'video';
+      // as runtime/preview-clips.ts paint: the clip's own time, then the still at the film's rate
+      const at = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
+      out.items.push({
+        kind: l.type,
+        id: l.id,
+        place,
+        w,
+        h,
+        src: String(p.src ?? '').replace(/^\.?\//, ''),
+        ...(video ? { still: Math.floor(at * c.meta.fps + 1e-6), fps: c.meta.fps, fit: String(p.fit || 'cover') } : {}),
+        radius: Number(p.radius) || 0,
+        fill: paint(p.fill),
+        stroke: paint(p.stroke),
+        strokeWidth: Number(p.strokeWidth ?? 2),
+      });
       return;
     }
     out.unsupported.push({ id: l.id, why: `${l.type} element` });

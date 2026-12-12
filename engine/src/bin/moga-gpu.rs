@@ -18,6 +18,10 @@
 //! `--encode` exports the frames as a video with the platform's hardware encoder (engine/src/encode), nothing read
 //! back where the platform allows it; `--encoder ffmpeg` encodes the same NV12 frames with libx264/libx265 instead.
 //! `--fps` is for a display list; a source has its own.
+//!
+//! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
+//! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
+//! `--media-backend ffmpeg|avfoundation`.
 
 use std::time::Instant;
 
@@ -58,6 +62,7 @@ fn run() -> Result<(), String> {
         (None, None::<String>, None, 0usize, false);
     let (mut source, mut from, mut to, mut check) = (None::<String>, 0u64, None::<u64>, false);
     let mut export = Export::default();
+    let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -72,6 +77,8 @@ fn run() -> Result<(), String> {
             "--no-device-fonts" => no_device_fonts = true,
             "--linear" => linear = true,
             a if export.arg(a, &mut args)? => {}
+            "--media" => media_root = args.next(),
+            "--media-backend" => media_backend = args.next(),
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -79,10 +86,10 @@ fn run() -> Result<(), String> {
     let mut compile_ms = None;
     let mut chars = None::<String>;
     let mut sample_ms = None;
-    let list: Vec<Line> = if let Some(src) = &source {
-        let text = std::fs::read_to_string(src).map_err(|e| format!("{src}: {e}"))?;
+    let mut pending = None;
+    let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
-        let compiled = format::compile(&text);
+        let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
         if check || compiled.errors() > 0 {
             // what an agent reads: every finding with its line, column, element and parameter
@@ -101,15 +108,9 @@ fn run() -> Result<(), String> {
         export.fps.get_or_insert(comp.fps);
         chars = Some(comp.chars());
         let last = to.unwrap_or(((comp.duration * comp.fps).ceil() as u64).saturating_sub(1));
-        let t = Instant::now();
-        let list: Vec<Line> = (from..=last)
-            .map(|n| Line {
-                n,
-                frame: comp.frame(n as f64 / comp.fps),
-            })
-            .collect();
-        sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
-        list
+        // sampled once the painter has its faces, which measure the texts a row lays out
+        pending = Some((comp, last));
+        vec![]
     } else {
         let frames = frames.ok_or("--frames <file> or --source <file.tsx> is required")?;
         let text = std::fs::read_to_string(&frames).map_err(|e| format!("{frames}: {e}"))?;
@@ -119,11 +120,24 @@ fn run() -> Result<(), String> {
             .collect::<Result<_, _>>()
             .map_err(|e| format!("{frames}: {e}"))?
     };
-    if list.is_empty() {
-        return Err("no frames".into());
-    }
-
     let mut painter = Painter::new(!no_device_fonts);
+    let backend = match &media_backend {
+        Some(name) => moga_gpu::media::backend(name).map_err(|e| e.to_string())?,
+        None => moga_gpu::media::native(),
+    };
+    painter.media = Some(moga_gpu::media::Media::new(
+        backend,
+        // a source's pictures and clips are found beside it unless --media says otherwise
+        media_root
+            .or_else(|| {
+                source.as_ref().and_then(|s| {
+                    std::path::Path::new(s)
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
+            })
+            .unwrap_or_else(|| ".".into()),
+    ));
     // a source finds the stage's faces itself (no faces list): runtime/ above the source or the working folder
     if faces.is_none()
         && let Some(chars) = &chars
@@ -166,6 +180,21 @@ fn run() -> Result<(), String> {
         }
     }
 
+    if let Some((comp, last)) = pending {
+        let t = Instant::now();
+        list = (from..=last)
+            .map(|n| Line {
+                n,
+                frame: comp
+                    .frame_with(n as f64 / comp.fps, &mut |item| painter.measure(item, None)),
+            })
+            .collect();
+        sample_ms = Some(t.elapsed().as_secs_f64() * 1e3 / list.len().max(1) as f64);
+    }
+    if list.is_empty() {
+        return Err("no frames".into());
+    }
+
     let t0 = Instant::now();
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -204,6 +233,9 @@ fn run() -> Result<(), String> {
     for line in &list {
         let a = Instant::now();
         let (prims, tally) = painter.paint(&line.frame);
+        for m in &prims.missing {
+            eprintln!("moga-gpu: frame {}: not drawn: {m}", line.n);
+        }
         let b = Instant::now();
         gpu.draw(&prims, &view);
         let pixels = read_back(&gpu, &target, w, h)?;

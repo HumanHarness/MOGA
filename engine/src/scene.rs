@@ -29,6 +29,11 @@ pub struct Place {
     pub rotate: f64,
     #[serde(default = "one")]
     pub scale: f64,
+    /// a stretch along its own x and y, on top of `scale`
+    #[serde(default = "one")]
+    pub scale_x: f64,
+    #[serde(default = "one")]
+    pub scale_y: f64,
     #[serde(default)]
     pub anchor_x: Option<f64>,
     #[serde(default)]
@@ -128,6 +133,62 @@ pub enum Item {
         wrap: bool,
         #[serde(default)]
         letter_spacing: Option<f64>,
+        /// The text's units (its characters, or its words with `split: "words"`), each moved, scaled and faded on its
+        /// own: one per unit that is not white space, in order. Empty: the text is drawn whole.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        units: Vec<UnitLook>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        split: Option<String>,
+        /// typed out: how many characters show (the last fading in); the rest take no room unless `hold`
+        #[serde(default)]
+        typed: Option<f64>,
+        #[serde(default)]
+        hold: bool,
+        /// a caret after the last character shown, at this opacity
+        #[serde(default)]
+        caret: f64,
+    },
+    /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
+    /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
+    /// drawn inside the edge over it. `src` is a path, relative to the project's folder.
+    #[serde(rename_all = "camelCase")]
+    Image {
+        place: Place,
+        w: f64,
+        h: f64,
+        src: String,
+        #[serde(default)]
+        fit: Option<String>,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
+    },
+    /// A video clip, drawn as an image is: the frame it shows at still `still` of a composition at `fps`, chosen as
+    /// `moga still` chooses it (`media::still_frames`). The still is worked out from the layer's `in`, `start` and
+    /// `rate` as the stage does (`runtime/preview-clips.ts`): `floor((in + max(0, t − start) × rate) × fps)`.
+    #[serde(rename_all = "camelCase")]
+    Video {
+        place: Place,
+        w: f64,
+        h: f64,
+        src: String,
+        still: i64,
+        fps: f64,
+        #[serde(default)]
+        fit: Option<String>,
+        #[serde(default)]
+        radius: f64,
+        #[serde(default)]
+        fill: Option<String>,
+        #[serde(default)]
+        stroke: Option<String>,
+        #[serde(default = "two")]
+        stroke_width: f64,
     },
     /// Everything up to the matching `pop` is drawn through `matrix` (a, b, c, d, e, f as in CSS `matrix()`), at
     /// `opacity`, and inside the `clip` box (w, h in the pushed space) when there is one: a camera, a group, a nested
@@ -139,10 +200,61 @@ pub enum Item {
         opacity: f64,
         #[serde(default)]
         clip: Option<[f64; 2]>,
+        /// how the layer is laid over what is under it
+        #[serde(default)]
+        blend: LayerBlend,
+        /// when set, the items up to the matching `MaskEnd` are the mask, and only what follows it is shown, through
+        /// that mask
+        #[serde(default)]
+        mask: Option<MaskMode>,
+        /// motion blur: the layer averaged along this move (in its container's units), centred on where it is now,
+        /// as a shutter open while it moved
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        streak: Option<[f64; 2]>,
+        /// Gaussian blur, standard deviation in its own units (CSS `filter: blur()`)
+        #[serde(default)]
+        blur: f64,
     },
+    /// ends a masked push's mask; its content follows
+    MaskEnd,
     Pop,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerBlend {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Add,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MaskMode {
+    /// shown where the mask is opaque
+    Alpha,
+    /// shown where the mask is bright
+    Luma,
+    /// shown where the mask is not
+    Inverse,
 }
 
 fn weight() -> f64 {
     700.0
+}
+
+/// How one unit of a split text is drawn: moved down by `dy`, scaled by `scale` about its middle, at `opacity`.
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize, PartialEq)]
+pub struct UnitLook {
+    pub dy: f64,
+    pub scale: f64,
+    pub opacity: f64,
+    /// Gaussian blur, σ in the text's units
+    #[serde(default)]
+    pub blur: f64,
+    /// its own font weight (a variable face moves smoothly), laid out with it; none: the text's
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
 }
