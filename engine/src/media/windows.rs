@@ -4,17 +4,19 @@
 //! Frame times come from the clip's samples, read once by a second reader that does not decode, so the frame behind
 //! each still is chosen by the same rule as on every other platform (`super::still_frames`). After a seek the reader
 //! puts out frames from the key frame before; each is placed by its time and skipped until the one asked for.
+//!
+//! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
 use super::{Backend, Decoder, Error, Layout, Picture, Timing, err, timing_of};
 use std::path::Path;
 use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{
-    IMF2DBuffer, IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader, MF_MT_FRAME_SIZE,
-    MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_VIDEO_ROTATION, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
-    MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-    MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION,
-    MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video,
-    MFSTARTUP_FULL, MFStartup, MFVideoFormat_RGB32,
+    IMF2DBuffer, IMFAttributes, IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALID_POSITION,
+    MF_E_TOPO_CODEC_NOT_FOUND, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
+    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED,
+    MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFCreateAttributes, MFCreateMediaType,
+    MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFStartup, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -43,31 +45,56 @@ fn mf(e: windows::core::Error) -> Error {
     err(format!("Media Foundation: {e}"))
 }
 
+/// Media Foundation reads `\\?\D:\…` (what `canonicalize` gives on Windows) as a network path: the plain one.
+fn plain(path: &Path) -> std::path::PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}").into()
+    } else if let Some(p) = s.strip_prefix(r"\\?\") {
+        p.into()
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Why a reader could not be made.
+enum Open {
+    /// no decoder for this codec on this computer
+    NoDecoder,
+    Failed(Error),
+}
+
 /// A source reader for the clip, decoding to BGRA when `decode`, else putting out its samples as they are stored.
-fn reader(path: &Path, decode: bool) -> Result<IMFSourceReader, Error> {
+fn reader(path: &Path, decode: bool) -> Result<IMFSourceReader, Open> {
+    let fail = |e| Open::Failed(mf(e));
     unsafe {
         let mut attrs: Option<IMFAttributes> = None;
-        MFCreateAttributes(&mut attrs, 2).map_err(mf)?;
-        let attrs = attrs.ok_or_else(|| err("Media Foundation: no attributes"))?;
+        MFCreateAttributes(&mut attrs, 2).map_err(fail)?;
+        let attrs = attrs.ok_or_else(|| Open::Failed(err("Media Foundation: no attributes")))?;
         if decode {
             attrs
                 .SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)
-                .map_err(mf)?;
+                .map_err(fail)?;
             attrs
                 .SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)
-                .map_err(mf)?;
+                .map_err(fail)?;
         }
         let url = HSTRING::from(path.as_os_str());
         let r = MFCreateSourceReaderFromURL(&url, &attrs)
-            .map_err(|e| err(format!("{}: {}", path.display(), mf(e))))?;
+            .map_err(|e| Open::Failed(err(format!("{}: {}", path.display(), mf(e)))))?;
         if decode {
-            let t = MFCreateMediaType().map_err(mf)?;
+            let t = MFCreateMediaType().map_err(fail)?;
             t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
-                .map_err(mf)?;
+                .map_err(fail)?;
             t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
-                .map_err(mf)?;
-            r.SetCurrentMediaType(STREAM, None, &t)
-                .map_err(|e| err(format!("{}: no decoder: {}", path.display(), mf(e))))?;
+                .map_err(fail)?;
+            r.SetCurrentMediaType(STREAM, None, &t).map_err(|e| {
+                if e.code() == MF_E_TOPO_CODEC_NOT_FOUND {
+                    Open::NoDecoder
+                } else {
+                    Open::Failed(err(format!("{}: no decoder: {}", path.display(), mf(e))))
+                }
+            })?;
         }
         Ok(r)
     }
@@ -85,12 +112,19 @@ impl Backend for MediaFoundation {
 
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
         start()?;
+        let path = &plain(path);
+        // a codec this computer has no decoder for goes to ffmpeg
+        let decode = match reader(path, true) {
+            Ok(r) => r,
+            Err(Open::NoDecoder) => return super::ffmpeg::Ffmpeg::default().open_clip(path),
+            Err(Open::Failed(e)) => return Err(e),
+        };
         // the samples as stored: their times, read without decoding
-        let probe = reader(path, false)?;
-        let native = unsafe { probe.GetNativeMediaType(STREAM, 0) }.map_err(mf)?;
-        // degrees the picture is turned for showing, counterclockwise as the file says it (MFVideoRotationFormat)
-        let rotation = unsafe { native.GetUINT32(&MF_MT_VIDEO_ROTATION) }.unwrap_or(0);
-        let turn = ((360 - rotation % 360) / 90 % 4) as u8;
+        let probe = match reader(path, false) {
+            Ok(r) => r,
+            Err(Open::NoDecoder) => return Err(err("Media Foundation: no source")),
+            Err(Open::Failed(e)) => return Err(e),
+        };
         let mut samples = vec![];
         loop {
             let (mut flags, mut sample) = (0u32, None::<IMFSample>);
@@ -100,7 +134,7 @@ impl Backend for MediaFoundation {
                     .map_err(mf)?
             };
             if let Some(s) = sample {
-                let at = unsafe { s.GetSampleTime() }.unwrap_or(0) as f64 / TICKS;
+                let at = unsafe { s.GetSampleTime() }.unwrap_or(0);
                 let d = unsafe { s.GetSampleDuration() }.unwrap_or(0) as f64 / TICKS;
                 samples.push((at, d));
             }
@@ -111,16 +145,24 @@ impl Backend for MediaFoundation {
         if samples.is_empty() {
             return Err(err(format!("{} has no video frames", path.display())));
         }
-        // frame times from the first frame shown, as ffprobe's from the stream's start
-        let start = samples.iter().map(|s| s.0).fold(f64::INFINITY, f64::min);
-        let timing = timing_of(samples.into_iter().map(|(t, d)| (t - start, d)).collect());
-        let decode = reader(path, true)?;
+        // frame times from the first frame shown, as ffprobe's from the stream's start. Media Foundation truncates the
+        // file's own time base to 100 ns, so a frame exactly halfway between two stills (frame 2 of a 24 fps clip in a
+        // 30 fps film) would land under the mark and show a still early: a tick more puts every time at or past its own
+        let first = samples.iter().map(|s| s.0).min().unwrap_or(0);
+        let start = first as f64 / TICKS;
+        let timing = timing_of(
+            samples
+                .into_iter()
+                .map(|(t, d)| ((t - first + 1) as f64 / TICKS, d))
+                .collect(),
+        );
+        // the advanced video processor turns the picture upright itself (MF_MT_VIDEO_ROTATION): no turn is left to do
         let size = frame_size(&unsafe { decode.GetCurrentMediaType(STREAM) }.map_err(mf)?)?;
         Ok(Box::new(Clip {
             reader: decode,
             start,
             timing,
-            turn,
+            turn: 0,
             size,
             next: Some(0),
         }))
@@ -151,10 +193,20 @@ fn index_of(t: &[f64], at: f64) -> usize {
 
 impl Clip {
     fn seek(&mut self, index: usize) -> Result<(), Error> {
-        // to the frame's own time: the reader goes to the key frame before it and decodes from there
-        let at = ((self.timing.times[index] + self.start) * TICKS).round() as i64;
-        let pos = PROPVARIANT::from(at);
-        unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &pos) }.map_err(mf)?;
+        // to the frame's own time: the reader goes to the key frame before it and decodes from there. The source's
+        // duration leaves out the B-frame delay its sample times carry, so the last frames' times can be past it and
+        // be refused: then a second earlier, and so on (frames before the one asked for are skipped by their time)
+        let mut at = ((self.timing.times[index] + self.start) * TICKS).round() as i64;
+        loop {
+            let pos = PROPVARIANT::from(at);
+            match unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &pos) } {
+                Ok(()) => break,
+                Err(e) if e.code() == MF_E_INVALID_POSITION && at > 0 => {
+                    at = (at - TICKS as i64).max(0)
+                }
+                Err(e) => return Err(mf(e)),
+            }
+        }
         self.next = None;
         Ok(())
     }
