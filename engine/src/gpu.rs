@@ -121,6 +121,8 @@ pub struct Renderer {
     layers: [wgpu::RenderPipeline; 4],
     masked: [wgpu::RenderPipeline; 4],
     present: wgpu::RenderPipeline,
+    /// the present pass into [`FORMAT`], for [`Renderer::target`] textures, when the output is another format
+    present_target: Option<wgpu::RenderPipeline>,
     /// what blending happens in; sRGB unless set
     pub blend: Blend,
     /// working textures by depth (0 the frame, then a layer for each open push), kept at the frame's size
@@ -260,6 +262,8 @@ impl Renderer {
         let layers = blends.map(|b| pipeline(&with_layer, "layer_vs", "layer_fs", WORK, b));
         let masked = blends.map(|b| pipeline(&with_mask, "layer_vs", "masked_fs", WORK, b));
         let present = pipeline(&with_layer, "present_vs", "present_fs", output, None);
+        let present_target = (output != FORMAT)
+            .then(|| pipeline(&with_layer, "present_vs", "present_fs", FORMAT, None));
         Self {
             device,
             queue,
@@ -270,6 +274,7 @@ impl Renderer {
             layers,
             masked,
             present,
+            present_target,
             blend: Blend::Srgb,
             stack: vec![],
             stack_size: (0, 0),
@@ -304,6 +309,16 @@ impl Renderer {
 
     /// Draws a frame into `view` (a texture of the frame's size in [`FORMAT`]) and submits it.
     pub fn draw(&mut self, prims: &Prims, view: &wgpu::TextureView) {
+        self.draw_into(prims, view, false);
+    }
+
+    /// Draws a frame into a [`Renderer::target`] texture (in [`FORMAT`]), whatever the output format: for reading
+    /// back from a renderer that presents to a surface.
+    pub fn draw_target(&mut self, prims: &Prims, view: &wgpu::TextureView) {
+        self.draw_into(prims, view, true);
+    }
+
+    fn draw_into(&mut self, prims: &Prims, view: &wgpu::TextureView, target: bool) {
         let (w, h) = (prims.width, prims.height);
         let full = [0.0, 0.0, w as f32, h as f32];
         let (mut boxes, mut paths, mut layers) = (vec![], vec![], vec![]);
@@ -606,7 +621,10 @@ impl Renderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        rp.set_pipeline(&self.present);
+        rp.set_pipeline(match (&self.present_target, target) {
+            (Some(p), true) => p,
+            _ => &self.present,
+        });
         rp.set_bind_group(0, group, &[]);
         rp.set_bind_group(1, &self.stack[0].1, &[]);
         rp.draw(0..3, 0..1);

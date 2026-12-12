@@ -49,6 +49,9 @@ cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engi
 wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
 node engine/web/check.ts --out engine/out --frames 0,60,119 --play 5
 node engine/web/serve.ts --out engine/out           # then open http://localhost:5190/?play
+# a source compiled and sampled in Wasm, against the native build's PNGs in engine/out/gpu
+node engine/web/check.ts --source stdlib.tsx --out engine/out --frames 0,45 --play 5
+#   then http://localhost:5190/?source=field.tsx&play
 ```
 
 With no GPU, wgpu needs a software Vulkan driver (`apt install mesa-vulkan-drivers`, lavapipe); headless Chromium
