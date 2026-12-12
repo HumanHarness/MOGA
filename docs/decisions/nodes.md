@@ -153,7 +153,7 @@ MCP and HTTP. `T` timeline, `P` parameter panel, `G` graph view, `A` an agent's 
 | ------------------------------------------ | --------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------- |
 | New layer (text, shape, adjustment)        | T         | `add_elements`                                               | as the timeline                                                                         | kind, playhead                |
 | Add a node (内容 ＋, 效果 ＋, graph ＋)    | T P G     | `add_nodes { element, kind, after?, values? }`               | the layer's initial state lacks the stage; a locked layer                               | kind of the layer's catalogue |
-| Delete nodes                               | T P G     | `delete_nodes { element, nodes }`                            | locked                                                                                  | 1–3 nodes                     |
+| Delete nodes                               | T P G     | `delete_nodes { element, nodes }`                            | locked; a consumer's port would be left short (`node-arity`, names it)                  | 1–3 nodes                     |
 | Rename a node                              | T P G     | `rename_node { element, node, to }`                          | taken id; references to it are renamed in the same write                                | name                          |
 | Connect (drag an output onto an input)     | G         | `link_nodes { element, from, to, port, at? }`                | `node-type`, `node-cycle`, `node-arity` (a single port is replaced, not refused)        | a pair, a port                |
 | Disconnect (× on a chip, Delete on a wire) | P G T     | `unlink_nodes { element, from, to, port }`                   |                                                                                         | a wire                        |
@@ -199,6 +199,20 @@ Selection is one of: nothing, one layer, several layers, one node, one value (ro
 | One node  | layer › node, kind, output type; its inputs as chips, its values, its upstream nodes, its place in the stacking                                 | the layer's graph, the node's box marked                              |
 | Keyframes | n keyframes: value, time (one), ease for all; delete, go to                                                                                     | unchanged                                                             |
 | One wire  | unchanged                                                                                                                                       | the wire marked; Delete disconnects                                   |
+
+**States of a node, and what each allows.** A node is in exactly one of these, read from the document; the Studio's
+pick and hold sit on top of it. The monkey's catalogue enables an action only in the states listed here, and checks
+that the same action in any other state is refused with its reason and changes nothing.
+
+| State          | When                                                      | Allows                                                                                                   | Refuses (says why)                                                      |
+| -------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Drawn          | a stage-1 node no other node takes; or a stage-3 node     | every operation of [§6](#actions); as a source of `link_nodes`; `order_nodes` changes stacking           |                                                                         |
+| Taken          | another node's port holds it (it is not drawn on its own) | as Drawn; `unlink_nodes` makes it Drawn; drop onto Draw                                                  | `order_nodes` below a consumer (the write moves it up instead)          |
+| Holding a port | its port holds the inputs it needs                        | as Drawn; `link_nodes` into a port that takes several                                                    | `delete_nodes` or `unlink_nodes` of an input that leaves the port short |
+| Broken         | its layer has an error of [§5](#lint) that names it       | every operation that could fix it: `set_param`, `link_nodes`, `unlink_nodes`, `order_nodes`, delete, TSX | nothing more than Drawn; it draws nothing, nor does its layer           |
+| Falling back   | one of its values has `value-kind` or `value-range`       | as Drawn; that value draws its default until set again                                                   |                                                                         |
+| Locked         | its layer is locked                                       | picking, opening, reading; `place_nodes` (a place is not the document)                                   | every write to the TSX: says the layer is locked                        |
+| Gone           | deleted here or by another copy while picked or held      | nothing; the pick drops it                                                                               | every operation naming it: says it was deleted                          |
 
 A gesture in the graph view goes through the held states of the timeline (idle → holding → writing → settling): a box
 dragged, a wire dragged from an output (while held, the inputs that would take it are marked and the others dimmed;
@@ -248,7 +262,91 @@ After every operation, and after every file an agent writes that passes lint:
   error stays inside its layer).
 - **Studio tests.** Each state of [§7](#states) in `studio/test/`, light and dark.
 
-## 10. Open
+## 10. What ships, in order
+
+<a id="tracer-bullets"></a>
+
+Each step is one pull request into `feature/wgpu`, cut end to end so it can be seen working: the format, the engine,
+the operation and the Studio where the step has them, with its rows in [§6](#actions), its states in [§7](#states),
+its invariants in [§8](#invariants) and its checks in [§9](#checks) added in the same pull request. A step is done when
+its checks pass and it is merged; the next starts from there. The foundation comes first (TB1–TB6), then the panels
+(TB7–TB14), then the Studio monkey over all of it (TB15).
+
+**Foundation: the document, its lint and its sync.**
+
+- **What ships first (TB1).** `<Layer>` in the [TSX format](tsx-format.md) and the engine (`engine/src/format.rs`): a
+  layer of vector state holds stage-1 nodes, draws them in source order, and has the transform, matte and blend of any
+  element on its tag. The Studio lists it as an element, with its nodes as rows under it. Lint `layer-holds` and
+  `id-duplicate`. Checks: the format's tests, a fixture composition with layers whose frames equal the same shapes
+  written as a `Group`, and the TSX round trip of `core/tsx-tree.ts`.
+- **Then (TB2).** `in={[ref("a"), ref("b")]}` on the path combiners (`Union`, `Intersect`, `Subtract`, `Xor`), `Morph`
+  and `Trim`: a node another takes is not drawn on its own; Draw is the nodes no other node takes, in source order.
+  The engine reads the node table of [§4](#node-catalogue) for every port's type and count. Lint `node-missing`,
+  `node-type`, `node-arity`, `node-cross-layer`, `node-cycle`, `node-order`, `draws-nothing`, `unused`. Nested inputs
+  (today's `<Union><Rect /><Ellipse /></Union>`) still compile, and `engine/convert.ts` rewrites them to `in` with the
+  same frames. Checks: a test per lint code, its message and its fix; every fixture converted draws the same frames;
+  `N1`–`N5` as functions the monkey will call; the table test of [§9](#checks).
+- **Then (TB3).** An error stops only its layer: the engine skips a layer with an error of [§5](#lint) and draws the
+  rest; an attribute error draws that attribute's default. The Studio marks the layer's row and timeline bar and lists
+  the message. Checks: the oracle that an error in one layer leaves every other layer's frames as they were (`N8`);
+  `formal/node-lint/` with TLC, checking `N1`–`N5` and `N8` over operations and agent writes on a small graph, each
+  invariant with a config that takes its guard out and must fail.
+- **Then (TB4).** The node operations: `set_param { node }`, `add_nodes`, `delete_nodes`, `rename_node`,
+  `link_nodes`, `unlink_nodes`, `order_nodes`, in `core/operation-rpc.ts` and from the CLI, MCP and HTTP. Each writes
+  the TSX through `core/tsx-tree.ts` (an input above its consumer, references renamed with the node), is one undo step,
+  is refused as [§6](#actions) says, and syncs as a patch like every other operation. Checks: every row of
+  [§6](#actions) in `test/monkey/catalogue.ts`, enabled by the states of [§7](#states); the document monkey with
+  `N1`–`N6` and `N9`; the oracles of linking and unlinking; the live-sync model and stress test
+  ([`verify-live-sync`](../../.agents/skills/verify-live-sync/SKILL.md)) with node operations from two copies at once.
+- **Then (TB5).** graph.json: `place_nodes` writes a box's place and the frames a person draws, one file beside the
+  composition, synced, one undo step, never in a frame key; a deleted node's place goes with it; a node with no place
+  is placed by the auto layout of the [graph view](graph-view.md) and keeps it once moved. Checks: `N7`; the oracle that
+  moving a box changes no frame; the monkey's undo of a place.
+- **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue): `Repeat`, `Row`
+  and `Column` with `in` (their nested form converted as in TB2); `Emitter`, `Solver`, `Instances`; the stage-3 nodes
+  (`Grade`, `Blur`, `Glow`, `Shadow`, `Displace` with `map`, `Shader`) inside a layer, which reach the engine's picture
+  passes and so are cut with the engine's own work there. Each adds its table rows, its lint tests, its catalogue
+  entries and a fixture.
+
+**The panels: as the [mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23) draws them.**
+
+- **Then (TB7).** The tab column (layout A): a layer's row opens its nodes under it and a node's row its values, each
+  value one row with its ◇ and its field, keyed-only and all chips, as `ElementValues` does for an element now. Every
+  value of [§2](#kinds-of-value) has its field (number scrub, pair, colour with an off state, choice, switch, text, reference
+  chips, source). Studio tests for each kind, light and dark.
+- **Then (TB8).** The keyframe row over the play bar takes node values: a chip per value with keyframes, its keyframes
+  drawn in its colour and dragged to move them (`move_keyframes { node }`), a press taking the playhead there; changing
+  a keyed value at the playhead adds a keyframe there from every view.
+- **Then (TB9).** The timeline opens a layer into its nodes and a node into its values (a key row each), with the
+  timeline's picks, drags and popovers reaching `node`. Checks: the timeline's monkey and TLC configs run with node rows.
+- **Then (TB10).** The graph view, reading: a panel beside the timeline drawing the picked layer's boxes at their
+  places, a wire per reference, the Draw box with its stacking, ports coloured by type; the composition's graph when
+  nothing is picked; a press picks the node everywhere (the shared pick of [§7](#states)). Checks: Studio tests for
+  each selection of the table in [§7](#states).
+- **Then (TB11).** The graph view, writing: a box dragged (`place_nodes`), a wire dragged from an output with the
+  inputs that take it marked and the rest dimmed (`link_nodes`, the refusal said beside the pointer), a wire deleted, a
+  node added from the menu, zoom and scroll with the edge scrolling a held drag, frames drawn, moved with what they
+  hold, resized, named and deleted. Checks: `formal/graph-held/` with TLC (`OneWritePerRelease`, `NoSilentOverwrite`,
+  `RefusedLinkChangesNothing`, each with a config that must fail); the graph's actions in the catalogue.
+- **Then (TB12).** The code panel: the composition's TSX read only, highlighted, its lines picking what they write and
+  the pick showing its lines, the lines a write changed flashed once. Checks: a press on every line of each fixture
+  picks the element or node that line writes.
+- **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, only the transform they
+  share, 混合 where they differ, a drag adding the same amount to each in one write.
+- **Then (TB14).** Layout B: the properties panel, a column of its own with the same rows as TB7–TB13, and the
+  setting that switches between A and B (A by default), kept per device.
+
+**Then (TB15).** The Studio-level monkey of [§9](#checks) on the web target over both layouts: the heap after a forced
+collection, the graph view's DOM nodes and listeners, and each step's time at 200 nodes in a layer, for thousands of
+steps per run in CI's nightly job.
+
+Quality of life, each in the step whose panel it belongs to: Delete and ⌘D on boxes and rows; ⌘G draws a frame around
+the picked boxes; F frames the pick in the graph view; Tab on a picked box opens the add menu with its output as the
+input; a wire dropped on empty space opens that menu too, filtered to the nodes that take it; a value scrubbed with
+Shift moves in tens and with Alt in tenths; double-click on a box's title renames it; a hover on a refused port says
+why before the drop.
+
+## 11. Open
 
 - Whether a node may feed two consumers (allowed above; Houdini allows it, After Effects' shape groups do not).
 - Whether `order_nodes` should refuse instead of moving an input up when the order would break.
