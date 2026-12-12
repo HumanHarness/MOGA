@@ -64,8 +64,7 @@ export const dropPicked = (d: PickedDrag) => held().commit(pickedHeld(d).key);
 export const cancelPicked = (d: PickedDrag) => held().cancel(pickedHeld(d).key);
 
 /** The picked keyframes eased with `ease` into each (the floating toolbar's ease), one change. */
-export function easePicked(ease: unknown, w = here()) {
-  const picked = keyPicked();
+export function easePicked(ease: unknown, w = here(), picked: ReadonlySet<string> = keyPicked()) {
   const r = rows();
   if (!picked.size || !r) return;
   const base = r.version ? { base: r.version } : {};
@@ -76,11 +75,10 @@ export function easePicked(ease: unknown, w = here()) {
 }
 
 /** Delete with keyframes picked on the timeline: they go, one change. False when none are picked. */
-export function deletePickedKeys(w = here()): boolean {
-  const picked = keyPicked();
+export function deletePickedKeys(w = here(), picked: ReadonlySet<string> = keyPicked()): boolean {
   const r = rows();
   if (!picked.size || !r) return false;
-  keyPicked.set(new Set());
+  keyPicked.set(new Set([...keyPicked()].filter((id) => !picked.has(id))));
   const base = r.version ? { base: r.version } : {};
   void rpc('delete_keyframes', { composition: composition(), keys: keysInput(picked, r.fps), ...base }, w).then(
     () => w.run(refresh),

@@ -198,7 +198,32 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.layout('id:timeline-key-box')).toBeNull();
     await app.wait(400);
     await app.screenshot(out(`timeline-panel-key-box-${colorScheme}`));
-    for (let i = 0; i < 4; i++) {
+    // resting on the first keyframe opens its popover; a value typed there is written on that keyframe, whatever the
+    // playhead, and its delete takes that keyframe alone out
+    expect(app.layout('id:timeline-key-popover')).toBeNull();
+    await app.hover('id:timeline-key-intro-scale-1');
+    await app.waitFor('id:timeline-key-pop-ease', { timeout: 3000 });
+    await app.wait(300);
+    await app.screenshot(out(`timeline-panel-key-popover-ease-${colorScheme}`));
+    // the first keyframe has nothing to ease from: no ease
+    await app.hover('id:timeline-key-intro-scale-0');
+    await app.wait(1200);
+    expect(app.layout('id:timeline-key-popover')).not.toBeNull();
+    expect(app.layout('id:timeline-key-pop-ease')).toBeNull();
+    await app.press('id:timeline-key-pop-value');
+    await app.waitFor('id:timeline-key-pop-value-input', { timeout: 3000 });
+    for (let i = 0; i < 6; i++) await app.keyboard.press('backspace');
+    await app.type('id:timeline-key-pop-value-input', '2');
+    await app.submit('id:timeline-key-pop-value-input');
+    await app.wait(2000);
+    expect(app.texts().some((t) => /^2(\.00?)?$/.test(t))).toBe(true);
+    await app.screenshot(out(`timeline-panel-key-popover-${colorScheme}`));
+    await app.press('id:timeline-key-pop-delete');
+    await app.wait(2000);
+    expect(app.layout('id:timeline-key-popover')).toBeNull();
+    expect(app.layout('id:timeline-key-intro-scale-0')).not.toBeNull();
+    expect(app.layout('id:timeline-key-intro-scale-1')).toBeNull();
+    for (let i = 0; i < 6; i++) {
       await app.keyboard.press('mod+z');
       await app.wait(1500);
     }

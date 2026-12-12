@@ -681,3 +681,13 @@ timeline.close_values:
   de: 'Werte ausblenden'
   fr: 'Masquer ses valeurs'
   pt: 'Ocultar os valores'
+timeline.key_delete_one:
+  en: 'Delete this keyframe'
+  zh: '删除这个关键帧'
+  zh-Hant: '刪除這個關鍵影格'
+  ja: 'このキーフレームを削除'
+  ko: '이 키프레임 삭제'
+  es: 'Quitar este fotograma clave'
+  de: 'Diesen Keyframe löschen'
+  fr: 'Supprimer cette image clé'
+  pt: 'Remover este quadro-chave'

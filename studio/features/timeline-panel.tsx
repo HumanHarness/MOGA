@@ -30,7 +30,7 @@ import { secondPress } from './double-press';
 import { pickLayer } from './feedback';
 import { cancelEdge, dropEdge, edgeDraft, holdEdge, type EdgeDrag } from './held-timing';
 import { iconOfTrack, trackLabel } from './labels';
-import { KeyChip, KeyHeader, KeyLane, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
+import { KeyChip, KeyHeader, KeyLane, KeyPopover, KeyToolbar, keyRowsOf, laneSlotOf, toggleOpen } from './timeline-keys';
 import { keyBox } from './held-picked';
 import type { LaneSlot } from './key-pick';
 import { TimeRuler } from './timeline-ruler';
@@ -163,6 +163,7 @@ function TimelinePane() {
                 <If when={box()}>
                   <View class="absolute rounded-(--radius-xs) bg-primary/15" style={{ ...box()!, pointerEvents: 'none' }} testID="timeline-key-box" />
                 </If>
+                <KeyPopover x={x} />
               </View>
             </View>
           </Scroll>
