@@ -858,6 +858,8 @@ impl Painter {
                     stroke,
                     stroke_width,
                     glyphs,
+                    mark_line,
+                    unit_origin_y,
                 } => {
                     tally.items += 1;
                     let outlined = stroke
@@ -903,6 +905,8 @@ impl Painter {
                         tabular: *tabular,
                         stroke: outlined.map(|c| (c, *stroke_width)),
                         glyphs: glyphs.as_deref(),
+                        mark_line: mark_line.unwrap_or(1.0),
+                        unit_origin_y: *unit_origin_y,
                     };
                     self.text(&mut out, &mut tally, parent, place, style);
                 }
@@ -1066,6 +1070,8 @@ impl Painter {
             tabular: *tabular,
             stroke: None,
             glyphs: None,
+            mark_line: 1.0,
+            unit_origin_y: None,
         };
         let shown = match typed.map(|n| n.max(0.0)) {
             Some(n) if !hold => {
@@ -1167,6 +1173,7 @@ impl Painter {
             // the marked run's underline on this line: under its glyphs, from its start for its share of the run
             if let Some((range, mark, k)) = &s.mark
                 && *k > 0.0
+                && s.mark_line > 0.0
             {
                 let (mut x0, mut x1, mut foot) = (f64::MAX, f64::MIN, 0.0f64);
                 for item in line.items() {
@@ -1191,7 +1198,7 @@ impl Painter {
                     let bottom = foot + 0.04 * em;
                     let bar = kurbo::Rect::new(
                         x0,
-                        bottom - 0.09 * em,
+                        bottom - 0.09 * em * s.mark_line,
                         x0 + (x1 - x0) * *k as f64,
                         bottom,
                     );
@@ -1296,6 +1303,7 @@ impl Painter {
                     }
                     let mut blur = 0.0f32;
                     let mut masked = false;
+                    let mut turn: Option<(f64, f64, f64)> = None;
                     if let Some(&(byte, adv)) = starts.get(gi)
                         && let Some(look) = unit_of
                             .get(byte)
@@ -1303,8 +1311,21 @@ impl Painter {
                             .flatten()
                             .and_then(|u| s.units.get(u))
                     {
-                        // scaled about the middle of its advance, half way up the em box
-                        let (cx, cy) = (adv as f64 / 2.0, -(s.size as f64) * 0.35);
+                        // scaled about the middle of its advance, half way up the em box (or at its origin down the
+                        // line's box)
+                        let cy = match s.unit_origin_y {
+                            Some(o) => {
+                                let lm = line.metrics();
+                                let (top, foot) =
+                                    (lm.block_min_coord as f64, lm.block_max_coord as f64);
+                                top + o * (foot - top) - g.y as f64
+                            }
+                            None => -(s.size as f64) * 0.35,
+                        };
+                        let cx = adv as f64 / 2.0;
+                        if let Some(deg) = look.rotate_x.filter(|d| d.abs() > 1e-6) {
+                            turn = Some((cx, cy, deg.to_radians()));
+                        }
                         at = at
                             * Affine::translate((cx, cy + look.dy))
                             * Affine::scale(look.scale)
@@ -1345,6 +1366,13 @@ impl Painter {
                         _ => run_brush,
                     };
                     let hollow = brush[3] <= 0.0;
+                    // a unit turned in depth: its outline seen through perspective(6em) from in front of its origin
+                    let outline = match turn {
+                        Some((cx, cy, a)) => {
+                            Arc::new(turned(&outline, cx, cy, a, 6.0 * s.size as f64))
+                        }
+                        None => outline,
+                    };
                     let mut f = if hollow {
                         (0, 0)
                     } else {
@@ -1699,6 +1727,34 @@ struct TextStyle<'a> {
     stroke: Option<(Rgba, f64)>,
     /// what a unit's `glyph` picks from
     glyphs: Option<&'a str>,
+    /// the mark's underline thickness, times its own
+    mark_line: f64,
+    /// where a unit scales and turns about, down its line's box
+    unit_origin_y: Option<f64>,
+}
+
+/// A path turned `a` radians about the horizontal line through (cx, cy) and seen from `p` in front of that point (CSS
+/// `perspective(p) rotateX(a)` with its origin there): each point moved, its curves kept as curves.
+fn turned(path: &BezPath, cx: f64, cy: f64, a: f64, p: f64) -> BezPath {
+    let (sin, cos) = a.sin_cos();
+    let map = |q: Point| {
+        let (x, y) = (q.x - cx, q.y - cy);
+        // CSS's rotateX, y down and z towards the eye: a positive turn tips the top away
+        let z = y * sin;
+        let k = p / (p - z).max(p * 0.05);
+        Point::new(cx + x * k, cy + y * cos * k)
+    };
+    let mut out = BezPath::new();
+    for el in path.elements() {
+        out.push(match *el {
+            PathEl::MoveTo(a) => PathEl::MoveTo(map(a)),
+            PathEl::LineTo(a) => PathEl::LineTo(map(a)),
+            PathEl::QuadTo(a, b) => PathEl::QuadTo(map(a), map(b)),
+            PathEl::CurveTo(a, b, c) => PathEl::CurveTo(map(a), map(b), map(c)),
+            PathEl::ClosePath => PathEl::ClosePath,
+        });
+    }
+    out
 }
 
 /// A character's glyph in a face, and its advance at `size` px: none when the face has no glyph for it.

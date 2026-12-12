@@ -186,6 +186,13 @@ pub enum Item {
         /// the characters a unit's `glyph` picks from
         #[serde(default, skip_serializing_if = "Option::is_none")]
         glyphs: Option<String>,
+        /// how thick the mark's underline is, times its own (0: a run coloured with no line); 1 unless set
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mark_line: Option<f64>,
+        /// where a unit scales and turns about, down its line's box (0 its top, 1 its foot); none: 0.35 em above the
+        /// baseline
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit_origin_y: Option<f64>,
     },
     /// A picture file in a w × h box, as the stage's `.layer.image` shows it: its `fill` under it, the picture inside
     /// the border fitted as CSS `object-fit` says (`fit`: cover unless set), corners rounded by `radius`, the `stroke`
@@ -339,4 +346,7 @@ pub struct UnitLook {
     /// -1 its own character, -2 nothing; none: its own
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glyph: Option<i32>,
+    /// turned about the horizontal line through its origin, in degrees (CSS rotateX, seen through perspective(6em))
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotate_x: Option<f64>,
 }

@@ -1615,6 +1615,8 @@ const TEXT: &[Spec] = &[
     p("mark", Type::String, false, None),
     p("markColor", Type::Color, false, None),
     p("markProgress", Type::Number, true, Some((0.0, 1.0))),
+    // how thick its line is, times its own: 0 colours the run with no line
+    p("markLine", Type::Number, true, Some((0.0, 10.0))),
     // its width on the face's wdth axis, in % (CSS font-stretch)
     p("stretch", Type::Number, true, Some((25.0, 400.0))),
     // figures all one width (CSS font-variant-numeric: tabular-nums)
@@ -1628,6 +1630,10 @@ const TEXT: &[Spec] = &[
     // own character, -2 nothing
     p("glyphs", Type::String, false, None),
     p("unitGlyph", Type::Number, true, None),
+    // each unit turned about the horizontal line through its origin, in degrees (a flip in), through perspective(6em)
+    p("unitRotateX", Type::Number, true, None),
+    // where each unit scales and turns about, down its line's box: 0 its top, 1 its foot
+    p("unitOriginY", Type::Number, false, Some((-2.0, 3.0))),
 ];
 const COMP: &[Spec] = &[
     p("width", Type::Number, false, Some((1.0, 16384.0))),
@@ -3591,7 +3597,11 @@ impl Compiler<'_, '_> {
                     .position(|d| d.name == id.name.as_str())
                     .unwrap();
                 let d = &self.scope[k];
-                if d.ty != spec.ty && !(spec.ty == Type::String && d.ty == Type::Color) {
+                // a string parameter may be SVG path data (`d={mark}`), checked when an instance gives it
+                if d.ty != spec.ty
+                    && !(spec.ty == Type::String && d.ty == Type::Color)
+                    && !(spec.ty == Type::PathData && d.ty == Type::String)
+                {
                     self.type_error(
                         id.span,
                         spec,
@@ -5765,7 +5775,18 @@ impl Node {
                             Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
                         }
                         Param::Arg(i) => {
-                            Param::Fixed(Value::Str(texts.get(*i).cloned().unwrap_or_default()))
+                            let v = texts.get(*i).cloned().unwrap_or_default();
+                            let path = specs(Some(self.kind))
+                                .iter()
+                                .any(|s| s.name == *k && s.ty == Type::PathData);
+                            match path.then(|| BezPath::from_svg(&v)) {
+                                Some(Ok(p)) => Param::Fixed(Value::Path(Arc::new(p), path_key(&v))),
+                                Some(Err(_)) => Param::Fixed(Value::Path(
+                                    Arc::new(BezPath::new()),
+                                    path_key(""),
+                                )),
+                                None => Param::Fixed(Value::Str(v)),
+                            }
                         }
                         v => v.clone(),
                     };
@@ -5873,6 +5894,7 @@ impl Node {
             "unitBlur",
             "unitWeight",
             "unitGlyph",
+            "unitRotateX",
         ]
         .iter()
         .any(|k| matches!(self.prop(k), Some(Param::Expr(p)) if p.uses_u));
@@ -5892,6 +5914,10 @@ impl Node {
                         .props
                         .contains_key("unitWeight")
                         .then(|| self.num("unitWeight", at, 700.0)),
+                    rotate_x: self
+                        .props
+                        .contains_key("unitRotateX")
+                        .then(|| self.num("unitRotateX", at, 0.0)),
                     glyph: self
                         .props
                         .contains_key("unitGlyph")
@@ -6664,6 +6690,12 @@ impl Node {
             stroke: self.color("stroke", t),
             stroke_width: self.num("strokeWidth", t, 1.0).max(0.0),
             glyphs: self.str("glyphs").filter(|g| !g.is_empty()),
+            mark_line: self
+                .prop("markLine")
+                .map(|_| self.num("markLine", t, 1.0).max(0.0)),
+            unit_origin_y: self
+                .prop("unitOriginY")
+                .map(|_| self.num("unitOriginY", t, 0.5)),
         }
     }
 
@@ -8914,6 +8946,36 @@ export default (
             .unwrap()
             .num("h", At::default(), 0.0);
         assert_eq!(h, 2.0);
+    }
+
+    #[test]
+    fn a_string_parameter_draws_as_path_data() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "logo.tsx",
+                r##"export const params = { mark: { type: "string", default: "M0 0 L10 0 L10 10 Z" } };
+export default () => (<Path id="p" d={mark} fill="#000" />);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Logo from "./logo.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Logo id="a" />
+    <Logo id="b" mark="M0 0 L40 0 L40 40 L0 40 Z" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let width = |i: usize| match comp.nodes[i].children[0].props.get("d") {
+            Some(Param::Fixed(Value::Path(p, _))) => kurbo::Shape::bounding_box(&**p).width(),
+            other => panic!("path data, not {other:?}"),
+        };
+        assert_eq!((width(0), width(1)), (10.0, 40.0));
     }
 
     #[test]
