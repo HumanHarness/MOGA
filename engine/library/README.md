@@ -43,10 +43,10 @@ written `light-dark(a, b)`.
 
 ## What waits
 
-- `callouts/`: `chapter-card`. `marker-text` waits for a text's marked runs to be measured (several marks, and where
-  each falls once the line wraps); `arrow-note` for a path drawn from expressions (a curve between two points that
-  move); `step-flow` and `hub-spokes` for list parameters.
+- `callouts/`: `chapter-card`, `hub-spokes`. `marker-text` waits for a text's marked runs to be measured (several
+  marks, and where each falls once the line wraps); `arrow-note` for a path drawn from expressions (a curve between two
+  points that move); `step-flow` for reading one list's item by another's index (its steps' titles and notes).
 - `data-motion/`: `ring-stat`, `unit-grid`, `count-up` (numbers to two places: `digits` is a literal). `bar-chart`,
-  `line-chart` and `dumbbell-chart` wait for list parameters.
+  `line-chart` and `dumbbell-chart` wait for numbers read from a list's items.
 - Every pack's stage CSS sets `font-variant-numeric: tabular-nums`, which in Google Sans Flex changes letters' widths
   too; until `<Text>` takes it, text set in these packs reads a little narrower than the stage's.

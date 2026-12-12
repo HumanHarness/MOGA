@@ -899,6 +899,16 @@ const renamed: Record<string, Record<string, string>> = {
   'count-up': { start: 'delay' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
+/** A prop the stage takes as one string and the component's TSX as a list: "Figma, Slack" as ["Figma", "Slack"]. */
+const listed: Record<string, Record<string, (v: unknown) => string[]>> = {
+  'hub-spokes': {
+    items: (v) =>
+      String(v ?? '')
+        .split(/,|\n/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+  },
+};
 const valued: Record<string, Record<string, (v: unknown) => string>> = {
   'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` },
   // the stage uppercases it with CSS (text-transform)
@@ -931,7 +941,7 @@ function libraryComponent(
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
       const raw = a(n0, k);
-      const v = Array.isArray(raw) ? raw.map(String) : null;
+      const v = Array.isArray(raw) ? raw.map(String) : raw == null ? null : (listed[tag]?.[d.name]?.(raw) ?? null);
       if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
       continue;
     }
