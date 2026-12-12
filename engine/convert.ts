@@ -484,6 +484,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'taste-card') tasteCard(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'web-preview') webPreview(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'studio-window') studioWindow(w, l, depth, place, P, n0, n1, t0);
       else why(`component <${p0.tag}>`);
       break;
     }
@@ -1076,6 +1077,320 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
   );
   L(3, '</Group>');
   L(2, '</Group>');
+  L(1, '</Group>');
+  L(0, '</Group>');
+}
+
+/** A circle of radius r about (cx, cy) as a path, starting at its top and going clockwise (as a ring's progress). */
+const circlePath = (cx: number, cy: number, r: number) => `M${cx} ${cy - r}a${r} ${r} 0 1 1 0 ${2 * r}a${r} ${r} 0 1 1 0 ${-2 * r}`;
+
+/**
+ * A <studio-window> from basics, as its component.js draws it: a device seen from its top edge (a dark bezel round a
+ * green screen) holding six reference pictures, each scanned in turn as `progress` goes 0 → 1, with a sweep, corner
+ * brackets and chips of the colours and the design token found. The black island on top opens (`open`); with `call`
+ * 1 it shows a film arriving (avatar, dismiss, accept), at work Kiko (who lands in it as `kiko` goes 0 → 1, `dent`
+ * squashing the island) reads behind its glasses, with a label, the colours found so far and a progress ring.
+ * The screen's linear gradient and the last picture's radial one are drawn as blurred glows over a flat fill.
+ */
+function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const fps = w.c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const s = (k: string) => String(a(n0, k) ?? '');
+  const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const back = (x: number) => {
+    x = clamp(x);
+    return 1 + 2.9 * (x - 1) ** 3 + 1.9 * (x - 1) ** 2;
+  };
+  const A = (name: string, f: (n: number) => number, fallback?: number) => attr(name, f, n0, n1, fps, t0, fallback) ?? '';
+  const L = (d: number, line: string) => w.line(depth + d, line);
+  const GREEN = '#3ddc84';
+  const W = Number(P(n0).w) || 1200,
+    H = Number(P(n0).h) || 900;
+  const R = W * 0.165,
+    PAD = W * 0.038;
+  const SW = W - 2 * PAD,
+    SH = H - PAD;
+  const tl = (n: number) => n / fps - t0;
+  const open = (n: number) => clamp(Number(a(n, 'open')) || 0, 0, 1.2);
+  const ih = (n: number) => W * (0.05 + 0.14 * open(n)),
+    iw = (n: number) => W * (0.2 + 0.65 * open(n));
+  const dent = (n: number) => Number(a(n, 'dent')) || 0;
+  const kv = (n: number) => clamp(Number(a(n, 'kiko')) || 0),
+    call = (n: number) => clamp(Number(a(n, 'call')) || 0);
+  const show = (n: number) => clamp((open(n) - 0.8) / 0.2);
+  const prog = (n: number) => clamp(Number(a(n, 'progress')) || 0);
+  const busy = (n: number) => kv(n) * (1 - call(n)) * (prog(n) < 1 ? 1 : 0);
+  const SHOTS = 6;
+  const found = (n: number, i: number) => back((prog(n) * SHOTS - i - 0.7) / 0.3);
+  w.missing.push({ id: l.id, why: 'studio-window gradients drawn as glows' });
+
+  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  // the bezel, lit along its top edge
+  const top = `radiusBottomLeft={0} radiusBottomRight={0}`;
+  L(2, `<Rect id="rim" x={${num(W / 2)}} y={${num(H / 2)}} w={${num(W)}} h={${num(H)}} radius={${num(R)}} ${top} fill="#3a3c40" />`);
+  L(2, `<Rect id="bezel" x={${num(W / 2)}} y={${num(H / 2 + 1)}} w={${num(W)}} h={${num(H - 2)}} radius={${num(R)}} ${top} fill="#1b1d1f" />`);
+  L(2, `<Row id="screen" x={${num(W / 2)}} y={${num(PAD + SH / 2)}} w={${num(SW)}} h={${num(SH)}} radius={${num(R - PAD)}} ${top} fill="#19815c" clip>`);
+  L(3, `<Group id="glass" w={${num(SW)}} h={${num(SH)}}>`);
+  L(4, `<Ellipse id="light" x={0} y={0} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#1fa16c" blur={${num(SW * 0.12)}} />`);
+  L(4, `<Ellipse id="shade" x={${num(SW)}} y={${num(SH)}} w={${num(SW * 1.1)}} h={${num(SH * 0.9)}} fill="#12684a" blur={${num(SW * 0.12)}} />`);
+
+  // the pictures, three across
+  const gx = W * 0.06,
+    gy = W * 0.245,
+    gap = W * 0.026;
+  const cw = (SW - 2 * gx - 2 * gap) / 3,
+    chh = (cw * 9) / 16;
+  const fs = W * 0.019;
+  type Shape = [number, number, number, number, string, number | 'pill' | 'top', string?];
+  const PICTURES: Shape[][] = [
+    [[0.44, 0.4, 0.12, 0.22, '#08090a', 0.3]],
+    [
+      [0.18, 0.3, 0.3, 0.1, '#08090a', 3],
+      [0.52, 0.28, 0.22, 0.14, '#0f9d63', 'pill'],
+      [0.44, 0.56, 0.12, 0.22, '#08090a', 0.3],
+    ],
+    [
+      [0.24, 0.4, 0.52, 0.7, '#19815c', 'top'],
+      [0.38, 0.46, 0.24, 0.09, '#000', 'pill'],
+    ],
+    [
+      [0.14, 0.26, 0.56, 0.16, '#0f9d63', 'pill'],
+      [0.14, 0.48, 0.46, 0.16, '#ececee', 'pill'],
+      [0.48, 0.7, 0.38, 0.14, '#000', 'pill'],
+    ],
+    [
+      [0.22, 0.24, 0.56, 0.56, '#fff', 6, '#e3e5ea'],
+      [0.28, 0.34, 0.3, 0.06, '#d5d6d7', 3],
+    ],
+    [[0.3, 0.44, 0.4, 0.1, '#fff', 3]],
+  ];
+  const PAL = [
+    ['#f7f8fd', '#08090a', '#c9cbd3'],
+    ['#0f9d63', '#08090a', '#f7f8fd'],
+    ['#19815c', '#000000', '#f7f8fd'],
+    ['#0f9d63', '#ececee', '#000000'],
+    ['#ffffff', '#d5d6d7', '#e3e5ea'],
+    ['#010d06', '#0b5a38', '#ffffff'],
+  ];
+  const tokens = s('tokens').split('|');
+  PICTURES.forEach((shapes, i) => {
+    const x = gx + (i % 3) * (cw + gap),
+      y = gy + Math.floor(i / 3) * (chh + gap);
+    const d = (n: number) => prog(n) * SHOTS - i;
+    const scan = (n: number) => clamp(d(n) / 0.75);
+    L(
+      4,
+      `<Row id=${str(`shot${i}`)} x={${num(x + cw / 2)}} y={${num(y + chh / 2)}} w={${num(cw)}} h={${num(chh)}} radius={${num(cw * 0.08)}} fill="#f7f8fd" clip>`,
+    );
+    L(5, `<Group id="picture" w={${num(cw)}} h={${num(chh)}}>`);
+    if (i === 5) {
+      L(6, `<Rect id="night" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} fill="#010d06" />`);
+      L(6, `<Ellipse id="glow" x={0} y={${num(chh)}} w={${num(cw * 0.9)}} h={${num(chh * 1.3)}} fill="#0b5a38" blur={${num(chh * 0.2)}} />`);
+    }
+    shapes.forEach(([sx, sy, sw, sh, fill, r, ring], j) => {
+      const bw = sw * cw,
+        bh = sh * chh;
+      const radius =
+        r === 'pill'
+          ? `radius={${num(bh / 2)}}`
+          : r === 'top'
+            ? `radius={${num(bw * 0.14)}} radiusBottomLeft={0} radiusBottomRight={0}`
+            : `radius={${num(r < 1 ? Math.min(bw, bh) * r : r)}}`;
+      L(
+        6,
+        `<Rect id=${str(`s${j}`)} x={${num(sx * cw + bw / 2)}} y={${num(sy * chh + bh / 2)}} w={${num(bw)}} h={${num(bh)}} ${radius} fill=${str(fill)}${ring ? ` stroke=${str(ring)} strokeWidth={1}` : ''} />`,
+      );
+    });
+    // the part not yet scanned, dimmed; the sweep and its glow
+    const dimH = (n: number) => chh * (1 - scan(n));
+    L(6, `<Rect id="dim" x={${num(cw / 2)}} ${A('y', (n) => chh - dimH(n) / 2)} w={${num(cw)}} ${A('h', dimH)} fill="rgba(18, 40, 30, 0.5)" />`);
+    const sweep = (n: number) => (scan(n) > 0 && scan(n) < 1 ? 1 : 0);
+    L(
+      6,
+      `<Rect id="glow" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw + 8)}} h={11} fill="rgba(61, 220, 132, 0.7)" blur={7} ${A('opacity', sweep, 1)} />`,
+    );
+    L(6, `<Rect id="sweep" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw)}} h={3} fill=${str(GREEN)} ${A('opacity', sweep, 1)} />`);
+    // corner brackets: the outline of a rounded box, shown only near its corners
+    const on = (n: number) => (d(n) > 0 && d(n) < 0.95 ? Math.min(1, d(n) / 0.08, (0.95 - d(n)) / 0.15) : 0);
+    const bx = cw * 0.86,
+      by = chh * 0.86;
+    L(6, `<Group id="brackets" x={${num(cw / 2)}} y={${num(chh / 2)}} ${A('scale', (n) => 1.06 - 0.06 * clamp(d(n) / 0.2), 1)} ${A('opacity', on, 1)}>`);
+    [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ].forEach(([qx, qy], k) => {
+      const kw = bx * 0.22,
+        kh = by * 0.3;
+      const ox = -bx / 2 + qx! * (bx - kw),
+        oy = -by / 2 + qy! * (by - kh);
+      L(7, `<Group id=${str(`corner${k}`)} x={${num(ox)}} y={${num(oy)}} w={${num(kw)}} h={${num(kh)}} clip>`);
+      L(
+        8,
+        `<Rect id="edge" x={${num(bx / 2 - qx! * (bx - kw))}} y={${num(by / 2 - qy! * (by - kh))}} w={${num(bx)}} h={${num(by)}} radius={10} stroke=${str(GREEN)} strokeWidth={3} />`,
+      );
+      L(7, '</Group>');
+    });
+    L(6, '</Group>');
+    // the chips found in it, popping in one after another
+    L(
+      6,
+      `<Row id="corner" x={${num(cw / 2)}} y={${num(chh / 2)}} w={${num(cw)}} h={${num(chh)}} paddingLeft={${num(cw * 0.05)}} paddingTop={${num(chh * 0.07)}} align="start">`,
+    );
+    L(6, `<Column id="chips" gap={${num(fs * 0.45)}} align="start">`);
+    const kinds: string[] = ['palette'];
+    if (tokens[i]) kinds.push('token');
+    kinds.forEach((kind, j) => {
+      const v = (n: number) => back((d(n) - 0.7 - j * 0.12) / 0.3);
+      L(
+        7,
+        `<Row id=${str(kind)} h={${num(fs * 2)}} radius={${num(fs)}} paddingLeft={${num(fs * (j ? 0.75 : 0.5))}} paddingRight={${num(fs * 0.75)}} gap={${num(fs * 0.45)}} fill="rgba(255, 255, 255, 0.94)" originX={0} ${A('scale', (n) => Math.max(0, v(n)), 1)} ${A('opacity', (n) => clamp(v(n) * 2), 1)}>`,
+      );
+      if (kind === 'palette') {
+        L(8, `<Row id="dots" gap={${num(-fs * 0.3)}}>`);
+        PAL[i]!.forEach((c, k) =>
+          L(9, `<Ellipse id=${str(`dot${k}`)} w={${num(fs * 0.95)}} h={${num(fs * 0.95)}} fill=${str(c)} stroke="rgba(27, 29, 31, 0.35)" strokeWidth={1} />`),
+        );
+        L(8, '</Row>');
+        L(8, `<Text id="label" text=${str(s('paletteLabel'))} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+      } else L(8, `<Text id="token" text=${str(tokens[i]!)} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+      L(7, '</Row>');
+    });
+    L(6, '</Column>');
+    L(6, '</Row>');
+    L(5, '</Group>');
+    L(4, '</Row>');
+  });
+
+  // the status bar, until the island opens over it
+  L(
+    4,
+    `<Row id="status" x={${num(SW / 2)}} y={${num(W * 0.03 + W * 0.012)}} w={${num(SW)}} paddingX={${num(W * 0.1)}} justify="between" ${A('opacity', (n) => 1 - show(n), 1)}>`,
+  );
+  L(5, `<Text id="clock" text="9:41" font="Inter" size={${num(W * 0.02)}} weight={600} color="#fff" />`);
+  L(5, `<Text id="signal" text="●●● ▮" font="Inter" size={${num(W * 0.02)}} weight={600} color="#fff" />`);
+  L(4, '</Row>');
+
+  // the island: pushed down and squashed as Kiko lands in it
+  const ty = (n: number) => W * 0.02 + dent(n) * ih(n) * 0.42;
+  L(
+    4,
+    `<Row id="island" x={${num(SW / 2)}} ${A('y', (n) => ty(n) + ih(n) / 2)} ${A('w', iw)} ${A('h', ih)} ${A('radius', (n) => ih(n) / 2)} ${A('paddingLeft', (n) => ih(n) * 0.15)} ${A('paddingRight', (n) => ih(n) * 0.2)} justify="between" fill="#000" clip originY={0} ${A('scaleX', (n) => 1 + 0.05 * dent(n), 1)} ${A('scaleY', (n) => 1 - 0.24 * dent(n), 1)}>`,
+  );
+  L(5, `<Row id="lead" ${A('gap', (n) => ih(n) * 0.08)}>`);
+  // who: the film's avatar, or Kiko (busy at work: reading, blinking, bobbing, a ring turning round it)
+  const kd = (n: number) => ih(n) * 0.7;
+  L(6, `<Group id="who" ${A('w', kd)} ${A('h', kd)} ${A('opacity', (n) => Math.max(kv(n), show(n) * call(n)), 1)}>`);
+  L(7, `<Group id="box" ${A('scale', (n) => kd(n) / 100)}>`);
+  L(
+    8,
+    `<Path id="spin" x={50} y={50} d=${str(circlePath(0, 0, 48 * 1.24))} stroke=${str(GREEN)} strokeWidth={${num(3.2 * 1.24)}} trimEnd={0.22} ${A('rotate', (n) => tl(n) * 300)} ${A('opacity', busy, 1)} />`,
+  );
+  L(8, `<Group id="film" ${A('opacity', (n) => 1 - kv(n), 1)}>`);
+  L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill="#8e8e93" />`);
+  L(9, `<Rect id="frame" x={50} y={50} w={46} h={34} radius={6} fill="#d1d1d6" />`);
+  L(9, `<Path id="play" d="M45 42 L58 50 L45 58 Z" fill="#8e8e93" />`);
+  L(8, '</Group>');
+  L(8, `<Group id="kiko" x={50} y={50} ${A('scale', (n) => 0.4 + 0.6 * kv(n), 1)} ${A('opacity', kv, 1)}>`);
+  L(9, `<Ellipse id="disc" w={100} h={100} fill="#fff" />`);
+  const bob = (n: number) => busy(n) * 2.2 * Math.sin(tl(n) * 6);
+  L(9, `<Group id="body" x={-50} ${A('y', (n) => -50 + bob(n), -50)}>`);
+  L(10, `<Ellipse id="head" x={50} y={58} w={60} h={60} fill="#000" />`);
+  const look = (n: number) => {
+    const rd = (tl(n) * 1.25) % 1;
+    return rd < 0.8 ? -1 + 2 * (rd / 0.8) : 1 - 2 * ((rd - 0.8) / 0.2);
+  };
+  const blink = (n: number) => (busy(n) && tl(n) % 1.7 < 0.1 ? 0.15 : 1);
+  L(10, `<Group id="eyes" ${A('x', (n) => look(n) * 6 * busy(n), 0)} ${A('y', (n) => -2 * busy(n), 0)}>`);
+  for (const [k, ex] of [
+    [0, 42],
+    [1, 58],
+  ] as const)
+    L(11, `<Rect id=${str(`eye${k}`)} x={${ex}} y={59.5} w={7} ${A('h', (n) => 15 * blink(n), 15)} radius={3.5} fill="#fff" />`);
+  L(10, '</Group>');
+  const glint = (n: number) => 3.2 + busy(n) * 1.2 * (0.5 + 0.5 * Math.sin(tl(n) * 9));
+  for (const [k, gx2] of [
+    [0, 39.5],
+    [1, 60.5],
+  ] as const)
+    L(
+      10,
+      `<Rect id=${str(`lens${k}`)} x={${gx2}} y={59} ${A('w', (n) => 21 + glint(n))} ${A('h', (n) => 23 + glint(n))} radius={7.6} stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`,
+    );
+  L(10, `<Path id="arms" d="M29 54 L21 52.5 M71 54 L79 52.5" stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`);
+  L(9, '</Group>');
+  L(8, '</Group>');
+  L(7, '</Group>');
+  L(6, '</Group>');
+  // what it says: the call's words, or the work's
+  const fsI = (n: number) => Math.max(24, ih(n) * 0.19);
+  const label = Math.max(guessWidth(s('callLabel'), 51), guessWidth(s('label'), 51), guessWidth(s('callSub'), 41), guessWidth(s('sub'), 41));
+  const lineH = (n: number) => fsI(n) * 1.25 + Math.max(20, fsI(n) * 0.8) * 1.25;
+  L(6, `<Group id="words" w={${num(label)}} ${A('h', lineH)} ${A('opacity', show, 1)}>`);
+  for (const [id, sub, main, when] of [
+    ['call', 'callSub', 'callLabel', (n: number) => (call(n) > 0.5 ? 1 : 0)],
+    ['work', 'sub', 'label', (n: number) => (call(n) > 0.5 ? 0 : 1)],
+  ] as const) {
+    L(7, `<Row id=${str(id)} x={${num(label / 2)}} ${A('y', (n) => lineH(n) / 2)} w={${num(label)}} ${A('opacity', when, 1)}>`);
+    L(8, `<Column id="lines" align="start">`);
+    L(9, `<Text id="small" text=${str(s(sub))} font="Inter" ${A('size', (n) => Math.max(20, fsI(n) * 0.8))} weight={400} color="#8e8e93" />`);
+    L(9, `<Text id="big" text=${str(s(main))} font="Inter" ${A('size', fsI)} weight={400} color="#fff" />`);
+    L(8, '</Column>');
+    L(7, '</Row>');
+  }
+  L(6, '</Group>');
+  L(5, '</Row>');
+  // the right: the colours found so far and the ring (at work), or dismiss and accept (a call)
+  L(5, `<Row id="end" ${A('gap', (n) => ih(n) * 0.14)}>`);
+  L(6, `<Row id="found" ${A('opacity', (n) => show(n) * (1 - call(n)), 1)}>`);
+  for (let i = 0; i < SHOTS; i++) {
+    const dd = (n: number) => ih(n) * 0.2 * Math.max(0, found(n, i));
+    L(
+      7,
+      `<Ellipse id=${str(`c${i}`)} ${A('w', dd)} ${A('h', dd)} ${i ? A('x', (n) => -ih(n) * 0.2 * 0.22 * clamp(found(n, i)) * i, 0) : ''} fill=${str(PAL[i]![0]!)} stroke="rgba(255, 255, 255, 0.35)" strokeWidth={1} ${A('opacity', (n) => clamp(found(n, i) * 3), 1)} />`,
+    );
+  }
+  L(6, '</Row>');
+  const rd = (n: number) => (call(n) >= 1 ? 0 : ih(n) * 0.55);
+  L(6, `<Group id="ring" ${A('w', rd)} ${A('h', rd)} ${A('opacity', (n) => show(n) * (1 - call(n)), 1)}>`);
+  L(7, `<Group id="box" ${A('scale', (n) => rd(n) / 100)}>`);
+  L(8, `<Path id="track" d=${str(circlePath(50, 50, 46))} stroke="rgba(255, 255, 255, 0.16)" strokeWidth={8} />`);
+  L(
+    8,
+    `<Path id="done" d=${str(circlePath(50, 50, 46))} stroke=${str(GREEN)} strokeWidth={8} ${A('trimEnd', prog, 1)} ${A('opacity', (n) => (prog(n) > 0 ? 1 : 0), 1)} />`,
+  );
+  L(7, '</Group>');
+  const pct = a(n0, 'percent') !== false;
+  if (pct)
+    L(
+      7,
+      `<Text id="percent" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="{}%" ${A('value', (n) => Math.round(prog(n) * 100))} font="Inter" ${A('size', (n) => ih(n) * 0.15)} weight={600} color="#fff" ${A('opacity', (n) => (prog(n) >= 1 ? 0 : 1), 1)} />`,
+    );
+  L(
+    7,
+    `<Text id="tick" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="✓" font="Inter" ${A('size', (n) => ih(n) * 0.24)} weight={600} color=${str(GREEN)} ${A('opacity', (n) => (prog(n) >= 1 ? 1 : 0), 1)} />`,
+  );
+  L(6, '</Group>');
+  const bd = (n: number) => (call(n) > 0 ? ih(n) * 0.55 : 0);
+  L(6, `<Row id="answer" ${A('gap', (n) => ih(n) * 0.14)} ${A('opacity', (n) => show(n) * call(n), 1)}>`);
+  for (const [id, bg, d] of [
+    ['dismiss', '#ff3b30', 'M36 36 L64 64 M64 36 L36 64'],
+    ['accept', '#34c759', 'M32 51 L45 64 L69 38'],
+  ] as const) {
+    L(7, `<Group id=${str(id)} ${A('w', bd)} ${A('h', bd)}>`);
+    L(8, `<Group id="box" ${A('scale', (n) => bd(n) / 100)}>`);
+    L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill=${str(bg)} />`);
+    L(9, `<Path id="mark" d=${str(d)} stroke="#fff" strokeWidth={9} />`);
+    L(8, '</Group>');
+    L(7, '</Group>');
+  }
+  L(6, '</Row>');
+  L(5, '</Row>');
+  L(4, '</Row>');
+  L(3, '</Group>');
+  L(2, '</Row>');
   L(1, '</Group>');
   L(0, '</Group>');
 }

@@ -864,6 +864,9 @@ const TEXT: &[Spec] = &[
     p("w", Type::Number, false, Some((0.0, 1e5))),
     p("wrap", Type::Bool, false, None),
     p("letterSpacing", Type::Number, false, Some((-1.0, 1.0))),
+    // a counter: `value` written where the text says `{}`, rounded to `digits` places
+    p("value", Type::Number, true, None),
+    p("digits", Type::Number, false, Some((0.0, 6.0))),
     // typed out: how many of its characters show (a fraction: the last one fading in), the rest taking no room unless
     // `hold`; and a caret after the last one shown, at this opacity
     p("typed", Type::Number, true, Some((0.0, 1e6))),
@@ -3097,7 +3100,7 @@ impl Node {
         let Some(split) = self.str("split") else {
             return vec![];
         };
-        let text = self.str("text").unwrap_or_default();
+        let text = self.text(t);
         let n = if split == "words" {
             text.split_whitespace().count()
         } else {
@@ -3604,11 +3607,24 @@ impl Node {
         Some(names.map(|k| self.num(k, t, r)))
     }
 
+    /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
+    fn text(&self, t: At) -> String {
+        let text = self.str("text").unwrap_or_default();
+        if !self.props.contains_key("value") {
+            return text;
+        }
+        let digits = self.num("digits", t, 0.0).clamp(0.0, 6.0) as usize;
+        let k = 10f64.powi(digits as i32);
+        // + 0.0: a value rounded up to 0 from below is written 0, not -0
+        let v = (self.num("value", t, 0.0) * k).round() / k + 0.0;
+        text.replace("{}", &format!("{v:.digits$}"))
+    }
+
     /// A text as drawn at `t`, at `place`.
     fn text_item(&self, place: Place, t: At) -> Item {
         Item::Text {
             place,
-            text: self.str("text").unwrap_or_default(),
+            text: self.text(t),
             family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
             size: self.num("size", t, 48.0),
             weight: self.num("weight", t, 700.0),
@@ -4566,6 +4582,23 @@ export default (
         );
         // placed in the row's box from (0, 0)
         assert_eq!(boxes[1].1, 25.0);
+    }
+
+    #[test]
+    fn a_text_counts_its_value() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Text id="n" text="{}%" value={[{ at: 0, value: 0 }, { at: 1, value: 100 }]} />
+  </Composition>
+);"##;
+        let comp = compile(src).comp.unwrap();
+        let words = |t: f64| match &comp.frame(t).items[0] {
+            Item::Text { text, .. } => text.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(words(0.0), "0%");
+        assert_eq!(words(0.5), "50%");
+        assert_eq!(words(1.0), "100%");
     }
 
     #[test]

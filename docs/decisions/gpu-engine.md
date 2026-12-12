@@ -395,8 +395,10 @@ set things side by side. The format had no layout: every place was a fixed numbe
 
 What MOGA takes, as basic building blocks:
 
-1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`),
-   `justify` along the axis (start, center, end; start by default) and `align` across it (center by default). The
+1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`, or one
+   side's: `paddingLeft` …), `justify` along the axis (start, center, end, or between, which parts them evenly across
+   the room left; start by default) and `align` across it (center by default). `clip` with a radius clips to the round
+   corners (CSS overflow: hidden with border-radius). The
    container hugs its children unless given `w`/`h`, and can draw `fill`, `stroke` and `radius` behind them, so a bubble
    is a Row around a Text. Each child is laid by its box before its own scale and turn (as CSS lays out before
    transforms), and keeps its `x`/`y` as a nudge from where it is laid. A child that takes the space left (Figma's
@@ -408,6 +410,9 @@ What MOGA takes, as basic building blocks:
 4. **Bind to a measured size** (next): an expression can read an element's measured size, `size("title").w`, so anything
    (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
    an element reads sizes measured before it.
+
+5. **A counter** (built): a Text's `value` is written where its text says `{}`, rounded to `digits` places, so a
+   progress ring's 0% → 100% is one keyframed number, not a hundred texts.
 
 Not taken: grids with spanning cells, constraints solving, wrapping rows (later, if a scene needs them).
 
