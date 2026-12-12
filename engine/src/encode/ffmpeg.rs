@@ -17,6 +17,17 @@ pub struct Ffmpeg {
     frames: u64,
 }
 
+/// One frame down ffmpeg's pipe.
+fn write(stdin: &mut Option<ChildStdin>, frames: &mut u64, frame: &[u8]) -> Result<(), String> {
+    stdin
+        .as_mut()
+        .ok_or("ffmpeg closed")?
+        .write_all(frame)
+        .map_err(|e| format!("ffmpeg stopped taking frames: {e}"))?;
+    *frames += 1;
+    Ok(())
+}
+
 fn ffmpeg_bin() -> String {
     std::env::var("FFMPEG").unwrap_or_else(|_| "ffmpeg".into())
 }
@@ -169,17 +180,18 @@ impl Backend for Ffmpeg {
         Ok(self.planes.planes())
     }
 
-    fn submit(&mut self, _n: u64) -> Result<(), String> {
-        let frame = self.planes.read()?;
-        let stdin = self.stdin.as_mut().ok_or("ffmpeg closed")?;
-        stdin
-            .write_all(frame)
-            .map_err(|e| format!("ffmpeg stopped taking frames: {e}"))?;
-        self.frames += 1;
-        Ok(())
+    fn waits_for_planes(&self) -> bool {
+        false
+    }
+
+    fn submit(&mut self, n: u64) -> Result<(), String> {
+        let (stdin, frames) = (&mut self.stdin, &mut self.frames);
+        self.planes.push(n, |_, frame| write(stdin, frames, frame))
     }
 
     fn finish(mut self: Box<Self>) -> Result<Summary, String> {
+        let (stdin, frames) = (&mut self.stdin, &mut self.frames);
+        while self.planes.pop(|_, frame| write(stdin, frames, frame))? {}
         drop(self.stdin.take());
         let status = self.child.wait().map_err(|e| format!("ffmpeg: {e}"))?;
         if !status.success() {

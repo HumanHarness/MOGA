@@ -1,16 +1,25 @@
 //! Planes read back to the CPU: for a backend whose encoder takes frames in memory (ffmpeg's pipe, Media Foundation's
-//! sink writer fed system-memory samples). The planes live on the engine's device; [`Readback::read`] copies them into
-//! one buffer and hands it over packed, Y then CbCr, rows without padding: the raw layout ffmpeg's `nv12`, `p010le`
-//! and `p210le` and Media Foundation's NV12 and P010 all take.
+//! sink writer fed system-memory samples). The planes live on the engine's device; [`Readback::push`] copies them into
+//! one of a few buffers and hands a frame over packed once it is back, Y then CbCr, rows without padding: the raw layout
+//! ffmpeg's `nv12`, `p010le` and `p210le` and Media Foundation's NV12 and P010 all take.
+//!
+//! The copies run behind: a frame is handed over [`SLOTS`] − 1 frames after it was pushed, so the GPU draws, converts
+//! and copies the next frames while the encoder takes this one, and nothing waits on the GPU but the oldest copy.
 
 use super::{Layout, Planes};
+
+/// Frames in flight between the GPU and the encoder.
+pub const SLOTS: usize = 3;
 
 pub struct Readback {
     device: wgpu::Device,
     queue: wgpu::Queue,
     y: wgpu::Texture,
     uv: wgpu::Texture,
-    buffer: wgpu::Buffer,
+    /// the copies in flight, oldest first: a frame's number, its buffer and the submission that fills it
+    flight: std::collections::VecDeque<(u64, wgpu::Buffer, wgpu::SubmissionIndex)>,
+    /// buffers back from the encoder, to copy into again
+    spare: Vec<wgpu::Buffer>,
     /// bytes per row of each plane in `buffer`, padded to 256 as wgpu copies them
     rows: (u32, u32),
     layout: Layout,
@@ -43,18 +52,23 @@ impl Readback {
             (w * bytes).div_ceil(256) * 256,
             (cw * 2 * bytes).div_ceil(256) * 256,
         );
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("planes read back"),
-            size: (rows.0 * h + rows.1 * ch) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let spare = (0..SLOTS)
+            .map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("planes read back"),
+                    size: (rows.0 * h + rows.1 * ch) as u64,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                })
+            })
+            .collect();
         Self {
             device: device.clone(),
             queue: queue.clone(),
             y: plane("planes y", w, h, yf),
             uv: plane("planes uv", cw, ch, uvf),
-            buffer,
+            flight: Default::default(),
+            spare,
             rows,
             layout,
             size: (w, h),
@@ -70,27 +84,26 @@ impl Readback {
         }
     }
 
-    /// Bytes in a packed frame.
-    pub fn bytes(&self) -> usize {
+    /// Copies the planes as drawn (frame `n`) back; once every slot is in flight, the oldest frame comes back packed
+    /// to `take` (its number and bytes).
+    pub fn push(
+        &mut self,
+        n: u64,
+        take: impl FnOnce(u64, &[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if self.spare.is_empty() {
+            self.pop(take)?;
+        }
+        let buffer = self.spare.pop().ok_or("no buffer to read back into")?;
         let (w, h) = self.size;
         let (cw, ch) = self.layout.chroma(w, h);
-        let bytes = self.layout.bits().div_ceil(8) as usize;
-        (w * h) as usize * bytes + (cw * 2 * ch) as usize * bytes
-    }
-
-    /// The planes as drawn, packed (Y rows, then CbCr rows, no padding).
-    pub fn read(&mut self) -> Result<&[u8], String> {
-        let (w, h) = self.size;
-        let (cw, ch) = self.layout.chroma(w, h);
-        let bytes = self.layout.bits().div_ceil(8);
         let mut enc = self.device.create_command_encoder(&Default::default());
-        let buffer = &self.buffer;
         let copy =
             |enc: &mut wgpu::CommandEncoder, t: &wgpu::Texture, offset, row, width, height| {
                 enc.copy_texture_to_buffer(
                     t.as_image_copy(),
                     wgpu::TexelCopyBufferInfo {
-                        buffer,
+                        buffer: &buffer,
                         layout: wgpu::TexelCopyBufferLayout {
                             offset,
                             bytes_per_row: Some(row),
@@ -113,14 +126,32 @@ impl Readback {
             cw,
             ch,
         );
-        self.queue.submit([enc.finish()]);
-        let slice = self.buffer.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
+        let index = self.queue.submit([enc.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        self.flight.push_back((n, buffer, index));
+        Ok(())
+    }
+
+    /// The oldest frame in flight, waited for and packed, to `take`; false when none is.
+    pub fn pop(
+        &mut self,
+        take: impl FnOnce(u64, &[u8]) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let Some((n, buffer, index)) = self.flight.pop_front() else {
+            return Ok(false);
+        };
+        // a GPU that never finishes fails the export instead of hanging it
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("poll: {e}"))?;
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: Some(std::time::Duration::from_secs(5)),
+            })
+            .map_err(|e| format!("frame {n}: the GPU did not finish copying it back: {e}"))?;
+        let (w, h) = self.size;
+        let (cw, ch) = self.layout.chroma(w, h);
+        let bytes = self.layout.bits().div_ceil(8);
         {
-            let data = slice.get_mapped_range();
+            let data = buffer.slice(..).get_mapped_range();
             let (yrow, uvrow) = ((w * bytes) as usize, (cw * 2 * bytes) as usize);
             self.packed.clear();
             self.packed.reserve(yrow * h as usize + uvrow * ch as usize);
@@ -134,7 +165,9 @@ impl Readback {
                 self.packed.extend_from_slice(&data[at..at + uvrow]);
             }
         }
-        self.buffer.unmap();
-        Ok(&self.packed)
+        buffer.unmap();
+        self.spare.push(buffer);
+        take(n, &self.packed)?;
+        Ok(true)
     }
 }

@@ -84,9 +84,57 @@ fn shift_offsets(data: &mut [u8], shift: u64) -> bool {
     true
 }
 
-/// Puts the MP4 at `path`'s index in front of its media. A file already so, or whose offsets would outgrow 32 bits once
-/// moved (past 4 GB), is left as it is.
-pub fn faststart(path: &Path) -> Result<(), String> {
+/// The boxes of `data` (a box's payload) with `extra` appended to every HEVC sample entry (`hvc1`, `hev1`), the boxes
+/// around them grown to match.
+fn add_to_hevc(data: &[u8], extra: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + extra.len());
+    let mut at = 0;
+    while at + 8 <= data.len() {
+        let len = u32::from_be_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+        if len < 8 || at + len > data.len() {
+            break;
+        }
+        let kind: [u8; 4] = data[at + 4..at + 8].try_into().unwrap();
+        let body = &data[at + 8..at + len];
+        let new: Vec<u8> = match &kind {
+            b"trak" | b"mdia" | b"minf" | b"stbl" => add_to_hevc(body, extra),
+            // a full box (version, flags), the entry count, then the sample entries
+            b"stsd" if body.len() >= 8 => {
+                [&body[..8], &add_to_hevc(&body[8..], extra)[..]].concat()
+            }
+            b"hvc1" | b"hev1" => [body, extra].concat(),
+            _ => body.to_vec(),
+        };
+        out.extend_from_slice(&((new.len() + 8) as u32).to_be_bytes());
+        out.extend_from_slice(&kind);
+        out.extend_from_slice(&new);
+        at += len;
+    }
+    out.extend_from_slice(&data[at..]);
+    out
+}
+
+/// HDR10's static metadata as the boxes an MP4's HEVC sample entry carries it in (ISO/IEC 23001-8, as ffmpeg's muxer
+/// writes them): mastered on a P3-D65 display of 1000 cd/m² (0.0001 black), as most HDR10 is, with the content light
+/// levels unknown (0) rather than guessed. The same as the ffmpeg path's x265 `master-display` and `max-cll`.
+pub fn hdr10_boxes() -> Vec<u8> {
+    let mut mdcv = Vec::new();
+    // display primaries G, B, R then the white point, in 0.00002; luminance in 0.0001 cd/m²
+    for v in [13250u16, 34500, 7500, 3000, 34000, 16000, 15635, 16450] {
+        mdcv.extend_from_slice(&v.to_be_bytes());
+    }
+    mdcv.extend_from_slice(&10_000_000u32.to_be_bytes());
+    mdcv.extend_from_slice(&1u32.to_be_bytes());
+    let boxed = |kind: &[u8; 4], body: &[u8]| {
+        [&((body.len() + 8) as u32).to_be_bytes()[..], kind, body].concat()
+    };
+    [boxed(b"mdcv", &mdcv), boxed(b"clli", &[0; 4])].concat()
+}
+
+/// Puts the MP4 at `path`'s index in front of its media, with `extra` boxes appended to its HEVC sample entries
+/// ([`hdr10_boxes`]). A file already so with nothing to add, or whose offsets would outgrow 32 bits once moved (past
+/// 4 GB), is left as it is.
+pub fn faststart(path: &Path, extra: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut f = File::open(path).map_err(fail)?;
     let size = f.metadata().map_err(fail)?.len();
@@ -97,19 +145,35 @@ pub fn faststart(path: &Path) -> Result<(), String> {
     let Some(mdat) = boxes.iter().position(|b| &b.kind == b"mdat") else {
         return Ok(());
     };
-    if moov < mdat {
+    if moov < mdat && extra.is_empty() {
         return Ok(());
     }
     let m = &boxes[moov];
-    let mut index = vec![0u8; m.len as usize];
+    let mut old = vec![0u8; m.len as usize];
     f.seek(SeekFrom::Start(m.at)).map_err(fail)?;
-    f.read_exact(&mut index).map_err(fail)?;
-    let header = if u32::from_be_bytes(index[..4].try_into().unwrap()) == 1 {
+    f.read_exact(&mut old).map_err(fail)?;
+    let header = if u32::from_be_bytes(old[..4].try_into().unwrap()) == 1 {
         16
     } else {
         8
     };
-    if !shift_offsets(&mut index[header..], m.len) {
+    let body = if extra.is_empty() {
+        old[header..].to_vec()
+    } else {
+        add_to_hevc(&old[header..], extra)
+    };
+    let mut index = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    index.extend_from_slice(b"moov");
+    index.extend_from_slice(&body);
+    // the media moves by what now comes before it: the boxes that did but the old index, then the new index
+    let before: u64 = boxes[..mdat]
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != moov)
+        .map(|(_, b)| b.len)
+        .sum();
+    let shift = before + index.len() as u64 - boxes[mdat].at;
+    if !shift_offsets(&mut index[8..], shift) {
         return Ok(());
     }
     let tmp = path.with_extension("faststart.tmp");
@@ -120,8 +184,10 @@ pub fn faststart(path: &Path) -> Result<(), String> {
             std::io::copy(&mut (&mut f).take(b.len), out)?;
             Ok(())
         };
-        for b in &boxes[..mdat] {
-            copy(b, &mut out).map_err(fail)?;
+        for (i, b) in boxes[..mdat].iter().enumerate() {
+            if i != moov {
+                copy(b, &mut out).map_err(fail)?;
+            }
         }
         out.write_all(&index).map_err(fail)?;
         for (i, b) in boxes.iter().enumerate().skip(mdat) {
@@ -155,7 +221,9 @@ mod tests {
         let mut stco = vec![0, 0, 0, 0, 0, 0, 0, 2];
         stco.extend_from_slice(&at.to_be_bytes());
         stco.extend_from_slice(&(at + chunks[0].len() as u32).to_be_bytes());
-        let stbl = boxed(b"stbl", &boxed(b"stco", &stco));
+        let entry = boxed(b"hvc1", &[0; 78]);
+        let stsd = boxed(b"stsd", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &entry].concat());
+        let stbl = boxed(b"stbl", &[stsd, boxed(b"stco", &stco)].concat());
         let trak = boxed(b"trak", &boxed(b"mdia", &boxed(b"minf", &stbl)));
         let moov = boxed(b"moov", &[boxed(b"mvhd", &[0; 12]), trak].concat());
         ([ftyp, mdat, moov].concat(), chunks)
@@ -179,7 +247,7 @@ mod tests {
         let (data, want) = file();
         let path = std::env::temp_dir().join(format!("faststart-{}.mp4", std::process::id()));
         std::fs::write(&path, &data).unwrap();
-        faststart(&path).unwrap();
+        faststart(&path, &[]).unwrap();
         let out = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(out.len(), data.len());
@@ -189,8 +257,31 @@ mod tests {
         assert_eq!(chunks(&out), [want[0][..6].to_vec(), want[1][..6].to_vec()]);
         // a file already so is left alone
         std::fs::write(&path, &out).unwrap();
-        faststart(&path).unwrap();
+        faststart(&path, &[]).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), out);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn hdr10_metadata_goes_in_the_hevc_entry_and_the_chunks_are_still_found() {
+        let (data, want) = file();
+        let path = std::env::temp_dir().join(format!("faststart-hdr-{}.mp4", std::process::id()));
+        for moov_first in [false, true] {
+            std::fs::write(&path, &data).unwrap();
+            if moov_first {
+                faststart(&path, &[]).unwrap();
+            }
+            faststart(&path, &hdr10_boxes()).unwrap();
+            let out = std::fs::read(&path).unwrap();
+            assert_eq!(out.len(), data.len() + hdr10_boxes().len());
+            let at = out.windows(4).position(|w| w == b"mdcv").unwrap();
+            assert!(at < out.windows(4).position(|w| w == b"mdat").unwrap());
+            assert_eq!(chunks(&out), [want[0][..6].to_vec(), want[1][..6].to_vec()]);
+            // the sizes around the entry grew with it: stsd ends where stco begins
+            let stsd = out.windows(4).position(|w| w == b"stsd").unwrap() - 4;
+            let len = u32::from_be_bytes(out[stsd..stsd + 4].try_into().unwrap()) as usize;
+            assert_eq!(&out[stsd + len + 4..stsd + len + 8], b"stco");
+        }
         let _ = std::fs::remove_file(&path);
     }
 }

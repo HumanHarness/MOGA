@@ -237,11 +237,46 @@ impl MediaFoundation {
             })
         }
     }
+}
 
-    /// The start of frame `n`, in ticks: exact for whole and NTSC rates.
-    fn at(&self, n: u64) -> i64 {
-        (n * TICKS * self.rate.den as u64 / self.rate.num as u64) as i64
+/// The start of frame `n` at `rate`, in ticks: exact for whole and NTSC rates.
+fn at(rate: crate::time::Rate, n: u64) -> i64 {
+    (n * TICKS * rate.den as u64 / rate.num as u64) as i64
+}
+
+/// Frame `n` (packed planes) into the file, and the sound up to its end.
+fn write_frame(
+    writer: &IMFSinkWriter,
+    sound: &mut Option<Sound>,
+    rate: crate::time::Rate,
+    n: u64,
+    frame: &[u8],
+    frames: &mut u64,
+) -> Result<(), String> {
+    let (start, next) = (at(rate, n), at(rate, n + 1));
+    let len = frame.len() as u32;
+    unsafe {
+        let buffer = MFCreateMemoryBuffer(len).map_err(mf("a frame"))?;
+        let mut data: *mut u8 = std::ptr::null_mut();
+        buffer.Lock(&mut data, None, None).map_err(mf("a frame"))?;
+        std::ptr::copy_nonoverlapping(frame.as_ptr(), data, frame.len());
+        buffer.Unlock().map_err(mf("a frame"))?;
+        buffer.SetCurrentLength(len).map_err(mf("a frame"))?;
+        let sample = MFCreateSample().map_err(mf("a frame"))?;
+        sample.AddBuffer(&buffer).map_err(mf("a frame"))?;
+        sample.SetSampleTime(start).map_err(mf("a frame"))?;
+        sample
+            .SetSampleDuration(next - start)
+            .map_err(mf("a frame"))?;
+        writer
+            .WriteSample(0, &sample)
+            .map_err(|e| format!("Media Foundation: frame {n}: {e}"))?;
     }
+    if let Some(sound) = sound {
+        sound.write(writer, next, i64::MAX)?;
+    }
+    *frames += 1;
+    Ok(())
 }
 
 /// x264's size at CRF `crf`, roughly, as a bitrate: about 0.1 bit a pixel at 18, half that every 6 CRF.
@@ -409,42 +444,40 @@ impl Backend for MediaFoundation {
         Ok(self.planes.planes())
     }
 
+    fn waits_for_planes(&self) -> bool {
+        false
+    }
+
     fn submit(&mut self, n: u64) -> Result<(), String> {
-        let (at, next) = (self.at(n), self.at(n + 1));
-        let len = self.planes.bytes() as u32;
-        let frame = self.planes.read()?;
-        unsafe {
-            let buffer = MFCreateMemoryBuffer(len).map_err(mf("a frame"))?;
-            let mut data: *mut u8 = std::ptr::null_mut();
-            buffer.Lock(&mut data, None, None).map_err(mf("a frame"))?;
-            std::ptr::copy_nonoverlapping(frame.as_ptr(), data, frame.len());
-            buffer.Unlock().map_err(mf("a frame"))?;
-            buffer.SetCurrentLength(len).map_err(mf("a frame"))?;
-            let sample = MFCreateSample().map_err(mf("a frame"))?;
-            sample.AddBuffer(&buffer).map_err(mf("a frame"))?;
-            sample.SetSampleTime(at).map_err(mf("a frame"))?;
-            sample.SetSampleDuration(next - at).map_err(mf("a frame"))?;
-            self.writer
-                .WriteSample(0, &sample)
-                .map_err(|e| format!("Media Foundation: frame {n}: {e}"))?;
-        }
-        if let Some(sound) = &mut self.sound {
-            sound.write(&self.writer, next, i64::MAX)?;
-        }
-        self.frames += 1;
-        Ok(())
+        let (writer, sound, rate, frames) =
+            (&self.writer, &mut self.sound, self.rate, &mut self.frames);
+        self.planes.push(n, |n, frame| {
+            write_frame(writer, sound, rate, n, frame, frames)
+        })
     }
 
     fn finish(mut self: Box<Self>) -> Result<Summary, String> {
         let name = self.name();
-        let end = self.at(self.frames);
+        let (writer, sound, rate, frames) =
+            (&self.writer, &mut self.sound, self.rate, &mut self.frames);
+        while self
+            .planes
+            .pop(|n, frame| write_frame(writer, sound, rate, n, frame, frames))?
+        {}
+        let end = at(self.rate, self.frames);
         if let Some(sound) = &mut self.sound {
             sound.write(&self.writer, end, end)?;
         }
         unsafe {
             self.writer.Finalize().map_err(mf("finishing the file"))?;
         }
-        super::faststart::faststart(&self.s.path)?;
+        // HDR10's static metadata goes in the file, where players read it: Media Foundation's encoders write none
+        let extra = if self.s.colour == Output::Pq {
+            super::faststart::hdr10_boxes()
+        } else {
+            Vec::new()
+        };
+        super::faststart::faststart(&self.s.path, &extra)?;
         let bytes = std::fs::metadata(&self.s.path)
             .map(|m| m.len())
             .unwrap_or(0);
