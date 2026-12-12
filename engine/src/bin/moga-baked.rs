@@ -4,6 +4,7 @@
 //! (docs/decisions/studio.md, "Live or baked").
 //!
 //!   moga-baked --list frames.txt --width 3840 --height 2160 --fps 30 [--threads 6] [--loops 1] [--vsync]
+//!   moga-baked --list frames.txt --width 3840 --height 2160 --decode-only
 //!
 //! `frames.txt` names one frame file per line, in the film's order. As the WebView stage does
 //! (runtime/preview-frames.ts), a read starts only when it can arrive before its frame is due, and never more than
@@ -40,6 +41,7 @@ struct Decoded {
     px: Vec<u8>,
     read_ms: f64,
     decode_ms: f64,
+    steps: baked::Steps,
 }
 
 /// What the workers and the window share.
@@ -70,10 +72,8 @@ impl Shared {
             if *next < first {
                 *next = first;
             }
-            if *next >= self.files.len() as i64 {
-                return None;
-            }
-            if *next <= at.max(0) + self.threads as i64 * 2 {
+            // past the last frame a worker waits: the next loop starts reading from the first again
+            if *next < self.files.len() as i64 && *next <= at.max(0) + self.threads as i64 * 2 {
                 let n = *next as usize;
                 *next += 1;
                 return Some(n);
@@ -95,13 +95,14 @@ fn worker(s: Arc<Shared>, fps: f64) {
         let bytes = std::fs::read(path);
         let read_ms = t0.elapsed().as_secs_f64() * 1e3;
         let t1 = Instant::now();
+        let mut steps = baked::Steps::default();
         let name = std::path::Path::new(path)
             .file_name()
             .and_then(|f| f.to_str())
             .unwrap_or("");
         let px = bytes
             .ok()
-            .and_then(|b| baked::decode(name, &b, s.size).ok());
+            .and_then(|b| baked::decode_timed(name, &b, s.size, &mut steps).ok());
         let decode_ms = t1.elapsed().as_secs_f64() * 1e3;
         let total = read_ms + decode_ms;
         avg = if avg == 0.0 {
@@ -117,6 +118,7 @@ fn worker(s: Arc<Shared>, fps: f64) {
                 px,
                 read_ms,
                 decode_ms,
+                steps,
             }),
         );
     }
@@ -141,6 +143,7 @@ struct Stats {
     unreadable: usize,
     read_ms: Vec<f64>,
     decode_ms: Vec<f64>,
+    steps: Vec<baked::Steps>,
     upload_ms: Vec<f64>,
     gpu_ms: Vec<f64>,
     frame_ms: Vec<f64>,
@@ -370,6 +373,7 @@ impl App {
         self.stats.shown += 1;
         self.stats.read_ms.push(d.read_ms);
         self.stats.decode_ms.push(d.decode_ms);
+        self.stats.steps.push(d.steps);
         let t0 = Instant::now();
         r.queue.write_texture(
             r.texture.as_image_copy(),
@@ -444,6 +448,48 @@ fn pct(v: &[f64], p: f64) -> f64 {
     v[((v.len() - 1) as f64 * p).round() as usize]
 }
 
+/// Median and 95th percentile of each decode step.
+fn steps(v: &[baked::Steps]) -> serde_json::Value {
+    let of = |f: fn(&baked::Steps) -> f64| {
+        let x: Vec<f64> = v.iter().map(f).collect();
+        serde_json::json!({ "median": pct(&x, 0.5), "p95": pct(&x, 0.95) })
+    };
+    serde_json::json!({
+        "checksum": of(|s| s.checksum),
+        "zstd": of(|s| s.zstd),
+        "unfilter": of(|s| s.unfilter),
+    })
+}
+
+/// `--decode-only`: every frame read and decoded on this one thread, one after another, with no window; what one
+/// decode costs when nothing else runs.
+fn decode_alone(files: &[String], size: usize) -> Result<(), String> {
+    let (mut read, mut all, mut each) = (vec![], vec![], vec![]);
+    for path in files {
+        let t = Instant::now();
+        let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        read.push(t.elapsed().as_secs_f64() * 1e3);
+        let name = std::path::Path::new(path)
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or("");
+        let mut s = baked::Steps::default();
+        let t = Instant::now();
+        baked::decode_timed(name, &bytes, size, &mut s).map_err(|e| format!("{path}: {e:?}"))?;
+        all.push(t.elapsed().as_secs_f64() * 1e3);
+        each.push(s);
+    }
+    let ms = |v: &[f64]| serde_json::json!({ "median": pct(v, 0.5), "p95": pct(v, 0.95) });
+    let summary = serde_json::json!({
+        "frames": files.len(),
+        "readMs": ms(&read),
+        "decodeMs": ms(&all),
+        "decodeSteps": steps(&each),
+    });
+    println!("{summary}");
+    Ok(())
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("moga-baked: {e}");
@@ -455,6 +501,7 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut list, mut width, mut height, mut fps, mut threads, mut loops, mut vsync) =
         (None::<String>, 0u32, 0u32, 30.0, 6usize, 1usize, false);
+    let mut decode_only = false;
     while let Some(a) = args.next() {
         let mut num = || {
             args.next()
@@ -469,6 +516,7 @@ fn run() -> Result<(), String> {
             "--threads" => threads = (num()? as usize).max(1),
             "--loops" => loops = (num()? as usize).max(1),
             "--vsync" => vsync = true,
+            "--decode-only" => decode_only = true,
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -485,6 +533,9 @@ fn run() -> Result<(), String> {
         .collect();
     if files.is_empty() {
         return Err(format!("{list} names no frames"));
+    }
+    if decode_only {
+        return decode_alone(&files, (width * height * 4) as usize);
     }
     let shared = Arc::new(Shared {
         files,
@@ -543,6 +594,7 @@ fn run() -> Result<(), String> {
         "unreadable": s.unreadable,
         "readMs": ms(&s.read_ms),
         "decodeMs": ms(&s.decode_ms),
+        "decodeSteps": steps(&s.steps),
         "uploadMs": ms(&s.upload_ms),
         "gpuMs": ms(&s.gpu_ms),
         "betweenShownMs": ms(&s.frame_ms),

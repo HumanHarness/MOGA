@@ -17,6 +17,26 @@ pub enum Miss {
 
 /// The RGBA pixels of the frame read from the file named `name` (its file name alone), `size` bytes of them.
 pub fn decode(name: &str, bytes: &[u8], size: usize) -> Result<Vec<u8>, Miss> {
+    decode_timed(name, bytes, size, &mut Steps::default())
+}
+
+/// How long each step of a decode took, in milliseconds.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Steps {
+    pub checksum: f64,
+    pub zstd: f64,
+    pub unfilter: f64,
+}
+
+/// `decode`, timing its steps into `steps`.
+pub fn decode_timed(
+    name: &str,
+    bytes: &[u8],
+    size: usize,
+    steps: &mut Steps,
+) -> Result<Vec<u8>, Miss> {
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+    let t = std::time::Instant::now();
     if bytes.len() < 32 {
         return Err(Miss::Corrupt);
     }
@@ -27,6 +47,7 @@ pub fn decode(name: &str, bytes: &[u8], size: usize) -> Result<Vec<u8>, Miss> {
     if h.finalize().as_slice() != sum {
         return Err(Miss::Corrupt);
     }
+    steps.checksum = ms(t);
     let filtered = packed.len() >= 8 && &packed[..4] == MAGIC;
     let width = if filtered {
         u32::from_le_bytes(packed[4..8].try_into().unwrap()) as usize
@@ -36,15 +57,19 @@ pub fn decode(name: &str, bytes: &[u8], size: usize) -> Result<Vec<u8>, Miss> {
     if filtered && (width == 0 || !size.is_multiple_of(4 * width)) {
         return Err(Miss::Unreadable);
     }
+    let t = std::time::Instant::now();
     let mut px = vec![0u8; size];
     let n = zstd::bulk::decompress_to_buffer(if filtered { &packed[8..] } else { packed }, &mut px)
         .map_err(|_| Miss::Unreadable)?;
     if n != size {
         return Err(Miss::Unreadable);
     }
+    steps.zstd = ms(t);
+    let t = std::time::Instant::now();
     if filtered {
         unfilter(&mut px, width);
     }
+    steps.unfilter = ms(t);
     Ok(px)
 }
 
