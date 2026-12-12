@@ -10,7 +10,7 @@ import { Canvas, token, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { apply, type Mat, type PreviewBox, type Pt } from '../../core/preview-boxes.ts';
 import { rpc } from '../api';
-import { here, scoped } from '../scope';
+import { here, scoped, scopedComputed } from '../scope';
 import { composition, playhead, refresh, selection, tell, timeline } from '../store';
 import type { Point } from '../ui/spot';
 import { DRAG_SLOP } from './double-press';
@@ -62,7 +62,7 @@ function valuesOf(c: string, id: string): ElementParams | null {
 }
 
 /** The path of the picked element, or none (not one element, no keyframes on x or y, not flat on the frame). */
-export function motionPath(): MotionPath | null {
+function pathNow(): MotionPath | null {
   const box = pickedBox();
   const c = composition();
   const p = box && c ? valuesOf(c, box.id) : null;
@@ -88,6 +88,9 @@ export function motionPath(): MotionPath | null {
   if ((last - first) % step) points.push(at(p.start + last / p.fps));
   return { id: p.element, parent: box.parent, points, keys: times.map((f) => ({ t: p.start + f / p.fps, at: at(p.start + f / p.fps) })) };
 }
+
+/** Worked out once per change of the pick, its values or the playhead's box, for the drawing and the press alike. */
+export const motionPath = scopedComputed(pathNow);
 
 type Drag = { path: MotionPath; key: number; from: Pt; by: Pt; moved: boolean };
 const dragging = scoped<Drag | null>(null);
@@ -154,8 +157,9 @@ export function MotionPathView(props: { width: number }) {
   // each keyframe's square also as a view, named for tests (the frame's press finds it: pathPress)
   // (not moved while dragged: a view drawn anew would lose the pointer; the canvas draws the square where it goes)
   const squares = () => (motionPath()?.keys ?? []).map((key, i) => ({ i, x: key.at[0] * k(), y: key.at[1] * k() }));
+  // nothing mounted without a path: a canvas over the whole frame costs every frame drawn
   return (
-    <>
+    <If when={motionPath()}>
       {squares().map((q) => (
         <View
           class="absolute"
@@ -214,6 +218,6 @@ export function MotionPathView(props: { width: number }) {
           }
         }}
       />
-    </>
+    </If>
   );
 }
