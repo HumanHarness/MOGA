@@ -68,7 +68,12 @@ export function publishFrames(key: string, parts: PreviewFrames[], replace = fal
   }
   bakeView.set({ ...v, frameParts: [...merged.values()] });
 }
-export const repairFrames = perScope(() => ({ queue: null as ((s: number) => void) | null, need: null as ((n: number, segment: string) => void) | null }));
+export const repairFrames = perScope(() => ({
+  queue: null as ((s: number) => void) | null,
+  need: null as ((n: number, segment: string) => void) | null,
+  /** Bakes a second bake, then play waits for (bake-buffer.ts). */
+  ask: null as ((s: number) => void) | null,
+}));
 export function missingFrame(second: number, segment: string, i: number, file: string) {
   const v = bakeView();
   const p = v.frameParts?.find((p) => p.second === second && p.segment === segment);

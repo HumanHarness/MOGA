@@ -188,13 +188,15 @@ A transparent overlay on an opaque composition is captured together with what sh
 redraws only the latest request. Inspection measures live layer geometry at the requested time, including over a
 baked picture.
 
-**Live or baked** (_proposed 2026-12-12, being built on `feature/live-or-bake`_). A second this device plays live as fast
-as the film runs is not baked: drawing it costs less than reading it back, and its frames only fill the disk. While the
-stage plays, it times the gaps between the frames it paints itself (`runtime/frame-pace.ts`) and sends each second's
-95th percentile; over 1.5 frame budgets the second drops frames and is baked at once, after what bake, then play waits
-for; at or under, it is not baked, unless bake, then play waits for it. A heavy second counts as light again only after
-two plays in a row keep up (`studio/features/pace-book.ts`). Seconds not yet played live still bake in the order below
-until a trial paint before baking can tell them apart.
+**Live or baked** (_proposed 2026-12-12, being built on `feature/live-or-bake`_). Only a second this device was seen
+dropping frames on while playing it live is baked unasked: on a Mac mini every second of the five window-size scenarios
+played live in time (95th percentile frame 3–10 ms, at most 19 ms), and baking them all filled 12.6 GiB
+([numbers](../../bench/live-or-bake/README.md)). While the stage plays, it times the gaps between the frames it paints
+itself (`runtime/frame-pace.ts`) and sends each second's 95th percentile; over 1.5 frame budgets the second is heavy and
+is baked at once, after what bake, then play waits for. A heavy second counts as light again only after two plays in a
+row keep up (`studio/features/pace-book.ts`). A second not played yet plays live; bake, then play still bakes every
+second it waits for. A trial paint in the bake helper cannot tell them apart (36–400 ms a frame, mostly reading the
+picture back: 2.5–466× the live cost).
 
 **Order.** What goes first:
 

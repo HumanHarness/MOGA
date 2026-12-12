@@ -30,10 +30,10 @@ export function bookOf(key: string): Book {
   return b;
 }
 
-/** Whether `second` of the view shown was played live and kept up. */
-export const playsLive = (second: number) => {
+/** Whether `second` of the view shown was seen dropping frames live. */
+export const dropsFrames = (second: number) => {
   const o = own();
-  return !!o.key && paceOf(bookOf(o.key), second) === 'light';
+  return !!o.key && paceOf(bookOf(o.key), second) === 'heavy';
 };
 
 /** The stage's "pace" message (runtime/host.ts). */

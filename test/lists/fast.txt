@@ -197,6 +197,7 @@ test/preview-framing.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
+test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
 test/project-delete.test.ts

@@ -7,7 +7,7 @@ import { frameCoverage } from '../../core/preview-frames.ts';
 import { BAKES } from '../api';
 import { duration, playhead, playing, timeline } from '../store';
 import { playbackFps } from './preview-stage';
-import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready, type BakeView } from './bake-status';
+import { bakeView, bakeFirst, bakePlayed, bakeProgress, ready, repairFrames, type BakeView } from './bake-status';
 import { layerSpan } from './layer-focus';
 
 function buffered(v: BakeView, seconds: number[], from: number, to: number) {
@@ -36,6 +36,8 @@ export function bakeThenPlay(name: string) {
     return playing.set(true);
   }
   bakeFirst.set({ composition: name, at, to, seconds });
+  // only seconds seen dropping frames are baked unasked (bake-preview.ts): the rest waited for are asked for now
+  for (const s of seconds) if (!ready(v, s)) repairFrames().ask?.(s);
 }
 
 /** What is being baked before playing: none once play was pressed or the playhead moved away meanwhile. */

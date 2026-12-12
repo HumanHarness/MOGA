@@ -13,8 +13,9 @@
 // than the second it bakes, ops/registry/bake.ts) is baked again once the playhead comes near it: the budget then drops
 // frames farther from the new playhead instead (retryNear).
 // A second already baked as the film is now is kept, so after an edit only the seconds it touched are baked again.
-// A second this device was seen playing live as fast as the film runs is not baked (live-pace.ts), unless bake, then
-// play waits for it; one seen dropping frames live is baked at once, after what bake, then play waits for.
+// Only a second this device was seen dropping frames on while playing it live is baked (live-pace.ts), at once, after
+// what bake, then play waits for: on a Mac mini every second of five test films played live in time
+// (bench/live-or-bake), and baking them filled 12.6 GiB for nothing. A second not played yet plays live.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
 import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
@@ -31,7 +32,7 @@ import { looking } from './feedback';
 import { post } from './preview-stage';
 import { playingBaked, resume, waiting } from './bake-buffer';
 import { benchBaked, benchFresh, benchPhase, benchRun } from './bake-bench';
-import { paceView, playsLive } from './live-pace';
+import { dropsFrames, paceView } from './live-pace';
 
 /** Each window's latest asking: a second asked for before the latest edit or switch is dropped as it comes up. */
 let generation = 0;
@@ -161,8 +162,8 @@ export function bakeAsShown() {
     const queued = new Set<number>();
     /** Live seconds a bake again would not change: it failed, or the bake skips them (too large, transparent). */
     const hopeless = new Set<number>();
-    /** Plays live as fast as the film runs, and nothing waits for it baked: baking it would only fill the disk. */
-    const keepsUp = (s: number) => w.run(() => playsLive(s) && !waitedFor(name, s));
+    /** Bake, then play waits for it, or it was seen dropping frames live: anything else plays live. */
+    const needsBake = (s: number) => w.run(() => dropsFrames(s) || waitedFor(name, s));
     /** Seen dropping frames live: baked after what bake, then play waits for, before the rest. */
     const firstUp = new Set<number>();
     const queue = (s: number) => {
@@ -185,13 +186,9 @@ export function bakeAsShown() {
         // playing or scrubbing stops it (the request is dropped, and MOGA stops rendering): it is asked again later
         run: async (stopped) => {
           if (!now()) return;
-          // seen playing live in time while it waited: it plays live
-          if (keepsUp(s)) {
+          // nothing needs it baked any more (bake, then play was ended): it plays live
+          if (!needsBake(s)) {
             queued.delete(s);
-            w.run(() => {
-              baked(view, s, true);
-              resume();
-            });
             return;
           }
           const signal = either(stopped, gone.signal);
@@ -290,8 +287,7 @@ export function bakeAsShown() {
       });
       for (let s = Math.floor(span?.from ?? 0); s < Math.min(disk?.seconds ?? Infinity, Math.ceil(span?.to ?? tl.duration)); s++) {
         if (have.has(s)) continue;
-        if (keepsUp(s)) w.run(() => baked(view, s, true));
-        else queue(s);
+        if (needsBake(s)) queue(s);
       }
     };
     // a second seen dropping frames live is baked first, after what bake, then play waits for
@@ -310,7 +306,7 @@ export function bakeAsShown() {
       if (at === near) return;
       near = at;
       const live = bakeView().live;
-      for (let s = at; s <= at + LEAD; s++) if (live.has(s) && !hopeless.has(s) && !queued.has(s) && !keepsUp(s)) queue(s);
+      for (let s = at; s <= at + LEAD; s++) if (live.has(s) && !hopeless.has(s) && !queued.has(s) && needsBake(s)) queue(s);
     };
     const repair = repairFrames();
     let pending: { frame: number; expectedSegment: string } | null = null;
@@ -353,16 +349,20 @@ export function bakeAsShown() {
     }
     const repaired = new Set<number>();
     repair.queue = (s) => {
-      if (now() && !repaired.has(s) && !queued.has(s) && !keepsUp(s)) {
+      if (now() && !repaired.has(s) && !queued.has(s) && needsBake(s)) {
         repaired.add(s);
         queue(s);
       }
+    };
+    repair.ask = (s) => {
+      if (now() && !queued.has(s) && !hopeless.has(s) && !untracked(bakeView).baked.has(s)) queue(s);
     };
     void untracked(collect);
     return () => {
       paceView('', null);
       repair.need = null;
       repair.queue = null;
+      repair.ask = null;
       gone.abort();
     };
   });
