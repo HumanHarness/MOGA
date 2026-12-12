@@ -2,6 +2,12 @@
 //! presented, nothing read back. What a frame really costs once there is no browser and no read back.
 //!
 //!   moga-play --source engine/fixture/source/poster.tsx [--seconds 10] [--vsync] [--no-device-fonts]
+//!   moga-play --baked frames.txt --width 3840 --height 2160 --fps 30 [--report frames.jsonl] …
+//!
+//! `--baked` plays the Studio's baked preview frames (one `.rgba.z` file a line, in the film's order) as a clip filling
+//! the frame, read ahead on several threads as a preview reads video (media::Pace::Live). `--report` writes a line a
+//! frame drawn: the film frame due, the baked frame shown (an earlier one while reading catches up), sampling and
+//! encoding time on the CPU, and the moving average of a frame's decode.
 //!
 //! Without `--vsync` it draws as fast as it can (presenting without waiting for the display), so the frame time is
 //! the engine's. After `--seconds` it prints a JSON summary (frames, frame time median and 95th percentile, CPU time
@@ -38,6 +44,9 @@ struct App {
     frame_ms: Vec<f64>,
     cpu_ms: Vec<f64>,
     error: Option<String>,
+    /// one JSON line a frame drawn, when asked for
+    report: Option<std::io::BufWriter<std::fs::File>>,
+    held: usize,
 }
 
 impl ApplicationHandler for App {
@@ -174,7 +183,13 @@ impl App {
         frame.width = r.config.width as f64;
         frame.height = r.config.height as f64;
         let (prims, _) = self.painter.paint(&frame);
-        self.cpu_ms.push(now.elapsed().as_secs_f64() * 1e3);
+        let sample_ms = now.elapsed().as_secs_f64() * 1e3;
+        self.cpu_ms.push(sample_ms);
+        let due = (t * self.comp.fps).floor() as usize;
+        let shown = self.painter.media.as_ref().and_then(|m| m.shown(BAKED));
+        if shown.is_some_and(|s| s < due) {
+            self.held += 1;
+        }
         let texture = match r.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -187,12 +202,28 @@ impl App {
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let encode = Instant::now();
         r.gpu.draw(&prims, &view);
+        if let Some(out) = &mut self.report {
+            use std::io::Write;
+            let read = self.painter.media.as_ref().and_then(|m| m.read_ms(BAKED));
+            let line = serde_json::json!({
+                "frame": due,
+                "shown": shown,
+                "sampleMs": sample_ms,
+                "encodeMs": encode.elapsed().as_secs_f64() * 1e3,
+                "readMs": read.map(|r| r.0),
+            });
+            writeln!(out, "{line}").map_err(|e| e.to_string())?;
+        }
         r.window.pre_present_notify();
         texture.present();
         Ok(())
     }
 }
+
+/// The src the baked frames are drawn from.
+const BAKED: &str = "baked:frames";
 
 fn pct(v: &[f64], p: f64) -> f64 {
     if v.is_empty() {
@@ -214,17 +245,64 @@ fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let (mut source, mut seconds, mut vsync, mut device_fonts) =
         (None::<String>, 10.0, false, true);
+    let (mut baked, mut width, mut height, mut fps, mut report) =
+        (None::<String>, 1920u32, 1080u32, 30.0f64, None::<String>);
+    let num = |v: Option<String>, a: &str| {
+        v.and_then(|v| v.parse::<f64>().ok())
+            .ok_or_else(|| format!("{a} needs a number"))
+    };
     while let Some(a) = args.next() {
         match a.as_str() {
             "--source" => source = args.next(),
+            "--baked" => baked = args.next(),
+            "--width" => width = num(args.next(), &a)? as u32,
+            "--height" => height = num(args.next(), &a)? as u32,
+            "--fps" => fps = num(args.next(), &a)?,
+            "--report" => report = args.next(),
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0),
             "--vsync" => vsync = true,
             "--no-device-fonts" => device_fonts = false,
             _ => return Err(format!("unknown argument {a}")),
         }
     }
-    let source = source.ok_or("--source <file.tsx> is required")?;
-    let compiled = format::compile_files(&source, &|p| std::fs::read_to_string(p).ok());
+    // baked frames play as a source of one video filling the frame
+    let frames = match &baked {
+        Some(list) => {
+            let text = std::fs::read_to_string(list).map_err(|e| format!("{list}: {e}"))?;
+            let dir = std::path::Path::new(list)
+                .parent()
+                .unwrap_or(std::path::Path::new("."));
+            let files: Vec<_> = text
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(|l| dir.join(l.trim()))
+                .collect();
+            if files.is_empty() {
+                return Err(format!("{list} names no frames"));
+            }
+            Some(files)
+        }
+        None => None,
+    };
+    let source = match (&frames, source) {
+        (Some(_), _) => "baked.tsx".to_owned(),
+        (None, Some(s)) => s,
+        (None, None) => {
+            return Err("--source <file.tsx> or --baked <frames.txt> is required".into());
+        }
+    };
+    let baked_source = frames.as_ref().map(|f| {
+        format!(
+            "export default (\n  <Composition id=\"baked\" width={{{width}}} height={{{height}}} fps={{{fps}}} duration={{{}}} background=\"#000\">\n    <Video id=\"frames\" src=\"{BAKED}\" x={{{}}} y={{{}}} w={{{width}}} h={{{height}}} />\n  </Composition>\n);\n",
+            f.len() as f64 / fps,
+            width as f64 / 2.0,
+            height as f64 / 2.0
+        )
+    });
+    let compiled = format::compile_files(&source, &|p| match &baked_source {
+        Some(s) => (p == source).then(|| s.clone()),
+        None => std::fs::read_to_string(p).ok(),
+    });
     if compiled.errors() > 0 {
         println!(
             "{}",
@@ -246,6 +324,14 @@ fn run() -> Result<(), String> {
         // against the clock: a frame not decoded in time is skipped, the one before held
         .pace(moga_gpu::media::Pace::Live),
     );
+    if let (Some(files), Some(m)) = (frames, painter.media.as_mut()) {
+        m.insert_frames(
+            BAKED,
+            Arc::new(moga_gpu::media::baked::Baked::new(
+                files, width, height, fps,
+            )),
+        );
+    }
     let runtime = std::path::Path::new(&source)
         .canonicalize()
         .ok()
@@ -272,6 +358,13 @@ fn run() -> Result<(), String> {
         frame_ms: vec![],
         cpu_ms: vec![],
         error: None,
+        report: match &report {
+            Some(p) => Some(std::io::BufWriter::new(
+                std::fs::File::create(p).map_err(|e| format!("{p}: {e}"))?,
+            )),
+            None => None,
+        },
+        held: 0,
     };
     el.run_app(&mut app).map_err(|e| e.to_string())?;
     if let Some(e) = app.error {
@@ -287,6 +380,9 @@ fn run() -> Result<(), String> {
         "frameMsP95": pct(&app.frame_ms, 0.95),
         "cpuMsMedian": pct(&app.cpu_ms, 0.5),
         "cpuMsP95": pct(&app.cpu_ms, 0.95),
+        "framesHeld": app.held,
+        "readMs": app.painter.media.as_ref().and_then(|m| m.read_ms(BAKED)).map(|r| r.0),
+        "readThreads": app.painter.media.as_ref().and_then(|m| m.read_ms(BAKED)).map(|r| r.1),
     });
     println!("{summary}");
     Ok(())

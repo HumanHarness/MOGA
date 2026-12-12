@@ -31,6 +31,8 @@ mod ahead;
 mod android;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod baked;
 #[cfg(all(
     not(target_arch = "wasm32"),
     not(target_os = "ios"),
@@ -80,6 +82,47 @@ pub struct Picture {
     /// copied.
     #[cfg(target_vendor = "apple")]
     pub surface: Option<Surface>,
+    /// Where its pixels go back to when it is dropped, for the next frame to be decoded into.
+    pub pool: Option<Pool>,
+}
+
+/// Pixel buffers kept for reuse: a 4K frame is 33 MB, and fresh memory costs a page fault per page as it is first
+/// written (about 14 % of a baked frame's decode).
+#[derive(Clone, Default)]
+pub struct Pool(Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
+
+impl Pool {
+    /// The most buffers kept: enough for the frames decoded ahead and the one on screen.
+    const KEEP: usize = 16;
+
+    /// A buffer of `len` bytes, kept from an earlier frame when one is that size (its old pixels still in it).
+    pub fn take(&self, len: usize) -> Vec<u8> {
+        let mut kept = self.0.lock().unwrap();
+        match kept.iter().position(|b| b.len() == len) {
+            Some(i) => kept.swap_remove(i),
+            None => vec![0; len],
+        }
+    }
+
+    fn give(&self, buffer: Vec<u8>) {
+        let mut kept = self.0.lock().unwrap();
+        if kept.len() < Self::KEEP {
+            kept.push(buffer);
+        }
+    }
+
+    /// How many buffers it keeps now.
+    pub fn kept(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        if let Some(pool) = self.pool.take() {
+            pool.give(std::mem::take(&mut self.pixels));
+        }
+    }
 }
 
 /// A decoded frame left where the decoder wrote it: a BGRA, IOSurface-backed, Metal-compatible pixel buffer.
@@ -104,6 +147,7 @@ impl Picture {
             turn: turn % 4,
             #[cfg(target_vendor = "apple")]
             surface: None,
+            pool: None,
         }
     }
 
@@ -169,6 +213,17 @@ pub trait Decoder {
     /// Frame `index` (in presentation order) of the clip. Asked in increasing order it decodes forward; asked for
     /// one behind, or far ahead, it seeks.
     fn frame(&mut self, index: usize) -> Result<Picture, Error>;
+}
+
+/// Frames that decode each on its own (baked preview frames): several decoded at once, each by a decoder of its own.
+pub trait Frames: Send + Sync {
+    fn timing(&self) -> &Timing;
+    /// A decoder for one thread; any of them decodes any frame.
+    fn decoder(&self) -> Box<dyn Decoder>;
+    /// How many decode at once when read ahead.
+    fn workers(&self) -> usize {
+        std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(1).clamp(1, 8))
+    }
 }
 
 /// A platform's decoders. Shared with the threads that decode ahead ([`Pace`]), each of which opens its own clip.
@@ -322,6 +377,8 @@ pub struct Media {
     /// where a relative `src` is looked up (the project's folder)
     root: PathBuf,
     clips: HashMap<String, Result<Clip, Error>>,
+    /// clips the host made of frames it named (baked preview frames), by src
+    frames: HashMap<String, Arc<dyn Frames>>,
     pictures: HashMap<String, Result<Arc<Picture>, Error>>,
     /// pictures a host handed in (the web's page decodes with WebCodecs): by src and still
     given: HashMap<(String, i64), Arc<Picture>>,
@@ -334,6 +391,7 @@ impl Media {
             pace: Pace::Asked,
             root: root.into(),
             clips: HashMap::new(),
+            frames: HashMap::new(),
             pictures: HashMap::new(),
             given: HashMap::new(),
         }
@@ -366,6 +424,37 @@ impl Media {
             .insert((src.to_owned(), still), Arc::new(picture));
     }
 
+    /// A clip made of frames the host names (baked preview frames), drawn wherever `src` is: by a video item with that
+    /// src, or by [`Media::still`]. Replaces a clip of that name.
+    pub fn insert_frames(&mut self, src: &str, frames: Arc<dyn Frames>) {
+        self.clips.remove(src);
+        self.frames.insert(src.to_owned(), frames);
+    }
+
+    /// How long a frame of the clip takes to decode, in milliseconds (a moving average), and how many decode at once;
+    /// None when it is not read ahead.
+    pub fn read_ms(&self, src: &str) -> Option<(f64, usize)> {
+        match self.clips.get(src)? {
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(Clip {
+                decoder: Source::Ahead(r),
+                ..
+            }) => Some((r.read_ms, r.workers)),
+            _ => None,
+        }
+    }
+
+    /// The frame of the clip shown last (in presentation order): while a preview catches up, an earlier one than asked.
+    pub fn shown(&self, src: &str) -> Option<usize> {
+        self.clips
+            .get(src)?
+            .as_ref()
+            .ok()?
+            .last
+            .as_ref()
+            .map(|l| l.0)
+    }
+
     /// A picture file, decoded once.
     pub fn picture(&mut self, src: &str) -> Result<Arc<Picture>, Error> {
         if let Some(p) = self.given.get(&(src.to_owned(), -1)) {
@@ -392,8 +481,11 @@ impl Media {
     fn clip(&mut self, src: &str) -> Result<&mut Clip, Error> {
         if !self.clips.contains_key(src) {
             let path = self.path(src);
-            let got = match self.pace {
-                Pace::Asked => self.backend.open_clip(&path).map(Source::Asked),
+            let got = match (self.pace, self.frames.get(src)) {
+                (Pace::Asked, Some(f)) => Ok(Source::Asked(f.decoder())),
+                #[cfg(not(target_arch = "wasm32"))]
+                (_, Some(f)) => ahead::Reader::frames(f.clone()).map(Source::Ahead),
+                (Pace::Asked, None) => self.backend.open_clip(&path).map(Source::Asked),
                 #[cfg(not(target_arch = "wasm32"))]
                 _ => ahead::Reader::open(self.backend.clone(), path).map(Source::Ahead),
                 #[cfg(target_arch = "wasm32")]
@@ -544,6 +636,84 @@ mod tests {
         assert_eq!(shown(&mut m, 3, 30.0), 3);
         assert_eq!(shown(&mut m, 4, 30.0), 4);
         assert_eq!(shown(&mut m, 30, 30.0), 30);
+    }
+
+    /// Frames that decode on their own, `ms` each, on `workers` threads, counting how many decode at once.
+    struct Slow {
+        timing: Timing,
+        ms: u64,
+        workers: usize,
+        busy: Arc<(
+            std::sync::atomic::AtomicUsize,
+            std::sync::atomic::AtomicUsize,
+        )>,
+    }
+    struct SlowDecoder(
+        Timing,
+        u64,
+        Arc<(
+            std::sync::atomic::AtomicUsize,
+            std::sync::atomic::AtomicUsize,
+        )>,
+    );
+    impl Frames for Slow {
+        fn timing(&self) -> &Timing {
+            &self.timing
+        }
+        fn decoder(&self) -> Box<dyn Decoder> {
+            Box::new(SlowDecoder(self.timing.clone(), self.ms, self.busy.clone()))
+        }
+        fn workers(&self) -> usize {
+            self.workers
+        }
+    }
+    impl Decoder for SlowDecoder {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+            use std::sync::atomic::Ordering::SeqCst;
+            let now = self.2.0.fetch_add(1, SeqCst) + 1;
+            self.2.1.fetch_max(now, SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(self.1));
+            self.2.0.fetch_sub(1, SeqCst);
+            Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+        }
+    }
+
+    #[test]
+    fn frames_that_decode_on_their_own_keep_up_on_several_threads() {
+        // 16 ms a frame, a frame due every 5 ms: one thread shows about a third of them, four keep up
+        let busy: Arc<(
+            std::sync::atomic::AtomicUsize,
+            std::sync::atomic::AtomicUsize,
+        )> = Arc::default();
+        let slow = Slow {
+            timing: at(30.0, 200),
+            ms: 16,
+            workers: 4,
+            busy: busy.clone(),
+        };
+        let mut m = Media::new(
+            Box::new(Counted {
+                n: 0,
+                ms: 0,
+                decoded: Default::default(),
+            }),
+            "/",
+        )
+        .pace(Pace::Live);
+        m.insert_frames("baked", Arc::new(slow));
+        let mut seen = vec![];
+        for k in 0..200 {
+            seen.push(m.still("baked", k, 30.0).unwrap().pixels[0] as usize);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        let shown = seen.iter().collect::<std::collections::HashSet<_>>().len();
+        assert!(shown > 120, "only {shown} of 200 shown: {seen:?}");
+        assert!(busy.1.load(std::sync::atomic::Ordering::SeqCst) > 1);
+        assert_eq!(m.read_ms("baked").map(|r| r.1), Some(4));
     }
 
     #[test]
