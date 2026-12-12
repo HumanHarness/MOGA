@@ -118,10 +118,71 @@ fn named_curves_match_the_typescript_core() {
     }
 }
 
-/// `format.rs`'s keys sampled by its own `sample()` and by [`sample`]: the switch-over changes no frame.
+/// The source format's sampling as it was before it moved here (format.rs until #1042's follow-up), kept as the
+/// reference: every ease it had samples the same through [`sample`], so the switch-over changed no frame.
+mod before {
+    #[derive(Clone, Copy, Debug)]
+    pub enum Ease {
+        Linear,
+        In,
+        Out,
+        InOut,
+        Spring { bounce: f64, duration: f64 },
+    }
+    pub struct Key {
+        pub at: f64,
+        pub value: f64,
+        pub ease: Ease,
+    }
+    pub fn sample(keys: &[Key], t: f64) -> f64 {
+        let Some(first) = keys.first() else {
+            return 0.0;
+        };
+        if t <= first.at {
+            return first.value;
+        }
+        let i = keys.iter().rposition(|k| k.at <= t).unwrap_or(0);
+        let (a, b) = match keys.get(i + 1) {
+            Some(b) => (&keys[i], b),
+            None if i > 0 && matches!(keys[i].ease, Ease::Spring { .. }) => {
+                (&keys[i - 1], &keys[i])
+            }
+            None => return keys[i].value,
+        };
+        let span = (b.at - a.at).max(1e-9);
+        let u = ((t - a.at) / span).clamp(0.0, 1.0);
+        let k = match b.ease {
+            Ease::Linear => u,
+            Ease::In => u.powi(3),
+            Ease::Out => 1.0 - (1.0 - u).powi(3),
+            Ease::InOut => {
+                if u < 0.5 {
+                    4.0 * u * u * u
+                } else {
+                    1.0 - (-2.0 * u + 2.0).powi(3) / 2.0
+                }
+            }
+            Ease::Spring { bounce, duration } => spring(t - a.at, bounce, duration),
+        };
+        a.value + (b.value - a.value) * k
+    }
+    fn spring(t: f64, bounce: f64, duration: f64) -> f64 {
+        if t <= 0.0 {
+            return 0.0;
+        }
+        let w = std::f64::consts::TAU / duration;
+        let z = (1.0 - bounce).clamp(0.0, 1.0);
+        if z >= 1.0 {
+            return 1.0 - (-w * t).exp() * (1.0 + w * t);
+        }
+        let wd = w * (1.0 - z * z).sqrt();
+        1.0 - (-z * w * t).exp() * ((wd * t).cos() + (z * w / wd) * (wd * t).sin())
+    }
+}
+
 #[test]
-fn the_source_formats_keys_sample_the_same() {
-    use crate::format::{self, Ease as F};
+fn the_source_formats_keys_sample_as_they_did() {
+    use before::Ease as F;
     let eases = [
         (F::Linear, Ease::Linear),
         (F::In, Ease::named("in").unwrap()),
@@ -145,17 +206,17 @@ fn the_source_formats_keys_sample_the_same() {
     for (fa, ea) in &eases {
         for (fb, eb) in &eases {
             let old = [
-                format::Key {
+                before::Key {
                     at: 0.2,
                     value: -3.0,
                     ease: F::Linear,
                 },
-                format::Key {
+                before::Key {
                     at: 0.9,
                     value: 40.0,
                     ease: *fa,
                 },
-                format::Key {
+                before::Key {
                     at: 1.6,
                     value: 12.5,
                     ease: *fb,
@@ -171,7 +232,7 @@ fn the_source_formats_keys_sample_the_same() {
                 close(
                     &format!("{fa:?} then {fb:?} at {t}"),
                     sample(&new, t),
-                    format::sample(&old, t),
+                    before::sample(&old, t),
                 );
             }
         }

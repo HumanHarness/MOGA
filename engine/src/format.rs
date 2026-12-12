@@ -714,22 +714,9 @@ impl Expr {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Key {
-    pub at: f64,
-    pub value: f64,
-    pub ease: Ease,
-}
-
-/// How a segment arrives at its key. A spring is solved in closed form, so any time can be drawn on its own.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Ease {
-    Linear,
-    In,
-    Out,
-    InOut,
-    Spring { bounce: f64, duration: f64 },
-}
+/// Keys and how a segment eases into its key are the engine's one key model (`crate::eval::keys`): what the source
+/// writes compiles to it, and the timeline edits it.
+pub use crate::eval::keys::{Ease, Key};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // what each element takes
@@ -2700,9 +2687,9 @@ impl Compiler<'_, '_> {
                             let name = s.value.as_str().unwrap_or("");
                             ease = match name {
                                 "linear" => Ease::Linear,
-                                "in" => Ease::In,
-                                "out" => Ease::Out,
-                                "inOut" => Ease::InOut,
+                                "in" | "out" | "inOut" => {
+                                    Ease::named(name).expect("the cubic presets")
+                                }
                                 _ => {
                                     // never silently linear
                                     let suggestion = closest(name, EASES).map(|n| format!("did you mean \"{n}\"?")).or_else(|| Some("linear, in, out, inOut, or spring: { bounce, duration }".into()));
@@ -2751,7 +2738,7 @@ impl Compiler<'_, '_> {
                 }
             }
             match (at, value) {
-                (Some(at), Some(value)) => keys.push(Key { at, value, ease }),
+                (Some(at), Some(value)) => keys.push(Key::new(at, value, ease)),
                 _ => {
                     // no start read from "wherever it was": every key says where and what
                     let missing = if at.is_none() { "at" } else { "value" };
@@ -2856,7 +2843,7 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        Some(Ease::Spring { bounce, duration })
+        Some(Ease::felt(bounce, duration))
     }
 }
 
@@ -4609,53 +4596,7 @@ fn family(font: &str) -> String {
 }
 
 /// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
-pub fn sample(keys: &[Key], t: f64) -> f64 {
-    let Some(first) = keys.first() else {
-        return 0.0;
-    };
-    if t <= first.at {
-        return first.value;
-    }
-    // the segment that is running: the last key whose start has passed
-    let i = keys.iter().rposition(|k| k.at <= t).unwrap_or(0);
-    let (a, b) = match keys.get(i + 1) {
-        Some(b) => (&keys[i], b),
-        // past the last key: a spring may still be settling into it
-        None if i > 0 && matches!(keys[i].ease, Ease::Spring { .. }) => (&keys[i - 1], &keys[i]),
-        None => return keys[i].value,
-    };
-    let span = (b.at - a.at).max(1e-9);
-    let k = match b.ease {
-        Ease::Linear => ((t - a.at) / span).clamp(0.0, 1.0),
-        Ease::In => ((t - a.at) / span).clamp(0.0, 1.0).powi(3),
-        Ease::Out => 1.0 - (1.0 - ((t - a.at) / span).clamp(0.0, 1.0)).powi(3),
-        Ease::InOut => {
-            let u = ((t - a.at) / span).clamp(0.0, 1.0);
-            if u < 0.5 {
-                4.0 * u * u * u
-            } else {
-                1.0 - (-2.0 * u + 2.0).powi(3) / 2.0
-            }
-        }
-        Ease::Spring { bounce, duration } => spring(t - a.at, bounce, duration),
-    };
-    a.value + (b.value - a.value) * k
-}
-
-/// A spring from 0 to 1 at rest, `t` seconds in: closed form, so no frame depends on the one before. `duration` is
-/// the period of its swing, `bounce` how much of it is left undamped (0 none, towards 1 more).
-pub fn spring(t: f64, bounce: f64, duration: f64) -> f64 {
-    if t <= 0.0 {
-        return 0.0;
-    }
-    let w = std::f64::consts::TAU / duration;
-    let z = (1.0 - bounce).clamp(0.0, 1.0);
-    if z >= 1.0 {
-        return 1.0 - (-w * t).exp() * (1.0 + w * t);
-    }
-    let wd = w * (1.0 - z * z).sqrt();
-    1.0 - (-z * w * t).exp() * ((wd * t).cos() + (z * w / wd) * (wd * t).sin())
-}
+pub use crate::eval::keys::sample;
 
 #[cfg(test)]
 mod tests {
@@ -4785,6 +4726,15 @@ export default (
 
     #[test]
     fn springs_settle_and_overshoot() {
+        let spring = |t: f64, bounce: f64, duration: f64| {
+            sample(
+                &[
+                    Key::new(0.0, 0.0, Ease::Linear),
+                    Key::new(0.0, 1.0, Ease::felt(bounce, duration)),
+                ],
+                t,
+            )
+        };
         assert_eq!(spring(0.0, 0.3, 0.8), 0.0);
         assert!((spring(10.0, 0.3, 0.8) - 1.0).abs() < 1e-6);
         assert!((0..60).any(|i| spring(i as f64 * 0.05, 0.3, 0.8) > 1.0));
