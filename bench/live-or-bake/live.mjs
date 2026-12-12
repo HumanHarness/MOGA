@@ -1,5 +1,8 @@
 // Measurement A, live: every frame the Studio's stage draws while it plays, frame preview and background baking off.
 //   heavy node bench/live-or-bake/live.mjs [--window 1920x1080] [--runs 4k-three-clips@0.5,1080-grid@1] [--passes 2] > out.json
+// With --baked, the whole film is baked first (frame preview, as the Studio bakes it) and handed to the stage as the
+// Studio hands it (studio/features/bake-preview.ts: "baked" with each second's key, then "frame-parts"), so it plays
+// every second from baked frames read through the stage server's /baked/rgba route.
 //
 // The stage is the Studio's own: runtime/stage.html with runtime/host.ts, in NSH's macOS WebView (the WKWebView the
 // desktop Studio previews in), in a visible window, not headless. The page is driven with the messages the Studio sends
@@ -21,6 +24,7 @@ const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
 const [W, H] = opt('--window', '1920x1080').split('x').map(Number);
 const PASSES = Number(opt('--passes', 2));
 const only = opt('--runs', '')?.split(',').filter(Boolean);
+const BAKED = args.includes('--baked');
 const runs = (only.length ? [...RUNS, ...PROMO_RUNS] : RUNS).filter((r) => !only.length || only.includes(runName(r)));
 assert.ok(runs.length, 'no run selected');
 
@@ -29,6 +33,9 @@ process.once('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 process.env.MOGA_HOME = path.join(tmp, 'home');
 process.env.MOGA_FRAME_PREVIEW = '0';
 const { createContext } = await import('../../ops/context.ts');
+const { registry } = await import('../../ops/registry.ts');
+const { bakeVariant } = await import('../../core/bake-key.ts');
+const { stopCapture } = await import('../../ops/capture-mac.ts');
 const { createStageHandler, listen } = await import('../../ops/stage-server.ts');
 
 const projects = new Map();
@@ -40,6 +47,26 @@ for (const r of runs)
     const c = ctx.project.compiled({ composition: r.composition ?? 'film' });
     projects.set(r.scenario, { ctx, handler: createStageHandler(ctx.project), fps: c.meta.fps, frames: c.frames });
   }
+/** Each run's bake, when --baked: the parts and keys the Studio would hand the stage, and what the bake took. */
+const bakes = new Map();
+if (BAKED) {
+  for (const r of runs) {
+    const { ctx } = projects.get(r.scenario);
+    const look = { composition: r.composition ?? 'film', theme: r.theme ?? 'dark', scale: r.scale, previewScale: 1, motion: r.motion ?? 'fast', keep: 64, framePreview: true };
+    const t = performance.now();
+    const baked = await registry.run('bake', look, ctx);
+    const st = await registry.run('bake_status', look, ctx);
+    const parts = st.frameParts ?? baked.frameParts;
+    const seconds = Object.fromEntries(parts.map((p) => [p.second, p.segment]));
+    bakes.set(runName(r), {
+      parts,
+      bakeKeys: { variant: bakeVariant(look.theme, look.motion, r.scale, 1, ''), seconds },
+      bake: { ms: Math.round(performance.now() - t), drawn: baked.drawn, frames: parts.reduce((n, p) => n + p.files.filter(Boolean).length, 0) },
+    });
+    console.error(`${runName(r)}: baked ${bakes.get(runName(r)).bake.frames} frames in ${Math.round((performance.now() - t) / 1000)} s`);
+  }
+  stopCapture();
+}
 
 const html = fs
   .readFileSync(new URL('../../runtime/stage.html', import.meta.url), 'utf8')
@@ -77,6 +104,7 @@ const server = await listen(async (req, res) => {
           passes: current.passes,
           fps: current.fps,
           frames: current.frames,
+          ...(bakes.get(runName(current)) ?? {}),
         }),
       );
     if (url.pathname === '/trial/result') {
@@ -89,6 +117,7 @@ const server = await listen(async (req, res) => {
         fps: current.fps,
         frames: current.frames,
         window: [W, H],
+        baked: bakes.get(runName(current))?.bake ?? null,
         ...got,
       });
       console.error(`${runName(current)}: ${got.passes.map((p) => `${p.frames.length} frames drawn`).join(', ')}`);

@@ -92,7 +92,7 @@ async function measure(part) {
   // throughput: HTTP reads from disk (the production route), n at a time, bytes made into ImageData
   const http = {};
   for (const route of ['disk', 'mem'])
-    for (const n of [1, 2, 4, 8]) {
+    for (const n of [1, 2, 4, 6, 8]) {
       let done = 0,
         i = 0;
       const t = now(),

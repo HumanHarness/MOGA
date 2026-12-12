@@ -72,7 +72,9 @@ async function pass(fps) {
     if (m.type !== 'time') return;
     // the stage drew this frame in the animation frame now running (host.ts replies right after drawing it)
     const start = document.timeline?.currentTime ?? frameStart;
-    const row = [Math.round(m.t * fps), null, performance.now() - start, null, late];
+    // and whether the frame was shown from a baked picture (runtime/baked.ts draws it on its own canvas over the page)
+    const shown = document.querySelector('#stage canvas.baked');
+    const row = [Math.round(m.t * fps), null, performance.now() - start, null, late, shown && shown.style.display !== 'none' ? 1 : 0];
     row.start = start;
     late = 0;
     const i = rows.push(row) - 1;
@@ -82,7 +84,19 @@ async function pass(fps) {
   };
   // the stage's own timing of each second played live (runtime/frame-pace.ts), where the stage sends it
   const pace = [];
-  const paced = (m) => m.type === 'pace' && pace.push({ second: m.second, frames: m.frames, skipped: m.skipped, p95Ms: m.p95Ms, fps: m.fps });
+  // and the seconds it says it showed baked (runtime.ts "moga:baked", host.ts "baked-second")
+  const baked = [];
+  const paced = (m) => {
+    if (m.type === 'pace') pace.push({ second: m.second, frames: m.frames, skipped: m.skipped, p95Ms: m.p95Ms, fps: m.fps });
+    if (m.type === 'baked-second') baked.push([m.second, m.ok]);
+  };
+  // what the baked frame store asked for and could not find (runtime/baked.ts)
+  const store = { need: 0, missing: 0 };
+  const stage = document.getElementById('stage');
+  const need = () => store.need++;
+  const missing = () => store.missing++;
+  stage.addEventListener('moga:frame-need', need);
+  stage.addEventListener('moga:frame-missing', missing);
   heard.add(time);
   heard.add(paced);
   post({ type: 'play', t: 0 });
@@ -90,10 +104,12 @@ async function pass(fps) {
   heard.delete(time);
   await sleep(200);
   heard.delete(paced);
+  stage.removeEventListener('moga:frame-need', need);
+  stage.removeEventListener('moga:frame-missing', missing);
   on = false;
   document.removeEventListener('moga:frame', lateFrame, true);
   await sleep(500);
-  return { frames: rows.map((r) => r.map((v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))), pace };
+  return { frames: rows.map((r) => r.map((v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v))), pace, baked, store };
 }
 
 try {
@@ -107,8 +123,11 @@ try {
     await window.ready;
     hearReplies();
     const refreshMs = await refresh();
-    // as the Studio loads a composition into its preview (studio/features/preview-stage.ts), nothing baked
+    // as the Studio loads a composition into its preview (studio/features/preview-stage.ts); with a bake, its keys
+    // first and its frame parts once loaded, as studio/features/bake-preview.ts hands them
+    if (run.bakeKeys) post({ type: 'baked', revision: 1, bakeKeys: run.bakeKeys });
     post({
+      revision: 1,
       type: 'load',
       composition: run.composition,
       theme: run.theme,
@@ -120,6 +139,7 @@ try {
       seq: 1,
     });
     await until((m) => m.type === 'loaded' && m.seq === 1);
+    if (run.parts) post({ type: 'frame-parts', parts: run.parts, replace: true });
     await sleep(1000);
     await pass(run.fps); // warm: decoders, the page's layers, the clips' indexes
     const passes = [];
