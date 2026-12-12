@@ -189,6 +189,28 @@ export const timelineEditInputs = {
       },
     },
   },
+  add_elements: {
+    type: 'object',
+    required: ['composition', 'items', 'start'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      items: {
+        type: 'array',
+        minItems: 1,
+        items: {
+          type: 'object',
+          required: ['kind'],
+          properties: { kind: { enum: ['text', 'shape', 'adjustment', 'composition'], description: 'What to add (composition: an empty one, nested)' } },
+        },
+      },
+      start: { type: 'number', minimum: 0, description: 'Seconds where they start (the playhead)' },
+      end: { type: 'number', description: 'Seconds where they end (default 3 s after start)' },
+      text: { type: 'string', description: 'A new text says this (default "Text")' },
+      track: { type: 'string', description: 'Track compositions: the track they go on (default the top one); up to a free one when it is taken' },
+      row: { type: 'string', description: 'Layer compositions: the element they go just above (default on top)' },
+    },
+  },
   add_track: {
     type: 'object',
     required: ['composition'],
@@ -349,6 +371,7 @@ export type TimelineEditResults = {
   separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
   slip_elements: { elements: { element: string; in: number }[] };
   paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
+  add_elements: { elements: TimedElement[]; compositions?: string[]; tracks?: string[] };
   add_track: { track: string; tracks: string[] };
   move_track: { tracks: string[] };
   delete_track: { tracks: string[]; removed: string[] };

@@ -358,6 +358,15 @@ along, keyframes across values) is one draft, so at most one value is held at a 
   up or down in a layer composition goes into the row under the hand (the same `trackAt` as tracks; a locked layer's
   row is passed, since it is not changed), one write when let go; `studio/test/timeline-move-row.test.tsx` drags the
   intro's kicker two rows up. Members of group layers (`I9`) are left to the group TB.
+- **Then (TB33).** New elements (`ops/registry/timeline-add.ts`): `add_elements { items: [{ kind }], start, end?, text?,
+  track? | row? }` adds a text (centred), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
+  composition (made at this one's size and frame rate, as long as the element, `<composition>-part`, and nested), 3 s
+  from the playhead unless `end`; on `track` (default the top one), up to the nearest free track when it lands on a clip,
+  a new one on top when none is (`liftFree`, shared with `paste_elements free`); in a layer composition just above `row`
+  (default on top). One change, one undo, the made composition included. The panel's ＋ beside the magnet opens the four
+  kinds, adds at the playhead on the picked clip's track or above the picked layer, and picks it. Media and compositions
+  dropped from the library (`items` with `media` / `composition`) are still to come. A picked clip's note card covers
+  the panel's header, so with a clip picked the ＋ is under it: the web test adds with nothing picked.
 
 ## 7. Interactions
 

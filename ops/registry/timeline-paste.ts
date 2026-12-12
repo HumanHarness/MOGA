@@ -32,6 +32,29 @@ function copyOf(el: Layer, taken: Set<string>): Layer {
   return c;
 }
 
+/** An element of a track composition that lands on another of its track goes up to the nearest unlocked track free
+ * over its time, else onto a new track on top (paste_elements free, add_elements). Answers the new track, if any. */
+export function liftFree(d: Doc, el: Layer, fps: number, bpm: number | undefined, length: number): string | undefined {
+  const list = d.elements ?? [];
+  const trackList = d.tracks ?? [];
+  const p = placeAll(d, fps, bpm, length).get(el.id)!;
+  const clear = (track: string) =>
+    [...placeAll(d, fps, bpm, length).values()].every((x) => x.list !== list || x.el.id === el.id || x.el.track !== track || x.to <= p.from || x.from >= p.to);
+  if (clear(el.track!)) return;
+  const up = trackList.slice(trackList.findIndex((t) => t.id === el.track) + 1).find((t) => !t.locked && clear(t.id));
+  if (up) {
+    el.track = up.id;
+    return;
+  }
+  const ids = new Set(trackList.map((t) => t.id));
+  let k = trackList.length + 1;
+  while (ids.has(`v${k}`)) k++;
+  trackList.push({ id: `v${k}` });
+  d.tracks = trackList;
+  el.track = `v${k}`;
+  return el.track;
+}
+
 export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
   rpcOperation('paste_elements', {
     fr: 'FR1',
@@ -108,25 +131,7 @@ export const TIMELINE_PASTE_OPERATIONS: Operation[] = [
         }
         if (i.free) {
           // a copy that lands on another goes up to the nearest track free for it, else onto a new track on top
-          const trackList = d.tracks ?? [];
-          for (const el of copies) {
-            const p = placeAll(d, fps, bpm, length).get(el.id)!;
-            const clear = (track: string) =>
-              [...placeAll(d, fps, bpm, length).values()].every(
-                (x) => x.list !== list || x.el.id === el.id || x.el.track !== track || x.to <= p.from || x.from >= p.to,
-              );
-            if (clear(el.track!)) continue;
-            const up = trackList.slice(trackList.findIndex((t) => t.id === el.track) + 1).find((t) => !t.locked && clear(t.id));
-            if (up) el.track = up.id;
-            else {
-              const ids = new Set(trackList.map((t) => t.id));
-              let k = trackList.length + 1;
-              while (ids.has(`v${k}`)) k++;
-              trackList.push({ id: `v${k}` });
-              d.tracks = trackList;
-              el.track = `v${k}`;
-            }
-          }
+          for (const el of copies) liftFree(d, el, fps, bpm, length);
         }
         const overlap = trackIssues(d, fr).find((x) => x.rule === 'track/overlap');
         if (overlap) throw new Error(`${overlap.message}: paste at another time or track, or overwrite what is there`);
