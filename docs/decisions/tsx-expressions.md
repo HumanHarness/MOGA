@@ -146,7 +146,7 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
   <Layer id="card">
     <Ellipse id="ring" w={64} />
     <Rect id="bar" w={30} />
-    <Union id="badge" in={[ref("ring"), ref("bar")]} fill="#f5a524" x={-300} />
+    <Union id="badge" in={[ref('ring'), ref('bar')]} fill="#f5a524" x={-300} />
     <Glow r={12} />
   </Layer>
   ```
