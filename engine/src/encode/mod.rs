@@ -13,7 +13,9 @@
 //! - `ffmpeg`: reads the same planes back and pipes them to `ffmpeg` (libx264, libx265, prores_ks). Desktop fallback,
 //!   CI, and the baseline the hardware encoders are measured against: both get identical YUV, so only the encoders
 //!   differ.
-//! - next: NVENC / Media Foundation on Windows, MediaCodec on Android.
+//! - `windows`: Media Foundation's sink writer (H.264, HEVC) through the GPU's hardware MFT (NVENC, Quick Sync, AMF),
+//!   fed planes read back to memory for now.
+//! - next: MediaCodec on Android.
 
 use std::path::{Path, PathBuf};
 
@@ -22,7 +24,13 @@ use crate::colour::Output;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod faststart;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ffmpeg;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod readback;
+#[cfg(windows)]
+pub mod windows;
 
 /// The video codecs: the two a hardware encoder has on every platform MOGA ships on, and ProRes for editing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,7 +245,13 @@ pub fn open(
             Err(e) if prefer == Prefer::Hardware => return Err(e),
             Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding with ffmpeg"),
         }
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(windows)]
+        match windows::MediaFoundation::open(device, queue, s) {
+            Ok(b) => return Ok(Box::new(b)),
+            Err(e) if prefer == Prefer::Hardware => return Err(e),
+            Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding with ffmpeg"),
+        }
+        #[cfg(not(any(target_vendor = "apple", windows)))]
         if prefer == Prefer::Hardware {
             return Err("no hardware encoder on this platform yet".into());
         }

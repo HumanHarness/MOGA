@@ -1,0 +1,377 @@
+# Nodes: values, operations, lint and checks
+
+Every node a layer can hold, every kind of value a node or a layer has, every operation that changes them (from the
+timeline, the parameter panel, the graph view, or an agent writing TSX), the errors that stop a layer from drawing, and
+the states of the panels that show them. It is the catalogue the monkey and TLC check, as the
+[timeline](https://github.com/HumanHarness/MOGA/blob/feat/timeline/docs/decisions/timeline.md) is for clips and
+keyframes. The model is [layers and nodes](tsx-expressions.md#layers-and-nodes); the graph is the
+[graph view](graph-view.md). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
+
+_Proposed 2026-12-13. The layout is decided (VeReach, 2026-12-13): both A and B of the
+[interaction mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23), switched in Settings. A (the default) keeps
+values in the preview's tab column, as the Studio has them now; B adds a properties panel of its own, a column from
+top to bottom, and the tab column keeps only its tabs and the layer list. In both, the graph view is a panel of its
+own beside the timeline, and the TSX is a read-only panel whose lines pick what they write (and the pick shows its
+lines). The graph draws no stage bands; a person may draw frames around boxes. The rest is proposed._
+
+## 1. Where a value lives
+
+<a id="one-source"></a>
+
+Every value is written in one place in the TSX, and every view that shows it edits that one place:
+
+- **A layer's own values** (its transform: `x`, `y`, `scale`, `rotate`, `opacity`, `blend`; a text layer's `text`,
+  `size`, `fill`; a sound's `volume`; an adjustment's values) are attributes of the layer's tag. The timeline shows them
+  under 变换 (or the layer's own section), the parameter panel under the same heading, and the graph view on the layer's
+  last box (变换 · 输出) and, for a text, image, video or sound layer, on its source box. One value, three places to
+  change it.
+- **A node's values** are attributes of the node's tag. A shape's `x` and `y` are its own, measured from the layer's
+  origin; they never stand for the layer's position.
+- **Wiring** is a node's `in` (and `of`, `map`) attribute: `in={[ref("ring"), ref("bar")]}`. A wire is a reference;
+  it carries no value.
+- **Where a box sits in the graph view** is in `compositions/<name>.graph.json` and nowhere else: moving a box never
+  changes the TSX or a frame.
+
+A value with keyframes takes a change at the playhead as a keyframe there (a new one where there is none), wherever the
+change is made: the timeline, the parameter panel, a node's box, the frame's transform box, or `set_param` from an agent.
+
+## 2. Kinds of value
+
+<a id="value-kinds"></a>
+
+Each attribute is of one kind. The kind decides the widget, whether it takes keyframes or an expression, and the
+operations that can change it.
+
+| Kind      | Written                            | Keyframes                   | Expression `(t) =>` | Widget                                       | Operations                                                         |
+| --------- | ---------------------------------- | --------------------------- | ------------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| Number    | `rotate={12}`                      | yes, interpolated           | yes                 | scrub field (drag, Shift ×10, click to type) | `set_param`, keyframe operations, `set_expression`                 |
+| Integer   | `count={8}`                        | yes, rounded per frame      | yes                 | scrub field, whole steps                     | as Number                                                          |
+| Pair      | `x={0} y={0}`, `w={84} h={84}`     | yes, each half its own list | yes, each half      | two scrub fields                             | as Number, per half                                                |
+| Colour    | `fill="#f5a524"`, a token          | yes, interpolated in OKLab  | yes                 | swatch, hex, tokens                          | as Number                                                          |
+| Optional  | `fill` left out (a path, no fill)  | only while set              | no                  | swatch with 无填充 / ＋填充                  | `set_param { value: null }` removes it; it must not have keyframes |
+| Text      | `text="新品发布"`                  | yes, held (no in-between)   | yes                 | text field                                   | as Number; eases are always hold                                   |
+| Choice    | `blend="add"`                      | no                          | no                  | select                                       | `set_param`                                                        |
+| Switch    | `show={false}`                     | no                          | no                  | eye, switch                                  | `set_layers`, `set_param`                                          |
+| Reference | `in={[ref("a")]}`, `of={ref("b")}` | no                          | no                  | chips with ×, wires                          | `link_nodes`, `unlink_nodes`                                       |
+| Source    | `src="media/run.mp4"`              | no                          | no                  | media picker                                 | `replace_media`                                                    |
+
+Keyframe operations are the timeline's: `set_param { t }` (add, change, remove, split), `move_keyframes`,
+`delete_keyframes`, `ease_keyframes`, `paste_keyframes`. A kind without keyframes shows no ◇ in any view, and its
+timeline row is drawn dashed.
+
+## 3. Layers
+
+<a id="layers"></a>
+
+| Layer        | Tag                          | Initial state | Sections in the timeline and panel | Nodes it may hold               |
+| ------------ | ---------------------------- | ------------- | ---------------------------------- | ------------------------------- |
+| Generic      | `Layer`                      | vector        | 内容, 效果, 变换                   | every vector node, every effect |
+| Text         | `Text`                       | vector        | 文字, 效果, 变换                   | effects                         |
+| Image        | `Image`                      | pixel         | 效果, 变换 (source not keyed)      | effects                         |
+| Video        | `Video`                      | pixel         | 效果, 变换, 音频                   | effects                         |
+| Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters     | effects                         |
+| Audio        | `Audio`                      | sound         | 音频                               | none in 1.0                     |
+| Adjustment   | an image effect at the top   | none          | that effect's values, `to`         | none (it is the effect)         |
+| Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)      | none                            |
+
+Every layer with a picture has the transform `x`, `y`, `scale`, `rotate`, `opacity` (keyable) and `blend` (choice),
+and `start`, `duration` (timing, changed by the timeline's operations).
+
+## 4. Nodes
+
+<a id="node-catalogue"></a>
+
+Each node: its stage, its inputs (port, type, how many, ordered or not), what it outputs, and its values. A port takes
+only its type; `Path` is an outline with no paint, `Vector` paint that is still sharp at any size, `Pixel` a picture,
+`Points` particles.
+
+| Node                        | Stage | Inputs                                                    | Output                            | Values (all keyable unless marked)                                          |
+| --------------------------- | ----- | --------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------- |
+| `Rect`                      | 1     | none                                                      | Path; with `fill`/`stroke` Vector | `w h`, `radius`, `x y`, `rotate`, `fill`?, `stroke`?, `strokeWidth`         |
+| `Ellipse`                   | 1     | none                                                      | as `Rect`                         | `w h`, `x y`, `fill`?, `stroke`?, `strokeWidth`                             |
+| `Polygon`, `Star`           | 1     | none                                                      | as `Rect`                         | `sides` / `points` (integer), `radius`, `inner`, `x y`, paint               |
+| `Path`                      | 1     | none                                                      | as `Rect`                         | `d` (text, held), `x y`, paint                                              |
+| `Text`                      | 1     | none                                                      | Vector                            | `text` (held), `size`, `font` (choice), `x y`, `fill`, per-unit expressions |
+| `Union`, `Intersect`, `Xor` | 1     | `in`: Path, 1 or more, unordered                          | Path; with `fill` Vector          | `x y`, `rotate`, `fill`?                                                    |
+| `Subtract`                  | 1     | `in`: Path, 2 or more, ordered (the first minus the rest) | as `Union`                        | as `Union`                                                                  |
+| `Morph`                     | 1     | `in`: Path, exactly 2, ordered                            | Path; with `fill` Vector          | `progress`, `fill`?                                                         |
+| `Trim`                      | 1     | `in`: Path, exactly 1                                     | Path; with `stroke` Vector        | `start`, `end`, `offset`, `stroke`?                                         |
+| `Repeat`                    | 1     | `in`: Vector, 1 or more, ordered (stacking in each copy)  | Vector                            | `count` (integer), `gap`, `columns` (integer), `x y`                        |
+| `Row`, `Column`             | 1     | `in`: Vector, 1 or more, ordered (along the axis)         | Vector                            | `gap`, `padding`, `align` (choice), `fill`?                                 |
+| `Emitter`                   | 1     | none                                                      | Points                            | `rate`, `seed` (integer, not keyed), `x y`, `spread`                        |
+| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`, `step` (choice, not keyed)                               |
+| `Instances`                 | 1     | `in`: Points, exactly 1; `of`: Vector, exactly 1          | Vector                            | `scale`                                                                     |
+| `Draw`                      | 2     | `in`: Vectors, 1 or more, ordered (the stacking)          | Pixel                             | none (its list is its order)                                                |
+| `Shader` generator          | 3     | none (first node of a `Layer`)                            | Pixel                             | its declared uniforms                                                       |
+| `Grade`                     | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `exposure`, `contrast`, `saturation`, `temperature`, `lut` (source)         |
+| `Blur`, `Glow`, `Shadow`    | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `radius` / `blur`, `color`, `y`, `opacity`                                  |
+| `Displace`                  | 3     | `in`: Pixel, exactly 1; `map`: Pixel, exactly 1           | Pixel                             | `amount`                                                                    |
+| `Shader` filter             | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | its declared uniforms                                                       |
+| `Output`                    | 6     | `in`: Pixel, exactly 1                                    | the layer                         | the layer's transform, matte, blend                                         |
+
+Every wire is written; nothing is implicit ([layers and nodes](tsx-expressions.md#layers-and-nodes)). A vector
+layer holds one `Draw` and one `Output`; a pixel layer with effects holds one `Output`; a layer with no nodes is its
+own picture. A layer's transform, track matte and blend (stages 4 to 6) are the layer's own values, shown on its
+`Output` box, not nodes
+([layers and nodes](tsx-expressions.md#layers-and-nodes)).
+
+## 5. Lint: what stops a layer from drawing
+
+<a id="lint"></a>
+
+The same checks run on a file an agent wrote, on every operation's result, and in the Studio as the person works. An
+**error** in a layer's graph stops that layer from drawing, and only that layer: the rest of the composition draws.
+An error on one attribute only (a value of the wrong kind, out of range) makes that attribute fall back to its default,
+as [when a reference breaks](tsx-expressions.md#when-a-reference-breaks) says; only a parse error, a version the
+Studio does not know, or a file it cannot export fail the whole file. A **warning** draws.
+
+| Code               | When                                                                                                                                        | Severity                | Says                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------- |
+| `node-stage`       | a node in a layer whose initial state does not have its stage (`<Video><Union>`) or after a later stage (`<Layer><Glow /><Rect /></Layer>`) | error                   | where it goes                                                          |
+| `node-type`        | a reference into a port of another type (a Vector into `Union.in`)                                                                          | error                   | the port's type, the node's output, and the fix (add or remove a fill) |
+| `node-arity`       | a port with fewer or more inputs than it takes (`Morph` with one Path)                                                                      | error                   | how many it takes                                                      |
+| `node-missing`     | a reference to an id that is not a node of this layer                                                                                       | error                   | the id; the nearest id of the layer                                    |
+| `node-cross-layer` | a reference to a node of another layer                                                                                                      | error                   | a picture never crosses layers; use a composition or a matte           |
+| `node-cycle`       | references that loop                                                                                                                        | error                   | the loop, in order                                                     |
+| `node-order`       | an input written below the node that takes it                                                                                               | error                   | move it up; the Studio's writes never do this                          |
+| `id-duplicate`     | two layers or nodes of one composition with one id                                                                                          | error                   | both lines                                                             |
+| `layer-holds`      | a layer inside a layer (`<Layer><Video /></Layer>`)                                                                                         | error                   | several pictures together are a composition                            |
+| `draw-missing`     | a vector layer with nodes and no `Draw`, or with two                                                                                        | error                   | the nodes it would list; the fix writes it                             |
+| `output-missing`   | a layer with nodes and no `Output`, or with two                                                                                             | error                   | the last picture; the fix writes it                                    |
+| `draws-nothing`    | a Path in Draw's list with no fill or stroke                                                                                                | warning                 | give it a fill, or take it into a path operation                       |
+| `unused`           | a node that no node takes and Draw does not list: it is not drawn                                                                           | warning                 | not drawn: add it to Draw, connect it, or delete it                    |
+| `value-kind`       | a value of the wrong kind, keyframes on a value without them                                                                                | error on that attribute | the kind it takes; the attribute uses its default                      |
+| `value-range`      | out of range (`count={-1}`)                                                                                                                 | error on that attribute | the range                                                              |
+
+A layer with an error is shown as such everywhere: its timeline bar striped with the error colour and a mark, its row
+and its node's box with the message on hover, the code panel's line, and nothing of it in the frame. Fixing it (by any
+of the operations below, by undo, or by an agent's write) draws it again on the next frame.
+
+## 6. Actions and operations
+
+<a id="actions"></a>
+
+What a person does, where, and the one operation it sends when the hand lets go. Every operation also comes from the CLI,
+MCP and HTTP. `T` timeline, `P` parameter panel, `G` graph view, `A` an agent's TSX.
+
+| Action                                     | Where     | Operation                                                                    | Refused when (says why)                                                                 | Monkey's values               |
+| ------------------------------------------ | --------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------- |
+| New layer (text, shape, adjustment)        | T         | `add_elements`                                                               | as the timeline                                                                         | kind, playhead                |
+| Add a node (内容 ＋, 效果 ＋, graph ＋)    | T P G     | `add_nodes { element, kind, after?, values? }`                               | the layer's initial state lacks the stage; a locked layer                               | kind of the layer's catalogue |
+| Delete nodes                               | T P G     | `delete_nodes { element, nodes }`                                            | locked; a consumer's port would be left short (`node-arity`, names it)                  | 1–3 nodes                     |
+| Rename a node                              | T P G     | `rename_node { element, node, to }`                                          | taken id; references to it are renamed in the same write                                | name                          |
+| Connect (drag an output onto an input)     | G         | `link_nodes { element, from, to, port, at? }`                                | `node-type`, `node-cycle`, `node-arity` (a single port is replaced, not refused)        | a pair, a port                |
+| Disconnect (× on a chip, Delete on a wire) | P G T     | `unlink_nodes { element, from, to, port }`                                   |                                                                                         | a wire                        |
+| Drop onto Draw (draw it directly)          | G         | `link_nodes { to: Draw }`, then `unlink_nodes` from its consumers, one write |                                                                                         | a node                        |
+| Reorder stacking or the effect chain       | T P G     | `order_nodes { element, nodes, before? }`                                    | an input would come after its consumer (the write moves it instead)                     | a node, a place               |
+| Set a value (scrub, type, swatch, choice)  | T P G A   | `set_param { element, node?, name, value, t? }`                              | `value-kind`, `value-range`; locked                                                     | value of the kind             |
+| Start keyframes, add or remove one (◇)     | T P G     | `set_param { t }`, `set_param { t, remove }`                                 | a kind without keyframes                                                                | prop                          |
+| Move, delete, ease, paste keyframes        | T P       | the timeline's keyframe operations, with `node?`                             | as the timeline                                                                         | as the timeline               |
+| Remove a fill (make a path) / add one      | P G       | `set_param { value: null }` / `{ value }`                                    | the fill has keyframes; the node's consumers would no longer take its type (says which) | node                          |
+| Set several layers' transform at once      | P (multi) | `transform_elements` or `set_param` per layer, one write                     | a locked layer                                                                          | Δ, layers                     |
+| Move a box                                 | G         | `place_nodes { composition, element, at }` (graph.json only)                 |                                                                                         | Δx, Δy                        |
+| Draw, move, resize, rename, delete a frame | G         | `place_nodes { frames }` (graph.json only)                                   |                                                                                         | a rect, a title               |
+| Tidy the graph                             | G         | `place_nodes` for every box                                                  |                                                                                         |                               |
+| Write the TSX                              | A         | the file, through the [TSX format](tsx-format.md)                            | parse error (the whole file)                                                            | the fixture files, mutated    |
+| Undo, redo                                 | all       | `undo`, `redo`                                                               |                                                                                         |                               |
+
+Every write that adds a node also writes its wire, where the person sees it: a vector node added on its own is put
+at the end of Draw's list (the top of the stacking), an effect is put after the last picture and `Output` is
+pointed at it, and a new `<Layer>` is written with its `Draw` and `Output`. The change list and the code panel show
+those references as written; nothing is added that the file does not say.
+
+`set_param` gains `node` (the node's id inside `element`), so the timeline's keyframe operations reach a node's values
+the same way they reach a layer's. `place_nodes` writes graph.json only; it is an operation (one undo step, synced)
+but never changes a frame key. Opening sections, selection, zoom and scrolling of the graph, and which layer it shows
+change only the Studio's state.
+
+## 7. States of the panels
+
+<a id="states"></a>
+
+**The preview's tab column (layout A; in B the same values are in the properties panel, with the headers of the
+table below).** As it is now: the composition's layer list is a fold, and a press on a layer
+opens its values right under its row, scrolling with the list (`ElementValues` in `param-rows.tsx`), never a page of
+its own; several layers may be open at once, and a second press folds it. Opened, a layer shows a chip for the values
+with keyframes and one for all, its time, then its sections and nodes, each a fold, with the same rows as the timeline
+(one value, one ◇). Over the play bar, the keyframe row (`param-keys.tsx`) has a chip for all and one per value with
+keyframes, nodes' values included: with one picked its keyframes are drawn in its colour and can be dragged; a press
+on any takes the playhead there. So keyframes can be set, moved and eased with the timeline closed.
+
+Selection is one of: nothing, one layer, several layers, one node, one value (row), keyframes, one wire. The
+[mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23)'s 看面板标题 buttons show each.
+
+| Selection | Parameter panel's header and body                                                                                                               | Graph view                                                            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Nothing   | the composition (size, length, fps); its layer list                                                                                             | the composition's graph: a box per layer, the references between them |
+| One layer | kind, id, a chip per value with keyframes (全部 n); time, then its sections, nested open                                                        | the layer's graph, by stage                                           |
+| Several   | “n 个图层” with a chip each; only the transform they share, 混合 where they differ; a drag adds the same amount to each, typing sets each to it | “one graph at a time”: a chip per layer picks which                   |
+| One node  | layer › node, kind, output type; its inputs as chips, its values, its upstream nodes, its place in the stacking                                 | the layer's graph, the node's box marked                              |
+| Keyframes | n keyframes: value, time (one), ease for all; delete, go to                                                                                     | unchanged                                                             |
+| One wire  | unchanged                                                                                                                                       | the wire marked; Delete disconnects                                   |
+
+**States of a node, and what each allows.** A node is in exactly one of these, read from the document; the Studio's
+pick and hold sit on top of it. The monkey's catalogue enables an action only in the states listed here, and checks
+that the same action in any other state is refused with its reason and changes nothing.
+
+| State        | When                                                                   | Allows                                                                                              | Refuses (says why)                                             |
+| ------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Drawn        | its wires reach `Output` (through Draw's list or a node that takes it) | every operation of [§6](#actions); as a source of `link_nodes`                                      | `delete_nodes` or `unlink_nodes` that would leave a port short |
+| Unused       | no node takes it and Draw does not list it: it is not drawn (`unused`) | as Drawn; adding it to Draw or connecting it makes it Drawn                                         |                                                                |
+| Broken       | its layer has an error of [§5](#lint) that names it                    | every operation that could fix it: `set_param`, `link_nodes`, `unlink_nodes`, `order_nodes`, delete | nothing more than Drawn; it draws nothing, nor does its layer  |
+| Falling back | one of its values has `value-kind` or `value-range`                    | as Drawn; that value draws its default until set again                                              |                                                                |
+| Locked       | its layer is locked                                                    | picking, opening, reading; `place_nodes` (a place is not the document)                              | every write to the TSX: says the layer is locked               |
+| Gone         | deleted here or by another copy while picked or held                   | nothing; the pick drops it                                                                          | every operation naming it: says it was deleted                 |
+
+**Every state is shown, none is hidden** (VeReach, 2026-12-13). A node's state is a label on its box in the graph,
+on its row in the timeline and the tab column, and on its line in the code panel: 已绘制, 未使用 (not drawn, and why),
+出错 (the message), 回退 (which value), 已锁定. Its wires are drawn whatever its state, and the boxes its picture
+passes through on the way to `Output` are marked when it is picked, so the path from a shape to the frame is always
+visible. The Studio's own state machines are shown the same way: the graph view's status line names the gesture and
+its state (空闲; 拖动节点; 拖出连线, with the port it would land on, or why it would be refused; 写入中; 已撤回, with
+why), and the selection's state is the panel header of the table above. Nothing the Studio writes is outside the file:
+a wire it adds is a reference the code panel shows, flashed as it is written.
+
+A gesture in the graph view goes through the held states of the timeline (idle → holding → writing → settling): a box
+dragged, a wire dragged from an output (while held, the inputs that would take it are marked and the others dimmed;
+let go on one sends `link_nodes`, anywhere else nothing), a value scrubbed. Escape, a cancelled pointer or the copy
+becoming a reader drops the hold and writes nothing. If another copy deletes the node or changes its type during the
+hold, the write is refused with the reason and the view shows the document.
+
+## 8. Invariants
+
+<a id="invariants"></a>
+
+After every operation, and after every file an agent writes that passes lint:
+
+- `N1` Every reference in a layer names a node of that layer (`matte`, `to`, `parent`, `prop` name layers, as
+  [references](tsx-expressions.md#references-one-way-to-name-another-element) say).
+- `N2` The references of a layer have no loop, and every input is written above the node that takes it.
+- `N3` Every port holds inputs of its type, as many as it takes.
+- `N4` Every node is in a stage its layer has, and stage order holds in the source.
+- `N5` A vector layer with nodes has exactly one `Draw` and one `Output`, a pixel layer with nodes one `Output`;
+  every node the Studio adds is wired as it is added, so a write of the Studio never leaves a node Unused.
+- `N6` A value without keyframes in its kind has none; a value with keyframes has at least one.
+- `N7` graph.json names only nodes that exist (a deleted node's place is dropped with it), and nothing in it changes a
+  frame key.
+- `N8` A layer with a lint error draws nothing and every other layer draws as it would without it.
+- `N9` Undo after any operation gives back the same TSX, graph.json and frame keys.
+
+## 9. Checking it
+
+<a id="checks"></a>
+
+- **The catalogue.** `test/monkey/catalogue.ts` gains every action of [§6](#actions) with its values, enabled by the
+  selection and the layer's kind; the catalogue test fails when an operation has no entry or a node of
+  [§4](#node-catalogue) has no action that adds it. A table test checks every node's ports and values against the
+  engine's own list, so the catalogue and the engine cannot drift.
+- **Monkey (document level).** Random actions, including refused ones, from the fixture compositions and from TSX files
+  mutated the way agents err (a reference renamed, a fill removed, a node moved below its consumer). After every step
+  `N1`–`N9`, frame keys equal a cold project's, and a refusal changed nothing.
+- **Monkey (Studio level, web target).** The same actions through the panels for thousands of steps, every layout of
+  the mock-up's three that ships: the heap after a forced collection stays within a bound of where it started, the
+  number of DOM nodes and listeners of the graph view stays proportional to the boxes shown, and every step answers
+  within its budget (a scrub frame within one display frame; a link within 100 ms) at 200 nodes in a layer.
+- **Oracles.** Moving a box changes no frame. Connecting a shape into a Union then disconnecting it gives back every
+  frame. Adding a keyframe at the playhead without changing the value changes no frame (`split`). A lint error in one
+  layer leaves every other layer's frames as they were.
+- **TLC.** `formal/graph-held/`: the held gestures of [§7](#states) with remote edits and agent writes during a hold
+  (`OneWritePerRelease`, `NoSilentOverwrite`, `RefusedLinkChangesNothing`), each with a config that takes its guard out
+  and must fail. `formal/node-lint/`: operations and agent writes over a small graph, checking `N1`–`N5` and `N8` (an
+  error stays inside its layer).
+- **Studio tests.** Each state of [§7](#states) in `studio/test/`, light and dark.
+
+## 10. What ships, in order
+
+<a id="tracer-bullets"></a>
+
+Each step is one pull request into `feature/wgpu`, cut end to end so it can be seen working: the format, the engine,
+the operation and the Studio where the step has them, with its rows in [§6](#actions), its states in [§7](#states),
+its invariants in [§8](#invariants) and its checks in [§9](#checks) added in the same pull request. A step is done when
+its checks pass and it is merged; the next starts from there. The Studio still reads the JSON document and draws
+with the DOM stage until [MOGA 1.0](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later) items 1 and 2
+land (operations on the TSX source, the engine's preview): until then TB1–TB3 ship in the engine and its CLI, TB4's
+edits ship as functions over the TSX tree with their monkey, and the panels follow those items. The foundation comes first (TB1–TB6), then the panels
+(TB7–TB14), then the Studio monkey over all of it (TB15).
+
+**Foundation: the document, its lint and its sync.**
+
+- **What ships first (TB1).** `<Layer>`, `<Draw>` and `<Output>` in the [TSX format](tsx-format.md) and the engine
+  (`engine/src/format.rs`), with `ref("id")` as a value: a layer holds stage-1 nodes, `Draw` names the ones it
+  stacks (`in={[ref(…)]}`, in that order) and `Output` names what the layer shows (`in={ref("draw")}`); the layer has
+  the transform, matte, blend and time of any element on its tag. Nothing is drawn that `Draw` does not list. Lint
+  `layer-holds`, `draw-missing`, `output-missing`, `node-missing`, `node-order`, `unused`, each with the fix it writes.
+  Checks: a test per lint code; a fixture whose `<Layer>` frames equal the same shapes written as today's `Group`;
+  the TSX round trip of `core/tsx-tree.ts`.
+- **Then (TB2).** `in={[ref("a"), ref("b")]}` on the path combiners (`Union`, `Intersect`, `Subtract`, `Xor`), `Morph`
+  and `Trim`: a node another takes is drawn through it. The engine reads the node table of [§4](#node-catalogue) for
+  every port's type and count. Lint `node-type`, `node-arity`, `node-cross-layer`, `node-cycle`, `draws-nothing`.
+  Nested inputs (today's `<Union><Rect /><Ellipse /></Union>`) still compile, and `engine/convert.ts` rewrites them
+  to `in`, and every `Group` that holds shapes to a `<Layer>` with its `Draw` and `Output`, with the same frames.
+  Checks: a test per lint code, its message and its fix; every fixture converted draws the same frames; `N1`–`N5` as
+  functions the monkey will call; the table test of [§9](#checks).
+- **Then (TB3).** An error stops only its layer: the engine skips a layer with an error of [§5](#lint) and draws the
+  rest; an attribute error draws that attribute's default. The Studio marks the layer's row and timeline bar and lists
+  the message. Checks: the oracle that an error in one layer leaves every other layer's frames as they were (`N8`);
+  `formal/node-lint/` with TLC, checking `N1`–`N5` and `N8` over operations and agent writes on a small graph, each
+  invariant with a config that takes its guard out and must fail.
+- **Then (TB4).** The node operations: `set_param { node }`, `add_nodes`, `delete_nodes`, `rename_node`,
+  `link_nodes`, `unlink_nodes`, `order_nodes`, in `core/operation-rpc.ts` and from the CLI, MCP and HTTP. Each writes
+  the TSX through `core/tsx-tree.ts` (an input above its consumer, references renamed with the node), is one undo step,
+  is refused as [§6](#actions) says, and syncs as a patch like every other operation. Checks: every row of
+  [§6](#actions) in `test/monkey/catalogue.ts`, enabled by the states of [§7](#states); the document monkey with
+  `N1`–`N6` and `N9`; the oracles of linking and unlinking; the live-sync model and stress test
+  ([`verify-live-sync`](../../.agents/skills/verify-live-sync/SKILL.md)) with node operations from two copies at once.
+- **Then (TB5).** graph.json: `place_nodes` writes a box's place and the frames a person draws, one file beside the
+  composition, synced, one undo step, never in a frame key; a deleted node's place goes with it; a node with no place
+  is placed by the auto layout of the [graph view](graph-view.md) and keeps it once moved. Checks: `N7`; the oracle that
+  moving a box changes no frame; the monkey's undo of a place.
+- **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue): `Repeat`, `Row`
+  and `Column` with `in` (their nested form converted as in TB2); `Emitter`, `Solver`, `Instances`; the stage-3 nodes
+  (`Grade`, `Blur`, `Glow`, `Shadow`, `Displace` with `map`, `Shader`) inside a layer, which reach the engine's picture
+  passes and so are cut with the engine's own work there. Each adds its table rows, its lint tests, its catalogue
+  entries and a fixture.
+
+**The panels: as the [mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23) draws them.**
+
+- **Then (TB7).** The tab column (layout A): a layer's row opens its nodes under it and a node's row its values, each
+  value one row with its ◇ and its field, keyed-only and all chips, as `ElementValues` does for an element now. Every
+  value of [§2](#value-kinds) has its field (number scrub, pair, colour with an off state, choice, switch, text, reference
+  chips, source). Studio tests for each kind, light and dark.
+- **Then (TB8).** The keyframe row over the play bar takes node values: a chip per value with keyframes, its keyframes
+  drawn in its colour and dragged to move them (`move_keyframes { node }`), a press taking the playhead there; changing
+  a keyed value at the playhead adds a keyframe there from every view.
+- **Then (TB9).** The timeline opens a layer into its nodes and a node into its values (a key row each), with the
+  timeline's picks, drags and popovers reaching `node`. Checks: the timeline's monkey and TLC configs run with node rows.
+- **Then (TB10).** The graph view, reading: a panel beside the timeline drawing the picked layer's boxes at their
+  places, a wire per reference, the Draw box with its stacking, ports coloured by type; the composition's graph when
+  nothing is picked; a press picks the node everywhere (the shared pick of [§7](#states)). Checks: Studio tests for
+  each selection of the table in [§7](#states).
+- **Then (TB11).** The graph view, writing: a box dragged (`place_nodes`), a wire dragged from an output with the
+  inputs that take it marked and the rest dimmed (`link_nodes`, the refusal said beside the pointer), a wire deleted, a
+  node added from the menu, zoom and scroll with the edge scrolling a held drag, frames drawn, moved with what they
+  hold, resized, named and deleted. Checks: `formal/graph-held/` with TLC (`OneWritePerRelease`, `NoSilentOverwrite`,
+  `RefusedLinkChangesNothing`, each with a config that must fail); the graph's actions in the catalogue.
+- **Then (TB12).** The code panel: the composition's TSX read only, highlighted, its lines picking what they write and
+  the pick showing its lines, the lines a write changed flashed once. Checks: a press on every line of each fixture
+  picks the element or node that line writes.
+- **Then (TB13).** Several layers picked: the header of [§7](#states) with a chip per layer, only the transform they
+  share, 混合 where they differ, a drag adding the same amount to each in one write.
+- **Then (TB14).** Layout B: the properties panel, a column of its own with the same rows as TB7–TB13, and the
+  setting that switches between A and B (A by default), kept per device.
+
+**Then (TB15).** The Studio-level monkey of [§9](#checks) on the web target over both layouts: the heap after a forced
+collection, the graph view's DOM nodes and listeners, and each step's time at 200 nodes in a layer, for thousands of
+steps per run in CI's nightly job.
+
+Quality of life, each in the step whose panel it belongs to: Delete and ⌘D on boxes and rows; ⌘G draws a frame around
+the picked boxes; F frames the pick in the graph view; Tab on a picked box opens the add menu with its output as the
+input; a wire dropped on empty space opens that menu too, filtered to the nodes that take it; a value scrubbed with
+Shift moves in tens and with Alt in tenths; double-click on a box's title renames it; a hover on a refused port says
+why before the drop.
+
+## 11. Open
+
+- Whether a node may feed two consumers (allowed above; Houdini allows it, After Effects' shape groups do not).
+- Whether `order_nodes` should refuse instead of moving an input up when the order would break.
+- Groups of nodes (a collapsed box standing for several, as a component does).
