@@ -60,6 +60,14 @@ test('frames shown baked are not counted, and a second with too few live frames 
   assert.deepEqual(play(60, 60 - MIN_FRAMES + 1, 60), []);
 });
 
+test('a second so heavy it paints fewer than MIN_FRAMES is still heard (the heavy ladder: 400 motion-blurred squares, 2 of 60)', () => {
+  const heard = play(60, 0, 120, (n) => n < 60 || n % 30 === 0, undefined, 400);
+  const last = heard.find((h) => h.second === 1)!;
+  // 60 and 90 painted, the 29 between skipped (play stops at 120 with no frame after 90)
+  assert.deepEqual([last.frames, last.skipped], [2, 29]);
+  assert.equal(record(new Map(), 1, last.frames, last.skipped).pace, 'heavy');
+});
+
 test('a second is heavy past a tenth skipped (the promo: 3 of 60 kept up, 8–14 did not); light again after two light plays', () => {
   const book = new Map();
   assert.deepEqual(record(book, 3, 57, 3), { pace: 'light', turnedHeavy: false });
