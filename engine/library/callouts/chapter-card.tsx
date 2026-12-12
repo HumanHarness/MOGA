@@ -6,7 +6,8 @@
 // The stage uppercases the kicker with CSS; here the converter passes it uppercased (`valued` in engine/convert.ts).
 // Each expression repeats the card's timeline: the number hits `delay` seconds in, the rule draws 0.25 s later, the
 // kicker and title rise 0.4 and 0.5 s in; it holds 1.5 s at least (or `hold` seconds) and leaves so it is gone at
-// the element's end. The layout comes from the type sizes and the words measured where they rest.
+// the element's end. The layout comes from the type sizes and the words as the stage measures them (on a canvas:
+// without letter spacing or tabular figures, `measures`).
 export const params = {
   number: { type: 'string', default: '02', group: 'Text' },
   title: { type: 'string', default: 'Render in the cloud', group: 'Text' },
@@ -33,6 +34,12 @@ export default () => (
     opacity={(t) => 0.3 + 0.7 * clamp(focus, 0, 1)}
     blur={(t) => (1 - clamp(focus, 0, 1)) * 10}
   >
+    {/* the number, kicker and title measured as the stage measures them (on a canvas: no letter spacing, not tabular) */}
+    <Group id="measures" opacity={0}>
+      <Text id="digits-m" text={number} font="flex" size={340} weight={800} lineHeight={0.8} />
+      <Text id="kicker-m" text={kicker} font="flex" size={34} weight={600} lineHeight={1.2} />
+      <Text id="title-m" text={title} font="flex" size={min(104, (960 / max(6, len(title))) * 1.9)} weight={700} lineHeight={1.05} />
+    </Group>
     {/* the number, scaled down when it would take more than 40 % of the width */}
     <Group
       id="number"
@@ -40,11 +47,11 @@ export default () => (
         const landed = delay + 1.3;
         const out = hold > 0 ? landed + hold : duration > 0 ? max(landed + 1.5, duration - 0.5) : landed + 2.5;
         const l = exit > 0 && t > out ? clamp(ease('in(3)', t - out, 0.5), 0, 1) : 0;
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -56,11 +63,11 @@ export default () => (
         return (align === 'center' ? -numW / 2 : -768) - l * 120;
       }}
       y={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -72,11 +79,11 @@ export default () => (
         return (align === 'center' ? -total / 2 - numPx * 0.04 : -numPx * 0.4) - 54;
       }}
       scale={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -108,11 +115,11 @@ export default () => (
         blur={(t) => {
           const hit = clamp(ease('outExpo', t - delay, 0.35), 0, 1);
           const give = t - delay > 0.21 ? 1 - 0.05 * (1 - clamp(ease('out(3)', t - delay - 0.21, 0.6), 0, 1)) : 1;
-          const fit = min(1, 768 / max(1, size('digits').w));
+          const fit = min(1, 768 / max(1, size('digits-m').w));
           return ((1 - hit) * 18) / fit;
         }}
       >
-        <Text id="digits" text={number} font="flex" size={340} weight={800} lineHeight={0.8} letterSpacing={-0.04} color="{md.sys.color.primary}" />
+        <Text id="digits" text={number} font="flex" tabular size={340} weight={800} lineHeight={0.8} letterSpacing={-0.04} color="{md.sys.color.primary}" />
       </Row>
     </Group>
     {/* the rule draws out from the number (from its middle when centred) */}
@@ -122,11 +129,11 @@ export default () => (
         const landed = delay + 1.3;
         const out = hold > 0 ? landed + hold : duration > 0 ? max(landed + 1.5, duration - 0.5) : landed + 2.5;
         const l = exit > 0 && t > out ? clamp(ease('in(3)', t - out, 0.5), 0, 1) : 0;
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -139,11 +146,11 @@ export default () => (
         return align === 'center' ? 0 : tx + (min(textW, textBox) * r) / 2;
       }}
       y={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -155,11 +162,11 @@ export default () => (
         return groupTop + kickH + 3 - 54;
       }}
       w={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -186,11 +193,11 @@ export default () => (
       when={!empty(kicker)}
       clip
       x={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -202,11 +209,11 @@ export default () => (
         return tx;
       }}
       y={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -218,11 +225,11 @@ export default () => (
         return groupTop - 54;
       }}
       w={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -231,7 +238,7 @@ export default () => (
         const tx0 = -768 + numW + 56;
         const textBox = align === 'center' ? min(1536, max(textW, numW)) : min(768 - tx0, max(textW, 576));
         const tx = align === 'center' ? -textBox / 2 : tx0;
-        return textBox;
+        return max(textBox, size('kicker').w);
       }}
       h={40.8}
     >
@@ -239,17 +246,18 @@ export default () => (
         id="kicker"
         text={kicker}
         font="flex"
+        tabular
         size={34}
         weight={600}
         lineHeight={1.2}
         letterSpacing={0.14}
         color="{md.sys.color.on-surface-variant}"
         x={(t) => {
-          const fit = min(1, 768 / max(1, size('digits').w));
+          const fit = min(1, 768 / max(1, size('digits-m').w));
           const numPx = 340 * fit;
-          const numW = size('digits').w * fit;
+          const numW = size('digits-m').w * fit;
           const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-          const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+          const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
           const kickH = empty(kicker) ? 0 : 54.8;
           const inkTop = empty(kicker) ? 0 : 8.5;
           const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -274,11 +282,11 @@ export default () => (
       id="title-mask"
       clip
       x={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -290,11 +298,11 @@ export default () => (
         return tx;
       }}
       y={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -306,11 +314,11 @@ export default () => (
         return groupTop + kickH + 32 - 54;
       }}
       w={(t) => {
-        const fit = min(1, 768 / max(1, size('digits').w));
+        const fit = min(1, 768 / max(1, size('digits-m').w));
         const numPx = 340 * fit;
-        const numW = size('digits').w * fit;
+        const numW = size('digits-m').w * fit;
         const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-        const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+        const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
         const kickH = empty(kicker) ? 0 : 54.8;
         const inkTop = empty(kicker) ? 0 : 8.5;
         const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -319,7 +327,7 @@ export default () => (
         const tx0 = -768 + numW + 56;
         const textBox = align === 'center' ? min(1536, max(textW, numW)) : min(768 - tx0, max(textW, 576));
         const tx = align === 'center' ? -textBox / 2 : tx0;
-        return textBox;
+        return max(textBox, size('title').w);
       }}
       h={min(104, (960 / max(6, len(title))) * 1.9) * 1.05}
     >
@@ -327,17 +335,18 @@ export default () => (
         id="title"
         text={title}
         font="flex"
+        tabular
         size={min(104, (960 / max(6, len(title))) * 1.9)}
         weight={700}
         lineHeight={1.05}
         letterSpacing={-0.02}
         color="{md.sys.color.on-surface}"
         x={(t) => {
-          const fit = min(1, 768 / max(1, size('digits').w));
+          const fit = min(1, 768 / max(1, size('digits-m').w));
           const numPx = 340 * fit;
-          const numW = size('digits').w * fit;
+          const numW = size('digits-m').w * fit;
           const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-          const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+          const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
           const kickH = empty(kicker) ? 0 : 54.8;
           const inkTop = empty(kicker) ? 0 : 8.5;
           const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;
@@ -352,11 +361,11 @@ export default () => (
           const landed = delay + 1.3;
           const out = hold > 0 ? landed + hold : duration > 0 ? max(landed + 1.5, duration - 0.5) : landed + 2.5;
           const l = exit > 0 && t > out ? clamp(ease('in(3)', t - out, 0.5), 0, 1) : 0;
-          const fit = min(1, 768 / max(1, size('digits').w));
+          const fit = min(1, 768 / max(1, size('digits-m').w));
           const numPx = 340 * fit;
-          const numW = size('digits').w * fit;
+          const numW = size('digits-m').w * fit;
           const titlePx = min(104, (960 / max(6, len(title))) * 1.9);
-          const textW = min(921.6, max(size('title').w + 0.02 * titlePx * len(title), size('kicker').w));
+          const textW = min(921.6, max(size('title-m').w, size('kicker-m').w));
           const kickH = empty(kicker) ? 0 : 54.8;
           const inkTop = empty(kicker) ? 0 : 8.5;
           const inkH = kickH + 32 + titlePx * 1.05 - titlePx * 0.22 - inkTop;

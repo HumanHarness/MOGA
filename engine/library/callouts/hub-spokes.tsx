@@ -284,7 +284,7 @@ export default () => (
               return clamp(ip * 2, 0, 1) * (1 - l);
             }}
           >
-            <Text id="name" text={item} font="flex" size={46} weight={600} lineHeight={1.27} color="{md.sys.color.on-surface}" />
+            <Text id="name" text={item} font="flex" tabular size={46} weight={600} lineHeight={1.27} color="{md.sys.color.on-surface}" />
           </Row>
         </Group>
       ))}
@@ -309,7 +309,17 @@ export default () => (
       >
         <Rect id="hub-ring" w={(t) => size('hub').w + 68} h={(t) => size('hub').h + 68} radius={999} fill="{md.sys.color.primary}" opacity={0.27} />
         <Row id="hub" paddingX={68} paddingY={34} radius={999} fill="{md.sys.color.primary}">
-          <Text id="center" text={center} font="flex" size={68} weight={700} lineHeight={1.27} letterSpacing={-0.01} color="{md.sys.color.on-primary}" />
+          <Text
+            id="center"
+            text={center}
+            font="flex"
+            tabular
+            size={68}
+            weight={700}
+            lineHeight={1.27}
+            letterSpacing={-0.01}
+            color="{md.sys.color.on-primary}"
+          />
         </Row>
       </Group>
     </Group>

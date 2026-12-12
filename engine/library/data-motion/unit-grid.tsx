@@ -343,6 +343,7 @@ export default () => (
             }}
             digits={0}
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 1600, height / 900));
               const n = max(1, min(400, floor(total + 0.5)));
@@ -370,6 +371,7 @@ export default () => (
             when={!empty(suffix)}
             text={suffix}
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 1600, height / 900));
               const n = max(1, min(400, floor(total + 0.5)));
@@ -398,6 +400,7 @@ export default () => (
           when={!empty(label) && width >= height * 1.25}
           text={label}
           font="flex"
+          tabular
           size={46 * max(0.25, min(width / 1600, height / 900))}
           weight={400}
           lineHeight={1.2}
@@ -429,6 +432,7 @@ export default () => (
           when={!empty(label) && width < height * 1.25}
           text={label}
           font="flex"
+          tabular
           size={46 * max(0.25, min(width / 1600, height / 900))}
           weight={400}
           lineHeight={1.2}

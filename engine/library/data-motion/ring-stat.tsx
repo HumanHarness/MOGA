@@ -172,6 +172,7 @@ export default () => (
           }}
           digits={0}
           font="flex"
+          tabular
           size={(t) => {
             const sc = max(0.25, min(width, height) / 640);
             const labelH = empty(label) ? 0 : 52 * sc * 1.25 * 2 + 28 * sc;
@@ -193,6 +194,7 @@ export default () => (
           when={!empty(suffix)}
           text={suffix}
           font="flex"
+          tabular
           size={(t) => {
             const sc = max(0.25, min(width, height) / 640);
             const labelH = empty(label) ? 0 : 52 * sc * 1.25 * 2 + 28 * sc;
@@ -215,6 +217,7 @@ export default () => (
         when={!empty(label)}
         text={label}
         font="flex"
+        tabular
         size={52 * max(0.25, min(width, height) / 640)}
         weight={400}
         lineHeight={1.2}

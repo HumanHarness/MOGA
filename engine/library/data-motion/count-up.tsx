@@ -120,6 +120,7 @@ export default () => (
             when={!empty(prefix)}
             text={prefix}
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 1200, height / 600));
               const px = 280 * sc;
@@ -196,6 +197,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -299,6 +301,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -395,6 +398,7 @@ export default () => (
             }}
             text=","
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 1200, height / 600));
               const px = 280 * sc;
@@ -472,6 +476,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -575,6 +580,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -713,6 +719,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -816,6 +823,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -954,6 +962,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1057,6 +1066,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1153,6 +1163,7 @@ export default () => (
             }}
             text=","
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 1200, height / 600));
               const px = 280 * sc;
@@ -1230,6 +1241,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1333,6 +1345,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1471,6 +1484,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1574,6 +1588,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1712,6 +1727,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1815,6 +1831,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -1911,6 +1928,7 @@ export default () => (
             }}
             text="."
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 1200, height / 600));
               const px = 280 * sc;
@@ -1988,6 +2006,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -2091,6 +2110,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -2229,6 +2249,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -2332,6 +2353,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 1200, height / 600));
                 const px = 280 * sc;
@@ -2409,6 +2431,7 @@ export default () => (
             when={!empty(suffix)}
             text={suffix}
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 1200, height / 600));
               const px = 280 * sc;
@@ -2425,6 +2448,7 @@ export default () => (
           when={!empty(label)}
           text={label}
           font="flex"
+          tabular
           size={48 * max(0.25, min(width / 1200, height / 600))}
           weight={400}
           lineHeight={1.2}
@@ -2471,6 +2495,7 @@ export default () => (
             when={!empty(prefix)}
             text={prefix}
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 640, height / 560));
               const px = 140 * sc;
@@ -2547,6 +2572,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -2650,6 +2676,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -2746,6 +2773,7 @@ export default () => (
             }}
             text=","
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 640, height / 560));
               const px = 140 * sc;
@@ -2823,6 +2851,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -2926,6 +2955,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3064,6 +3094,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3167,6 +3198,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3305,6 +3337,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3408,6 +3441,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3504,6 +3538,7 @@ export default () => (
             }}
             text=","
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 640, height / 560));
               const px = 140 * sc;
@@ -3581,6 +3616,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3684,6 +3720,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3822,6 +3859,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -3925,6 +3963,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -4063,6 +4102,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -4166,6 +4206,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -4262,6 +4303,7 @@ export default () => (
             }}
             text="."
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 640, height / 560));
               const px = 140 * sc;
@@ -4339,6 +4381,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -4442,6 +4485,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -4580,6 +4624,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -4683,6 +4728,7 @@ export default () => (
               }}
               digits={0}
               font="flex"
+              tabular
               size={(t) => {
                 const sc = max(0.25, min(width / 640, height / 560));
                 const px = 140 * sc;
@@ -4760,6 +4806,7 @@ export default () => (
             when={!empty(suffix)}
             text={suffix}
             font="flex"
+            tabular
             size={(t) => {
               const sc = max(0.25, min(width / 640, height / 560));
               const px = 140 * sc;
@@ -4776,6 +4823,7 @@ export default () => (
           when={!empty(label)}
           text={label}
           font="flex"
+          tabular
           size={40 * max(0.25, min(width / 640, height / 560))}
           weight={400}
           lineHeight={1.2}
