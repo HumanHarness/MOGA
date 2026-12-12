@@ -15,6 +15,7 @@ pub mod media;
 pub mod morph;
 pub mod scene;
 pub mod shapes;
+pub mod svg;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
@@ -581,6 +582,36 @@ impl Painter {
                     if place.opacity <= 0.0 || *w <= 0.0 || *h <= 0.0 {
                         continue;
                     }
+                    if matches!(item, Item::Image { .. }) && is_svg(src) {
+                        let got = match &mut self.media {
+                            None => Err(media::Error("no media to draw from".into())),
+                            Some(m) => m.svg(src),
+                        };
+                        let picture = match got {
+                            Ok(p) => Some(p),
+                            Err(e) => {
+                                out.missing.push(format!("{src}: {e}"));
+                                None
+                            }
+                        };
+                        draw_svg(
+                            &mut out,
+                            parent * placed(place, *w, *h),
+                            picture.as_deref(),
+                            src,
+                            SvgBox {
+                                w: *w,
+                                h: *h,
+                                fit: fit.as_deref().unwrap_or("cover"),
+                                radius: *radius,
+                                fill: fill.as_deref().and_then(color),
+                                stroke: stroke.as_deref().and_then(color),
+                                stroke_width: *stroke_width,
+                                opacity: place.opacity.min(1.0) as f32,
+                            },
+                        );
+                        continue;
+                    }
                     let got = match (&mut self.media, item) {
                         (None, _) => Err(media::Error("no media to draw from".into())),
                         (Some(m), Item::Video { still, fps, .. }) => m.still(src, *still, *fps),
@@ -1034,6 +1065,122 @@ impl Painter {
 }
 
 /// A path filled and stroked (as SVG strokes it: centred on the outline, round caps and joins), placed by `m`.
+fn is_svg(src: &str) -> bool {
+    let s = src.split(['?', '#']).next().unwrap_or(src);
+    s.len() > 4 && s[s.len() - 4..].eq_ignore_ascii_case(".svg")
+}
+
+/// The box an SVG picture is drawn into, as an `<Image>` gives it.
+struct SvgBox<'a> {
+    w: f64,
+    h: f64,
+    fit: &'a str,
+    radius: f64,
+    fill: Option<Rgba>,
+    stroke: Option<Rgba>,
+    stroke_width: f64,
+    opacity: f32,
+}
+
+/// An SVG picture as vectors: the box's fill, the shapes fitted inside its border as `object-fit` fits them (clipped
+/// to the box when they overflow it or it is rounded), then the border. Several shapes fading together are laid down
+/// as one layer, so where they overlap they fade as one picture does.
+fn draw_svg(out: &mut Prims, m: Affine, svg: Option<&svg::Svg>, src: &str, b: SvgBox) {
+    let border = if b.stroke.is_some() {
+        b.stroke_width.max(0.0)
+    } else {
+        0.0
+    };
+    let radius = b.radius.max(0.0).min(b.w / 2.0).min(b.h / 2.0);
+    let size = [b.w as f32, b.h as f32];
+    if b.fill.is_some() {
+        out.ops.push(Op::Box(BoxPrim {
+            transform: m,
+            size,
+            radius: radius as f32,
+            corners: None,
+            border: 0.0,
+            fill: b.fill.unwrap(),
+            stroke: [0.0; 4],
+            opacity: b.opacity,
+        }));
+    }
+    if let Some(svg) = svg.filter(|s| !s.shapes.is_empty()) {
+        for a in &svg.approximated {
+            out.missing.push(format!("{src}: {a}"));
+        }
+        let (sw, sh) = (svg.size.0.max(1e-6), svg.size.1.max(1e-6));
+        let (cw, ch) = ((b.w - 2.0 * border).max(0.0), (b.h - 2.0 * border).max(0.0));
+        let (kx, ky) = match b.fit {
+            "fill" => (cw / sw, ch / sh),
+            "contain" => {
+                let k = (cw / sw).min(ch / sh);
+                (k, k)
+            }
+            "none" => (1.0, 1.0),
+            "scale-down" => {
+                let k = (cw / sw).min(ch / sh).min(1.0);
+                (k, k)
+            }
+            _ => {
+                let k = (cw / sw).max(ch / sh);
+                (k, k)
+            }
+        };
+        let (dw, dh) = (sw * kx, sh * ky);
+        let inner = m
+            * Affine::translate((border + (cw - dw) / 2.0, border + (ch - dh) / 2.0))
+            * Affine::scale_non_uniform(kx, ky);
+        let overflows = dw > cw + 1e-6 || dh > ch + 1e-6;
+        let layer = overflows || radius > 0.0 || (b.opacity < 1.0 && svg.shapes.len() > 1);
+        if layer {
+            let r = (radius - border).max(0.0) as f32;
+            out.ops.push(Op::Push {
+                opacity: b.opacity,
+                clip: (overflows || radius > 0.0).then(|| {
+                    (
+                        m * Affine::translate((border, border)),
+                        [cw as f32, ch as f32],
+                        [r; 4],
+                    )
+                }),
+                grade: None,
+                blend: scene::LayerBlend::Normal,
+                mask: None,
+                streak: None,
+                blur: 0.0,
+            });
+        }
+        let opacity = if layer { 1.0 } else { b.opacity };
+        for s in &svg.shapes {
+            path_prim(
+                out,
+                inner,
+                &s.path,
+                s.fill,
+                s.stroke,
+                s.stroke_width,
+                opacity,
+            );
+        }
+        if layer {
+            out.ops.push(Op::Pop);
+        }
+    }
+    if let Some(stroke) = b.stroke {
+        out.ops.push(Op::Box(BoxPrim {
+            transform: m,
+            size,
+            radius: radius as f32,
+            corners: None,
+            border: border as f32,
+            fill: [0.0; 4],
+            stroke,
+            opacity: b.opacity,
+        }));
+    }
+}
+
 fn path_prim(
     out: &mut Prims,
     m: Affine,

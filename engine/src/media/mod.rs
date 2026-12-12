@@ -232,6 +232,7 @@ pub struct Media {
     given: HashMap<(String, i64), Arc<Picture>>,
     /// colour look-up tables (.cube), read once; a host may hand one in ([`Media::insert_lut`])
     luts: HashMap<String, Result<Arc<Cube>, Error>>,
+    svgs: HashMap<String, Result<Arc<crate::svg::Svg>, Error>>,
 }
 
 impl Media {
@@ -243,6 +244,7 @@ impl Media {
             pictures: HashMap::new(),
             given: HashMap::new(),
             luts: HashMap::new(),
+            svgs: HashMap::new(),
         }
     }
 
@@ -340,6 +342,24 @@ impl Media {
             self.luts.insert(src.to_owned(), got);
         }
         self.luts[src].clone()
+    }
+
+    pub fn insert_svg(&mut self, src: &str, data: &[u8]) {
+        self.svgs.insert(
+            src.to_owned(),
+            crate::svg::Svg::parse(data).map(Arc::new).map_err(err),
+        );
+    }
+
+    /// An SVG picture, parsed once into the shapes it draws.
+    pub fn svg(&mut self, src: &str) -> Result<Arc<crate::svg::Svg>, Error> {
+        if !self.svgs.contains_key(src) {
+            let got = std::fs::read(self.path(src))
+                .map_err(|e| err(format!("{src}: {e}")))
+                .and_then(|d| crate::svg::Svg::parse(&d).map(Arc::new).map_err(err));
+            self.svgs.insert(src.to_owned(), got);
+        }
+        self.svgs[src].clone()
     }
 }
 

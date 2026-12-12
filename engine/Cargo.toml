@@ -29,6 +29,8 @@ oxc_parser = "0.162"
 oxc_ast = "0.162"
 oxc_span = "0.162"
 i_overlay = "9.3"
+# SVG pictures are parsed into paths and drawn as vectors (no text or system fonts: an SVG's text is reported)
+usvg = { version = "0.51", default-features = false }
 
 # pictures (PNG, JPEG, WebP) decoded in Rust on every platform; video goes through each platform's own decoder
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
