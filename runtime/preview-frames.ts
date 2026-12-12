@@ -1,6 +1,10 @@
 // macOS frame-preview experiment. A read only fills RAM. The current playhead alone may paint it.
 import { mergeFramePart, type PreviewFrames } from '../core/preview-frames.ts';
 import { fetchFile } from './footage.ts';
+import { afterKills } from './frame-budget.ts';
+
+/** The ring always holds this many whole frames, whatever the budget: a 4K frame is 33 MB. */
+const FLOOR_FRAMES = 8;
 
 export function previewFrameStore(
   local: (url: string) => string,
@@ -15,8 +19,15 @@ export function previewFrameStore(
   // About 64 frames at 1080p, 256 at half size: a ring around the playhead that moves with it. Playing reads the
   // frames ahead from disk before the playhead reaches them; past the budget the frames farthest from it go (behind
   // counts twice, as the preview plays forward), down to 90% so a scrub does not evict on every read. The frames next to
-  // the playhead always stay, as in FilmCraft's monitor cache, so stepping back never reads the disk.
-  const budget = 512 * 2 ** 20;
+  // the playhead always stay, as in FilmCraft's monitor cache, so stepping back never reads the disk. The budget is MOGA's
+  // (ops/memory.ts stageFrameBytes, asked of the stage's server; 512 MiB until it answers or where none does), halved
+  // after the page was ended while playing, and never less than a few whole frames.
+  let budget = afterKills(512 * 2 ** 20);
+  void fetchFile(local('/memory'))
+    .then((r) => (r.ok ? r.json() : null))
+    .then((m: { frames?: number } | null) => m?.frames && (budget = afterKills(m.frames)))
+    .catch(() => {});
+  const cap = (frame: number) => Math.max(budget, FLOOR_FRAMES * frame);
   const near = 3;
   const distance = (n: number) => (n >= playhead ? n - playhead : 2 * (playhead - n));
   const frameOf = new Map<string, number>();
@@ -54,11 +65,11 @@ export function previewFrameStore(
       if (bytes.byteLength !== size) throw new Error('Incomplete frame');
       if (mine !== generation) return;
       const pixels = new ImageData(new Uint8ClampedArray(bytes), part.width, part.height);
-      if (used + size > budget) {
+      if (used + size > cap(size)) {
         let dropped = false;
         const far = [...ram].sort(([a], [b]) => distance(frameOf.get(b) ?? -Infinity) - distance(frameOf.get(a) ?? -Infinity));
         for (const [id, px] of far) {
-          if (used + size <= budget * 0.9) break;
+          if (used + size <= cap(size) * 0.9) break;
           if (Math.abs((frameOf.get(id) ?? -Infinity) - playhead) <= near) continue;
           used -= px.data.byteLength;
           ram.delete(id);
@@ -129,7 +140,7 @@ export function previewFrameStore(
       } else read(part, i);
       if (play) {
         // Two thirds of the ring lies ahead: the next frames on disk not yet in RAM, two reads at a time.
-        const reach = Math.floor((budget * 0.6) / (part.width * part.height * 4));
+        const reach = Math.floor((cap(part.width * part.height * 4) * 0.6) / (part.width * part.height * 4));
         for (let m = n + 1, asked = 0; m <= n + reach && asked < 2 && pending.size < 2; m++) {
           const ahead = parts.get(Math.floor(m / fps));
           const file = ahead?.files[m % fps];

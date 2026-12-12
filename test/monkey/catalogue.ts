@@ -9,8 +9,11 @@ import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
 import { DOMAIN, valuesFor } from './domain.ts';
 import * as fixture from './fixture.ts';
+import { ASSET } from './asset-ops.ts';
 import { CODE } from './code-ops.ts';
 import { MORE } from './more-ops.ts';
+import { PAST } from './past-ops.ts';
+import { QUIET } from './quiet-ops.ts';
 
 export { DOMAIN };
 
@@ -27,6 +30,9 @@ export type Category =
   | 'structure'
   | 'code'
   | 'more'
+  | 'asset'
+  | 'past'
+  | 'quiet'
   | 'history';
 export type Rand = () => number;
 /** The project as the monkey sees it: every composition's document, the media table (library/media.json) and the files
@@ -37,11 +43,37 @@ export type State = {
   files: string[];
   /** The project's own tokens (tokens.json), by ref ({brand.a}). */
   tokens: string[];
-  /** The files elements name that are gone (missing_media), as "media:<id>". */
+  /** The project's assets by name, with each one's kind (assets/<name>.json type). */
+  assets: Record<string, string>;
+  /** Bundles export_item wrote when the project was made, for import_item: a composition's and an asset's. */
+  bundles: { composition: string; asset: string };
+  /** The text of the other files a token can be used in (assets, templates): delete_token refuses one used there. */
+  held: string;
+  /** The last few changes since the project was made, newest first, with the elements each changed (history changes). */
+  past: Past[];
+  /** The files elements name that are gone (missing_media), as "media:<id>", or by a path where no file is. */
   missing: string[];
   variants: Record<FileKind, string[]>;
   undoable: number;
   redoable: number;
+  /** What the library holds besides documents (row 13): notes (where each is), examples, conversations, folders,
+   * linked codebases, documents and kept sites by id or name; the texts the compositions show, and the ones
+   * locales/fr.json translates. */
+  library: {
+    notes: { id: string; composition?: string; on?: string }[];
+    examples: string[];
+    chats: string[];
+    folders: string[];
+    codebases: string[];
+    documents: string[];
+    sites: string[];
+    texts: string[];
+    strings: string[];
+  };
+};
+export type Past = {
+  id: string;
+  units: { id: string; composition?: string; layer?: string; fields: { path: string; before?: unknown; after?: unknown }[] }[];
 };
 /** One composition the monkey acts in: its name and document. */
 export type Scope = State & { name: string; doc: Doc };
@@ -57,6 +89,10 @@ export type Operation = {
   on?: readonly PropType[];
   enabled: (s: Scope, e?: Layer) => boolean;
   make: (s: Scope, e: Layer | undefined, r: Rand) => Step;
+  /** A refusal it may meet and must, changing nothing (revert when a field it touched changed again since). */
+  refused?: RegExp;
+  /** It must not change a frame: the film's keys after it are the keys before (row 13). */
+  silent?: true;
 };
 
 export const pick = <T>(r: Rand, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
@@ -76,7 +112,7 @@ export const flat = (elements: readonly Layer[] = []): Layer[] => elements.flatM
 /** The inline groups of a document (a composition element with its own elements). */
 const groupsOf = (d: Doc) => flat(d.elements as Layer[]).filter((e) => kindOf(e) === 'group');
 /** An id no element of the document has, from a pool. */
-const freeId = (d: Doc, pool: readonly string[]) => {
+export const freeId = (d: Doc, pool: readonly string[]) => {
   const ids = new Set(flat(d.elements as Layer[]).map((e) => e.id));
   return pool.find((x) => !ids.has(x)) ?? pool[0] + '-' + ids.size;
 };
@@ -101,11 +137,13 @@ export const edit = (s: Scope, e: Layer, change: Record<string, unknown>): Step 
 });
 export const EASES = ['linear', [0.4, 0, 0.2, 1], '{md.sys.motion.spring.standard.spatial.default}'];
 const TIMES = [0, 0.25, 0.5, 1, 1.5];
-const sec = (v: unknown) => (typeof v === 'number' ? v : 0);
+/** A time in seconds: a number, or whole frames ("28f": use_template writes its times so). */
+const sec = (s: Scope, v: unknown) =>
+  typeof v === 'number' ? v : typeof v === 'string' && /^\d+(\.\d+)?f$/.test(v) ? parseFloat(v) / Number(s.doc.meta!.fps) : 0;
 
 // The film's length, and where an element ends in it, in seconds.
-const length = (s: Scope) => sec(s.doc.meta!.duration);
-const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(e.end));
+const length = (s: Scope) => sec(s, s.doc.meta!.duration);
+const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(s, e.end));
 
 // ------------------------------------------------------------------ tokens
 /** Tokens the monkey sets: the project's own, and kit ones the project's value wins over. Each with its type and
@@ -123,7 +161,7 @@ const replacements = (s: Scope, ref: string) =>
   Object.keys(TOKENS).filter((x) => x !== ref && TOKENS[x]!.type === TOKENS[ref]?.type && (s.tokens.includes(x) || x.startsWith('{md.')));
 /** The project's own tokens delete_token takes: one in use only with another to put in its place (else it is refused,
  * as it should be). */
-const deletable = (s: Scope) => s.tokens.filter((ref) => replacements(s, ref).length || !JSON.stringify(s.docs).includes(ref));
+const deletable = (s: Scope) => s.tokens.filter((ref) => replacements(s, ref).length || !(JSON.stringify(s.docs) + s.held).includes(ref));
 const SEEDS = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'];
 const VARIANTS = ['tonal-spot', 'vibrant', 'expressive', 'fidelity'];
 
@@ -156,7 +194,7 @@ const SIZES = [
 const FPS = [4, 8, 2];
 const DURATIONS = [2, 3, 4, 6];
 const BACKGROUNDS = ['transparent', '#cce0ff', '{md.sys.color.surface}'];
-const free = (s: Scope) => NAMES.filter((n) => !(n in s.docs));
+export const free = (s: Scope) => NAMES.filter((n) => !(n in s.docs));
 /** The compositions `name` nests, directly or through others (a name no document has nests nothing). */
 const nestedIn = (docs: Record<string, Doc>, name: string, seen = new Set<string>()): Set<string> => {
   for (const e of (docs[name]?.elements ?? []) as Layer[]) {
@@ -273,8 +311,8 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (_, e) => !!e,
     make: (s, e, r) => {
       const shift = pick(r, [-0.5, -0.25, 0.25, 0.5]);
-      const start = Math.max(0, sec(e!.start) + shift);
-      const end = Math.min(length(s), endOf(s, e!) + (start - sec(e!.start)));
+      const start = Math.max(0, sec(s, e!.start) + shift);
+      const end = Math.min(length(s), endOf(s, e!) + (start - sec(s, e!.start)));
       return edit(s, e!, { start, end: Math.max(start + 0.25, end) });
     },
   },
@@ -287,11 +325,11 @@ export const OPERATIONS: readonly Operation[] = [
     // as much.
     make: (s, e, r) => {
       const end = endOf(s, e!);
-      const start = Math.min(end - 0.25, Math.max(0, sec(e!.start) + pick(r, [-0.25, 0.25, 0.5])));
+      const start = Math.min(end - 0.25, Math.max(0, sec(s, e!.start) + pick(r, [-0.25, 0.25, 0.5])));
       const change: Record<string, unknown> = { start };
       if (kindOf(e!) === 'composition' || e!.type === 'video') {
         const rate = Number(e!.props?.rate ?? 1);
-        change.props = { in: Math.max(0, Number(e!.props?.in ?? 0) + (start - sec(e!.start)) * rate) };
+        change.props = { in: Math.max(0, Number(e!.props?.in ?? 0) + (start - sec(s, e!.start)) * rate) };
       }
       return edit(s, e!, change);
     },
@@ -303,7 +341,7 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (_, e) => !!e,
     make: (s, e, r) => {
       const end = endOf(s, e!);
-      return edit(s, e!, { end: Math.min(length(s), Math.max(sec(e!.start) + 0.25, end + pick(r, [-0.5, -0.25, 0.25]))) });
+      return edit(s, e!, { end: Math.min(length(s), Math.max(sec(s, e!.start) + 0.25, end + pick(r, [-0.5, -0.25, 0.25]))) });
     },
   },
   {
@@ -387,7 +425,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     category: 'composition',
     name: 'nest',
-    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 16 && Object.keys(s.docs).length > 1,
+    enabled: (s) => s.name === ROOT && s.doc.elements!.length < 20 && Object.keys(s.docs).length > 1,
     make: (s, _, r) => {
       const id = freeId(s.doc, ['n1', 'n2', 'n3', 'n4', 'n5']);
       const nested = pick(
@@ -474,7 +512,8 @@ export const OPERATIONS: readonly Operation[] = [
     // A missing file pointed at other bytes of its kind: it keeps its id, so every element showing it shows them.
     make: (s, _, r) => {
       const src = pick(r, s.missing);
-      const f = s.table[src.slice('media:'.length)]!.path;
+      // named by its id, or by a path no file is at (an asset saved by hand naming a file since moved)
+      const f = src.startsWith('media:') ? s.table[src.slice('media:'.length)]!.path : src;
       return { op: 'relink_media', input: { media: src, name: base(f), data: pick(r, s.variants[kindOfFile(f)]) } };
     },
   },
@@ -691,6 +730,9 @@ export const OPERATIONS: readonly Operation[] = [
   },
   ...CODE,
   ...MORE,
+  ...ASSET,
+  ...PAST,
+  ...QUIET,
   { category: 'history', name: 'undo', enabled: (s) => s.undoable > 0, make: () => ({ op: 'undo', input: {} }) },
   { category: 'history', name: 'redo', enabled: (s) => s.redoable > 0, make: () => ({ op: 'redo', input: {} }) },
 ];

@@ -1,6 +1,7 @@
 // Starting, reading, resizing, copying in and deleting compositions, assets and references, as the Studio's library and
 // format dialog do: the inputs the operation registry and the Studio's Hono client share for get_composition,
-// new_composition, set_format, import_item, delete_composition, delete_asset and delete_reference, and what each answers.
+// new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and delete_reference, and
+// what each answers.
 import { timeFields } from './timeline-rpc.ts';
 import { TAGS_INPUT } from './library-rpc.ts';
 import { FORMATS } from './formats.ts';
@@ -66,6 +67,11 @@ export const compositionInputs = {
       icon: ICON,
       tags: TAGS_INPUT,
     },
+  },
+  put_composition: {
+    type: 'object',
+    required: ['name', 'composition'],
+    properties: { name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] }, tags: TAGS_INPUT },
   },
   set_format: {
     type: 'object',
@@ -135,6 +141,7 @@ export type Dropped = { removed?: string[]; examples_kept?: string[]; examples_d
 export type CompositionResults = {
   get_composition: Doc | { path: string; element: Layer };
   new_composition: { name: string; meta: Doc['meta'] };
+  put_composition: Doc;
   set_format: { composition: string; meta: Doc['meta'] };
   import_item: ImportedItem | ImportedTaste;
   delete_composition: { deleted: string } & Dropped;

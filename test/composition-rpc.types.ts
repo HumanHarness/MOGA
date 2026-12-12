@@ -12,6 +12,8 @@ void [sameImported, sameTasteMerge];
 async function compositions(base: string) {
   // @ts-expect-error new_composition needs a name
   void requestOperation(base, 'new_composition', { width: 1920, height: 1080 });
+  // @ts-expect-error put_composition takes the whole document
+  void requestOperation(base, 'put_composition', { name: 'main' });
   // @ts-expect-error a frame rate is a number
   void requestOperation(base, 'set_format', { composition: 'main', fps: 'fast' });
   // @ts-expect-error delete_reference takes the reference's path

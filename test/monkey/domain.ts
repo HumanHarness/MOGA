@@ -8,7 +8,7 @@ import type { PropType } from '../../core/props.ts';
  * the catalogue test. */
 export type Domain = readonly unknown[] | { by: string } | { later: string };
 // A colour or size may name a token: a kit one, one the project sets (TOKENS), or one it has not made yet.
-const colors = ['#ffc600', '#8000ff', '#223344', '{md.sys.color.primary}', '{brand.a}', '{brand.b}'];
+const colors = ['#ffc600', '#8000ff', '#223344', '{md.sys.color.primary}', '{brand.a}', '{brand.b}', '{site.brand.ink}'];
 export const DOMAIN: Record<string, Domain> = {
   x: [10, 32, 48, 70],
   y: [12, 32, 50],

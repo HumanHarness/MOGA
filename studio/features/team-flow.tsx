@@ -8,9 +8,9 @@
 import { openUrl, Scroll, Text, View } from 'nsh';
 import { Button as Press, Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { op } from '../api';
-import { scoped } from '../scope';
-import { mode, tell, tellError, uiLocale } from '../store';
+import { rpc } from '../api';
+import { here, scoped, type Win } from '../scope';
+import { tell, tellError } from '../store';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
@@ -96,15 +96,18 @@ export async function openTeamFlow(
     open.set(true);
     return;
   }
+  const w = here();
   try {
-    const got = await op<Org>('hub_org', { id: o.org });
-    org.set(got);
-    name.set(got.name);
-    seats.set(Math.max(got.seats, got.taken, 1));
-    step.set(o.step ?? (paid(got) ? 'invite' : 'pay'));
-    open.set(true);
+    const got = await rpc('hub_org', { id: o.org }, w);
+    w.run(() => {
+      org.set(got);
+      name.set(got.name);
+      seats.set(Math.max(got.seats, got.taken, 1));
+      step.set(o.step ?? (paid(got) ? 'invite' : 'pay'));
+      open.set(true);
+    });
   } catch (e) {
-    tellError((e as Error).message, e);
+    w.run(() => tellError((e as Error).message, e));
   }
 }
 
@@ -120,60 +123,71 @@ function close() {
 
 /** 下一步：付款. Makes the organization the first time, renames it when the name changed after. */
 async function toPay() {
+  const w = here();
   busy.set(true);
   try {
     const n = name().trim();
     const o = org();
-    if (!o) org.set(await op<Org>('hub_org_create', { name: n }));
-    else if (o.name !== n) org.set(await op<Org>('hub_org_rename', { id: o.id, name: n }));
-    step.set('pay');
+    const made = !o ? await rpc('hub_org_create', { name: n }, w) : o.name !== n ? await rpc('hub_org_rename', { id: o.id, name: n }, w) : o;
+    w.run(() => {
+      org.set(made);
+      step.set('pay');
+    });
   } catch (e) {
-    tellError((e as Error).message, e);
+    w.run(() => tellError((e as Error).message, e));
   } finally {
-    busy.set(false);
+    w.run(() => busy.set(false));
   }
 }
 
 /** Opens Waffo's checkout page, then waits for the payment to open the organization. */
 async function pay() {
+  const w = here();
   const o = org();
   if (!o) return;
   busy.set(true);
   try {
-    const r = await op<{ checkout_url: string }>('hub_org_checkout', {
-      id: o.id,
-      ...(interval() === 'prepaid' ? { pay: 'prepaid', months: months() } : { pay: 'subscription', interval: interval() }),
-      seats: seats(),
-      dark_mode: mode() === 'dark',
-      language: uiLocale(),
-    });
+    const every = interval();
+    const r = await rpc(
+      'hub_org_checkout',
+      {
+        id: o.id,
+        ...(every === 'prepaid' ? { pay: 'prepaid' as const, months: months() } : { pay: 'subscription' as const, interval: every }),
+        seats: seats(),
+      },
+      w,
+    );
     void openUrl(r.checkout_url).catch(() => {});
-    waiting.set(true);
-    poll(o.id, Date.now() + POLL_DEADLINE_MS);
+    w.run(() => waiting.set(true));
+    poll(w, o.id, Date.now() + POLL_DEADLINE_MS);
   } catch (e) {
-    tellError((e as Error).message, e);
+    w.run(() => tellError((e as Error).message, e));
   } finally {
-    busy.set(false);
+    w.run(() => busy.set(false));
   }
 }
 
-function poll(id: string, deadline: number) {
+/** Asks again and again, in window `w`, whether the payment came through, while its dialog still waits for it. */
+function poll(w: Win, id: string, deadline: number) {
   setTimeout(() => {
-    if (!open() || step() !== 'pay' || !waiting() || org()?.id !== id || Date.now() > deadline) return;
-    void check(id).then((done) => !done && poll(id, deadline));
+    const still = w.run(() => open() && step() === 'pay' && waiting() && org()?.id === id);
+    if (!still || Date.now() > deadline) return;
+    void check(id, w).then((done) => !done && poll(w, id, deadline));
   }, POLL_MS);
 }
 
 /** Whether the payment came through: then on to inviting. */
-async function check(id: string): Promise<boolean> {
+async function check(id: string, w: Win = here()): Promise<boolean> {
   try {
-    const o = await op<Org>('hub_org', { id });
-    org.set(o);
-    if (!paid(o)) return false;
-    waiting.set(false);
-    step.set('invite');
-    onChanged?.(id);
-    return true;
+    const o = await rpc('hub_org', { id }, w);
+    return w.run(() => {
+      org.set(o);
+      if (!paid(o)) return false;
+      waiting.set(false);
+      step.set('invite');
+      onChanged?.(id);
+      return true;
+    });
   } catch {
     return false;
   }
@@ -198,6 +212,7 @@ function addEmail(raw: string) {
 
 /** Sends each invitation; one refused leaves the others sent. */
 async function invite() {
+  const w = here();
   const o = org();
   if (!o) return;
   if (draft().trim()) addEmail(draft());
@@ -206,17 +221,19 @@ async function invite() {
   let latest = o;
   for (const email of emails()) {
     try {
-      latest = await op<Org>('hub_org_invite', { id: o.id, email });
+      latest = await rpc('hub_org_invite', { id: o.id, email }, w);
     } catch (e) {
       no.push({ email, why: (e as Error).message });
     }
   }
-  org.set(latest);
-  onChanged?.(o.id);
-  refused.set(no);
-  emails.set(no.map((x) => x.email));
-  busy.set(false);
-  if (!no.length) step.set('done');
+  w.run(() => {
+    org.set(latest);
+    onChanged?.(o.id);
+    refused.set(no);
+    emails.set(no.map((x) => x.email));
+    busy.set(false);
+    if (!no.length) step.set('done');
+  });
 }
 
 const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground';

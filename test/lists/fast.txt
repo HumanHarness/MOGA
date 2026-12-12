@@ -11,10 +11,13 @@ test/bake-compression.test.ts
 test/bake-encode.test.ts
 test/bake-key.test.ts
 test/bake-prune.test.ts
+test/bake-store.test.ts
 test/beta-rpc.test.ts
 test/beta.test.ts
+test/billing-rpc.test.ts
 test/blur-steps.test.ts
 test/bundles.test.ts
+test/cache-store.test.ts
 test/call-touches.test.ts
 test/callouts.test.ts
 test/camera-view.test.ts
@@ -70,6 +73,7 @@ test/export-rpc.test.ts
 test/feedback-events.test.ts
 test/feedback-export.test.ts
 test/feedback-share.test.ts
+test/ffmpeg-run.test.ts
 test/file-paths.test.ts
 test/files.test.ts
 test/film-allow.test.ts
@@ -146,15 +150,20 @@ test/log.test.ts
 test/lut-fit.test.ts
 test/m3e-shape.test.ts
 test/market-preview.test.ts
+test/market-rpc.test.ts
 test/mcp.test.ts
 test/media-later.test.ts
 test/media-machine.test.ts
 test/media-packages.test.ts
 test/media-state.test.ts
+test/memory-lease.test.ts
 test/memory.test.ts
 test/migrate.test.ts
 test/missing-media.test.ts
 test/model-rpc.test.ts
+test/monkey-cloud.test.ts
+test/monkey-sync.test.ts
+test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
 test/near.test.ts
@@ -165,6 +174,7 @@ test/ops-motion.test.ts
 test/ops.test.ts
 test/orchestrate.test.ts
 test/org-life.test.ts
+test/org-rpc.test.ts
 test/packages.test.ts
 test/param-looks.test.ts
 test/params-sync.test.ts
@@ -179,6 +189,7 @@ test/presence-where.test.ts
 test/presence.test.ts
 test/presentation-deck-media.test.ts
 test/presentation-deck.test.ts
+test/preview-frames-budget.test.ts
 test/preview-framing.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view.test.ts
@@ -196,6 +207,7 @@ test/projects.test.ts
 test/provider-setup.test.ts
 test/providers.test.ts
 test/publish-pick.test.ts
+test/publish-rpc.test.ts
 test/quiet-menu.test.ts
 test/recent-groups.test.ts
 test/reconnect-give-up.test.ts
@@ -216,6 +228,7 @@ test/secrets.test.ts
 test/send-keys.test.ts
 test/separate-compositions.test.ts
 test/sequence.test.ts
+test/settings-rpc.test.ts
 test/sfx.test.ts
 test/shapes.test.ts
 test/share-rpc.test.ts

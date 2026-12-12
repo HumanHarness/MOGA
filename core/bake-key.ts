@@ -8,6 +8,7 @@ import type { Compiled, CompiledGroup } from './types.ts';
 import { groundOf, isClear } from './ground.ts';
 import { frameKeyer } from './frame-keyer.ts';
 import { previewScaleOf } from './bake-scale.ts';
+import { drawnMeta } from './labels.ts';
 
 // 2: evaluated layer placement, including the previous sample for motion blur.
 // 3: fractions rounded to a millionth before hashing (fingerprint).
@@ -45,7 +46,7 @@ export function bakeFrameKeyer(c: Compiled, theme: string, previewScale = 1): (n
   return frameKeyer(c, {
     hash: fingerprint,
     head: fingerprint([BAKE_VERSION, m.width, m.height, m.fps, m.background, m.fonts, c.tokens, theme]),
-    nestedHead: (k) => fingerprint(k.meta),
+    nestedHead: (k) => fingerprint(drawnMeta(k.meta)),
     extra: drawn,
     codeScale: detail === 1 ? undefined : detail,
     theme,

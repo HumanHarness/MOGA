@@ -67,8 +67,8 @@ export async function syncNow(dir: string, o: { ask?: boolean } = {}): Promise<S
     if (!here.any && o.ask === false) return bound.sync?.state === 'conflict' ? bound.sync : done({ state: 'current', at: at(), snapshot: bound.base });
     const latest = ((await projectInfo(bound.project)) as OwnCard).latest;
     if (latest && latest !== bound.base) {
-      if (here.work) return done({ state: 'conflict', at: at(), snapshot: bound.base, theirs: latest });
-      await cloudPull(d, { open: false });
+      // a pull stops at a change here unlike theirs, and leaves both as they are
+      if ('conflict' in (await cloudPull(d, { open: false }))) return done({ state: 'conflict', at: at(), snapshot: bound.base, theirs: latest });
       // this folder's own history lines were kept beside the cloud's: send them up too
       if (changesHere(d, name).any) await cloudSave(d, name);
       return done({ state: 'pulled', at: at(), snapshot: bindingOf(d)?.base });

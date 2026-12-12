@@ -2,8 +2,10 @@
 // (test/publish-pick.test.ts): a project component alone is its own package, anything else (or several picked) is a
 // bundle of exactly those items (hub_publish { items }), and what a bundle leaves out is said with why.
 
+import type { Kind } from '../../core/library.ts';
+
 /** The parts of a library row (assets-library.ts Row) this reads; no import, so Node tests it without the Studio. */
-export type Picked = { kind: string; name: string; title: string; detail: string; tags: string[]; project?: unknown };
+export type Picked = { kind: Kind; name: string; title: string; detail: string; tags: string[]; project?: unknown };
 
 /** The library kinds a bundle carries (ops/bundles.ts contentsOf): a colour look is a media row under media/luts/. */
 const BUNDLED = new Set(['composition', 'component', 'skill', 'rule', 'token', 'media']);

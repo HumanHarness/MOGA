@@ -99,6 +99,30 @@ test('version history only grows: lines made on both computers are all kept', as
   assert.ok(read(desktop, log).includes('from-laptop'));
 });
 
+test('a file changed here to just what the other computer saved is no conflict: its save comes in', async () => {
+  // both computers found a file moved by hand at its new place, and wrote the media table the same way
+  write(desktop, 'notes.md', 'desktop, the table too');
+  write(desktop, 'library/media.json', '{"pic":{"path":"media/sub/x.png","bytes":1,"hash":"a"}}\n');
+  await run(desktop, 'cloud_sync');
+  write(laptop, 'library/media.json', '{"pic":{"path":"media/sub/x.png","bytes":1,"hash":"a"}}\n');
+  assert.equal((await run(laptop, 'cloud_sync')).state, 'pulled');
+  assert.equal(read(laptop, 'notes.md'), 'desktop, the table too');
+  assert.equal((await run(laptop, 'cloud_sync')).state, 'current');
+  // and through cloud_pull
+  write(desktop, 'notes.md', 'desktop, the table again');
+  write(desktop, 'library/media.json', '{"pic":{"path":"media/y.png","bytes":1,"hash":"a"}}\n');
+  await run(desktop, 'cloud_sync');
+  write(laptop, 'library/media.json', '{"pic":{"path":"media/y.png","bytes":1,"hash":"a"}}\n');
+  assert.deepEqual((await run(laptop, 'cloud_pull')).updated, ['notes.md']);
+  // a file changed here to something else still stops it
+  write(desktop, 'notes.md', 'desktop once more');
+  await run(desktop, 'cloud_sync');
+  write(laptop, 'library/media.json', '{"pic":{"path":"media/z.png","bytes":1,"hash":"a"}}\n');
+  assert.equal((await run(laptop, 'cloud_sync')).state, 'conflict');
+  await run(laptop, 'cloud_save', { force: true });
+  assert.equal((await run(desktop, 'cloud_sync')).state, 'pulled');
+});
+
 test('the loop serve runs saves a change by itself, and stops when auto sync is off', async () => {
   write(laptop, 'notes.md', 'saved by the loop');
   const stop = keepSynced(() => [laptop]);
