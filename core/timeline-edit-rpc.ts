@@ -196,8 +196,9 @@ export type TimedElement = {
   in?: number;
 };
 
-/** One clip on a row of the timeline panel: an element and its window in seconds of the composition. */
-export type RowClip = { element: string; name?: string; type: string; start: number; end: number };
+/** A clip on a timeline row: its element, kind, own label colour and the composition it shows (drawn by them on a
+ * track, where any kind goes on any track), and its window in seconds. */
+export type RowClip = { element: string; name?: string; type: string; label?: string; composition?: string; start: number; end: number };
 /** A layer's switches and colour as the timeline row header draws them (docs/decisions/timeline.md#row-header). */
 export type LayerSwitches = {
   off?: boolean;
