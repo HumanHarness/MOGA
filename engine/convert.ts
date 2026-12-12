@@ -800,6 +800,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         // a mark of one's own waits for path parameters: the TSX draws the built-in one
         const own = (k: string) => P(n0)['attr:' + k] ?? (P(n0).attrs as Record<string, unknown> | undefined)?.[k];
         if (p0.tag === 'logo-draw' && String(own('d') ?? '').trim()) why('logo-draw: a mark of its own (d) waits for path parameters');
+        if (p0.tag === 'kinetic-line' && own('effect') === 'flip') why('kinetic-line: flip waits for a unit turned in depth (its units only fade in)');
+        if (p0.tag === 'kinetic-line' && String(own('accent') ?? '')) why('kinetic-line: accent waits for a coloured run without an underline');
         libraryComponent(w, l, depth, place, P, n0, n1, t0);
       } else why(`component <${p0.tag}>`);
       break;
@@ -908,6 +910,7 @@ const renamed: Record<string, Record<string, string>> = {
   'countdown-flip': { start: 'delay' },
   'logo-draw': { start: 'delay' },
   'url-reveal': { start: 'delay' },
+  'kinetic-line': { start: 'delay' },
 };
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
 const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
