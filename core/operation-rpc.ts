@@ -38,6 +38,24 @@ import { missingMediaInputs, type MissingMediaResults } from './missing-media-rp
 import { curvePresetInputs, type CurvePresetResults } from './curve-preset-rpc.ts';
 import { renderInputs, type RenderResults } from './render-rpc.ts';
 import { accountInputs, type AccountResults } from './account-rpc.ts';
+import { betaInputs, type BetaResults } from './beta-rpc.ts';
+import { cloudInputs, type CloudResults } from './cloud-rpc.ts';
+import { shareInputs, type ShareResults } from './share-rpc.ts';
+import { cloudRenderInputs, type CloudRenderResults } from './cloud-renders-rpc.ts';
+import { usageInputs, type UsageResults } from './usage-rpc.ts';
+import { orgInputs, type OrgResults } from './org-rpc.ts';
+import { billingInputs, type BillingResults } from './billing-rpc.ts';
+import { marketInputs, type MarketResults } from './market-rpc.ts';
+import { publishInputs, type PublishResults } from './publish-rpc.ts';
+import { exportInputs, type ExportResults } from './export-rpc.ts';
+import { diagnosticsInputs, type DiagnosticsResults } from './diagnostics-rpc.ts';
+import { compositionInputs, type CompositionResults } from './composition-rpc.ts';
+import { editInputs, type EditResults } from './edit-rpc.ts';
+import { frameInputs, type FrameResults } from './frame-rpc.ts';
+import { chatStoreInputs, type ChatStoreResults } from './chat-rpc.ts';
+import { chatTurnInputs, type ChatTurnResults } from './chat-turn-rpc.ts';
+import { modelInputs, type ModelResults } from './model-rpc.ts';
+import { settingsInputs, type SettingsResults } from './settings-rpc.ts';
 import type { FromSchema } from 'json-schema-to-ts';
 import type { Hono } from 'hono';
 import type { ElementParams } from './params.ts';
@@ -91,6 +109,24 @@ export const rpcInputs = {
   ...curvePresetInputs,
   ...renderInputs,
   ...accountInputs,
+  ...betaInputs,
+  ...cloudInputs,
+  ...shareInputs,
+  ...cloudRenderInputs,
+  ...usageInputs,
+  ...orgInputs,
+  ...billingInputs,
+  ...marketInputs,
+  ...publishInputs,
+  ...exportInputs,
+  ...diagnosticsInputs,
+  ...compositionInputs,
+  ...editInputs,
+  ...frameInputs,
+  ...chatStoreInputs,
+  ...chatTurnInputs,
+  ...modelInputs,
+  ...settingsInputs,
   ...missingMediaInputs,
   ...changeInputs,
   ...historyInputs,
@@ -299,6 +335,24 @@ export const rpcInputs = {
 export type RpcResults = CurvePresetResults &
   RenderResults &
   AccountResults &
+  BetaResults &
+  CloudResults &
+  ShareResults &
+  CloudRenderResults &
+  UsageResults &
+  OrgResults &
+  BillingResults &
+  MarketResults &
+  PublishResults &
+  ExportResults &
+  DiagnosticsResults &
+  CompositionResults &
+  EditResults &
+  FrameResults &
+  ChatStoreResults &
+  ChatTurnResults &
+  ModelResults &
+  SettingsResults &
   MissingMediaResults &
   LibraryResults &
   Record<NoteThreadOperation, Note> & {

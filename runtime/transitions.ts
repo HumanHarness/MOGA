@@ -138,10 +138,8 @@ export function groupLook(a: {
   // the swap blurs and drifts what is in the shot, not its ground, so the frame edge never shows
   const swap = inType === 'blur' || outType === 'blur' || outType === 'ink';
   // burning out to white: contrast pulls every pixel to mid-grey, brightness lifts it to white, dark grounds included
-  const filter =
-    (blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '') +
-    (glow > 0.001 ? ` contrast(${(1 - glow).toFixed(3)}) brightness(${(1 + glow).toFixed(3)})` : '');
-  const worldFilter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
+  const filter = (swap ? '' : cssBlur(blur)) + (glow > 0.001 ? ` contrast(${(1 - glow).toFixed(3)}) brightness(${(1 + glow).toFixed(3)})` : '');
+  const worldFilter = swap ? cssBlur(blur) : '';
   // iris: the next scene opens in a circle from the centre (radius to the far corner)
   let clip = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, H)) / 2}px at 50% 50%)` : '';
   // the slide-show family (PowerPoint, Keynote): the shots themselves move, with motion blur as they go
@@ -241,14 +239,39 @@ export function stageFilter(parent: HTMLElement, key: string): SVGFilterElement 
   return filter;
 }
 
+/** The softest Gaussian an export draws, in screen px. Chromium, which renders at the film's size, draws a Gaussian
+ * (SVG feGaussianBlur and CSS blur() alike) as three box blurs d px wide, d = ⌊σ·3√(2π)/4 + ½⌋, the SVG spec's
+ * approximation: under 0.8 px that is no blur, and above it the blur comes in steps. WebKit (the Mac's preview, Safari)
+ * draws some of these as true Gaussians, which are softer below 0.8 and between the steps (scripts/blur-curve.ts). */
+export const MIN_BLUR_SIGMA = 0.8;
+const BOX = (3 * Math.sqrt(2 * Math.PI)) / 4;
+/** The σ to draw for a blur of σ screen px so the preview shows the film's: 0 where the export draws none, else the σ
+ * of the boxes the export draws (their variance), which gives the export the same boxes back. Past six px wide the
+ * steps are too fine to see, and σ is kept. */
+export function drawn(s: number) {
+  const d = Math.floor(s * BOX + 0.5);
+  if (d < 2) return 0;
+  if (d > 6) return s;
+  // an odd width: three boxes d wide; an even one: two d wide and one d + 1 (so the result stays centred)
+  return Math.sqrt(d % 2 ? (d * d - 1) / 4 : (2 * (d * d - 1) + (d + 1) ** 2 - 1) / 12);
+}
+/** A CSS blur() of `screen` px on screen, for an element drawn at scale k (a CSS filter is drawn before the transform
+ * scales it), or '' when the export draws none. */
+export function cssBlur(screen: number, k = 1) {
+  const s = drawn(screen);
+  return s ? `blur(${(s / k).toFixed(2)}px)` : '';
+}
+
 /** A moving shot's motion blur: a Gaussian stretched along x, plus a round defocus. */
 export function sceneBlur(se: HTMLDivElement, id: string, sx: number, round: number) {
-  if (sx < 0.3 && round < 0.05) return;
+  const x = drawn(sx + round),
+    y = drawn(round);
+  if (!x && !y) return;
   const f = stageFilter(se.parentElement!, 'transition:' + id);
   if (!f.firstElementChild) {
     for (const [k, v] of Object.entries({ x: '-10%', y: '-10%', width: '120%', height: '120%' })) f.setAttribute(k, v);
     f.appendChild(document.createElementNS(SVG, 'feGaussianBlur'));
   }
-  f.firstElementChild!.setAttribute('stdDeviation', `${(sx + round).toFixed(2)} ${round.toFixed(2)}`);
+  f.firstElementChild!.setAttribute('stdDeviation', `${x.toFixed(2)} ${y.toFixed(2)}`);
   se.style.filter = `url(#${f.id}) ${se.style.filter}`.trim();
 }

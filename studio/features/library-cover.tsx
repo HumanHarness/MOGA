@@ -7,7 +7,7 @@ import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { Chip } from '../ui/chip';
-import { base, op, rpc, fileUrl, viewable, WEB, type Region } from '../api';
+import { base, rpc, fileUrl, viewable, WEB, type Region } from '../api';
 import { outPath } from '../file-url';
 import { mode } from '../store';
 import { later, rushWhile } from '../background';
@@ -126,23 +126,27 @@ function coverFrame(r: Row): CoverFrame | undefined {
   let cut: Cut | undefined;
   const run = () =>
     (r.kind === 'reference'
-      ? op<{ file: string }>('reference_frame', { reference: r.name, t })
+      ? rpc('reference_frame', { reference: r.name, t }, w)
       : r.kind === 'component'
         ? // a component on its own, as its x-moga-preview shows it, cut to what it draws: the middle of three
           // frames, where an entrance has landed and an exit has not begun
-          op<{ frames: { file: string }[] }>('preview_component', {
-            tag: r.name,
-            theme,
-            frames: 3,
-            trim: true,
-          }).then((x) => x.frames[1] ?? x.frames[0])
+          rpc(
+            'preview_component',
+            {
+              tag: r.name,
+              theme,
+              frames: 3,
+              trim: true,
+            },
+            w,
+          ).then((x) => x.frames[1] ?? x.frames[0])
         : r.kind === 'asset'
           ? // what it draws then, to cut it out when it is small on its frame
             Promise.all([
               // perf: background (ask: the queue, one at a time while the Studio is quiet)
-              op<{ file: string }[]>('still', { asset: r.name, theme, t: [t], cover: true }),
-              rpc('elements_at', { asset: r.name, t }).catch(() => ({ elements: [] })),
-              rpc('timeline', { asset: r.name }).catch(() => null),
+              rpc('still', { asset: r.name, theme, t: [t], cover: true }, w),
+              rpc('elements_at', { asset: r.name, t }, w).catch(() => ({ elements: [] })),
+              rpc('timeline', { asset: r.name }, w).catch(() => null),
             ]).then(([x, at, tl]) => {
               const frame = tl ? { w: tl.width, h: tl.height } : null;
               const box =
@@ -155,12 +159,16 @@ function coverFrame(r: Row): CoverFrame | undefined {
               return x[0];
             })
           : // perf: background (ask: the queue, one at a time while the Studio is quiet)
-            op<{ file: string }[]>('still', {
-              [r.kind]: r.name,
-              theme,
-              t: [t],
-              cover: true,
-            }).then((x) => x[0])
+            rpc(
+              'still',
+              {
+                composition: r.name,
+                theme,
+                t: [t],
+                cover: true,
+              },
+              w,
+            ).then((x) => x[0])
     )
       .then((f) => {
         if (f?.file) frame.set({ url: `${at}/${outPath(f.file)}`, cut });

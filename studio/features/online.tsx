@@ -14,7 +14,7 @@ import { Chip } from '../ui/chip';
 import { Empty, Picture } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { concentric } from '../ui/shape';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
 import { bind, here } from '../scope';
@@ -124,20 +124,24 @@ async function searchOnline(o: Online, q: string, next = false) {
   // each page is kept in the Studio's cache (query.ts) by what it was asked with: the same search again shows its
   // first page at once, and asks the Hub only once that is older than a minute
   const [key, read] = o.favs()
-    ? ([['hub_favorites'], () => op<{ favorites: { title: string; package?: HubCard }[] }>('hub_favorites')] as const)
+    ? ([['hub_favorites'], () => rpc('hub_favorites', {}, w)] as const)
     : o.mine()
       ? ([['hub_mine', o.space()], () => rpc('hub_mine', o.space() ? { space: o.space() } : {}, w)] as const)
       : ([
           ['hub_search', q.trim(), o.limit, offset, o.sort(), searchKind(o.kind()) ?? '', o.tag()],
           () =>
-            op<{ packages: HubCard[] }>('hub_search', {
-              query: q.trim(),
-              limit: o.limit,
-              ...(offset ? { offset } : {}),
-              ...(o.sort() === 'updated' ? {} : { sort: o.sort() }),
-              ...(searchKind(o.kind()) ? { kind: searchKind(o.kind()) } : {}),
-              ...(o.tag() ? { tag: o.tag() } : {}),
-            }),
+            rpc(
+              'hub_search',
+              {
+                query: q.trim(),
+                limit: o.limit,
+                ...(offset ? { offset } : {}),
+                ...(o.sort() === 'updated' ? {} : { sort: o.sort() }),
+                ...(searchKind(o.kind()) ? { kind: searchKind(o.kind()) } : {}),
+                ...(o.tag() ? { tag: o.tag() } : {}),
+              },
+              w,
+            ),
         ] as const);
   // what one keeps, matching the words: a package taken off the Hub has no card left to show
   const packagesOf = (r: { packages: HubCard[] } | { favorites: { title: string; package?: HubCard }[] }) =>

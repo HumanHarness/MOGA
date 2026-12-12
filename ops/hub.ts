@@ -25,6 +25,7 @@ import type { MediaInfo } from './media-meta.ts';
 export { actAsMoga, actingAsMoga, adminAuthed, asMoga, asMogaFor, authed, HUB_AS, hubUrl, session, token, type HubAs, type HubUser } from './hub-session.ts';
 import { authed, hubUrl, saveSession, session, surfaceHeader, token, type HubUser } from './hub-session.ts';
 import { mogaAgent } from './user-agent.ts';
+import { Data, Duration, Effect, Schedule } from 'effect';
 
 export type HubCard = {
   name: string;
@@ -92,25 +93,68 @@ export type HubItem = {
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 'whole' | 'package'>[] };
 
+/** How long a request to the Hub may take (a JSON call; one sending bytes, such as a chunk, longer), and the first
+ * wait before asking again. Tests shorten them. */
+export const hubCall = { ms: 60_000, bytesMs: 300_000, backoffMs: 500, retries: 2 };
+/** A Hub request worth asking again: the network, a timeout, 408, 429 or 5xx. */
+class Again extends Data.TaggedError('Again')<{ error: Error; after?: number }> {}
+/** The Hub's answer to a request it will not do (4xx): the same answer again. */
+class Refused extends Data.TaggedError('Refused')<{ error: Error }> {}
+const unreachable = (e: unknown) => {
+  // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
+  const err = e as Error & { cause?: unknown };
+  const cause = err.cause instanceof Error ? err.cause.message : err.cause ? String(err.cause) : '';
+  return new Error(`the online library is unreachable (offline?): ${err.message}${cause ? ` (${cause})` : ''} [${err.name}, ${new URL(hubUrl()).host}]`);
+};
+/** A request to the Hub, its JSON answer, or the Hub's reason. It has a time (hubCall). One that changes nothing or
+ * sets a thing whole (GET, HEAD, PUT, DELETE) is asked again after the network, a timeout or a busy Hub, as
+ * Retry-After says, else after a growing jittered wait; a POST is asked once, as it may have been done. `init.signal`
+ * stops it. */
 export async function call<T>(p: string, init?: RequestInit): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(hubUrl() + p, { ...init, headers: { ...mogaAgent(), ...surfaceHeader(), ...init?.headers } });
-  } catch (e) {
-    // a browser says only "Load failed" or "Failed to fetch": its name and cause, where it gives one, say a little more
-    const err = e as Error & { cause?: unknown };
-    const cause = err.cause instanceof Error ? err.cause.message : err.cause ? String(err.cause) : '';
-    throw new Error(`the online library is unreachable (offline?): ${err.message}${cause ? ` (${cause})` : ''} [${err.name}, ${new URL(hubUrl()).host}]`);
-  }
-  const text = await res.text();
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    body = undefined;
-  }
-  if (!res.ok) throw new Error((body as { error?: string })?.error ?? `the online library answered ${res.status}`);
-  return body as T;
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const ms = init?.body && typeof init.body !== 'string' ? hubCall.bytesMs : hubCall.ms;
+  const once = Effect.tryPromise({
+    try: async (stop) => {
+      const res = await fetch(hubUrl() + p, {
+        ...init,
+        signal: init?.signal ? AbortSignal.any([init.signal, stop]) : stop,
+        headers: { ...mogaAgent(), ...surfaceHeader(), ...init?.headers },
+      });
+      return { res, text: await res.text() };
+    },
+    catch: (e) => new Again({ error: unreachable(e) }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: ms,
+      orElse: () => Effect.fail(new Again({ error: new Error(`the online library did not answer within ${ms / 1000} s`) })),
+    }),
+    Effect.flatMap(({ res, text }): Effect.Effect<T, Again | Refused> => {
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = undefined;
+      }
+      if (res.ok) return Effect.succeed(body as T);
+      const error = new Error((body as { error?: string })?.error ?? `the online library answered ${res.status}`);
+      if (res.status !== 408 && res.status !== 429 && res.status < 500) return Effect.fail(new Refused({ error }));
+      const after = Number(res.headers.get('retry-after'));
+      return Effect.fail(new Again({ error, ...(Number.isFinite(after) && after > 0 ? { after: Math.min(30_000, after * 1000) } : {}) }));
+    }),
+  );
+  const again = ['GET', 'HEAD', 'PUT', 'DELETE'].includes(method) ? hubCall.retries : 0;
+  const wait = Schedule.exponential(hubCall.backoffMs).pipe(
+    Schedule.modifyDelay(({ input, duration }) => Effect.succeed((input as Again).after ?? Duration.toMillis(duration) * (0.5 + Math.random() / 2))),
+  );
+  return Effect.runPromise(
+    once.pipe(
+      Effect.retry({ schedule: wait, times: again, while: (e) => e._tag === 'Again' }),
+      Effect.mapError((e) => e.error),
+    ),
+    init?.signal ? { signal: init.signal } : undefined,
+  ).catch((e) => {
+    throw init?.signal?.aborted ? (init.signal.reason ?? new Error('cancelled')) : e;
+  });
 }
 export const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
@@ -197,11 +241,10 @@ export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`,
 /** One package as info gives it, with what this project has of it: the package (imported, as search says) and, of a
  * bundle's items, each one brought in (imported), and what hub_import takes to bring just that one in (import). */
 export async function infoFor(p: Project, name: string) {
-  const r = await info(name);
+  const { items, ...r } = await info(name);
   const rec = bundleRecords(p)[r.name];
   const own = Object.entries(records(p)).find(([, x]) => x.name === r.name);
   const imported = own ? { tag: own[0], version: own[1].version } : rec ? { tag: rec.folder, version: rec.version } : undefined;
-  const items = r.items;
   return {
     ...r,
     ...(imported ? { imported } : {}),

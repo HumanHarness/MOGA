@@ -5,14 +5,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ffmpeg } from '../ffmpeg.ts';
-import { operation, type In } from '../operation.ts';
+import { operation, type In, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG } from '../project.ts';
 import { filePath } from '../media-ids.ts';
+import { describedRef, descriptionOf } from '../descriptions.ts';
+import * as history from '../history.ts';
+import { stageDocAt } from '../review.ts';
+import { frameDiff } from '../frame-diff.ts';
 import { Library } from '../library.ts';
 import { lookSheet, type Still } from '../render.ts';
 import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
-import { langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
+import { S, langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
 
 /** A grid's columns x rows: up to five across and four down. */
 export const GRID = {
@@ -40,7 +44,8 @@ export async function referenceStill(ctx: Context, ref: string, t: number, out: 
 }
 
 /** look: what is asked for as one image (lookSheet), and the frames in it. */
-export async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number }[] }> {
+export async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number; changed?: number }[]; against?: string }> {
+  if (i.against !== undefined) return lookAgainst(ctx, i);
   // a list of times: those frames, in one sheet laid out to fit them
   const times: (number | string)[] | undefined = Array.isArray(i.t) ? i.t : undefined;
   if (times && (i.from !== undefined || i.to !== undefined)) throw new Error('t is a list of times and from/to a stretch: give one of the two');
@@ -130,4 +135,139 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
   const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
   const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
   return { file: rel(ctx, file), frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame })) };
+}
+
+/** look as an operation: what an agent sees, with what was written about it before (or a reminder to write it now). */
+export const LOOK: Operation = {
+  name: 'look',
+  idempotent: true,
+  fr: 'FR4',
+  description:
+    'See a composition, asset, reference video, picture or video under media/, component or judged example as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. against (a commit: an edit answers its commit; "<commit>^" is the version just before it) lays the composition at that version beside it now at the same times (up to 6), one row each of before, after and diff (red where they differ), with the share of each frame that changed: check that an edit changed what it meant to and nothing else. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
+  input: {
+    type: 'object',
+    properties: {
+      composition: S.composition,
+      asset: S.asset,
+      reference: S.reference,
+      media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
+      component: { type: 'string', description: 'Component tag' },
+      example: { type: 'string', description: 'Judged example id' },
+      t: {
+        anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],
+        description: 'A time (2.5 or "80f"), or a JSON list of times ([0.5, 11], a list, not a string) for a contact sheet of those frames',
+      },
+      from: S.time,
+      to: S.time,
+      element: S.element,
+      grid: GRID,
+      max_edge: { type: 'integer', minimum: 256, maximum: 2048, default: 1280, description: 'Longer side of the image, px' },
+      against: {
+        type: 'string',
+        description: 'A commit to compare the composition with (history lists them; "<commit>^" the version before it): before, after and diff side by side',
+      },
+      theme: S.theme,
+      lang: S.lang,
+    },
+  },
+  positional: ['composition', 't'],
+  image: true,
+  run: async (ctx, i) => {
+    const seen = await look(ctx, i);
+    if (i.against !== undefined) return seen;
+    // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking
+    const media = i.media ?? i.reference;
+    let ref = media
+      ? `media:${filePath(ctx.project.dir, String(media))}`
+      : i.component
+        ? `component:${i.component}`
+        : i.asset
+          ? `asset:${i.asset}`
+          : i.composition
+            ? `composition:${i.composition}`
+            : undefined;
+    if (!ref) return seen;
+    // a file by its id, as describe keeps it
+    if (ref.startsWith('media:')) ref = describedRef(ref, ctx.project.dir).ref;
+    const d = descriptionOf(ctx.project, ref);
+    if (d) return { ...seen, described: { text: d.text, ...(d.spans ? { spans: d.spans } : {}), ...(d.stale ? { stale: true } : {}) } };
+    // a composition changes as it is edited: only the files and parts it is made from are worth describing on sight
+    return ref.startsWith('composition:') ? seen : { ...seen, describe: `nothing describes ${ref} yet: say what it shows with describe (spans for a video)` };
+  },
+};
+
+/** The most times look against lays side by side: one row of before, after and diff each. */
+export const AGAINST_MAX = 6;
+
+/**
+ * A composition now beside the same composition at an earlier version, at the same frames: one row per time of
+ * before, after and where they differ (red: changed; ops/frame-diff.ts, so text laid out a pixel over does not count).
+ * `against` is a commit id (an edit answers its `commit`), or `<id>^` for the version just before that commit.
+ */
+async function lookAgainst(ctx: Context, i: In) {
+  if (!i.composition || i.asset || i.media || i.reference || i.component || i.example)
+    throw new Error('against compares a composition with an earlier version of it: give composition (and t, from/to or element)');
+  const p = ctx.project;
+  const spec = String(i.against);
+  const base = history.get(p, spec.replace(/\^$/, ''));
+  const version = spec.endsWith('^') ? base.parent : base.id;
+  if (!version) throw new Error(`commit ${base.id} is the first: nothing comes before it`);
+  const times: (number | string)[] | undefined = Array.isArray(i.t) ? i.t : undefined;
+  if (times && (i.from !== undefined || i.to !== undefined)) throw new Error('t is a list of times and from/to a stretch: give one of the two');
+  const now = target(i);
+  const frames = times
+    ? [...new Set(times.map((t) => toFrame(ctx, i, t)))]
+    : i.t !== undefined
+      ? [toFrame(ctx, i, i.t)]
+      : (({ fromFrame, toFrame: end }) => spread(fromFrame, end - 1, 4))(range(ctx, i));
+  if (frames.length > AGAINST_MAX) throw new Error(`against shows up to ${AGAINST_MAX} times side by side; ${frames.length} were asked for`);
+  const pin = p.pinDoc(i.composition, stageDocAt(p, version, { composition: i.composition, lang: i.lang }), i.lang);
+  const name = i.composition + langSuffix(i);
+  const dir = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}`);
+  let before: Still[], after: Still[];
+  try {
+    before = await ctx.renderer.stills({ composition: pin }, frames, {
+      theme: i.theme,
+      outDir: path.join(dir, 'before'),
+    });
+    after = await ctx.renderer.stills(now, frames, {
+      theme: i.theme,
+      outDir: path.join(dir, 'after'),
+    });
+  } finally {
+    p.unpin(pin);
+  }
+  const { PNG } = await import('pngjs');
+  const rows = after.map((a, k) => {
+    const b = before[k]!;
+    const A = PNG.sync.read(fs.readFileSync(b.file));
+    const B = PNG.sync.read(fs.readFileSync(a.file));
+    const D = new PNG({ width: B.width, height: B.height });
+    const changed = A.width === B.width && A.height === B.height ? frameDiff(A.data, B.data, B.width, B.height, D.data) : 1;
+    const diff = path.join(dir, 'diff', `${a.frame}.png`);
+    fs.mkdirSync(path.dirname(diff), { recursive: true });
+    fs.writeFileSync(diff, PNG.sync.write(changed === 1 && A.width !== B.width ? B : D));
+    return { b, a, diff, changed };
+  });
+  const tiles: Still[] = rows.flatMap((r) => [
+    { ...r.b, label: 'before' },
+    { ...r.a, label: 'after' },
+    { ...r.a, file: r.diff, label: 'diff' },
+  ]);
+  const span = crypto.createHash('sha1').update(frames.join(',')).digest('hex').slice(0, 8);
+  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-against-${version.slice(0, 8)}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
+  const file = await lookSheet(tiles, out, {
+    cols: 3,
+    rows: rows.length,
+    maxEdge: i.max_edge ?? 1280,
+  });
+  return {
+    file: rel(ctx, file),
+    against: version,
+    frames: rows.map((r) => ({
+      t: +r.a.t.toFixed(3),
+      frame: r.a.frame,
+      changed: +r.changed.toFixed(4),
+    })),
+  };
 }

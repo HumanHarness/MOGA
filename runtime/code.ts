@@ -13,6 +13,7 @@
 // Math.random is seeded (props.seed) and Date starts at a fixed instant in every mode, so a page gives the same
 // frames on every machine. The element's "param:<name>" props, keyframed and eased like any prop, reach the page at
 // each time as MOGA_CODE.params and seek's second argument: a move the page draws can keep MOGA's curves.
+import * as diag from './diag.ts';
 
 export type CodeDrive = 'seek' | 'adapter' | 'clock';
 export type CodeConfig = {
@@ -368,7 +369,8 @@ export class CodeFrame {
     this.want = JSON.stringify([ms, params]);
     if (!this.running && this.want === this.at) return Promise.resolve();
     this.running ??= Promise.resolve().then(() => this.drive());
-    return this.running;
+    const host = this.frame.parentElement;
+    return diag.waited(host?.dataset.layer ?? host?.dataset.nested ?? '', this.running);
   }
 
   // the latest time asked for wins: a scrub that outruns the page skips the times in between

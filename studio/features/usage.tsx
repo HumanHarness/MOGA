@@ -11,58 +11,21 @@ import { Button, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { BrandIcon, brandOf } from '../ui/brand';
 import { Icon } from '../ui/icon';
-import { op } from '../api';
+import { rpc } from '../api';
+import type { Period, PriceEntry, ProjectUsage as ProjectRow, Totals, UsageReport } from '../../core/usage-rpc.ts';
+import { here } from '../scope';
 import { t as tr } from 'nsh/i18n';
 
-type Period = 'today' | '7d' | '4w' | '12w';
-type Price = { input: number; output: number; cacheRead?: number; cacheWrite?: number };
-type Kinds = { input: number; output: number; cacheRead: number; cacheWrite: number };
-type Totals = Kinds & { calls: number; cost: number; spend: Kinds & { unsplit: number }; cacheSaved: number; reported: number; unpriced: number };
-type ModelRow = Totals & { provider: string; model: string; billing: 'key' | 'subscription'; price: Price | null };
-type Call = {
-  at: string;
-  engine: string;
-  purpose: 'chat' | 'judge';
-  billing: 'key' | 'subscription';
-  provider: string;
-  model: string;
-  project?: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cost: number | null;
-  costSource: 'reported' | 'price' | 'none';
-};
-type ProjectRow = Totals & {
-  project: string | null;
-  last: string;
-  models: { provider: string; model: string; calls: number; tokens: number; cost: number; unpriced: number; share: number }[];
-};
-export type UsageReport = {
-  period: Period;
-  start: string;
-  end: string;
-  totals: Totals;
-  series: string[];
-  buckets: { key: string; label: string; parts: Record<string, { cost: number; tokens: number }> }[];
-  models: ModelRow[];
-  projects: ProjectRow[];
-  recent: Call[];
-};
 /** `unset`: a model used in the period with no official price in MOGA. */
-type PriceRow = Price & { model: string; source: 'built-in' | 'mine'; note?: string; unset?: boolean };
+type PriceRow = PriceEntry & { unset?: boolean };
 
 const report = signal<UsageReport | null>(null);
 const failed = signal<string | null>(null);
 const period = signal<Period>('7d');
 const metric = signal<'cost' | 'tokens'>('cost');
 const priceList = signal<{ asOf: string; prices: PriceRow[] } | null>(null);
-const load = () =>
-  Promise.all([
-    op<UsageReport>('usage', { period: period(), recent: 10 }).then(report.set),
-    op<{ asOf: string; prices: PriceRow[] }>('list_prices').then(priceList.set),
-  ]).then(
+const load = (w = here()) =>
+  Promise.all([rpc('usage', { period: period(), recent: 10 }, w).then(report.set), rpc('list_prices', {}, w).then(priceList.set)]).then(
     () => failed.set(null),
     (e: Error) => failed.set(e.message),
   );

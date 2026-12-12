@@ -5,6 +5,7 @@
 import { addSink } from '../../core/log.ts';
 import { channel } from './rpc.ts';
 import { stageHandlers } from './stage-host.ts';
+import { netHandlers } from './app-net.ts';
 import { mixHandlers } from './audio-mix.ts';
 import { registerServiceWorker } from './sw-register.ts';
 import { settingsText } from './words.ts';
@@ -19,11 +20,12 @@ export class WorkerUnavailable extends Error {}
 export const engineInWorker = () => new URLSearchParams(location.search).get('engine') !== 'page' && typeof Worker !== 'undefined';
 
 /** Starts MOGA in a worker and resolves once it has started. `app`: the phone app's engine page, whose log lines say
- * so and which sends no analytics of its own (the app does). `starting`: the worker is made and starts the project. */
+ * so, which sends no analytics of its own (the app does) and whose plain-http requests the app sends (app-net.ts).
+ * `starting`: the worker is made and starts the project. */
 export async function startEngineWorker({ app = false, starting }: { app?: boolean; starting?: () => void } = {}): Promise<Worker> {
   await registerServiceWorker();
   const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), { type: 'module', name: 'moga-engine' });
-  channel(worker, { ...stageHandlers, ...mixHandlers });
+  channel(worker, { ...stageHandlers, ...mixHandlers, ...(app ? netHandlers : {}) });
   // this page's own log lines (a crash noticed at start, a stage's error) go to the engine, whose log a report sends
   addSink((e) => worker.postMessage({ moga: 'log', entry: e }));
   starting?.();

@@ -5,7 +5,7 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
-import { op, rpc } from '../api';
+import { rpc } from '../api';
 import { here } from '../scope';
 import { tell } from '../store';
 
@@ -42,7 +42,7 @@ export function Creator(props: {
 }) {
   const { Row, Labeled } = props;
   if (!props.creator())
-    void op<{ unlocked: boolean }>('beta').then(
+    void rpc('beta', {}).then(
       (b) => keptInvite.set(!!b.unlocked),
       () => keptInvite.set(false),
     );

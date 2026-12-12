@@ -43,7 +43,10 @@ function run(here, module, expect) {
   let wrong = 0;
   for (const [cfg, want] of Object.entries(expect)) {
     const meta = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tlc-'));
-    const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', 'auto', '-metadir', meta, `${module}.tla`], {
+    // a config that should break a rule runs on one worker: which broken rule TLC reports first then is the same every
+    // run (with several, the workers' order picks one of the rules a config breaks, and CI saw the other one)
+    const workers = want === 'pass' ? 'auto' : '1';
+    const r = spawnSync(java, ['-cp', tlc, 'tlc2.TLC', '-config', `${cfg}.cfg`, '-workers', workers, '-metadir', meta, `${module}.tla`], {
       cwd: here,
       encoding: 'utf8',
     });

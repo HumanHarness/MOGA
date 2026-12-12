@@ -9,7 +9,8 @@ import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
-import { op, WEB } from '../api';
+import { rpc, WEB } from '../api';
+import type { Analytics, Share, TrackedEvent } from '../../core/settings-rpc.ts';
 import { noteError, onStudioError } from '../log';
 import { VERSION, whatsNewOpen } from './changelog';
 import { splashDone } from './splash';
@@ -17,31 +18,30 @@ import { GuideLayer } from './guide';
 
 /** feedbackText: the person's feedback is shared with the MOGA team (Settings › Diagnostics; off unless they turn it
  * on); share: what goes with each piece; shareAsked: whether they answered the question their first feedback brings. */
-export type Share = { session: boolean; screenshot: boolean };
-export type Analytics = { available: boolean; enabled: boolean | null; feedbackText?: boolean; share?: Share; shareAsked?: boolean };
+export type { Analytics, Share } from '../../core/settings-rpc.ts';
 /** Whether analytics can run in this build, and the person's answer (null: not asked yet). */
 export const analytics = signal<Analytics | null>(null);
 const asking = signal(false);
 
 export const loadAnalytics = () =>
-  op<Analytics>('analytics').then(
+  rpc('analytics', {}).then(
     (a) => (analytics.set(a), a),
     () => null,
   );
 
 export async function setAnalytics(enabled: boolean) {
-  analytics.set(await op<Analytics>('set_analytics', { enabled }));
+  analytics.set(await rpc('set_analytics', { enabled }));
   if (enabled) void track('app_opened', { platform: WEB ? 'web' : 'desktop', version: VERSION, web: WEB });
 }
 
 export async function setFeedbackText(enabled: boolean, share: Partial<Share> = {}) {
-  analytics.set(await op<Analytics>('set_feedback_text', { enabled, ...share }));
+  analytics.set(await rpc('set_feedback_text', { enabled, ...share }));
 }
 
 /** Records usage only after opt-in. The engine checks consent again before any upload. */
-export function track(event: string, props: Record<string, unknown> = {}) {
+export function track(event: TrackedEvent, props: Record<string, unknown> = {}) {
   if (analytics()?.enabled !== true) return;
-  void op('track', { event, props }).catch(() => {});
+  void rpc('track', { event, props }).catch(() => {});
 }
 
 // errors only the Studio met (a request that never reached MOGA, a failure in the Studio's own code) are counted like

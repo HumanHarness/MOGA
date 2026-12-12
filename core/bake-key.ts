@@ -8,6 +8,7 @@ import type { Compiled, CompiledGroup } from './types.ts';
 import { groundOf, isClear } from './ground.ts';
 import { frameKeyer } from './frame-keyer.ts';
 import { previewScaleOf } from './bake-scale.ts';
+import { drawnMeta } from './labels.ts';
 
 // 2: evaluated layer placement, including the previous sample for motion blur.
 // 3: fractions rounded to a millionth before hashing (fingerprint).
@@ -35,8 +36,9 @@ export function fingerprint(v: unknown): string {
 export function bakeFrameKeyer(c: Compiled, theme: string, previewScale = 1): (n: number) => string {
   const own = c.doc.components || {};
   const drawn = (s: CompiledGroup) => [
-    // A grade now captures motion blur inside its canvas. Discard the old sharp frames of graded groups.
-    ...(s.layers.some((l) => l.type === 'adjustment') ? ['graded-blur-v2'] : []),
+    // A grade now captures motion blur inside its canvas (v2), and a graded second bakes with Chromium, the export's
+    // renderer, not moga-capture's WebKit, which left out the LUT (v3). Discard the older frames of graded groups.
+    ...(s.layers.some((l) => l.type === 'adjustment') ? ['graded-chromium-v3'] : []),
     [...new Set(s.layers.filter((l) => l.type === 'component').map((l) => String(l.props.tag)))].map((tag) => [tag, own[tag]?.v, own[tag]?.props]),
   ];
   const m = c.meta;
@@ -44,7 +46,7 @@ export function bakeFrameKeyer(c: Compiled, theme: string, previewScale = 1): (n
   return frameKeyer(c, {
     hash: fingerprint,
     head: fingerprint([BAKE_VERSION, m.width, m.height, m.fps, m.background, m.fonts, c.tokens, theme]),
-    nestedHead: (k) => fingerprint(k.meta),
+    nestedHead: (k) => fingerprint(drawnMeta(k.meta)),
     extra: drawn,
     codeScale: detail === 1 ? undefined : detail,
     theme,
@@ -95,6 +97,10 @@ export function projectBakeKeys(c: Compiled, theme: string, motion = 'full', sca
   };
   return { frame, segment };
 }
+/** The preview variant a set of segment keys is for: the Studio hands keys with it, and the stage takes them only while
+ * its own theme, motion blur, bake scale, preview scale and open group are the same (runtime/baked.ts). */
+export const bakeVariant = (theme: string, motion: string, scale: number, previewScale: number, group: string) =>
+  JSON.stringify([theme, motion, scale, previewScale, group]);
 /** How many seconds (segments) the film has. */
 export const bakeSeconds = (c: Compiled) => Math.ceil(c.frames / Math.round(c.meta.fps));
 

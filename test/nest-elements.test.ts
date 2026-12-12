@@ -152,3 +152,52 @@ test('what cannot move is refused, and nothing is half done', async () => {
   assert.ok(!ctx.project.list('compositions').includes('p3'));
   assert.ok(!ctx.project.list('compositions').some((x: string) => /^p\d$/.test(x)));
 });
+
+test('a group of elements is nested with the elements beside it, at the times it plays', async () => {
+  const doc = film();
+  doc.elements.splice(2, 0, {
+    id: 'pair',
+    type: 'composition',
+    start: 2,
+    end: 6,
+    elements: [{ id: 'p1', type: 'shape', props: { x: 500, y: 100, w: 60, h: 60, fill: '#ffd166' } }],
+  } as any);
+  await run('put_composition', { name: 'grouped', composition: doc });
+  const times = [2.5, 4.5, 5.5];
+  const before = await run('still', { composition: 'grouped', t: times });
+  const r = await run('nest_elements', { composition: 'grouped', elements: ['dot', 'pair'], name: 'gmove' });
+  assert.deepEqual([r.start, r.end], [2, 8]);
+  const moved = ctx.project.get('compositions', 'gmove') as any;
+  assert.deepEqual(
+    moved.elements.map((e: any) => [e.id, e.start, e.end]),
+    [
+      ['dot', 2, 6],
+      ['pair', 0, 4],
+    ],
+  );
+  const after_ = await run('still', { composition: 'grouped', t: times });
+  for (const [k, s] of before.entries()) assert.ok(differ(s.file, after_[k].file) < 0.002, `t = ${times[k]}: the frame is the same`);
+});
+
+test('a sound under the composition is nested with the elements beside it, and heard at the same time', async () => {
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/hum.mp3'), '');
+  const doc = film();
+  doc.elements.push({ id: 'hum', type: 'audio', start: 3, end: 7, props: { src: 'media/hum.mp3' } } as any);
+  await run('put_composition', { name: 'heard', composition: doc });
+  const r = await run('nest_elements', { composition: 'heard', elements: ['dot', 'hum'], name: 'hmove' });
+  assert.deepEqual([r.start, r.end], [3, 8]);
+  const moved = ctx.project.get('compositions', 'hmove') as any;
+  assert.deepEqual(
+    moved.elements.map((e: any) => [e.id, e.start, e.end]),
+    [
+      ['dot', 1, 5],
+      ['hum', 0, 4],
+    ],
+  );
+  const sounds = ctx.project.compiled({ composition: 'heard' }).meta.sounds as any[];
+  assert.deepEqual(
+    sounds.map((s) => [s.at, s.dur]),
+    [[3, 4]],
+  );
+});

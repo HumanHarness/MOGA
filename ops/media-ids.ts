@@ -139,8 +139,32 @@ export function pathOf(dir: string, id: string): string | undefined {
   save(dir, { ...t, [id]: { ...e, path: found } });
   return found;
 }
+const rootsOf = (dir: string, e: MediaEntry) => [path.join(dir, 'media'), path.dirname(abs(dir, e.path))];
+/** What `pathOf` reads to find a file the table names where it is not: the folders it looks in and what they hold. A
+ * file put there, or written over one there, can be the one it finds, so whatever was made from its path then is made
+ * again when one of these changes (Project.inputs). Nothing for a file where the table says. */
+export function lookedIn(dir: string, e: MediaEntry): string[] {
+  if (path.isAbsolute(e.path) || fs.existsSync(abs(dir, e.path))) return [];
+  const out = new Set<string>();
+  const walk = (d: string, depth: number) => {
+    out.add(d);
+    let list: fs.Dirent[];
+    try {
+      list = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const x of list) {
+      if (x.name.startsWith('.') || out.size > 20_000) continue;
+      if (!x.isDirectory()) out.add(path.join(d, x.name));
+      else if (depth < 4) walk(path.join(d, x.name), depth + 1);
+    }
+  };
+  for (const r of rootsOf(dir, e)) walk(r, 0);
+  return [...out];
+}
 function find(dir: string, e: MediaEntry): string | undefined {
-  const roots = [path.join(dir, 'media'), path.dirname(abs(dir, e.path))];
+  const roots = rootsOf(dir, e);
   let seen = 0;
   const walk = (d: string, depth: number): string | undefined => {
     let list: fs.Dirent[];

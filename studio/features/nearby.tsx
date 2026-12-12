@@ -26,7 +26,7 @@ import { drawn, drawnRevision, near, type Near } from './preview-stage';
 import { clearHover } from './element-hover';
 import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
-import { base, op, outUrl, viewable, type Region } from '../api';
+import { base, outUrl, rpc, viewable, type Region } from '../api';
 
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
 const nameOf = (layer: string) => {
@@ -152,7 +152,7 @@ function frameStill(onIn: () => void) {
       if (n !== asked) return;
       if (working()) return void (wait = setTimeout(fire, 200));
       // perf: at rest (not while working(); kept per frame in madeNow)
-      void op<{ file: string }[]>('still', { ...target, theme, t: [t], cover: true, ...(language ? { lang: language } : {}) }, w)
+      void rpc('still', { ...target, theme, t: [t], cover: true, ...(language ? { lang: language } : {}) }, w)
         .then((r) => w.run(() => n === asked && (r[0]?.file && cache.set(k, r[0].file), url.set(r[0]?.file ?? ''), onIn())))
         .catch(() => w.run(() => n === asked && url.set('')));
     };
@@ -234,7 +234,7 @@ export function PickRows(props: { rows?: number; onRowH?: (h: number) => void } 
       // reading and cutting the still is work the UI's thread may share: not while the UI is worked
       if (working()) return void (cutWait = setTimeout(fire, 200));
       // perf: at rest (not while working())
-      void op<{ file: string }[]>('cut_still', { file, of: f.w, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
+      void rpc('cut_still', { file, of: f.w, cuts: want.map((c) => cutFor(c.box!, f)) }, w).then(
         (r) =>
           w.run(() => {
             if (n !== cutAsked || base() !== server) return;

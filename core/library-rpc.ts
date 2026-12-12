@@ -7,6 +7,13 @@ export const TAGS_INPUT = {
   description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use)',
 } as const;
 
+/** The tags a package is found by on the Marketplace. */
+export const PACKAGE_TAGS = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'What the Marketplace finds it by (at most 8). Default: the tags of what it holds, the most shared first',
+} as const;
+
 export const ITEMS = {
   type: 'array',
   minItems: 1,

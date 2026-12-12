@@ -6,11 +6,10 @@
 // moment is the one a render shows then. Only the stage's own decoder reads a proxy (runtime/footage.ts), while it plays
 // or scrubs; stills, renders, exports and an agent's look read the clip itself. A proxy is a cache, kept with the clip's
 // stills (ops/footage-cache.ts): within their budget, the one used longest ago going first, and made again when asked.
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addedToClip, usedClip } from './footage-cache.ts';
-import { ffmpeg } from './ffmpeg.ts';
+import { ffmpeg, runFfmpeg } from './ffmpeg.ts';
 import { clipFolder, clipIndexAsync, clipProbe, referenceFile, type FootageIndex } from './references.ts';
 
 /** The tallest proxy: a clip taller than this gets one. */
@@ -86,7 +85,7 @@ export function makeProxy(dir: string, src: string): Promise<string | null> {
     fs.mkdirSync(out, { recursive: true });
     const tmp = path.join(out, `.part-${process.pid}.mp4`);
     try {
-      await run(ffmpeg(), proxyArgs(f, tmp));
+      await runFfmpeg(ffmpeg(), proxyArgs(f, tmp));
       // the same frames, or none: a proxy with one frame more or less would show the wrong one at every moment after it
       const [own, mine] = await Promise.all([clipIndexAsync(f, clipProbe(dir, src), 30), clipIndexAsync(tmp, `${tmp}.probe.json`, 30)]);
       if (!mine.index || mine.samples !== own.samples) {
@@ -127,12 +126,3 @@ export async function playIndexAsync(dir: string, src: string, fps: number): Pro
   if (!mine.index || mine.samples !== own.samples) return own.index;
   return { ...mine.index, frames: own.frames, proxy: true };
 }
-
-const run = (cmd: string, args: string[]) =>
-  new Promise<void>((ok, fail) => {
-    const p = spawn(cmd, args);
-    let err = '';
-    p.stderr.on('data', (d) => (err += d));
-    p.on('error', fail);
-    p.on('close', (code) => (code ? fail(new Error(`${cmd}: ${err.trim()}`)) : ok()));
-  });

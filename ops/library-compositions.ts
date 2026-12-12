@@ -42,7 +42,7 @@ export function compositionSource(project: Project, name: string) {
     kind: 'composition',
     name,
     title: element ? element.name || element.id : doc.meta?.title || owner,
-    format: 'code',
+    format: 'code' as const,
     language: 'json',
     text: JSON.stringify(element ?? doc, null, 2),
     path: `compositions/${owner}.json${element ? ' · ' + element.id : ''}`,

@@ -57,6 +57,10 @@ export function groupTransform(c: Compiled, g: CompiledGroup): CompiledLayer | u
   return l;
 }
 
+/** What an element plays as, on its own clock: a group, a painted layer, or a sound under the composition. */
+export const timedOf = (c: Compiled, id: string): CompiledGroup | CompiledLayer | undefined =>
+  groupOf(c, id) ?? layerOf(c, id) ?? c.audioLayers?.find((l) => l.id === id);
+
 /** A parameter target can also be an audio element or a composition's camera. */
 export function paramLayerOf(c: Compiled, id: string) {
   const cam = /^(.*)@camera$/.exec(id);

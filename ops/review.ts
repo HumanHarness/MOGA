@@ -15,6 +15,7 @@ import { keepOf, valueAt } from './trail.ts';
 import { statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { MG, type Project } from './project.ts';
+import { compiles } from './history-check.ts';
 import { playsOf, wholeOf, type Play } from './plays.ts';
 import { conflictsIn } from './change-conflicts.ts';
 
@@ -457,8 +458,7 @@ export function tune(p: Project, from: string, to: Version, values: { unit: stri
     if (doc === undefined || !setAt(doc, v.path, v.value, doc)) throw new Error(`${v.path} is gone from ${u.file}`);
     if (JSON.stringify(agent) !== JSON.stringify(v.value)) out.push({ unit: u.id, path: v.path, agent, person: v.value });
   }
-  const assets = p.assets();
-  for (const [f, v] of next) if (f.startsWith('compositions/')) MG.compile({ ...(v as Doc), assets: { ...assets, ...(v as Doc).assets } }, p.tokens());
+  compiles(p, next);
   for (const [f, v] of next) fs.writeFileSync(path.join(p.dir, f), JSON.stringify(v, null, 2) + '\n');
   return out;
 }

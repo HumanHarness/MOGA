@@ -96,7 +96,7 @@ fn update_start_link(exe: &Path, id: &str, icon: &Path) -> Result<bool> {
         let persist: IPersistFile = link.cast()?;
         persist.Load(&file, STGM_READWRITE)?;
         let store: IPropertyStore = link.cast()?;
-        if BSTR::try_from(&store.GetValue(&PKEY_AppUserModel_ID)?)?.to_string() != id {
+        if BSTR::try_from(&store.GetValue(&PKEY_AppUserModel_ID)?)? != id {
             return Ok(false);
         }
         let mut buf = vec![0; 32768];

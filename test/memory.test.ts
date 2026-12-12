@@ -6,7 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-memory-'));
-const { availableGiB, memoryCap, memoryState, pagesFor, roomFor, setMemoryCap } = await import('../ops/memory.ts');
+const { availableGiB, memoryCap, memoryState, pagesFor, roomFor, setMemoryCap, stageFrameBytes } = await import('../ops/memory.ts');
+const { createContext } = await import('../ops/context.ts');
+const { createStageHandler, listen } = await import('../ops/stage-server.ts');
+const { tmpProject } = await import('./helpers.ts');
 
 test('pages fit the budget past the Studio’s share and the engine’s, at least one, at most what is wanted', () => {
   assert.equal(pagesFor(3, 'page', 2), 1);
@@ -39,4 +42,19 @@ test('the cap is kept in the MOGA home beside the other settings, and 0 hands it
   setMemoryCap(0);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { folders: ['/x'] });
   assert.equal(memoryState().budget, Math.round((os.totalmem() / 2 ** 31) * 10) / 10);
+});
+
+test('the stage holds an eighth of the budget of decoded preview frames, 128-512 MiB, and asks its server for it', async () => {
+  const MiB = 2 ** 20;
+  assert.equal(stageFrameBytes(8), 512 * MiB);
+  assert.equal(stageFrameBytes(2), 256 * MiB);
+  assert.equal(stageFrameBytes(0.5), 128 * MiB);
+  const server = await listen(createStageHandler(createContext(tmpProject()).project), 0);
+  try {
+    const addr = server.address() as { port: number };
+    const r = await fetch(`http://127.0.0.1:${addr.port}/memory`);
+    assert.deepEqual(await r.json(), { frames: stageFrameBytes() });
+  } finally {
+    server.close();
+  }
 });

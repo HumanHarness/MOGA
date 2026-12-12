@@ -3,19 +3,19 @@
   "credits": [
     {
       "name": "ai",
-      "version": "5.0.295",
+      "version": "7.1.5",
       "license": "Apache-2.0",
       "url": "https://github.com/vercel/ai/tree/HEAD/packages/ai"
     },
     {
       "name": "@ai-sdk/anthropic",
-      "version": "4.0.113",
+      "version": "4.0.120",
       "license": "Apache-2.0",
       "url": "https://github.com/vercel/ai/tree/HEAD/packages/anthropic"
     },
     {
       "name": "@ai-sdk/openai",
-      "version": "4.0.127",
+      "version": "4.0.134",
       "license": "Apache-2.0",
       "url": "https://github.com/vercel/ai/tree/HEAD/packages/openai"
     },
@@ -33,7 +33,7 @@
     },
     {
       "name": "@anthropic-ai/claude-agent-sdk",
-      "version": "0.3.337",
+      "version": "0.3.346",
       "license": "SEE LICENSE IN README.md",
       "url": "https://github.com/anthropics/claude-agent-sdk-typescript"
     },
@@ -51,7 +51,7 @@
     },
     {
       "name": "effect",
-      "version": "4.1.7",
+      "version": "4.2.1",
       "license": "MIT",
       "url": "https://github.com/Effect-TS/effect/tree/HEAD/packages/effect"
     },
@@ -69,37 +69,37 @@
     },
     {
       "name": "fflate",
-      "version": "0.8.2",
+      "version": "0.8.4",
       "license": "MIT",
       "url": "https://github.com/101arrowz/fflate"
     },
     {
       "name": "@fontsource/jetbrains-mono",
-      "version": "5.3.0",
+      "version": "5.3.1",
       "license": "OFL-1.1",
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/jetbrains-mono"
     },
     {
       "name": "@fontsource/noto-sans-sc",
-      "version": "5.3.1",
+      "version": "5.3.2",
       "license": "OFL-1.1",
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/noto-sans-sc"
     },
     {
       "name": "@fontsource/noto-serif",
-      "version": "5.3.0",
+      "version": "5.3.1",
       "license": "OFL-1.1",
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/noto-serif"
     },
     {
       "name": "@fontsource/roboto",
-      "version": "5.3.0",
+      "version": "5.3.1",
       "license": "OFL-1.1",
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/roboto"
     },
     {
       "name": "hono",
-      "version": "4.13.23",
+      "version": "5.0.1",
       "license": "MIT",
       "url": "https://github.com/honojs/hono"
     },
@@ -117,7 +117,7 @@
     },
     {
       "name": "lucide-react",
-      "version": "1.87.0",
+      "version": "1.91.0",
       "license": "ISC",
       "url": "https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react"
     },
@@ -129,7 +129,7 @@
     },
     {
       "name": "mediabunny",
-      "version": "1.66.5",
+      "version": "1.66.7",
       "license": "MPL-2.0",
       "url": "https://github.com/Vanilagy/mediabunny"
     },
@@ -147,13 +147,13 @@
     },
     {
       "name": "@noble/ciphers",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "license": "MIT",
       "url": "https://github.com/paulmillr/noble-ciphers"
     },
     {
       "name": "@noble/hashes",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "license": "MIT",
       "url": "https://github.com/paulmillr/noble-hashes"
     },
@@ -201,13 +201,13 @@
     },
     {
       "name": "pixelmatch",
-      "version": "5.3.0",
+      "version": "8.0.0",
       "license": "ISC",
       "url": "https://github.com/mapbox/pixelmatch"
     },
     {
       "name": "playwright",
-      "version": "1.65.0",
+      "version": "1.66.0",
       "license": "Apache-2.0",
       "url": "https://github.com/microsoft/playwright"
     },
@@ -219,7 +219,7 @@
     },
     {
       "name": "@tanstack/query-core",
-      "version": "5.108.6",
+      "version": "5.108.7",
       "license": "MIT",
       "url": "https://github.com/TanStack/query/tree/HEAD/packages/query-core"
     },
@@ -237,7 +237,7 @@
     },
     {
       "name": "@types/node",
-      "version": "26.6.11",
+      "version": "26.6.12",
       "license": "MIT",
       "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/node"
     },
@@ -246,12 +246,6 @@
       "version": "1.0.3",
       "license": "MIT",
       "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/path-browserify"
-    },
-    {
-      "name": "@types/pixelmatch",
-      "version": "5.2.6",
-      "license": "MIT",
-      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/pixelmatch"
     },
     {
       "name": "@types/pngjs",
@@ -267,13 +261,13 @@
     },
     {
       "name": "unpdf",
-      "version": "2.2.3",
+      "version": "3.1.0",
       "license": "MIT",
       "url": "https://github.com/unjs/unpdf"
     },
     {
       "name": "vite",
-      "version": "8.4.0",
+      "version": "8.4.2",
       "license": "MIT",
       "url": "https://github.com/vitejs/vite/tree/HEAD/packages/vite"
     },
@@ -285,7 +279,7 @@
     },
     {
       "name": "wrangler",
-      "version": "4.170.0",
+      "version": "4.173.1",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/cloudflare/workers-sdk/tree/HEAD/packages/wrangler"
     },
@@ -297,7 +291,7 @@
     },
     {
       "name": "@zumer/snapdom",
-      "version": "3.8.3",
+      "version": "3.10.0",
       "license": "MIT",
       "url": "https://github.com/zumerlab/snapdom"
     }

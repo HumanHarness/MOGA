@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pruneBakeFrames } from '../ops/bake-frames.ts';
-import { prune } from '../ops/registry/bake.ts';
+import { prune } from '../ops/bake-store.ts';
 import { bakeSegmentKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';

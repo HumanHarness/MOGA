@@ -8,7 +8,7 @@
 import { signal, Text, untracked, View } from 'nsh';
 import { Button as Press, Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { base, op } from '../api';
+import { base, rpc } from '../api';
 import { composition, info, playhead, playing, selection } from '../store';
 import { here, perScope, scoped } from '../scope';
 import { Hint, IconButton } from '../ui/button';
@@ -16,18 +16,8 @@ import { Icon } from '../ui/icon';
 import { LABELS, LOOK, type Label } from '../ui/labels';
 import { account } from './account';
 
-export type PresenceState = 'here' | 'looking' | 'editing' | 'away';
-export type Participant = {
-  id: string;
-  kind: 'person' | 'agent';
-  name: string;
-  client?: string;
-  chat?: string;
-  /** on another device of the project's live sync: its name */
-  device?: string;
-  state: PresenceState;
-  where?: { composition?: string; elements?: string[]; t?: number };
-};
+import type { Participant, PresenceState } from '../../core/chat-turn-rpc.ts';
+export type { Participant, PresenceState };
 
 /** The participant this window was asked to follow from the list (follow.tsx moves the preview where they are), if any. */
 export const followedId = scoped<string | null>(null);
@@ -76,7 +66,7 @@ function sayNow() {
 export function joinPresence(): () => void {
   const w = here();
   const id = windowId();
-  const send = (input: object) => void w.run(() => op('presence_set', { id, ...input })).catch(() => {});
+  const send = (input: object) => void rpc('presence_set', { id, ...input }, w).catch(() => {});
   let said = '';
   let at = 0;
   const tick = () =>

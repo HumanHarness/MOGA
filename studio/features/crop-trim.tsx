@@ -4,7 +4,7 @@
 // the crop keeps the picture's scale, so cropping shrinks the box around what stays, as After Effects' region of interest.
 import { computed, effect, signal, untracked, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { op, rpc, type Region } from '../api';
+import { rpc, type Region } from '../api';
 import { Hint, IconButton } from '../ui/button';
 import { PRECISE, scrubCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
@@ -230,7 +230,7 @@ export async function saveCrop(c: Nested, drawn: Region, crop: Crop) {
     y: +(Number(c.props.y ?? 0) + dy).toFixed(2),
   };
   const w = here();
-  await op('edit_elements', { composition: c.composition, elements: [{ element: c.element, props }] }, w);
+  await rpc('edit_elements', { composition: c.composition, elements: [{ element: c.element, props }] }, w);
   // the pick's outline is the part that stays, until the stage draws it again
   w.run(() => {
     const s = selection();
@@ -342,9 +342,8 @@ export function TrimBar(props: { from: number; to: number }) {
 export async function saveTrim(c: Nested, start: number, end: number) {
   const rate = c.props.rate === undefined ? 1 : Number(c.props.rate);
   const inAt = Math.max(0, (Number(c.props.in) || 0) + (start - c.start) * rate);
-  const entry: Record<string, unknown> = { element: c.element, start: +start.toFixed(3), end: +end.toFixed(3) };
-  if (start !== c.start) entry.props = { in: +inAt.toFixed(3) };
+  const entry = { element: c.element, start: +start.toFixed(3), end: +end.toFixed(3), ...(start !== c.start ? { props: { in: +inAt.toFixed(3) } } : {}) };
   const w = here();
-  await op('edit_elements', { composition: c.composition, elements: [entry] }, w);
+  await rpc('edit_elements', { composition: c.composition, elements: [entry] }, w);
   await w.run(refresh);
 }

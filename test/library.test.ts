@@ -346,14 +346,19 @@ test('deleting a resource takes what was made from it; marks on it stay watchabl
   const lib = path.join(ctx.project.dir, 'library', 'examples');
   fs.writeFileSync(path.join(lib, 'xstale.mp4'), 'xx');
   fs.mkdirSync(path.join(ctx.project.dir, 'out', 'cache', 'frames'), { recursive: true });
-  fs.writeFileSync(path.join(ctx.project.dir, 'out', 'cache', 'frames', 'a.png'), 'abc');
+  const frames = path.join(ctx.project.dir, 'out', 'cache', 'frames');
+  fs.writeFileSync(path.join(frames, 'a.png'), 'abc');
+  const idle = new Date(Date.now() - 10 * 60_000);
+  fs.utimesSync(path.join(frames, 'a.png'), idle, idle);
+  // a frame a render is using now stays (ops/cache-store.ts)
+  fs.writeFileSync(path.join(frames, 'busy.png'), 'abc');
   const dry = await run('clean', { dry_run: true });
   assert.ok(dry.would_remove.includes('library/examples/xstale.mp4'));
   assert.ok(dry.bytes >= 5);
   assert.ok(fs.existsSync(path.join(lib, 'xstale.mp4')));
   await run('clean', {});
   assert.ok(!fs.existsSync(path.join(lib, 'xstale.mp4')));
-  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out', 'cache')));
+  assert.deepEqual(fs.readdirSync(frames), ['busy.png']);
 });
 
 test('everything can be filed in folders, like a project panel; browse shows a folder or searches below it', async () => {
@@ -452,4 +457,12 @@ test('declared params start at their defaults and stay on the element', async ()
   assert.equal(props['param:mood'], 'calm');
   assert.equal((props.params as typeof params).speed.label, 'Speed');
   await assert.rejects(registry.run('add_code', { composition: 'teaser', id: 'bad', html: '<p></p>', params: { x: { label: 'no type' } } }, c));
+});
+
+test('a sound under a composition can be judged as an example, like any element', async () => {
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/swell.mp3'), '');
+  await run('add_sound', { composition: 'teaser', src: '/media/swell.mp3', at: 1, dur: 2, id: 'swell' });
+  await run('mark_example', { composition: 'teaser', scope: 'element', element: 'swell', verdict: 'bad', note: '太突然', still: false });
+  assert.ok((await run('list_examples', {})).some((x: any) => x.address === 'teaser/swell'));
 });

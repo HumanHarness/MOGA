@@ -46,6 +46,8 @@ export function collapseShared(doc: Doc): Doc {
         ...(e.card ? { card: re(e.card) } : {}),
         ...(e.on ? { on: re(e.on) } : {}),
         ...(e.clicks ? { clicks: re(e.clicks) } : {}),
+        // the part it is attached to is renamed too, so reading the document again places it the same
+        ...(e.attach ? { attach: { ...e.attach, to: re(e.attach.to)! } } : {}),
         ...(e.elements ? { elements: e.elements.map(rename) } : {}),
       });
       return {

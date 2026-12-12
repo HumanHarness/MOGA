@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { holdPages } from './memory-lease.ts';
 
 const SOURCE = path.resolve(import.meta.dirname, '..', 'native', 'moga-capture', 'main.swift');
 const IDLE_MS = 60_000;
@@ -64,7 +65,8 @@ function isFile(f: string) {
   }
 }
 
-/** A view a performance core: WebKit draws the SVG filters of motion blur and depth of field on the CPU, a core a view.
+/** A view a performance core, as many as the memory pool holds (ops/memory-lease.ts, about 1.25 GB a view): WebKit draws
+ * the SVG filters of motion blur and depth of field on the CPU, a core a view.
  * On an M3 (4 performance and 4 efficiency cores), 7 views baked 3 heavy seconds 10 % faster than 4, for 35 % more CPU
  * time and 0.7 GB more memory: the efficiency cores do the same work slower. */
 function viewCount(): number {
@@ -94,16 +96,21 @@ class Capture {
 
   readonly identity: string;
 
+  /** The views' memory, held from the pool while the program runs (MOGA_CAPTURE_VIEWS: as many as it says, unleased). */
+  private lease: { n: number; release: () => void };
+
   constructor(bin: string) {
     this.identity = backendIdentity(bin);
-    const views = process.env.MOGA_CAPTURE_VIEWS ?? String(viewCount());
-    this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, MOGA_CAPTURE_VIEWS: views } });
+    const set = Number(process.env.MOGA_CAPTURE_VIEWS);
+    this.lease = set > 0 ? { n: set, release: () => {} } : holdPages('view', viewCount());
+    this.proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, MOGA_CAPTURE_VIEWS: String(this.lease.n) } });
     this.proc.stderr.on('data', () => {});
     this.proc.stdin.on('error', () => {});
     this.proc.stdout.on('data', (d: Buffer) => this.heard(d));
     // it ended, or could not start (then 'exit' may never come): what was asked fails, and the seconds play live
     const ended = (e?: Error) => {
       this.dead = true;
+      this.lease.release();
       for (const a of this.asked.values()) a.reject(new Error(e ? `moga-capture: ${e.message}` : 'moga-capture ended'));
       this.asked.clear();
     };
