@@ -326,3 +326,48 @@ fn colour_tokens_are_m3es() {
     }
     assert_eq!(names().count(), found.len());
 }
+
+/// The number table is tokens/m3e.json read again: every size in px, duration in seconds and plain number.
+#[test]
+fn number_tokens_are_m3es() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../tokens/m3e.json");
+    let tree: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    fn walk(v: &serde_json::Value, at: &str, n: &mut usize) {
+        let Some(o) = v.as_object() else { return };
+        if let Some(value) = o.get("$value") {
+            let px = |v: &serde_json::Value| {
+                v.as_f64()
+                    .or_else(|| v.as_str()?.strip_suffix("px")?.parse().ok())
+            };
+            let want = match o["$type"].as_str() {
+                Some("dimension") => px(value),
+                Some("number") => value.as_f64(),
+                Some("duration") => value
+                    .as_str()
+                    .and_then(|s| s.strip_suffix("ms")?.parse::<f64>().ok())
+                    .map(|ms| ms / 1000.0),
+                _ => None,
+            };
+            if let Some(want) = want {
+                assert_eq!(super::tokens::number(at), Some(want), "{at}");
+                *n += 1;
+            }
+            return;
+        }
+        for (k, v) in o.iter().filter(|(k, _)| !k.starts_with('$')) {
+            walk(
+                v,
+                &if at.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{at}.{k}")
+                },
+                n,
+            );
+        }
+    }
+    let mut n = 0;
+    walk(&tree, "", &mut n);
+    assert!(n > 40, "{n}");
+}
