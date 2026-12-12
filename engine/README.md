@@ -7,6 +7,8 @@ decision](../docs/decisions/gpu-engine.md).
 | File                  | What it is                                                                             |
 | --------------------- | -------------------------------------------------------------------------------------- |
 | `src/format.rs`       | MOGA's TSX source compiled in Rust (oxc): errors, lint, write-back, keyframes, springs |
+| `src/eval/`           | Time in Rust: springs, beziers, named curves, keys (hold, linear, smooth, bezier)      |
+| `eval-golden.ts`      | The TypeScript core's numbers the Rust evaluation must give back (`fixture/eval/`)     |
 | `src/fonts.rs`        | The stage's `@font-face` faces, found and loaded by the engine itself                  |
 | `src/shapes.rs`       | The M3 Expressive shapes, morphed and placed natively (`m3e_shapes.rs` generated)      |
 | `src/scene.rs`        | A frame as the engine draws it: boxes, paths, texts, pushes                            |
