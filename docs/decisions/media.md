@@ -75,6 +75,32 @@ and the hardware encoder; anything else keeps today's route (Chromium capture, f
 nothing missing or approximated, and `moga-gpu --source <tsx> --check` passes with no diagnostics and no missing media.
 Until projects are TSX themselves, the conversion runs at export time, cached by the project's content hash.
 
+## 5. Time is counted in integer ticks, frame rates are fractions
+
+<a id="ticks"></a>
+_Proposed; to settle with the time evaluation work before code changes._
+
+Today a clip's frame times and a composition's frame rate are `f64` seconds, and which frame a still shows is rounded
+from them. Floating point lands just under a halfway point (24 fps footage at 60 fps, still 122 is 122.4999…), so the
+engine adds 1e-9 before rounding and `ops/references.ts` does not. A composition's `fps` is any decimal: 29.97 is
+stored as 29.97, not the broadcast rate 30000/1001, so a "29.97" export drifts from footage shot at 30000/1001.
+
+Premiere and FilmCraft count time in integer ticks, 254,016,000,000 a second (2¹² · 3⁴ · 5⁶ · 7²). It divides evenly by
+every frame rate in use (23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 120: 24000/1001 is 10,594,584,000 ticks a frame),
+by the sample rates (44,100, 48,000, 96,000) and by the containers' time scales (90,000, 600, 15,360, 12,800, 1,000),
+so frame and sample boundaries are exact integers and comparisons need no tolerance. An `i64` holds about 420 days of
+ticks; a JavaScript number holds exact integers up to about 9.8 hours of them.
+
+The proposal:
+
+- A frame rate is a fraction `num/den`. 23.976, 29.97 and 59.94 (as typed, or as stored today) mean 24000/1001,
+  30000/1001 and 60000/1001.
+- Media timing (`media::Timing`) holds ticks, converted once from the container's own integer time stamps; a time scale
+  ticks do not divide (rare, such as 1/2997) is rounded to the nearest tick, once.
+- `still_frames` compares integers: still _k_ starts at `k · den · TICKS / num` and takes the frame by ffmpeg's rule with
+  exact halves, so the 1e-9 goes away; `framesOf` in TypeScript does the same.
+- Exports write the exact fraction as the container's rate, and drop-frame timecode for 29.97 and 59.94.
+
 ## Ownership
 
 - This work owns `engine/src/media`, `engine/src/encode`, `engine/src/apple_surface.rs`, `engine/src/pictures.wgsl`
@@ -107,8 +133,9 @@ Until projects are TSX themselves, the conversion runs at export time, cached by
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really
    engaged. Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes
    with item 5. Zero-copy on Linux (a dmabuf imported into Vulkan) waits for the same wgpu-hal import Android needs.
-7. **Smaller fixes**: the float rounding in `ops/references.ts` framesOf (24 fps footage at 60 fps picks still 122 one
-   frame early; the engine adds 1e-9 before rounding), agreed with the time evaluation work first; Media Foundation's
+7. **Integer ticks and fractional frame rates** (section 5), agreed with the time evaluation work first; this also
+   fixes `ops/references.ts` framesOf picking still 122 one frame early on 24 fps footage at 60 fps.
+8. **Smaller fixes**: Media Foundation's
    slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
    ffmpeg (26–30 dB apart in the worst frames).
-8. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
+9. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
