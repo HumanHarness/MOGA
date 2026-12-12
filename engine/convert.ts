@@ -20,6 +20,7 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
+import { palette as iuPalette, type Palette as IuPalette } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 
 const { values, positionals } = parseArgs({
@@ -896,6 +897,61 @@ const renamed: Record<string, Record<string, string>> = {
 /** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
 const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
 
+/** @moga/industrial-ui's components (examples/industrial-ui): their colours are the pack's palette for the
+ * instance's `theme` (auto follows the film: light-dark), `accent` and `paper`, worked out here and passed as colour
+ * parameters, since a TSX colour cannot yet be chosen by a string parameter. Each component declares the ones it uses. */
+const industrialUi = new Set([
+  'big-word',
+  'boot-readout',
+  'chip-grid',
+  'curve-plot',
+  'cut-button',
+  'hud-chrome',
+  'ledger-table',
+  'outline-word',
+  'record-list',
+  'screen-card',
+  'section-head',
+  'shutter-wipe',
+  'spec-table',
+  'swatch-row',
+  'terminal-card',
+  'ticker-band',
+  'wide-title',
+]);
+function industrialColours(tag: string, a: (k: string) => unknown): Record<string, string> {
+  const pal = (th: 'light' | 'dark') => iuPalette(th, String(a('accent') ?? 'yellow'), String(a('paper') ?? 'neutral'));
+  const th = a('theme');
+  const pick = (f: (p: IuPalette) => string) => {
+    if (th === 'light' || th === 'dark') return f(pal(th));
+    const [l, d] = [f(pal('light')), f(pal('dark'))];
+    return l === d ? l : `light-dark(${l}, ${d})`;
+  };
+  const own: Record<string, (p: IuPalette) => string> = {
+    paperColor: (p) => p.paper,
+    panel: (p) => p.panel,
+    ink: (p) => p.ink,
+    ink2: (p) => p.ink2,
+    rule: (p) => p.rule,
+    chip: (p) => p.chip,
+    signal: (p) => p.signal,
+    onSignal: (p) => p.onSignal,
+    trace: (p) => p.trace,
+    tagBg: (p) => p.tagBg,
+    tagFg: (p) => p.tagFg,
+    bar: (p) => p.bar,
+    barText: (p) => p.barText,
+  };
+  if (tag === 'shutter-wipe') {
+    const which = String(a('palette') ?? 'ink');
+    // what the slabs are, and the label on them
+    own.slab = (p) => (which === 'accent' ? p.signal : which === 'paper' ? p.paper : p.bar);
+    own.labelColor = (p) => (which === 'accent' ? p.onSignal : p.signal);
+    own.panelLabel = (p) => (which === 'accent' ? p.onSignal : p.barText);
+  }
+  return Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)]));
+}
+
 /** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
  * number keyed where it moves), timed by the element (its `duration` is how long the element is on screen), at its
  * place, and scaled as the stage scales it (1 at a box 1080 high). */
@@ -916,10 +972,11 @@ function libraryComponent(
   const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
   const names = Object.fromEntries(Object.entries(renamed[tag] ?? {}).map(([k, v]) => [v, k]));
   const attrs: string[] = [];
+  const derived = industrialUi.has(tag) ? industrialColours(tag, (k) => a(n0, k)) : {};
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'string' || d.type === 'color') {
-      const raw = a(n0, k);
+      const raw = a(n0, k) ?? (d.type === 'color' ? derived[d.name] : undefined);
       const v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));
       if (v != null && v !== d.default) attrs.push(`${d.name}=${str(v)}`);
       continue;
