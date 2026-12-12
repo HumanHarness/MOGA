@@ -14,7 +14,7 @@ import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { showcase } from './showcase.ts';
-import { cut } from './studio-seed-cut.ts';
+import { cut, street } from './studio-seed-cut.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
@@ -306,7 +306,10 @@ if (process.argv.includes('--nested')) {
   });
   await run('put_composition', { name: 'reel', composition: film(L('样片', 'Reel'), [full('shot-two', 'shot-two', 4), full('shot-one', 'shot-one', 0)]) });
 }
-if (process.argv.includes('--tracks')) await run('put_composition', { name: 'cut', composition: cut(L) });
+if (process.argv.includes('--tracks')) {
+  await run('put_composition', { name: 'cut', composition: cut(L) });
+  await run('put_composition', { name: 'street', composition: street(L) });
+}
 // The revert-row test compares edits made after the Studio upgrade, at the paths it can revert today.
 if (process.argv.includes('--review-changes')) {
   await run('separate_compositions', {});
