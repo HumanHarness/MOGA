@@ -395,15 +395,17 @@ set things side by side. The format had no layout: every place was a fixed numbe
 
 What MOGA takes, as basic building blocks:
 
-1. **`<Row>` and `<Column>`**: children laid along one axis, `gap`, `padding`, `align` across the axis (start, center,
-   end) and `justify` along it. The container hugs its children unless given `w`/`h`; a child with `grow` takes a share
-   of what's left (Figma's fill). It is a Group otherwise (placed, scaled, faded, clipped) and can draw `fill`,
-   `stroke` and `radius` behind its children, so a bubble is a Row around a Text.
+1. **`<Row>` and `<Column>`** (built): children laid along one axis, `gap`, `padding` (`paddingX`, `paddingY`),
+   `justify` along the axis (start, center, end; start by default) and `align` across it (center by default). The
+   container hugs its children unless given `w`/`h`, and can draw `fill`, `stroke` and `radius` behind them, so a bubble
+   is a Row around a Text. Each child is laid by its box before its own scale and turn (as CSS lays out before
+   transforms), and keeps its `x`/`y` as a nudge from where it is laid. A child that takes the space left (Figma's
+   fill) comes later, with a scene that needs it.
 2. **Sizes are measured when the frame is drawn**: a Text's size comes from its laid-out glyphs at that frame, so a
    translated or edited text still fits, and a child whose width or opacity animates moves its neighbours every frame.
 3. **Gaps collapse** (Caddis): a child as wide as zero takes its gap with it, so a pill growing from nothing parts the
    words smoothly.
-4. **Bind to a measured size**: an expression can read an element's measured size, `size("title").w`, so anything
+4. **Bind to a measured size** (next): an expression can read an element's measured size, `size("title").w`, so anything
    (a Rect, a line, a camera move) can follow a text that grows, as Caddis wires Text.width. Read in layout order:
    an element reads sizes measured before it.
 

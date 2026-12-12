@@ -319,6 +319,8 @@ pub enum Kind {
     Video,
     Text,
     Group,
+    Row,
+    Column,
 }
 
 #[derive(Debug, Clone)]
@@ -896,6 +898,24 @@ const GROUP: &[Spec] = &[
     p("h", Type::Number, true, Some((0.0, 1e5))),
     p("clip", Type::Bool, false, None),
 ];
+/// children laid side by side (`<Row>`) or one under another (`<Column>`), as Figma's auto layout and CSS flex lay them:
+/// `gap` between them (a child as long as zero takes its gap with it), `padding` around them, `justify` along the line
+/// and `align` across it ("start", "center" or "end"). It hugs its children unless given `w` or `h`, and draws `fill`,
+/// `stroke` and `radius` behind them. Each child keeps its own x and y as a nudge from where it is laid.
+const ROW: &[Spec] = &[
+    p("gap", Type::Number, true, Some((-1e5, 1e5))),
+    p("padding", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingX", Type::Number, true, Some((0.0, 1e5))),
+    p("paddingY", Type::Number, true, Some((0.0, 1e5))),
+    p("justify", Type::String, false, None),
+    p("align", Type::String, false, None),
+    p("w", Type::Number, true, Some((0.0, 1e5))),
+    p("h", Type::Number, true, Some((0.0, 1e5))),
+    p("radius", Type::Number, true, Some((0.0, 1e5))),
+    DRAW[0],
+    DRAW[1],
+    DRAW[2],
+];
 /// how its container sees the elements in it: from (x, y, z), `lens` pixels from the picture plane (0: flat, no
 /// perspective), magnified by `zoom`, turned by `roll`; not drawn itself. The last camera in a container is the one used.
 const CAMERA: &[Spec] = &[
@@ -934,6 +954,7 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor) => BOOLEAN,
         Some(Kind::Text) => TEXT,
         Some(Kind::Group) => GROUP,
+        Some(Kind::Row | Kind::Column) => ROW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     place.iter().chain(own.iter()).collect()
@@ -958,6 +979,8 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Xor" => Some(Kind::Xor),
         "Text" => Some(Kind::Text),
         "Group" => Some(Kind::Group),
+        "Row" => Some(Kind::Row),
+        "Column" => Some(Kind::Column),
         _ => None,
     }
 }
@@ -980,6 +1003,8 @@ const TAGS: &[&str] = &[
     "Xor",
     "Text",
     "Group",
+    "Row",
+    "Column",
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1660,7 +1685,9 @@ impl Compiler<'_, '_> {
             kind,
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
         );
-        let children = if matches!(kind, Kind::Group | Kind::Repeat) || boolean {
+        let children = if matches!(kind, Kind::Group | Kind::Repeat | Kind::Row | Kind::Column)
+            || boolean
+        {
             let children = self.children(el, &id);
             if boolean {
                 for ch in &children {
@@ -1688,7 +1715,7 @@ impl Compiler<'_, '_> {
             {
                 self.error(
                         "unexpected-children",
-                        &format!("<{tag}> takes no children; only <Group>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
+                        &format!("<{tag}> takes no children; only <Group>, <Row>, <Column>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
                         el.span,
                         Some(&id),
                         None,
@@ -2826,15 +2853,31 @@ impl Comp {
         s
     }
 
-    /// The frame at time `t` (seconds): every value sampled, a pure function of `t`.
+    /// The frame at time `t` (seconds): every value sampled, a pure function of `t`. Texts are measured by an estimate;
+    /// [`Comp::frame_with`] measures them as they are laid out.
     pub fn frame(&self, t: f64) -> Frame {
+        self.sampled(t, None)
+    }
+
+    /// The frame at time `t`, a text's size (for a `<Row>` and `size()`) measured by `measure`: the painter that will
+    /// draw it, so the layout is the one drawn ([`crate::Painter::measure`]).
+    pub fn frame_with(&self, t: f64, measure: &mut dyn FnMut(&Item) -> [f64; 2]) -> Frame {
+        let cell = std::cell::RefCell::new(measure);
+        self.sampled(t, Some(&|item: &Item| (cell.borrow_mut())(item)))
+    }
+
+    fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
         let mut items = vec![];
         let at = At {
             fps: self.fps,
             size: [self.width, self.height],
             ..t.into()
         };
-        contents(&self.nodes, at, false, &self.paths, &mut items);
+        let cx = Cx {
+            paths: &self.paths,
+            measure,
+        };
+        contents(&self.nodes, at, false, &cx, &mut items);
         Frame {
             width: self.width,
             height: self.height,
@@ -2842,6 +2885,39 @@ impl Comp {
             lang: None,
             items,
         }
+    }
+}
+
+/// How a text's laid-out size is measured.
+type Measure<'a> = dyn Fn(&Item) -> [f64; 2] + 'a;
+
+/// What sampling a frame reads besides time: the path cache, and how a text is measured.
+struct Cx<'a> {
+    paths: &'a PathCache,
+    measure: Option<&'a Measure<'a>>,
+}
+
+impl Cx<'_> {
+    /// A text's laid-out size: by the painter when there is one, otherwise estimated from its characters (a CJK
+    /// character an em wide, any other 0.55 em; lines 1.15 em).
+    fn text_size(&self, item: &Item) -> [f64; 2] {
+        if let Some(m) = self.measure {
+            return m(item);
+        }
+        let Item::Text { text, size, w, .. } = item else {
+            return [0.0, 0.0];
+        };
+        let lines = text.split('\n');
+        let width = lines
+            .clone()
+            .map(|l| {
+                l.chars()
+                    .map(|c| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 })
+                    .sum::<f64>()
+            })
+            .fold(0.0, f64::max)
+            * size;
+        [w.unwrap_or(width), lines.count() as f64 * size * 1.15]
     }
 }
 
@@ -3493,7 +3569,140 @@ impl Node {
         )
     }
 
-    fn paint(&self, t: At, paths: &PathCache, items: &mut Vec<Item>) {
+    /// A text as drawn at `t`, at `place`.
+    fn text_item(&self, place: Place, t: At) -> Item {
+        Item::Text {
+            place,
+            text: self.str("text").unwrap_or_default(),
+            family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
+            size: self.num("size", t, 48.0),
+            weight: self.num("weight", t, 700.0),
+            color: self.color("color", t).unwrap_or_else(|| "#000".into()),
+            align: self.str("align"),
+            w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
+            wrap: self.bool("wrap"),
+            letter_spacing: self
+                .props
+                .get("letterSpacing")
+                .map(|_| self.num("letterSpacing", t, 0.0)),
+            units: self.units(t),
+            split: self.str("split"),
+            typed: self.props.get("typed").map(|_| self.num("typed", t, 0.0)),
+            hold: self.bool("hold"),
+            caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
+        }
+    }
+
+    /// How large it is laid out in a `<Row>` or `<Column>` (its box, before its own scale and turn, as CSS lays out
+    /// before transforms), and where its centre is from where it is placed (a group's box starts at its place, a path
+    /// sits where its points are).
+    fn extent(&self, t: At, cx: &Cx) -> ([f64; 2], [f64; 2]) {
+        let wh = |d: f64| [self.num("w", t, d), self.num("h", t, d)];
+        match self.kind {
+            Kind::Rect | Kind::Ellipse | Kind::Image | Kind::Video => (wh(100.0), [0.0, 0.0]),
+            Kind::Text => (cx.text_size(&self.text_item(self.place(t), t)), [0.0, 0.0]),
+            Kind::Row | Kind::Column => (self.laid(t, cx).1, [0.0, 0.0]),
+            Kind::Group => {
+                let [w, h] = wh(0.0);
+                ([w, h], [w / 2.0, h / 2.0])
+            }
+            Kind::Polygon
+            | Kind::Star
+            | Kind::Path
+            | Kind::Morph
+            | Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor => {
+                let b = kurbo::Shape::bounding_box(&*self.geometry(t, cx.paths).0);
+                if b.area() <= 0.0 && b.width() <= 0.0 && b.height() <= 0.0 {
+                    return ([0.0, 0.0], [0.0, 0.0]);
+                }
+                ([b.width(), b.height()], [b.center().x, b.center().y])
+            }
+            _ => ([0.0, 0.0], [0.0, 0.0]),
+        }
+    }
+
+    /// A row's or column's children where they are laid (the offset each is placed by, from the row's centre), and
+    /// the row's own size.
+    fn laid<'a>(&'a self, t: At, cx: &Cx) -> (Vec<(&'a Node, [f64; 2])>, [f64; 2]) {
+        let t = At {
+            dx: 0.0,
+            dy: 0.0,
+            ..t
+        };
+        let main = if self.kind == Kind::Column { 1 } else { 0 };
+        let cross = 1 - main;
+        let pad = self.num("padding", t, 0.0);
+        let pads = [
+            self.props
+                .get("paddingX")
+                .map_or(pad, |_| self.num("paddingX", t, 0.0)),
+            self.props
+                .get("paddingY")
+                .map_or(pad, |_| self.num("paddingY", t, 0.0)),
+        ];
+        let gap = self.num("gap", t, 0.0);
+        let kids: Vec<(&Node, [f64; 2], [f64; 2])> = self
+            .children
+            .iter()
+            .filter(|c| !matches!(c.kind, Kind::Camera | Kind::Audio))
+            .map(|c| {
+                let (size, centre) = c.extent(t, cx);
+                (c, size, centre)
+            })
+            .collect();
+        // each gap before a child shrinks with it as it shrinks below the gap, so one growing from nothing parts its
+        // neighbours smoothly (Caddis's collapsing gutters)
+        let gaps: Vec<f64> = kids
+            .iter()
+            .enumerate()
+            .map(|(i, (_, size, _))| {
+                if i == 0 || gap == 0.0 {
+                    0.0
+                } else {
+                    gap * (size[main] / gap.abs()).clamp(0.0, 1.0)
+                }
+            })
+            .collect();
+        let content = kids.iter().map(|k| k.1[main]).sum::<f64>() + gaps.iter().sum::<f64>();
+        let fixed = |axis: usize| {
+            let k = if axis == 0 { "w" } else { "h" };
+            self.props.contains_key(k).then(|| self.num(k, t, 0.0))
+        };
+        let thick = kids.iter().map(|k| k.1[cross]).fold(0.0, f64::max);
+        let mut size = [0.0; 2];
+        size[main] = fixed(main).unwrap_or(content + 2.0 * pads[main]);
+        size[cross] = fixed(cross).unwrap_or(thick + 2.0 * pads[cross]);
+        let at = |k: &str, d: &str| match self.str(k).as_deref().unwrap_or(d) {
+            "start" => 0.0,
+            "end" => 1.0,
+            _ => 0.5,
+        };
+        let (justify, align) = (at("justify", "start"), at("align", "center"));
+        let mut pos =
+            -size[main] / 2.0 + pads[main] + (size[main] - 2.0 * pads[main] - content) * justify;
+        let slots = kids
+            .iter()
+            .zip(&gaps)
+            .map(|((c, sz, centre), g)| {
+                pos += g;
+                let mut o = [0.0; 2];
+                o[main] = pos + sz[main] / 2.0 - centre[main];
+                o[cross] = -size[cross] / 2.0
+                    + pads[cross]
+                    + (size[cross] - 2.0 * pads[cross] - sz[cross]) * align
+                    + sz[cross] / 2.0
+                    - centre[cross];
+                pos += sz[main];
+                (*c, o)
+            })
+            .collect();
+        (slots, size)
+    }
+
+    fn paint(&self, t: At, cx: &Cx, items: &mut Vec<Item>) {
         let place = self.place(t);
         match self.kind {
             // a plain rounded rectangle is drawn by its distance field, not as a path
@@ -3566,7 +3775,7 @@ impl Node {
             | Kind::Xor => {
                 items.push(Item::Geometry {
                     place,
-                    path: self.geometry(t, paths).0,
+                    path: self.geometry(t, cx.paths).0,
                     fill: self.color("fill", t),
                     stroke: self.color("stroke", t),
                     stroke_width: self.num("strokeWidth", t, 2.0),
@@ -3603,26 +3812,54 @@ impl Node {
             }
             // seen through, or heard: nothing to draw
             Kind::Camera | Kind::Audio => {}
-            Kind::Text => items.push(Item::Text {
-                place,
-                text: self.str("text").unwrap_or_default(),
-                family: family(&self.str("font").unwrap_or_else(|| "sans".into())),
-                size: self.num("size", t, 48.0),
-                weight: self.num("weight", t, 700.0),
-                color: self.color("color", t).unwrap_or_else(|| "#000".into()),
-                align: self.str("align"),
-                w: self.props.get("w").map(|_| self.num("w", t, 0.0)),
-                wrap: self.bool("wrap"),
-                letter_spacing: self
-                    .props
-                    .get("letterSpacing")
-                    .map(|_| self.num("letterSpacing", t, 0.0)),
-                units: self.units(t),
-                split: self.str("split"),
-                typed: self.props.get("typed").map(|_| self.num("typed", t, 0.0)),
-                hold: self.bool("hold"),
-                caret: self.num("caret", t, 0.0).clamp(0.0, 1.0),
-            }),
+            Kind::Text => items.push(self.text_item(place, t)),
+            Kind::Row | Kind::Column => {
+                let (slots, [w, h]) = self.laid(t, cx);
+                let (s, c) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                items.push(Item::Push {
+                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                });
+                let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
+                if fill.is_some() || stroke.is_some() {
+                    items.push(Item::Box {
+                        place: crate::scene::Place {
+                            x: 0.0,
+                            y: 0.0,
+                            rotate: 0.0,
+                            scale: 1.0,
+                            scale_x: 1.0,
+                            scale_y: 1.0,
+                            anchor_x: None,
+                            anchor_y: None,
+                            opacity: 1.0,
+                        },
+                        w,
+                        h,
+                        radius: self.num("radius", t, 0.0),
+                        fill,
+                        stroke,
+                        stroke_width: self.num("strokeWidth", t, 0.0),
+                    });
+                }
+                for (ch, [dx, dy]) in slots {
+                    let at = At {
+                        dx,
+                        dy,
+                        cam: None,
+                        cam_prev: None,
+                        ..t
+                    };
+                    contents(std::slice::from_ref(ch), at, false, cx, items);
+                }
+                items.push(Item::Pop);
+            }
             Kind::Group => {
                 // a group's own time: nothing outside [start, start + duration), its children at
                 // (t − start) · speed + offset
@@ -3689,7 +3926,7 @@ impl Node {
                     cam_prev: through.and(t.cam_prev),
                     ..t
                 };
-                contents(&self.children, inner, mask.is_some(), paths, items);
+                contents(&self.children, inner, mask.is_some(), cx, items);
                 items.push(Item::Pop);
             }
             Kind::Repeat => {
@@ -3722,7 +3959,7 @@ impl Node {
                         ..t
                     };
                     for ch in &self.children {
-                        ch.paint(at, paths, items);
+                        ch.paint(at, cx, items);
                     }
                 }
                 items.push(Item::Pop);
@@ -3733,13 +3970,7 @@ impl Node {
 
 /// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
 /// when it is masked.
-fn contents(
-    children: &[Node],
-    mut inner: At,
-    masked: bool,
-    paths: &PathCache,
-    items: &mut Vec<Item>,
-) {
+fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut Vec<Item>) {
     // the last camera in it sees its children: with perspective each is placed where its depth projects;
     // flat, the whole group is moved, turned and zoomed about the frame's centre
     let flat = camera(children, inner).and_then(|cam| {
@@ -3804,7 +4035,7 @@ fn contents(
                 blur,
             });
         }
-        ch.paint(inner, paths, items);
+        ch.paint(inner, cx, items);
         if layer {
             items.push(Item::Pop);
         }
@@ -4227,6 +4458,41 @@ export default (
         );
         let empty = codes(&src.replace("<Rect id=\"under\" w={100} h={100} fill=\"#f00\" />", ""));
         assert_eq!(empty[0].0, "mask-needs-content", "{empty:?}");
+    }
+
+    #[test]
+    fn a_row_hugs_its_children_and_collapses_gaps() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Row id="r" x={200} y={100} gap={10} padding={5} fill="#eee">
+      <Rect id="a" w={100} h={40} fill="#000" />
+      <Rect id="b" w={50} h={20} fill="#000" />
+      <Rect id="z" w={4} h={20} fill="#000" />
+    </Row>
+  </Composition>
+);"##;
+        let comp = compile(src).comp.unwrap();
+        let f = comp.frame(0.0);
+        let boxes: Vec<(f64, f64, f64)> = f
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { place, w, .. } => Some((place.x, place.y, *w)),
+                _ => None,
+            })
+            .collect();
+        // hug: 100 + 10 + 50 + 4·(4/10) gap + 4 + 2·5 padding; the gap before a 4 px child shrinks to 4
+        let w = 100.0 + 10.0 + 50.0 + 4.0 + 4.0 + 10.0;
+        assert!((boxes[0].2 - w).abs() < 1e-9, "{boxes:?}");
+        assert!(
+            (boxes[1].0 - (-w / 2.0 + 5.0 + 50.0)).abs() < 1e-9,
+            "{boxes:?}"
+        );
+        assert!(
+            (boxes[2].0 - (-w / 2.0 + 5.0 + 110.0 + 25.0)).abs() < 1e-9,
+            "{boxes:?}"
+        );
+        assert_eq!(boxes[1].1, 0.0);
     }
 
     #[test]
