@@ -135,41 +135,49 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
   written as references, `in={[ref("ring"), ref("bar")]}`: each one is a wire from that node's output to this input,
   and wires carry no values, as in Houdini, Fusion, Nuke and Blender. Nodes do not nest to wire; writing nodes one
   after another does not connect them either. An input is written above the node that takes it, so the file reads
-  top to bottom and cannot loop. In a layer's vector stage every node no other node takes feeds one **Draw** node
-  (the layer's contents), whose inputs are ordered: that order is the stacking order inside the layer, the one place
-  order means anything there. A node another node takes is not drawn on its own. After Effects' shape layer works the
-  same way with an implicit rule: Merge Paths and the Repeater take everything above them in their group
-  ([Adobe](https://helpx.adobe.com/si/after-effects/how-to/draw-complex-shapes.html)); here what they take is written,
-  not inferred. In the pixel stage effects are a chain: each takes the one before.
+  top to bottom and cannot loop. **Nothing is implicit** (decided 2026-12-13 by VeReach: no hidden node, wire or
+  state, so what draws is always what is written and shown). A layer's vector nodes are drawn by a **`<Draw>`** node
+  written in the layer, `in={[ref("badge"), ref("title")]}`: that order is the stacking order inside the layer, and
+  Draw turns them into the layer's picture (it is where the vectors become pixels). Every effect names the picture it
+  takes, `in={ref("draw")}`, and the layer's **`<Output>`** names what the layer puts into the composition; the
+  layer's transform, matte and blend are shown on that box. A node that no node takes and Draw does not list is not
+  drawn, and lint says so on its line, its row and its box. After Effects' shape layer has an implicit rule instead:
+  Merge Paths and the Repeater take everything above them in their group
+  ([Adobe](https://helpx.adobe.com/si/after-effects/how-to/draw-complex-shapes.html)); here what each node takes is
+  written, not inferred, and the Studio writes the references itself when a node is added (the new node goes into
+  Draw's list, visible in the code and the graph).
 
   ```tsx
   <Layer id="card">
     <Ellipse id="ring" w={64} />
     <Rect id="bar" w={30} />
     <Union id="badge" in={[ref('ring'), ref('bar')]} fill="#f5a524" x={-300} />
-    <Glow r={12} />
+    <Draw id="draw" in={[ref('badge')]} />
+    <Glow id="glow" in={ref('draw')} r={12} />
+    <Output id="out" in={ref('glow')} />
   </Layer>
   ```
 
-  Here `ring` and `bar` feed `badge`, `badge` alone feeds Draw, and `Glow` takes the rasterized picture. The engine's
+  Here `ring` and `bar` feed `badge`, Draw stacks `badge` alone and makes it a picture, `Glow` takes that picture,
+  and Output puts the glowing picture into the composition. The engine's
   booleans, `Morph`, `Repeat`, `Row` and `Column` still take their children
   ([gpu-engine](gpu-engine.md)); the converter rewrites nested inputs to `in`, decided 2026-12-13 by VeReach.
 
-  | Kind                 | Nodes                                                                       | Inputs                                                                     | Output                                               |
-  | -------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------- |
-  | Shape                | `Rect`, `Ellipse`, `Polygon`, `Star`, `Path`                                | parameters only                                                            | Path; with `fill` or `stroke`, Vector                |
-  | Text                 | `Text`                                                                      | parameters (per-unit animation included)                                   | Vector                                               |
-  | Boolean              | `Union`, `Intersect`, `Xor`                                                 | `in`: Paths, any number, unordered                                         | Path                                                 |
-  |                      | `Subtract`                                                                  | `in`: Paths, ordered: the first minus the rest                             | Path                                                 |
-  | Path operation       | `Morph` (two Paths), trimming (one Path)                                    | `in`: Paths                                                                | Path                                                 |
-  | Copies and layout    | `Repeat`, `Row`, `Column`                                                   | `in`: Vectors, any number                                                  | Vector                                               |
-  | Particles            | `Emitter`; `Solver`; `Instances`                                            | none; `in`: Points (and its `.prev`); `in`: Points, `of`: a Vector to copy | Points; Points; Vector                               |
-  | Draw (implicit)      | the layer's contents                                                        | Vectors, ordered (stacking)                                                | Vector                                               |
-  | Rasterize (implicit) | after Draw                                                                  | one Vector                                                                 | Pixel                                                |
-  | Pixel source         | `Video`, `Image`, an imported composition (as layers); a `Shader` generator | none                                                                       | Pixel                                                |
-  | Image effect         | `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter                          | one Pixel (the one before); side inputs by reference (`Displace`'s `map`)  | Pixel                                                |
-  | Sound                | `Audio`                                                                     | none                                                                       | Sound; Numbers (`level`, `band(k)`)                  |
-  | Control              | `Null`, `Camera`                                                            | none                                                                       | Numbers (their parameters, read by `prop`, `parent`) |
+  | Kind              | Nodes                                                                       | Inputs                                                                     | Output                                               |
+  | ----------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------- |
+  | Shape             | `Rect`, `Ellipse`, `Polygon`, `Star`, `Path`                                | parameters only                                                            | Path; with `fill` or `stroke`, Vector                |
+  | Text              | `Text`                                                                      | parameters (per-unit animation included)                                   | Vector                                               |
+  | Boolean           | `Union`, `Intersect`, `Xor`                                                 | `in`: Paths, any number, unordered                                         | Path                                                 |
+  |                   | `Subtract`                                                                  | `in`: Paths, ordered: the first minus the rest                             | Path                                                 |
+  | Path operation    | `Morph` (two Paths), trimming (one Path)                                    | `in`: Paths                                                                | Path                                                 |
+  | Copies and layout | `Repeat`, `Row`, `Column`                                                   | `in`: Vectors, any number                                                  | Vector                                               |
+  | Particles         | `Emitter`; `Solver`; `Instances`                                            | none; `in`: Points (and its `.prev`); `in`: Points, `of`: a Vector to copy | Points; Points; Vector                               |
+  | Draw              | `Draw`: the layer's contents, made a picture                                | `in`: Vectors, ordered (stacking)                                          | Pixel                                                |
+  | Output            | `Output`: what the layer puts into the composition                          | `in`: one Pixel                                                            | the layer (transform, matte, blend on it)            |
+  | Pixel source      | `Video`, `Image`, an imported composition (as layers); a `Shader` generator | none                                                                       | Pixel                                                |
+  | Image effect      | `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter                          | `in`: one Pixel; side inputs by reference (`Displace`'s `map`)             | Pixel                                                |
+  | Sound             | `Audio`                                                                     | none                                                                       | Sound; Numbers (`level`, `band(k)`)                  |
+  | Control           | `Null`, `Camera`                                                            | none                                                                       | Numbers (their parameters, read by `prop`, `parent`) |
 
   A Path that reaches Draw without a fill or stroke draws nothing and is refused; a Path's fill and stroke are its own
   parameters, so the graph shows them on its box, not as nodes of their own.
@@ -188,14 +196,16 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
 
   | Stage                   | What happens                                                                                                   | Nodes allowed                                                                                                                                    |
   | ----------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-  | 1. Vector               | shapes and text are built; booleans, copies and layout combine their inputs; Draw stacks the contents in order | shapes, `Path`, `Text` units, `Union`/`Subtract`/`Intersect`/`Xor`, `Morph`, `Repeat`, `Row`, `Column`, trimming, `Emitter`/`Solver`/`Instances` |
-  | 2. Rasterize            | vectors become pixels, at the size they will be shown (the layer's scale included), so scaling up stays sharp  | none: it happens once, after the last vector node                                                                                                |
-  | 3. Pixel                | the layer's own vector `mask`, then image effects in source order                                              | `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter, `Displace`, a `Shader` generator drawn over                                                  |
-  | 4. Transform            | position, scale, rotation, opacity, `parent`, depth                                                            | none: the layer's own parameters                                                                                                                 |
+  | 1. Vector               | shapes and text are built; booleans, copies and layout combine the inputs they name                   | shapes, `Path`, `Text` units, `Union`/`Subtract`/`Intersect`/`Xor`, `Morph`, `Repeat`, `Row`, `Column`, trimming, `Emitter`/`Solver`/`Instances` |
+  | 2. Draw                 | Draw stacks the vectors it lists and makes them pixels, at the size they will be shown, so scaling stays sharp | `Draw`, written once, after the last vector node                                                                                                 |
+  | 3. Pixel                | the layer's own vector `mask`, then image effects, each on its `in`                                            | `Grade`, `Blur`, `Glow`, `Shadow`, `Shader` filter, `Displace`, a `Shader` generator drawn over                                                  |
+  | 4. Transform            | position, scale, rotation, opacity, `parent`, depth                                                            | `Output`: the layer's own values                                                                                                                 |
   | 5. Matte                | the track matte (`matte={ref(…)}`), in the composition's space                                                 | none: the layer's own parameter                                                                                                                  |
   | 6. Into the composition | blended in stacking order (`blend`); adjustments act on what is under them here                                | none                                                                                                                                             |
 
-  A vector layer runs all six; a pixel layer starts at stage 3; a sound layer runs none (its fades and filters come
+  Each stage's input is written: an effect in a `<Video id="clip">` takes `in={ref("clip")}`, the first effect of a
+  `Layer` takes `in={ref("draw")}`, and a layer that holds any node ends with `<Output in={ref(…)} />`. A layer with no
+  nodes (a bare `<Video>`) is its own picture. A vector layer runs all six; a pixel layer starts at stage 3; a sound layer runs none (its fades and filters come
   later); a control layer has none. An imported composition in a shared depth space (`space: "shared"`) is not pixel:
   its layers join the outer stack, so it takes no effects, as After Effects' collapsed layers do.
 
@@ -210,7 +220,7 @@ a stack of layers, as in After Effects; what changes a layer is written inside i
     give it a picture of its own".
 
 - **In the graph view** the stages are not drawn: boxes go wherever the person puts them, and the stages hold through
-  the ports' types (nothing takes a Pixel back into a vector port; Rasterize is the one box that turns Vector into
+  the ports' types (nothing takes a Pixel back into a vector port; Draw is the one box that turns Vector into
   Pixel). A person may draw frames around boxes, as in Figma; frames, like box places, live only in the graph file.
   Decided 2026-12-13 by VeReach, replacing stage bands the same day.
 - **Effects on a whole composition.** Per use: nest them under its tag (`<Intro><Blur /></Intro>`), as on a video.
