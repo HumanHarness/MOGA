@@ -109,6 +109,7 @@ export default () => (
         size={(t) => max(30, 120 * min(1, 1190.4 / max(1, size('measure').w)) * 0.5)}
         weight={700}
         letterSpacing={0.08}
+        upper
         color="{md.sys.color.primary}"
         opacity={(t) => {
           const px = 120 * min(1, 1190.4 / max(1, size('measure').w));

@@ -3,9 +3,11 @@
 // it. Holds with a slow push and leaves together. Sizes are at 1080p (the mark 260 px high unless `size`), the mark and
 // name centred together where it is placed.
 //
-// It draws the built-in mark (a four-pointed spark in a 100 × 100 view). A mark of one's own (`d`, `view`) waits for
-// path parameters in the format; the converter says so where an instance gives one.
+// The mark is `d`, path data in its `view` box ("x y width height"), the built-in four-pointed spark in 0 0 100 100
+// unless given. It is `size` high and as wide as its view says.
 export const params = {
+  d: { type: 'string', default: 'M50 6 C56 32 68 44 94 50 C68 56 56 68 50 94 C44 68 32 56 6 50 C32 44 44 32 50 6 Z', group: 'Look' },
+  view: { type: 'string', default: '0 0 100 100', group: 'Look' },
   name: { type: 'string', default: 'Lumen', group: 'Text' },
   size: { type: 'number', default: 0, min: 0, group: 'Look' },
   delay: { type: 'number', default: 0.2, min: 0, group: 'Timing' },
@@ -37,24 +39,25 @@ export default () => (
     blur={(t) => (1 - clamp(focus, 0, 1)) * 10}
   >
     <Row id="group" align="center" gap={(size > 0 ? size : 260) * 0.32}>
-      <Group id="mark-box" w={size > 0 ? size : 260} h={size > 0 ? size : 260}>
+      <Group id="mark-box" w={((size > 0 ? size : 260) * num(view, 2)) / num(view, 3)} h={size > 0 ? size : 260}>
         <Group
           id="mark"
-          x={(size > 0 ? size : 260) / 2}
+          x={((size > 0 ? size : 260) * num(view, 2)) / num(view, 3) / 2}
           y={(size > 0 ? size : 260) / 2}
           scale={(t) => {
             const floodAt = delay + 0.88;
             const nameAt = floodAt + 0.15;
             return (
-              ((t > floodAt ? 0.92 + 0.08 * ease('{md.sys.motion.spring.expressive.spatial.fast}', t - floodAt, 1) : 0.92) * (size > 0 ? size : 260)) / 100
+              ((t > floodAt ? 0.92 + 0.08 * ease('{md.sys.motion.spring.expressive.spatial.fast}', t - floodAt, 1) : 0.92) * (size > 0 ? size : 260)) /
+              num(view, 3)
             );
           }}
         >
           <Path
             id="fill"
-            x={-50}
-            y={-50}
-            d="M50 6 C56 32 68 44 94 50 C68 56 56 68 50 94 C44 68 32 56 6 50 C32 44 44 32 50 6 Z"
+            x={-num(view, 0) - num(view, 2) / 2}
+            y={-num(view, 1) - num(view, 3) / 2}
+            d={d}
             fill="{md.sys.color.primary}"
             opacity={(t) => {
               const floodAt = delay + 0.88;
@@ -64,11 +67,11 @@ export default () => (
           />
           <Path
             id="line"
-            x={-50}
-            y={-50}
-            d="M50 6 C56 32 68 44 94 50 C68 56 56 68 50 94 C44 68 32 56 6 50 C32 44 44 32 50 6 Z"
+            x={-num(view, 0) - num(view, 2) / 2}
+            y={-num(view, 1) - num(view, 3) / 2}
+            d={d}
             stroke="{md.sys.color.primary}"
-            strokeWidth={4}
+            strokeWidth={max(1.5, (min(num(view, 2), num(view, 3)) / 100) * 4)}
             trimEnd={(t) => clamp(ease('inOut(2)', t - delay, 1.1), 0, 1)}
             opacity={(t) => {
               const floodAt = delay + 0.88;

@@ -799,11 +799,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
       else if (libraryFile(String(p0.tag))) {
-        // a mark of one's own waits for path parameters: the TSX draws the built-in one
-        const own = (k: string) => P(n0)['attr:' + k] ?? (P(n0).attrs as Record<string, unknown> | undefined)?.[k];
-        if (p0.tag === 'logo-draw' && String(own('d') ?? '').trim()) why('logo-draw: a mark of its own (d) waits for path parameters');
-        if (p0.tag === 'kinetic-line' && own('effect') === 'flip') why('kinetic-line: flip waits for a unit turned in depth (its units only fade in)');
-        if (p0.tag === 'kinetic-line' && String(own('accent') ?? '')) why('kinetic-line: accent waits for a coloured run without an underline');
         libraryComponent(w, l, depth, place, P, n0, n1, t0);
       } else why(`component <${p0.tag}>`);
       break;
@@ -911,13 +906,38 @@ const renamed: Record<string, Record<string, string>> = {
   'list-reveal': { start: 'delay' },
   'stat-tile': { start: 'delay' },
   'countdown-flip': { start: 'delay' },
+  'decode-text': { start: 'delay' },
+  'name-reveal': { start: 'delay' },
   'logo-draw': { start: 'delay' },
   'url-reveal': { start: 'delay' },
   'kinetic-line': { start: 'delay' },
   'stagger-list': { start: 'delay' },
 };
-/** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
-const valued: Record<string, Record<string, (v: unknown) => string>> = { 'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` } };
+/** A prop the component's TSX takes as another value (given or not: the prop, else undefined): an accent named by its
+ * role, as the colour token it is; null leaves the TSX's default (an empty logo-draw mark is its built-in one). */
+const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unknown) => string | null>> = {
+  'lower-third': { accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`) },
+  'logo-draw': { d: (v) => String(v ?? '').trim() || null },
+  // the set a scramble cycles through, by the stage's name for it (auto: CJK for a Chinese line), and the font by the
+  // engine's name
+  'decode-text': {
+    glyphs: (v, own) => {
+      const name = !(String(v) in GLYPH_SETS)
+        ? /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(String(own('text') ?? 'ACCESS GRANTED'))
+          ? 'cjk'
+          : 'latin'
+        : String(v);
+      return GLYPH_SETS[name]!;
+    },
+    font: (v) => (v === 'sans' ? 'flex' : null),
+  },
+};
+const GLYPH_SETS: Record<string, string> = {
+  latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+  digits: '0123456789',
+  symbols: '!<>-_\\/[]{}=+*^?#%&$@',
+  cjk: '永字八法山水日月风云光影声色天地人和动静开合',
+};
 /** A component sized by its own box rather than scaled from 1080p: its TSX takes the box as `boxW` × `boxH`. */
 const boxed = new Set(['stat-tile', 'stagger-list']);
 
@@ -951,7 +971,8 @@ function libraryComponent(
     }
     if (d.type === 'string' || d.type === 'color') {
       const raw = a(n0, k);
-      const v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));
+      const as = valued[tag]?.[d.name];
+      const v = as ? as(raw, (o) => a(n0, names[o] ?? o)) : raw == null ? null : String(raw);
       if (v != null && v !== d.default) attrs.push(`${d.name}=${str(v)}`);
       continue;
     }
