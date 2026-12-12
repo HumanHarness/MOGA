@@ -7,11 +7,12 @@ the states of the panels that show them. It is the catalogue the monkey and TLC 
 keyframes. The model is [layers and nodes](tsx-expressions.md#layers-and-nodes); the graph is the
 [graph view](graph-view.md). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
 
-_Proposed 2026-12-13. The layout is decided (VeReach, 2026-12-13): layout A of the
-[interaction mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23). Values stay in the preview's tab column, as
-the Studio has them now; the graph view is a panel of its own beside the timeline; the TSX is a read-only panel whose
-lines pick what they write (and the pick shows its lines). The graph draws no stage bands; a person may draw frames
-around boxes. The rest is proposed._
+_Proposed 2026-12-13. The layout is decided (VeReach, 2026-12-13): both A and B of the
+[interaction mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23), switched in Settings. A (the default) keeps
+values in the preview's tab column, as the Studio has them now; B adds a properties panel of its own, a column from
+top to bottom, and the tab column keeps only its tabs and the layer list. In both, the graph view is a panel of its
+own beside the timeline, and the TSX is a read-only panel whose lines pick what they write (and the pick shows its
+lines). The graph draws no stage bands; a person may draw frames around boxes. The rest is proposed._
 
 ## 1. Where a value lives
 
@@ -178,7 +179,8 @@ change only the Studio's state.
 
 <a id="states"></a>
 
-**The preview's tab column (layout A).** As it is now: the composition's layer list is a fold, and a press on a layer
+**The preview's tab column (layout A; in B the same values are in the properties panel, with the headers of the
+table below).** As it is now: the composition's layer list is a fold, and a press on a layer
 opens its values right under its row, scrolling with the list (`ElementValues` in `param-rows.tsx`), never a page of
 its own; several layers may be open at once, and a second press folds it. Opened, a layer shows a chip for the values
 with keyframes and one for all, its time, then its sections and nodes, each a fold, with the same rows as the timeline
