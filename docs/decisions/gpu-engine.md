@@ -493,8 +493,9 @@ Required for 1.0, roughly in order (estimates are rough):
 4. Old projects are converted when opened and checked frame by frame; every example and Hub project passes. Drawing
    gaps still to close: gradient fills, the dot grid, per-unit font weight, blend modes, `front` and lines in depth
    sorted piece by piece (2–3 weeks).
-5. Export and video decoding through the engine (the media thread), falling back to Chromium for a project the engine
-   cannot draw (2–3 weeks).
+5. Export and video decoding through the engine (the media thread), 2–3 weeks. MOGA leaves the Chromium stage at 1.0
+   (decided by the owner): the opt-in engine route in `ops/engine-render.ts` becomes the only one, and each of its
+   fallbacks to Chromium (assets, language variants, alpha, crop, scale, ProRes) goes as the engine covers it.
 6. Cloud sync of TSX projects by element id (3–4 weeks).
 7. Speed on real GPUs: Metal, Windows, Safari and Chrome; the Morph cache (1 week).
 
@@ -502,7 +503,7 @@ Later: parameters panel and `kf(t)`, WGSL shader components, the candidates in i
 built-ins such as glow, particles and tracking, baked preview, GLES/WebGL2, phones.
 
 Before `feature/wgpu` merges into main: main is merged into it first; items 1, 2, 4 and 5 are done (the Studio edits,
-previews and exports in the new format); every example converts and compares frame by frame; CI is green; the
+previews and exports in the new format, with no fallback to Chromium left); every example converts and compares frame by frame; CI is green; the
 release notes say 1.0 is a breaking version and how to migrate.
 
 ## Backlog (in order; this list is the record of what is left)
