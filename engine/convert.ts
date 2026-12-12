@@ -4,9 +4,10 @@
 // <Morph> between the M3 shapes of engine/library/m3e.
 //
 // Time is read through core (compile, layerProps), so presets, springs and tokens come out exactly as the stage draws
-// them: each value that moves is sampled on every frame and written as linear keys, as few as keep it within a
-// small tolerance of every frame. (Recovering the authored eases instead of frames comes with the engine's own key
-// model, engine/src/eval.) What the engine does not draw yet is listed, element by element, in convert.json.
+// them. A layer's own keyed value is written with the eases its author gave it (convert-keys.ts), when those keys
+// draw every frame within a small tolerance of core; anything else that moves is sampled on every frame and written
+// as linear keys, as few as keep it within that tolerance. What the engine does not draw yet is listed, element by
+// element, in convert.json.
 //
 //   node engine/convert.ts <project> <composition> [--out dir] [--theme light]
 import fs from 'node:fs';
@@ -19,6 +20,7 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
+import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -94,7 +96,7 @@ function simplify(ts: number[], vs: number[], tol: number): [number, number][] {
 }
 
 /** A number attribute over frames n0..n1 (inclusive) of a composition at fps, read at local times. */
-function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: number, fallback?: number): string | null {
+function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: number, fallback?: number, authored?: Key[] | null): string | null {
   const ts: number[] = [],
     vs: number[] = [];
   for (let n = n0; n <= n1; n++) {
@@ -105,6 +107,11 @@ function attr(name: string, f: Track, n0: number, n1: number, fps: number, t0: n
   if (vs.every((v) => Math.abs(v - first) <= tolerance(name) / 4)) {
     if (fallback !== undefined && Math.abs(first - fallback) < 1e-9) return null;
     return `${name}={${num(first)}}`;
+  }
+  // the keys as the author wrote them, when they draw every frame as core does (opacity is drawn clamped)
+  if (authored) {
+    const drawn = name === 'opacity' ? (v: number) => Math.max(0, Math.min(1, v)) : (v: number) => v;
+    if (ts.every((t, i) => Math.abs(drawn(sampleKeys(authored, t)) - vs[i]!) <= tolerance(name))) return `${name}={${writeKeys(authored)}}`;
   }
   const keys = simplify(ts, vs, tolerance(name));
   return `${name}={[${keys.map(([t, v]) => `{ at: ${num(Math.max(0, t))}, value: ${num(v)} }`).join(', ')}]}`;
@@ -423,7 +430,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const v = P(n)[k];
       return v === undefined || v === null || v === '' ? d : Number(v);
     };
-  const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d);
+  const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d, authoredKeys(l, k, c, theme, t0));
   if (windowed) {
     w.line(
       depth,
