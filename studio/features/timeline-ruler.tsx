@@ -1,9 +1,12 @@
 // The timeline panel's time ruler and, under it, its cache bar. The ruler is ticked in whole steps of time far enough
 // apart for their labels, with the playhead's head on it; a press on it puts the playhead on the frame under the
 // pointer, and on along while held. The cache bar, 4 px high, says for each frame where its picture is (cache-bar.ts):
-// in memory green, baked to disk blue, baking a lighter blue, stale (made before an edit) the old colour faded.
+// in memory green, baked to disk blue, baking a lighter blue, stale (made before an edit) the old colour faded and
+// hatched; hovered, a stretch says what it is and how many frames. The playhead's head is a short cap and a pentagon.
 // Design: docs/decisions/timeline.md#playhead, #cache-bar.
-import { signal, Text, View, type GestureResponderEvent } from 'nsh';
+import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type GestureResponderEvent } from 'nsh';
+import { Button as Press } from 'nsh/base';
+import { Hint } from '../ui/button';
 import { t as tr } from 'nsh/i18n';
 import { perScope } from '../scope';
 import { composition, playhead } from '../store';
@@ -40,6 +43,37 @@ const label = (t: number, step: number) => {
   const s = Math.round(t - m * 60);
   return `${m}:${String(s).padStart(2, '0')}`;
 };
+
+/** The playhead's head: its width, its cap's height and its whole height (px). */
+const HEAD_W = 11;
+const CAP = 4;
+const HEAD_H = 12;
+/** A short cap and a pentagon pointing down at the line, in the primary colour. */
+function drawHead(cx: CanvasRenderingContext2D) {
+  cx.clearRect(0, 0, HEAD_W, HEAD_H);
+  cx.fillStyle = token('primary') as string;
+  cx.beginPath();
+  cx.moveTo(0, 0);
+  cx.lineTo(HEAD_W, 0);
+  cx.lineTo(HEAD_W, CAP + 3);
+  cx.lineTo(HEAD_W / 2, HEAD_H);
+  cx.lineTo(0, CAP + 3);
+  cx.closePath();
+  cx.fill();
+}
+/** A stale stretch's hatching: thin diagonal strokes in its old colour over its faded fill. */
+function hatch(cx: CanvasRenderingContext2D, w: number, h: number) {
+  cx.clearRect(0, 0, w, h);
+  cx.strokeStyle = token('label-blue') as string;
+  cx.globalAlpha = 0.6;
+  cx.lineWidth = 1;
+  cx.beginPath();
+  for (let x = -h; x < w; x += 4) {
+    cx.moveTo(x, h);
+    cx.lineTo(x + h, 0);
+  }
+  cx.stroke();
+}
 
 const memories = perScope(() => ({ key: '', last: [] as Stretch[], stale: [] as Stretch[] }));
 
@@ -96,20 +130,34 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
             <View class="h-2 w-px bg-muted-foreground/40" />
           </View>
         ))}
-        <View
-          class="absolute bottom-0 h-3 w-3 rounded-b-(--radius-xs) bg-primary"
-          style={{ left: props.x(playhead()) - 6, pointerEvents: 'none' }}
+        {/* the head: a short cap and a pentagon pointing down at the line */}
+        <Canvas
+          class="absolute bottom-0"
+          style={{ left: props.x(playhead()) - HEAD_W / 2, width: HEAD_W, height: HEAD_H, pointerEvents: 'none' }}
+          draw={(cx) => drawHead(cx)}
           testID="timeline-playhead-head"
         />
       </View>
       <View class="relative overflow-hidden rounded-(--radius-xs) bg-surface-container" style={{ height: CACHE_BAR }} testID="timeline-cache-bar">
-        {stretches().map((s) => (
-          <View
-            class={`absolute top-0 bottom-0 ${DRAWN[s.state]}`}
-            style={{ left: props.x(s.from), width: Math.max(1, props.x(s.to) - props.x(s.from)) }}
-            testID={`timeline-cache-${s.state}`}
-          />
-        ))}
+        {stretches().map((s) => {
+          const w = Math.max(1, props.x(s.to) - props.x(s.from));
+          const fps = props.fps();
+          const words = tr('timeline.cache_hover', { state: tr(`timeline.cache_${s.state}`), frames: Math.max(1, Math.round((s.to - s.from) * fps)) });
+          return (
+            // hovered, it says what the stretch is and how many frames; nothing on it is pressed
+            <Press
+              class={`absolute top-0 bottom-0 ${DRAWN[s.state]}`}
+              style={{ left: props.x(s.from), width: w }}
+              accessibilityLabel={words}
+              tooltip={<Hint>{words}</Hint>}
+              testID={`timeline-cache-${s.state}`}
+            >
+              <If when={s.state === 'stale'}>
+                <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx, size) => hatch(cx, size.width, size.height)} />
+              </If>
+            </Press>
+          );
+        })}
       </View>
     </View>
   );
