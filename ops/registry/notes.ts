@@ -180,10 +180,10 @@ export const NOTE_OPERATIONS: Operation[] = [
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const c = ctx.project.compiled({ composition: i.composition });
       // its clock: the element's it is about, else the nested composition on screen at t
-      const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
+      const on = i.element ? MG.timedOf(c, i.element) : MG.groupAtTime(c, i.t);
       if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
       const elements: string[] = [...new Set(i.elements ?? [])];
-      for (const l of elements) if (!MG.layerOf(c, l) && !MG.groupOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
+      for (const l of elements) if (!MG.timedOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
       if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;

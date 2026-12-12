@@ -11,6 +11,7 @@ import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Compiled, Doc, Layer } from '../../core/types.ts';
 import { ICON, LABEL } from '../../core/composition-rpc.ts';
 import { CLEAR } from '../../core/ground.ts';
+import { resolveSequences } from '../../core/sequence.ts';
 import type { CompositionUse } from '../../core/timeline-rpc.ts';
 import { rpcOperation, type Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
@@ -30,6 +31,18 @@ export function outerTime(p: Record<string, unknown>, from: number, to: number, 
   if (into < 0 && p.loop && len > 0) into += len;
   const at = Math.round((from + (Number(p.start) || 0) + Math.max(0, into) / rate) * fps) / fps;
   return Math.max(from, Math.min(at, Math.max(from, to - 1 / fps)));
+}
+
+/** In a composition whose parts play one after another, a sound takes no turn: it sits over the part playing at `at`
+ * (attach), from that moment into it, for dur or to the part's end. */
+function attachedAt(d: Doc, at: number, dur: number | undefined): Pick<Layer, 'attach' | 'dur'> {
+  const fps = d.meta?.fps ?? 30;
+  const parts = (resolveSequences(structuredClone(d)).elements ?? []).filter((l) => !l.attach);
+  if (!parts.length) throw new Error('the composition plays its parts one after another (sequence) and has none yet: a sound sits over a part');
+  const secs = (t: unknown) => parseFloat(String(t)) / fps;
+  const part = parts.findLast((l) => secs(l.start) <= at + 1e-9) ?? parts[0]!;
+  const into = +Math.max(0, at - secs(part.start)).toFixed(4);
+  return { attach: { to: part.id, ...(into ? { at: into } : {}) }, ...(dur !== undefined ? { dur } : {}) };
 }
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
@@ -327,7 +340,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     name: 'add_sound',
     fr: 'FR1',
     description:
-      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound already plays with it (its props volume, fadeIn, fadeOut, muted): never add its file here too, or it plays twice.",
+      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first, or find one on MOGA Hub: hub_items { kind: media, use: sfx or music, query: what it should sound like }, then hub_import <package> --items media:<name>); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); in a composition whose parts play one after another (sequence) it takes no turn: it sits over the part playing at `at` (attach), to that part's end unless dur; volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound already plays with it (its props volume, fadeIn, fadeOut, muted): never add its file here too, or it plays twice.",
     mutates: true,
     input: {
       type: 'object',
@@ -371,8 +384,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         element = {
           id,
           type: 'audio',
-          ...(at ? { start: at } : {}),
-          ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}),
+          ...(d.sequence ? attachedAt(d, at ?? 0, dur) : { ...(at ? { start: at } : {}), ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}) }),
           props: { ...sound, src: mediaRef(ctx.project.dir, src) },
         };
         (d.elements ??= []).push(element);

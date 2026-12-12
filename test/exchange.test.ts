@@ -9,6 +9,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { MG } from '../ops/project.ts';
+import { frameKeys } from '../ops/frame-keys.ts';
+import { bakeFrameKeyer } from '../core/bake-key.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const source = createContext(tmpProject());
@@ -54,7 +56,19 @@ test('a composition copied from another project brings its assets, says where it
   // the person asks to change the original too: it is written back there as a version of that project's own,
   // with the original's asset names and its own notes
   const notes = await src('list_notes', { composition: 'teaser' });
+  // a film here that shows the copy: writing the copy back changes no frame of it (only the version it came from)
+  await run('put_composition', {
+    name: 'reel',
+    composition: { meta: { width: 64, height: 36, fps: 2, duration: 1 }, elements: [{ id: 't', type: 'composition', props: { composition: 'teaser' } }] },
+  });
+  const keys = () => {
+    const c = dst.project.compiled({ composition: 'reel' });
+    const ns = Array.from({ length: c.frames }, (_, n) => n);
+    return [frameKeys(c, ns, { scale: 1, quality: 90, dir: b.dir }), ns.map(bakeFrameKeyer(c, 'light'))];
+  };
+  const before = keys();
   const back = await run('update_original', { kind: 'composition', name: 'teaser' });
+  assert.deepEqual(keys(), before);
   assert.equal(back.project, a.id);
   const orig = source.project.get('compositions', 'teaser');
   assert.equal(MG.findElement(orig, 'logo')!.el.props?.fontSize, 240);

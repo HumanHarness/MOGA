@@ -157,3 +157,12 @@ export const SITES: Record<string, object> = Object.fromEntries(
     ['spare', '#1565c0'],
   ].map(([name, ink]) => [name, { name, url: `https://${name}.example`, title: name, style: { vars: { '--ink': ink }, colors: [] } }]),
 );
+
+/** The other project's card (test/monkey/build-ops.ts): a mark in its own colours, which import_item copies in. */
+export const UPSTREAM_CARD: Doc = {
+  meta: { width: 96, height: 64, fps: 4, duration: 2 },
+  elements: [
+    { id: 'mark', type: 'shape', props: { x: 10, y: 10, w: 20, h: 20, fill: '{brand.a}' } },
+    { id: 'line', type: 'shape', props: { x: 40, y: 30, w: 30, h: 4, fill: '{up.ink}' } },
+  ],
+};

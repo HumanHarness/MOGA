@@ -66,6 +66,8 @@ export const ASSET: Operation[] = [
         type: s.assets[use],
         use,
         ...(r() < 0.3 ? { start: 0.5 } : {}),
+        // a part of a composition that is a sequence itself (separate_compositions makes one) lasts a while
+        ...((s.doc as { sequence?: unknown }).sequence ? { dur: 0.5 } : {}),
         props: { x: pick(r, [16, 48, 80]), y: pick(r, [16, 40, 56]) },
       };
       return patch(s, [{ op: 'add', path: '/elements/-', value }]);

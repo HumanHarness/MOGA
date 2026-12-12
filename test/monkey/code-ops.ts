@@ -59,14 +59,18 @@ export const CODE: Operation[] = [
     name: 'tag',
     on: ['component'],
     enabled: (_, e) => !!e,
-    // Which component the element draws.
-    make: (s, e) => edit(s, e!, { props: { tag: e!.props?.tag === 'mk-chip' ? 'mk-dot' : 'mk-chip' } }),
+    // Which component the element draws: another of the project's own, or one started or brought in since.
+    make: (s, e, r) => {
+      const others = s.library.components.filter((t) => t !== e!.props?.tag);
+      return edit(s, e!, { props: { tag: others.length ? pick(r, others) : 'mk-chip' } });
+    },
   },
   {
     category: 'code',
     name: 'attr',
     on: ['component'],
-    enabled: (_, e) => !!e,
+    // the chip's attrs (the one new_component starts has others of its own)
+    enabled: (_, e) => !!e && e.props?.tag !== 'mk-new',
     // An attr at rest (or none: the schema's default), or keyframed as "attr:size".
     make: (s, e, r) => {
       const k = r();

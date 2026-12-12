@@ -47,6 +47,14 @@ test('new_component starts a working component that list_components lists beside
   await assert.rejects(run('new_component', { tag: 'hello-card' }), /exists already/);
 });
 
+test('a component started and undone can be started again, and is not listed meanwhile', async () => {
+  await run('new_component', { tag: 'undo-card' });
+  await run('undo', {});
+  assert.ok(!(await run('list_components', {})).some((c: any) => c.tag === 'undo-card'));
+  const again = await run('new_component', { tag: 'undo-card' });
+  assert.equal(again.tag, 'undo-card');
+});
+
 test('names, schemas and code are checked before they are written', async () => {
   await assert.rejects(run('new_component', { tag: 'card' }), /hyphen/);
   await assert.rejects(run('new_component', { tag: 'moga-mine' }), /reserved/);

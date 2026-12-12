@@ -248,7 +248,8 @@ export function readProjectComponents(projectDir: string): { components: Project
     problems: { tag: string; error: string }[] = [];
   if (!fs.existsSync(root)) return { components, problems };
   for (const tag of fs.readdirSync(root).sort()) {
-    if (!fs.statSync(path.join(root, tag)).isDirectory()) continue;
+    // a folder left empty (its component undone, or deleted by hand) is no component
+    if (!fs.statSync(path.join(root, tag)).isDirectory() || !fs.readdirSync(path.join(root, tag)).length) continue;
     try {
       const f = componentFiles(projectDir, tag);
       if (!fs.existsSync(f.schema)) throw new Error(`${tag}: no schema.json`);
