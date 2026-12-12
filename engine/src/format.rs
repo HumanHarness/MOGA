@@ -441,6 +441,8 @@ pub enum Expr {
 thread_local! {
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
+    /// the one piece of a line in depth being drawn, when its pieces are ordered among the other elements one by one
+    static PIECE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
 /// An element's place and size as laid out so far this frame (`size("id")`).
@@ -779,6 +781,9 @@ const PLACE: &[Spec] = &[
     p("z", Type::Number, true, None),
     // not seen through the camera: drawn where it is, as on a screen in front of the lens
     p("fixed", Type::Bool, false, None),
+    // above 0: drawn over everything else under its container's camera wherever its depth puts it (a carrier that must
+    // never go behind a card it flies past), still placed, sized and blurred by its depth, and under what is fixed
+    p("front", Type::Number, true, Some((0.0, 1.0))),
     // motion blur: smeared along its move while a shutter is open this many degrees of a frame (180: half a frame)
     p("motionBlur", Type::Number, false, Some((0.0, 720.0))),
     // Gaussian blur, its standard deviation in its own units (CSS `filter: blur()`)
@@ -3364,8 +3369,12 @@ impl Node {
         };
         let half = self.num("strokeWidth", t, 8.0) * k / 2.0;
         let n = (total / 60.0).ceil().clamp(1.0, 96.0) as usize;
+        let only = PIECE.with(|c| c.get());
         let mut out = vec![];
         for p in 0..n {
+            if only.is_some_and(|q| q != p) {
+                continue;
+            }
             let (s0, s1) = (
                 a.max(p as f64 / n as f64 * total),
                 b.min((p + 1) as f64 / n as f64 * total),
@@ -3395,6 +3404,98 @@ impl Node {
         out
     }
 
+    /// a group's time for its children, as it draws them
+    fn group_time(&self, t: At) -> At {
+        let start = self.num("start", t, 0.0);
+        let inner_t = if self.props.contains_key("time") {
+            self.num("time", t, 0.0)
+        } else {
+            (t.t - start) * self.num("speed", t, 1.0) + self.num("offset", t, 0.0)
+        };
+        let fps = self.num("fps", t, 0.0);
+        if fps > 0.0 {
+            At {
+                t: (inner_t * fps + 1e-6).floor() / fps,
+                fps,
+                ..t
+            }
+        } else {
+            At { t: inner_t, ..t }
+        }
+    }
+
+    /// whether it is drawn in front (`front` above 0): its own, or for a group that is not placed, that of the first of
+    /// its elements that says
+    fn in_front(&self, t: At) -> bool {
+        if self.props.contains_key("front") {
+            return self.num("front", t, 0.0) > 0.0;
+        }
+        let inner = self.group_time(t);
+        self.kind == Kind::Group
+            && !self.placed()
+            && self.children.iter().any(|c| c.in_front(inner))
+    }
+
+    /// The line in depth this element draws, if it is one or holds only one in a group that is not placed itself.
+    fn line(&self, t: At) -> Option<(&Node, At)> {
+        if self.kind == Kind::Path
+            && self.points().is_some_and(|p| p.len() > 1)
+            && !self.bool("fixed")
+        {
+            return Some((self, t));
+        }
+        if self.kind == Kind::Group && !self.placed() && self.children.len() == 1 {
+            return self.children[0].line(self.group_time(t));
+        }
+        None
+    }
+
+    /// The depth of each piece a line in depth is drawn in (as `line_in_depth` cuts it), for ordering each piece
+    /// among the other elements on its own: a line can pass behind one card and in front of the next.
+    fn piece_depths(&self, t: At) -> Vec<f64> {
+        let pts = self.points().unwrap();
+        let (k, z) = (self.num("scale", t, 1.0), self.num("z", t, 0.0));
+        let at: Vec<f64> = std::iter::once(0.0)
+            .chain(pts.windows(2).scan(0.0, |acc, w| {
+                *acc += k
+                    * ((w[1][0] - w[0][0]).powi(2)
+                        + (w[1][1] - w[0][1]).powi(2)
+                        + (w[1][2] - w[0][2]).powi(2))
+                    .sqrt();
+                Some(*acc)
+            }))
+            .collect();
+        let total = *at.last().unwrap();
+        let n = (total / 60.0).ceil().clamp(1.0, 96.0) as usize;
+        let z_at = |s: f64| {
+            let i = at.partition_point(|&x| x < s).clamp(1, pts.len() - 1);
+            let span = at[i] - at[i - 1];
+            let u = if span > 0.0 {
+                ((s - at[i - 1]) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            z + k * (pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u)
+        };
+        (0..n)
+            .map(|p| {
+                let (s0, s1) = (
+                    p as f64 / n as f64 * total,
+                    (p + 1) as f64 / n as f64 * total,
+                );
+                let mut zs = vec![z_at(s0)];
+                zs.extend(
+                    at.iter()
+                        .zip(pts.iter())
+                        .filter(|(x, _)| **x > s0 && **x < s1)
+                        .map(|(_, q)| z + k * q[2]),
+                );
+                zs.push(z_at(s1));
+                zs.iter().sum::<f64>() / zs.len() as f64
+            })
+            .collect()
+    }
+
     /// whether it has a place of its own, rather than its container's
     fn placed(&self) -> bool {
         ["x", "y", "z", "rotate", "scale", "scaleX", "scaleY"]
@@ -3415,7 +3516,8 @@ impl Node {
             return Some(self.num("z", t, 0.0));
         }
         if self.kind == Kind::Group && !self.placed() {
-            return self.children.iter().find_map(|c| c.depth(t));
+            let inner = self.group_time(t);
+            return self.children.iter().find_map(|c| c.depth(inner));
         }
         None
     }
@@ -4236,17 +4338,51 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             blur: 0.0,
         });
     }
-    // depth orders what has it (nearer over farther), the rest keep their order
-    let mut order: Vec<(usize, &Node)> = children.iter().enumerate().collect();
-    let depths: Vec<Option<f64>> = children.iter().map(|c| c.depth(inner)).collect();
-    if depths.iter().any(Option::is_some) {
-        order.sort_by_key(|(n, _)| ((depths[*n].unwrap_or(0.0) * 100.0).round() as i64, *n));
+    // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
+    // element in front comes after every depth and a fixed one after that, and a line in depth is ordered piece by
+    // piece (unless this is the inside of one piece already being drawn)
+    let deep = inner.cam.is_some() && PIECE.with(|c| c.get()).is_none();
+    let mut order: Vec<(usize, &Node, Option<usize>)> = vec![];
+    let mut keys: Vec<(u8, i64, usize, usize)> = vec![];
+    let mut any = false;
+    for (n, c) in children.iter().enumerate() {
+        let class = if !deep {
+            0
+        } else if c.bool("fixed") {
+            2
+        } else if c.in_front(inner) {
+            1
+        } else {
+            0
+        };
+        any |= class > 0;
+        let key = |d: Option<f64>| (d.unwrap_or(0.0) * 100.0).round() as i64;
+        match c.line(inner).filter(|_| deep && !(masked && n == 0)) {
+            Some((line, at)) => {
+                any = true;
+                for (p, d) in line.piece_depths(at).into_iter().enumerate() {
+                    order.push((n, c, Some(p)));
+                    keys.push((class, key(Some(d)), n, p));
+                }
+            }
+            None => {
+                let d = c.depth(inner);
+                any |= d.is_some();
+                order.push((n, c, None));
+                keys.push((class, key(d), n, 0));
+            }
+        }
+    }
+    if any {
+        let mut idx: Vec<usize> = (0..order.len()).collect();
+        idx.sort_by_key(|&i| keys[i]);
+        order = idx.into_iter().map(|i| order[i]).collect();
     }
     // each adjustment grades what is drawn before it: a layer for each opens before the first element, the last
     // adjustment's outermost, and closes, graded, where it stands
     let grades: Vec<&Node> = order
         .iter()
-        .map(|(_, c)| *c)
+        .map(|(_, c, _)| *c)
         .filter(|c| c.kind == Kind::Grade)
         .collect();
     for g in grades.iter().rev() {
@@ -4262,7 +4398,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             blur: 0.0,
         });
     }
-    for (n, ch) in order {
+    for (n, ch, piece) in order {
         if ch.kind == Kind::Grade {
             items.push(Item::Pop);
             continue;
@@ -4308,7 +4444,13 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 blur: 0.0,
             });
         }
+        if piece.is_some() {
+            PIECE.with(|c| c.set(piece));
+        }
         ch.paint(inner, cx, items);
+        if piece.is_some() {
+            PIECE.with(|c| c.set(None));
+        }
         if undo.is_some() {
             items.push(Item::Pop);
         }
@@ -4790,6 +4932,52 @@ export default (
         for (k, v) in m.as_coeffs().iter().zip([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]) {
             assert!((k - v).abs() < 1e-9, "{m:?}");
         }
+    }
+
+    /// The colours of the boxes and lines a frame draws, in the order it draws them.
+    fn drawn(f: &crate::scene::Frame) -> Vec<String> {
+        f.items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { fill: Some(c), .. } => Some(c.clone()),
+                Item::Geometry { fill: Some(c), .. } => Some(c.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_element_in_front_is_drawn_over_nearer_ones_and_under_fixed_ones() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Camera id="cam" lens={1000} z={0} />
+    <Rect id="fixed" fixed w={10} h={10} fill="#00f" />
+    <Group id="window" start={0} duration={10}>
+      <Rect id="carrier" z={-500} front={[{ at: 0, value: 0 }, { at: 1, value: 0 }, { at: 1.01, value: 1 }]} w={10} h={10} fill="#f00" />
+    </Group>
+    <Rect id="card" z={100} w={10} h={10} fill="#0f0" />
+  </Composition>
+);"##;
+        let c = compile(src).comp.unwrap();
+        assert_eq!(drawn(&c.frame(0.5)), ["#f00", "#0f0", "#00f"]);
+        assert_eq!(drawn(&c.frame(2.0)), ["#0f0", "#f00", "#00f"]);
+    }
+
+    #[test]
+    fn a_line_in_depth_passes_behind_one_card_and_in_front_of_another() {
+        let src = r##"export default (
+  <Composition id="c" width={400} height={200}>
+    <Camera id="cam" lens={1000} z={0} />
+    <Rect id="near" z={0} w={10} h={10} fill="#0f0" />
+    <Path id="line" points={[[0, 0, -300], [600, 0, 300]]} stroke="#f00" strokeWidth={4} />
+  </Composition>
+);"##;
+        let order = drawn(&compile(src).comp.unwrap().frame(0.0));
+        let card = order.iter().position(|c| c == "#0f0").unwrap();
+        assert!(
+            card > 0 && card < order.len() - 1,
+            "the card stands between the line's pieces: {order:?}"
+        );
     }
 
     #[test]

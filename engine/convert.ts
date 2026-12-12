@@ -280,6 +280,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     A('opacity', 'opacity', 1, (n) => Math.max(0, Math.min(1, N('opacity', 1)(n)))),
     A('z'),
     A('blur'),
+    A('front'),
   ]);
   if (l.fixed) place.push('fixed');
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
