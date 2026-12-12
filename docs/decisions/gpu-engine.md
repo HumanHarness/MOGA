@@ -503,9 +503,20 @@ Required for 1.0, roughly in order (estimates are rough):
 8. Expressions as capable as After Effects' ([tsx-expressions](tsx-expressions.md), decided by the owner): tier 1
    (conditions, `const`, keyframes under `value`, `wiggle`/`noise`, `loopOut`, `valueAt`, `ease`, `token`, `duration`,
    string parameters, `when`, each text unit) before the component rewrite needs it; then tier 2 (vectors, another
-   element's parameter, functions of one's own), then tier 3 (mapping literal data).
+   element's parameter, functions of one's own), then tier 3 (mapping literal data). With them (decided 2026-12-13):
+   references to other elements' outputs (`ref("id").out`, typed), the per-element domain `(t, p) => …` compiled to a
+   native loop on several threads, `hash` and 2D `noise`, and values driven by audio (`ref("music").level`, `.band(k)`).
+   A composition is a stack of layers and each layer a small graph of nodes; the tag is the layer's kind; what has its
+   own time is only a layer; several pictures together are a composition; effects nest in what they change; an
+   adjustment may name what it applies to (`to`); a track matte is the one picture reference across layers; a broken
+   reference degrades one attribute instead of the whole composition ([tsx-expressions](tsx-expressions.md#layers-and-nodes)),
+   tested as [tsx-format](tsx-format.md#checked) lists. The converter turns the engine's `Group` into `<Layer>` and
+   `mask="alpha"` into a matte. Reading another layer's picture as numbers (`sample`) is after 1.0.
+9. The parameter panel and the graph view, both in 1.0 (decided by the owner, 2026-12-13): the panel as
+   [parameters a person can tune](#parameters-a-person-can-tune-in-what-an-ai-wrote-accepted-not-built), the graph as
+   [graph-view](graph-view.md), each writing back through the source spans.
 
-Later: parameters panel and `kf(t)`, WGSL shader components, the candidates in items 11 and 12 (each A/B tested),
+Later: `kf(t)`, point sets, fields and the Solver's elements in the graph, WGSL shader components, the candidates in items 11 and 12 (each A/B tested),
 built-ins such as glow, particles and tracking, baked preview, GLES/WebGL2, phones.
 
 Before `feature/wgpu` merges into main: main is merged into it first; items 1, 2, 4 and 5 are done (the Studio edits,

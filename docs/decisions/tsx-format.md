@@ -279,6 +279,10 @@ person's, and every copy ends with the same project. For TSX that adds:
 2. **A file that does not parse** (an agent half way through, a person typing) must never reach other copies.
 3. **Comments and the order of elements** sync; the order of elements is their stacking.
 4. **The bytes agree** on every copy, because a package's hash, a git diff and the Hub's view are of bytes.
+5. **Undo takes back only one's own change.** With no other edit meanwhile, undo gives back the file as it was, byte
+   for byte; with another copy's edits meanwhile, it takes back only this copy's change and keeps theirs.
+6. **No edit or sync breaks the compiler.** Whatever a sync leaves in a file, the compiler and the renderer never panic,
+   and every reference left dangling has a diagnostic ([degrading](tsx-expressions.md#when-a-reference-breaks-the-rest-still-draws)).
 
 <a id="options"></a>
 
@@ -429,6 +433,16 @@ of layout or of anything that compiles the same keeps every cached frame.
   added and kept is there with the last value its copy gave it. Seeded (`SEED`, `SEEDS`, `COPIES`, `STEPS`, `DROPS`).
   It found a fifth bug the model's abstraction hid: an element added while the file was held, under an id another
   copy took meanwhile, replaced that copy's element when the file parsed again; it now goes in beside it.
+- **To add, with the graph view (1.0):**
+  - In the engine: random edits to every TSX example (an element removed, an id renamed, an attribute pointed at a
+    random id, a cycle made, the file cut short), each compiled and one frame drawn: no panic, one diagnostic per
+    dangling reference, a composition out unless the file does not parse; `cargo fuzz` on the parser and compiler with
+    any bytes.
+  - In `test/tsx-sync-monkey.test.ts`: every file every copy ends with is compiled, with the same checks; after each
+    step a random undo, checked against what 5 above says.
+  - In `Tsx.tla`: an `Undo` action (a copy takes back its last change as a change of its own) and the invariant that
+    it takes back only that copy's values. Compiling is a function of the file, not of the order of events, so "no
+    panic" and "a diagnostic for each" are tested, not modelled.
 - **`test/tsx-tree.test.ts`**: the tree loses nothing (printed and read again, the same tree; printed twice, the same
   bytes) on every TSX file of the engine's format, and the refused constructs are refused.
 
