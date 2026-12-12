@@ -1,0 +1,103 @@
+// set_track (docs/decisions/timeline.md §5, §7.12): a track composition's track header switches are in the composition
+// and act on what is drawn and heard, renders as the preview: off and solo leave out what is on a track, muted its
+// sound; locked refuses the timeline operations; sync false keeps a track out of a ripple; a name is one track's.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+import * as history from '../ops/history.ts';
+import { MG } from '../ops/project.ts';
+import type { Doc, Layer } from '../core/types.ts';
+import { tmpProject } from './helpers.ts';
+
+const ctx = createContext(tmpProject());
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+const meta = { width: 96, height: 64, fps: 10, duration: 10 };
+const read = (name: string): Doc => JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'compositions', name + '.json'), 'utf8'));
+const track = (name: string, id: string) => read(name).tracks!.find((t) => t.id === id)!;
+const clip = (id: string, track: string, start: number, end: number, more: Partial<Layer> = {}): Layer => ({
+  id,
+  type: 'shape',
+  track,
+  start,
+  end,
+  props: { x: 1 },
+  ...more,
+});
+const put = () =>
+  run('put_composition', {
+    name: 'tr',
+    composition: {
+      version: 2,
+      meta,
+      timeline: 'tracks',
+      tracks: [{ id: 'v1' }, { id: 'v2' }, { id: 'a1' }],
+      elements: [clip('a', 'v1', 0, 4), clip('b', 'v2', 0, 4), clip('c', 'v2', 5, 6), clip('s', 'a1', 0, 5, { type: 'audio', props: { src: 'media/x.wav' } })],
+    },
+  });
+const drawn = () => {
+  const c = MG.compile(read('tr'), {});
+  return c.groups.flatMap((g) => g.layers.filter((l) => MG.layerLive(l, g, 1)).map((l) => l.id));
+};
+
+test('set_track: off and solo leave out what is on a track, muted its sound; a switch at its default is taken out', async () => {
+  await put();
+  assert.deepEqual(drawn(), ['a', 'b']);
+  await run('set_track', { composition: 'tr', tracks: ['v2'], off: true });
+  assert.equal(track('tr', 'v2').off, true);
+  assert.deepEqual(drawn(), ['a'], 'off: nothing on it drawn');
+  // the elements on it keep their own switches: the track's are read by compile
+  assert.equal(read('tr').elements!.find((e) => e.id === 'b')!.off, undefined);
+  await run('set_track', { composition: 'tr', tracks: ['v2'], off: false });
+  assert.equal('off' in track('tr', 'v2'), false);
+
+  await run('set_track', { composition: 'tr', tracks: ['v1'], solo: true });
+  assert.deepEqual(drawn(), ['a'], 'solo: only what is on the solo tracks');
+  assert.equal(MG.compile(read('tr'), {}).meta.sounds, undefined, 'solo: the sound on a track not solo is not heard');
+  await run('set_track', { composition: 'tr', tracks: ['v1'], solo: false });
+
+  assert.equal(MG.compile(read('tr'), {}).meta.sounds?.length, 1);
+  await run('set_track', { composition: 'tr', tracks: ['a1'], muted: true });
+  assert.equal(MG.compile(read('tr'), {}).meta.sounds, undefined, 'muted: not heard');
+  assert.deepEqual(drawn(), ['a', 'b']);
+  // one undo puts a switch back
+  await run('undo', {});
+  assert.equal(MG.compile(read('tr'), {}).meta.sounds?.length, 1);
+});
+
+test('set_track: several at once (a drag down a column); locked refuses an edit; sync false is kept out of a ripple; a name', async () => {
+  await put();
+  await run('set_track', { composition: 'tr', tracks: ['v1', 'v2'], locked: true });
+  assert.equal(track('tr', 'v1').locked, true);
+  assert.equal(track('tr', 'v2').locked, true);
+  await assert.rejects(run('trim_elements', { composition: 'tr', elements: ['a'], edge: 'tail', by: -1 }), /locked/);
+  await run('set_track', { composition: 'tr', tracks: ['v1', 'v2'], locked: false });
+
+  await run('set_track', { composition: 'tr', tracks: ['v2'], sync: false });
+  assert.equal(track('tr', 'v2').sync, false);
+  await run('delete_elements', { composition: 'tr', elements: ['a'], ripple: true });
+  assert.equal(read('tr').elements!.find((e) => e.id === 'c')!.start, 5, 'a track that does not sync stays');
+  await run('set_track', { composition: 'tr', tracks: ['v2'], sync: true });
+  assert.equal('sync' in track('tr', 'v2'), false);
+
+  await run('set_track', { composition: 'tr', tracks: ['v1'], name: '  主  轨 ' });
+  assert.equal(track('tr', 'v1').name, '主 轨');
+  await run('set_track', { composition: 'tr', tracks: ['v1'], name: '' });
+  assert.equal('name' in track('tr', 'v1'), false);
+  const rows = await run('timeline_rows', { composition: 'tr' });
+  await run('set_track', { composition: 'tr', tracks: ['v1'], solo: true, base: rows.version });
+  assert.equal(rows.rows.length, 3);
+  assert.equal((await run('timeline_rows', { composition: 'tr' })).rows[2].solo, true);
+});
+
+test('set_track refuses a layer composition, a track it does not have, a name for several, and nothing to set', async () => {
+  await put();
+  await assert.rejects(run('set_track', { composition: 'tr', tracks: ['v9'], off: true }), /no track "v9"/);
+  await assert.rejects(run('set_track', { composition: 'tr', tracks: ['v1', 'v2'], name: 'x' }), /one track at a time/);
+  await assert.rejects(run('set_track', { composition: 'tr', tracks: ['v1'] }), /give a switch/);
+  await run('put_composition', { name: 'flat', composition: { version: 2, meta, elements: [{ id: 'x', type: 'shape', props: {} }] } });
+  await assert.rejects(run('set_track', { composition: 'flat', tracks: ['v1'], off: true }), /track compositions/);
+  assert.ok(history.head(ctx.project));
+});

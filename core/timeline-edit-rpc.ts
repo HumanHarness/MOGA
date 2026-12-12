@@ -124,6 +124,21 @@ export const timelineEditInputs = {
       },
     },
   },
+  set_track: {
+    type: 'object',
+    required: ['composition', 'tracks'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      tracks: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The tracks (ids) to set, as a drag down a switch column picks them' },
+      name: { type: 'string', description: 'One track: its name ("" takes it out, so it is called by its number)' },
+      off: { type: 'boolean', description: 'true: nothing on it is drawn or heard, in the preview, renders and exports alike' },
+      solo: { type: 'boolean', description: 'true: while any track is solo, only what is on the solo tracks is drawn and heard' },
+      muted: { type: 'boolean', description: 'true: nothing on it is heard (关闭原声)' },
+      locked: { type: 'boolean', description: 'true: the timeline operations refuse to change what is on it' },
+      sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
+    },
+  },
   move_keyframes: {
     type: 'object',
     required: ['composition', 'keys', 'by'],
@@ -219,6 +234,7 @@ export type TimelineRow = {
   label: string;
   name?: string;
   off?: boolean;
+  solo?: boolean;
   muted?: boolean;
   locked?: boolean;
   sync?: boolean;
@@ -234,6 +250,7 @@ export type TimelineEditResults = {
   timeline_rows: TimelineRows;
   trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
   set_layers: { elements: string[] };
+  set_track: { tracks: string[] };
   split_element: { elements: TimedElement[]; added: string };
   delete_elements: { elements: string[]; moved?: TimedElement[] };
   move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };

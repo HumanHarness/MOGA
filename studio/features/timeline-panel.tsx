@@ -9,7 +9,7 @@
 // Its body dragged moves it along time and, in a track composition, onto the track under the hand (one move).
 // A switch or a label is a press, written at once (set_layers); a new name is written on Enter (edit_elements). Rows come from timeline_rows (timeline-rows.ts).
 // Design: docs/decisions/timeline.md §7.8–7.12 and §7.17, docs/decisions/studio.md#timeline-panel.
-import { Scroll, signal, View, type GestureResponderEvent } from 'nsh';
+import { Scroll, signal, Text, View, type GestureResponderEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { RowClip, TimelineRow } from '../../core/timeline-edit-rpc.ts';
@@ -108,7 +108,7 @@ function TimelinePane() {
     return q ? all.filter((r) => nameOf(r).toLowerCase().includes(q)) : all;
   };
   // the rows top first as the headers lay them out, for a drag down a switch column
-  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.layer ? r.id : null, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
+  const slots = (): Slot[] => shown().flatMap((r) => [{ id: r.id, h: LANE }, ...keyRowsOf(r).map(() => ({ id: null, h: KEY_ROW }))]);
   // the same rows as a box drawn over the lanes reads them, with each keyframe row's keyframes
   const lanes = (): LaneSlot[] => shown().flatMap((r) => [{ h: LANE }, ...keyRowsOf(r).map((k) => laneSlotOf(r, k, KEY_ROW))]);
   // a clip dragged up or down in a track composition: the track under the hand, and how far down its lane is
@@ -237,12 +237,14 @@ function HeaderGap() {
   );
 }
 
-type Switch = 'off' | 'solo' | 'locked' | 'muted';
+type Switch = 'off' | 'solo' | 'locked' | 'muted' | 'sync';
 
-/** A row's timeline row header: its type icon in its layer label colour (pressed, the eight labels to pick from), its
- * name cut in the middle (pressed twice, renamed in place), and a layer's row switches. */
+/** A row's timeline row header: a layer's type icon in its layer label colour (pressed, the eight labels to pick from)
+ * or a track's number, its name cut in the middle (pressed twice, renamed in place), and its row switches (a track's
+ * also sync: whether ripples and inserts move it). */
 function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   const r = props.row;
+  const track = !r.layer;
   const w = here();
   const look = () => LOOK[labelOfRow(r)];
   const write = (op: string, input: Record<string, unknown>) => {
@@ -252,11 +254,16 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
       (e: unknown) => w.run(() => tell(String((e as Error)?.message ?? e))),
     );
   };
-  const set = (k: Switch, on: boolean) => void write('set_layers', { elements: [r.id], [k]: on });
+  /** A switch as the document has it (a track syncs unless it says not to). */
+  const now = (k: Switch) => (k === 'sync' ? r.sync !== false : !!(track ? r[k] : r.layer?.[k as Exclude<Switch, 'sync'>]));
+  /** Sets a switch on rows: set_track on tracks, set_layers on layers. */
+  const put = (ids: string[], k: Switch, on: boolean) =>
+    track ? write('set_track', { tracks: ids, [k]: on }) : write('set_layers', { elements: ids, [k]: on });
+  const set = (k: Switch, on: boolean) => void put([r.id], k, on);
   /** A switch as drawn: as a drag down its column sets it, else as the document has it. */
   const val = (k: Switch) => {
     const s = sweep();
-    return s?.k === k && s.ids.includes(r.id) ? s.on : !!r.layer?.[k];
+    return s?.k === k && s.ids.includes(r.id) ? s.on : now(k);
   };
   const pick = (l: Label | null) => {
     labelling.set(null);
@@ -265,19 +272,21 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
   const rename = () => {
     const name = newName().trim();
     renaming.set(null);
-    if (name && name !== nameOf(r)) write('edit_elements', { elements: [{ element: r.id, name }] });
+    if (track) {
+      if (name !== (r.name ?? '')) write('set_track', { tracks: [r.id], name });
+    } else if (name && name !== nameOf(r)) write('edit_elements', { elements: [{ element: r.id, name }] });
   };
   // a press sets it here; a drag down its column (claimed once the pointer has moved a few points up or down) sets it
   // the same on every row it passes, written once when let go
   const sw = (k: Switch, icon: IconName, label: string, selected: boolean) => {
     let y0 = 0;
-    const has = (id: string) => k !== 'muted' || !!rows()?.rows.find((x) => x.id === id)?.layer?.sound;
+    const has = (id: string) => track || k !== 'muted' || !!rows()?.rows.find((x) => x.id === id)?.layer?.sound;
     return (
       <View
         onMoveShouldSetResponderCapture={(_, g) => Math.abs(g.dy) > 4 && Math.abs(g.dy) > Math.abs(g.dx)}
         onResponderGrant={(e: GestureResponderEvent) => {
           y0 = inContent(e).pageY;
-          sweep.set({ k, on: !r.layer?.[k], ids: [r.id] });
+          sweep.set({ k, on: !now(k), ids: [r.id] });
         }}
         onResponderMove={(e: GestureResponderEvent) => {
           const s = sweep();
@@ -286,19 +295,19 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
         onResponderRelease={() => {
           const s = sweep();
           if (!s) return;
-          void write('set_layers', { elements: s.ids, [k]: s.on }).finally(() => w.run(() => sweep.set(null)));
+          void put(s.ids, k, s.on).finally(() => w.run(() => sweep.set(null)));
         }}
         onResponderTerminate={() => sweep.set(null)}
         testID={`timeline-${k}-col-${r.id}`}
       >
-        <IconButton icon={icon} label={label} size="sm" selected={selected} onPress={() => set(k, !r.layer?.[k])} testID={`timeline-${k}-${r.id}`} />
+        <IconButton icon={icon} label={label} size="sm" selected={selected} onPress={() => set(k, !now(k))} testID={`timeline-${k}-${r.id}`} />
       </View>
     );
   };
   const blank = <View class="h-8 w-8" />;
   const nameClass = 'text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground';
   const startRename = () => {
-    newName.set(nameOf(r));
+    newName.set(track ? (r.name ?? '') : nameOf(r));
     renaming.set(r.id);
   };
   // its right-click menu: what a double press and its icon do, for a person who looks for them there
@@ -308,7 +317,7 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
           { label: tr('timeline.rename'), icon: 'pencil-line', onSelect: startRename, testID: `menu-timeline-rename-${r.id}` },
           { label: tr('timeline.pick_label'), icon: 'palette', onSelect: () => labelling.set(r.id), testID: `menu-timeline-label-${r.id}` },
         ]
-      : [];
+      : [{ label: tr('timeline.rename'), icon: 'pencil-line', onSelect: startRename, testID: `menu-timeline-rename-${r.id}` }];
   return (
     <RightMenu items={menu}>
       <View
@@ -325,15 +334,25 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
             testID={`timeline-open-${r.id}`}
           />
         </If>
-        <Press
-          class="h-7 w-7 items-center justify-center rounded-(--radius-sm) hover:bg-surface-container-high"
-          disabled={!r.layer}
-          onPress={() => labelling.set(labelling() === r.id ? null : r.id)}
-          accessibilityLabel={tr('timeline.pick_label')}
-          testID={`timeline-type-${r.id}`}
-        >
-          <Icon name={iconOfRow(r)} size={16} tone={look().ink} />
-        </Press>
+        {/* a track has no type icon (it holds anything): its number, as its clips are counted from the bottom */}
+        <If when={track}>
+          <View
+            class="h-5 min-w-6 items-center justify-center rounded-(--radius-xs) bg-secondary-container px-(--space-1)"
+            testID={`timeline-track-number-${r.id}`}
+          >
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-semibold text-on-secondary-container">{r.label}</Text>
+          </View>
+        </If>
+        <If when={!track}>
+          <Press
+            class="h-7 w-7 items-center justify-center rounded-(--radius-sm) hover:bg-surface-container-high"
+            onPress={() => labelling.set(labelling() === r.id ? null : r.id)}
+            accessibilityLabel={tr('timeline.pick_label')}
+            testID={`timeline-type-${r.id}`}
+          >
+            <Icon name={iconOfRow(r)} size={16} tone={look().ink} />
+          </Press>
+        </If>
         <If
           when={labelling() === r.id}
           else={
@@ -343,11 +362,14 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
                 <Press
                   class="flex-1 flex-row"
                   onPress={(e?: { clickCount?: number }) => {
-                    if (r.layer && (e?.clickCount ?? 1) > 0 && (secondPress(`timeline-name:${r.id}`) || (e?.clickCount ?? 0) >= 2)) startRename();
+                    if ((e?.clickCount ?? 1) > 0 && (secondPress(`timeline-name:${r.id}`) || (e?.clickCount ?? 0) >= 2)) startRename();
                   }}
                   testID={`timeline-name-${r.id}`}
                 >
-                  <MiddleText text={nameOf(r)} class={nameClass} />
+                  <MiddleText
+                    text={track ? (r.name ?? tr('timeline.track_untitled')) : nameOf(r)}
+                    class={track && !r.name ? nameClass.replace('text-foreground', 'text-muted-foreground') : nameClass}
+                  />
                 </Press>
               }
             >
@@ -387,16 +409,20 @@ function RowHeader(props: { row: TimelineRow; slots: () => Slot[] }) {
         <If when={labelling() !== r.id}>
           <KeyChip row={r} />
         </If>
-        <If when={!!r.layer && labelling() !== r.id} else={<View class="h-8" />}>
+        <If when={labelling() !== r.id} else={<View class="h-8" />}>
           <View class="flex-row">
             {val('off') ? sw('off', 'eye-off', tr('timeline.switch_show'), false) : sw('off', 'eye', tr('timeline.switch_hide'), false)}
             {sw('solo', 'circle-dot', tr('timeline.switch_solo'), val('solo'))}
             {sw('locked', 'lock', val('locked') ? tr('timeline.switch_unlock') : tr('timeline.switch_lock'), val('locked'))}
-            {r.layer?.sound
+            {track || r.layer?.sound
               ? val('muted')
                 ? sw('muted', 'volume-x', tr('timeline.switch_unmute'), false)
                 : sw('muted', 'volume-2', tr('timeline.switch_mute'), false)
               : blank}
+            {/* a track's sync: whether ripples and inserts move what is on it */}
+            <If when={track}>
+              {val('sync') ? sw('sync', 'link', tr('timeline.switch_unsync'), false) : sw('sync', 'unlink', tr('timeline.switch_sync'), false)}
+            </If>
           </View>
         </If>
       </View>

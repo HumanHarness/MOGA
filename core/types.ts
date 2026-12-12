@@ -233,7 +233,10 @@ export type Layer = {
  * from 1 that way, never stored; a higher one draws on top. off leaves its pictures out of renders, muted its sound;
  * locked refuses every edit to its elements; sync (default true) says whether a ripple moves them.
  */
-export type Track = { id: string; name?: string; off?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
+/** A track of a track composition: off (its elements neither drawn nor heard), solo (while any track is solo, only the
+ * solo tracks' elements are drawn and heard), muted (its elements not heard), locked (the timeline operations refuse to
+ * change what is on it), sync (false: ripples and inserts leave it alone). */
+export type Track = { id: string; name?: string; off?: boolean; solo?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
 
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
