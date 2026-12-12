@@ -97,8 +97,12 @@ Until projects are TSX themselves, the conversion runs at export time, cached by
 4. **Decode ahead** (section 3).
 5. **Windows hardware encode and zero-copy decode**: NVENC or Media Foundation's encoder on D3D12-shared NV12 textures,
    tested on BEAR-PC; one interop for both directions (section 2).
-6. **Smaller fixes**: the float rounding in `ops/references.ts` framesOf (24 fps footage at 60 fps picks still 122 one
+6. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
+   first, ffmpeg's software codecs only for what the hardware cannot do. Linux keeps ffmpeg but asks it for hardware
+   (VA-API or NVDEC to decode, `h264_vaapi` or `h264_nvenc` to encode), falling back to software when that fails.
+   Media Foundation decodes on the CPU until it is given the GPU's device (DXGI device manager), which comes with item 5.
+7. **Smaller fixes**: the float rounding in `ops/references.ts` framesOf (24 fps footage at 60 fps picks still 122 one
    frame early; the engine adds 1e-9 before rounding), agreed with the time evaluation work first; Media Foundation's
    slow open; mipmaps for footage drawn much smaller than its size; a colour reference for AVFoundation against
    ffmpeg (26–30 dB apart in the worst frames).
-7. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
+8. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
