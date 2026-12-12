@@ -3,7 +3,7 @@ import Circle from "../../../library/m3e/circle.tsx";
 import Sunny from "../../../library/m3e/sunny.tsx";
 
 export default (
-  <Composition id="el-ch3" width={1920} height={1080} fps={60} duration={4} background="transparent">
+  <Composition id="el-ch3" width={1920} height={1080} fps={60} duration={4} background="transparent" seed="classic-blue" variant="tonal-spot">
     <Group id="badge@clip" mask="alpha">
       <Rect id="box" x={-99999} y={-99999} w={0.01} h={0.01} fill="#fff" />
       <Group id="badge" x={640} y={[{ at: 3.35, value: 540 }, { at: 3.75, value: 564, ease: "inOutCubic" }]} opacity={[{ at: 0.416667, value: 0 }, { at: 0.436667, value: 1 }, { at: 3.35, value: 1 }, { at: 3.75, value: 0, ease: "inOutSine" }]}>
@@ -15,9 +15,9 @@ export default (
     </Group>
     <Group id="num@clip" mask="alpha">
       <Rect id="box" x={[{ at: 0, value: 0 }, { at: 3.083333, value: 0 }, { at: 3.1, value: -99999 }, { at: 3.983333, value: -99999 }]} y={[{ at: 0, value: 0 }, { at: 3.083333, value: 0 }, { at: 3.1, value: -99999 }, { at: 3.983333, value: -99999 }]} w={[{ at: 0, value: 100000 }, { at: 3.083333, value: 100000 }, { at: 3.1, value: 0.01 }, { at: 3.983333, value: 0.01 }]} h={[{ at: 0, value: 100000 }, { at: 3.083333, value: 100000 }, { at: 3.1, value: 0.01 }, { at: 3.983333, value: 0.01 }]} fill="#fff" />
-      <Text id="num" text="03" x={640} y={540} scale={[{ at: 1.283333, value: 0 }, { at: 1.883333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 2.733333, value: 1 }, { at: 2.983333, value: 0 }, { at: 3.35, value: 0 }, { at: 3.75, value: 0, ease: "inOutSine" }]} size={104} weight={800} color="#2b3b66" align="center" font="flex" />
+      <Text id="num" text="03" x={640} y={540} scale={[{ at: 1.283333, value: 0 }, { at: 1.883333, value: 1, ease: "outBack(1.4)" }]} opacity={[{ at: 2.733333, value: 1 }, { at: 2.983333, value: 0 }, { at: 3.35, value: 0 }, { at: 3.75, value: 0, ease: "inOutSine" }]} size={104} weight={800} color="{md.sys.color.on-primary-container}" align="center" font="flex" />
     </Group>
-    <Text id="title" text="AI 也会审" x={1290} y={[{ at: 3.4, value: 490 }, { at: 3.8, value: 514, ease: "inOutCubic" }]} opacity={[{ at: 3.4, value: 1 }, { at: 3.8, value: 0, ease: "inOutSine" }]} size={110} weight={700} color="#30323b" align="left" w={900} font="flex" split="chars" stagger={0.025} unitOpacity={[{ at: 0.5, value: 0 }, { at: 0.9, value: 1, ease: "out(3)" }]} unitY={[{ at: 0.5, value: 24 }, { at: 0.9, value: 0, ease: "out(3)" }]} />
-    <Text id="sub" text="它先挑出问题，你点同意" x={1290} y={612} opacity={[{ at: 3.45, value: 1 }, { at: 3.85, value: 0, ease: "inOutSine" }]} size={44} weight={500} color="#5d5f68" align="left" w={900} font="flex" split="chars" stagger={0.04} unitOpacity={[{ at: 1.1, value: 0 }, { at: 2.025, value: 1, spring: { stiffness: 100, damping: 1 } }]} unitY={[{ at: 1.1, value: 14 }, { at: 2.025, value: 0, spring: { stiffness: 100, damping: 1 } }]} unitBlur={[{ at: 1.1, value: 10 }, { at: 2.025, value: 0, spring: { stiffness: 100, damping: 1 } }]} />
+    <Text id="title" text="AI 也会审" x={1290} y={[{ at: 3.4, value: 490 }, { at: 3.8, value: 514, ease: "inOutCubic" }]} opacity={[{ at: 3.4, value: 1 }, { at: 3.8, value: 0, ease: "inOutSine" }]} size={110} weight={700} color="{md.sys.color.on-surface}" align="left" w={900} font="flex" split="chars" stagger={0.025} unitOpacity={[{ at: 0.5, value: 0 }, { at: 0.9, value: 1, ease: "out(3)" }]} unitY={[{ at: 0.5, value: 24 }, { at: 0.9, value: 0, ease: "out(3)" }]} />
+    <Text id="sub" text="它先挑出问题，你点同意" x={1290} y={612} opacity={[{ at: 3.45, value: 1 }, { at: 3.85, value: 0, ease: "inOutSine" }]} size={44} weight={500} color="{md.sys.color.on-surface-variant}" align="left" w={900} font="flex" split="chars" stagger={0.04} unitOpacity={[{ at: 1.1, value: 0 }, { at: 2.025, value: 1, spring: { stiffness: 100, damping: 1 } }]} unitY={[{ at: 1.1, value: 14 }, { at: 2.025, value: 0, spring: { stiffness: 100, damping: 1 } }]} unitBlur={[{ at: 1.1, value: 10 }, { at: 2.025, value: 0, spring: { stiffness: 100, damping: 1 } }]} />
   </Composition>
 );

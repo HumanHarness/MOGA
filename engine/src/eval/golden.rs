@@ -263,3 +263,66 @@ fn motion_tokens_are_m3es() {
                 .count()
     );
 }
+
+/// The colour table is tokens/m3e.json read again: every colour token, in every scheme, light and dark.
+#[test]
+fn colour_tokens_are_m3es() {
+    use super::tokens::{SEEDS, Scheme, Theme, VARIANTS, color, names};
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../tokens/m3e.json");
+    let tree: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut found = vec![];
+    fn walk(v: &serde_json::Value, at: String, out: &mut Vec<(String, serde_json::Value)>) {
+        let Some(o) = v.as_object() else { return };
+        if o.contains_key("$value") {
+            if o["$type"] == "color" {
+                out.push((at, v.clone()));
+            }
+            return;
+        }
+        for (k, v) in o.iter().filter(|(k, _)| !k.starts_with('$')) {
+            walk(
+                v,
+                if at.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{at}.{k}")
+                },
+                out,
+            );
+        }
+    }
+    walk(&tree, String::new(), &mut found);
+    let hex = |v: &serde_json::Value| {
+        u32::from_str_radix(v.as_str().unwrap().trim_start_matches('#'), 16).unwrap()
+    };
+    for (name, t) in &found {
+        let modes = &t["$extensions"]["m3e.modes"];
+        for (s, seed) in SEEDS.iter().enumerate() {
+            for (v, variant) in VARIANTS.iter().enumerate() {
+                let scheme = Scheme {
+                    seed: s,
+                    variant: v,
+                };
+                let light = modes
+                    .get(format!("{seed}/{variant}/light"))
+                    .unwrap_or(&t["$value"]);
+                let dark = modes
+                    .get(format!("{seed}/{variant}/dark"))
+                    .or(t["$extensions"].get("dark"))
+                    .unwrap_or(light);
+                assert_eq!(
+                    color(name, scheme, Theme::Light),
+                    Some(hex(light)),
+                    "{name} {seed}/{variant}/light"
+                );
+                assert_eq!(
+                    color(name, scheme, Theme::Dark),
+                    Some(hex(dark)),
+                    "{name} {seed}/{variant}/dark"
+                );
+            }
+        }
+    }
+    assert_eq!(names().count(), found.len());
+}

@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { duration, groupsAt, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
+import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
@@ -31,6 +31,33 @@ if (!dir || !composition) throw new Error('usage: node engine/convert.ts <projec
 const project = new Project(dir);
 const top = project.compiled({ composition });
 const theme = values.theme ?? top.meta.theme ?? 'light';
+// the colour tokens the engine knows (M3 Expressive's, engine/src/eval/tokens.rs), in this film's scheme
+const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
+  seed: top.meta.seed,
+  variant: top.meta.variant,
+});
+/** A colour token written as it is, so the engine reads it in light and dark: one the project leaves as M3 Expressive has it. */
+const engineToken = (v: unknown, c: Compiled): string | null => {
+  if (typeof v !== 'string' || !isRef(v)) return null;
+  const name = v.slice(1, -1),
+    ours = c.tokens[name],
+    theirs = m3e[name];
+  return theirs?.type === 'color' && ours && ours.value === theirs.value && ours.dark === theirs.dark ? v : null;
+};
+/** A layer's colour as a token, when it is one the engine knows and nothing animates it. */
+const layerToken = (l: CompiledLayer, k: string, c: Compiled): { ref: string; value: string } | null => {
+  const ref = l.anim.some((s) => s.prop === k) ? null : engineToken(l.props[k], c);
+  return ref ? { ref, value: String(resolve(ref, c.tokens, theme)) } : null;
+};
+/** The Composition's scheme and theme, when they are not the defaults. */
+const look = [
+  theme !== 'light' ? `theme=${JSON.stringify(theme)}` : '',
+  top.meta.seed ? `seed=${JSON.stringify(top.meta.seed)}` : '',
+  top.meta.variant ? `variant=${JSON.stringify(top.meta.variant)}` : '',
+]
+  .filter(Boolean)
+  .map((a) => ' ' + a)
+  .join('');
 const out = path.resolve(values.out ?? path.join('engine/fixture/projects', path.basename(path.resolve(dir))));
 fs.mkdirSync(out, { recursive: true });
 const library = path.relative(out, path.resolve(import.meta.dirname, 'library/m3e'));
@@ -140,7 +167,21 @@ function rgba(c: string): [number, number, number, number] | null {
 }
 
 /** A colour attribute over frames: one value, or colour keys where it changes (null when it never shows). */
-function colorAttr(name: string, f: (n: number) => string | undefined, n0: number, n1: number, fps: number, t0: number): string | null {
+function colorAttr(
+  name: string,
+  f: (n: number) => string | undefined,
+  n0: number,
+  n1: number,
+  fps: number,
+  t0: number,
+  token?: { ref: string; value: string } | null,
+): string | null {
+  // a colour token drawn the whole time is written as the token, which the engine reads in light and dark
+  if (token) {
+    let same = true;
+    for (let n = n0; n <= n1 && same; n++) same = f(n) === token.value;
+    if (same) return `${name}=${str(token.ref)}`;
+  }
   const vs: (string | undefined)[] = [];
   for (let n = n0; n <= n1; n++) vs.push(f(n));
   const first = vs[0];
@@ -192,11 +233,11 @@ function convert(name: string, c: Compiled): string {
   written.set(name, tagOf(name));
   const w = new Writer(c);
   const g0 = c.groups.find((g) => g.parent === null)!;
-  const bg = resolve(c.meta.background, c.tokens, theme);
+  const bg = engineToken(c.meta.background, c) ?? resolve(c.meta.background, c.tokens, theme);
   const fps = c.meta.fps;
   w.line(
     1,
-    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}>`,
+    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}${look}>`,
   );
   group(w, g0, 2);
   w.line(1, '</Composition>');
@@ -491,8 +532,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         const v = P(n)[k];
         return v === undefined || v === null ? undefined : String(resolve(v, c.tokens, theme) ?? v);
       };
-      const fillA = colorAttr('fill', colour('fill'), n0, n1, fps, t0),
-        strokeA = colorAttr('stroke', colour('stroke'), n0, n1, fps, t0);
+      const fillA = colorAttr('fill', colour('fill'), n0, n1, fps, t0, layerToken(l, 'fill', c)),
+        strokeA = colorAttr('stroke', colour('stroke'), n0, n1, fps, t0, layerToken(l, 'stroke', c));
       const fill = fillA ? ' ' + fillA : '',
         stroke = strokeA ? ' ' + strokeA : '';
       const draw = [A('drawStart', 'trimStart', 0), A('draw', 'trimEnd', 1)].filter(Boolean);
@@ -592,7 +633,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       const a = [
         A('fontSize', 'size', 16),
         `weight={${Number(p0.fontWeight) || 700}}`,
-        colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0) ?? 'color="transparent"',
+        colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0, layerToken(l, 'color', c)) ??
+          'color="transparent"',
         `align=${str(String(p0.align || 'center'))}`,
         p0.w ? `w={${num(Number(p0.w))}}` : '',
         p0.wrap ? 'wrap' : '',

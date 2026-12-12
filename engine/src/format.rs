@@ -31,6 +31,11 @@
 //! `position` keys a point moving along a path (`crate::eval::path`): `{ at, value: [x, y], path: { in: [dx, dy],
 //! out: [dx, dy] } }`, the tangents in px from the key (smooth through the points when left out); its ease, spring
 //! and `in`/`out` handles time the travel along the curve, `[seconds, fraction of the segment]`.
+//!
+//! A colour may be an M3 Expressive token, `fill="{md.sys.color.primary}"` (in colour keys too), read in the
+//! composition's scheme and theme (`crate::eval::tokens`): `<Composition theme="dark" seed="forest-green"
+//! variant="vibrant">`, light, classic-blue and tonal-spot when left out. A host flips [`Comp::theme`] to show the
+//! other theme without compiling again.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -42,6 +47,7 @@ use oxc_ast::ast::*;
 use oxc_span::{GetSpan, SourceType, Span};
 use serde::Serialize;
 
+use crate::eval::tokens::{self, Scheme, Theme};
 use crate::scene::{Frame, Item, LayerBlend, MaskMode, Place};
 use crate::time::{Rate, TICKS, ticks};
 
@@ -71,6 +77,10 @@ pub struct Comp {
     pub fps: f64,
     pub rate: Rate,
     pub duration: f64,
+    /// the colour scheme its tokens are read in (`seed`, `variant`)
+    pub scheme: Scheme,
+    /// light or dark (`theme`): what a host flips to show the other one, with no compiling again
+    pub theme: Theme,
     pub background: Option<String>,
     pub nodes: Vec<Node>,
     /// standard library paths, keyed by their element and parameter values (not by any text), so a thousand stars of
@@ -401,7 +411,34 @@ pub enum Param {
     /// inside a component: a string or colour parameter, by its index, filled in by each instance
     Arg(usize),
     /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
-    Colors(Vec<(f64, [f32; 4])>),
+    Colors(Vec<(f64, KeyColor)>),
+}
+
+/// A colour keyframe's value: premultiplied sRGB, or a colour token, read in the scheme and theme it is shown in.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeyColor {
+    Rgba([f32; 4]),
+    Token(Arc<str>),
+}
+
+impl KeyColor {
+    fn rgba(&self) -> [f32; 4] {
+        match self {
+            Self::Rgba(c) => *c,
+            Self::Token(name) => {
+                let (scheme, theme) = LOOK.get();
+                let v = tokens::color(name, scheme, theme).unwrap_or(0);
+                let c = |shift: u32| ((v >> shift) & 0xff) as f32 / 255.0;
+                [c(16), c(8), c(0), 1.0]
+            }
+        }
+    }
+}
+
+/// A colour as written, with a colour token read in the scheme and theme being drawn.
+fn shown(css: &str) -> String {
+    let (scheme, theme) = LOOK.get();
+    tokens::resolve(css, scheme, theme).unwrap_or_else(|| css.to_owned())
 }
 
 /// A parameter a component declares (`export const params = { size: { type: "number", default: 80, … } }`), as a
@@ -467,6 +504,8 @@ pub enum Expr {
 }
 
 thread_local! {
+    /// the scheme and theme of the composition being drawn: what its colour tokens read as
+    static LOOK: std::cell::Cell<(Scheme, Theme)> = const { std::cell::Cell::new((Scheme { seed: 0, variant: 0 }, Theme::Light)) };
     /// what rows and columns laid out so far this frame: id → x, y (from its row's centre), w, h
     static LAID: std::cell::RefCell<HashMap<Arc<str>, [f64; 4]>> = Default::default();
     /// the one piece of a line in depth being drawn, when its pieces are ordered among the other elements one by one
@@ -769,6 +808,12 @@ pub enum Type {
     Blend,
     Mask,
     Fit,
+    /// light or dark
+    Theme,
+    /// a scheme's seed colour, one of `eval::tokens::SEEDS`
+    Seed,
+    /// how a scheme spreads from its seed, one of `eval::tokens::VARIANTS`
+    Variant,
 }
 
 #[derive(Clone, Copy)]
@@ -963,6 +1008,9 @@ const COMP: &[Spec] = &[
     p("fps", Type::Number, false, Some((1.0, 240.0))),
     p("duration", Type::Number, false, Some((0.0, 86400.0))),
     p("background", Type::Color, false, None),
+    p("theme", Type::Theme, false, None),
+    p("seed", Type::Seed, false, None),
+    p("variant", Type::Variant, false, None),
 ];
 const EASES: &[&str] = &["hold", "linear", "smooth", "bezier", "in", "out", "inOut"];
 const ALIGNS: &[&str] = &["left", "center", "right"];
@@ -1757,6 +1805,12 @@ impl Compiler<'_, '_> {
             Some(Param::Fixed(Value::Str(s))) => Some(s.clone()),
             _ => None,
         };
+        let word = |k: &str| match props.get(k) {
+            Some(Param::Fixed(Value::Str(s))) => Some(s.as_str()),
+            _ => None,
+        };
+        let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
+        let theme = word("theme").and_then(Theme::named).unwrap_or_default();
         let nodes = self.children(e, id.as_deref().unwrap_or("composition"));
         Some(Comp {
             id: id.unwrap_or_default(),
@@ -1766,6 +1820,8 @@ impl Compiler<'_, '_> {
             rate: Rate::from_f64(num("fps", 30.0)),
             duration: num("duration", 5.0),
             background,
+            scheme,
+            theme,
             nodes,
             paths: PathCache::default(),
         })
@@ -2134,6 +2190,9 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
+            Type::Color if tokens::reference(v).is_some() => self
+                .color_token(v, span, spec, el)
+                .map(|_| Param::Fixed(Value::Str(v.trim().to_owned()))),
             Type::Color
                 if crate::color(v).is_none()
                     && ::color::parse_color(v.trim()).is_err()
@@ -2156,9 +2215,24 @@ impl Compiler<'_, '_> {
                     None
                 }
             },
-            Type::Blend | Type::Mask | Type::Fit | Type::Split => {
-                let (names, what) = match spec.ty {
+            Type::Blend
+            | Type::Mask
+            | Type::Fit
+            | Type::Split
+            | Type::Theme
+            | Type::Seed
+            | Type::Variant => {
+                let (names, what): (&[&str], _) = match spec.ty {
                     Type::Blend => (BLENDS, "blend is normal, multiply, screen or add"),
+                    Type::Theme => (&["light", "dark"], "theme is light or dark"),
+                    Type::Seed => (
+                        &tokens::SEEDS,
+                        "seed is classic-blue, forest-green, mist-purple or warm-amber",
+                    ),
+                    Type::Variant => (
+                        &tokens::VARIANTS,
+                        "variant is tonal-spot, vibrant, expressive or fidelity",
+                    ),
                     Type::Mask => (MASKS, "mask is alpha, luma or inverse"),
                     Type::Split => (SPLITS, "split is chars or words"),
                     _ => (FITS, "fit is cover, contain, fill, none or scale-down"),
@@ -2191,6 +2265,33 @@ impl Compiler<'_, '_> {
             }
             _ => Some(Param::Fixed(Value::Str(v.to_owned()))),
         }
+    }
+
+    /// A colour token (`"{md.sys.color.primary}"`), checked: Some(its name) when it is one of M3 Expressive's colours.
+    fn color_token<'s>(
+        &mut self,
+        v: &'s str,
+        span: Span,
+        spec: &Spec,
+        el: &str,
+    ) -> Option<&'s str> {
+        let name = tokens::reference(v)?;
+        if tokens::color(name, Scheme::default(), Theme::Light).is_some() {
+            return Some(name);
+        }
+        let names: Vec<&str> = tokens::names().collect();
+        let hint = closest(name, &names)
+            .map(|n| format!("did you mean \"{{{n}}}\"?"))
+            .unwrap_or_else(|| "a colour token such as \"{md.sys.color.primary}\"".into());
+        self.error(
+            "unknown-token",
+            &format!("`{v}` is not a colour token"),
+            span,
+            Some(el),
+            Some(spec.name),
+            Some(hint),
+        );
+        None
     }
 
     fn type_error(&mut self, span: Span, spec: &Spec, el: &str, got: &str) {
@@ -2631,7 +2732,7 @@ impl Compiler<'_, '_> {
     }
 
     /// `[{ at: 0, value: 0 }, { at: 0.6, value: 1, ease: "out" }, { at: 2, value: 3, spring: { bounce: 0.3, duration: 0.8 } }]`
-    /// `[{ at: 0, value: "#fff" }, { at: 1, value: "rgba(0, 0, 0, 0.5)" }]`
+    /// `[{ at: 0, value: "#fff" }, { at: 1, value: "{md.sys.color.primary}" }]`
     fn color_keys(&mut self, arr: &ArrayExpression, spec: &Spec, el: &str) -> Option<Param> {
         let mut out = vec![];
         for item in &arr.elements {
@@ -2647,7 +2748,13 @@ impl Compiler<'_, '_> {
                         "value" => {
                             if let Expression::StringLiteral(s) = v {
                                 let css = s.value.as_str().unwrap_or("");
-                                value = Some(crate::color(css).unwrap_or([0.0; 4]));
+                                if tokens::reference(css).is_some() {
+                                    value = self
+                                        .color_token(css, s.span, spec, el)
+                                        .map(|n| KeyColor::Token(n.into()));
+                                    continue;
+                                }
+                                value = Some(KeyColor::Rgba(crate::color(css).unwrap_or([0.0; 4])));
                                 if crate::color(css).is_none()
                                     && ::color::parse_color(css.trim()).is_err()
                                     && css != "none"
@@ -3295,6 +3402,9 @@ fn type_name(t: Type) -> &'static str {
         Type::Mask => "mask mode",
         Type::Fit => "fit",
         Type::Split => "split",
+        Type::Theme => "theme",
+        Type::Seed => "seed colour",
+        Type::Variant => "scheme variant",
     }
 }
 
@@ -3415,6 +3525,8 @@ impl Comp {
     fn sampled(&self, t: f64, measure: Option<&Measure>) -> Frame {
         // nothing is laid out yet this frame: size("id") reads 0 until its row lays it
         LAID.with(|m| m.borrow_mut().clear());
+        // its colour tokens, and those of every composition inside it, read in its scheme and theme
+        LOOK.set((self.scheme, self.theme));
         let mut items = vec![];
         let at = At {
             fps: self.fps,
@@ -3429,7 +3541,7 @@ impl Comp {
         Frame {
             width: self.width,
             height: self.height,
-            ground: self.background.clone(),
+            ground: self.background.as_deref().map(shown),
             lang: None,
             items,
         }
@@ -4006,13 +4118,14 @@ impl Node {
             Some(Param::Colors(keys)) => {
                 let i = keys.iter().rposition(|(at, _)| *at <= t.t);
                 let c = match i {
-                    None => keys.first()?.1,
+                    None => keys.first()?.1.rgba(),
                     Some(i) => match keys.get(i + 1) {
-                        None => keys[i].1,
+                        None => keys[i].1.rgba(),
                         Some(b) => {
                             let a = &keys[i];
+                            let (ca, cb) = (a.1.rgba(), b.1.rgba());
                             let u = ((t.t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0) as f32;
-                            std::array::from_fn(|n| a.1[n] + (b.1[n] - a.1[n]) * u)
+                            std::array::from_fn(|n| ca[n] + (cb[n] - ca[n]) * u)
                         }
                     },
                 };
@@ -4028,7 +4141,7 @@ impl Node {
                     c[3]
                 ))
             }
-            _ => self.str(k),
+            _ => self.str(k).map(|s| shown(&s)),
         }
     }
 
@@ -5385,6 +5498,65 @@ export default (
             codes.contains(&"unknown-prop") && codes.contains(&"not-literal"),
             "{codes:?}"
         );
+    }
+
+    #[test]
+    fn colour_tokens_read_in_the_scheme_and_theme() {
+        let src = FILM
+            .replace(r##"background="#f8f6fc""##, r##"background="{md.sys.color.surface}""##)
+            .replace(r##"fill="#b0bff4""##, r##"fill="{md.sys.color.primary}""##)
+            .replace(
+                r##"color="#2a3a6a""##,
+                r##"color={[{ at: 0, value: "#000000" }, { at: 1, value: "{md.sys.color.on-surface}" }]}"##,
+            );
+        let mut comp = compile(&src).comp.unwrap();
+        let shown = |c: &Comp| format!("{:?}", c.frame(2.0));
+        assert_eq!(comp.frame(0.0).ground.as_deref(), Some("#faf8fe"));
+        let light = shown(&comp);
+        assert!(
+            light.contains("#4e5e8c") && light.contains("rgba(48, 50, 59, 1)"),
+            "{light}"
+        );
+        // a host flips the theme with no compiling again
+        comp.theme = Theme::Dark;
+        assert_eq!(comp.frame(0.0).ground.as_deref(), Some("#0d0e12"));
+        let dark = shown(&comp);
+        assert!(
+            dark.contains("#bac5ee") && dark.contains("rgba(228, 228, 240, 1)"),
+            "{dark}"
+        );
+        // the composition picks its theme and scheme
+        let src = src.replace(
+            "duration={4}",
+            r#"duration={4} theme="dark" seed="forest-green" variant="vibrant""#,
+        );
+        let comp = compile(&src).comp.unwrap();
+        assert_eq!(comp.theme, Theme::Dark);
+        assert_eq!(
+            comp.scheme,
+            Scheme {
+                seed: 1,
+                variant: 1
+            }
+        );
+    }
+
+    #[test]
+    fn a_wrong_token_or_theme_says_what_to_write() {
+        let src = FILM.replace(r##"fill="#b0bff4""##, r##"fill="{md.sys.color.primry}""##);
+        let out = compile(&src);
+        let d = out
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "unknown-token")
+            .expect("unknown-token");
+        assert_eq!(
+            d.suggestion.as_deref(),
+            Some(r#"did you mean "{md.sys.color.primary}"?"#)
+        );
+        let src = FILM.replace("duration={4}", r#"duration={4} theme="night" seed="teal""#);
+        let codes: Vec<_> = compile(&src).diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, ["bad-value", "bad-value"]);
     }
 
     #[test]
