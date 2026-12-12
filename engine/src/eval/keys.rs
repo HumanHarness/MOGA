@@ -141,6 +141,9 @@ pub struct Key {
     pub input: Handle,
     /// the outgoing handle (towards the key after)
     pub out: Handle,
+    /// a live key: its value is a measure read on every frame (`depthOf("hero")`), the index the caller resolves;
+    /// `value` is then the last value it had, for tools that need a number
+    pub live: Option<u32>,
 }
 
 impl Key {
@@ -152,6 +155,7 @@ impl Key {
             mode: HandleMode::Auto,
             input: Handle::default(),
             out: Handle::default(),
+            live: None,
         }
     }
 
@@ -274,12 +278,108 @@ pub fn sample(keys: &[Key], t: f64) -> f64 {
     a.value + (b.value - a.value) * p
 }
 
+/// The value of keys that may be live at `t`: each live key takes the value `resolve(index, t)` has on this frame,
+/// then the segment eases between those values as `sample` does. A segment that touches a live key keeps its shape
+/// whatever the ends come to: its handles are read against the values the keys were authored with, as a progress
+/// from 0 to 1, so dragging them changes how fast it goes over, not where it goes.
+pub fn sample_live(keys: &[Key], t: f64, resolve: &dyn Fn(u32, f64) -> f64) -> f64 {
+    if keys.iter().all(|k| k.live.is_none()) {
+        return sample(keys, t);
+    }
+    let at = |k: &Key| k.live.map_or(k.value, |i| resolve(i, t));
+    let i = keys.iter().rposition(|k| k.at <= t);
+    let shaped = i.filter(|&i| {
+        i + 1 < keys.len()
+            && (keys[i].live.is_some() || keys[i + 1].live.is_some())
+            && matches!(keys[i + 1].ease, Ease::Smooth | Ease::Bezier)
+    });
+    let Some(i) = shaped else {
+        let now: Vec<Key> = keys
+            .iter()
+            .map(|k| Key {
+                value: at(k),
+                ..k.clone()
+            })
+            .collect();
+        return sample(&now, t);
+    };
+    // the segment alone from 0 to 1, its handles scaled by the span it was authored over
+    let (a, b) = (&keys[i], &keys[i + 1]);
+    let span = b.value - a.value;
+    let scale = if span.abs() > 1e-9 { 1.0 / span } else { 1.0 };
+    let (out, input) = handles(&keys[i..=i + 1], 1, b.ease == Ease::Smooth);
+    let unit = |k: &Key, value: f64| Key { value, ..k.clone() };
+    let p = bezier_segment(
+        &unit(a, 0.0),
+        &unit(b, 1.0),
+        Handle {
+            dt: out.dt,
+            dv: out.dv * scale,
+        },
+        Handle {
+            dt: input.dt,
+            dv: input.dv * scale,
+        },
+        t,
+    );
+    let (from, to) = (at(a), at(b));
+    from + (to - from) * p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn k(at: f64, value: f64, ease: Ease) -> Key {
         Key::new(at, value, ease)
+    }
+
+    #[test]
+    fn a_live_key_eases_between_what_it_reads_on_each_frame() {
+        // follows one measure, then moves over to another between 3 s and 3.6 s
+        let live = |at: f64, i: u32, ease: Ease| Key {
+            live: Some(i),
+            ..k(at, 0.0, ease)
+        };
+        let keys = [
+            live(0.0, 0, Ease::Linear),
+            live(3.0, 0, Ease::Linear),
+            live(3.6, 1, Ease::Linear),
+        ];
+        let resolve = |i: u32, t: f64| if i == 0 { 100.0 + t } else { -500.0 };
+        assert_eq!(sample_live(&keys, 1.0, &resolve), 101.0);
+        assert_eq!(sample_live(&keys, 3.0, &resolve), 103.0);
+        assert!((sample_live(&keys, 3.3, &resolve) - (103.3 - 500.0) / 2.0).abs() < 1e-9);
+        assert_eq!(sample_live(&keys, 5.0, &resolve), -500.0);
+        // keys that are not live sample as before
+        let plain = [k(0.0, 0.0, Ease::Linear), k(1.0, 10.0, Ease::Linear)];
+        assert_eq!(sample_live(&plain, 0.5, &resolve), 5.0);
+    }
+
+    #[test]
+    fn a_live_segment_keeps_its_curve_whatever_its_ends_read() {
+        // eases in and out between two measures; the same progress at the same time, however far apart they are
+        let live = |at: f64, i: u32| Key {
+            live: Some(i),
+            ..k(at, 0.0, Ease::Smooth)
+        };
+        let keys = [live(1.0, 0), live(3.0, 1)];
+        let near = |i: u32, _: f64| if i == 0 { 100.0 } else { 400.0 };
+        let far = |i: u32, _: f64| if i == 0 { 100.0 } else { 300.0 };
+        let progress = |f: &dyn Fn(u32, f64) -> f64, to: f64, t: f64| {
+            (sample_live(&keys, t, f) - 100.0) / (to - 100.0)
+        };
+        for t in [1.2, 1.5, 2.0, 2.7] {
+            let p = progress(&near, 400.0, t);
+            assert!((p - progress(&far, 300.0, t)).abs() < 1e-9);
+            assert!(p > 0.0 && p < 1.0);
+        }
+        assert!(
+            (progress(&near, 400.0, 2.0) - 0.5).abs() < 1e-9,
+            "symmetric"
+        );
+        assert!(progress(&near, 400.0, 1.2) < 0.2 / 2.0, "starts slow");
+        assert_eq!(sample_live(&keys, 3.0, &near), 400.0);
     }
 
     #[test]
