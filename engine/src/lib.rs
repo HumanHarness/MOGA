@@ -10,6 +10,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(target_vendor = "apple")]
 pub mod apple_surface;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod baked;
 pub mod encode;
 pub mod fonts;
 pub mod format;

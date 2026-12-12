@@ -128,6 +128,9 @@ pollster = "1"
 base64 = "0.22"
 winit = "0.30"
 png = "0.18"
+# baked preview frames (src/baked.rs): MOGA's .rgba.z, Zstandard behind a SHA-256 checksum
+zstd = "0.13"
+sha2 = "0.10"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

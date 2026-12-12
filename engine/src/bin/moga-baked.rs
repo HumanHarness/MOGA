@@ -1,0 +1,552 @@
+//! Plays MOGA's baked preview frames (`out/baked/frames/<key>.rgba.z`, src/baked.rs) in a window at the film's rate:
+//! read and decoded on worker threads, uploaded to one GPU texture and drawn to the screen, with no browser between.
+//! What a baked frame costs from the disk to the screen, for the Studio's preview on the wgpu engine
+//! (docs/decisions/studio.md, "Live or baked").
+//!
+//!   moga-baked --list frames.txt --width 3840 --height 2160 --fps 30 [--threads 6] [--loops 1] [--vsync]
+//!
+//! `frames.txt` names one frame file per line, in the film's order. As the WebView stage does
+//! (runtime/preview-frames.ts), a read starts only when it can arrive before its frame is due, and never more than
+//! `--threads` frames ahead at once. A frame not decoded when it is due is missed: the one before stays on screen.
+//! At the end it prints a JSON summary: frames shown and missed, and the median and 95th percentile of reading the
+//! file, decoding it, uploading it and drawing it.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
+
+use moga_gpu::baked;
+use moga_gpu::gpu;
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+
+const SHADER: &str = "
+@group(0) @binding(0) var pic: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+  let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return V(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), uv);
+}
+@fragment fn fs(v: V) -> @location(0) vec4f { return textureSample(pic, smp, v.uv); }
+";
+
+/// One decoded frame and what it cost on its worker.
+struct Decoded {
+    px: Vec<u8>,
+    read_ms: f64,
+    decode_ms: f64,
+}
+
+/// What the workers and the window share.
+struct Shared {
+    files: Vec<String>,
+    size: usize,
+    threads: usize,
+    /// The frame on screen; -1 before the first.
+    playhead: AtomicI64,
+    /// Frames ahead of the playhead a read must start to arrive in time: the average read, in frames.
+    late: AtomicI64,
+    next: Mutex<i64>,
+    ready: Mutex<HashMap<usize, Option<Decoded>>>,
+    wake: Condvar,
+    stop: AtomicBool,
+}
+
+impl Shared {
+    /// The next frame worth reading: past the playhead by at least `late`, at most `threads` past it in all.
+    fn take(&self) -> Option<usize> {
+        let mut next = self.next.lock().unwrap();
+        loop {
+            if self.stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            let at = self.playhead.load(Ordering::Relaxed);
+            let first = at + 1 + self.late.load(Ordering::Relaxed);
+            if *next < first {
+                *next = first;
+            }
+            if *next >= self.files.len() as i64 {
+                return None;
+            }
+            if *next <= at.max(0) + self.threads as i64 * 2 {
+                let n = *next as usize;
+                *next += 1;
+                return Some(n);
+            }
+            next = self
+                .wake
+                .wait_timeout(next, std::time::Duration::from_millis(2))
+                .unwrap()
+                .0;
+        }
+    }
+}
+
+fn worker(s: Arc<Shared>, fps: f64) {
+    let mut avg = 0.0f64;
+    while let Some(n) = s.take() {
+        let t0 = Instant::now();
+        let path = &s.files[n];
+        let bytes = std::fs::read(path);
+        let read_ms = t0.elapsed().as_secs_f64() * 1e3;
+        let t1 = Instant::now();
+        let name = std::path::Path::new(path)
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or("");
+        let px = bytes
+            .ok()
+            .and_then(|b| baked::decode(name, &b, s.size).ok());
+        let decode_ms = t1.elapsed().as_secs_f64() * 1e3;
+        let total = read_ms + decode_ms;
+        avg = if avg == 0.0 {
+            total
+        } else {
+            avg * 0.8 + total * 0.2
+        };
+        s.late
+            .store((avg * fps / 1e3).ceil() as i64, Ordering::Relaxed);
+        s.ready.lock().unwrap().insert(
+            n,
+            px.map(|px| Decoded {
+                px,
+                read_ms,
+                decode_ms,
+            }),
+        );
+    }
+}
+
+struct Run {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    texture: wgpu::Texture,
+    pipeline: wgpu::RenderPipeline,
+    group: wgpu::BindGroup,
+    adapter: String,
+}
+
+#[derive(Default)]
+struct Stats {
+    shown: usize,
+    missed: usize,
+    unreadable: usize,
+    read_ms: Vec<f64>,
+    decode_ms: Vec<f64>,
+    upload_ms: Vec<f64>,
+    gpu_ms: Vec<f64>,
+    frame_ms: Vec<f64>,
+}
+
+struct App {
+    shared: Arc<Shared>,
+    width: u32,
+    height: u32,
+    fps: f64,
+    loops: usize,
+    vsync: bool,
+    run: Option<Run>,
+    start: Option<Instant>,
+    last: Option<Instant>,
+    shown: i64,
+    stats: Stats,
+    error: Option<String>,
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.run.is_some() {
+            return;
+        }
+        match self.open(el) {
+            Ok(r) => self.run = Some(r),
+            Err(e) => {
+                self.error = Some(e);
+                el.exit();
+            }
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Resized(size) => {
+                if let Some(r) = &mut self.run {
+                    r.config.width = size.width.max(1);
+                    r.config.height = size.height.max(1);
+                    r.surface.configure(&r.device, &r.config);
+                }
+            }
+            WindowEvent::RedrawRequested => match self.draw() {
+                Err(e) => {
+                    self.error = Some(e);
+                    el.exit();
+                }
+                Ok(false) => el.exit(),
+                Ok(true) => {
+                    if let Some(r) = &self.run {
+                        r.window.request_redraw();
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+}
+
+impl App {
+    fn open(&mut self, el: &ActiveEventLoop) -> Result<Run, String> {
+        let attrs = Window::default_attributes()
+            .with_title("moga-baked")
+            .with_inner_size(LogicalSize::new(
+                self.width as f64 / 2.0,
+                self.height as f64 / 2.0,
+            ));
+        let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let surface = instance
+            .create_surface(window.clone())
+            .map_err(|e| e.to_string())?;
+        let (adapter, device, queue) = pollster::block_on(gpu::device(&instance, Some(&surface)))?;
+        let caps = surface.get_capabilities(&adapter);
+        // a non-sRGB format: the frames hold sRGB-encoded values, drawn as they are
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.is_srgb())
+            .unwrap_or(caps.formats[0]);
+        let size = window.inner_size();
+        let present_mode = if self.vsync {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        };
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: caps.alpha_modes[0],
+            view_formats: vec![],
+        };
+        surface.configure(&device, &config);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("baked frame"),
+            size: wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("baked frame"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("baked frame"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let info = adapter.get_info();
+        window.request_redraw();
+        Ok(Run {
+            window,
+            surface,
+            config,
+            device,
+            queue,
+            texture,
+            pipeline,
+            group,
+            adapter: format!("{} ({:?}, {:?})", info.name, info.backend, present_mode),
+        })
+    }
+
+    /// Shows the frame due now; false once the last loop has ended.
+    fn draw(&mut self) -> Result<bool, String> {
+        let Some(r) = &mut self.run else {
+            return Ok(true);
+        };
+        let frames = self.shared.files.len() as i64;
+        let now = Instant::now();
+        let start = *self.start.get_or_insert(now);
+        let due = ((now - start).as_secs_f64() * self.fps).floor() as i64;
+        if due >= frames * self.loops as i64 {
+            return Ok(false);
+        }
+        let n = due % frames;
+        if n == self.shown {
+            return Ok(true);
+        }
+        if n < self.shown {
+            // a new loop: read from the start again
+            *self.shared.next.lock().unwrap() = 0;
+        }
+        // frames due since the last one shown and passed over count as missed, as does this one if not decoded yet
+        let passed = if n > self.shown {
+            n - self.shown - 1
+        } else {
+            n
+        };
+        self.stats.missed += passed.max(0) as usize;
+        self.shown = n;
+        self.shared.playhead.store(n, Ordering::Relaxed);
+        self.shared.wake.notify_all();
+        let got = {
+            let mut ready = self.shared.ready.lock().unwrap();
+            ready.retain(|&k, _| k as i64 >= n);
+            ready.remove(&(n as usize))
+        };
+        let Some(got) = got else {
+            self.stats.missed += 1;
+            return Ok(true);
+        };
+        let Some(d) = got else {
+            self.stats.unreadable += 1;
+            return Ok(true);
+        };
+        if let Some(last) = self.last {
+            self.stats.frame_ms.push((now - last).as_secs_f64() * 1e3);
+        }
+        self.last = Some(now);
+        self.stats.shown += 1;
+        self.stats.read_ms.push(d.read_ms);
+        self.stats.decode_ms.push(d.decode_ms);
+        let t0 = Instant::now();
+        r.queue.write_texture(
+            r.texture.as_image_copy(),
+            &d.px,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(self.width * 4),
+                rows_per_image: Some(self.height),
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.stats.upload_ms.push(t0.elapsed().as_secs_f64() * 1e3);
+        let texture = match r.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                r.surface.configure(&r.device, &r.config);
+                return Ok(true);
+            }
+            _ => return Ok(true),
+        };
+        let t1 = Instant::now();
+        let view = texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut enc = r
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&r.pipeline);
+            pass.set_bind_group(0, &r.group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        r.queue.submit([enc.finish()]);
+        // the upload and the draw, done on the GPU
+        r.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| e.to_string())?;
+        self.stats.gpu_ms.push(t1.elapsed().as_secs_f64() * 1e3);
+        r.window.pre_present_notify();
+        texture.present();
+        Ok(true)
+    }
+}
+
+fn pct(v: &[f64], p: f64) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    let mut v = v.to_vec();
+    v.sort_by(f64::total_cmp);
+    v[((v.len() - 1) as f64 * p).round() as usize]
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("moga-baked: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let (mut list, mut width, mut height, mut fps, mut threads, mut loops, mut vsync) =
+        (None::<String>, 0u32, 0u32, 30.0, 6usize, 1usize, false);
+    while let Some(a) = args.next() {
+        let mut num = || {
+            args.next()
+                .and_then(|v| v.parse::<f64>().ok())
+                .ok_or(format!("{a} needs a number"))
+        };
+        match a.as_str() {
+            "--list" => list = args.next(),
+            "--width" => width = num()? as u32,
+            "--height" => height = num()? as u32,
+            "--fps" => fps = num()?,
+            "--threads" => threads = (num()? as usize).max(1),
+            "--loops" => loops = (num()? as usize).max(1),
+            "--vsync" => vsync = true,
+            _ => return Err(format!("unknown argument {a}")),
+        }
+    }
+    let list = list.ok_or("--list <frames.txt> is required")?;
+    if width == 0 || height == 0 || width % 64 != 0 {
+        return Err("--width (a multiple of 64) and --height are required".into());
+    }
+    let files: Vec<String> = std::fs::read_to_string(&list)
+        .map_err(|e| format!("{list}: {e}"))?
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    if files.is_empty() {
+        return Err(format!("{list} names no frames"));
+    }
+    let shared = Arc::new(Shared {
+        files,
+        size: (width * height * 4) as usize,
+        threads,
+        playhead: AtomicI64::new(-1),
+        late: AtomicI64::new(0),
+        next: Mutex::new(0),
+        ready: Mutex::new(HashMap::new()),
+        wake: Condvar::new(),
+        stop: AtomicBool::new(false),
+    });
+    let workers: Vec<_> = (0..threads)
+        .map(|_| {
+            let s = shared.clone();
+            std::thread::spawn(move || worker(s, fps))
+        })
+        .collect();
+    let el = EventLoop::new().map_err(|e| e.to_string())?;
+    el.set_control_flow(ControlFlow::Poll);
+    let mut app = App {
+        shared: shared.clone(),
+        width,
+        height,
+        fps,
+        loops,
+        vsync,
+        run: None,
+        start: None,
+        last: None,
+        shown: -1,
+        stats: Stats::default(),
+        error: None,
+    };
+    let ran = el.run_app(&mut app).map_err(|e| e.to_string());
+    shared.stop.store(true, Ordering::Relaxed);
+    shared.wake.notify_all();
+    for w in workers {
+        let _ = w.join();
+    }
+    ran?;
+    if let Some(e) = app.error {
+        return Err(e);
+    }
+    let r = app.run.as_ref().ok_or("no window")?;
+    let s = &app.stats;
+    let ms = |v: &[f64]| serde_json::json!({ "median": pct(v, 0.5), "p95": pct(v, 0.95), "max": pct(v, 1.0) });
+    let summary = serde_json::json!({
+        "adapter": r.adapter,
+        "frame": [width, height],
+        "fps": fps,
+        "threads": threads,
+        "due": shared.files.len() * loops,
+        "shown": s.shown,
+        "missed": s.missed,
+        "unreadable": s.unreadable,
+        "readMs": ms(&s.read_ms),
+        "decodeMs": ms(&s.decode_ms),
+        "uploadMs": ms(&s.upload_ms),
+        "gpuMs": ms(&s.gpu_ms),
+        "betweenShownMs": ms(&s.frame_ms),
+    });
+    println!("{summary}");
+    Ok(())
+}
