@@ -41,7 +41,7 @@
 //! variant="vibrant">`, light, classic-blue and tonal-spot when left out. A host flips [`Comp::theme`] to show the
 //! other theme without compiling again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use kurbo::BezPath;
@@ -382,6 +382,343 @@ pub struct Node {
     pub memo: Memo,
 }
 
+impl Compiler<'_, '_> {
+    /// A `<Draw>` or `<Output>`: its id and the nodes its `in` names, `ref("id")` each.
+    fn wire(&mut self, el: &JSXElement, output: bool) {
+        let tag = if output { "Output" } else { "Draw" };
+        let layer = self.layer.clone().unwrap_or_default();
+        let mut id = None;
+        let mut refs = None;
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                self.error(
+                    "not-literal",
+                    &format!("<{tag}> takes `id` and `in`, written out"),
+                    a.span(),
+                    Some(&layer),
+                    None,
+                    None,
+                );
+                continue;
+            };
+            match (attr_name(a).as_str(), &a.value) {
+                ("id", Some(JSXAttributeValue::StringLiteral(s)))
+                    if !s.value.as_str().unwrap_or("").is_empty() =>
+                {
+                    id = s.value.as_str().map(str::to_owned)
+                }
+                ("in", Some(JSXAttributeValue::ExpressionContainer(c))) => {
+                    refs = c
+                        .expression
+                        .as_expression()
+                        .map(|x| self.refs(unparen(x), tag, &layer, output));
+                }
+                (name, _) => self.error(
+                    "unknown-prop",
+                    &format!("<{tag}> takes `id` and `in`, not `{name}`"),
+                    a.span,
+                    Some(&layer),
+                    Some(&name.to_owned()),
+                    Some(if output {
+                        "a layer's transform, matte and blend are written on its <Layer> tag".into()
+                    } else {
+                        "Draw only lists what it stacks: in={[ref(\"a\"), ref(\"b\")]}".into()
+                    }),
+                ),
+            }
+        }
+        let Some(id) = id else {
+            let mut d = self.diag(
+                Severity::Error,
+                "missing-id",
+                format!("<{tag}> has no id; every element needs one, so edits and references can find it"),
+                el.opening_element.span,
+            );
+            d.suggestion = Some(format!(
+                "add id=\"{}\"",
+                if output { "out" } else { "draw" }
+            ));
+            self.out.diagnostics.push(d);
+            return;
+        };
+        let refs = refs.unwrap_or_else(|| {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` names nothing; write what it takes in `in`"),
+                el.opening_element.span,
+                Some(&layer),
+                Some("in"),
+                Some(if output {
+                    "in={ref(\"draw\")}".into()
+                } else {
+                    "in={[ref(\"a\"), ref(\"b\")]}".into()
+                }),
+            );
+            vec![]
+        });
+        self.wires.push(Wire {
+            output,
+            id,
+            span: el.span,
+            refs,
+        });
+    }
+
+    /// `ref("a")`, or `[ref("a"), ref("b")]` where a list is taken: the ids named, each with where it is written.
+    fn refs(&mut self, x: &Expression, tag: &str, layer: &str, one: bool) -> Vec<(String, Span)> {
+        let one_ref = |x: &Expression| -> Option<(String, Span)> {
+            let Expression::CallExpression(c) = x else {
+                return None;
+            };
+            let Expression::Identifier(f) = &c.callee else {
+                return None;
+            };
+            if f.name != "ref" || c.arguments.len() != 1 {
+                return None;
+            }
+            match c.arguments[0].as_expression().map(unparen) {
+                Some(Expression::StringLiteral(s)) => {
+                    Some((s.value.as_str().unwrap_or("").to_owned(), c.span))
+                }
+                _ => None,
+            }
+        };
+        let shape = if one {
+            "in={ref(\"draw\")}"
+        } else {
+            "in={[ref(\"a\"), ref(\"b\")]}"
+        };
+        let items: Vec<&Expression> = match x {
+            Expression::ArrayExpression(a) if !one => a
+                .elements
+                .iter()
+                .filter_map(|e| e.as_expression())
+                .collect(),
+            other => vec![other],
+        };
+        let mut out = vec![];
+        for it in items {
+            match one_ref(unparen(it)) {
+                Some(r) => out.push(r),
+                None => self.error(
+                    "bad-ref",
+                    &format!("<{tag}>'s `in` names nodes as {shape}"),
+                    it.span(),
+                    Some(layer),
+                    Some("in"),
+                    None,
+                ),
+            }
+        }
+        out
+    }
+
+    /// What a `<Layer>` draws: the nodes its `<Draw>` lists, in that order, when its `<Output>` shows that Draw.
+    /// Nothing else is drawn, and each node left out, each name that is not a node above, and a missing Draw or
+    /// Output is said where it is written.
+    fn drawn(&mut self, el: &JSXElement, layer: &str, nodes: Vec<Node>) -> Vec<Node> {
+        let wires = std::mem::take(&mut self.wires);
+        let (outs, draws): (Vec<&Wire>, Vec<&Wire>) = wires.iter().partition(|w| w.output);
+        // where each node is written, for what comes below what
+        let mut at: HashMap<String, u32> = HashMap::new();
+        for ch in &el.children {
+            if let JSXChild::Element(e) = ch
+                && let Some(id) = literal_id(e)
+            {
+                at.entry(id).or_insert(e.span.start);
+            }
+        }
+        let close = el
+            .closing_element
+            .as_ref()
+            .map(|c| c.span.start)
+            .unwrap_or(el.span.end);
+        let indent = {
+            let line = self.src[..close as usize]
+                .rfind('\n')
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let pad: String = self.src[line..close as usize]
+                .chars()
+                .take_while(|c| *c == ' ')
+                .collect();
+            format!("{pad}  ")
+        };
+        if draws.len() != 1 || outs.len() != 1 {
+            let listed: Vec<String> = nodes.iter().map(|n| format!("ref(\"{}\")", n.id)).collect();
+            let mut text = String::new();
+            if draws.is_empty() {
+                text += &format!(
+                    "{indent}<Draw id=\"draw\" in={{[{}]}} />\n",
+                    listed.join(", ")
+                );
+            }
+            if outs.is_empty() {
+                let d = draws.first().map(|w| w.id.as_str()).unwrap_or("draw");
+                text += &format!("{indent}<Output id=\"out\" in={{ref(\"{d}\")}} />\n");
+            }
+            let line_start = self.src[..close as usize]
+                .rfind('\n')
+                .map(|i| i as u32 + 1)
+                .unwrap_or(close);
+            let fix = (!text.is_empty()).then(|| Splice {
+                start: line_start,
+                end: line_start,
+                text,
+            });
+            for (code, n, what) in [
+                (
+                    "draw-missing",
+                    draws.len(),
+                    "a <Draw> listing the nodes it stacks",
+                ),
+                (
+                    "output-missing",
+                    outs.len(),
+                    "an <Output> naming the picture it shows",
+                ),
+            ] {
+                if n == 1 {
+                    continue;
+                }
+                let mut d = self.diag(
+                    Severity::Error,
+                    code,
+                    if n == 0 {
+                        format!("<Layer> `{layer}` draws nothing: it has no {}", &what[2..])
+                    } else {
+                        format!("<Layer> `{layer}` has {n}; it takes exactly one: {what}")
+                    },
+                    el.opening_element.span,
+                );
+                d.element = Some(layer.to_owned());
+                if n == 0 {
+                    d.suggestion = Some(format!("write {what} before </Layer>"));
+                    // one splice writes both; it is applied once
+                    d.fix = fix.clone();
+                    if let Some(f) = fix.clone()
+                        && !self.fixes.contains(&f)
+                    {
+                        self.fixes.push(f);
+                    }
+                }
+                self.out.diagnostics.push(d);
+            }
+            return vec![];
+        }
+        let (draw, out) = (draws[0], outs[0]);
+        let ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        let mut drawn = vec![];
+        let mut ok = true;
+        for (r, span) in &draw.refs {
+            match nodes.iter().find(|n| n.id == *r) {
+                Some(n) if at.get(r).is_some_and(|a| *a > draw.span.start) => {
+                    let _ = n;
+                    ok = false;
+                    self.error(
+                        "node-order",
+                        &format!("`{r}` is written below the <Draw> that takes it; an input is written above"),
+                        *span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("move `{r}` above <Draw>")),
+                    );
+                }
+                Some(n) => drawn.push(n.clone()),
+                None => {
+                    ok = false;
+                    self.error(
+                        "node-missing",
+                        &format!("<Draw> names `{r}`, which is not a node of layer `{layer}`"),
+                        *span,
+                        Some(layer),
+                        Some("in"),
+                        closest(r, &ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                    );
+                }
+            }
+        }
+        if draw.refs.is_empty() {
+            ok = false;
+        }
+        match out.refs.as_slice() {
+            [(r, _)] if *r == draw.id => {}
+            [(r, span)] => {
+                ok = false;
+                self.error(
+                    "node-type",
+                    &format!("<Output> takes a picture; `{r}` is not one (in this layer only <Draw> `{}` makes one)", draw.id),
+                    *span,
+                    Some(layer),
+                    Some("in"),
+                    Some(format!("in={{ref(\"{}\")}}", draw.id)),
+                );
+            }
+            _ => ok = false,
+        }
+        if out.span.start < draw.span.start {
+            ok = false;
+            self.error(
+                "node-order",
+                &format!(
+                    "<Output> `{}` is written above the <Draw> it shows; an input is written above",
+                    out.id
+                ),
+                out.span,
+                Some(layer),
+                None,
+                Some("move <Output> to the end of the layer".into()),
+            );
+        }
+        for n in &nodes {
+            if !draw.refs.iter().any(|(r, _)| *r == n.id) {
+                let mut d = self.diag(
+                    Severity::Warning,
+                    "unused",
+                    format!(
+                        "`{}` is not drawn: <Draw> `{}` does not list it and no node takes it",
+                        n.id, draw.id
+                    ),
+                    at.get(&n.id)
+                        .map(|a| Span::new(*a, *a))
+                        .unwrap_or(draw.span),
+                );
+                d.element = Some(layer.to_owned());
+                d.suggestion = Some(format!(
+                    "add ref(\"{}\") to <Draw>'s in, connect it, or delete it",
+                    n.id
+                ));
+                self.out.diagnostics.push(d);
+            }
+        }
+        if ok { drawn } else { vec![] }
+    }
+}
+
+/// An element's `id="…"`, as written.
+fn literal_id(e: &JSXElement) -> Option<String> {
+    e.opening_element.attributes.iter().find_map(|a| match a {
+        JSXAttributeItem::Attribute(a) if attr_name(a) == "id" => match &a.value {
+            Some(JSXAttributeValue::StringLiteral(s)) => s.value.as_str().map(str::to_owned),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// Why a `<Layer>` cannot hold an element with this tag, if it cannot: a layer holds nodes (shapes, text, path
+/// operations, copies and layout), never a picture, a sound, a control or another layer.
+fn layer_refuses(tag: &str) -> Option<&'static str> {
+    match tag {
+        "Layer" => Some("a layer is never inside a layer"),
+        "Video" | "Image" => Some("a picture is a layer of its own"),
+        "Audio" => Some("a sound is a layer of its own"),
+        "Camera" | "Null" => Some("a control is a layer of its own"),
+        "Composition" => Some("a composition is a file of its own, imported as a layer"),
+        _ => None,
+    }
+}
+
 /// An element's outline, worked out once when neither it nor anything under it changes with time. A copy starts empty.
 #[derive(Default)]
 pub struct Memo(
@@ -560,6 +897,46 @@ pub enum Expr {
     Loop(Arc<Vec<Key>>, Loop, bool, usize),
     /// `ease(name, s)`: how far an ease has gone at progress s
     Ease(Arc<Ease>, Box<Expr>),
+    /// `sum(items, (item, j) => …)`: over a list parameter (by its index), the body once for each item, its item and
+    /// index in the two places from `slot`; added up when an instance fills the list in
+    Sum(usize, usize, Box<Expr>),
+}
+
+/// Where a component's own `duration` and `start` are among an instance's values: its last two, after its parameters
+/// and whatever a `map` or `sum` puts in between.
+const ARG_DURATION: usize = usize::MAX - 1;
+const ARG_START: usize = usize::MAX;
+
+/// The id of what holds a `map`'s template until an instance copies it (`Node::filled`).
+const EACH: &str = "\u{0}each";
+
+/// A list parameter's items, as an instance holds them: joined by the unit separator.
+const LIST_SEP: char = '\u{1f}';
+
+fn list_items(s: &str) -> Vec<&str> {
+    if s.is_empty() {
+        vec![]
+    } else {
+        s.split(LIST_SEP).collect()
+    }
+}
+
+/// The values an instance gives, with one copy of a `map` or `sum` in the two places from `slot`: its item and its
+/// index.
+fn with_item(
+    args: &[Expr],
+    texts: &[String],
+    slot: usize,
+    item: &str,
+    n: usize,
+) -> (Vec<Expr>, Vec<String>) {
+    let mut args = args.to_vec();
+    let mut texts = texts.to_vec();
+    let at = slot.min(args.len().saturating_sub(2));
+    args.splice(at..at, [Expr::Num(0.0), Expr::Num(n as f64)]);
+    let at = slot.min(texts.len());
+    texts.splice(at..at, [item.to_owned(), n.to_string()]);
+    (args, texts)
 }
 
 thread_local! {
@@ -798,6 +1175,8 @@ pub enum TextFn {
     Units,
     /// `side === "right"`: 1 when it is this text
     Is(Arc<str>),
+    /// `items.length`: a list parameter's items
+    Count,
 }
 
 impl TextFn {
@@ -823,6 +1202,7 @@ impl TextFn {
                 n as f64
             }
             TextFn::Is(v) => yes(s == &**v),
+            TextFn::Count => list_items(s).len() as f64,
         }
     }
 }
@@ -953,7 +1333,7 @@ impl Program {
                 Expr::U => code.push(Inst::U),
                 Expr::Units => code.push(Inst::Units),
                 // unfilled: the parameter's place holds nothing
-                Expr::Arg(_) | Expr::Text(..) => code.push(Inst::Num(0.0)),
+                Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => code.push(Inst::Num(0.0)),
                 Expr::Keys(k) => {
                     code.push(Inst::Keys(tb.keys.len()));
                     tb.keys.push(k.clone());
@@ -990,7 +1370,7 @@ impl Program {
         emit(&e, &mut code, &mut tb);
         let Tables { keys, names, eases } = tb;
         Program {
-            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..))),
+            uses_arg: e.has(&|x| matches!(x, Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..))),
             expr: written,
             keys,
             names,
@@ -1160,7 +1540,7 @@ impl Expr {
                 Expr::Bin(_, a, b) => a.has(f) || b.has(f),
                 Expr::Call(_, args) => args.iter().any(|a| a.has(f)),
                 Expr::Cond(c, a, b) => c.has(f) || a.has(f) || b.has(f),
-                Expr::KeysAt(_, a) | Expr::Ease(_, a) => a.has(f),
+                Expr::KeysAt(_, a) | Expr::Ease(_, a) | Expr::Sum(_, _, a) => a.has(f),
                 _ => false,
             }
     }
@@ -1168,7 +1548,25 @@ impl Expr {
     /// with each parameter replaced by the value an instance gave it
     fn fill(&self, args: &[Expr], texts: &[String], prefix: &str) -> Expr {
         match self {
+            Expr::Arg(ARG_DURATION) => args
+                .len()
+                .checked_sub(2)
+                .map_or(Expr::Num(0.0), |k| args[k].clone()),
+            Expr::Arg(ARG_START) => args.last().cloned().unwrap_or(Expr::Num(0.0)),
             Expr::Arg(k) => args.get(*k).cloned().unwrap_or(Expr::Num(0.0)),
+            // unrolled: each item's body, its sizes read from that item's copy of what a `map` made
+            Expr::Sum(k, slot, body) => {
+                let list = texts.get(*k).cloned().unwrap_or_default();
+                list_items(&list)
+                    .iter()
+                    .enumerate()
+                    .map(|(n, item)| {
+                        let (args, texts) = with_item(args, texts, *slot, item, n);
+                        body.copy_ids(&|_| true, n).fill(&args, &texts, prefix)
+                    })
+                    .reduce(|a, b| Expr::Bin(Op::Add, Box::new(a), Box::new(b)))
+                    .unwrap_or(Expr::Num(0.0))
+            }
             Expr::Text(f, k) => Expr::Num(f.of(texts.get(*k).map_or("", String::as_str))),
             Expr::Neg(a) => Expr::Neg(Box::new(a.fill(args, texts, prefix))),
             Expr::Bin(op, a, b) => Expr::Bin(
@@ -1193,6 +1591,24 @@ impl Expr {
         }
     }
 
+    /// as in copy n of what a `map` made: each size or position it reads of an element `own` names, of that
+    /// element's copy n
+    fn copy_ids(&self, own: &dyn Fn(&str) -> bool, n: usize) -> Expr {
+        let go = |a: &Expr| Box::new(a.copy_ids(own, n));
+        match self {
+            Expr::Size(id, f) if own(id) => Expr::Size(Arc::from(format!("{id}-{n}")), *f),
+            Expr::Measure(id, f) if own(id) => Expr::Measure(Arc::from(format!("{id}-{n}")), *f),
+            Expr::Neg(a) => Expr::Neg(go(a)),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
+            Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.copy_ids(own, n)).collect()),
+            Expr::Cond(c, a, b) => Expr::Cond(go(c), go(a), go(b)),
+            Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), go(a)),
+            Expr::Ease(e, a) => Expr::Ease(e.clone(), go(a)),
+            // a sum's own sizes are of its items' copies, which it names as it adds them up
+            e => e.clone(),
+        }
+    }
+
     /// constant parts worked out once, at compile time
     fn fold(&self) -> Expr {
         let e = match self {
@@ -1206,6 +1622,7 @@ impl Expr {
             },
             Expr::KeysAt(k, a) => Expr::KeysAt(k.clone(), Box::new(a.fold())),
             Expr::Ease(e, a) => Expr::Ease(e.clone(), Box::new(a.fold())),
+            Expr::Sum(k, slot, a) => Expr::Sum(*k, *slot, Box::new(a.fold())),
             e => e.clone(),
         };
         let constant = match &e {
@@ -1222,7 +1639,7 @@ impl Expr {
         match self {
             Expr::Num(n) => *n,
             Expr::T => t,
-            Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) => 0.0,
+            Expr::I | Expr::U | Expr::Units | Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) => 0.0,
             Expr::Keys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
@@ -1274,6 +1691,9 @@ pub struct Motion {
 #[serde(rename_all = "lowercase")]
 pub enum Type {
     Number,
+    /// a component's list of strings: `items: { type: "list", default: ["a", "b"] }`, which `items.map(…)` draws
+    /// once for each
+    List,
     /// a position moving along a motion path: keys of points, see `crate::eval::path`
     Motion,
     String,
@@ -1669,6 +2089,9 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Xor" => Some(Kind::Xor),
         "Text" => Some(Kind::Text),
         "Group" => Some(Kind::Group),
+        // After Effects' shape layer: shapes and text that move together, drawn as a group is (tsx-expressions.md,
+        // layers and nodes); `layer-holds` keeps pictures and other layers out of it
+        "Layer" => Some(Kind::Group),
         "Row" => Some(Kind::Row),
         "Column" => Some(Kind::Column),
         "Grade" => Some(Kind::Grade),
@@ -1695,6 +2118,7 @@ const TAGS: &[&str] = &[
     "Xor",
     "Text",
     "Group",
+    "Layer",
     "Row",
     "Column",
 ];
@@ -1856,6 +2280,8 @@ fn compile_file(
         locals: vec![],
         own: None,
         clip: vec![],
+        layer: None,
+        wires: vec![],
         parents: HashMap::new(),
         measures: vec![],
     };
@@ -2004,6 +2430,18 @@ struct Compiler<'s, 'r> {
     parents: HashMap<String, Span>,
     /// every `depthOf` and `positionOf` written, checked once the composition's ids are all known (`check_measures`)
     measures: Vec<Measured>,
+    /// the `<Layer>` being read, when inside one: what a layer may hold is checked against it (`layer-holds`)
+    layer: Option<String>,
+    /// the `<Draw>` and `<Output>` read in the layer being read, in source order
+    wires: Vec<Wire>,
+}
+
+/// A `<Draw>` or an `<Output>` in a layer: its id, where it is, and the nodes its `in` names.
+struct Wire {
+    output: bool,
+    id: String,
+    span: Span,
+    refs: Vec<(String, Span)>,
 }
 
 /// A measure an expression reads: in element `el`'s `param`, where element `id` is (its depth, when `depth`).
@@ -2181,6 +2619,102 @@ impl Compiler<'_, '_> {
     }
 
     /// `{ size: { type: "number", default: 80, min: 0, max: 400, group: "Look", id: "size" }, … }`
+    /// Into a `map` or `sum` over a list parameter: its item (a string) and index (a number) are named in the two
+    /// places the scope has next. Some((the list's index, the first place)).
+    fn each_enter(
+        &mut self,
+        list: &IdentifierReference,
+        f: &ArrowFunctionExpression,
+        el: &str,
+    ) -> Option<(usize, usize)> {
+        let Some(k) = self
+            .scope
+            .iter()
+            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+        else {
+            self.error(
+                "bad-list",
+                &format!("`{}` is not a list parameter of the component", list.name),
+                list.span,
+                Some(el),
+                None,
+                None,
+            );
+            return None;
+        };
+        let names: Vec<Option<String>> = f
+            .params
+            .items
+            .iter()
+            .map(|p| match &p.pattern {
+                BindingPattern::BindingIdentifier(b) => Some(b.name.to_string()),
+                _ => None,
+            })
+            .collect();
+        if names.is_empty() || names.len() > 2 || names.iter().any(Option::is_none) {
+            self.error(
+                "bad-list",
+                "name the item and its index: `(item, n) => …`",
+                f.params.span,
+                Some(el),
+                None,
+                None,
+            );
+            return None;
+        }
+        let slot = self.scope.len();
+        let decl = |name: &str, ty| ParamDecl {
+            id: name.to_owned(),
+            name: intern(name),
+            ty,
+            default: None,
+            default_text: None,
+            min: None,
+            max: None,
+            group: None,
+        };
+        self.scope
+            .push(decl(names[0].as_deref().unwrap(), Type::String));
+        let index = names
+            .get(1)
+            .cloned()
+            .flatten()
+            .unwrap_or_else(|| "\u{0}".into());
+        self.scope.push(decl(&index, Type::Number));
+        // the index shadows `i` (a copy's index in a Repeat) when named so, as in `items.map((item, i) => …)`
+        self.locals.push((index, Expr::Arg(slot + 1)));
+        Some((k, slot))
+    }
+
+    fn each_leave(&mut self) {
+        self.scope.truncate(self.scope.len() - 2);
+        self.locals.pop();
+    }
+
+    /// A list parameter's items: an array of strings.
+    fn list(&mut self, a: &ArrayExpression, el: &str) -> Option<Vec<String>> {
+        let mut out = vec![];
+        for e in &a.elements {
+            match e.as_expression().map(unparen) {
+                Some(Expression::StringLiteral(s)) => {
+                    out.push(s.value.as_str().unwrap_or("").replace(LIST_SEP, " "))
+                }
+                _ => {
+                    self.error(
+                        "bad-list",
+                        "a list is an array of strings: [\"one\", \"two\"]",
+                        e.span(),
+                        Some(el),
+                        None,
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
+        Some(out)
+    }
+
     fn params(&mut self, x: &Expression) -> Vec<ParamDecl> {
         let Expression::ObjectExpression(o) = x else {
             self.error(
@@ -2265,18 +2799,24 @@ impl Compiler<'_, '_> {
                             Some("number") => Type::Number,
                             Some("color") => Type::Color,
                             Some("string") => Type::String,
+                            Some("list") => Type::List,
                             other => {
                                 let got = other.unwrap_or("");
-                                let sug = closest(got, &["number", "color", "string"])
+                                let sug = closest(got, &["number", "color", "string", "list"])
                                     .map(|n| format!("did you mean \"{n}\"?"));
-                                self.error("bad-params", &format!("a parameter's type is number, color or string, not \"{got}\""), f.value.span(), None, Some(&name), sug);
+                                self.error("bad-params", &format!("a parameter's type is number, color, string or list, not \"{got}\""), f.value.span(), None, Some(&name), sug);
                                 Type::Number
                             }
                         }
                     }
                     "default" => {
                         decl.default = number(&f.value);
-                        decl.default_text = text;
+                        decl.default_text = match unparen(&f.value) {
+                            Expression::ArrayExpression(a) => {
+                                self.list(a, &name).map(|l| l.join(&LIST_SEP.to_string()))
+                            }
+                            _ => text,
+                        };
                     }
                     "min" => decl.min = number(&f.value),
                     "max" => decl.max = number(&f.value),
@@ -2596,6 +3136,12 @@ impl Compiler<'_, '_> {
                 JSXChild::ExpressionContainer(c)
                     if matches!(c.expression, JSXExpression::EmptyExpression(_)) => {}
                 JSXChild::Element(el) => nodes.extend(self.element(el, parent)),
+                JSXChild::ExpressionContainer(c)
+                    if self.in_component && Self::mapped(c).is_some() =>
+                {
+                    let (list, f) = Self::mapped(c).unwrap();
+                    nodes.extend(self.each(list, f, parent));
+                }
                 other => {
                     self.error("not-literal", "only elements can be children here; a computed child belongs in a Code layer", other.span(), Some(parent), None, None);
                 }
@@ -2604,9 +3150,88 @@ impl Compiler<'_, '_> {
         nodes
     }
 
+    /// `{items.map((item, n) => <… />)}`: the list and the function drawing each item.
+    fn mapped<'a, 'b>(
+        c: &'b JSXExpressionContainer<'a>,
+    ) -> Option<(&'b IdentifierReference<'a>, &'b ArrowFunctionExpression<'a>)> {
+        let Expression::CallExpression(call) = unparen(c.expression.as_expression()?) else {
+            return None;
+        };
+        let Expression::StaticMemberExpression(m) = &call.callee else {
+            return None;
+        };
+        let (Expression::Identifier(list), "map", Some(Expression::ArrowFunctionExpression(f))) = (
+            &m.object,
+            m.property.name.as_str(),
+            call.arguments.first().and_then(|a| a.as_expression()),
+        ) else {
+            return None;
+        };
+        Some((list, f))
+    }
+
+    /// What a `map` draws for each item: a template an instance copies once per item (`Node::filled`), held in a
+    /// node the copies replace.
+    fn each(
+        &mut self,
+        list: &IdentifierReference,
+        f: &ArrowFunctionExpression,
+        parent: &str,
+    ) -> Option<Node> {
+        let (k, slot) = self.each_enter(list, f, parent)?;
+        let body = f.body.as_expression().map(unparen);
+        let template = match body {
+            Some(Expression::JSXElement(el)) => self.element(el, parent),
+            _ => {
+                self.error(
+                    "bad-list",
+                    "a map draws one element for each item: `items.map((item, n) => <Row id=\"row\" …/>)`",
+                    f.span,
+                    Some(parent),
+                    None,
+                    None,
+                );
+                None
+            }
+        };
+        self.each_leave();
+        Some(Node {
+            id: EACH.into(),
+            kind: Kind::Group,
+            props: Props::from_iter([
+                ("list", Param::Fixed(Value::Num(k as f64))),
+                ("slot", Param::Fixed(Value::Num(slot as f64))),
+            ]),
+            children: vec![template?],
+            parent: None,
+            memo: Memo::default(),
+        })
+    }
+
     /// One element and what it holds.
     fn element(&mut self, el: &JSXElement, parent: &str) -> Option<Node> {
         let tag = tag_name(el);
+        if let Some(layer) = self.layer.clone() {
+            if let Some(why) = layer_refuses(&tag) {
+                self.error(
+                    "layer-holds",
+                    &format!("<Layer> `{layer}` holds <{tag}>: {why}"),
+                    el.opening_element.name.span(),
+                    Some(&layer),
+                    None,
+                    Some(if tag == "Layer" {
+                        "put it beside this layer, in the composition".into()
+                    } else {
+                        "make it a layer of its own, beside this one; several pictures together are a composition".into()
+                    }),
+                );
+                return None;
+            }
+            if tag == "Draw" || tag == "Output" {
+                self.wire(el, tag == "Output");
+                return None;
+            }
+        }
         if let Some(c) = self.components.get(&tag).cloned() {
             return self.instance(el, &tag, &c);
         }
@@ -2653,7 +3278,18 @@ impl Compiler<'_, '_> {
             if timed {
                 self.clip.push(clip);
             }
-            let children = self.children(el, &id);
+            let outer_layer = if tag == "Layer" {
+                self.layer.replace(id.clone())
+            } else {
+                self.layer.clone()
+            };
+            let outer_wires = std::mem::take(&mut self.wires);
+            let mut children = self.children(el, &id);
+            if tag == "Layer" {
+                children = self.drawn(el, &id, children);
+            }
+            self.wires = outer_wires;
+            self.layer = outer_layer;
             if timed {
                 self.clip.pop();
             }
@@ -2683,7 +3319,7 @@ impl Compiler<'_, '_> {
             {
                 self.error(
                         "unexpected-children",
-                        &format!("<{tag}> takes no children; only <Group>, <Row>, <Column>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
+                        &format!("<{tag}> takes no children; only <Layer>, <Group>, <Row>, <Column>, <Repeat>, <Morph> and the path combiners (<Union>, <Intersect>, <Subtract>, <Xor>) do"),
                         el.span,
                         Some(&id),
                         None,
@@ -2766,17 +3402,13 @@ impl Compiler<'_, '_> {
             // inside another component, outside a group of its own: to the end of that one's instance
             (None, None) => Expr::Bin(
                 Op::Sub,
-                Box::new(Expr::Arg(self.scope.len())),
+                Box::new(Expr::Arg(ARG_DURATION)),
                 Box::new(Expr::Num(start)),
             ),
         });
         nums.push(Expr::Num(start));
         Some(Node {
-            children: c
-                .body
-                .iter()
-                .map(|n| n.filled(&id, &nums, &texts))
-                .collect(),
+            children: Node::filled_all(&c.body, &id, &nums, &texts),
             id,
             kind: Kind::Group,
             props: own,
@@ -3214,6 +3846,9 @@ impl Compiler<'_, '_> {
             Expression::ArrayExpression(arr) if spec.ty == Type::Color => {
                 self.color_keys(arr, spec, el)
             }
+            Expression::ArrayExpression(arr) if spec.ty == Type::List => self
+                .list(arr, el)
+                .map(|l| Param::Fixed(Value::Str(l.join(&LIST_SEP.to_string())))),
             // a still point: one key, nothing to travel
             Expression::ArrayExpression(arr)
                 if spec.ty == Type::Motion
@@ -3770,7 +4405,11 @@ impl Compiler<'_, '_> {
                     && self.in_component
                     && self.clip.is_empty() =>
             {
-                Some(Expr::Arg(self.scope.len() + (i.name == "start") as usize))
+                Some(Expr::Arg(if i.name == "start" {
+                    ARG_START
+                } else {
+                    ARG_DURATION
+                }))
             }
             Expression::Identifier(i) if i.name == "duration" || i.name == "start" => {
                 let (start, duration) = self.clip.last().copied().unwrap_or((0.0, 5.0));
@@ -3804,6 +4443,21 @@ impl Compiler<'_, '_> {
                     );
                 }
                 Some(Expr::Arg(k))
+            }
+            // items.length: how many items a list parameter has
+            Expression::StaticMemberExpression(m)
+                if m.property.name == "length"
+                    && matches!(&m.object, Expression::Identifier(o) if self.scope.iter().any(|d| d.name == o.name.as_str() && d.ty == Type::List)) =>
+            {
+                let Expression::Identifier(o) = &m.object else {
+                    unreachable!()
+                };
+                let k = self
+                    .scope
+                    .iter()
+                    .position(|d| d.name == o.name.as_str())
+                    .unwrap();
+                Some(Expr::Text(TextFn::Count, k))
             }
             // positionOf("id").x: where an element is this frame
             Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "positionOf")) =>
@@ -4008,6 +4662,46 @@ impl Compiler<'_, '_> {
                 };
                 if name == "wiggle" {
                     return self.wiggle(c, spec, el);
+                }
+                if name == "sum" {
+                    let list = c
+                        .arguments
+                        .first()
+                        .and_then(|a| a.as_expression())
+                        .map(unparen);
+                    let f = c
+                        .arguments
+                        .get(1)
+                        .and_then(|a| a.as_expression())
+                        .map(unparen);
+                    let (
+                        Some(Expression::Identifier(list)),
+                        Some(Expression::ArrowFunctionExpression(f)),
+                        2,
+                    ) = (list, f, c.arguments.len())
+                    else {
+                        return bad(
+                            self,
+                            "`sum` takes a list parameter and what each item adds: `sum(items, (item, j) => …)`",
+                            c.span,
+                            None,
+                        );
+                    };
+                    let Some((k, slot)) = self.each_enter(list, f, el) else {
+                        return None;
+                    };
+                    let body = f.body.as_expression().map(unparen);
+                    let out = match body {
+                        Some(b) => self.lower(b, spec, el),
+                        _ => bad(
+                            self,
+                            "write what each item adds as an expression: `(item, j) => …`",
+                            f.span,
+                            None,
+                        ),
+                    };
+                    self.each_leave();
+                    return Some(Expr::Sum(k, slot, Box::new(out?)));
                 }
                 if matches!(name, "valueAt" | "loopOut" | "loopIn" | "ease") {
                     return self.time_call(name, c, spec, el);
@@ -4920,6 +5614,7 @@ fn type_name(t: Type) -> &'static str {
     match t {
         Type::Number => "number",
         Type::String => "string",
+        Type::List => "list of strings",
         Type::Color => "colour",
         Type::Bool => "true or false",
         Type::PathData => "SVG path data",
@@ -5417,11 +6112,63 @@ impl Node {
                     (*k, v)
                 })
                 .collect(),
-            children: self
-                .children
+            children: Node::filled_all(&self.children, prefix, nums, texts),
+        }
+    }
+
+    /// Elements in an instance, each `map` drawn once for each item of its list.
+    fn filled_all(nodes: &[Node], prefix: &str, nums: &[Expr], texts: &[String]) -> Vec<Node> {
+        let mut out = vec![];
+        for n in nodes {
+            if n.id != EACH {
+                out.push(n.filled(prefix, nums, texts));
+                continue;
+            }
+            let at = |k: &str| match n.props.get(k) {
+                Some(Param::Fixed(Value::Num(v))) => *v as usize,
+                _ => 0,
+            };
+            let (list, slot) = (at("list"), at("slot"));
+            let Some(template) = n.children.first() else {
+                continue;
+            };
+            let mut own = HashSet::new();
+            template.ids(&mut own);
+            let items = texts.get(list).cloned().unwrap_or_default();
+            for (k, item) in list_items(&items).into_iter().enumerate() {
+                let (nums, texts) = with_item(nums, texts, slot, item, k);
+                out.push(template.copied(&own, k).filled(prefix, &nums, &texts));
+            }
+        }
+        out
+    }
+
+    fn ids(&self, out: &mut HashSet<String>) {
+        out.insert(self.id.clone());
+        self.children.iter().for_each(|c| c.ids(out));
+    }
+
+    /// Copy n of a `map`'s template: each id, and each size it reads of an element of the template, with `-n` after it.
+    fn copied(&self, own: &HashSet<String>, n: usize) -> Node {
+        Node {
+            parent: None,
+            memo: Memo::default(),
+            id: format!("{}-{n}", self.id),
+            kind: self.kind,
+            props: self
+                .props
                 .iter()
-                .map(|c| c.filled(prefix, nums, texts))
+                .map(|(k, v)| {
+                    let v = match v {
+                        Param::Expr(p) => {
+                            Param::Expr(Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
+                        }
+                        v => v.clone(),
+                    };
+                    (*k, v)
+                })
                 .collect(),
+            children: self.children.iter().map(|c| c.copied(own, n)).collect(),
         }
     }
 
@@ -7128,6 +7875,150 @@ pub use crate::eval::keys::sample;
 mod tests {
     use super::*;
 
+    /// A composition holding one `<Layer>` whose body is `body`.
+    fn layer(body: &str) -> String {
+        format!(
+            r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Layer id="card" x={{320}} y={{180}}>
+{body}
+    </Layer>
+  </Composition>
+);"##
+        )
+    }
+
+    const SHAPES: &str = r##"      <Ellipse id="ring" w={64} h={64} fill="#f5a524" />
+      <Rect id="bar" w={30} h={90} fill="#2a3a6a" />"##;
+
+    fn codes(out: &Output) -> Vec<&'static str> {
+        out.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn a_layer_draws_what_its_draw_lists_as_a_group_would() {
+        let src = layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        ));
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let group = compile(&format!(
+            r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Group id="card" x={{320}} y={{180}}>
+{SHAPES}
+    </Group>
+  </Composition>
+);"##
+        ));
+        assert!(group.diagnostics.is_empty(), "{:?}", group.diagnostics);
+        let (a, b) = (out.comp.unwrap(), group.comp.unwrap());
+        assert_eq!(
+            format!("{:?}", a.frame(0.5).items),
+            format!("{:?}", b.frame(0.5).items)
+        );
+    }
+
+    #[test]
+    fn draw_order_is_the_stacking_and_what_it_leaves_out_is_not_drawn() {
+        let both = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"bar\"), ref(\"ring\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        let one = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert_eq!(codes(&both), Vec::<&str>::new());
+        let ids = |o: &Output| -> Vec<String> {
+            o.comp.as_ref().unwrap().nodes[0]
+                .children
+                .iter()
+                .map(|n| n.id.clone())
+                .collect()
+        };
+        assert_eq!(ids(&both), ["bar", "ring"]);
+        assert_eq!(ids(&one), ["bar"]);
+        let unused: Vec<&Diagnostic> = one
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "unused")
+            .collect();
+        assert_eq!(unused.len(), 1);
+        assert_eq!(unused[0].severity, Severity::Warning);
+        assert!(unused[0].message.contains("`ring` is not drawn"));
+    }
+
+    #[test]
+    fn a_layer_without_draw_or_output_draws_nothing_and_the_fix_writes_them() {
+        let src = layer(SHAPES);
+        let out = compile(&src);
+        assert_eq!(codes(&out), ["draw-missing", "output-missing"]);
+        let fixed = out.fixed.expect("a fix");
+        assert!(
+            fixed.contains("<Draw id=\"draw\" in={[ref(\"ring\"), ref(\"bar\")]} />"),
+            "{fixed}"
+        );
+        assert!(
+            fixed.contains("<Output id=\"out\" in={ref(\"draw\")} />"),
+            "{fixed}"
+        );
+        let again = compile(&fixed);
+        assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+        assert_eq!(again.comp.unwrap().nodes[0].children.len(), 2);
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_node_above_is_said_where_it_is_written() {
+        let missing = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"rnig\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        let d = missing
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "node-missing")
+            .expect("node-missing");
+        assert_eq!(d.suggestion.as_deref(), Some("did you mean ref(\"ring\")?"));
+        let below = compile(&layer(
+            "      <Draw id=\"draw\" in={[ref(\"ring\")]} />\n      <Ellipse id=\"ring\" w={64} h={64} fill=\"#f5a524\" />\n      <Output id=\"out\" in={ref(\"draw\")} />",
+        ));
+        assert!(
+            codes(&below).contains(&"node-order"),
+            "{:?}",
+            below.diagnostics
+        );
+        let wrong = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\")]}} />\n      <Output id=\"out\" in={{ref(\"ring\")}} />"
+        )));
+        assert!(
+            codes(&wrong).contains(&"node-type"),
+            "{:?}",
+            wrong.diagnostics
+        );
+    }
+
+    #[test]
+    fn the_layers_fixture_compiles_clean() {
+        let out = compile(include_str!("../fixture/source/layers.tsx"));
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let c = out.comp.unwrap();
+        let drawn: Vec<usize> = c.nodes.iter().map(|n| n.children.len()).collect();
+        assert_eq!(drawn, [3, 2]);
+    }
+
+    #[test]
+    fn a_layer_holds_nodes_never_pictures_or_layers() {
+        let out = compile(&layer(
+            "      <Layer id=\"inner\" />\n      <Video id=\"v\" src=\"a.mp4\" />\n      <Draw id=\"draw\" in={[]} />\n      <Output id=\"out\" in={ref(\"draw\")} />",
+        ));
+        let holds: Vec<&str> = out
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "layer-holds")
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(holds.len(), 2, "{:?}", out.diagnostics);
+        assert!(holds[0].contains("never inside a layer") && holds[1].contains("picture"));
+    }
+
     #[test]
     fn a_grade_holding_shapes_changes_only_what_is_behind_them() {
         let src = r##"export default (
@@ -8492,6 +9383,81 @@ export default (
             .unwrap()
             .num("h", At::default(), 0.0);
         assert_eq!(h, 2.0);
+    }
+
+    #[test]
+    fn a_list_parameter_draws_its_template_once_for_each_item() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "list.tsx",
+                r##"export const params = { items: { type: "list", default: ["a"] }, pace: { type: "number", default: 1 } };
+export default () => (
+  <Column id="list" gap={10}>
+    <Rect id="pill" w={10} h={(t) => sum(items, (item, j) => size("row").h * (j < 2 ? 1 : 0))} fill="#000" />
+    {items.map((item, i) => (
+      <Row id="row" x={(t) => sum(items, (it, j) => (j < i ? pace + words(it) : 0))} y={items.length * 100 + i + duration}>
+        <Text id="label" text={item} size={20} />
+        <Text id="mark" text="{}" value={i + 1} size={20} />
+      </Row>
+    ))}
+  </Column>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import List from "./list.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={8}>
+    <List id="l" items={["one two", "three", "four five six"]} duration={4} />
+    <List id="d" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let list = find(&comp.nodes, "l/list").unwrap();
+        let ids: Vec<&str> = list.children.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["l/pill", "l/row-0", "l/row-1", "l/row-2"]);
+        let at = At::default();
+        assert_eq!(
+            find(&comp.nodes, "l/label-1")
+                .unwrap()
+                .str("text")
+                .as_deref(),
+            Some("three")
+        );
+        assert_eq!(find(&comp.nodes, "l/mark-2").unwrap().text(at), "3");
+        let num = |id: &str, k: &str| find(&comp.nodes, id).unwrap().num(k, at, -1.0);
+        // each row after the ones before it: their pace and words
+        assert_eq!(num("l/row-0", "x"), 0.0);
+        assert_eq!(num("l/row-1", "x"), 3.0);
+        assert_eq!(num("l/row-2", "x"), 5.0);
+        assert_eq!(num("l/row-2", "y"), 306.0);
+        // the default list: one item
+        assert_eq!(
+            find(&comp.nodes, "d/label-0")
+                .unwrap()
+                .str("text")
+                .as_deref(),
+            Some("a")
+        );
+        assert!(find(&comp.nodes, "d/row-1").is_none());
+        let Some(Param::Expr(p)) = find(&comp.nodes, "l/pill").unwrap().props.get("h") else {
+            panic!("the pill's height is an expression");
+        };
+        assert!(format!("{:?}", p.expr).contains("l/row-2"));
     }
 
     #[test]

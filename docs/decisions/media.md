@@ -184,9 +184,17 @@ The proposal:
    a computer with only Microsoft's software encoder is left to ffmpeg. The CRF maps to the MFT's quality (0 to 100) by
    q = 128 − 3.4·CRF, fitted on BEAR-PC against libx264 by VMAF (within 0.9 VMAF and 8 % of its bytes, CRF 14 to 28);
    VideoToolbox's line spent 1.9× the bytes there. The sink writer's own index-first option fails the file, so the index
-   is moved in front afterwards (`encode/faststart.rs`). Still to do: the planes are read back to memory as ffmpeg's are
-   (a D3D12 texture shared with wgpu would skip that), HDR10's mastering metadata is not written, and NVENC's speed on a
-   film of cuts swings run to run (27 to 77 fps) where libx264's holds at 64 to 68.
+   is moved in front afterwards (`encode/faststart.rs`), with HDR10's static metadata (`mdcv`, `clli`) added to the HEVC
+   entry, which Media Foundation's encoders do not write. Exports that read planes back keep three copies in flight
+   (`encode/readback.rs`): the GPU works on while the encoder takes a frame. On BEAR-PC (RTX 3090) a 4 s motion film
+   exports at about 328 fps (libx264 224) and a 10 s film of 1080p cuts at 82 (libx264 72); the 27 to 77 fps swing first
+   seen on the cuts was the computer's load, not NVENC (20 quiet runs held 71 to 80). Where the cuts' time goes
+   (`moga-gpu --json` stages): uploading each decoded 8 MB BGRA frame (`write_texture`, 3 ms), then the encoder's
+   submit (3.5 ms). Clips now decode into buffers of frames let go (`Pool`): a new 8 MB buffer a frame, freed on the
+   drawing thread, had cost it 1.7 ms, and a cut's longest wait in the preview fell from 21 to 13 ms. Zero-copy encode
+   is not built: wgpu runs on Vulkan here by default (DX12 drew the cuts 1 ms a frame slower), NV12 is a render target
+   only on DX12, and the submit it would save is under half of a cuts frame. Next, by the numbers: decode to NV12 (3 MB
+   instead of 8 to upload, no CPU colour conversion in Media Foundation) and convert on the GPU.
 7. **Hardware first on Linux and Windows decode.** The rule everywhere: the platform's hardware decoder and encoder
    first, software only for what the hardware cannot do. Linux keeps the ffmpeg backend and asks it for hardware,
    frames copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them

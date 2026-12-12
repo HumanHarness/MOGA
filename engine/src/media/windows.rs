@@ -7,7 +7,7 @@
 //!
 //! A codec Windows has no decoder for (HEVC without Microsoft's extension, ProRes) is decoded by ffmpeg instead.
 
-use super::{Backend, Decoder, Error, Layout, Picture, Timing, err, timing_of};
+use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, err, timing_of};
 use std::path::Path;
 use std::sync::OnceLock;
 use windows::Win32::Media::MediaFoundation::{
@@ -165,6 +165,7 @@ impl Backend for MediaFoundation {
             turn: 0,
             size,
             next: Some(0),
+            pool: Pool::default(),
         }))
     }
 }
@@ -177,6 +178,9 @@ struct Clip {
     size: (u32, u32),
     /// the frame the reader puts out next, when it is known (after a seek it is not, until a frame comes)
     next: Option<usize>,
+    /// buffers of frames let go, to decode the next into: a 1080p frame is 8 MB, and a new one zeroed here and freed on
+    /// the drawing thread each frame cost that thread 1.7 ms on BEAR-PC
+    pool: Pool,
 }
 
 /// Which frame a presentation time is: the nearest one.
@@ -214,7 +218,7 @@ impl Clip {
     fn copy_out(&self, sample: &IMFSample) -> Result<Picture, Error> {
         let (w, h) = self.size;
         let (w, h) = (w as usize, h as usize);
-        let mut pixels = vec![0u8; w * h * 4];
+        let mut pixels = self.pool.take(w * h * 4);
         unsafe {
             let buf = sample.ConvertToContiguousBuffer().map_err(mf)?;
             // a 2D buffer says where its top row is and its pitch (negative: stored bottom up)
@@ -232,6 +236,7 @@ impl Clip {
                 buf.Lock(&mut ptr, None, Some(&mut len)).map_err(mf)?;
                 let n = pixels.len().min(len as usize);
                 pixels[..n].copy_from_slice(std::slice::from_raw_parts(ptr, n));
+                pixels[n..].fill(0);
                 let _ = buf.Unlock();
             }
         }
@@ -239,13 +244,9 @@ impl Clip {
         for px in pixels.chunks_exact_mut(4) {
             px[3] = 255;
         }
-        Ok(Picture::new(
-            self.size.0,
-            self.size.1,
-            Layout::Bgra8,
-            pixels,
-            self.turn,
-        ))
+        let mut p = Picture::new(self.size.0, self.size.1, Layout::Bgra8, pixels, self.turn);
+        p.pool = Some(self.pool.clone());
+        Ok(p)
     }
 }
 
