@@ -586,29 +586,28 @@ impl Drop for Scope {
 /// nearest container being drawn that holds it, at that container's time; 0 when none does.
 fn measure_of(id: &str, field: usize) -> f64 {
     let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
-    let found = scopes.iter().rev().find_map(|&(ptr, len, at)| {
-        // SAFETY: a `Scope` holds this entry only while `contents` borrows the slice it points at (it is dropped
-        // before that borrow ends), and nothing changes the nodes while a frame is drawn
-        let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
-        let n = siblings.iter().find(|n| n.id == id)?;
-        Some((n, siblings, at))
-    });
-    let Some((n, siblings, at)) = found else {
-        return 0.0;
-    };
     let depth = MEASURING.get();
     if depth > 16 {
         return 0.0;
     }
     MEASURING.set(depth + 1);
-    let at = At {
-        dx: 0.0,
-        dy: 0.0,
-        cam: None,
-        cam_prev: None,
-        ..at
+    let found = scopes.iter().rev().find_map(|&(ptr, len, at)| {
+        // SAFETY: a `Scope` holds this entry only while `contents` borrows the slice it points at (it is dropped
+        // before that borrow ends), and nothing changes the nodes while a frame is drawn
+        let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let at = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            cam_prev: None,
+            ..at
+        };
+        Some((within(siblings, id, at)?, siblings, at))
+    });
+    let Some(([x, y, z], siblings, at)) = found else {
+        MEASURING.set(depth);
+        return 0.0;
     };
-    let [x, y, z] = n.world(at);
     let v = match field {
         0 => x,
         1 => y,
@@ -621,6 +620,25 @@ fn measure_of(id: &str, field: usize) -> f64 {
     };
     MEASURING.set(depth);
     v
+}
+
+/// Where element `id` is among `nodes` at `at`, in their container's space: one of them, or one inside a group of
+/// them at that group's own time, carried out through the group's place (a group not placed passes it through).
+fn within(nodes: &[Node], id: &str, at: At) -> Option<[f64; 3]> {
+    if let Some(n) = nodes.iter().find(|n| n.id == id) {
+        return Some(n.world(at));
+    }
+    nodes
+        .iter()
+        .filter(|g| g.kind == Kind::Group)
+        .find_map(|g| {
+            let [x, y, z] = within(&g.children, id, g.group_time(at))?;
+            if !g.placed() {
+                return Some([x, y, z]);
+            }
+            let (x, y, z, _, _) = g.carry(at, x, y, z, 0.0, 1.0);
+            Some([x, y, z])
+        })
 }
 
 fn lay(id: &str, x: Option<[f64; 2]>, size: [f64; 2]) {
@@ -7905,6 +7923,22 @@ export default (
         drop(_scope);
         // outside a frame nothing is being drawn, so a measure reads 0
         assert_eq!(measure_of("hero", 0), 0.0);
+        // one inside a group is found from outside it, at the group's own time and carried out through its place
+        let nested = r##"export default (
+  <Composition id="c" width={1280} height={720} fps={30} duration={4}>
+    <Camera id="cam" x={640} y={360} lens={1000} z={1500} />
+    <Group id="shot" x={100} y={0} start={1}>
+      <Rect id="deep" x={(t) => 10 * t} y={0} z={-500} w={20} h={20} fill="#e33" />
+    </Group>
+  </Composition>
+);"##;
+        let comp = compile(nested).comp.unwrap();
+        let scope = Scope::enter(&comp.nodes, at(3.0));
+        assert_eq!(
+            [measure_of("deep", 0), measure_of("deep", 3)],
+            [120.0, 2000.0]
+        );
+        drop(scope);
         // an element placed by where it is itself, through another
         let looped = src.replace(
             r#"x={t => 100 + 100 * t}"#,
