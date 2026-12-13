@@ -178,6 +178,18 @@ impl App {
         let Some(r) = &mut self.run else {
             return Ok(());
         };
+        // before the clock starts, the clips of the first half second are opened and their first frames decoded, as a
+        // player cues its playhead: the first frame and a cut soon after it then wait on nothing
+        if self.start.is_none() && self.clips {
+            let comp = &self.comp;
+            let until = Instant::now() + std::time::Duration::from_secs(2);
+            let ready = self.painter.cue(0.0, PREROLL, until, |p, s| {
+                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
+            });
+            if !ready {
+                eprintln!("moga-play: the first half second was not decoded within 2 s");
+            }
+        }
         let now = Instant::now();
         let start = *self.start.get_or_insert(now);
         if let Some(last) = self.last {
@@ -206,7 +218,6 @@ impl App {
                 blend: Default::default(),
                 mask: None,
                 warp: None,
-                filter: None,
                 displace: None,
             },
         );

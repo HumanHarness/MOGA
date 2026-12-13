@@ -244,6 +244,29 @@ impl Reader {
         }
     }
 
+    /// Waits until the frames pinned for a coming cut have come back (or failed), or until `until`: a player cueing
+    /// the playhead before its clock starts. Whether they all came.
+    pub fn settle(&mut self, until: Instant) -> bool {
+        loop {
+            self.drain();
+            if self
+                .pinned
+                .iter()
+                .all(|i| self.ready.contains_key(i) || self.failed.contains_key(i))
+            {
+                return true;
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            match self.read.recv_timeout(left) {
+                Ok(r) => self.take(r),
+                Err(_) => return false,
+            }
+        }
+    }
+
     /// Takes in what came back since.
     fn drain(&mut self) {
         while let Ok(r) = self.read.try_recv() {
