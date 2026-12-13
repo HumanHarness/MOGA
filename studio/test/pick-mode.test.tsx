@@ -4,6 +4,7 @@
 // (node scripts/studio-seed.ts --nested). nsh test --target web test/pick-mode.test.tsx; pictures in out/pick-mode/.
 import { expect, open, test, type App } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/pick-mode/${name}.png`;
 const launch = (colorScheme: 'light' | 'dark') =>
@@ -36,6 +37,8 @@ async function clickMiddle(app: App) {
   await app.drag('id:inspector', { x: 0, y: 0 });
   // past a double click's half second
   await app.wait(700);
+  // the picked chips are in the words 批注 opens on the pick
+  await openWords(app).catch(() => {});
 }
 
 /** The shift+right steps the playhead a second (the selection toolbar covers the clock once something is picked). */
@@ -54,6 +57,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`switch-add-${colorScheme}`));
     // 点击追加: at 1 s the headline, at 4 s card2, both picked
     await clickMiddle(app);
+    await openWords(app);
     await app.waitUntil(() => chosen(app, 'headline'), { timeout: 5000 });
     await step(app, 3);
     await clickMiddle(app);

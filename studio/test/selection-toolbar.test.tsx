@@ -6,6 +6,7 @@
 import { expect, open, test } from 'nsh/test';
 import { pickOnFrame, SEEDED } from './place';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 // the conversation and the preview: the 反馈与历史 panel is not on screen
 const SIMPLE = JSON.stringify({
@@ -34,6 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // the headline, picked on the preview
     await pickOnFrame(app, SEEDED.headline);
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     // the toolbar is where it is said
     expect(app.shows('id:toolbar-range')).toBe(true);

@@ -1,0 +1,286 @@
+# Feedback
+
+How feedback is tied to what it is about and to time, how it lives through edits, and how the Studio shows it. The
+inbox, threads and handing a batch to an agent stay as [studio §17](studio.md#feedback-batch) and `ops/inbox.ts`
+decide; picking stays as [studio §5](studio.md#selection-model). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
+
+_Proposed 2026-12-13. Settled with the requester in the project thread, against the
+[prototype](https://claude.ai/artifact/CtCcy4RpHeeiVh7s1UHqie) (variant D). Element and keyframe identity was agreed with
+the TSX format (`docs/decisions/tsx-format.md#ids` on `feature/wgpu`)._
+
+## 1. Feedback hangs on time; its targets say what it is about
+
+<a id="time-and-targets"></a>
+
+Every piece of feedback has a moment or a stretch on its composition's clock, and none or several **targets**:
+
+| Target            | Stored as                                              | What it means                                            |
+| ----------------- | ------------------------------------------------------ | -------------------------------------------------------- |
+| An element        | `{ element: "launch/hero" }`                           | that element (a nested composition: all of it)           |
+| A node of a layer | `{ node: "launch/badge/ring" }`                        | one node inside a layer's graph                          |
+| Keyframes         | `{ keys: "launch/hero", value: "size", at: [1.2, 2] }` | those keyframes of one value, on the element's own clock |
+| A region          | `{ region: { x, y, w, h } }`                           | a part of the frame, in composition pixels               |
+
+One piece of feedback may have targets of every kind at once (the title and the card's scale keys: "they should land
+together"). It replaces the record's `layer`, `layers`, `track` and `region` with one list.
+
+Why: whatever is picked, an element, a clip, keyframes, a stretch of the ruler, has a time, and a person reviewing a
+film thinks along it. Feedback pinned to a layer or beside a keyframe moves and vanishes as they are edited, and a pin
+on the frame cannot say a stretch. Rejected: pins on the frame (variants A, B), a lane of its own in the timeline
+(variant C): neither shows one comment about several things over a stretch.
+
+## 2. Targets are named by path; nothing gets a hidden id
+
+<a id="target-paths"></a>
+
+An element is named by its path of ids from the composition (`launch/hero`), a node down to its node
+(`launch/badge/ring`: a node's id is unique only in its layer), keyframes by their element's path, the value and the
+`at` of each. Neither elements nor keyframes get an id the file does not already have.
+
+Why: the ids of a TSX file are names people and agents write. A hidden `uid` on every element or keyframe would be
+noise in every file an agent writes, and an agent copying an element would copy its uid. The TSX format keeps the same
+rule. Cost: a rename or a move has to carry the feedback with it ([§4](#carried-by-edits)), and an edit made as text
+outside MOGA cannot.
+
+## 3. The time follows the target it was said about
+
+<a id="time-follows"></a>
+
+A piece of feedback names one of its targets as its anchor (`time.from`, the first by default):
+
+- **Keyframes:** the time is the stretch from the first to the last of them, wherever they are now.
+- **An element or a node:** the time is the element's start plus the `offset` it was said at (and a `length`, for a stretch).
+- **No target, or only a region:** the time is a fixed moment or stretch on the composition's clock (`clock`).
+
+The time is worked out each time it is shown and is not stored, apart from the last one worked out (`last`), which is
+kept for when the anchor is gone. With the anchor gone, the time stays at `last` even if other targets are still there,
+so the feedback never jumps to another target's time.
+
+Why: moving a nested composition, a clip or its keyframes moves the feedback about it with no rewrite. Feedback about
+"seconds 3 to 4 of the film" stays on those seconds.
+
+## 4. Edits that rename or move carry the feedback in the same change
+
+<a id="carried-by-edits"></a>
+
+An operation that renames an element or a node, or moves keyframes, rewrites the targets that name them in the same
+change, from the mapping it already has (`keepNotes(notes, { renamed, moved })`, the shape of `keepPlaces` in
+`core/node-places.ts`). Undo takes both back together. An edit made as text outside MOGA carries nothing: targets it
+renamed or moved are gone ([§5](#gone-and-lapsed)), and keyframes no longer at their `at` fall back to the value
+(`{ keys, value }` with no `at`) at the last time.
+
+Why: the operation knows the old and the new names; working them out again from a diff of the text guesses.
+
+Enforced by (§4, §13): `carryFeedback` in `core/feedback-carry.ts` says what each edit does to a target; every
+operation on a composition runs through `carried` in `ops/feedback-carry.ts`, which writes it when the change is made.
+Feedback is outside the history, so what each change rewrote is kept in `history/feedback-carry.jsonl`, and undo and
+redo put it back and forth from there. `test/feedback-carry.test.ts`. For now an edit inside a nested composition carries only the feedback whose home is
+that composition.
+
+## 5. Nothing deletes feedback; with every target gone it lapses
+
+<a id="gone-and-lapsed"></a>
+
+A target whose element, node or keyframes are no longer there is **gone**: it keeps its name and is shown struck
+through, and it comes back by itself when an undo or a later edit brings the thing back. Open feedback whose every
+target (other than a region) is gone has **lapsed**: it is hidden from the feedback bar and the frame, listed under 已失效
+in the panel, resolved there with one press, and still read by agents, marked lapsed. Lapsed is worked out, never
+stored.
+
+Why: deleting it on a delete would lose it on an undo, and the history of what a person asked for teaches the agent.
+Leaving lapsed feedback in view would fill the bar with comments about things that no longer exist.
+
+## 6. A rebuilt element of the same kind is the same target
+
+<a id="rebuilt"></a>
+
+When an element is removed and an element with the same path is added again (an agent writing it anew), a target
+naming that path is back if the new element is of the same kind (`Text` and `Text`), marked **rebuilt** on its card
+(这个元素在批注之后重建过) until a person opens it; of another kind (`Text` then `Video`) it stays gone. Keyframes on a
+rebuilt element that are not at their `at` fall back to the value ([§4](#carried-by-edits)).
+
+Why: agents rewrite elements whole and keep their ids, and the feedback that asked for the rewrite still applies to
+the result. Treating every rebuild as another element (as the room's `$born` does for sync) would drop the feedback
+exactly when the agent acts on it, and would need an identity the file does not have. The kind check stops the common
+wrong match (a card's name reused for a video). Cost: a name reused for an unrelated element of the same kind takes
+the old feedback; the rebuilt mark says so.
+
+Enforced by (§3, §5, §6): `placeFeedback` in `core/feedback-place.ts`, `test/feedback-place.test.ts`, and
+`pnpm verify:feedback` (`formal/feedback/Feedback.tla`: any order of delete, add, rename and undo leaves the feedback
+on the element it was said about while that is there, on another only when marked rebuilt, never on another kind; each
+switch off breaks the rule it guards).
+
+## 7. Resolved feedback is hidden, never deleted
+
+<a id="resolved-hidden"></a>
+
+Resolving hides feedback from the bar, the frame and the timeline and lists it under 已解决; it stays in the library
+with its thread, and agents still read it (`status: resolved`). Opening it again shows it again. A thread holds the
+turns of people and agents (`NoteReply`, each by `Who`), as today.
+
+Enforced by (F9): `Settle` in `studio/features/feedback-panel.tsx` (each row's one press: resolve what is open or
+lapsed, open again what is resolved, `set_note_status`); the rebuilt mark goes when a person opens the card
+(`openSaid` in `studio/features/said-menu.ts` calls `seen_rebuilt`, which `ops/registry/notes.ts` runs only on targets
+that are there again; the card keeps showing it until it closes, `rebuiltShown` in `studio/features/said-targets.tsx`).
+`studio/test/feedback-panel-settle.test.tsx`, `test/feedback-carry.test.ts`.
+
+## 8. Feedback is stored beside the source, never in it
+
+<a id="stored-apart"></a>
+
+Feedback stays a library record (`library/examples/<id>.json`), keyed by composition, and is never written into a
+composition's TSX or JSON. The room never stores `$born` in it.
+
+Why: an edit of the source outside MOGA can only make feedback lapse, never break the file, and an agent editing the
+source does not churn the feedback.
+
+## 9. A pick shows a small toolbar; writing feedback is one of its buttons
+
+<a id="pick-toolbar"></a>
+
+A pick (elements on the frame or the timeline, clips, keyframes, a stretch of the ruler) shows a small floating toolbar
+next to where the hand let go, with the actions of that pick (调整, hide, crop; for keyframes the ease, 曲线, copy and
+delete; for a stretch, loop) and then 批注 (C) and 引用 (⇧C). Nothing else opens on a pick.
+
+- 批注 opens a small composer by the pick; sending keeps the feedback with the pick as its targets (held for the batch,
+  [studio §17](studio.md#feedback-batch)).
+- 引用 puts the same targets in the chat's composer as a quote, so a quote and feedback point at things the same way.
+- C with nothing picked is about the frame at the playhead, as 批注 is today ([studio §7](studio.md#comment-previewed)).
+
+The selection toolbar's card rows ([studio §5](studio.md#selection-model)) no longer open on a pick.
+
+Why: a pick now moves things (the transform box, the motion path, dragging clips and keys), so opening a writing panel
+on every pick got in the way of editing.
+
+Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed where the hand let go when the pick changed,
+so a press on the toolbar itself never moves it); the words (`studio/features/selection-toolbar.tsx`) show only once
+批注 or C opens them; Esc closes the words and keeps the pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests
+open the words with `openWords` (`studio/test/words.ts`). The words open over the hand until the person moves them (`handNow`); keyframes picked when
+they open are kept as their targets (`add_note { keys }`, a keys target first so the time follows them).
+`studio/test/key-note.test.tsx`, and `add_note` with keys in `test/feedback-carry.test.ts`.
+
+## 10. The feedback bar, its cards and the panel
+
+<a id="feedback-bar"></a>
+
+- **The feedback bar** is the comment row above the play bar: each piece of feedback a dot (a moment) or a bar (a
+  stretch) in its author's colour, at its worked-out time, all on one row like the keyframe row: bars may overlap, and icons too
+  close to tell apart gather into a chip with their count, which parts as the play bar's window narrows. Lapsed and
+  resolved feedback is not on it.
+- **Pointing at one** lights every target at once: its elements on the frame, its clips and keyframes on the
+  timeline, its region, and its stretch on the ruler, each by a deeper fill, never an outline.
+- **Pressing one** moves the playhead to it and opens its card above it: the time and one chip per target (a gone one
+  struck through, a rebuilt one marked), the thread, a reply field, resolve and 引用. A press on a chip picks that
+  target.
+- **The panel** lists the feedback in time order, filtered by 未解决 / 已解决 / 已失效 / 全部, by author, and by "about
+  the pick" (feedback with a target in the pick, or whose time meets a picked stretch).
+- Rows and keyframes carry at most a count of the open feedback about them, never a pin.
+
+Enforced by (F6): `Ticks` in `studio/features/playbar-ticks.tsx` (one row; `clusters` in
+`studio/features/said-clusters.ts` gathers icons that would overlap into a chip with their count, which opens their
+list, and parts as the window narrows, `test/said-clusters.test.ts`; a comment in its author's colour, `labelOf`, a mark in its
+verdict's), `studio/features/said.ts` (the worked-out time, lapsed left out), `studio/features/feedback-lit.tsx` (what
+is lit: the frame's fill, the clips not lit dimmed, the keyframes in the primary colour, the moment or stretch on the
+ruler) and `studio/features/said-targets.tsx` (the card's chips). `studio/test/feedback-lit.test.tsx`,
+`studio/test/playbar-ticks.test.tsx`.
+
+Enforced by (F7): the 批注 panel beside the conversation, `studio/features/feedback-panel.tsx` (author chips once two
+people or agents have spoken; a row lights its targets and opens its card), its rules in
+`studio/features/feedback-filter.ts` (`test/feedback-filter.test.ts`), and `studio/test/feedback-panel.test.tsx`. A
+good or bad mark is listed with its note's worked-out targets, so a mark whose element is gone lapses as a comment does.
+
+## 11. Agents read and write the same targets
+
+<a id="agent-targets"></a>
+
+`add_note` takes `targets` and `time` as above (the old `element`, `elements`, `track` and `region` arguments still read
+and become targets); what lists feedback answers each target with its path, whether it is gone, lapsed or rebuilt, and
+the worked-out time; the prompt shows keyframes as `<keys element="…" value="…" at="…">`. An agent replies in the
+thread and resolves as a person does.
+
+Enforced by (F8): `add_note` `targets` and `time` (`core/note-rpc.ts`; `checkShape` in `core/feedback-targets.ts` refuses
+a target naming nothing, a path outside the composition, or a time.from that is not an element or keys target);
+`keysTags` gives each note's and quoted moment's keyframes to the agent; 引用 and ⇧C quote the picked keyframes
+(`quoteSelection` in `studio/features/feedback.ts`). `test/feedback-carry.test.ts`, `test/chat.test.ts`,
+`studio/test/key-note.test.tsx`.
+
+## 12. Every piece of feedback belongs to one composition, on that composition's own clock
+
+<a id="home-composition"></a>
+_Proposed 2026-12-13._
+
+The composition a piece of feedback was said in is its **home**. Its paths start there (`launch/hero` is `hero` in
+`launch`), and its clock time (`clock`) and an element's `offset` are seconds on the home's own clock and the element's
+own clock, never on the clock of a film it is nested in. Feedback said while a nested composition is open (`intro`'s
+tab) is at home in `intro`. Shown in a composition that nests its home, it is placed through each placement of the home,
+as an element of the home is: moving or trimming `intro` inside `launch` moves it with `intro`, and with `intro` placed
+twice it shows twice.
+
+- **The home is deleted:** the feedback lapses, whatever its targets ([§5](#gone-and-lapsed)); an undo brings it back.
+- **The home is renamed:** the rename carries it ([§4](#carried-by-edits)).
+- **The home gets shorter,** or a placement of it is trimmed: the feedback keeps its time. Past the home's end, it sits
+  at the end of the feedback bar and its card says 超出合成时长; outside what a placement shows, the parent's bar leaves
+  it out and the panel lists it with 在 intro 未显示的部分. Neither lapses it.
+
+An element's `offset` is on the element's own clock (its time from the start of what it plays, `t − start + in`), so
+trimming its head keeps the feedback on the same frame of the picture, and slipping it moves the feedback with the
+picture.
+
+Why: compositions are defined on their own ([document model](document-model.md#independent-compositions)) and nested
+by placement, so the composition is the one stable frame of reference a piece of feedback can hang on; the film's clock
+changes with every move of what it nests.
+
+## 13. What each edit does to feedback
+
+<a id="edits-and-feedback"></a>
+_Proposed 2026-12-13._
+
+Every action of the timeline ([timeline §4](timeline.md#actions)) and the edits around it, with what happens to the
+feedback about what it touches. "Follows" means the time is worked out again from the target ([§3](#time-follows)) and
+nothing is written; "carried" means the operation rewrites the targets in its own change ([§4](#carried-by-edits)).
+
+| Edit                                                                       | What happens to the feedback                                                                                                                                                                       |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `add_elements`, `paste_elements`, duplicate                                | none; copies are new things and get no feedback. An element added under a path that was removed is rebuilt ([§6](#rebuilt))                                                                        |
+| `move_elements` (also to another track or row)                             | follows the element and its keyframes                                                                                                                                                              |
+| `trim_elements` head or tail                                               | element targets stay on the same frame of the picture (own clock); keyframe `at` rewritten where the head moved them (carried); past the trimmed edge it is listed as outside the clip, not lapsed |
+| `slip_elements`                                                            | follows the picture: the feedback moves with what it was said about                                                                                                                                |
+| `split_element`                                                            | carried: a target on the element goes to the part its time falls in (`hero` or `hero-2`); a stretch over the cut targets both; keyframes go with the side they land on                             |
+| `delete_elements`, `delete_track`                                          | those targets are gone; with every target gone it lapses ([§5](#gone-and-lapsed))                                                                                                                  |
+| `delete_elements { ripple }`                                               | gone for the deleted ones; feedback on the later elements follows them; feedback on the clock alone stays on its seconds                                                                           |
+| `edit_elements { name }` (rename)                                          | carried: paths rewritten                                                                                                                                                                           |
+| `nest_elements` (预合成)                                                   | carried: `launch/hero` becomes `launch/intro/hero`, the home stays `launch`                                                                                                                        |
+| `group_elements`, `ungroup_elements`, `set_group`                          | none: a group is a folder in the Studio and no part of a path                                                                                                                                      |
+| `set_track`, `set_layers` (off, solo, lock, mute, label), `separate_audio` | none; feedback on a video stays on the video, not its new sound                                                                                                                                    |
+| `set_param`, `transform_elements`, `ease_keyframes`, `paste_keyframes`     | none: changing a value is usually the fix, and the feedback stays for the person to judge it                                                                                                       |
+| `move_keyframes`                                                           | carried: `at` rewritten                                                                                                                                                                            |
+| `delete_keyframes`                                                         | those keyframes are gone; a keys target with none left falls back to its value                                                                                                                     |
+| The home composition renamed, deleted, shortened                           | [§12](#home-composition)                                                                                                                                                                           |
+| `undo`, `redo`                                                             | the feedback's rewrite is part of the change, so it goes back and forth with it                                                                                                                    |
+| An edit of the source outside MOGA                                         | nothing carried: renamed or removed things are gone, moved keyframes fall back to their value                                                                                                      |
+
+## Migration
+
+A record with `layer`, `layers` or `track` gets one element target per element (a track: each element on it), anchored
+on the first with `offset` = its `t` minus that element's start; `region` becomes a region target; a record with none
+gets `clock` from its `t` and `to`. The old fields are read until every project is migrated, as `migrate` does for
+documents.
+
+## Tracer bullets
+
+Each is one PR into `feat/timeline`, with its test, light and dark screenshots for UI, the monkey test, and a TLA+
+model where noted.
+
+| TB  | What                                                                                                                                                   | Checked by                                                                                                                                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| F1  | Targets, home and time in the record; migration of `layer`/`layers`/`track`/`region`; old fields still read                                            | `test/feedback-targets.test.ts`, migrate test                                                                                                                      |
+| F2  | Worked-out time from the anchor, `last`, gone, lapsed and rebuilt (§3, §5, §6)                                                                         | unit tests; TLA+ model `formal/feedback`: any order of rename, move, delete, undo and rebuild leaves each target on the right thing or gone, never on another kind |
+| F3  | `keepNotes` for every edit of [§13](#edits-and-feedback): rename, split, nest, trim, move keyframes, delete; the home ([§12](#home-composition)); undo | `test/feedback-carry.test.ts`, monkey                                                                                                                              |
+| F4  | The pick toolbar near the hand on every pick, with 批注 and 引用; C / ⇧C; selection toolbar no longer opens on a pick                                  | web test, screenshots                                                                                                                                              |
+| F5  | The composer by the pick; feedback saved with the pick's targets (keys, elements, clips, stretch, region)                                              | web test                                                                                                                                                           |
+| F6  | The feedback bar: dots and bars stacked, pointing lights every target, the card with target chips                                                      | web test, screenshots                                                                                                                                              |
+| F7  | The panel: time order, the four filters, author, about the pick                                                                                        | web test                                                                                                                                                           |
+| F8  | 引用 with targets into the chat; the prompt's `<keys>`; `add_note { targets, time }` and lists over MCP                                                | `test/chat.test.ts`, MCP test                                                                                                                                      |
+| F9  | Resolve and reopen hide and show; lapsed resolved in one press; the rebuilt mark cleared when opened                                                   | web test                                                                                                                                                           |
+
+Later: feedback on a node's own graph view, once the node panel exists; region targets that follow an element.

@@ -4,6 +4,7 @@
 // nsh test --target web test/layer-focus-shots.test.tsx, against `moga serve --project examples/code` (a copy).
 import { open, test, type App } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/layer-focus/${name}.png`;
 /** A double click on the middle of the frame opens what is drawn there in its tab. */
@@ -43,6 +44,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`preview-${colorScheme}`));
     // picked on its own preview, a stretch of it set on the toolbar's bar takes a comment, as on the composition's
     await app.drag('id:inspector', { x: 0, y: 0 });
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.press('id:toolbar-range-add-end');
     await app.waitFor('id:toolbar-range-to', { timeout: 5000 });

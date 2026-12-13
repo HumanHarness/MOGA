@@ -43,9 +43,9 @@ const where = (app: App) => (app.shows('id:visibility-badge') ? 'badge' : 'row')
 /** Picks what is drawn mid-frame at `t` and presses a key on it (h hides, f shows it alone), then lets the pick go. */
 async function onPicked(app: App, t: number, key: 'h' | 'f') {
   await pickOnFrame(app, t);
-  await app.waitFor('id:selection-toolbar', { timeout: 5000 });
+  await app.waitFor('id:pick-toolbar', { timeout: 5000 });
   await app.keyboard.press(key);
-  await app.press('id:toolbar-close');
+  await app.press('id:pick-close');
   await app.wait(300);
 }
 async function showAll(app: App) {

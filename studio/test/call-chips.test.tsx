@@ -5,6 +5,7 @@
 // nsh test --target web test/call-chips.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 const opened = async (colorScheme: 'light' | 'dark') => {
@@ -51,6 +52,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // pressed, the button's chip opens its composition in the preview and picks it
     await app.press('id:tool-call-element-edited-cta');
     await app.waitFor('id:tab-composition-teaser', { timeout: 10000 });
+    await openWords(app, 10000);
     await app.waitFor('id:selection-toolbar', { timeout: 10000 });
     await app.wait(1000);
     await app.screenshot(out(`call-chips-picked-${colorScheme}`));

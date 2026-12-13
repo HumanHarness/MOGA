@@ -3,7 +3,7 @@
   "node": "v26.13.1",
   "browser": "158.0.8127.18",
   "ffmpeg": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
-  "revision": "0a53e50cbf4ef548ffcecf9feac2efcfc3008935bac1001e1c005f89d68bad2f",
+  "revision": "a03434ea292d9acccd696ba7b6666c8be4fc3ddc54ed7c9b6d6af6a9e00ac644",
   "tolerance": {
     "stageVsAuthored": 4,
     "cpuVsStage": 3,

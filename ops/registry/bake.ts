@@ -8,17 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import type { Operation } from '../operation.ts';
+import { rpcOperation, type Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import type { Compiled } from '../../core/types.ts';
 import { capture, previewCaptureIdentity, stopCapture } from '../capture-mac.ts';
-import { bakeFrameFile, feedBakeFrames, frameWriterBudget, pruneBakeFrames, type BakeCounts, type FrameOrder } from '../bake-frames.ts';
+import { bakeFrameFile, feedBakeFrames, frameRank, frameWriterBudget, pruneBakeFrames, type BakeCounts, type FrameOrder } from '../bake-frames.ts';
 import { frameKeys } from '../frame-keys.ts';
 import { bakeSeconds, projectBakeKeys, opaqueBake } from '../../core/bake-key.ts';
-import { BAKE_SCALES, PREVIEW_SCALES, bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
+import { bakeScaleOf, bakeSize, previewScaleOf } from '../../core/bake-scale.ts';
 import type { PreviewFrames } from '../../core/preview-frames.ts';
+import type { BakeStatus, Baked } from '../../core/bake-rpc.ts';
 import type { In } from '../operation.ts';
-import { S } from './inputs.ts';
 import { pagesFor } from '../memory.ts';
 import { stageQuery, type StagePreview } from '../stage-query.ts';
 import { bakeBudget, bakeStore } from '../bake-store.ts';
@@ -298,34 +298,6 @@ function bakeSpan(c: Compiled, group?: string) {
   return { from: g.start, to: g.end };
 }
 
-const previewSettings = {
-  framePreview: { type: 'boolean', description: 'Request independent lossless frames on a supported macOS engine. False selects video segments.' },
-  composition: S.composition,
-  keys: {
-    type: 'boolean',
-    description:
-      "Include the segment keys of completed seconds, for matching decoder reports, and every second's key as `segments`, which the stage plays baked seconds by.",
-  },
-  theme: S.theme,
-  lang: S.lang,
-  group: { type: 'string', description: 'An inline composition open in its own Studio tab, in its local view.' },
-  motion: {
-    type: 'string',
-    enum: ['full', 'fast', 'off'],
-    description: 'Motion blur as the preview draws it (full by default; fast leaves whole-frame layers unstreaked; off draws none).',
-  },
-  scale: {
-    type: 'number',
-    enum: [...BAKE_SCALES],
-    description: "The size to bake at, a share of the composition's: 1, or smaller for a preview shown smaller or drawn at a lower preview resolution.",
-  },
-  previewScale: {
-    type: 'number',
-    enum: Object.values(PREVIEW_SCALES),
-    description: "The preview resolution used by a code layer's drawing buffers (1 by default).",
-  },
-};
-
 // Experimental desktop store. The media-stamped capture key names the bytes, and the
 // segment fingerprint lets the stage reject manifests for a different document or preview setting.
 function framePreviewBackend(ctx: Context, enabled?: boolean) {
@@ -333,7 +305,9 @@ function framePreviewBackend(ctx: Context, enabled?: boolean) {
     ? previewCaptureIdentity()
     : null;
 }
-async function framePreview(ctx: Context, i: In, backend: string, write: boolean) {
+function framePreview(ctx: Context, i: In, backend: string, write: false): Promise<BakeStatus>;
+function framePreview(ctx: Context, i: In, backend: string, write: true): Promise<Baked>;
+async function framePreview(ctx: Context, i: In, backend: string, write: boolean): Promise<BakeStatus | Baked> {
   const target = { composition: i.composition, lang: i.lang };
   const c = ctx.project.compiled(target);
   const theme = i.theme ?? c.meta.theme ?? 'light';
@@ -388,7 +362,9 @@ async function framePreview(ctx: Context, i: In, backend: string, write: boolean
   if (write) {
     const all = Array.from({ length: Math.min(c.frames, end * fps) - start * fps }, (_, j) => start * fps + j);
     const at = Math.round((i.playhead ?? (selected !== undefined ? selected / fps : (seconds[0] ?? 0))) * fps);
-    const rank = (n: number) => (n >= at ? n - at : 2 * (at - n));
+    // Frames of a second that plays live in time go first, unless it is a second being baked now.
+    const live = new Set(((i.live ?? []) as number[]).filter((s) => !seconds.includes(s)));
+    const rank = frameRank(at, fps, live);
     const frameOf = new Map(
       frameKeys(c, all, { theme, scale, quality: 97, alpha: true, dir: ctx.project.dir, preview: how }).map((p, j) => [
         bakeFrameFile(backend, p + variant.frame(all[j]!)),
@@ -499,17 +475,11 @@ async function framePreview(ctx: Context, i: In, backend: string, write: boolean
 }
 
 export const BAKE_OPERATIONS: Operation[] = [
-  {
-    name: 'bake_status',
+  rpcOperation('bake_status', {
     writes: true,
     idempotent: true,
     fr: 'FR4',
     description: 'List completed preview seconds for this composition and its preview settings, restoring the playback index if a bake was interrupted.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: previewSettings,
-    },
     positional: ['composition'],
     run: async (ctx, i) => {
       const backend = framePreviewBackend(ctx, i.framePreview);
@@ -535,51 +505,13 @@ export const BAKE_OPERATIONS: Operation[] = [
       }
       return { seconds, baked, ...(i.group ? { span } : {}), ...(i.keys ? { keys, segments: all } : {}) };
     },
-  },
-  {
-    name: 'bake',
+  }),
+  rpcOperation('bake', {
     writes: true,
     idempotent: true,
     fr: 'FR4',
     description:
       'Bake seconds of a composition for the preview: each second rendered frame-exact and kept as a video in out/baked/ that the preview plays instead of painting. Seconds already baked as the composition is now are kept. Without seconds, the whole film.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        ...previewSettings,
-        frame: { type: 'integer', minimum: 0, description: 'Capture only this frame of an experimental lossless desktop preview.' },
-        expectedSegment: { type: 'string', description: 'Only capture while this part of the preview still matches this key.' },
-        playhead: {
-          type: 'number',
-          minimum: 0,
-          description:
-            "Where the preview's playhead is, in seconds, for an experimental lossless desktop preview: past the disk budget, frames farthest from it go first, and none nearer than the second being baked.",
-        },
-        seconds: {
-          type: 'array',
-          items: { type: 'integer', minimum: 0 },
-          description: 'Which seconds (0 is the first)',
-        },
-        views: {
-          type: 'integer',
-          minimum: 1,
-          description:
-            "Paint with at most this many of the Mac's WebKit capture views (one per performance core by default): fewer while the preview plays, so playing keeps the cores it needs.",
-        },
-        fresh: {
-          type: 'boolean',
-          description: 'Bake again even the seconds already baked as the composition is now (for measuring how long baking takes).',
-        },
-        keep: {
-          type: 'number',
-          minimum: 0.25,
-          maximum: 1024,
-          description: 'GiB of disk out/baked/ may hold (2 by default); past it the segments used least recently are removed.',
-        },
-        request: { type: 'string', maxLength: 128, description: 'An optional identifier echoed in progress events for this call.' },
-      },
-    },
     positional: ['composition'],
     run: async (ctx, i) => {
       const backend = framePreviewBackend(ctx, i.framePreview);
@@ -694,5 +626,5 @@ export const BAKE_OPERATIONS: Operation[] = [
         ms: Date.now() - t0,
       };
     },
-  },
+  }),
 ];

@@ -6,6 +6,7 @@
 // Against a running `moga serve` on its default port: nsh test --target web test/element-adjust.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -60,6 +61,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await shot('values');
 
       // the toolbar moved up off the play bar, so its rows show
+      await openWords(app);
       await app.drag('id:toolbar-top', { x: -40, y: -330 });
       await app.wait(300);
       // ◇ starts x's keyframes at the playhead: its chip shows over the play bar, with the keyframe row
