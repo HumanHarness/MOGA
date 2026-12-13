@@ -719,7 +719,7 @@ type Theme = 'light' | 'dark';
   function pause() {
     const settle = playing;
     stopClock();
-    if (settle) scrub(lastT);
+    if (settle) previewFrame(lastT);
     return lastT;
   }
   const sounds = new Sounds(local, (src) => (/^\/?media\//.test(src) ? '../sound?src=' + encodeURIComponent(src) : null));

@@ -2,7 +2,7 @@
 // dark) for each project a change can reach, several at once. A change inside examples/<name>/ reaches that project; a
 // change only to parts that never draw a frame (the Studio, the Hub, the web shell, the agent, MCP, tests, docs) reaches
 // none; anything else (core, runtime, ops, tokens, packages, dependencies…) reaches all of them.
-//   node scripts/scene-ci.ts            the projects changed since main (merge-base with origin/main, uncommitted included)
+//   node scripts/scene-ci.ts            the projects changed since the branch this grew from (main or origin/feature/*: scripts/changes.ts localBase, uncommitted included)
 //   node scripts/scene-ci.ts --all      every project
 //   node scripts/scene-ci.ts tobs depth  these projects
 // --jobs <n> sets how many run at once (default: three quarters of the cores, at most 4: each one drives a Chromium).

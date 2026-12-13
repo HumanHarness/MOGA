@@ -10,13 +10,15 @@
 //                  (input waiting on the page), memory grown
 //   scrub          the play bar dragged back and forth for `--drag` seconds on MOGA 宣传片 (94 s): the same
 //   play           MOGA 宣传片 played for 8 s: frames the Studio drew a second, the worst frame
-// Each scenario's numbers go to out/ui-budget/<browser>.json; a number past its ceiling fails the run.
+// Each scenario's numbers go to out/ui-budget/<browser>.json; a number past its ceiling fails the run (a time only on a
+// machine like the ones its ceiling was set on: scripts/ui-perf/machine.ts).
 //   pnpm web:build && node scripts/ui-budget.ts [--browser chromium|ipad] [--drag 10] [--project sample] [--dist web/dist]
 // With --desktop it measures the desktop app's way instead: `moga serve` on a copy of the project (pnpm studio:web
 // first), the Studio its window shows, and MOGA's own memory too (serverMB: the process and the browser it renders in).
 import fs from 'node:fs';
 import path from 'node:path';
 import { boxOf, heldDrag } from './ui-perf/model.ts';
+import { judge, machine, type Machine } from './ui-perf/machine.ts';
 import { REPO, UI_PERF, frameGaps, launch, openStudio, rssPeak, serve, serveDesktop, serverRss, watchPerf, type Engine } from './ui-perf/studio.ts';
 
 const arg = (k: string, d: string) => {
@@ -45,6 +47,9 @@ const project = arg('--project', 'sample');
 const limits = (CONFIG.scenarios as Record<string, (typeof CONFIG.scenarios)[Engine]>)[desktop ? `${engine}-desktop` : engine] ?? {};
 const results: Record<string, Record<string, number | string | null>> = {};
 const failed: string[] = [];
+/** times past their ceilings on a machine they are not held to (scripts/ui-perf/machine.ts) */
+const slow: string[] = [];
+let host: Machine | undefined;
 const report = (scenario: string, m: Record<string, number | string | null>) => {
   results[scenario] = m;
   const lim = limits[scenario] ?? {};
@@ -52,10 +57,9 @@ const report = (scenario: string, m: Record<string, number | string | null>) => 
     const l = lim[k];
     let mark = '';
     if (l && typeof v === 'number') {
-      if (l.max != null && v > l.max) mark = `FAIL (ceiling ${l.max})`;
-      else if (l.min != null && v < l.min) mark = `FAIL (floor ${l.min})`;
-      else mark = `ok (${l.max != null ? `≤ ${l.max}` : `≥ ${l.min}`})`;
-      if (mark.startsWith('FAIL')) failed.push(`${scenario}.${k} = ${v} ${mark.slice(5)}`);
+      const { verdict, bound } = judge(k, v, l, host);
+      mark = `${verdict === 'ok' ? 'ok' : verdict.toUpperCase()} (${bound})`;
+      if (verdict !== 'ok') (verdict === 'fail' ? failed : slow).push(`${scenario}.${k} = ${v} (${bound})`);
     }
     console.log(`  ${scenario.padEnd(12)} ${k.padEnd(20)} ${String(v).padStart(8)}  ${mark}`);
   }
@@ -67,6 +71,7 @@ const { base, close: stop } = desktop
 const browser = await launch(engine);
 console.log(`ui-budget: ${engine}${desktop ? ', desktop (moga serve)' : ''}, project ${project}`);
 try {
+  host = await machine(browser);
   const t0 = Date.now();
   const s = await openStudio(browser, base, { engine, project, served: desktop });
   const page = s.page;
@@ -214,7 +219,8 @@ try {
 }
 const out = path.join(REPO, 'out/ui-budget', `${engine}${desktop ? '-desktop' : ''}.json`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ engine, project, drag: DRAG, results, failed }, null, 2));
+fs.writeFileSync(out, JSON.stringify({ engine, project, drag: DRAG, machine: host, results, failed, slow }, null, 2));
+if (slow.length) console.log(`\nSLOW (not failed: ${host?.why}):\n  ${slow.join('\n  ')}`);
 console.log(failed.length ? `\nFAIL:\n  ${failed.join('\n  ')}` : '\nok: every scenario within bench/ui-perf.json');
 console.log(`numbers: ${path.relative(REPO, out)}`);
 process.exit(failed.length ? 1 : 0);
