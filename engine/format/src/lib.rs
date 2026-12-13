@@ -62,10 +62,19 @@ pub use tree::{El, Top, Tree, canon_value, print};
 
 /// `tree(text)` as JSON: `{"tree": …}`, or `{"error": {code, message, at}}` for a file that is not the format.
 pub fn tree_json(text: &str) -> String {
-    match parse(text) {
-        Ok(t) => serde_json::json!({ "tree": t }).to_string(),
-        Err(e) => serde_json::json!({ "error": e }).to_string(),
+    // serialized straight, never through `serde_json::Value`: a value's object sorts its keys (no `preserve_order`
+    // here), and an element's attributes are in the order written
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "lowercase")]
+    enum Read {
+        Tree(Tree),
+        Error(TsxError),
     }
+    let read = match parse(text) {
+        Ok(t) => Read::Tree(t),
+        Err(e) => Read::Error(e),
+    };
+    serde_json::to_string(&read).expect("a tree serializes")
 }
 
 /// `print(treeJson)`: the file's bytes, or `Err` when the JSON is not a tree. Keys a tree does not have (a copy's
@@ -117,5 +126,22 @@ mod web {
     #[wasm_bindgen]
     pub fn compile(entry: &str, files: &str) -> Result<String, JsError> {
         super::compile_json(entry, files).map_err(|e| JsError::new(&e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_trees_attributes_keep_the_order_written() {
+        let json = super::tree_json(
+            "export default (\n  <Composition id=\"c\" width={1} height={1} fps={1} duration={1}>\n    <Rect id=\"r\" w={1} fill=\"#fff\" h={2} />\n  </Composition>\n);\n",
+        );
+        let (w, fill, h) = (
+            json.find("\"w\"").unwrap(),
+            json.find("\"fill\"").unwrap(),
+            json.find("\"h\"").unwrap(),
+        );
+        assert!(json.starts_with("{\"tree\":"), "{json}");
+        assert!(w < fill && fill < h, "{json}");
     }
 }
