@@ -1,4 +1,4 @@
-// The engine's own source format: what an agent writes, compiled by the engine itself (engine/src/format.rs).
+// The engine's own source format: what an agent writes, compiled by the engine itself (engine/format/src/format.rs).
 import Cookie6 from '../../library/m3e/cookie-6.tsx';
 import SoftBurst from '../../library/m3e/soft-burst.tsx';
 

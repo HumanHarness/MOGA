@@ -452,6 +452,16 @@ tool.read_tsx:
   de: 'TSX-Komposition lesen'
   fr: 'Lire la composition TSX'
   pt: 'Ler composição TSX'
+tool.edit_tsx:
+  en: 'Edit TSX elements'
+  zh: '编辑 TSX 元素'
+  zh-Hant: '編輯 TSX 元素'
+  ja: 'TSX の要素を編集'
+  ko: 'TSX 요소 편집'
+  es: 'Editar elementos TSX'
+  de: 'TSX-Elemente bearbeiten'
+  fr: 'Modifier les éléments TSX'
+  pt: 'Editar elementos TSX'
 tool.set_tsx_attr:
   en: 'Set element attribute'
   zh: '设置元素属性'

@@ -46,7 +46,7 @@ struct Named {
 }
 
 fn golden() -> Golden {
-    serde_json::from_str(include_str!("../../fixture/eval/eases.json")).expect("eases.json")
+    serde_json::from_str(include_str!("../../../fixture/eval/eases.json")).expect("eases.json")
 }
 
 fn close(what: &str, got: f64, want: f64) {
@@ -268,7 +268,7 @@ fn motion_tokens_are_m3es() {
 #[test]
 fn colour_tokens_are_m3es() {
     use super::tokens::{SEEDS, Scheme, Theme, VARIANTS, color, names};
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../tokens/m3e.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tokens/m3e.json");
     let tree: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut found = vec![];
@@ -330,7 +330,7 @@ fn colour_tokens_are_m3es() {
 /// The number table is tokens/m3e.json read again: every size in px, duration in seconds and plain number.
 #[test]
 fn number_tokens_are_m3es() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../tokens/m3e.json");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tokens/m3e.json");
     let tree: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     fn walk(v: &serde_json::Value, at: &str, n: &mut usize) {
