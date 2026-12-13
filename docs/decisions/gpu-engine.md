@@ -184,8 +184,10 @@ preview and choose the page:
    the engine page asks for the source again with the values tuned (`/api/engine-source?tune=`, `convert.ts --tune`:
    each value in place of the element's own at every time, its motion gone, as `runtime/props.ts` draws it), about a
    second each, converted into one `out/engine/<name>-tuned` folder and never kept; the frame shown stays until it
-   lands, and tunes that come meanwhile are taken together. Next: the converter names each value it writes, so a
-   tune sets it in the engine directly.
+   lands, and tunes that come meanwhile are taken together. A tuned placing number (`x`, `y`, `rotate`, `scale`,
+   `opacity`, `z`, `blur`), which the converter writes as the value itself, is instead set in the untuned source at
+   the spans the engine reports as editable, every key of a keyed one, and compiled again in the page
+   (`runtime/engine-tune.ts`): within a frame or two rather than a second.
 5. **Sound, video and baked frames**: the media thread's decoders feed the engine's pictures; sound stays in the
    page's audio, timed by the engine's clock.
 6. **The native surface on the desktop**, when the Wasm page measures slower than native by more than the frame

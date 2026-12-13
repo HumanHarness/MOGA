@@ -6,6 +6,8 @@ Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`example
 `industrial-ui/` is `@moga/industrial-ui` (`examples/industrial-ui/components`), written by the scripts in its
 `generate/` (`node engine/library/industrial-ui/generate/<name>.ts`): its parts repeat (digits, bars, two layouts of the
 same words), so edit the generator, not the `.tsx`. It brings its own face, Saira, in `fonts.css`.
+`footage/` is `@moga/footage`'s `footage-shot`, written by `footage/generate/footage-shot.ts` from the stage's own
+shaders (one `<Shader>` a shot): edit the shaders in `examples/footage/components/footage-shot` and run it again.
 
 ## Porting a component
 

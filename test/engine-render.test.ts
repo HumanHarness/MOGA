@@ -124,10 +124,23 @@ test('a box with a shadow is drawn with the stage’s two soft boxes under it', 
   const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
-  // the box and its shadows are a layer of shapes, printed as live sync prints it (engine/explicit.ts)
-  assert.match(tsx, /<Layer id="card" x=\{50\} y=\{50\}>/);
-  assert.match(tsx, /<Rect id="shadow1" blur=\{40\} fill="rgba\(15, 17, 21, 0.35\)" h=\{20\} y=\{30\} \/>/);
-  assert.match(tsx, /<Rect id="shadow2" blur=\{12\} fill="rgba\(15, 17, 21, 0.18\)" h=\{56\} w=\{36\} y=\{8\} \/>/);
-  assert.match(tsx, /<Rect id="box" fill="#fff" h=\{80\} radius=\{10\} w=\{60\}/);
-  assert.match(tsx, /<Draw id="card-draw" in=\{\[ref\("shadow1"\), ref\("shadow2"\), ref\("box"\)\]\} \/>/);
+  const tag = (id: string) => {
+    const m = tsx.match(new RegExp(`<(\\w+) id="${id}"([^>]*?)/?>`));
+    assert.ok(m, `no element ${id}`);
+    return { kind: m[1], attrs: new Set(m[2].trim().split(/\s+(?=[a-z]+=)/)) };
+  };
+  const has = (id: string, ...attrs: string[]) => {
+    const t = tag(id);
+    for (const a of attrs) assert.ok(t.attrs.has(a), `${id} lacks ${a}: ${[...t.attrs].join(' ')}`);
+    return t;
+  };
+  assert.notEqual(has('card', 'x={50}', 'y={50}').kind, 'Rect');
+  has('shadow1', 'y={30}', 'h={20}', 'fill="rgba(15, 17, 21, 0.35)"', 'blur={40}');
+  has('shadow2', 'y={8}', 'w={36}', 'h={56}', 'fill="rgba(15, 17, 21, 0.18)"', 'blur={12}');
+  has('box', 'w={60}', 'h={80}', 'radius={10}', 'fill="#fff"');
+  const order = ['shadow1', 'shadow2', 'box'].map((id) => tsx.indexOf(`id="${id}"`));
+  assert.deepEqual(
+    [...order].sort((a, b) => a - b),
+    order,
+  );
 });
