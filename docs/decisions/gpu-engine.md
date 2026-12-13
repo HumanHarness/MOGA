@@ -473,7 +473,8 @@ wired yet).
 WebGL 1 writes one (`gl_FragCoord` from the bottom left, `gl_FragColor`, loose `uniform`s), so the packs' shaders
 (backgrounds, footage) and a person's own move over unchanged. `uRes` (the pixels it draws at) and `uT` (its element's
 seconds) are given; every other `uniform` it declares comes from the attribute of its name: a number, keys or an
-expression, or a colour (straight sRGB 0–1), and an array's element i from `name_i`. Floats, vectors and ints only;
+expression, or a colour (straight sRGB 0–1, or a choice between colours: `cond ? "#000" : accent`), a vector from
+`uOrigin={[x, y]}` (each number its own value), and an array's element i from `name_i`. Floats, vectors and ints only;
 no textures yet.
 
 `engine/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
