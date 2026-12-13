@@ -293,6 +293,7 @@ test/toolset.test.ts
 test/trail.test.ts
 test/transitions.test.ts
 test/tsx-attr.test.ts
+test/tsx-history.test.ts
 test/tsx-keys.test.ts
 test/tsx-nodes.test.ts
 test/tsx-open.test.ts
