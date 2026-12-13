@@ -25,6 +25,7 @@ import { ProjectMenu } from './features/cloud';
 import { ProjectSettingsDialog } from './features/project-settings';
 import './features/inbox';
 import './features/timeline-panel';
+import './features/feedback-panel';
 import { PreviewPane } from './features/preview';
 import { installAppIcon } from './features/app-icon';
 import { SettingsScreen } from './features/settings';
