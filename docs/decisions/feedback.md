@@ -160,6 +160,61 @@ and become targets); what lists feedback answers each target with its path, whet
 the worked-out time; the prompt shows keyframes as `<keys element="…" value="…" at="…">`. An agent replies in the
 thread and resolves as a person does.
 
+## 12. Every piece of feedback belongs to one composition, on that composition's own clock
+
+<a id="home-composition"></a>
+_Proposed 2026-12-13._
+
+The composition a piece of feedback was said in is its **home**. Its paths start there (`launch/hero` is `hero` in
+`launch`), and its clock time (`clock`) and an element's `offset` are seconds on the home's own clock and the element's
+own clock, never on the clock of a film it is nested in. Feedback said while a nested composition is open (`intro`'s
+tab) is at home in `intro`. Shown in a composition that nests its home, it is placed through each placement of the home,
+as an element of the home is: moving or trimming `intro` inside `launch` moves it with `intro`, and with `intro` placed
+twice it shows twice.
+
+- **The home is deleted:** the feedback lapses, whatever its targets ([§5](#gone-and-lapsed)); an undo brings it back.
+- **The home is renamed:** the rename carries it ([§4](#carried-by-edits)).
+- **The home gets shorter,** or a placement of it is trimmed: the feedback keeps its time. Past the home's end, it sits
+  at the end of the feedback bar and its card says 超出合成时长; outside what a placement shows, the parent's bar leaves
+  it out and the panel lists it with 在 intro 未显示的部分. Neither lapses it.
+
+An element's `offset` is on the element's own clock (its time from the start of what it plays, `t − start + in`), so
+trimming its head keeps the feedback on the same frame of the picture, and slipping it moves the feedback with the
+picture.
+
+Why: compositions are defined on their own ([document model](document-model.md#independent-compositions)) and nested
+by placement, so the composition is the one stable frame of reference a piece of feedback can hang on; the film's clock
+changes with every move of what it nests.
+
+## 13. What each edit does to feedback
+
+<a id="edits-and-feedback"></a>
+_Proposed 2026-12-13._
+
+Every action of the timeline ([timeline §4](timeline.md#actions)) and the edits around it, with what happens to the
+feedback about what it touches. "Follows" means the time is worked out again from the target ([§3](#time-follows)) and
+nothing is written; "carried" means the operation rewrites the targets in its own change ([§4](#carried-by-edits)).
+
+| Edit                                                                       | What happens to the feedback                                                                                                                                                                       |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `add_elements`, `paste_elements`, duplicate                                | none; copies are new things and get no feedback. An element added under a path that was removed is rebuilt ([§6](#rebuilt))                                                                        |
+| `move_elements` (also to another track or row)                             | follows the element and its keyframes                                                                                                                                                              |
+| `trim_elements` head or tail                                               | element targets stay on the same frame of the picture (own clock); keyframe `at` rewritten where the head moved them (carried); past the trimmed edge it is listed as outside the clip, not lapsed |
+| `slip_elements`                                                            | follows the picture: the feedback moves with what it was said about                                                                                                                                |
+| `split_element`                                                            | carried: a target on the element goes to the part its time falls in (`hero` or `hero-2`); a stretch over the cut targets both; keyframes go with the side they land on                             |
+| `delete_elements`, `delete_track`                                          | those targets are gone; with every target gone it lapses ([§5](#gone-and-lapsed))                                                                                                                  |
+| `delete_elements { ripple }`                                               | gone for the deleted ones; feedback on the later elements follows them; feedback on the clock alone stays on its seconds                                                                           |
+| `edit_elements { name }` (rename)                                          | carried: paths rewritten                                                                                                                                                                           |
+| `nest_elements` (预合成)                                                   | carried: `launch/hero` becomes `launch/intro/hero`, the home stays `launch`                                                                                                                        |
+| `group_elements`, `ungroup_elements`, `set_group`                          | none: a group is a folder in the Studio and no part of a path                                                                                                                                      |
+| `set_track`, `set_layers` (off, solo, lock, mute, label), `separate_audio` | none; feedback on a video stays on the video, not its new sound                                                                                                                                    |
+| `set_param`, `transform_elements`, `ease_keyframes`, `paste_keyframes`     | none: changing a value is usually the fix, and the feedback stays for the person to judge it                                                                                                       |
+| `move_keyframes`                                                           | carried: `at` rewritten                                                                                                                                                                            |
+| `delete_keyframes`                                                         | those keyframes are gone; a keys target with none left falls back to its value                                                                                                                     |
+| The home composition renamed, deleted, shortened                           | [§12](#home-composition)                                                                                                                                                                           |
+| `undo`, `redo`                                                             | the feedback's rewrite is part of the change, so it goes back and forth with it                                                                                                                    |
+| An edit of the source outside MOGA                                         | nothing carried: renamed or removed things are gone, moved keyframes fall back to their value                                                                                                      |
+
 ## Migration
 
 A record with `layer`, `layers` or `track` gets one element target per element (a track: each element on it), anchored
@@ -172,16 +227,16 @@ documents.
 Each is one PR into `feat/timeline`, with its test, light and dark screenshots for UI, the monkey test, and a TLA+
 model where noted.
 
-| TB  | What                                                                                                                  | Checked by                                                                                                                                                         |
-| --- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| F1  | Targets and time in the record; migration of `layer`/`layers`/`track`/`region`; old fields still read                 | `test/feedback-targets.test.ts`, migrate test                                                                                                                      |
-| F2  | Worked-out time from the anchor, `last`, gone, lapsed and rebuilt (§3, §5, §6)                                        | unit tests; TLA+ model `formal/feedback`: any order of rename, move, delete, undo and rebuild leaves each target on the right thing or gone, never on another kind |
-| F3  | `keepNotes` in renaming, moving keyframes, moving and trimming elements, deleting; undo                               | `test/feedback-carry.test.ts`, monkey                                                                                                                              |
-| F4  | The pick toolbar near the hand on every pick, with 批注 and 引用; C / ⇧C; selection toolbar no longer opens on a pick | web test, screenshots                                                                                                                                              |
-| F5  | The composer by the pick; feedback saved with the pick's targets (keys, elements, clips, stretch, region)             | web test                                                                                                                                                           |
-| F6  | The feedback bar: dots and bars stacked, pointing lights every target, the card with target chips                     | web test, screenshots                                                                                                                                              |
-| F7  | The panel: time order, the four filters, author, about the pick                                                       | web test                                                                                                                                                           |
-| F8  | 引用 with targets into the chat; the prompt's `<keys>`; `add_note { targets, time }` and lists over MCP               | `test/chat.test.ts`, MCP test                                                                                                                                      |
-| F9  | Resolve and reopen hide and show; lapsed resolved in one press; the rebuilt mark cleared when opened                  | web test                                                                                                                                                           |
+| TB  | What                                                                                                                                                   | Checked by                                                                                                                                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| F1  | Targets, home and time in the record; migration of `layer`/`layers`/`track`/`region`; old fields still read                                            | `test/feedback-targets.test.ts`, migrate test                                                                                                                      |
+| F2  | Worked-out time from the anchor, `last`, gone, lapsed and rebuilt (§3, §5, §6)                                                                         | unit tests; TLA+ model `formal/feedback`: any order of rename, move, delete, undo and rebuild leaves each target on the right thing or gone, never on another kind |
+| F3  | `keepNotes` for every edit of [§13](#edits-and-feedback): rename, split, nest, trim, move keyframes, delete; the home ([§12](#home-composition)); undo | `test/feedback-carry.test.ts`, monkey                                                                                                                              |
+| F4  | The pick toolbar near the hand on every pick, with 批注 and 引用; C / ⇧C; selection toolbar no longer opens on a pick                                  | web test, screenshots                                                                                                                                              |
+| F5  | The composer by the pick; feedback saved with the pick's targets (keys, elements, clips, stretch, region)                                              | web test                                                                                                                                                           |
+| F6  | The feedback bar: dots and bars stacked, pointing lights every target, the card with target chips                                                      | web test, screenshots                                                                                                                                              |
+| F7  | The panel: time order, the four filters, author, about the pick                                                                                        | web test                                                                                                                                                           |
+| F8  | 引用 with targets into the chat; the prompt's `<keys>`; `add_note { targets, time }` and lists over MCP                                                | `test/chat.test.ts`, MCP test                                                                                                                                      |
+| F9  | Resolve and reopen hide and show; lapsed resolved in one press; the rebuilt mark cleared when opened                                                   | web test                                                                                                                                                           |
 
 Later: feedback on a node's own graph view, once the node panel exists; region targets that follow an element.
