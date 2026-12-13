@@ -103,3 +103,27 @@ test('a value tuned in the Studio is converted in place of the element’s own, 
   assert.doesNotMatch(line(tsx()), / x=\{20\}/);
   assert.match(line(tsx('--tune', JSON.stringify({ hi: { x: 20 } }))), / x=\{20\}/);
 });
+
+test('a box with a shadow is drawn with the stage’s two soft boxes under it', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shadow-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const card = { id: 'card', type: 'rect', props: { x: 50, y: 50, w: 60, h: 80, radius: 10, fill: '#fff', shadow: true } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 100, height: 100, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [card] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shadowed-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  assert.match(tsx, /<Group id="card" x=\{50\} y=\{50\}>/);
+  assert.match(tsx, /<Rect id="shadow1" y=\{30\} h=\{20\} fill="rgba\(15, 17, 21, 0.35\)" blur=\{40\} \/>/);
+  assert.match(tsx, /<Rect id="shadow2" y=\{8\} w=\{36\} h=\{56\} fill="rgba\(15, 17, 21, 0.18\)" blur=\{12\} \/>/);
+  assert.match(tsx, /<Rect id="box" w=\{60\} h=\{80\} radius=\{10\} fill="#fff"/);
+});
