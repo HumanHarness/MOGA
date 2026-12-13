@@ -9320,17 +9320,13 @@ fn family(font: &str) -> String {
     }
 }
 
-/// A stack's `-apple-system` (and `BlinkMacSystemFont`), as Chromium reads them: the system's own UI face on a Mac,
-/// nothing anywhere else (where `system-ui` would pick whatever the system has, a CJK face included).
+/// A stack without `-apple-system` and `BlinkMacSystemFont`: the stage's Chromium matches neither (on a Mac too it
+/// falls through them to the next family), and the system UI face is not one the engine can name.
 fn apple_system(stack: &str) -> String {
     stack
         .split(',')
-        .filter_map(|f| match f.trim() {
-            "-apple-system" | "BlinkMacSystemFont" => {
-                cfg!(target_os = "macos").then(|| "system-ui".to_owned())
-            }
-            f => Some(f.to_owned()),
-        })
+        .map(str::trim)
+        .filter(|f| !matches!(*f, "-apple-system" | "BlinkMacSystemFont"))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -9343,15 +9339,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_font_stack_is_read_as_one_with_apple_system_only_on_a_mac() {
-        let mac = if cfg!(target_os = "macos") {
-            "system-ui, "
-        } else {
-            ""
-        };
+    fn a_font_stack_is_read_as_one_without_apple_system() {
         assert_eq!(
             family("Inter, -apple-system, 'PingFang SC'"),
-            format!("Inter, {mac}'PingFang SC', 'Noto Sans SC', sans-serif")
+            "Inter, 'PingFang SC', 'Noto Sans SC', sans-serif"
         );
         assert_eq!(family("Inter"), "\"Inter\", 'Noto Sans SC', sans-serif");
     }
