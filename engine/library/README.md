@@ -4,7 +4,7 @@ Each official component the engine draws itself is a TSX component here, `<pack>
 `engine/src/format.rs` compiles ([tsx-expressions](../../docs/decisions/tsx-expressions.md)). `m3e/` holds M3
 Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`examples/motion/components`); `callouts/`,
 `data-motion/`, `product-ui/` and `footage/` port `@moga/callouts`, `@moga/data-motion`, `@moga/product-ui` and
-`@moga/footage` as far as the format allows (what waits for what is listed under What waits).
+`@moga/footage` as far as the format allows (what each holds is listed under Ported packs).
 `industrial-ui/` is `@moga/industrial-ui` (`examples/industrial-ui/components`), written by the scripts in its
 `generate/` (`node engine/library/industrial-ui/generate/<name>.ts`): its parts repeat (digits, bars, two layouts of the
 same words), so edit the generator, not the `.tsx`. It brings its own face, Saira, in `fonts.css`.
@@ -51,13 +51,12 @@ from `ctx`: its box (`boxW`, `boxH`, for a component anchored at a corner, never
 (`rate`) and a picture's own size (`imageW`, `imageH`), and turns a prop written as one string into the list the TSX
 takes (`industrialLists`).
 
-## What waits
+## Ported packs
 
-- `callouts/`: `chapter-card`, `hub-spokes`. `arrow-note`, `marker-text` and `step-flow` wait for `ops/tsx-parse.ts`
-  to read function components with consts and path templates (the engine draws them already).
-- `data-motion/`: `ring-stat`, `unit-grid`, `count-up`, `bar-chart`, `dumbbell-chart`. A chart's data is one string on
+- `callouts/`: `chapter-card`, `hub-spokes`, `arrow-note`, `marker-text`, `step-flow`.
+- `data-motion/`: `ring-stat`, `unit-grid`, `count-up`, `bar-chart`, `dumbbell-chart`, `line-chart`. A chart's data is one string on
   the stage; the converter splits it into lists of labels and values and works out what the stage computes from them
-  (`chartRows` in `engine/convert.ts`). `line-chart` waits as `arrow-note` does.
+  (`chartRows` in `engine/convert.ts`).
 - `product-ui/`: `spot-light`, `toast-note`, `callout-note`, `phone-frame`, `laptop-frame`, `browser-frame`,
   `cursor-click`. `device-3d` (meshes) is not planned for 1.0.
 - `footage/`: `footage-shot`, its six shots as the stage's GLSL in `<Shader>`s. Their hashes are `fract(sin(x) * k)`

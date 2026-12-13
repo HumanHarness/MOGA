@@ -996,6 +996,42 @@ const chart = {
     valueText: (a: (k: string) => unknown) => (a('unit') == null ? undefined : `{}${String(a('unit'))}`),
   },
 };
+/** A line chart's axis from its rows, as the stage works it out: from 0 (or the lowest value, when below), up a round
+ * height in four steps (`niceMax`), and each value's tangent for the stage's monotone curve (Fritsch–Carlson, in values
+ * per step: the curve's shape does not change with its scale). */
+function lineAxis(a: (k: string) => unknown) {
+  const rows = chartRows(a);
+  if (!rows) return null;
+  const vs = rows.map((r) => r.value);
+  const lo = Math.min(0, ...vs);
+  const span = Math.max(1e-9, ...vs) - lo;
+  const raw = span / 4;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s * 4 >= span)!;
+  const tickPlaces = placesOf([step, lo]);
+  const ticks = [0, 1, 2, 3, 4].map((i) => (lo + step * i).toLocaleString('en-US', { minimumFractionDigits: tickPlaces, maximumFractionDigits: tickPlaces }));
+  const n = vs.length;
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) m.push(vs[i + 1]! - vs[i]!);
+  const tan = n > 1 ? [m[0]!] : [0];
+  for (let i = 1; i < n - 1; i++) tan.push(m[i - 1]! * m[i]! <= 0 ? 0 : (m[i - 1]! + m[i]!) / 2);
+  if (n > 1) tan.push(m[n - 2]!);
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      tan[i] = 0;
+      tan[i + 1] = 0;
+      continue;
+    }
+    const x = tan[i]! / m[i]!,
+      y = tan[i + 1]! / m[i]!,
+      r = x * x + y * y;
+    if (r > 9) {
+      tan[i] = (3 / Math.sqrt(r)) * x * m[i]!;
+      tan[i + 1] = (3 / Math.sqrt(r)) * y * m[i]!;
+    }
+  }
+  return { lo, peak: step * 4, ticks, tans: tan.map((v) => String(+v.toFixed(6))) };
+}
 /** A step flow's steps from the stage's one string ("Write: a sentence, Render: in the cloud"): each label and detail. */
 const stepsOf = (a: (k: string) => unknown) =>
   a('steps') == null
@@ -1019,7 +1055,12 @@ const implied: Record<string, Record<string, (a: (k: string) => unknown) => unkn
     },
   },
   'bar-chart': chart.implied,
-  'line-chart': chart.implied,
+  'line-chart': {
+    ...chart.implied,
+    lo: (a: (k: string) => unknown) => lineAxis(a)?.lo,
+    peak: (a: (k: string) => unknown) => lineAxis(a)?.peak,
+    high: (a: (k: string) => unknown) => chartRows(a)?.reduce((m, r) => Math.max(m, r.value), -Infinity),
+  },
   'dumbbell-chart': {
     ...chart.implied,
     peak: (a: (k: string) => unknown) => {
@@ -1047,7 +1088,11 @@ const implied: Record<string, Record<string, (a: (k: string) => unknown) => unkn
  * Slack" as ["Figma", "Slack"]), a cursor's arrival times worked out for each stop (missing ones 1.2 s apart). */
 const listed: Record<string, Record<string, (v: unknown, a: (k: string) => unknown) => string[] | null>> = {
   'bar-chart': chart.lists,
-  'line-chart': chart.lists,
+  'line-chart': {
+    ...chart.lists,
+    ticks: (_, a) => lineAxis(a)?.ticks ?? null,
+    tans: (_, a) => lineAxis(a)?.tans ?? null,
+  },
   'dumbbell-chart': chart.lists,
   'hub-spokes': {
     items: (v) => (Array.isArray(v) ? v.map(String) : String(v ?? '').split(/,|\n/)).map((s) => s.trim()).filter(Boolean),
