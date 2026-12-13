@@ -412,7 +412,11 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   prints the file back, or refuses it with why and leaves the file as it was (`ops/tsx-nodes.ts`,
   `ops/registry/tsx.ts`). A value is source text (`{120}`, `"#f5a524"`, a keyframe list), null taking it away;
   `id`, `in`, `of` and `map` are wires and refused as values (`setValue`). The .tsx is the composition: the preview
-  reloads from what was written. Checks: `test/node-edits.test.ts` (values), `test/tsx-nodes.test.ts`.
+  reloads from what was written. Checks: `test/node-edits.test.ts` (values), `test/tsx-nodes.test.ts`. For the graph
+  view (TB10, TB11): `read_tsx` answers the composition's places beside its tree (`compositions/<name>.graph.json`,
+  null when it has none, and why when it cannot be read), `place_nodes { path, layer, at?, frame? }` writes that file
+  alone (boxes by node id, one frame edit), and every `write_tsx_nodes` keeps it to the nodes that exist (`N7`:
+  `keepPlaces`, a renamed node keeping its place). A `.graph.json` is never listed as a composition.
 
   Then the tab: the library lists each composition in TSX (`browse`, a row with its `tsx` file), opened in a `tsx` tab.
   What the tab does with its file is one state machine, `studio/features/tsx-phase.ts`: reading, ready, writing or

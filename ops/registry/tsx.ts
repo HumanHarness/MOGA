@@ -5,7 +5,8 @@
 import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { LibraryRow } from '../../core/library.ts';
-import { readTsx, tsxCompositions, writeTsxNodes } from '../tsx-nodes.ts';
+import type { FrameEdit } from '../../core/node-places.ts';
+import { placeTsxNodes, readTsx, tsxCompositions, writeTsxNodes } from '../tsx-nodes.ts';
 
 const VALUE = {
   type: ['string', 'null'],
@@ -55,6 +56,37 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'layer'],
     run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit),
+  },
+  {
+    name: 'place_nodes',
+    fr: 'FR4',
+    description:
+      "Where the graph view draws a TSX composition's nodes, in compositions/<name>.graph.json only (no frame of the picture changes): boxes put at x, y (at, by node id; only the layer's own nodes), and a frame drawn around boxes, moved with the boxes in it, resized, renamed or deleted (frame). Answers the composition's new places.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'layer'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        layer: { type: 'string', description: 'The id of the <Layer> whose boxes move' },
+        at: {
+          type: 'object',
+          additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
+          description: 'Boxes by node id, each at its top left',
+        },
+        frame: {
+          type: 'object',
+          description:
+            'One frame edit: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h}, {rename: id, title} or {remove: id}',
+        },
+      },
+    },
+    positional: ['path', 'layer'],
+    run: (ctx, i) =>
+      placeTsxNodes(ctx.project.dir, i.path, i.layer, {
+        at: i.at as Record<string, { x: number; y: number }> | undefined,
+        frame: i.frame as FrameEdit | undefined,
+      }),
   },
 ];
 

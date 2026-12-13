@@ -473,6 +473,10 @@ test('the library lists a composition written in TSX beside the project document
     path.join(local.project.dir, 'compositions', 'film.tsx'),
     'export default (<Composition id="film" width={640} height={360} fps={30} duration={1} />);\n',
   );
+  // its graph view places beside it are no composition of their own
+  fs.writeFileSync(path.join(local.project.dir, 'compositions', 'film.graph.json'), '{ "layers": {} }\n');
   const listing = (await registry.run('browse', {}, local)) as { items: { name: string; tsx?: string }[] };
   assert.equal(listing.items.find((row) => row.name === 'film')?.tsx, 'compositions/film.tsx');
+  assert.ok(!listing.items.some((row) => row.name === 'film.graph'));
+  assert.ok(!local.project.list('compositions').includes('film.graph'));
 });

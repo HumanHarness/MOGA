@@ -298,7 +298,8 @@ export class Project {
     return fs.existsSync(d)
       ? fs
           .readdirSync(d)
-          .filter((f) => f.endsWith('.json'))
+          // a TSX composition's graph view places (<name>.graph.json, core/node-places.ts) are not a composition
+          .filter((f) => f.endsWith('.json') && !f.endsWith('.graph.json'))
           .map((f) => f.slice(0, -5))
           .sort()
       : [];

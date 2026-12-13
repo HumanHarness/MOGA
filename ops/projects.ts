@@ -127,7 +127,7 @@ function placeOf(dir: string, folders: string[]): Pick<ProjectEntry, 'folder' | 
   for (const t of ['light', 'dark'] as const) if (fs.existsSync(path.join(dir, COVER_FILE(t)))) cover[t] = COVER_FILE(t);
   let compositions = 0;
   try {
-    compositions = fs.readdirSync(path.join(dir, 'compositions')).filter((f) => f.endsWith('.json')).length;
+    compositions = fs.readdirSync(path.join(dir, 'compositions')).filter((f) => f.endsWith('.json') && !f.endsWith('.graph.json')).length;
   } catch {
     /* none yet */
   }
