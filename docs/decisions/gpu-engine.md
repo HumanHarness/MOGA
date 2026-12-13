@@ -337,8 +337,13 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     frame, the page included.
   - **Not yet:**
     - the live preview in the Studio (moga-play has it: below);
-    - the page's colour space (sRGB assumed);
-    - pages that use `vh` see the 4 marker pixels;
+    - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
+      `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
+      for it (#1236);
+    - pages that use `vh` see the 4 marker pixels. The engine sets `--moga-width` and `--moga-height` to the element's
+      size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
+      viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
+      the marker below it (#1236);
     - Windows (shared D3D textures) and Linux;
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
@@ -380,14 +385,18 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 
   | 云窗 kumomado-launch (104 elements, 2760 frames at 1080p60) | baked (stage stills)  | live (CEF)            |
   | ----------------------------------------------------------- | --------------------- | --------------------- |
-  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 28.6 / 32.1 / 32.1 dB |
+  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 37.5 / 33.0 / 30.4 dB |
   | convert                                                     | 21.7 min (the bake)   | 3.4 s                 |
   | export (H.264, hardware)                                    | 38 s                  | 24.8 min              |
   | first export in all                                         | 22.4 min              | 24.8 min              |
   | disk                                                        | 615 MB of frames      | 1.2 MB of pages       |
 
-  Live is less close to the stage. At 518 most of the gap is on horizontal edges, which suggests a sub-pixel vertical
-  offset of the page's picture; this is not checked yet. It costs as much for the first export, and every export
+  At first live gave 28.6 / 32.1 / 32.1 dB. The gap at 518 was a vertical offset: the component filled the page's
+  viewport, 4 px taller than its element (the frame marker), so a centred component sat 2 px low. The host page now
+  sizes itself by `--moga-height` (#1237), and 518 and 1208 are within 0.2 dB of baked, 0 px off. At 1898 live is
+  still 2 dB behind: the typed title (`km-type`) sits about 1.25 px higher than baked. Alone at scale 1 the page and
+  its baked frame match (ink centroid 43.30 against 43.33 px), so the offset comes in the 3D frame. Drawing pages at
+  scale 1 there gives 31.0 dB, so the page's scale is part of it; the rest is not found yet. Live costs as much for the first export, and every export
   after that pays it again, where a bake is reused. So baked stays the default. kiko-promo-film draws no component as
   a page in either mode: the converter translates all of its components, so both conversions are the same file.
 
@@ -676,7 +685,7 @@ seconds) are given; every other `uniform` it declares comes from the attribute o
 expression, or a colour (straight sRGB 0–1, or a choice between colours: `cond ? "#000" : accent`), a vector from
 `uOrigin={[x, y]}` (each number its own value), and an array's element i from `name_i`. Generator uniforms take floats, vectors and ints. A filter also takes pictures.
 
-`engine/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
+`engine/format/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
 with naga (wgpu's own shader compiler), so a shader that does not compile is a diagnostic when the source compiles,
 never a lost device. naga writes it out as WGSL. Each frame it draws into a texture of its own (kept while its size
 holds), at `resolution` of the pixels the box covers, and that texture is laid down as a picture: placed, turned,
@@ -807,7 +816,7 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    instead of per-frame keys.
 6. **Engine built-ins from the coverage plan:** glow, lens blur (beyond the Gaussian), colour management, particles,
    tracking, optical flow.
-7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
+7. **Folding in:** switch format.rs to `engine/format/src/eval` (keys, eases); fold the backend-independent parts of
    render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
    document and the Rust compile step.
 8. **Syncing TSX projects in the cloud, edit by edit (required for 1.0).** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)
