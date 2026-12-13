@@ -421,7 +421,8 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
   what each is (drawn, used, unused) and a node's values by kind (`studio/features/tsx-values.ts`): a number with its
-  ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead, a
+  ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead (the engine's, `valuesAt`, asked for the playhead, the file's revision and the open nodes;
+  straight between keyframes only where the engine has none), a
   colour, a switch, a text, a wire's nodes, and anything else as its source. A number or a colour is held under the
   hand (`held-tsx.ts`, the held-value module): tuned on the stage, written once as it is let go. Checks:
   `test/tsx-open.test.ts` (a monkey: answers late and out of order, the file changed by others, tabs switched),
