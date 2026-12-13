@@ -2297,7 +2297,9 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
 /**
  * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Each
  * glow is its radial gradient on a box twice the ground's size centred on its corner, so breathing is a scale about
- * the corner; its 6%-white dot grid (a dot every W/480 px) is left out.
+ * the corner. Over them its fine dot grid: a 6%-white dot in the middle of every W/480 px tile (W the film's width, 3 px
+ * at least), solid to a quarter of the tile and gone by 0.3 of it, drawn by a <Shader> as the stage's tiled
+ * radial-gradient draws it.
  */
 function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
   const fps = w.c.meta.fps;
@@ -2306,7 +2308,6 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
     H = Number(P(n0).h) || 1080;
   const g = (n: number) => Math.max(0, Number(a(n, 'glow') ?? 1));
   const b = (n: number) => 1 + 0.04 * Math.sin((n / fps - t0) * 1.3);
-  w.missing.push({ id: l.id, why: 'night-ground dot grid' });
   w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Rect id="ground" w={${num(W)}} h={${num(H)}} fill="#010d06" />`);
   for (const [id, cx, cy, rx, ry, alpha] of [
@@ -2322,6 +2323,20 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
       `<Rect id=${attr_(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${attr_(fill)} />`,
     );
   }
+  // the tiles start at the ground's top left; the shader's y runs up from its foot
+  const tile = Math.max(3, (Number(w.c.meta.width) || 1920) / 480);
+  const frag = [
+    'precision highp float;',
+    'uniform vec2 uRes;',
+    'uniform float uS;',
+    'void main() {',
+    '  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);',
+    '  float d = length(mod(p, uS) - 0.5 * uS);',
+    '  float a = 0.06 * (1.0 - clamp((d - 0.25 * uS) / (0.05 * uS), 0.0, 1.0));',
+    '  gl_FragColor = vec4(vec3(a), a);',
+    '}',
+  ].join('\n');
+  w.line(depth + 1, `<Shader id="grid" w={${num(W)}} h={${num(H)}} resolution={1} uS={${num(tile)}} frag={\`\n${frag}\n\`} />`);
   w.line(depth, '</Group>');
 }
 

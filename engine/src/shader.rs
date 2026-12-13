@@ -3,7 +3,8 @@
 //!
 //! What it sees: `uRes` (the size it draws at, px), `uT` (seconds, the element's own time) and each `uniform` it
 //! declares, given by the element's attribute of the same name (an array's element i by `name_i`). Numbers, vectors
-//! and colours (sRGB, straight, 0–1) only; no textures.
+//! and colours (sRGB, straight, 0–1) only; no textures. What it writes is premultiplied, as in a WebGL canvas
+//! (`vec4(col * a, a)`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -185,7 +186,10 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
            moga_FragCoord = vec4(gl_FragCoord.x, uRes.y - gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w);\n\
            moga_FragColor = vec4(0.0);\n\
            moga_main();\n\
-           moga_out = moga_FragColor;\n\
+           // WebGL's canvas holds what it writes premultiplied (clamped to 0-1, as WebGL clamps it); the texture\n\
+           // is laid down as a straight picture, so it is unpremultiplied here\n\
+           vec4 c = clamp(moga_FragColor, 0.0, 1.0);\n\
+           moga_out = c.a > 0.0 ? vec4(min(c.rgb / c.a, vec3(1.0)), c.a) : vec4(0.0);\n\
          }}\n"
     );
     let module = naga::front::glsl::Frontend::default()

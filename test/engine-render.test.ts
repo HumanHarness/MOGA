@@ -193,3 +193,27 @@ test('an outlined M3 shape is drawn inside its box, smaller by half its stroke o
   assert.match(morph, / scale=\{2\}/);
   assert.match(morph, / strokeWidth=\{10\}/);
 });
+
+test('a night ground keeps its fine dot grid: a shader with a tile of a 480th of the film’s width', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-night-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const ground = { id: 'night', type: 'component', props: { tag: 'night-ground', x: 960, y: 540, w: 1920, h: 1080, attrs: {} } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [ground] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-night-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const grid = tsx.split('\n').find((l) => l.includes('<Shader id="grid"'));
+  assert.ok(grid, tsx);
+  assert.match(grid, / uS=\{4\}/);
+  assert.doesNotMatch(r.stdout + r.stderr, /dot grid/);
+});
