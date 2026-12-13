@@ -25,7 +25,7 @@ import {
 } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
-import { refusedByEngine, stagePage } from './stage-page';
+import { loadRevision, loadWhat, refusedByEngine, stagePage, tsxShown } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
@@ -174,7 +174,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
     return Promise.resolve();
   }
   const w = here();
-  const r = untracked(previewRevision);
+  const r = untracked(loadRevision);
   return new Promise<void>((back) => {
     void written.then((ok) =>
       w.run(() => {
@@ -183,7 +183,7 @@ export function untune(written?: Promise<boolean>): Promise<void> {
         s.back.push(back);
         const own = st();
         // the write's reload is already with the stage (it carried this tune): the document now says the same
-        if (!ok || (untracked(previewRevision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
+        if (!ok || (untracked(loadRevision) !== r && own.sentSeq === own.loadSeq)) return untuneNow(s);
         s.ends = true;
         // a write that reloads nothing here (another composition's file) still lets the stage go back to the document
         setTimeout(() => w.run(() => (s.ends && s.over === over ? untuneNow(s) : back())), 3000);
@@ -214,7 +214,7 @@ export const refreshing = scoped(false);
 export const refreshSlow = scoped(false);
 export const REFRESH_QUIET_MS = 1000;
 /** What the preview asks its stage to show; the same target loaded again is a refresh. */
-const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? ''}`;
+const target = () => `${reference() ?? ''}|${composition() ?? ''}|${asset() ?? ''}|${tsxShown() ?? ''}`;
 /** Unknown inputs (loading, an older stage or a comparison) conservatively follow every component edit. */
 export function usesStageComponent(tag: string): boolean {
   const own = st();
@@ -584,7 +584,7 @@ export function load() {
   st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};
-  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : asset() ? `asset ${asset()}` : '';
+  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : asset() ? `asset ${asset()}` : (tsxShown() ?? '');
   trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
   const own = st();
   own.loadKey = untracked(target);
@@ -623,7 +623,7 @@ export function load() {
       )
       .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
   }
-  const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
+  const what = loadWhat();
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), motion: previewMotion(), previewScale: previewScale(), revision: previewRevision(), ...l, seq };
   if (!handsDoc()) return send(msg);
@@ -646,7 +646,7 @@ export function load() {
 }
 // keep the stage on the composition or asset, theme and time the app shows
 scopeEffect(() => {
-  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), previewRevision()]);
+  const inputs = comparing() ? null : JSON.stringify([composition(), asset(), reference(), lang(), previewMotion(), previewScale(), mode(), loadRevision()]);
   const own = st();
   const tab = activeTab();
   const key = tab ? JSON.stringify([tab.kind, tab.name, !!tab.compare]) : '';

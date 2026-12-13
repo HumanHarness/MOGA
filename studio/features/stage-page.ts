@@ -1,11 +1,24 @@
 // Which page shows the preview: the DOM stage (runtime/stage.html) or MOGA's own engine (runtime/engine-stage.html,
-// docs/decisions/gpu-engine.md, "The Studio's preview through the engine"), a beta turned on in Settings.
+// docs/decisions/gpu-engine.md, "The Studio's preview through the engine"), a beta turned on in Settings. A composition
+// in TSX is always shown by the engine, which reads the file as written (/api/engine-source?tsx=).
 import { untracked } from 'nsh';
 import { note } from '../log';
 import { scoped, scopedComputed } from '../scope';
-import { asset, composition, reference } from '../store';
+import { activeTab, asset, composition, previewRevision, reference, tsxOpen } from '../store';
 import { enginePreview } from './preview-quality';
 import { handsDoc } from './stage-asks';
+
+/** The file of the composition in TSX in front (studio/features/tsx-open.ts), which the preview loads; null otherwise. */
+export const tsxShown = scopedComputed(() => (activeTab()?.kind === 'tsx' ? (tsxOpen()?.path ?? null) : null));
+/** What the preview loads again on: the project's revision, and the TSX file's own, which goes up once it is written. */
+export const loadRevision = scopedComputed(() => {
+  const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
+  return `${previewRevision()}|${o ? `${o.path}@${o.revision}` : ''}`;
+});
+
+/** What a load names, past a reference: the composition, the asset, or the composition in TSX in front. */
+export const loadWhat = (): Record<string, string> | null =>
+  composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : tsxShown() ? { tsx: tsxShown()! } : null;
 
 /** The composition whose engine page refused it, and why: it is shown on the DOM stage until another opens. */
 export const engineRefused = scoped<{ composition: string; reason: string } | null>(null);
@@ -13,7 +26,10 @@ export const engineRefused = scoped<{ composition: string; reason: string } | nu
 /** The engine page when its beta is on and a composition is open that the page can fetch itself (not on the web or in
  * the phone app, where the app hands the stage its document), unless the engine refused it; the DOM stage otherwise. */
 export const stagePage = scopedComputed(() =>
-  enginePreview() && !handsDoc() && !!composition() && !reference() && !asset() && engineRefused()?.composition !== composition() ? 'engine-stage' : 'stage',
+  (!handsDoc() && !!tsxShown()) ||
+  (enginePreview() && !handsDoc() && !!composition() && !reference() && !asset() && engineRefused()?.composition !== composition())
+    ? 'engine-stage'
+    : 'stage',
 );
 
 /** A load's `error` from the engine page (no WebGPU in the web view, something the converter cannot draw exactly) is
