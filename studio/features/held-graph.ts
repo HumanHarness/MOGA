@@ -41,10 +41,39 @@ export function graphHeld(layer: string, node: string, shown: () => At, rest: ()
   };
 }
 
+/** Several boxes of one layer moved together: drawn where the hand has them at once, written in one place_nodes as
+ * they are let go. The value is each box's place, by id. */
+export function graphHeldMany(layer: string, nodes: string[], shown: () => Record<string, At>, rest: () => Record<string, At> = () => ({})): Adapter {
+  const keys = nodes.map((n) => keyOf(layer, n));
+  const forget = () =>
+    placeDrafts.update((x) => {
+      const out = { ...x };
+      for (const k of keys) delete out[k];
+      return out;
+    });
+  return {
+    key: `graph:${layer}/${nodes.join('+')}`,
+    doc: () => {
+      const p = untracked(tsxState).places?.layers[layer]?.nodes ?? {};
+      const s = shown();
+      return Object.fromEntries(nodes.map((n) => [n, p[n] ?? s[n]!]));
+    },
+    draw: (v) => placeDrafts.update((d) => ({ ...d, ...Object.fromEntries(nodes.map((n) => [keyOf(layer, n), (v as Record<string, At>)[n]!])) })),
+    write: (v) => placeTsx(layer, { at: { ...rest(), ...(v as Record<string, At>) } }),
+    settle: (written) => written.then(() => undefined),
+    drop: (v) => {
+      const now = untracked(placeDrafts);
+      const at = v as Record<string, At>;
+      if (nodes.every((n) => now[keyOf(layer, n)]?.x === at[n]?.x && now[keyOf(layer, n)]?.y === at[n]?.y)) forget();
+    },
+    undraw: forget,
+  };
+}
+
 /** Where a box is drawn while held or on its way, or undefined for its place. */
 export const placeDraft = (layer: string, node: string) => placeDrafts()[keyOf(layer, node)];
 /** A box moved under the hand: drawn there at once, nothing written. */
-export const holdPlace = (a: Adapter, at: At) => held().hold(a, at);
+export const holdPlace = (a: Adapter, at: At | Record<string, At>) => held().hold(a, at);
 /** Let go: written once, when it moved. */
 export const commitPlace = (a: Adapter) => held().commit(a.key);
 /** Let go without writing (Escape). */

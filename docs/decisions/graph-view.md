@@ -94,7 +94,9 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
 - Handling: K or ctrl+right-drag cuts every wire the stroke crosses; right-click an output to wire it to a box and
   then one of its inputs; a wire dropped on empty space offers boxes that take it; drag on empty space box-selects
   (shift adds, ctrl/⌘ toggles); space-drag pans; F fits; ctrl/⌘+G groups the
-  picked boxes; N adds a note.
+  picked boxes; N adds a note. Built (issue 1246): a box drawn on empty space picks what it touches, Shift adds and
+  ⌘/Ctrl toggles a box pressed, Space held or the hand button pans, the picked boxes move together in one place_nodes,
+  and an output's right-click menu lists each box and input that takes it.
 
 - Laying out (L) never moves a box into or out of a group. With nothing picked, each group's boxes are laid out
   inside it first, then each group is one block laid out with the boxes outside groups. With a group picked, only its

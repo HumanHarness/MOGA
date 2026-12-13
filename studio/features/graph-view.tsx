@@ -13,7 +13,7 @@
 // picked deleted, a node added from the add row. Frames are drawn around boxes, moved with what they hold, resized,
 // renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
 // scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
-import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D } from 'nsh';
+import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type KeyEvent } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
@@ -26,6 +26,7 @@ import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
+import { RightMenu } from '../ui/menu';
 import type { Label } from '../ui/labels';
 import { ADD_ALONE, ADD_TAKING, linkAsk, movedTo, newId, STARTS, unlinkAsk, type Target } from './graph-gesture';
 import {
@@ -45,12 +46,13 @@ import {
   type PortType,
   type Wire,
 } from './graph-model';
-import { cancelPlace, commitPlace, graphHeld, holdPlace, placeDraft, unplaced } from './held-graph';
+import { cancelPlace, commitPlace, graphHeld, graphHeldMany, holdPlace, placeDraft, unplaced } from './held-graph';
 import { CompView, compWire, cutCompWire } from './graph-comp';
 import { reveal } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { findLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
+import { graphHand, howOf, spaceUpGraph, marquee, marqueeFor, nextSel, pickMany, selected, wireMenu } from './graph-select';
 
 const LABEL = 'text-(length:--type-label-medium) leading-(--type-label-medium-line)';
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -149,6 +151,14 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
             label={tr('graph.note_add')}
             onPress={() => void addNote(props.layer!, pickedNode(pick()))}
             testID="graph-note-add"
+          />
+          <IconButton
+            size="sm"
+            icon="hand"
+            selected={graphHand()}
+            label={tr('graph.hand_tool')}
+            onPress={() => graphHand.set(!graphHand())}
+            testID={`graph-hand-tool${graphHand() ? '-on' : ''}`}
           />
           <IconButton
             size="sm"
@@ -328,6 +338,11 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
       graph().frames,
     );
   const pick = () => tsxPick();
+  const sel = marqueeFor(
+    id,
+    () => graph().boxes,
+    () => pickedNode(pick()),
+  );
   const curves = () => graph().wires.flatMap((w) => curveOf(w, byId()));
   const link = () => (linkDraft()?.layer === id() ? linkDraft() : null);
   /** While a wire is held: what each box would do with it (taken, refused, or the box it comes from). */
@@ -355,7 +370,12 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
         </View>
       }
     >
-      <View class="flex-1" onMouseEnter={() => graphHere.set(toolsFor(props.layer, props.ctl))} onMouseLeave={() => graphHere.set(null)}>
+      <View
+        class="flex-1"
+        onMouseEnter={() => graphHere.set(toolsFor(props.layer, props.ctl))}
+        onMouseLeave={() => graphHere.set(null)}
+        onKeyUp={(e: KeyEvent) => e.key === ' ' && spaceUpGraph()}
+      >
         <Surface
           ctl={props.ctl}
           width={size().width}
@@ -371,6 +391,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
               void cutWires(id(), hit, tsxStateSay);
             },
           }}
+          select={sel}
           onPress={(at) => {
             const w = nearestWire(curves(), at.x, at.y);
             graphSaid.set(null);
@@ -415,11 +436,18 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
                 boxes={() => graph().boxes}
                 layer={props.layer}
                 ctl={props.ctl}
-                picked={pickedNode(pick()) === b().id}
+                picked={selected(id(), pickedNode(pick())).includes(b().id)}
                 mark={marks()?.get(b().id) ?? null}
               />
             )}
           </Each>
+          <If when={marquee()?.layer === id()}>
+            <View
+              class="absolute rounded-(--radius-xs) bg-primary/10"
+              style={{ left: marquee()!.rect.x, top: marquee()!.rect.y, width: marquee()!.rect.w, height: marquee()!.rect.h, pointerEvents: 'none' }}
+              testID="graph-marquee"
+            />
+          </If>
           <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
             <Each of={graph().frames} key={(f) => f.id}>
               {(f) => <FrameView part="over" frame={f()} layer={props.layer} ctl={props.ctl} at={(n) => placed().boxes.find((b) => b.id === n)} />}
@@ -492,13 +520,29 @@ function NodeBox(props: {
     );
   let at0: XY = { x: 0, y: 0 };
   let a = adapter();
+  // a picked box held moves every box picked with it, written together
+  let group: Record<string, XY> | null = null;
   const move = drag(props.ctl, 'moving', {
     start: () => {
-      a = adapter();
       at0 = { x: props.shown().x, y: props.shown().y };
+      const ids = selected(layer(), pickedNode(tsxPick()));
+      const shown = Object.fromEntries(props.boxes().map((x) => [x.id, placeDraft(layer(), x.id) ?? { x: x.x, y: x.y }]));
+      group = ids.length > 1 && ids.includes(b().id) ? Object.fromEntries(ids.filter((i) => shown[i]).map((i) => [i, shown[i]!])) : null;
+      const g0 = group;
+      a = g0
+        ? graphHeldMany(
+            layer(),
+            Object.keys(g0),
+            () => g0,
+            () => unplaced(props.layer),
+          )
+        : adapter();
     },
     near: () => ({ x: at0.x + BOX_W / 2, y: at0.y + HEAD_H / 2 }),
-    move: (d) => holdPlace(a, movedTo(at0, d.x, d.y)),
+    move: (d) => {
+      const g0 = group;
+      holdPlace(a, g0 ? Object.fromEntries(Object.entries(g0).map(([i, p]) => [i, movedTo(p, d.x, d.y)])) : movedTo(at0, d.x, d.y));
+    },
     end: (moved) => {
       if (moved) void commitPlace(a);
     },
@@ -531,12 +575,12 @@ function NodeBox(props: {
     >
       <View
         {...move.props}
-        onPress={() => {
+        onPress={(e) => {
           if (move.moved()) return;
           graphSaid.set(null);
           framePicked.set(null);
           notePicked.set(null);
-          pickTsx({ kind: 'node', layer: layer(), node: b().id });
+          pickMany(layer(), nextSel(selected(layer(), pickedNode(tsxPick())), b().id, howOf(e.modifiers)), b().id);
           reveal(layer(), b().id);
         }}
         accessibilityLabel={`${b().tag} ${b().id}${stateWord(b().state)}`}
@@ -555,13 +599,21 @@ function NodeBox(props: {
       <If when={b().out}>
         <PortDot type={b().out} side="out" y={HEAD_H / 2} id={`graph-out-${b().id}`} />
         {/* the output's dot, bigger to a hand than drawn: held, it draws a wire */}
-        <View
-          {...wire.props}
-          class="absolute rounded-(--radius-full)"
-          style={{ left: BOX_W - DOT_HIT / 2, top: HEAD_H / 2 - DOT_HIT / 2, width: DOT_HIT, height: DOT_HIT, cursor: 'crosshair' }}
-          accessibilityLabel={tr('graph.link_from', { node: b().id })}
-          testID={`graph-link-from-${b().id}`}
-        />
+        {/* right-clicked, a menu of the boxes that take it, then their inputs: a wire without a drag */}
+        <RightMenu
+          items={() => wireMenu(props.layer, props.boxes(), b().id)}
+          class="absolute"
+          style={{ left: BOX_W - DOT_HIT / 2, top: HEAD_H / 2 - DOT_HIT / 2, width: DOT_HIT, height: DOT_HIT }}
+          testID={`graph-wire-menu-${b().id}`}
+        >
+          <View
+            {...wire.props}
+            class="rounded-(--radius-full)"
+            style={{ width: DOT_HIT, height: DOT_HIT, cursor: 'crosshair' }}
+            accessibilityLabel={tr('graph.link_from', { node: b().id })}
+            testID={`graph-link-from-${b().id}`}
+          />
+        </RightMenu>
       </If>
       <Each of={b().ports} key={(p) => p.name}>
         {(p) => {

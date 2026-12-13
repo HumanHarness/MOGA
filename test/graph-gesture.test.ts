@@ -24,6 +24,11 @@ import {
   newId,
   STARTS,
   unlinkAsk,
+  boxesIn,
+  howOf,
+  nextSel,
+  rectOf,
+  wireChoices,
   type Gesture,
 } from '../studio/features/graph-gesture.ts';
 import { compLayers, layerGraph } from '../studio/features/graph-model.ts';
@@ -164,5 +169,51 @@ test("the composition's graph: a wire between layers sets a parent or a matte, n
           if ('set' in r) assert.equal(r.set.value, `{ref("${a.id}")}`);
           else assert.ok(r.why.length > 0);
         }
+  }
+});
+
+test('a press picks alone, Shift adds, ⌘/Ctrl takes in or out', () => {
+  assert.equal(howOf(undefined), 'only');
+  assert.equal(howOf({ shift: true }), 'add');
+  assert.equal(howOf({ control: true }), 'toggle');
+  assert.equal(howOf({ platform: true, shift: true }), 'toggle');
+  assert.deepEqual(nextSel(['a', 'b'], 'c', 'only'), ['c']);
+  assert.deepEqual(nextSel(['a'], 'b', 'add'), ['a', 'b']);
+  assert.deepEqual(nextSel(['a', 'b'], 'b', 'add'), ['a', 'b']);
+  assert.deepEqual(nextSel(['a', 'b'], 'a', 'toggle'), ['b']);
+  assert.deepEqual(nextSel(['b'], 'a', 'toggle'), ['b', 'a']);
+});
+
+test('every fixture: a box drawn round each box picks it, one drawn either way round picks the same', () => {
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const b of g.boxes) {
+      const a = { x: b.x + 4, y: b.y + 4 };
+      const z = { x: b.x + 10, y: b.y + 10 };
+      assert.ok(boxesIn(rectOf(a, z), g.boxes).includes(b.id), `${name} ${b.id}`);
+      assert.deepEqual(boxesIn(rectOf(z, a), g.boxes), boxesIn(rectOf(a, z), g.boxes));
+    }
+    // a box drawn round everything picks every box
+    assert.equal(boxesIn({ x: -1e4, y: -1e4, w: 2e4, h: 2e4 }, g.boxes).length, g.boxes.length);
+  }
+});
+
+test('every fixture: each right-click choice is an edit the layer takes, and each wire a drag could write is offered', () => {
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const b of g.boxes) {
+      if (!b.out) continue;
+      const offered = wireChoices(l, g.boxes, b.id);
+      for (const c of offered) for (const p of c.ports) assert.ok(apply(l, p.edit).ok, `${name} ${b.id} → ${c.node}.${p.port}`);
+      for (const t of g.boxes)
+        for (const p of t.ports) {
+          const a = linkAsk(l, b.id, { node: t.id, port: p.name });
+          if (t.id !== b.id && a && 'edit' in a)
+            assert.ok(
+              offered.some((c) => c.node === t.id && c.ports.some((x) => x.port === p.name)),
+              `${name} ${b.id} → ${t.id}`,
+            );
+        }
+    }
   }
 });

@@ -121,7 +121,8 @@ export function drag(
 /** The cut tool's stroke while it is drawn, in the content's points. */
 export const cutLine = scoped<XY[] | null>(null);
 
-/** The area the boxes sit on: scrolled by a drag on its background or the wheel, zoomed by Ctrl/⌘ + the wheel; with
+/** The area the boxes sit on: scrolled by the wheel or a drag on its background (with `select`, only while the hand is
+ * held; else that drag draws a box that picks), zoomed by Ctrl/⌘ + the wheel; with
  * the cut tool (`cut.on`), a drag on the background draws a stroke instead, handed to `cut.done` as it is let go.
  * `onPress` gets the point pressed in the content's own points, when the press was on the background. */
 export function Surface(props: {
@@ -130,6 +131,14 @@ export function Surface(props: {
   height: number;
   onPress: (at: XY) => void;
   cut?: { on: () => boolean; done: (stroke: XY[]) => void };
+  /** A drag on the background draws a box from where it went down (`from`, with the keys held) to the hand (`to`), let
+   * go with `done`; `hand` says when it pans instead (Space held, the hand tool). Without it, the drag pans. */
+  select?: {
+    hand: () => boolean;
+    from: (at: XY, keys: { shift?: boolean; platform?: boolean; control?: boolean }) => void;
+    to: (at: XY) => void;
+    done: (moved: boolean) => void;
+  };
   children?: JSX.Element;
 }) {
   const ctl = props.ctl;
@@ -159,13 +168,25 @@ export function Surface(props: {
     },
     cancel: () => cutLine.set(null),
   });
-  /** The background's hand: the cut tool's stroke, or a pan, chosen as the hand goes down. */
+  let s0: XY = { x: 0, y: 0 };
+  const picker = drag(ctl, 'selecting', {
+    start: (e) => {
+      s0 = { x: (e.locationX + ctl.pan().x) / ctl.zoom(), y: (e.locationY + ctl.pan().y) / ctl.zoom() };
+      props.select?.from(s0, e.modifiers ?? {});
+    },
+    near: () => s0,
+    move: (d) => props.select?.to({ x: s0.x + d.x, y: s0.y + d.y }),
+    end: (moved) => props.select?.done(moved),
+    cancel: () => props.select?.done(false),
+  });
+  /** The background's hand: the cut tool's stroke, a box that picks, or a pan, chosen as the hand goes down. */
   let hand = pan;
   const cutting = () => props.cut?.on() ?? false;
+  const panning = () => !props.select || props.select.hand();
   return (
     <View
       class="flex-1 overflow-hidden"
-      style={{ cursor: cutting() ? 'crosshair' : dragCursor(gestureNow() === 'panning') }}
+      style={{ cursor: cutting() ? 'crosshair' : panning() ? dragCursor(gestureNow() === 'panning') : 'default' }}
       onLayout={(e) => ctl.setSize({ width: e.bounds.size.width, height: e.bounds.size.height })}
       onWheel={(e: WheelEvent) => {
         const k = e.deltaMode === 'lines' ? 24 : 1;
@@ -174,7 +195,7 @@ export function Surface(props: {
       }}
       onStartShouldSetResponder={() => gestureNow() === 'idle'}
       onResponderGrant={(e: GestureResponderEvent) => {
-        hand = cutting() ? cutter : pan;
+        hand = cutting() ? cutter : panning() ? pan : picker;
         hand.props.onResponderGrant(e);
       }}
       onResponderMove={(e: GestureResponderEvent) => hand.props.onResponderMove(e)}
@@ -183,7 +204,7 @@ export function Surface(props: {
       onPress={(e: PressEvent) => {
         if (!hand.moved()) props.onPress({ x: (e.position.x + ctl.pan().x) / ctl.zoom(), y: (e.position.y + ctl.pan().y) / ctl.zoom() });
       }}
-      testID={`graph-surface${ctl.view() ? `-${ctl.view()}` : ''}${cutting() ? '-cutting' : ''}`}
+      testID={`graph-surface${ctl.view() ? `-${ctl.view()}` : ''}${cutting() ? '-cutting' : panning() && props.select ? '-hand' : ''}`}
     >
       <View
         class="absolute"

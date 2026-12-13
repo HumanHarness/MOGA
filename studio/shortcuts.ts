@@ -38,6 +38,7 @@ import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-
 import { groupPicked, ungroupPicked } from './features/timeline-group';
 import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
+import { spaceOverGraph } from './features/graph-select';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
 import { graphHere, toggleCut } from './features/graph-tools';
@@ -150,8 +151,9 @@ export const ACTIONS: Action[] = [
     },
     keys: 'space',
     overClicked: true,
-    // over the curve area, or a zoomed-in preview, Space takes the hand there instead (curve-tools.tsx, preview-zoom.tsx)
-    run: () => spaceOverCurve() || spaceOverPreview() || playing.set(!playing()),
+    // over the curve area, the graph or a zoomed-in preview, Space takes the hand there instead (curve-tools.tsx,
+    // graph-select.ts, preview-zoom.tsx)
+    run: () => spaceOverCurve() || spaceOverGraph(!!graphHere()) || spaceOverPreview() || playing.set(!playing()),
   },
   {
     id: 'prev-frame',

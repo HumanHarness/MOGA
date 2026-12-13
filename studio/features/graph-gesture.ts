@@ -1,5 +1,6 @@
 // What a hand does in the graph view (docs/decisions/nodes.md TB11; formal/graph-held models it): one gesture at a time,
-// as a table. A drag on the background pans; a box's header held moves the box; an output's dot held draws a wire; a
+// as a table. A drag on the background draws a box that picks what it touches (with Space held or the hand tool, it
+// pans); a box's header held moves the box; an output's dot held draws a wire; a
 // frame's title or corner held moves or sizes the frame; with the cut tool, a drag on the background is a stroke that cuts
 // every wire it crosses. Each gesture writes at most once, as the hand lets go, and only
 // when it changed something: a box's place (place_nodes), a wire (write_tsx_nodes link, or Draw's list), a frame
@@ -8,17 +9,19 @@
 import { machine } from '../../core/machine.ts';
 import { linkNodes, refsOf, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
+import { BOX_W, boxHeight, type Box } from './graph-model.ts';
 
-export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing' | 'cutting';
+export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing' | 'cutting' | 'selecting';
 
 /** Where a gesture may go: a gesture moves itself, then ends; another starts only from idle. */
 export const GESTURE = {
-  idle: ['panning', 'moving', 'linking', 'framing', 'cutting'],
+  idle: ['panning', 'moving', 'linking', 'framing', 'cutting', 'selecting'],
   panning: ['panning', 'idle'],
   moving: ['moving', 'idle'],
   linking: ['linking', 'idle'],
   framing: ['framing', 'idle'],
   cutting: ['cutting', 'idle'],
+  selecting: ['selecting', 'idle'],
 } as const satisfies Record<Gesture, readonly Gesture[]>;
 
 export const gestures = (log?: (msg: string) => void) => machine('graph gesture', GESTURE, log);
@@ -123,4 +126,42 @@ export function compLinkAsk(
 export function compUnlinkAsk(w: { from: string; to: string; attr: string }): { set: { element: string; attr: string; value: null } } | { why: string } {
   if (w.attr === 'parent' || w.attr === 'matte') return { set: { element: w.to, attr: w.attr, value: null } };
   return { why: `\`${w.to}\`'s ${w.attr} is written in the file` };
+}
+
+type XY = { x: number; y: number };
+export type Rect = { x: number; y: number; w: number; h: number };
+
+/** How a press changes what is picked: alone (nothing held), added (Shift), or taken in or out (⌘/Ctrl). */
+export type How = 'only' | 'add' | 'toggle';
+export const howOf = (m: { shift?: boolean; platform?: boolean; control?: boolean } | undefined): How =>
+  m?.platform || m?.control ? 'toggle' : m?.shift ? 'add' : 'only';
+
+/** What is picked after `id` is pressed `how`. */
+export function nextSel(was: string[], id: string, how: How): string[] {
+  if (how === 'only') return [id];
+  if (was.includes(id)) return how === 'add' ? was : was.filter((x) => x !== id);
+  return [...was, id];
+}
+
+/** The rectangle between two corners, either way round. */
+export const rectOf = (a: XY, b: XY): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+
+/** The boxes a drawn rectangle touches. */
+export function boxesIn(r: Rect, boxes: Box[]): string[] {
+  return boxes.filter((b) => b.x < r.x + r.w && b.x + BOX_W > r.x && b.y < r.y + r.h && b.y + boxHeight(b) > r.y).map((b) => b.id);
+}
+
+/** Right-click on an output: each box that takes it, and in it each input that does, with the edit letting a wire go
+ * there would send. Boxes that take nothing from it are left out. */
+export function wireChoices(layer: TsxEl, boxes: Box[], from: string): { node: string; ports: { port: string; edit: NodeEdit }[] }[] {
+  return boxes
+    .filter((b) => b.id !== from)
+    .map((b) => ({
+      node: b.id,
+      ports: b.ports.flatMap((p) => {
+        const a = linkAsk(layer, from, { node: b.id, port: p.name });
+        return a && 'edit' in a ? [{ port: p.name, edit: a.edit }] : [];
+      }),
+    }))
+    .filter((c) => c.ports.length > 0);
 }
