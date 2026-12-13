@@ -908,6 +908,11 @@ const renamed: Record<string, Record<string, string>> = {
   'countdown-flip': { start: 'delay' },
   'decode-text': { start: 'delay' },
   'name-reveal': { start: 'delay' },
+  'mesh-gradient': { speed: 'flow' },
+  'film-grain': { speed: 'flow' },
+  'dot-field': { speed: 'flow', x: 'originX', y: 'originY' },
+  'halftone-dots': { speed: 'flow' },
+  'light-sweep': { speed: 'flow' },
   'logo-draw': { start: 'delay' },
   'url-reveal': { start: 'delay' },
   'kinetic-line': { start: 'delay' },
@@ -931,7 +936,41 @@ const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unk
     },
     font: (v) => (v === 'sans' ? 'flex' : null),
   },
+  // a mesh's four pools from the colours named (repeating in order), or the tone's own in this theme; the theme itself
+  'mesh-gradient': {
+    c0: (_, own) => meshPool(own, 0),
+    c1: (_, own) => meshPool(own, 1),
+    c2: (_, own) => meshPool(own, 2),
+    c3: (_, own) => meshPool(own, 3),
+    theme: () => (theme === 'dark' ? 'dark' : null),
+  },
+  'halftone-dots': { ink: (v) => (v == null || v === '' ? null : roleToken(String(v))) },
+  'light-sweep': {
+    theme: () => (theme === 'dark' ? 'dark' : null),
+    top: () => (theme === 'dark' ? '{md.sys.color.surface-container}' : null),
+    bottom: () => (theme === 'dark' ? '{md.sys.color.surface-container-lowest}' : null),
+  },
 };
+/** Components whose lists are beats in seconds: sorted, as the stage sorts them. */
+const beatLists = new Set(['dot-field', 'light-sweep']);
+/** A scheme role ("primary") as its colour token; a colour written out stays as it is. */
+const roleToken = (r: string) => (/^(#|rgb)/i.test(r.trim()) ? r.trim() : `{md.sys.color.${r.trim()}}`);
+/** mesh-gradient's pool i, as the stage picks it (component.ts): the named colours in turn, else the tone's in this theme. */
+function meshPool(own: (k: string) => unknown, i: number): string | null {
+  const named = String(own('colors') ?? '')
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const fallback =
+    own('tone') === 'vivid'
+      ? theme === 'dark'
+        ? ['primary-container', 'tertiary-container', 'primary', 'secondary-container']
+        : ['primary', 'tertiary', 'secondary-container', 'primary-container']
+      : ['primary-container', 'tertiary-container', 'secondary-container', 'surface-container-high'];
+  const list = named.length ? named : fallback;
+  const v = roleToken(list[i % list.length]!);
+  return v === roleToken(['primary-container', 'tertiary-container', 'secondary-container', 'surface-container-high'][i]!) ? null : v;
+}
 const GLYPH_SETS: Record<string, string> = {
   latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
   digits: '0123456789',
@@ -965,7 +1004,17 @@ function libraryComponent(
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
       const raw = a(n0, k);
-      const v = Array.isArray(raw) ? raw.map(String) : null;
+      // a list the stage wrote as one comma string ("1.6, 3.2"): its items, numbers in order
+      const items =
+        typeof raw === 'string'
+          ? raw
+              .split(',')
+              .map((x) => x.trim())
+              .filter(Boolean)
+          : raw;
+      const sorted =
+        beatLists.has(tag) && Array.isArray(items) && items.every((x) => Number.isFinite(Number(x))) ? [...items].sort((x, y) => Number(x) - Number(y)) : items;
+      const v = Array.isArray(sorted) ? sorted.map(String) : null;
       if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
       continue;
     }
