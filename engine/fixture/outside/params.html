@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- Parameters into a page (docs/decisions/html-pages.md, sections 2 and 3): the left half follows var(--color) in CSS
+     alone; the right half is a canvas drawn in moga.onFrame from moga.params (a bar `size` px wide in `color`); the
+     label is var(--label) in CSS `content`. The test reads pixels of each. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <script type="application/moga+json">
+      {
+        "params": {
+          "color": { "type": "color", "default": "#6750a4" },
+          "size": { "type": "number", "default": 40, "min": 0, "max": 160 },
+          "label": { "type": "string", "default": "Hello" }
+        }
+      }
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+        font-family: sans-serif;
+      }
+      #css {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 160px;
+        height: 180px;
+        background: var(--color);
+      }
+      #css::after {
+        content: var(--label);
+        color: #fff;
+        font-size: 14px;
+      }
+      canvas {
+        position: absolute;
+        left: 160px;
+        top: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="css"></div>
+    <canvas id="c" width="160" height="180"></canvas>
+    <script>
+      // moga exists from the first script: its parameters can be read while the page sets itself up
+      const ok = typeof moga === 'object' && typeof moga.onFrame === 'function';
+      const g = document.getElementById('c').getContext('2d');
+      moga.onFrame((t, p) => {
+        g.clearRect(0, 0, 160, 180);
+        g.fillStyle = ok ? p.color : '#00ff00';
+        g.fillRect(0, 40, Math.round(p.size), 100);
+      });
+    </script>
+  </body>
+</html>

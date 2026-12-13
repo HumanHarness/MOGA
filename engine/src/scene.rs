@@ -261,7 +261,7 @@ pub enum Item {
     },
     /// A web page drawn by an outside renderer (`crate::outside`) in a w × h box: `src` (an http(s) URL, or an .html
     /// file relative to the project's folder) at `t` seconds into the element's own time, its clock stepping at `fps`,
-    /// `params` its `param:<name>` values at that time.
+    /// `params` its `param:<name>` values at that time, `duration` its own length.
     Outside {
         place: Place,
         w: f64,
@@ -272,7 +272,9 @@ pub enum Item {
         #[serde(default = "thirty")]
         fps: f64,
         #[serde(default)]
-        params: Vec<(String, f64)>,
+        params: Vec<(String, crate::outside::ParamValue)>,
+        #[serde(default)]
+        duration: f64,
     },
     /// Everything up to the matching `pop` is drawn through `matrix` (a, b, c, d, e, f as in CSS `matrix()`), at
     /// `opacity`, and inside the `clip` box (w, h in the pushed space) when there is one: a camera, a group, a nested

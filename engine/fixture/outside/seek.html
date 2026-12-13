@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- A page that defines window.seek (html-pages.md, section 1): it is called with t instead of being stepped. A
+     requestAnimationFrame loop counts the steps it is given: with seek it is given none, so the count stays 0 and the
+     second bar never grows. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+        overflow: hidden;
+      }
+      div {
+        position: absolute;
+        left: 0;
+        height: 60px;
+        background: #ffcc00;
+      }
+      #steps {
+        top: 100px;
+        background: #ff0000;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="at" style="top: 20px"></div>
+    <div id="steps"></div>
+    <script>
+      let steps = 0;
+      const loop = () => {
+        steps++;
+        document.getElementById('steps').style.width = steps * 4 + 'px';
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+      window.seek = (t) => {
+        document.getElementById('at').style.width = Math.round(t * 150) + 'px';
+      };
+    </script>
+  </body>
+</html>

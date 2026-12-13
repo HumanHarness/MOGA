@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- moga.onFrame returning a promise (html-pages.md, section 3): the frame is drawn into an ImageBitmap made
+     asynchronously, then onto the canvas; the export waits for it. Its colour steps with the frame number. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c" width="320" height="180"></canvas>
+    <script>
+      const g = document.getElementById('c').getContext('2d');
+      moga.onFrame(async (t) => {
+        const off = new OffscreenCanvas(320, 180);
+        const o = off.getContext('2d');
+        o.fillStyle = `rgb(${(moga.frame * 4) % 256} 200 ${255 - ((moga.frame * 4) % 256)})`;
+        o.fillRect(0, 0, 320, 180);
+        o.fillStyle = '#fff';
+        o.fillRect(Math.round(t * 140), 60, 40, 60);
+        const bitmap = await createImageBitmap(off);
+        g.drawImage(bitmap, 0, 0);
+      });
+    </script>
+  </body>
+</html>
