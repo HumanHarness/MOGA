@@ -97,6 +97,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const H = cut.h;
     const e = o.encode ?? {};
     if (e.codec === 'prores') throw new Error(say('web.export_no_prores'));
+    if (e.colour && e.colour !== 'sdr') throw new Error(say('web.export_no_colour'));
     // transparency: VP9 in a WebM, the one codec a browser encodes alpha in
     const mp4 = o.alpha ? null : await getFirstEncodableVideoCodec(e.codec === 'h265' ? ['hevc', 'avc'] : ['avc'], { width: W, height: H });
     const codec = mp4 ?? (await getFirstEncodableVideoCodec(o.alpha ? ['vp9'] : ['vp9', 'vp8', 'av1'], { width: W, height: H }));
