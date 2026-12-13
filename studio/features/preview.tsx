@@ -62,6 +62,7 @@ import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { LinearProgress } from '../ui/progress';
 import { layoutDragging } from '../ui/collapse';
 import { StageFrame } from './stage-frame';
+import { tsxShown } from './stage-page';
 import { canvasHover, hovered } from './element-hover';
 import {
   SLOW_MS,
@@ -406,7 +407,8 @@ function Outlines(props: { width: number }) {
   );
 }
 
-const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
+// a composition in TSX is shown by the engine page (stage-page.ts)
+const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem() || tsxShown()));
 /** A tab with nothing to edit: a picture or sound, a text, a market preview; a layer's tab unless its source is asked. */
 const sourceItem = () => docItem() || (composition() && layerSource() ? `composition:${composition()}` : '');
 const still = () => !!((mediaFile() && !soundTab()) || marketOn() || (sourceItem() && (!layerFocus() || layerSource())));

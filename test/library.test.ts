@@ -466,3 +466,13 @@ test('a sound under a composition can be judged as an example, like any element'
   await run('mark_example', { composition: 'teaser', scope: 'element', element: 'swell', verdict: 'bad', note: '太突然', still: false });
   assert.ok((await run('list_examples', {})).some((x: any) => x.address === 'teaser/swell'));
 });
+
+test('the library lists a composition written in TSX beside the project documents', async () => {
+  const local = createContext(tmpProject());
+  fs.writeFileSync(
+    path.join(local.project.dir, 'compositions', 'film.tsx'),
+    'export default (<Composition id="film" width={640} height={360} fps={30} duration={1} />);\n',
+  );
+  const listing = (await registry.run('browse', {}, local)) as { items: { name: string; tsx?: string }[] };
+  assert.equal(listing.items.find((row) => row.name === 'film')?.tsx, 'compositions/film.tsx');
+});
