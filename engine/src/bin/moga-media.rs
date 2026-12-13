@@ -201,13 +201,43 @@ fn upright_rgb(p: &media::Picture) -> Vec<u8> {
                 Layout::Bgra8 => [px[2], px[1], px[0]],
                 // the top byte of each 16-bit channel
                 Layout::Rgba16 => [px[1], px[3], px[5]],
-                // luma only: enough to see the frame
-                Layout::Nv12(_) => [px[0]; 3],
+                Layout::Nv12(m) => nv12_rgb(&pixels, w, h, m, u, v),
             };
             out[(y * sw + x) * 3..(y * sw + x) * 3 + 3].copy_from_slice(&rgb);
         }
     }
     out
+}
+
+/// Pixel (x, y) of an NV12 picture as R′G′B′, as `yuv.wgsl` turns it on the GPU: limited range, chroma sampled
+/// bilinearly between the four pixels it stands for.
+fn nv12_rgb(px: &[u8], w: usize, h: usize, m: media::YuvMatrix, x: usize, y: usize) -> [u8; 3] {
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let uv = &px[w * h..];
+    // chroma sample coordinates of this pixel's centre
+    let (fx, fy) = ((x as f64 + 0.5) / 2.0 - 0.5, (y as f64 + 0.5) / 2.0 - 0.5);
+    let (x0, y0) = (fx.floor(), fy.floor());
+    let (tx, ty) = (fx - x0, fy - y0);
+    let at = |cx: f64, cy: f64, k: usize| {
+        let cx = (cx.max(0.0) as usize).min(cw - 1);
+        let cy = (cy.max(0.0) as usize).min(ch - 1);
+        uv[cy * cw * 2 + cx * 2 + k] as f64
+    };
+    let c = |k| {
+        let top = at(x0, y0, k) * (1.0 - tx) + at(x0 + 1.0, y0, k) * tx;
+        let bottom = at(x0, y0 + 1.0, k) * (1.0 - tx) + at(x0 + 1.0, y0 + 1.0, k) * tx;
+        top * (1.0 - ty) + bottom * ty
+    };
+    let (kr, kb) = match m {
+        media::YuvMatrix::Bt709 => (0.2126, 0.0722),
+        media::YuvMatrix::Bt601 => (0.299, 0.114),
+    };
+    let luma = (px[y * w + x] as f64 - 16.0) / 219.0;
+    let (cb, cr) = ((c(0) - 128.0) / 224.0, (c(1) - 128.0) / 224.0);
+    let r = luma + 2.0 * (1.0 - kr) * cr;
+    let b = luma + 2.0 * (1.0 - kb) * cb;
+    let g = (luma - kr * r - kb * b) / (1.0 - kr - kb);
+    [r, g, b].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 fn psnr(a: &[u8], b: &[u8]) -> f64 {
