@@ -6655,6 +6655,18 @@ impl Comp {
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
+    /// The frame at `t` as the Studio's solo and hide show it ([`crate::boxes::shown`]).
+    pub fn frame_shown(
+        &self,
+        t: f64,
+        solo: &[&str],
+        hidden: &[&str],
+        measure: Option<&Measure>,
+    ) -> Frame {
+        let (frame, marks) = self.marked(t, measure);
+        crate::boxes::shown(frame, &marks, solo, hidden)
+    }
+
     pub fn boxes(
         &self,
         t: f64,
@@ -6680,7 +6692,11 @@ impl Comp {
     }
 
     /// The frame at `t` and the run of items each element drew in it.
-    fn marked(&self, t: f64, measure: Option<&Measure>) -> (Frame, Vec<crate::boxes::Mark>) {
+    pub(crate) fn marked(
+        &self,
+        t: f64,
+        measure: Option<&Measure>,
+    ) -> (Frame, Vec<crate::boxes::Mark>) {
         MARKS.with(|m| *m.borrow_mut() = Some(vec![]));
         let frame = self.sampled(t, measure);
         (
