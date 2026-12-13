@@ -1,6 +1,6 @@
 //! The outside renderer: an offscreen Chromium (CEF, the `cef` crate) per page. On macOS its frames reach wgpu as
-//! IOSurfaces (CEF's shared textures), with no CPU copy of the picture. On Linux CEF paints in software, headless (no
-//! display, no GPU), and each frame's pixels are uploaded into a texture.
+//! IOSurfaces (CEF's shared textures), with no CPU copy of the picture. On Linux and Windows CEF paints in software, and
+//! each frame's pixels are uploaded into a texture; on Linux headless, with no display or GPU.
 //!
 //! The page's clock is virtual: a shim, run in the page before its own scripts, makes requestAnimationFrame, timers,
 //! `performance.now`, `Date` and `Math.random` follow frames the engine sets (`window.__moga.goto(n, fps)`): the page
@@ -286,11 +286,16 @@ fn load() -> Result<PathBuf, String> {
     Ok(fw)
 }
 
-/// The folder of CEF's runtime files (libcef.so, its .pak resources, icudtl.dat, locales/): `$MOGA_CEF_PATH`,
-/// `$CEF_PATH`, the executable's folder or its parent (a test's), or the engine's build-time CEF_PATH. libcef.so itself
-/// is linked: this only names where its resources are.
-#[cfg(target_os = "linux")]
+/// The folder of CEF's runtime files (libcef.so or libcef.dll, its .pak resources, icudtl.dat, locales/):
+/// `$MOGA_CEF_PATH`, `$CEF_PATH`, the executable's folder or its parent (a test's), or the engine's build-time
+/// CEF_PATH. The library itself is linked: this only names where its resources are.
+#[cfg(not(target_os = "macos"))]
 fn load() -> Result<PathBuf, String> {
+    const LIB: &str = if cfg!(windows) {
+        "libcef.dll"
+    } else {
+        "libcef.so"
+    };
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let near = exe.parent().map(Path::to_path_buf);
     let roots = [
@@ -305,7 +310,7 @@ fn load() -> Result<PathBuf, String> {
     let dir = roots
         .into_iter()
         .flatten()
-        .find(|d| d.join("libcef.so").exists() && d.join("icudtl.dat").exists())
+        .find(|d| d.join(LIB).exists() && d.join("icudtl.dat").exists())
         .ok_or("no CEF runtime files next to the executable: build with --features cef (engine/README.md)")?;
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     Ok(dir)
@@ -336,12 +341,15 @@ wrap_app! {
             for s in ["no-startup-window", "noerrdialogs", "use-mock-keychain", "allow-file-access-from-files", "mute-audio", "hide-crash-restore-bubble", "disable-threaded-animation"] {
                 line.append_switch(Some(&s.into()));
             }
-            // no display and no GPU: Chromium's headless platform, painting in software, the same pixels each run
+            // Linux and Windows paint in software (on_paint), the same pixels each run; Linux with no display either,
+            // on Chromium's headless platform
+            #[cfg(not(target_os = "macos"))]
+            for s in ["disable-gpu", "disable-gpu-compositing"] {
+                line.append_switch(Some(&s.into()));
+            }
             #[cfg(target_os = "linux")]
             {
-                for s in ["disable-gpu", "disable-gpu-compositing", "no-zygote"] {
-                    line.append_switch(Some(&s.into()));
-                }
+                line.append_switch(Some(&"no-zygote".into()));
                 line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&"headless".into()));
             }
         }
@@ -668,7 +676,7 @@ wrap_render_handler! {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "macos"))]
 wrap_render_handler! {
     struct Paints { _x: (), }
     impl RenderHandler {
@@ -839,7 +847,7 @@ impl Cef {
             main_bundle_path: path(exe.parent().unwrap_or(Path::new("."))),
             ..settings
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         let settings = Settings {
             resources_dir_path: path(&runtime),
             locales_dir_path: path(&runtime.join("locales")),
@@ -906,7 +914,7 @@ impl Cef {
         let url = self.url(src)?;
         let info = WindowInfo {
             windowless_rendering_enabled: 1,
-            // macOS: IOSurfaces; Linux: a software picture in on_paint
+            // macOS: IOSurfaces; Linux and Windows: a software picture in on_paint
             shared_texture_enabled: cfg!(target_os = "macos") as _,
             external_begin_frame_enabled: 1,
             ..Default::default()

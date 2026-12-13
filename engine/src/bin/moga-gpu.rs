@@ -69,7 +69,10 @@ struct Line {
 
 fn main() {
     // CEF starts its own processes as this executable again
-    #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+    #[cfg(all(
+        feature = "cef",
+        any(target_os = "macos", target_os = "linux", windows)
+    ))]
     if let Some(code) = moga_gpu::outside::cef::subprocess() {
         std::process::exit(code);
     }
@@ -188,7 +191,10 @@ fn run() -> Result<(), String> {
     };
     // a source's pictures, clips and pages are found beside it unless --media says otherwise
     #[cfg_attr(
-        not(all(feature = "cef", any(target_os = "macos", target_os = "linux"))),
+        not(all(
+            feature = "cef",
+            any(target_os = "macos", target_os = "linux", windows)
+        )),
         allow(unused_variables)
     )]
     let project = media_root
@@ -286,7 +292,10 @@ fn run() -> Result<(), String> {
     gpu.output = colour;
     match outside.as_deref() {
         None => {}
-        #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+        #[cfg(all(
+            feature = "cef",
+            any(target_os = "macos", target_os = "linux", windows)
+        ))]
         Some("cef") => {
             gpu.outside = Some(Box::new(moga_gpu::outside::cef::Cef::new(project.clone())?));
         }

@@ -90,6 +90,10 @@ cargo build --release --features cef --bins --manifest-path engine/Cargo.toml
 cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
 ```
 
+Windows works the same way as Linux: a `CEF_PATH` that does not exist yet is downloaded, and `libcef.dll` and its
+files are copied next to the binaries. Building CEF's wrapper there needs cmake, ninja and the MSVC tools (a Developer
+PowerShell). CEF paints in software there for now.
+
 Without `--outside cef` (or the feature) such pages draw nothing, with a note.
 
 What a page may rely on is [html-pages.md](../docs/decisions/html-pages.md): each `param:<name>` attribute reaches it

@@ -400,7 +400,10 @@ fn pct(v: &[f64], p: f64) -> f64 {
 
 fn main() {
     // CEF starts its own processes as this executable again
-    #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+    #[cfg(all(
+        feature = "cef",
+        any(target_os = "macos", target_os = "linux", windows)
+    ))]
     if let Some(code) = moga_gpu::outside::cef::subprocess() {
         std::process::exit(code);
     }
@@ -523,7 +526,10 @@ fn run() -> Result<(), String> {
 
     let outside: Option<Box<dyn moga_gpu::outside::OutsideRenderer>> = match outside.as_deref() {
         None => None,
-        #[cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
+        #[cfg(all(
+            feature = "cef",
+            any(target_os = "macos", target_os = "linux", windows)
+        ))]
         Some("cef") => Some(Box::new(moga_gpu::outside::cef::Cef::new(
             std::path::Path::new(&source)
                 .parent()

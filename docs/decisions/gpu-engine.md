@@ -344,7 +344,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
       size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
       viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
       the marker below it (#1236);
-    - Windows (shared D3D textures, #1232);
+    - Windows' shared D3D textures (#1232): Windows paints in software until then;
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
   for its frame with no wait (`Mode::Preview`), lets them draw together for half the frame interval
@@ -375,6 +375,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 - **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
   GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
   export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
+  Windows takes the same software path for now (#1232): `on_paint`, with no shared D3D texture yet.
   Two fixes came from it, and both platforms take them:
   - a paint that comes after a reload (going back in time) and before the new document loads is of the old document,
     and is not taken;
