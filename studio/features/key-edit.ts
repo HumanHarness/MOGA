@@ -10,16 +10,27 @@ import { untracked } from 'nsh';
 import { scoped, scopedComputed } from '../scope';
 import { playhead, playing } from '../store';
 import { seek } from './feedback';
-import { valueFocus } from './adjusted';
 import { closeOpen, holdOpen, removeOpen, resetOpen } from './held-keys';
-import { filtered, frameOf, momentOf, params, shown, splitAt, stopHere, type Param, type Params } from './params';
+import { filtered, frameOf, keysFocus, momentOf, params, shown, splitAt, stopHere, type Param, type Params } from './params';
+import type { NodeAt } from '../param-data';
 
 /** The keyframe picked out: its element, its value's name and its frame on the composition's clock. */
 export const keyFocus = scoped<{ element: string; name: string; frame: number } | null>(null);
 /** The picked-out keyframe's value open over the row: where it is (the element's composition and id, the value's name
  * and prop, the keyframe's moment from the element's start), what it held as it opened, and `fresh`: the keyframe was
  * just added. */
-export type ValueOpen = { fresh: boolean; composition: string; element: string; name: string; prop: string; t: number; from: unknown };
+export type ValueOpen = {
+  fresh: boolean;
+  composition: string;
+  element: string;
+  name: string;
+  prop: string;
+  t: number;
+  from: unknown;
+  /** a composition in TSX: its file, and where the node's value is in it */
+  tsx?: string;
+  node?: NodeAt;
+};
 export const valueOpen = scoped<ValueOpen | null>(null);
 /** When a press outside last closed the value (ms): the press on its own keyframe that closed it does not open it
  * again. */
@@ -50,7 +61,8 @@ export const ghost = scopedComputed(() => {
 
 const opened = (p: Params, x: Param, t: number, from: unknown, fresh: boolean): ValueOpen => ({
   fresh,
-  composition: valueFocus()?.composition ?? '',
+  composition: keysFocus()?.composition ?? '',
+  ...(p.tsx ? { tsx: p.tsx, node: x.node } : {}),
   element: p.element,
   name: x.name,
   prop: x.prop,

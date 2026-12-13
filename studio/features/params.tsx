@@ -7,15 +7,19 @@
 import { signal, Storage, untracked } from 'nsh';
 import { base, rpc } from '../api';
 import { here, perScope, scoped, scopedComputed } from '../scope';
-import { playhead, playing, tell, timeline } from '../store';
+import { activeTab, playhead, playing, tell, timeline, tsxOpen } from '../store';
+import { t as tr } from 'nsh/i18n';
 import { paramWrites, paramsVersion } from '../timeline-read';
 import { LABELS, type Label } from '../ui/labels';
 import type { RpcInput } from '../../core/operation-rpc.ts';
+import type { TsxEl } from '../../core/tsx-tree.ts';
 import { valueFocus } from './adjusted';
 import { nowOf } from './param-now';
 import { paramLooks, rowFollows, rowPlan } from './param-looks';
 import { aim, answer, dataOf, fail, IDLE, seqOf, sends, type ParamsSync, type Want } from './params-sync';
 import { clampHeight, PLOT_DEFAULT } from './curve-zoom';
+import { editTsx } from './tsx-open';
+import { keyEdit, tsxParams, type KeyAsk } from './tsx-keys';
 
 import type { Params, Param, Stop } from '../param-data';
 export type { Param, Params, ParamType, Stop } from '../param-data';
@@ -112,7 +116,27 @@ function settled(): Promise<void> {
 
 /** The element in front's values and keyframes: its tab's element, asked again when the document changes. The last
  * answer stays while the next one comes. */
-export const params = scopedComputed<Params | null>(() => dataOf(paramsSync()) ?? null);
+export const params = scopedComputed<Params | null>(() => tsxFront() ?? dataOf(paramsSync()) ?? null);
+
+/** A composition in TSX in front (its tab): its node values with keyframes, read from the file's tree as it was last
+ * read or written (tsx-keys.ts), the values of the play bar's keyframe row; null in any other tab. Worked out as
+ * `params` reads it, which keeps it until the tree changes. */
+const tsxFront = (): Params | null => {
+  const o = activeTab()?.kind === 'tsx' ? tsxOpen() : null;
+  return o ? tsxParams(o.path, o.tree) : null;
+};
+
+/** What the keyframe row's values belong to and its changes are made on: the element in front (valueFocus), or a
+ * composition in TSX in front, by its file. */
+export const keysFocus = scopedComputed<Target | null>(
+  () => {
+    const f = valueFocus();
+    if (f) return { composition: f.composition, layer: f.layer };
+    const path = activeTab()?.kind === 'tsx' ? tsxOpen()?.path : undefined;
+    return path ? { composition: '', layer: path, tsx: path } : null;
+  },
+  { equals: (a, b) => a === b || (!!a && !!b && a.composition === b.composition && a.layer === b.layer && a.tsx === b.tsx) },
+);
 
 export const frameOf = (t: number, fps: number) => Math.round(t * fps);
 /** The playhead, as a moment of the element (seconds from its start, on a whole frame). */
@@ -178,7 +202,7 @@ export const filtered = scopedComputed(() => {
  * value's, or every value's. */
 export const marks = scopedComputed(() => {
   const p = params();
-  if (!p || !valueFocus()) return [];
+  if (!p || !keysFocus()) return [];
   const only = filtered();
   return keyed(p)
     .filter((x) => !only || x.name === only)
@@ -190,7 +214,7 @@ export const marks = scopedComputed(() => {
 const NO_PLAN = rowPlan([], null, 30);
 export const rowPlanned = scopedComputed(() => {
   const p = params();
-  if (!p || !valueFocus()) return NO_PLAN;
+  if (!p || !keysFocus()) return NO_PLAN;
   return rowPlan(
     keyed(p).map((x) => ({ name: x.name, ts: x.stops!.map((s) => p.start + s.t) })),
     filtered(),
@@ -278,15 +302,16 @@ export function stored(p: Params, x: Param): unknown {
   return stopHere(p, x)?.v ?? now()?.[x.name] ?? x.stops[0]!.v;
 }
 
-/** The element a change is made on: its composition and id. */
-export type Target = { composition: string; layer: string };
+/** The element a change is made on: its composition and id; for a composition in TSX, its file (`tsx`, also its id). */
+export type Target = { composition: string; layer: string; tsx?: string };
 /** One change through set_param on `f` (the element in front unless named), then the answer asked for again at once (a
  * new version of the values here, so nothing shows the old value in between). `name` is the value drawn as being set
  * meanwhile. Resolves true once written and read again, false when it failed (said). */
-function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, name: string, v?: unknown, f: Target | null = valueFocus()): Promise<boolean> {
+function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, name: string, v?: unknown, f: Target | null = keysFocus()): Promise<boolean> {
   if (!f) return Promise.resolve(false);
   const w = here();
   if (v !== undefined) draft.set({ ...draft(), [name]: v });
+  if (f.tsx) return changeTsx(f.tsx, input, name, v);
   const at = { composition: f.composition, element: f.layer };
   return rpc('set_param', { ...at, ...input }, w)
     .then(() =>
@@ -308,6 +333,35 @@ function change(input: Omit<RpcInput<'set_param'>, 'composition' | 'element'>, n
         return false;
       }),
     );
+}
+
+/** One change of a node value's keyframes in a composition in TSX: worked out on its keyframe list (tsx-keys.ts
+ * keyEdit) and written with write_tsx_nodes (tsx-open.ts editTsx), which says in the tab column that it is writing and
+ * why it was refused; a change the list cannot take is said here, with why, and nothing is written. */
+function changeTsx(path: string, input: KeyAsk & { name?: string }, name: string, v: unknown): Promise<boolean> {
+  const p = untracked(params);
+  const at = p?.tsx === path ? p.params.find((y) => y.name === (input.name ?? name))?.node : undefined;
+  const root = untracked(tsxOpen)?.tree.root;
+  const src = at && root ? findNode(root, at.layer, at.node)?.attrs[at.attr] : undefined;
+  const done = (ok: boolean) => {
+    undraftIf(name, v);
+    return ok;
+  };
+  const r = at && src !== undefined ? keyEdit(src, input, p!.fps) : ({ refused: 'not_keyed' } as const);
+  if ('refused' in r) {
+    tell(tr(`preview.tsx_key_refused.${r.refused}`));
+    return Promise.resolve(done(false));
+  }
+  if (r.src === src) return Promise.resolve(done(true));
+  return editTsx({ layer: at!.layer, edit: { edit: 'value', node: at!.node, attr: at!.attr, value: r.src } }).then(done);
+}
+function findNode(els: TsxEl[], layer: string, node: string): TsxEl | undefined {
+  for (const e of els) {
+    if (e.tag === 'Layer' && e.id === layer) return e.children.find((c) => c.id === node);
+    const inner = findNode(e.children, layer, node);
+    if (inner) return inner;
+  }
+  return undefined;
 }
 
 /** Sets a value: where it rests, or for one with keyframes its keyframe at the playhead. `key` starts keyframes on one

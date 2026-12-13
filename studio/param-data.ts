@@ -1,6 +1,14 @@
 import type { ElementParams } from '../core/operation-rpc.ts';
 
 export type { ParamType, Stop } from '../core/params.ts';
-export type Param = ElementParams['params'][number];
-/** The inspector reads the full operation result, with its keyframe list. */
-export type Params = ElementParams & { keys: NonNullable<ElementParams['keys']> };
+/** A node's value in a composition written in TSX (docs/decisions/nodes.md TB8): where it is in its file. */
+export type NodeAt = { layer: string; node: string; attr: string };
+/** One value: an element's (element_params), or a node's in a composition in TSX, with where it is (`node`). */
+export type Param = ElementParams['params'][number] & { node?: NodeAt };
+/** The inspector reads the full operation result, with its keyframe list. A composition in TSX's node values with
+ * keyframes (features/tsx-keys.ts) come as one, with the file's path in `tsx`. */
+export type Params = Omit<ElementParams, 'params'> & {
+  params: Param[];
+  keys: NonNullable<ElementParams['keys']>;
+  tsx?: string;
+};
