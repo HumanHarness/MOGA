@@ -785,8 +785,20 @@ fn drop_broken(nodes: &mut Vec<Node>, broken: &std::collections::HashSet<String>
 fn takes_in(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+        Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor
+            | Kind::Morph
+            | Kind::Repeat
+            | Kind::Row
+            | Kind::Column
     )
+}
+
+/// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
+fn takes_drawn(kind: Kind) -> bool {
+    matches!(kind, Kind::Repeat | Kind::Row | Kind::Column)
 }
 
 fn has_attr(e: &JSXElement, name: &str) -> bool {
@@ -797,8 +809,9 @@ fn has_attr(e: &JSXElement, name: &str) -> bool {
 }
 
 impl Compiler<'_, '_> {
-    /// A path operation's inputs, when it names them (`in={[ref("ring"), ref("bar")]}`): each a Path written above it in
-    /// its layer, as many as it takes. `None` when it has no `in` (its children are its inputs, the older form).
+    /// A node's inputs, when it names them (`in={[ref("ring"), ref("bar")]}`): each written above it in its layer, as
+    /// many as it takes; a path operation's each a Path, a copy's or a layout's anything drawn, in order. `None` when it
+    /// has no `in` (its children are its inputs, the older form).
     fn inputs(&mut self, el: &JSXElement, kind: Kind, tag: &str, id: &str) -> Option<Vec<Node>> {
         if !takes_in(kind) {
             return None;
@@ -838,7 +851,7 @@ impl Compiler<'_, '_> {
         let mut taken = vec![];
         for (r, span) in &refs {
             match self.read.iter().find(|n| n.id == *r) {
-                Some(n) if !n.is_path() => self.error(
+                Some(n) if !takes_drawn(kind) && !n.is_path() => self.error(
                     "node-type",
                     &format!("<{tag}> `{id}` takes Paths; `{r}` is not one"),
                     *span,
@@ -857,6 +870,16 @@ impl Compiler<'_, '_> {
         let (least, most, says) = match kind {
             Kind::Subtract => (2, usize::MAX, "two or more Paths: the first minus the rest"),
             Kind::Morph => (2, 2, "exactly two Paths: from and to"),
+            Kind::Repeat => (
+                1,
+                usize::MAX,
+                "one or more nodes: what each copy draws, in order",
+            ),
+            Kind::Row | Kind::Column => (
+                1,
+                usize::MAX,
+                "one or more nodes: what it lays out, in order",
+            ),
             _ => (1, usize::MAX, "one or more Paths"),
         };
         if n < least || n > most {
@@ -9131,6 +9154,79 @@ mod tests {
         );
     }
 
+    /// A copy and a layout name what they take, in order, and draw as the forms that nest it, at three times.
+    #[test]
+    fn a_repeat_or_a_row_named_by_ref_draws_as_the_one_that_nests_them() {
+        for (open, close) in [
+            (
+                "<Repeat id=\"copies\" count={4} gap={(t) => 40 + t * 20}",
+                "</Repeat>",
+            ),
+            ("<Row id=\"copies\" gap={12}", "</Row>"),
+            ("<Column id=\"copies\" gap={8}", "</Column>"),
+        ] {
+            let kids = "<Ellipse id=\"dot\" w={(t, i) => 10 + i * 4} h={10} fill=\"#f5a524\" />\n      <Text id=\"word\" text=\"hi\" size={14} />";
+            let refs = compile(&layer_drawing(
+                &format!("      {kids}\n      {open} in={{[ref(\"dot\"), ref(\"word\")]}} />"),
+                "ref(\"copies\")",
+            ));
+            assert!(
+                refs.diagnostics.is_empty(),
+                "{open}: {:?}",
+                refs.diagnostics
+            );
+            let nested = compile(&layer_drawing(
+                &format!("      {open}>\n      {kids}\n      {close}"),
+                "ref(\"copies\")",
+            ));
+            assert!(
+                nested.diagnostics.is_empty(),
+                "{open}: {:?}",
+                nested.diagnostics
+            );
+            let (a, b) = (refs.comp.unwrap(), nested.comp.unwrap());
+            assert!(
+                a.frame(0.5).items.len() >= 4,
+                "{open}: {:?}",
+                a.frame(0.5).items
+            );
+            for t in [0.0, 0.5, 1.5] {
+                assert_eq!(
+                    format!("{:?}", a.frame(t).items),
+                    format!("{:?}", b.frame(t).items),
+                    "{open} at {t}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_or_a_layout_takes_one_or_more_nodes_of_any_kind() {
+        let none = compile(&layer_drawing(
+            "      <Rect id=\"a\" w={4} h={4} fill=\"#000\" />\n      <Row id=\"r\" in={[]} />",
+            "ref(\"r\"), ref(\"a\")",
+        ));
+        assert!(
+            codes(&none).contains(&"node-arity"),
+            "{:?}",
+            none.diagnostics
+        );
+        let text = compile(&layer_drawing(
+            "      <Text id=\"w\" text=\"hi\" />\n      <Repeat id=\"r\" count={3} in={ref(\"w\")} />",
+            "ref(\"r\")",
+        ));
+        assert!(text.diagnostics.is_empty(), "{:?}", text.diagnostics);
+        let order = compile(&layer_drawing(
+            "      <Column id=\"c\" in={ref(\"w\")} />\n      <Text id=\"w\" text=\"hi\" />",
+            "ref(\"c\")",
+        ));
+        assert!(
+            codes(&order).contains(&"node-order"),
+            "{:?}",
+            order.diagnostics
+        );
+    }
+
     #[test]
     fn a_node_another_takes_is_not_unused_and_draws_through_it() {
         let out = compile(&layer_drawing(
@@ -9229,7 +9325,7 @@ mod tests {
         let out = compile(&broken);
         assert_eq!(out.errors(), 1, "{:?}", out.diagnostics);
         let comp = out.comp.expect("the rest still draws");
-        assert_eq!(comp.nodes.len(), 1, "the broken layer is left out");
+        assert_eq!(comp.nodes.len(), 2, "the broken layer is left out");
         // the other layer draws as it does with the broken one gone
         let start = fixture.find("    <Layer id=\"badge\"").unwrap();
         let end = start + fixture[start..].find("</Layer>\n").unwrap() + "</Layer>\n".len();
@@ -9255,7 +9351,7 @@ mod tests {
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         let c = out.comp.unwrap();
         let drawn: Vec<usize> = c.nodes.iter().map(|n| n.children.len()).collect();
-        assert_eq!(drawn, [3, 2]);
+        assert_eq!(drawn, [3, 2, 1]);
     }
 
     #[test]

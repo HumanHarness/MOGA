@@ -24,5 +24,13 @@ export default (
       <Draw id="title-draw" in={[ref('plate'), ref('words')]} />
       <Output id="title-out" in={ref('title-draw')} />
     </Layer>
+    <Layer id="dots" x={640} y={600}>
+      <Ellipse id="dot" w={(t, i) => 14 + i * 4} h={(t, i) => 14 + i * 4} fill="#6b4f8a" />
+      <Repeat id="copies" count={5} gap={(t) => 28 + t * 4} in={ref('dot')} />
+      <Text id="label" text="copies, laid out" size={24} color="#2a3a6a" />
+      <Row id="line" gap={24} in={[ref('copies'), ref('label')]} />
+      <Draw id="dots-draw" in={[ref('line')]} />
+      <Output id="dots-out" in={ref('dots-draw')} />
+    </Layer>
   </Composition>
 );

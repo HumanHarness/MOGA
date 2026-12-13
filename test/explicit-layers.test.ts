@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree, type TsxEl } from '../core/tsx-tree.ts';
-import { broken, refsOf, takesIn } from '../core/node-edits.ts';
+import { broken, refsOf, takesAny, takesIn } from '../core/node-edits.ts';
 import { becomesLayer, explicitLayers } from '../engine/explicit.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -24,7 +24,7 @@ const engineTsx = () =>
 
 const file = (body: string) => `export default (\n  <Composition id="c" width={100} height={100} fps={30} duration={1}>\n${body}\n  </Composition>\n);\n`;
 /** Every element, not looking inside a layer or a path operation (what is there is left as it is). */
-const els = (es: TsxEl[]): TsxEl[] => es.flatMap((e) => [e, ...(e.tag === 'Layer' || takesIn(e.tag) ? [] : els(e.children))]);
+const els = (es: TsxEl[]): TsxEl[] => es.flatMap((e) => [e, ...(e.tag === 'Layer' || (takesIn(e.tag) && !takesAny(e.tag)) ? [] : els(e.children))]);
 const explicit = (src: string) => explicitLayers(parseTsx(file(src))).root[0]!.children;
 
 test('a group of shapes becomes a layer: Draw lists its children in order, Output shows Draw, its own values kept', () => {
@@ -69,6 +69,23 @@ test("a path operation's nested inputs are written above it and named in its in,
   assert.deepEqual(refsOf(by('g-draw').attrs.in), ['cut']);
   assert.ok(l!.children.every((c) => !c.children.length));
   assert.deepEqual(broken(l!), []);
+});
+
+test('a copy or a layout names what it takes in `in`, in order, and may take text', () => {
+  const [l] = explicit(
+    '    <Group id="g">\n      <Row id="row" gap={8}>\n        <Rect id="a" w={4} fill="#f00" />\n        <Text id="t" text="hi" />\n      </Row>\n    </Group>',
+  );
+  assert.equal(l!.tag, 'Layer');
+  assert.deepEqual(
+    l!.children.map((c) => c.id),
+    ['a', 't', 'row', 'g-draw', 'g-out'],
+  );
+  assert.deepEqual(refsOf(l!.children[2]!.attrs.in), ['a', 't']);
+  assert.deepEqual(refsOf(l!.children[3]!.attrs.in), ['row']);
+  assert.deepEqual(broken(l!), []);
+  // a row outside a group: the groups of shapes it holds still become layers
+  const [row] = explicit('    <Row id="r"><Group id="h"><Rect id="a" fill="#f00" /></Group></Row>');
+  assert.equal(row!.children[0]!.tag, 'Layer');
 });
 
 test("a nested input with the id of one of the group's own nodes is given another; theirs never change", () => {
