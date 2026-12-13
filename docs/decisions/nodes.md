@@ -421,7 +421,8 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
   which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
   what each is (drawn, used, unused) and a node's values by kind (`studio/features/tsx-values.ts`): a number with its
-  ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead, a
+  ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead (the engine's, `valuesAt`, asked for the playhead, the file's revision and the open nodes;
+  straight between keyframes only where the engine has none), a
   colour, a switch, a text, a wire's nodes, and anything else as its source. A number or a colour is held under the
   hand (`held-tsx.ts`, the held-value module): tuned on the stage, written once as it is let go. Checks:
   `test/tsx-open.test.ts` (a monkey: answers late and out of order, the file changed by others, tabs switched),
@@ -432,6 +433,22 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
 - **Then (TB8).** The keyframe row over the play bar takes node values: a chip per value with keyframes, its keyframes
   drawn in its colour and dragged to move them (`move_keyframes { node }`), a press taking the playhead there; changing
   a keyed value at the playhead adds a keyframe there from every view.
+
+  Done: in a composition in TSX's tab the row's values are the file's node values written as keyframe lists, each
+  named `node/attr` (`studio/features/tsx-keys.ts` `tsxParams`, read from the tree as last read or written, in the
+  shape of an element's values, so the row, its chips, its popover and its drags are the element tab's own). What the
+  row does to one (set a keyframe, make one, move it, ease it, take it away, add one where the value already is) is
+  worked out on that list (`keyEdit`) and written with `write_tsx_nodes` as the value's source, through the same state
+  machine as the column's edits; what the list cannot take is refused with why and nothing is written: another
+  keyframe already on that frame, an ease that is not a name, token or four numbers, a keyframe added on an eased
+  stretch (only a straight one keeps the motion exactly), smoothing (not offered for nodes yet). The last keyframe
+  taken away leaves the value resting at it (`N6`). Held keyframes draw on the stage by node and attribute. Checks:
+  `test/tsx-keys.test.ts` (the values read from every fixture; each change and refusal; a monkey: a refusal changes
+  nothing, keyframes stay one per frame and at least one, a move or an ease changes no value, a split changes no
+  moment of a straight motion) and `studio/test/tsx-keys.test.tsx` (the chip, a press taking the playhead, a drag
+  written to the file, light and dark). Still to come: a value of a layer's own tag (its `opacity`, its transform) on
+  the row, and the curve area under it for node values.
+
 - **Then (TB9).** The timeline opens a layer into its nodes and a node into its values (a key row each), with the
   timeline's picks, drags and popovers reaching `node`. Checks: the timeline's monkey and TLC configs run with node rows.
 - **Then (TB10).** The graph view, reading: a panel beside the timeline drawing the picked layer's boxes at their

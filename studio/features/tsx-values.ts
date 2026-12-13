@@ -4,7 +4,11 @@
 // edited as source. Keyframes are worked out here at the playhead (straight between them) until the engine answers a
 // value at a time itself (engine.valueAt). Pure.
 
-export type Stop = { at: number; value: number | string; ease?: string };
+/** A keyframe as the file writes it: its time, its value, and the curve into it (a name such as `'out'` or a token,
+ * or a cubic bezier's four numbers). */
+export type Stop = { at: number; value: number | string; ease?: string | number[] };
+
+const isEase = (e: unknown) => e === undefined || typeof e === 'string' || (Array.isArray(e) && e.length === 4 && e.every((n) => typeof n === 'number'));
 
 export type Value =
   | { kind: 'number'; n: number }
@@ -35,7 +39,7 @@ export function stopsOf(src: string): Stop[] | null {
         typeof s === 'object' &&
         typeof (s as Stop).at === 'number' &&
         (typeof (s as Stop).value === 'number' || typeof (s as Stop).value === 'string') &&
-        ((s as Stop).ease === undefined || typeof (s as Stop).ease === 'string') &&
+        isEase((s as Stop).ease) &&
         Object.keys(s).every((k) => k === 'at' || k === 'value' || k === 'ease'),
     );
     return ok ? (v as Stop[]) : null;
@@ -64,6 +68,9 @@ export function valueOf(src: string): Value {
   return { kind: 'source', src };
 }
 
+const easeSource = (e: Stop['ease']) =>
+  e === undefined ? '' : Array.isArray(e) ? `, ease: [${e.map((n) => +n.toFixed(6)).join(', ')}]` : `, ease: '${e.replace(/'/g, "\\'")}'`;
+
 /** A value of a kind written back as source text. */
 export function sourceOf(v: Value): string {
   switch (v.kind) {
@@ -79,7 +86,7 @@ export function sourceOf(v: Value): string {
       return `{[${v.stops
         .map(
           (s) =>
-            `{ at: ${+s.at.toFixed(6)}, value: ${typeof s.value === 'number' ? +s.value.toFixed(6) : `'${s.value.replace(/'/g, "\\'")}'`}${s.ease ? `, ease: '${s.ease}'` : ''} }`,
+            `{ at: ${+s.at.toFixed(6)}, value: ${typeof s.value === 'number' ? +s.value.toFixed(6) : `'${s.value.replace(/'/g, "\\'")}'`}${easeSource(s.ease)} }`,
         )
         .join(', ')}]}`;
     case 'ref':

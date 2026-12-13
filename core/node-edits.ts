@@ -206,7 +206,8 @@ export function setValue(layer: TsxEl, id: string, attr: string, src: string | n
   const at = layer.children.findIndex((c) => c.id === id && !WIRES.has(c.tag));
   if (at < 0) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
   if (WIRING.has(attr)) return refuse(`\`${attr}\` is a wire: link or unlink the nodes`);
-  if (!/^[A-Za-z_][\w]*$/.test(attr)) return refuse(`\`${attr}\` is not a value's name`);
+  // a name, or a namespaced one (`param:speed`, an Html page's parameter: docs/decisions/html-pages.md)
+  if (!/^(?:[A-Za-z_]\w*:)?[A-Za-z_][\w-]*$/.test(attr)) return refuse(`\`${attr}\` is not a value's name`);
   const n = layer.children[at]!;
   const attrs = { ...n.attrs };
   if (src === null) delete attrs[attr];

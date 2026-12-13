@@ -3,7 +3,7 @@
 // when a TSX tab comes in front, closes it when another does, and has it read again when the project changes.
 // tsxOpen is what the preview and the tab column read: the file, its tree, and the revision the preview reloads on
 // (it goes up only after the file was written).
-import type { TsxTree } from '../../core/tsx-tree.ts';
+import { formatOf, type TsxTree } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
 import { CLOSED, step, type LayerEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
@@ -14,6 +14,13 @@ export const tsxState = scoped<TsxState>(CLOSED);
 export const tsxOpen = scopedComputed((): { path: string; tree: TsxTree; revision: number } | null => {
   const s = tsxState();
   return s.path && s.tree ? { path: s.path, tree: s.tree, revision: s.revision } : null;
+});
+
+/** The composition in TSX's own format (core/tsx-tree.ts `formatOf`): what the play bar runs over while no timeline is
+ * read for it. */
+export const tsxFormat = scopedComputed(() => {
+  const t = tsxOpen()?.tree;
+  return t ? formatOf(t) : null;
 });
 
 /** Who waits for each edit made, in the order they were made: told true once it is written, false once refused. */

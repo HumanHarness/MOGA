@@ -1,0 +1,181 @@
+// The keyframes of a composition in TSX on the play bar's keyframe row (studio/features/tsx-keys.ts, docs/decisions/
+// nodes.md TB8): the file's node values with keyframes are the row's values, and what the row does to one is written
+// back as its source or refused with why. A monkey asks the row's changes at random of random keyframe lists: a
+// refusal changes nothing, a change keeps every keyframe on its own frame, a value with keyframes keeps at least one
+// (N6), a move or an ease changes no value, and a keyframe added where the value already is (split) changes no moment
+// of the motion. Seeded: SEED=7 replays one; SEEDS=500 for a longer run.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { keyEdit, tsxParams, type KeyAsk } from '../studio/features/tsx-keys.ts';
+import { sourceOf, valueAt, valueOf, type Stop } from '../studio/features/tsx-values.ts';
+
+const FILE = `export default (
+  <Composition id="keys" width={640} height={360} fps={30} duration={4}>
+    <Layer id="card">
+      <Rect id="bar" w={[{ at: 0, value: 40 }, { at: 1, value: 200, ease: 'out' }]} h={80} fill="#2a3a6a" />
+      <Ellipse id="dot" w={[{ at: 0.5, value: 20 }]} h={20} fill={[{ at: 0, value: '#ffffff' }, { at: 2, value: '#f5a524' }]} />
+      <Draw id="draw" in={[ref('bar'), ref('dot')]} />
+      <Output id="out" in={ref('draw')} />
+    </Layer>
+  </Composition>
+);
+`;
+
+test("the file's node values with keyframes are the row's values, by node/attr", () => {
+  const p = tsxParams('compositions/keys.tsx', parseTsx(FILE));
+  assert.equal(p.tsx, 'compositions/keys.tsx');
+  assert.equal(p.fps, 30);
+  assert.equal(p.end, 4);
+  assert.deepEqual(
+    p.params.map((x) => [x.name, x.type, x.stops!.length]),
+    [
+      ['bar/w', 'number', 2],
+      ['dot/w', 'number', 1],
+      ['dot/fill', 'color', 2],
+    ],
+  );
+  assert.deepEqual(p.params[0]!.node, {
+    layer: 'card',
+    node: 'bar',
+    attr: 'w',
+  });
+  assert.deepEqual(p.params[0]!.stops![1], { t: 1, v: 200, ease: 'out' });
+  // the moments any of them has a keyframe at
+  assert.deepEqual(
+    p.keys.map((k) => k.t),
+    [0, 0.5, 1, 2],
+  );
+});
+
+test("every fixture's keyed node values are read", () => {
+  const dir = path.resolve(import.meta.dirname, '../engine/fixture/source');
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.tsx'))) {
+    const p = tsxParams(f, parseTsx(fs.readFileSync(path.join(dir, f), 'utf8')));
+    for (const x of p.params) assert.ok(x.stops!.length > 0 && x.node, `${f} ${x.name}`);
+  }
+});
+
+const keys = (src: string) => {
+  const v = valueOf(src);
+  assert.equal(v.kind, 'keys', src);
+  return (v as { stops: Stop[] }).stops;
+};
+const W = "{[{ at: 0, value: 40 }, { at: 1, value: 200, ease: 'out' }]}";
+
+test('a keyframe set, made, moved, eased and taken away', () => {
+  const ok = (r: ReturnType<typeof keyEdit>) => {
+    assert.ok('src' in r, JSON.stringify(r));
+    return r.src;
+  };
+  assert.deepEqual(keys(ok(keyEdit(W, { t: 1, value: 120 }, 30)))[1], {
+    at: 1,
+    value: 120,
+    ease: 'out',
+  });
+  assert.deepEqual(
+    keys(ok(keyEdit(W, { t: 0.5, value: 90 }, 30))).map((s) => s.at),
+    [0, 0.5, 1],
+  );
+  assert.deepEqual(keys(ok(keyEdit(W, { t: 1, to: 2 }, 30)))[1], {
+    at: 2,
+    value: 200,
+    ease: 'out',
+  });
+  assert.deepEqual(keys(ok(keyEdit(W, { t: 1, ease: [0.2, 0, 0, 1] }, 30)))[1]!.ease, [0.2, 0, 0, 1]);
+  assert.deepEqual(
+    keys(ok(keyEdit(W, { ts: [0, 1], ease: 'linear' }, 30))).map((s) => s.ease),
+    ['linear', 'linear'],
+  );
+  assert.equal(keys(ok(keyEdit(W, { t: 0, remove: true }, 30))).length, 1);
+  // the last keyframe going leaves the value resting at it
+  assert.equal(ok(keyEdit('{[{ at: 0.5, value: 20 }]}', { t: 0.5, remove: true }, 30)), '{20}');
+  assert.equal(ok(keyEdit("{[{ at: 0, value: '#ffffff' }]}", { t: 0, remove: true }, 30)), '"#ffffff"');
+  // on a whole frame: 0.51 s at 30 fps is frame 15
+  assert.equal(keys(ok(keyEdit(W, { t: 0.51, value: 1 }, 30)))[1]!.at, 0.5);
+});
+
+test('what the list cannot take is refused with why', () => {
+  assert.deepEqual(keyEdit('{120}', { t: 0, value: 1 }, 30), {
+    refused: 'not_keyed',
+  });
+  assert.deepEqual(keyEdit(W, { t: 0.5, remove: true }, 30), {
+    refused: 'no_key',
+  });
+  assert.deepEqual(keyEdit(W, { t: 0, to: 1 }, 30), { refused: 'taken' });
+  assert.deepEqual(keyEdit(W, { t: 0.5, split: true }, 30), {
+    refused: 'eased_split',
+  });
+  assert.deepEqual(keyEdit(W, { t: 0, value: 'red' }, 30), {
+    refused: 'bad_value',
+  });
+  assert.deepEqual(keyEdit(W, { t: 0, ease: { bounce: 1 } }, 30), {
+    refused: 'bad_ease',
+  });
+  assert.deepEqual(keyEdit(W, { fit: { from: 0, to: 1, count: 2 } }, 30), {
+    refused: 'no_fit',
+  });
+});
+
+const SEEDS = Number(process.env.SEEDS ?? 60);
+const ONLY = process.env.SEED === undefined ? undefined : Number(process.env.SEED);
+
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 2 ** 32;
+  };
+}
+
+test('monkey: refusals change nothing, keyframes stay one per frame, at least one, and split keeps the motion', () => {
+  const fps = 30;
+  for (let seed = 1; seed <= SEEDS; seed++) {
+    if (ONLY !== undefined && seed !== ONLY) continue;
+    const r = rng(seed);
+    const frameT = () => Math.floor(r() * 90) / fps;
+    let stops: Stop[] = [{ at: frameT(), value: Math.round(r() * 100) }];
+    for (let step = 0; step < 80; step++) {
+      const src = sourceOf({ kind: 'keys', stops, numeric: true });
+      const pick = stops[Math.floor(r() * stops.length)]!.at;
+      const asks: KeyAsk[] = [
+        { t: frameT(), value: Math.round(r() * 100) },
+        { t: pick, value: Math.round(r() * 100) },
+        { t: pick, to: frameT() },
+        { t: pick, ease: r() < 0.5 ? 'out' : [0.2, 0, 0, 1] },
+        { t: r() < 0.7 ? pick : frameT(), remove: true },
+        { t: frameT(), split: true },
+        { ts: [pick], ease: 'linear' },
+        { t: pick, ease: 7 },
+      ];
+      const ask = asks[Math.floor(r() * asks.length)]!;
+      const out = keyEdit(src, ask, fps);
+      const at = `seed ${seed} step ${step} ${JSON.stringify(ask)} on ${src}`;
+      if ('refused' in out) continue; // nothing written: stops stay as they were
+      const v = valueOf(out.src);
+      if (v.kind === 'number') {
+        assert.ok(ask.remove && stops.length === 1, at);
+        stops = [{ at: frameT(), value: v.n }];
+        continue;
+      }
+      assert.equal(v.kind, 'keys', at);
+      const next = (v as { stops: Stop[] }).stops;
+      assert.ok(next.length >= 1, at);
+      const frames = next.map((s) => Math.round(s.at * fps));
+      assert.equal(new Set(frames).size, frames.length, `two keyframes on one frame: ${at}`);
+      assert.deepEqual(
+        frames,
+        [...frames].sort((a, b) => a - b),
+        at,
+      );
+      if (ask.to !== undefined || ask.ease !== undefined) assert.deepEqual(next.map((s) => s.value).sort(), stops.map((s) => s.value).sort(), at);
+      if (ask.split && stops.every((s) => s.ease === undefined))
+        for (let f = 0; f <= 90; f++) assert.ok(Math.abs(valueAt(next, f / fps) - valueAt(stops, f / fps)) < 1e-4, `split moved frame ${f}: ${at}`);
+      stops = next;
+    }
+  }
+});
