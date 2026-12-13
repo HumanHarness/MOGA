@@ -5,6 +5,7 @@
 // centre, uncropped and from 0 s (each test undoes its two edits): nsh test --target web test/crop-trim.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 for (const colorScheme of ['light', 'dark'] as const)
@@ -26,6 +27,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.submit('id:clock');
     await app.wait(400);
     await app.drag('id:inspector', { x: 0, y: 0 });
+    await openWords(app);
     await app.waitFor('id:toolbar-crop', { timeout: 5000 });
     await app.waitFor('id:trim-start', { timeout: 5000 });
     await app.press('id:toolbar-crop');

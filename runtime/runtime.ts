@@ -612,7 +612,7 @@ type Theme = 'light' | 'dark';
   /** video layers whose frame was not decoded yet in the last frame painted */
   let held = 0;
   /** Plays from time t; onFrame hears each frame painted, and the end (null). Resolves once the clock has started. */
-  async function play(from: number, onFrame?: (t: number | null) => void) {
+  async function play(from: number, onFrame?: (t: number | null, live?: boolean) => void) {
     stopClock();
     clearTimeout(idle);
     const gen = ++playGen;
@@ -651,7 +651,7 @@ type Theme = 'light' | 'dark';
         last = n;
         // a baked stretch draws its pictures over the page, which is not painted meanwhile (runtime/baked.ts)
         previewFrame(n / fps);
-        onFrame?.(n / fps);
+        onFrame?.(n / fps, !baked.visible());
       }
     };
     requestAnimationFrame(step);

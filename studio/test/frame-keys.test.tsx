@@ -3,6 +3,7 @@
 // key. nsh test --target web test/frame-keys.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const chips = 'id:composer >> id:draft-chip';
@@ -28,6 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`frame-keys-hint-${colorScheme}`));
     // off the field: C comments on the composition shown, whole (no element picked)
     await app.keyboard.press('c');
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:level-composition', { timeout: 5000 });
     expect(app.shows('id:toolbar-range')).toBe(true);

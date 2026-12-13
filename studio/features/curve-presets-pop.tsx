@@ -18,9 +18,8 @@ import { Slider } from '../ui/scrub';
 import { POINTER } from '../ui/cursors';
 import type { RpcResults } from '../../core/operation-rpc.ts';
 import type { Tokens } from '../../core/types.ts';
-import { valueFocus } from './adjusted';
 import { reloadTokens, tokenList } from './choices';
-import { easeStops } from './params';
+import { easeStops, type Target } from './params';
 import { progressAt, specInto, type CurveStop } from './curve-maths';
 import { asOwn, asToken, CURVE_GROUPS, DRAFT_SPRING, easeRef, sameEase, type CurvePreset } from './curve-presets';
 
@@ -44,7 +43,13 @@ function keepWrite(result: RpcResults['curve_presets']) {
 }
 
 /** `name`: the value whose keyframes it eases; `stops` its keyframes, `active` the ones edited. */
-export function CurvePresets(props: { name: () => string | null; stops: () => CurveStop[]; active: () => number[]; tokens: () => Tokens }) {
+export function CurvePresets(props: {
+  name: () => string | null;
+  target: () => Target | null;
+  stops: () => CurveStop[];
+  active: () => number[];
+  tokens: () => Tokens;
+}) {
   const w = here();
   const open = signal(false);
   const name = signal('');
@@ -62,11 +67,12 @@ export function CurvePresets(props: { name: () => string | null; stops: () => Cu
       n,
       props.active().map((i) => props.stops()[i]!.t),
       ease,
+      props.target(),
     );
   };
   /** The project's own ease tokens. */
   const own = computed(() =>
-    (tokenList(valueFocus()?.composition ?? '') ?? [])
+    (tokenList(props.target()?.composition ?? '') ?? [])
       .filter((t) => t.own && !t.kit && EASE_TYPES.has(t.type ?? ''))
       .map((t): CurvePreset => ({
         name: t.name || t.ref.replace(/^\{|\}$/g, ''),

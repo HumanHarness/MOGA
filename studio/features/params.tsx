@@ -323,7 +323,7 @@ export const setStop = (f: Target, name: string, t: number, v: unknown) => chang
 /** Moves one value's keyframe (seconds from the element's start) to another moment. */
 export const moveStop = (name: string, t: number, to: number) => change({ name, t, to }, name);
 /** Sets the curve into one value's keyframe. */
-export const easeStop = (name: string, t: number, ease: unknown) => change({ name, t, ease }, name);
+export const easeStop = (name: string, t: number, ease: unknown, f: Target | null = valueFocus()) => change({ name, t, ease }, name, undefined, f);
 /** Takes one value's keyframe (seconds from the element's start) away. */
 export const removeStop = (name: string, t: number) => change({ name, t, remove: true }, name);
 /** Adds a keyframe to one value at a moment (seconds from the element's start), holding the value already there and
@@ -331,7 +331,8 @@ export const removeStop = (name: string, t: number) => change({ name, t, remove:
 export const splitAt = (name: string, t: number) => change({ name, t, split: true }, name);
 /** Sets the same curve into several of one value's keyframes (seconds from the element's start), as one change; done
  * once the new keyframes are in params(). */
-export const easeStops = (name: string, ts: number[], ease: unknown) => change({ name, ts, ease }, name);
+export const easeStops = (name: string, ts: number[], ease: unknown, f: Target | null = valueFocus()) => change({ name, ts, ease }, name, undefined, f);
 /** Smooths the run of one value's keyframes from `from` to `to` (seconds from the element's start) into `count`
  * keyframes with fitted speed curves (set_param fit), as one change. */
-export const fitKeys = (name: string, from: number, to: number, count: number) => change({ name, fit: { from, to, count } }, name);
+export const fitKeys = (name: string, from: number, to: number, count: number, f: Target | null = valueFocus()) =>
+  change({ name, fit: { from, to, count } }, name, undefined, f);

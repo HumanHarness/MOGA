@@ -1,5 +1,7 @@
 // The MOGA document model (DP1). These types describe the JSON files in a project and what compile() makes of them.
 import type { CompositionIcon, Label } from './labels.ts';
+import type { FeedbackTime, Target } from './feedback-targets.ts';
+import type { Placed } from './feedback-place.ts';
 
 /** Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). */
 export type Time = number | string;
@@ -201,8 +203,17 @@ export type Layer = {
    * shot stands at its own place in one world. Default
    * "flat": it is a frame of its own, one flat card in the outer space. */
   space?: 'flat' | 'shared';
-  /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */
+  /** Its colour label: an inline composition's, as a named one's meta.label (with icon); any other element's layer
+   * label colour on the timeline (default its kind's, KIND_LABEL). */
   label?: Label;
+  /** The timeline's layer row switches (docs/decisions/timeline.md#row-header), kept by renders and exports as by the
+   * preview. off: neither drawn nor heard. solo: while an element of the same list is solo, only the solo ones are drawn
+   * and heard. muted: its sound (a video's own, a sound's, a nested composition's) is not heard. locked: the timeline's
+   * operations refuse to change it (set_layers still unlocks it); it changes no frame. */
+  off?: boolean;
+  solo?: boolean;
+  muted?: boolean;
+  locked?: boolean;
   icon?: CompositionIcon;
   /** How a group replaces the group before it among its siblings (the one before keeps playing under it for dur). */
   transition?: Transition;
@@ -214,7 +225,25 @@ export type Layer = {
   /** In a sequence: what this element sits over instead of taking a turn (a subtitle, a name strap, a cutaway, music):
    * a part's id and when it starts into that part (default 0); it lasts dur, or to the part's end. */
   attach?: { to: string; at?: Time };
+  /** In a track composition (Doc.timeline "tracks"): the id of the track it is on (core/tracks.ts). */
+  track?: string;
+  /** In a layer composition: the group layer it is in (Doc.layer_groups), beside the others in it in element order. */
+  layer_group?: string;
 };
+
+/**
+ * A track of a track composition (docs/decisions/document-model.md, "Tracks"): a numbered row its elements sit on, one
+ * at a time, whatever they are (a video, a picture, a sound, a composition). Tracks are listed bottom up and numbered
+ * from 1 that way, never stored; a higher one draws on top. off leaves its pictures out of renders, muted its sound;
+ * locked refuses every edit to its elements; sync (default true) says whether a ripple moves them.
+ */
+/** A track of a track composition: off (its elements neither drawn nor heard), solo (while any track is solo, only the
+ * solo tracks' elements are drawn and heard), muted (its elements not heard), locked (the timeline operations refuse to
+ * change what is on it), sync (false: ripples and inserts leave it alone). */
+export type Track = { id: string; name?: string; off?: boolean; solo?: boolean; muted?: boolean; locked?: boolean; sync?: boolean };
+/** A group layer of a layer composition (docs/decisions/timeline.md#group-layer): a timeline row that holds adjacent
+ * layers (each names it as its `layer_group`), so they are dragged together and folded away. It draws nothing. */
+export type GroupLayer = { id: string; name: string; label?: Label };
 
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
@@ -300,6 +329,12 @@ export type Note = {
   /** Handed to the built-in agent (into its chat): no agent outside MOGA sees it. */
   toChat?: boolean;
   mark?: boolean;
+  /** What it is about, by path from its composition (core/feedback-targets.ts). */
+  targets?: Target[];
+  /** Where it sits in time: following one of its targets, or fixed on its composition's clock. */
+  time?: FeedbackTime;
+  /** Where it is now, worked out when listed: its time, which targets are gone or rebuilt, whether it lapsed. */
+  placed?: Placed;
 };
 /** One element feedback points at. */
 export type WhereElement = {
@@ -491,6 +526,13 @@ export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;
+  /** "tracks": its elements sit on numbered tracks at absolute times, as in Premiere or Resolve (core/tracks.ts);
+   * without it, a layer composition: its elements draw in order, as in After Effects. */
+  timeline?: 'tracks';
+  /** A track composition's tracks: video bottom up, then audio. */
+  tracks?: Track[];
+  /** A layer composition's group layers (Layer.layer_group): timeline rows that hold adjacent layers. */
+  layer_groups?: GroupLayer[];
   /** Its elements play one after another (Layer.sequence). */
   sequence?: boolean;
   /** The composition's camera: moves everything not fixed, groups included. */

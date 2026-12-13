@@ -8,6 +8,7 @@ import { expect, open, test } from 'nsh/test';
 import { pickOnFrame, SEEDED } from './place';
 import { said } from './said';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const SIMPLE = JSON.stringify({
   layout: {
@@ -58,6 +59,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // the cta picked at 6.6 s, well into its stretch
     await pickOnFrame(app, SEEDED.cta);
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     // @ names other elements: the palette opens to pick, what is on screen first; two checked go in together
     const words = `这里按钮的阴影太重 ${colorScheme}`;

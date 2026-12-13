@@ -4,6 +4,7 @@
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -25,6 +26,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('c');
+    await openWords(app);
     await app.waitFor('id:toolbar-range-from', { timeout: 5000 });
     // a moment: the start alone, and a chip that adds an end
     const times = () =>

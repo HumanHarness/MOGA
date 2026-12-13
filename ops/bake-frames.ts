@@ -16,6 +16,14 @@ let seq = 0;
  * the playhead (ahead counts once, behind twice, as the preview plays forward); a frame of no current revision has none.
  * No frame nearer than `limit` (the second being baked) is ever dropped for space. */
 export type FrameOrder = { rank: (name: string) => number | undefined; limit: number };
+/** Added to the rank of a frame of a second that plays live in time: past any frame's distance from the playhead. */
+const LIVE_RANK = 2 ** 30;
+
+/** A frame's rank in `FrameOrder`: its distance from the playhead frame `at`, ahead once and behind twice. A second in
+ * `live` plays live in time (studio/features/live-pace.ts) and needs no frames on disk: its frames rank past all others. */
+export const frameRank = (at: number, fps: number, live: ReadonlySet<number>) => (n: number) =>
+  (live.has(Math.floor(n / fps)) ? LIVE_RANK : 0) + (n >= at ? n - at : 2 * (at - n));
+
 // Past its budget the folder drops a fifth at once, as After Effects' disk cache does, so a long bake does not drop
 // a frame for every frame it writes.
 const LOW_WATER = 0.8;

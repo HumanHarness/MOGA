@@ -4,6 +4,7 @@
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -27,6 +28,7 @@ for (const chat of [false, true])
       await app.waitFor('id:stage-ready', { timeout: 20000 });
       await quiet(app);
       await app.keyboard.press('c');
+      await openWords(app);
       await app.waitFor('id:toolbar-send', { timeout: 5000 });
       expect(app.shows('id:toolbar-send-mode')).toBe(false);
       await app.wait(300);

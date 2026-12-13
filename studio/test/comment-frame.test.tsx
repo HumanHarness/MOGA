@@ -6,6 +6,7 @@ import { expect, open, test } from 'nsh/test';
 import { said } from './said';
 import { quiet } from './place';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN', send: 'enter' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -34,6 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(button.height).toBe(play.height);
     await app.screenshot(out(`comment-frame-${colorScheme}`));
     await app.press('id:comment-frame');
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     // the toolbar is about the composition, one whole: no element is picked
     await app.waitFor('id:level-composition', { timeout: 5000 });

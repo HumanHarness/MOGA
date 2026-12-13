@@ -26,6 +26,7 @@ function WindowMenu(props: { win: Win }) {
     <ScopeContext.Provider value={props.win}>
       <CurvePresets
         name={() => 'x'}
+        target={() => null}
         active={() => [1]}
         stops={() => [
           { t: 0, v: 0 },

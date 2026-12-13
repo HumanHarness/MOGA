@@ -4,6 +4,7 @@
 // nsh test --target web test/reply-mentions.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -34,6 +35,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`reply-mentions-compare-${colorScheme}`));
     // and the element is picked in its composition
     await app.press('id:reply-mention-element');
+    await openWords(app, 10000);
     await app.waitFor('id:selection-toolbar', { timeout: 10000 });
+    await openWords(app);
     expect(app.shows('id:selection-toolbar')).toBe(true);
   }, 90000);

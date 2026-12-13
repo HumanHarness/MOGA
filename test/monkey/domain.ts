@@ -112,3 +112,5 @@ export const DOMAIN: Record<string, Domain> = {
 export const values = (prop: string): readonly unknown[] | undefined => (Array.isArray(DOMAIN[prop]) ? (DOMAIN[prop] as readonly unknown[]) : undefined);
 // `hold` is a text's (with typed: the untyped rest keeps its space) and a nested composition's (its last frame stays).
 export const valuesFor = (_kind: PropType, prop: string) => values(prop);
+/** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
+export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group', 'code', 'html', 'component'];

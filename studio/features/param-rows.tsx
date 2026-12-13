@@ -48,14 +48,14 @@ function colorPresets(composition: string): { title: string; items: ColorPreset[
 const isToken = (v: string) => /^\{[^{}]+\}$/.test(v);
 
 /** A number's step: its own, else one fit to its range (a hundredth of 0–1, a tenth up to 20, whole above). */
-function stepOf(x: Param) {
+export function stepOf(x: Pick<Param, 'step' | 'min' | 'max'>) {
   if (x.step) return x.step;
   const span = x.min !== undefined && x.max !== undefined ? x.max - x.min : undefined;
   return span !== undefined ? (span <= 2 ? 0.01 : span <= 20 ? 0.1 : 1) : 0.1;
 }
 
 /** The curves into a keyframe offered by name; one set otherwise (by the agent) reads as 自定义. */
-const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease: unknown }[] = [
+export const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease: unknown }[] = [
   { value: 'smooth', ease: [0.2, 0, 0, 1] },
   { value: 'emphasized', ease: [0.05, 0.7, 0.1, 1] },
   { value: 'in', ease: [0.3, 0, 1, 1] },
@@ -63,7 +63,7 @@ const EASES: { value: 'smooth' | 'emphasized' | 'in' | 'linear' | 'spring'; ease
   { value: 'spring', ease: '{md.sys.motion.spring.standard.spatial.default}' },
 ];
 const flat = (e: unknown) => JSON.stringify(e && typeof e === 'object' && 'bezier' in e ? (e as { bezier: unknown }).bezier : (e ?? [0.2, 0, 0, 1]));
-const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
+export const easeName = (e: unknown) => EASES.find((x) => JSON.stringify(x.ease) === flat(e))?.value ?? 'custom';
 
 /** A choice as a person reads it: a colour look by its file's name, none as none. */
 const choiceTitle = (o: string) => (o === '' ? tr('preview.params_none') : /\.cube$/i.test(o) ? o.slice(o.lastIndexOf('/') + 1, -5) : o);

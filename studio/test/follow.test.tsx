@@ -7,6 +7,7 @@
 // nsh test --target web test/follow.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 const opened = async (colorScheme: 'light' | 'dark') => {
@@ -39,6 +40,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     const app = await opened(colorScheme);
     await send(app, '跟随测试：改一下标题和 logo');
     // the look, then each change: picked in the preview, a picture of each step
+    await openWords(app, 20000);
     await app.waitFor('id:selection-toolbar', { timeout: 20000 });
     for (let k = 0; k < 8; k++) {
       await app.screenshot(out(`follow-${colorScheme}-${String(k).padStart(2, '0')}`));
@@ -56,6 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 test('the person takes over: following pauses until their next message', async () => {
   const app = await opened('light');
   await send(app, '跟随测试：再来一次');
+  await openWords(app, 20000);
   await app.waitFor('id:selection-toolbar', { timeout: 20000 });
   // the person presses play while the agent works: following pauses, and says so
   await app.press('id:play');

@@ -2,6 +2,7 @@
 // headless only). nsh test test/card-range-shift.test.tsx (headless), against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -20,6 +21,7 @@ test('held with Shift, an end moves ten frames a step', async () => {
   await app.type('id:clock', '2');
   await app.submit('id:clock');
   await app.keyboard.press('c');
+  await openWords(app);
   await app.waitFor('id:toolbar-range-from', { timeout: 5000 });
   const times = () =>
     app

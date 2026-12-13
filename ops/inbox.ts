@@ -15,7 +15,9 @@ import path from 'node:path';
 import type { NoteReply, Who } from '../core/types.ts';
 import { thisDevice } from './device.ts';
 import { session } from './hub.ts';
-import { asNote, hiddenFrom, notesOf, notesOn, readerKind, statusOf } from './feedback.ts';
+import { asNote, hiddenFrom, lookIn, notesOf, notesOn, placed, readerKind, statusOf, worldIn } from './feedback.ts';
+import type { Look } from '../core/feedback-targets.ts';
+import type { World } from '../core/feedback-place.ts';
 import { Library, type Example } from './library.ts';
 import { matching } from './search-index.ts';
 import type { Project } from './project.ts';
@@ -207,12 +209,19 @@ export async function listNotes(ctx: Caller, i: NoteQuery) {
   const me = whoOf(ctx);
   const reads = readsOf(ctx.project);
   let notes = notesIn(ctx.project, i, me);
+  // each composition looked at once: its elements now, to read old records by and to place every note on it
+  const at = new Map<string, { look: Look; world: World }>();
+  const placedIn = (composition: string, e: Example) => {
+    if (!at.has(composition)) at.set(composition, { look: lookIn(ctx.project, composition), world: worldIn(ctx.project, composition) });
+    const { look, world } = at.get(composition)!;
+    return placed(asNote(e, look), world);
+  };
   if (i.q) notes = await holding(ctx.project, notes, i.q);
   return notes
     .map((e) => ({ e, unread: unreadOf(e, me, reads).length, awaiting: awaitingOf(e) }))
     .filter((x) => (!i.status || statusOf(x.e) === i.status) && (!i.unread || x.unread > 0) && (!i.awaiting || x.awaiting === i.awaiting))
     .map(({ e, awaiting, unread }) => {
-      const { on, ...note } = asNote(e);
+      const { on, ...note } = e.composition && !e.on ? placedIn(e.composition, e) : asNote(e);
       return { ...note, ...(on ? { on } : { composition: e.composition! }), where: whereOfNote(ctx.project, e), awaiting, unread };
     });
 }

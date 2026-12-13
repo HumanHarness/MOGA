@@ -7,6 +7,7 @@ import { expect, open, test } from 'nsh/test';
 import { said as find } from './said';
 import { quiet } from './place';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN', send: 'enter' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
@@ -24,6 +25,7 @@ async function at(app: App, t: number) {
  * when it is and what it is about ("1.20 s · f36", then the element or nested composition, if any). */
 async function comment(app: App, text: string, shot: string) {
   await app.press('id:comment-frame');
+  await openWords(app);
   await app.waitFor('id:toolbar-range', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out(shot));

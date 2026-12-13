@@ -2,6 +2,7 @@
 // its list. nsh test --target web test/presence.test.tsx, against `moga serve` on the seeded demo (8790), with agents'
 // presence files under out/presence/ and another window said with presence_set, kept fresh while it runs.
 import { expect, open, test } from 'nsh/test';
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`presence ${colorScheme}`, async () => {
@@ -96,6 +97,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(`../out/pr/presence-follow-list-${colorScheme}.png`);
     await app.press('id:presence-follow-window-lin');
     await app.waitFor('id:follow-chip', { timeout: 5000 });
+    await openWords(app, 8000);
     await app.waitFor('id:selection-toolbar', { timeout: 8000 });
     await app.waitFor('text:0:03.20', { timeout: 8000 });
     await app.wait(800);

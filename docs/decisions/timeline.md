@@ -1,0 +1,842 @@
+# Timeline
+
+The detailed design of the Studio's timeline: what it shows, every action a person (or an agent) takes on it, the
+operations behind them, and the rules the monkey test and TLC check. The direction is [studio §22](studio.md#timeline);
+the data is [document model: tracks](document-model.md#tracks). Terms are in [GLOSSARY.md](../../GLOSSARY.md).
+
+_Proposed 2026-12-11. Settled question by question with the requester (Q1–Q42 in the project thread); phase 1 only.
+Feedback from the timeline (phase 2), effects (phase 3) and a diff view of changes over time come later._
+
+## 1. Two kinds of composition
+
+<a id="kinds"></a>
+
+|                           | Track composition (`timeline: "tracks"`)                               | Layer composition (default)                               |
+| ------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------- |
+| Like                      | Premiere, DaVinci Resolve (editing); CapCut, 剪映 (what a track holds) | After Effects                                             |
+| Rows                      | Tracks: numbered rows, any element on any track                        | One row per element, in draw order (top row drawn on top) |
+| Several elements on a row | Yes, one at a time                                                     | No                                                        |
+| Draw order                | Track order, then time                                                 | Element order                                             |
+| Ripple, overwrite, insert | Yes                                                                    | No                                                        |
+| Magnetic main track       | A Studio switch (N)                                                    | No                                                        |
+
+Both nest either way: a composition element is one clip on a track or one row. A double press opens it
+([studio §20](studio.md#only-compositions-open)).
+
+### Tracks hold anything
+
+<a id="any-track"></a>
+_Decided 2026-12-12._
+
+A track has no type: a video, a picture, a text, a sound, a component, a nested composition (which holds videos and
+sounds of its own) go on any track. Tracks are numbered from the bottom (track 1, 2, …); a higher one draws on top, and
+sound draws nothing, so where a sound sits changes nothing but where a person finds it. Track 1 is the **main track**
+that magnetic editing acts on. A track's `off` leaves its pictures out, `muted` its sound.
+
+Why: a composition on a track already holds anything, so a type on the track only decided where a loose sound file may
+go, and a person had to learn which track takes what (Premiere, Resolve and CapCut each refuse a sound on a picture
+track). One kind of track is one thing to learn and one rule for an agent: put it on a track that is free over its time.
+What it costs: picture and sound are not kept apart by the tracks, so the timeline marks a clip by what it is (its
+stills, its waveform), and a person keeps sound on tracks of its own if they want to.
+
+### A video's own sound stays in its clip
+
+<a id="own-sound"></a>
+_Decided 2026-12-12, after comparing three ways in a [prototype](https://claude.ai/artifact/1XVjVbFPgeunLbNYwPVkP5)._
+
+A video (or a nested composition with sound) is one clip and plays its own sound, as in CapCut and 剪映, not split
+into a linked sound clip as Premiere and Resolve do. Its waveform runs along the clip's foot. A track's `muted` turns
+off the sound of every clip on it (关闭原声); one clip's `volume` or `muted` turns off its own. **Separate audio**
+(`separate_audio`) puts the sound on a track as an element of its own, at the same times and `in`, and mutes the
+video: from then on the two are separate elements and move apart.
+
+Why: one element is one clip, so an agent never keeps two elements in step through a link, and no edit can push picture
+and sound out of sync; it is how MOGA plays a video's sound already (lint `sound/twice`); and the timeline does not gain
+a track per video. What it costs: a J/L cut (sound in before the picture, or out after it) needs a separate first.
+Later, an FCP-style **expanded** clip makes that cut on the clip itself: its sound part drags out on its own, kept as
+offsets on the element (`audioIn`, `audioOut`), still one element.
+
+## 2. State
+
+<a id="state"></a>
+
+**In the document** (every field here is written only by the operations in [§5](#operations)):
+
+- `timeline: "tracks"` on a track composition.
+- `tracks: [{ id, name?, off?, solo?, muted?, locked?, sync? }]`, bottom first ([any track](#any-track)). Numbers are
+  worked out from the order and never stored. `off` leaves the track's pictures and sound out of renders and exports
+  (`solo`: while any track is solo, only the solo tracks are drawn and heard), `muted` its sound
+  (a video's own sound too, [own sound](#own-sound)); `locked` refuses every edit to its elements; `sync` (default
+  true) says whether a ripple moves it.
+- On an element: `track` (a track's id, track compositions only), `start`, `end`, `in`, keyframes counted from `start`;
+  in a layer composition its layer row switches `off`, `solo`, `locked`, `muted` ([§7.12](#row-header)), its `label`,
+  and `group` ([§7.15](#group-layer)).
+- `groups: [{ id, name, label? }]` on a layer composition.
+
+**In the Studio, per tab on this device** (never sent to an agent): the pick and pick mode ([studio §5](studio.md#selection-model)),
+picked keyframes, snapping (on), the magnetic main track (off), zoom and scroll, the time unit (`h:m:s:f`), the work area (in and
+out), which rows and group layers are open (and to which keyframe rows), the row header width, track heights, and the held gesture ([§6](#held)).
+
+## 3. Invariants
+
+<a id="invariants"></a>
+
+Every composition, after every operation:
+
+- `I1` `start < end` (a layer may start before 0, [§7.11](#beyond)); an element of a kind that plays a source (`video`, `audio`, `composition`) has `0 ≤ in` and,
+  unless it loops or holds, `in + (end − start) × rate ≤` its source's length.
+- `I2` Element ids are unique in the composition.
+- `I3` Keyframes are kept outside `[0, end − start]` (a trim never deletes them) but only those inside play.
+
+Track compositions:
+
+- `I4` Every element names a track of the composition (any kind of element on any track).
+- `I5` No two elements of one track overlap in time.
+- `I6` A ripple keeps the order in time of the elements on every track it moves, and moves no track whose `sync` is false.
+- `I7` No operation changes an element on a `locked` track.
+
+Layer compositions: `I8` no element has `track`, and the composition has no `tracks`. `I9` the members of a group layer
+are adjacent in element order. `I10` no timeline operation but `set_layers` changes a `locked` element.
+
+## 4. Actions
+
+<a id="actions"></a>
+
+Every action a person can take on the timeline, as the monkey's catalogue and TLC's actions take them: what it needs
+(its precondition), the operation it sends when the hand lets go, and the values the monkey picks. `T` = track
+compositions only, `L` = layer compositions only.
+
+| Action                                                  | Where | Needs                                     | Operation                                                                                          | Monkey's values                                            |
+| ------------------------------------------------------- | ----- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Drop library items (one or several)                     | both  | items of a droppable kind ([§7.3](#drop)) | `add_elements`                                                                                     | 1–3 media of the fixture, a drop time, a track or row, Alt |
+| Drop files from the computer                            | both  | an import that finished                   | file import, then `add_elements`                                                                   | as above                                                   |
+| New text, shape, adjustment, empty composition          | both  |                                           | `add_elements`                                                                                     | kind, playhead                                             |
+| Move (and to another track or row)                      | both  | element not on a locked track             | `move_elements`                                                                                    | Δt in frames, target track or row, overwrite or insert (T) |
+| Trim head / tail                                        | both  | as above                                  | `trim_elements`                                                                                    | edge, Δt, ripple (T)                                       |
+| Trim to playhead (Alt+[ / ])                            | both  | playhead inside                           | `trim_elements`                                                                                    | edge                                                       |
+| Slip (Alt-drag)                                         | both  | plays a source                            | `slip_elements`                                                                                    | Δin                                                        |
+| Split at playhead (B)                                   | both  | playhead strictly inside                  | `split_element`                                                                                    | element                                                    |
+| Delete                                                  | both  |                                           | `delete_elements`                                                                                  | elements                                                   |
+| Ripple delete                                           | T     |                                           | `delete_elements { ripple }`                                                                       | elements                                                   |
+| Duplicate (⌘D, Alt-drag)                                | both  |                                           | `paste_elements`                                                                                   | elements, Δt                                               |
+| Copy, paste (also to another composition)               | both  |                                           | `paste_elements`                                                                                   | elements, target composition, playhead                     |
+| Rename                                                  | both  |                                           | `edit_elements { name }`                                                                           | name                                                       |
+| Add / move / delete a track                             | T     | delete: confirmed                         | `add_track`, `move_track`, `delete_track`                                                          | position                                                   |
+| Rename, mute (关闭原声) or turn off, lock, sync a track | T     |                                           | `set_track`                                                                                        | field, value                                               |
+| Turn a layer off, solo, lock, mute (layer row switches) | L     |                                           | `set_layers { off \| solo \| locked \| muted }`                                                    | switch, value, rows                                        |
+| Set a layer label colour                                | L     |                                           | `set_layers { label }`                                                                             | label                                                      |
+| Group, ungroup, rename a group layer                    | L     | group: layers picked                      | `group_elements`, `ungroup_elements`, `set_group`                                                  | elements, group                                            |
+| Separate audio                                          | both  | a video with its own sound                | `separate_audio`                                                                                   | 1 video, a track or row below it free or not               |
+| Mute a clip's own sound (关闭原声)                      | both  | a video or composition with sound         | `set_layers { muted }`                                                                             | value                                                      |
+| Add a keyframe at the playhead (◇)                      | both  | value can be keyframed                    | `set_param { t }`                                                                                  | prop                                                       |
+| Move keyframes (several, across values and elements)    | both  |                                           | `move_keyframes`                                                                                   | Δt                                                         |
+| Delete keyframes                                        | both  |                                           | `delete_keyframes`                                                                                 | keys                                                       |
+| Change a keyframe's value                               | both  |                                           | `set_param { t, value }`                                                                           | value                                                      |
+| Change eases (several)                                  | both  |                                           | `ease_keyframes`                                                                                   | ease of the catalogue                                      |
+| Copy, paste keyframes at the playhead                   | both  |                                           | `paste_keyframes`                                                                                  | keys, playhead                                             |
+| Move, scale, rotate on the frame (one or several)       | both  | element drawn at the playhead             | `transform_elements` (keyframe at the playhead where the value has keyframes, else where it rests) | Δx, Δy, scale, angle                                       |
+| Undo, redo                                              | both  |                                           | `undo`, `redo`                                                                                     |                                                            |
+
+Nothing else on the timeline changes the document. Selection, snapping, zoom, scrolling, the time unit, the work area,
+the magnetic main track, opening rows and opening a composition change only the Studio's state.
+
+## 5. Operations
+
+<a id="operations"></a>
+
+Each is an operation of the registry (`mutates`), so the CLI, MCP and HTTP have it; its input schema lives in
+`core/timeline-edit-rpc.ts`, joins `rpcInputs` in `core/operation-rpc.ts`, and the Studio calls it through the typed
+Hono client (`requestOperation`). Every one takes `composition` and `base` (the version the gesture started from,
+[§6](#held)), makes one commit, and over MCP answers only what an agent needs next (`commit`, ids added or removed).
+
+`Reads` is what the conflict check compares against `base`; `Writes` is what it changes. A refusal names the element
+and why, in words the Studio shows as they are.
+
+| Operation                                         | Input (besides `composition`, `base`)                                                                                                          | Reads                                                            | Writes                                                                                                                                                                                                                                                   | Refused when                                                                                     |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `add_elements`                                    | `items: [{ media \| composition \| component \| kind, track? \| row?, start, end? }]`, `layout: "after" \| "stack"`, `overwrite \| insert` (T) | the target tracks' elements in the span                          | new elements; with overwrite, what lies under them; with insert, the times of later elements on sync tracks                                                                                                                                              | a locked track; a track busy there with neither overwrite nor insert                             |
+| `delete_elements`                                 | `elements`, `ripple?` (T)                                                                                                                      | each element; with ripple, later elements on sync tracks         | removes them; with ripple, those times                                                                                                                                                                                                                   | locked track                                                                                     |
+| `move_elements`                                   | `elements`, `by` (frames), `track?` / `row?`, `overwrite \| insert` (T)                                                                        | the elements; the target span                                    | their `start`, `end`, `track` or order; what they land on                                                                                                                                                                                                | locked track                                                                                     |
+| `trim_elements`                                   | `elements`, `edge: "head" \| "tail"`, `by` or `to`, `ripple?` (T)                                                                              | each element's `start`, `end`, `in`; with ripple, later elements | `start` or `end`, `in` for the head, keyframe times for the head; with ripple, later times                                                                                                                                                               | past the source's length (I1); onto a neighbour without ripple (T, I5)                           |
+| `slip_elements`                                   | `elements`, `by`                                                                                                                               | `in`                                                             | `in`                                                                                                                                                                                                                                                     | past the source                                                                                  |
+| `split_element`                                   | `element`, `at`                                                                                                                                | `start`, `end`, `in`, keyframes                                  | the element's `end`; a new element (id `<id>-2`), on the same track (T) or a new row right above (L), its `in` moved on, keyframes divided with a keyframe at the cut on each side for every keyed value                                                 | `at` not strictly inside                                                                         |
+| `paste_elements`                                  | `elements` (from any composition), `at`, `track?` / `row?`, `free \| overwrite` (T)                                                            | the target span                                                  | new elements (new ids), nested compositions and media referenced, never copied                                                                                                                                                                           | as `add_elements`                                                                                |
+| `add_track`, `move_track`, `delete_track`         | `at`, `name?`; `track`, `to`; `track`                                                                                                          | the track list; delete: its elements                             | `tracks`; delete removes its elements                                                                                                                                                                                                                    | deleting the last track, a locked track                                                          |
+| `set_track`                                       | `tracks`, `name?` (one track), `off?`, `solo?`, `muted?`, `locked?`, `sync?`                                                                   | the track                                                        | the track                                                                                                                                                                                                                                                |                                                                                                  |
+| `group_elements`, `ungroup_elements`, `set_group` | `elements`, `name?`; `group`; `group`, `name?`, `label?`                                                                                       | element order; the group                                         | `layer_groups`, members' `layer_group`; group moves its members together above the topmost                                                                                                                                                               | a locked member                                                                                  |
+| `separate_audio`                                  | `elements`, `track?`                                                                                                                           | each video's `start`, `end`, `in`, `volume`, fades               | a new audio element per video (id `<id>-audio`) on the given track, or the first track below its own free over its time (a new one right under it when none is) (T), or a row right below (L), same times, `in`, `volume` and fades; the video's `muted` | not a video; a rate other than 1; already muted; a keyframed `in`; locked; inside a group        |
+| `move_keyframes`                                  | `keys: [{ element, value, t }]`, `by`                                                                                                          | those keyframes                                                  | their `t`                                                                                                                                                                                                                                                | two keyframes of one value at one time; earlier than the start; locked                           |
+| `delete_keyframes`                                | `keys`                                                                                                                                         | those keyframes                                                  | removes them                                                                                                                                                                                                                                             |                                                                                                  |
+| `ease_keyframes`                                  | `keys`, `ease`                                                                                                                                 | those keyframes                                                  | their eases                                                                                                                                                                                                                                              |                                                                                                  |
+| `paste_keyframes`                                 | `keys` (with values and eases), `at`, `elements`                                                                                               | target values' keyframes in the span                             | keyframes, kept apart as copied, the first at `at`                                                                                                                                                                                                       | a value the target element has not                                                               |
+| `transform_elements`                              | `elements`, `at`, `move?`, `scale?`, `rotate?`, `pivot?`, `spaces?`; or one element's `anchor`, `size?`                                        | each element's x, y, scale, rotate (and their keyframes at `at`) | a keyframe at `at` where the value has keyframes, else the resting value; `anchor` moves x and y to match                                                                                                                                                | not drawn at `at`; inside a group; a value a motion preset or a path moves; `anchor` with others |
+
+Existing operations kept: `set_param` (one value, one keyframe), `edit_elements` (batch and scripts, names),
+`nest_elements`, `patch_composition`. A migration turns `sequence: true` / `attach` into tracks
+([document model](document-model.md#tracks)); `timeline_tracks` becomes `asset_uses` and a note's `track` becomes
+`asset`.
+
+## 6. Held gestures: memory, then one commit
+
+<a id="held"></a>
+
+Every drag on the timeline or the frame is one held value of [studio §14](studio.md#held-values) (`held-value.ts`),
+through a new adapter `held-timing.ts`. The whole gesture (an edge, a move of several elements with what a ripple drags
+along, keyframes across values) is one draft, so at most one value is held at a time.
+
+- **idle → holding.** On the first move past the slop. The timeline draws the draft; the stage draws it through
+  `tune`, which gains timing overrides: per element `start`, `end`, `in`, its track (for draw order) and hidden (what an
+  overwrite would cover). Once a display frame at most; the stage document is not reloaded while held.
+- **What the frame shows.** Moving or slipping: the playhead's frame with the draft (slipping adds a small still of the
+  new in point in a corner). Trimming: the frame at the edge being dragged, the playhead left where it was; back to the
+  playhead when let go. A drop being dragged in shows only a ghost clip and the drop marker on the timeline; the
+  frame changes once it is written.
+- **holding → writing.** Letting go sends the one operation with `base`. Letting go where it started writes nothing.
+- **holding → idle (cancel).** Escape, a pointer cancelled by the system, the window losing focus, or this copy
+  becoming a reader: nothing is written, and the timeline and the frame show the document again.
+- **writing → settling → idle.** As §14: the stage keeps the tuned picture until it has loaded the write, so the old
+  times never flash.
+- **Conflict.** The server compares the operation's `Reads` ([§5](#operations)) at `base` with now. If another device or
+  an agent changed one of them, it refuses; the Studio drops the hold, says 这段刚被别人改了, and shows the document.
+  Fields the gesture did not read may have changed: it writes over them as usual.
+- **What ships first.** The timeline panel (`studio/features/timeline-panel.tsx`, rows from `timeline_rows`) and a
+  clip's head or tail dragged on it (`held-timing.ts`, one `edge` adapter). The stage has no timing overrides yet: while
+  an edge is held the playhead goes to the frame at it (the first frame for a head, the last for a tail) and comes back
+  when let go, and the frame shows the document's times there until the trim is written.
+- **Then (TB3).** The timeline row header ([§7.12](#row-header)) with the type icon in the layer label colour, the name
+  and the four layer row switches, written by `set_layers` and kept by renders (`core/layer-switches.ts`: compile marks a
+  layer left out `off`, and `layerLive` leaves it out of the stage and the frame keys); the search field and the header
+  gap ([§7.8](#anatomy)).
+- **Then (TB4).** The rest of a layer's header but the chevron: its type icon pressed opens the eight labels in place of
+  its name (and one back to its kind's), written by `set_layers { label }`; its name pressed twice is renamed in place
+  (`edit_elements { name }`); names are cut in the middle (`studio/ui/middle-text.tsx`).
+- **Then (TB5).** The time ruler over the lanes (`studio/features/timeline-ruler.tsx`): ticks in whole steps far enough
+  apart for their labels, the playhead's head on it, and a press (and on along while held) putting the playhead on the
+  frame under the pointer; under it the cache bar (`studio/features/cache-bar.ts`) from `bakeView`, stale stretches kept
+  after an edit until baked again.
+- **Then (TB6).** A layer opens (its chevron) to a keyframe row per value it can animate, or (its keyframe chip, counted
+  by `timeline_rows`' `layer.keys`) to those with keyframes alone; a row's header has ‹, the keyframe toggle
+  (`set_param { t, split }` puts one in with the value there, `{ t, remove }` takes it out) and ›, and its lane the
+  value's keyframes as diamonds (`studio/features/timeline-keys.tsx`, values read with the rows by `element_params`).
+  The rows scroll; a row's right-click menu renames it and picks its label as a double press and its icon do.
+- **Then (TB7).** A key row's header has its value at the playhead as a number field (`studio/features/held-key.ts`,
+  the `key` adapter of the held values: drawn in the row and on the stage while held, written once with `set_param`, on
+  the keyframe at the playhead when the value has keyframes, where it rests when it has none).
+- **Then (TB8).** Keyframes are picked on the lanes (`studio/features/key-pick.ts`: a press picks one alone and leaves
+  the playhead, Shift/⌘/Ctrl adds it or takes it out, a press on an empty lane drops them); picked ones are drawn larger
+  in the primary colour. Delete takes them out (`delete_keyframes`), a drag moves them all by whole frames
+  (`move_keyframes`, the `picked` adapter of the held values in `studio/features/held-picked.ts`: drawn while held,
+  written once against the rows' version, never earlier than the element's start). Both operations refuse a locked
+  element and a keyframe that is not there, and `move_keyframes` one that would land on a keyframe of its value that
+  stays. A composition written with a media path is now named by id as it is written, as it is on read
+  (`ops/project.ts` put), so an undo that brings such a path back is not rewritten behind the history's back, which
+  emptied what there was to redo.
+- **Then (TB9).** A value's name pressed on its key row picks all its keyframes, as in After Effects. With two or more
+  picked, the floating toolbar sits over the lanes above them: their ease (the Studio's named eases: smooth, emphasized,
+  in, linear, spring; the one they share, else 自定义; a value's first keyframe has none) written with `ease_keyframes`,
+  and delete.
+- **Then (TB10).** Snapping ([§7.2](#snapping)): the playhead dragged on the ruler, a clip's edge trimmed and picked
+  keyframes dragged are caught within 8 points by the playhead (as it was when the drag began; not when it is what is
+  dragged), the other clips' edges, the open layers' keyframes (not those dragged) and whole seconds
+  (`studio/features/timeline-snap.ts`, tested alone); several keyframes land by the one nearest a moment. A line down the
+  panel in the tertiary colour shows where while held. The magnet beside the search turns it off and on, one setting
+  with the play bar's.
+- **Then (TB11).** A drag down a switch column (claimed once the pointer has moved a few points up or down; a press
+  still sets one row) sets that switch as the first row's press would on every layer row it passes, the keyframe rows
+  skipped (`studio/features/switch-sweep.ts`, tested alone), drawn so while held and written once, `set_layers` on
+  them all: one undo. S turns the magnet off and on.
+- **Then (TB12).** The playhead's head is drawn as a short cap and a pentagon pointing down at its line (a canvas, in
+  the primary colour); the cache bar hatches stale stretches with thin diagonal strokes in their old colour, and a
+  stretch hovered says what it is and how many frames (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效).
+- **Then (TB13).** A drag from a keyframe row's empty lane draws a box across the lanes (a faint primary fill) and, let
+  go, picks every keyframe inside it, across values and layers (Shift, ⌘ or Ctrl adds them to those picked); a press
+  there without a drag still lets the picked ones go. Picking writes nothing.
+- **Then (TB14).** Resting on a keyframe for half a second opens its value popover under it: the value there as a
+  number field, its ease (not for a value's first keyframe), and delete, each written on that keyframe's time
+  (`set_param { t }`, `ease_keyframes`, `delete_keyframes` with that one key). It closes once the pointer has left
+  both for a moment, unless it was pressed in; then it stays until a press elsewhere on the lanes or another
+  keyframe's popover.
+- **Then (TB15).** Alt held as the picked keyframes are dragged copies them: `move_keyframes { copy: true }` writes the
+  copies where they are let go and keeps the ones dragged from, drawn faint there while held; the copies are picked
+  after. A copy onto any keyframe of the same value is refused.
+- **Then (TB16).** The floating toolbar's copy keeps the picked keyframes with their values and eases; ⌘V pastes them
+  at the playhead, the earliest there and the rest as far after as they were (`paste_keyframes { keys, at }`, one
+  change, over any keyframe on those frames), onto the elements they came from, and picks them; `elements` pastes them
+  onto others instead (an agent's, for now). ⌘C is not bound: it stays the system's copy of selected text, so the
+  toolbar's button copies.
+- **Then (TB17).** The floating toolbar's 曲线 opens the curve area under the preview's play bar
+  ([studio.md](studio.md#curve-area)) on the value most of the picked keyframes are on: that element's values open in
+  the elements list, its chip on the value. Nothing is picked, so no card covers the timeline. Dimmed while no picked
+  value has two keyframes. A curve area under the lanes for several values at once is still to settle.
+- **Then (TB18–TB19).** The curve panel (`studio/features/curve-area.tsx`) reads its value and time and writes its
+  changes through a `CurveSource` (`curve-source.ts`): the preview's follows its chip and its play bar; the timeline's
+  follows one element's value and the lanes. The floating toolbar's 曲线 now opens a curve area under the lanes
+  (`timeline-curves.tsx`) instead of the preview's: one panel per value of the picked keyframes (with two keyframes or
+  more, most picked first), stacked, each named in its head (element · value) with a close of its own, its time point
+  for point with the lanes, so each keyframe's point sits under its diamond. Each writes to its own element. It takes
+  at most a little over half the panel's height and scrolls past that; the plots are lower than the preview's and have
+  no height grip. The lanes do not zoom, so neither does a plot's time; its values zoom as in the preview.
+- **Then (TB20).** B splits the picked element at the playhead (`split_element { element, at }`,
+  `studio/features/timeline-split.ts`): it ends there and a copy, `<id>-2` (a part of a part counts on from the first,
+  so `a-2` split gives `a-3`), starts there, on the same track or as the row right above, a video's, sound's or nested
+  composition's `in` moved on by as much. Each keyframed value gets a keyframe at the cut on both sides (as
+  `set_param split`), and other moments on the copy move back by the cut, so no frame changes
+  (`test/timeline-split.test.ts` compares every frame's props). Refused at or outside its edges, on a locked track or
+  element, in a sequence, or on a composition nested inline, with the operation's words. The monkey's trim entry cuts
+  too, a quarter of the time.
+- **Then (TB21).** Delete takes what is picked out through `delete_elements` (one change, one undo; the snack bar's
+  undo as before) instead of a raw patch, so a locked element or track and a stale `base` are refused.
+  Shift+Delete in a track composition is the ripple delete (`delete_elements { ripple }`): what comes after each on
+  its track and the tracks that sync moves earlier by its length, latest first, refused when it would move a locked
+  element or run two into each other; in a layer composition it deletes as Delete does. The monkey's trim entry
+  deletes now and then while the composition keeps a few elements, and cuts only where both parts keep a quarter
+  second.
+- **Then (TB22).** A clip's body dragged sideways moves it (`move_elements { elements, by, track? }`, the `move`
+  adapter in `studio/features/held-timing.ts`): claimed once the pointer has moved a few points, drawn that far over
+  while held (the playhead stays), caught by a moment near either edge while the magnet is on, whole frames, never
+  before the start; one write when let go, against the rows' version. A press that does not move still picks it. Its
+  keyframes go with it (they are from its start). The operation also takes a track in a track composition and refuses
+  a locked track or element, a part of a sequence, and a move that would run it into another on its track; dragging
+  onto another track in the Studio, and overwrite or insert, are still to come. The monkey's move entry moves by
+  frames this way half the time in a layer composition.
+- **Then (TB23).** Alt+[ and Alt+] trim the picked element's head or tail to the playhead's frame
+  (`trim_elements { edge, to }`, `studio/features/timeline-split.ts`), against the rows' version; a playhead past the
+  other edge, or a locked element, is refused with the operation's words.
+- **Then (TB24).** In a track composition a clip's body dragged up or down goes onto the track under the hand
+  (`move_elements { track }`, with the drag along time as before, one write): drawn on that track's lane while held,
+  over the other lanes; a locked track takes nothing (the clip stays on its own), and landing on another clip is refused
+  with the operation's words (TB25 made it an overwrite). Rows in a layer composition are still to come. The seed's
+  `--tracks` adds `cut`, a track composition, for the Studio's test (`studio/test/timeline-move-track.test.tsx`).
+- **Then (TB25).** Landing on other clips (track compositions, one element): `move_elements { overwrite }` takes out
+  what the moved element covers, trims what it covers at one end (a head trim keeps every frame it still shows) and cuts
+  in two what it covers in the middle (the part after is `<id>-N`, as a split names it); `{ insert }` pushes what is at
+  or after where it lands later by its length, on its track and every track that syncs, cutting in two what it lands
+  inside. A locked element in the way refuses either, as does a composition nested inline that would lose its head.
+  The Studio's clip drag overwrote by default until TB29 (see there); it inserts with Ctrl/⌘ held. `test/timeline-land.test.ts`
+  checks that an overwrite leaves every frame outside the span it lands on as it was. The monkey's move entry stays in
+  layer compositions, which have no tracks.
+- **Then (TB26).** A clip on a track is drawn in its own colour with its kind's icon ([§7.4](#clips)), not its track's:
+  `timeline_rows` gives each clip its `label` and the composition it shows. The track header's look is being chosen
+  between the [E prototypes](https://claude.ai/artifact/6ghqdAobFnamyWCgmaTb3p).
+- **Then (TB27).** The track header as E1 ([§7.12](#row-header)): number, name and five switches, written by
+  `set_track { tracks, name?, off?, solo?, muted?, locked?, sync? }`; a track gains `solo`. Compile reads a track's
+  switches onto what is on it (`withTrackSwitches` in `core/tracks.ts`: off or not solo, it is off; muted, it is muted),
+  so the preview, renders and exports leave them out alike, while the document keeps each element's own switches.
+- **Then (TB28).** Adding, moving and deleting a track, from a track header's right-click menu ([§7.12](#row-header)):
+  `add_track { at, name? }` (at counted from the bottom; default on top), `move_track { track, to }` (what is on it goes
+  with it, and draws in its new place), `delete_track { track }` (with what is on it; refuses a locked track and the
+  last one). The ops live in `ops/registry/timeline-tracks-edit.ts` with `set_track`.
+- **Then (TB29).** Copies (`ops/registry/timeline-paste.ts`, `studio/features/timeline-paste.ts`): ⌘D duplicates what is
+  picked right after itself, ⌘C keeps it (or the picked keyframes) and ⌘V pastes it at the playhead, also into another
+  composition: `paste_elements { elements, from?, at?, track?, free? | overwrite? }`. Copies keep their ids when the
+  target has none such, else take the next part id (title → title-2), keep their keyframes and their times to each
+  other, and reference media and nested compositions. In a track composition a copy goes on its own track; the Studio
+  pastes with `free`: a copy that would land on a clip goes up to the nearest track free at its time, onto a new track
+  on top when none is, so nothing is covered. A copy whose track the target lacks needs `track`. The same TB took the
+  overwrite out of the Studio's clip drag ([§7.3](#drop), _decided 2026-12-12_): a dragged clip stops against the clip it
+  runs into (`stopAtNeighbours` in `studio/features/timeline-snap.ts`) and stays where no gap near enough holds it.
+- **Then (TB30).** Slip (`ops/registry/timeline-slip.ts`): `slip_elements { elements, by }` (frames) moves the `in` of
+  what plays a source (a video, a sound, a composition it shows) by as much times its rate, the element keeping its place
+  and length; refused before the source starts or past its end (a media file measured, a composition's own length),
+  on what plays no source, a keyframed `in`, and a locked element or track. The Studio slips on Alt-drag of such a clip
+  (the `slip` adapter in `held-timing.ts`): it stays put and says how far its source moved (滑动 +0.50 秒), one write when
+  let go. The small still of the new in point ([§6](#held)) and the slip cursor are still to come. The seed's `cut` gains
+  `nest`, a stretch of teaser on track 3, and `studio/test/timeline-slip.test.tsx` runs headless, where Alt can be held.
+  ⌘C passes the keys through, so text selected on the page still copies. Insert on paste is left for later.
+- **Then (TB31).** A clip's own sound (`ops/registry/timeline-audio.ts`): `timeline_rows` says which clips make sound
+  (`sound`, a video, a sound, a composition) and which are `muted`. A clip's right-click menu turns its own sound off or
+  on (关闭原声 / 开启原声, `set_layers { muted }`), and a muted clip shows a crossed speaker at its right end. On a video
+  it also offers 分离音频: `separate_audio` puts an audio element `<id>-audio` with its `src`, `in`, `volume`, fades and
+  volume keyframes at the same times on the first free track below (a new one right under it when none is), or a row
+  right below in a layer composition, and mutes the video; one undo. Only a video separates (a composition's sound is
+  its own elements), at rate 1, not keyframed in its `in`. The menu is one per lane, for the clip under the pointer, so
+  a clip redrawn while dragged keeps its view. The seed gains `street`, a track composition with one video, for
+  `studio/test/timeline-clip-sound.test.tsx`. The waveform along a clip's foot is still to come.
+- **Then (TB32).** A layer moved to another row: `move_elements { row }` (layer compositions, one element) puts it in the
+  row of that element in draw order, drawn over it when moved up and under it when moved down, with `by` in the same
+  change; refused with several elements, in a track composition, or inside a group. In the Studio a clip's body dragged
+  up or down in a layer composition goes into the row under the hand (the same `trackAt` as tracks; a locked layer's
+  row is passed, since it is not changed), one write when let go; `studio/test/timeline-move-row.test.tsx` drags the
+  intro's kicker two rows up. A layer moved into a group layer's row joins it.
+- **Then (TB33).** New elements (`ops/registry/timeline-add.ts`): `add_elements { items: [{ kind }], start, end?, text?,
+  track? | row? }` adds a text (centred), a shape (a rectangle a quarter of the frame), an adjustment element or an empty
+  composition (made at this one's size and frame rate, as long as the element, `<composition>-part`, and nested), 3 s
+  from the playhead unless `end`; on `track` (default the top one), up to the nearest free track when it lands on a clip,
+  a new one on top when none is (`liftFree`, shared with `paste_elements free`); in a layer composition just above `row`
+  (default on top). One change, one undo, the made composition included. The panel's ＋ beside the magnet opens the four
+  kinds, adds at the playhead on the picked clip's track or above the picked layer, and picks it. Media and compositions
+  dropped from the library (`items` with `media` / `composition`) are still to come. A picked clip's note card covers
+  the panel's header, so with a clip picked the ＋ is under it: the web test adds with nothing picked.
+- **Then (TB34).** Library items dropped in: `add_elements` items also take `media` (a video or picture fitted in the
+  frame and centred, or a sound; a video or sound its whole file, measured, a picture 3 s) and `composition` (nested, its
+  own length; not itself), end to end from `start` (`layout: "after"`) or all at it (`"stack"`), each landing as a new
+  element does (up to a free track, never covering). In the Studio a library row or card carried and let go over the
+  timeline's lanes goes in at the time under the hand (whole frames) on the track under it, or above the layer under it
+  (`studio/features/timeline-drop.ts`, beside the library's filing into folders); what the timeline cannot hold (a skill,
+  a rule, a document) is said instead. The marker that shows the frame and track while carrying, Alt for `stack`, files
+  from the computer and the drop on the frame are still to come; `studio/test/timeline-drop.test.tsx` drops the action
+  composition on track 3 of `cut`.
+- **Then (TB35).** The transform box on the frame ([§7.19](#transform-box)): `transform_elements` moves, scales and turns
+  elements around a pivot on the frame (worked out in each element's own space, `spaces`), or moves one element's anchor
+  without moving it; a keyframed value gets a keyframe at the playhead, one without changes where it rests. The box, its
+  handles and anchor are drawn from the preview renderer's boxes (`core/preview-boxes.ts`, the WebView stage's for now,
+  the wgpu engine's next), the gestures are pure (`core/transform-gesture.ts`), and the drag is a held value
+  (`studio/features/held-transform.ts`). A motion path drawn on the frame is TB36; `studio/test/transform-box.test.tsx`
+  moves the headline of `intro` on the frame and undoes it.
+- **Then (TB36).** The motion path on the frame ([§7.20](#motion-path)): the one picked element whose x or y has
+  keyframes shows the line its anchor travels, a dot per frame and a square per keyframe; a square dragged writes one
+  `transform_elements` at that keyframe's time (its last moment, the element's end, counts as drawn so its last
+  keyframe can move). `studio/features/motion-path.tsx`; `studio/test/motion-path.test.tsx` drags `intro-glow`'s second
+  square and undoes it. Curved paths with their own handles wait for the wgpu position model.
+- **Then.** Keyframe rows a little taller (34, from 28) so the number field has room above and below.
+- **Then.** Keyframe shapes ([§7.13](#keyframe-rows)): the timeline's rows and the preview panel's keyframe row draw
+  each keyframe by its ease; `studio/test/timeline-key-shape.test.tsx` keys `intro-glow`'s
+  scale beside its linear X.
+- **Then.** Group layers ([§7.15](#group-layer)), `ops/registry/timeline-group.ts`: `group_elements` makes the
+  picked layers side by side where the topmost was (each keeps its place in time and on the frame), `ungroup_elements`
+  leaves every layer where it is, `set_group` renames or colours the group. `I9` holds after any change
+  (`core/group-layers.ts` `tidyGroups`, run by every composition edit): a layer moved into a group's row joins it, one
+  moved out leaves it, a copy pasted away from its group is a layer of its own, a group left with no layers goes. In the
+  Studio the group's row sits over its layers (indented under it), with its chevron (folded on this device), folder
+  icon, name (pressed twice, renamed) and switches (mixed when its layers differ, setting them all); its bar spans its
+  layers and moves them all when dragged (`move_elements`, the clip move's held value with `members`). Shift on a clip
+  adds it to the pick; ⌘G groups the picked layers, ⌘⇧G ungroups theirs; `studio/test/timeline-group.test.tsx` groups
+  the headline of `intro`, drags the kicker into its row and folds it. Still to come: dragging the group's row up or
+  down (its layers together in element order), the label colour picked on the folder icon.
+- **Later: the pick's bar folded.** A pick on the frame or the timeline opens the feedback bar over the panels today
+  (it covers the timeline's rows). It is to open folded instead: a small bar by the pick with feedback and a few
+  everyday actions (hide, solo, crop, adjust, group…), opened into the full bar when asked. Prototype a few versions
+  first.
+- **Later: feedback to the agent on what is picked.** The main line beside the timeline: with several keyframes or
+  layers picked, feedback names exactly those (`@` an element or a layer in the words, as precise as the pick), and
+  the quote, reference or note a person attaches is designed down to the text the agent receives (which elements,
+  layers, keyframes, times and values it carries, and how).
+- **Later (with TB35): the preview as a canvas.** The person wants the frame's surroundings to work as in AE or Figma.
+  The preview zooms out below 100% (today 100% is the least), so an element can be dragged off the frame and back
+  while the frame is small. Two areas: (a) above the play bar, all canvas: zoom about the pointer, pan, and an element
+  picked and dragged goes past the frame's edge without the drag turning into scrubbing; (b) the panel body's empty
+  space keeps scrubbing (the hand, dragged left or right) when nothing is picked or held. The states to keep apart:
+  dragging an element (never scrubs, may leave the frame) and grabbing empty space (scrubs in (b), pans in (a)). The
+  canvas itself (zoom, pan, drawing outside the frame) is the wgpu preview's.
+
+## 7. Interactions
+
+<a id="interactions"></a>
+
+### 7.1 Picking
+
+One pick, shared with the frame, and the same pick mode switch (default one at a time):
+
+- A click picks that element alone; Ctrl/⌘-click adds or takes out; Shift-click picks every element in the rectangle of
+  time and tracks (or rows) from the last click to this one.
+- A click on an empty lane lets the pick go and leaves the playhead where it is; time moves on the time ruler and the
+  playhead ([§7.10](#playhead)).
+- A drag on empty space boxes and replaces the pick; with Shift or Ctrl/⌘ it adds.
+- A click on a track's head picks the track (to rename, mute, and for phase 2 feedback).
+- Keyframes are picked the same way, apart from elements: picking keyframes leaves the element pick as it was.
+- In the add mode a plain click is Ctrl/⌘-click. Esc lets everything go.
+
+### 7.2 Snapping
+
+<a id="snapping"></a>
+
+On by default, S toggles. Edges and the playhead snap to the playhead, other elements' edges, keyframes and whole
+seconds; a vertical line shows where.
+
+### 7.3 Dropping things in
+
+<a id="drop"></a>
+
+- **What drops.** From the library: videos, pictures, sounds, compositions, project components. Not skills, rules,
+  documents, colour looks or tokens (a colour look dropped on an element comes with effects, phase 3).
+- **Where.** On a track or row: at the drop time, with a marker showing the exact frame and track while dragging. On
+  the frame: at the playhead, placed where it was dropped.
+- **Several at once.** Track composition: end to end on the target track, in the order they were picked; with Alt, all
+  at the drop time on the tracks above, one each. Layer composition: all at the drop time, each a new row on top, in
+  order.
+- **Landing on clips (tracks).** Never covered by default (_decided 2026-12-12_: a drag that runs on too far would cover
+  part of a clip unseen): a dropped or dragged clip stops against the clip it runs into, and does not land where no gap
+  near enough holds it; to make room, cut, ripple delete or trim the other first. With Ctrl/⌘, insert and ripple the sync
+  tracks. Overwrite stays an operation option (`overwrite`, for agents and scripts), not a gesture. The magnetic main
+  track always inserts.
+- **Lengths.** Video and sound: the whole file; a composition: its own length; picture, component, text: 3 s (a project
+  setting).
+- **Files from the computer.** Imported into `media/` by the file import RPC first, then added, as one action. While a
+  file comes in, the timeline shows a placeholder with its progress (Studio only, nothing in the document); a failed
+  import removes it and says why. Undo removes the element and keeps the media in the library.
+- **New elements.** The timeline's ＋ adds a text, shape, adjustment element or an empty composition at the playhead on
+  the picked track or row, 3 s, picked at once so it can be edited on the frame.
+
+### 7.4 How clips are drawn
+
+<a id="clips"></a>
+
+- **Video:** a strip of stills (from the frame cache or the proxy), and along its foot the waveform of its own sound
+  ([own sound](#own-sound)), faded when muted; **sound:** its waveform, worked out once on import;
+  **composition:** its name and a still of its first frame; **text:** its words. Too narrow: its colour and name only.
+  Stills and waveforms come in the background, flat colour until then.
+- **Layer compositions (After Effects).** A composition or video element shows its whole source: the part it plays in
+  solid colour, the rest before and after in the same colour translucent, and its edges drag out into it. Past the end
+  of what it shows (a nested composition shorter than the element) the bar is clear with hatching: nothing is drawn
+  there, or 定格 with `hold`, or a mark at each repeat with `loop`.
+- **Track compositions (Premiere).** Only the part played; while an edge is dragged, the rest of the source shows
+  translucent to say how far it can go.
+- **Colour and icon.** A layer's bar is its row's layer label colour, its type icon on the row header. A clip on a
+  track is its own: its `label`, else its kind's (or the composition it shows), with its kind's icon before its name,
+  whatever track it is on, since any kind goes on any track; the track's header has no type icon.
+- **Shades (the person chose D, no borders).** The lanes and the keyframe rows have no colour behind them; colour is on
+  the bars and the picked row's name only, in four shades of the label: the part of a nested composition it does not
+  show palest (container at 30%), a bar at rest (container at 70%), under the pointer (its container), picked (the
+  label's own solid colour, its words in the background colour, which reads on it in light and dark). A row header's
+  name has no colour at rest, its container at 70% under the pointer and its container when picked. Never an outline
+  or border for a pick. The row headers sit on a panel of their own colour (`surface-container`), apart from the
+  lanes.
+- **Keyframes.** A row (layer) or a track's picked clip (tracks) opens with its chevron to one row per value ([§7.13](#keyframe-rows)). Keyframes
+  belong to the clip and travel with it. Closed, a clip shows small diamonds along its foot. Keyframes left outside a
+  trimmed clip are drawn faded outside it.
+- **Agent changes.** When an agent's turn ends, the elements and stretches it changed light up for a few seconds
+  (`turn-stretches`, `change-ranges`) and keep a small dot that opens that change, to undo it. A diff view along time
+  (added, removed, changed, before and after) comes later.
+
+### 7.5 Moving around
+
+<a id="moving-around"></a>
+
+- Time shows as `h:m:s:f`; the switch beside the timecode field shows seconds or frames (this device).
+- Trackpad and mouse: [§7.16](#gestures). While playing the view pages with the playhead until the person scrolls.
+- iPad: one finger on empty space scrolls, pinch zooms, a long press on a clip then a drag moves it.
+- I and O set the work area (also dragged on the ruler): playing loops it, and export can take only it. It is the
+  device's, not the document's.
+
+### 7.6 Keys
+
+<a id="keys"></a>
+
+| Key                   | Does                                                  |
+| --------------------- | ----------------------------------------------------- |
+| Space                 | Play, pause                                           |
+| ← → / Shift           | One frame / ten                                       |
+| ↑ ↓                   | Previous, next edit point                             |
+| J K L                 | Back, stop, forward                                   |
+| B                     | Split at the playhead                                 |
+| Delete / Shift+Delete | Delete / ripple delete (tracks)                       |
+| ⌘/Ctrl+D, C, V        | Duplicate, copy, paste                                |
+| ⌘/Ctrl+Z, Shift+Z     | Undo, redo                                            |
+| ⌘/Ctrl+G, Shift+G     | Group, ungroup layers                                 |
+| S                     | Snapping                                              |
+| N                     | Magnetic main track (tracks)                          |
+| I, O                  | Work area in, out                                     |
+| = - \                 | Zoom in, out, fit                                     |
+| Alt+[ / ]             | Trim the picked elements' head / tail to the playhead |
+| [ / ]                 | Move the picked elements' start / end to the playhead |
+| Esc                   | Cancel the gesture, then let the pick go              |
+
+Whoever has the focus keeps its own keys (`studio/shortcuts.ts`).
+
+### 7.7 Across compositions
+
+Copy and paste work across compositions. Dragging clips onto another tab's name opens it after a moment and drops them
+there (a copy; Alt moves). Last in phase 1.
+
+### 7.8 The panel's parts
+
+<a id="anatomy"></a>
+_Decided 2026-12-12, from the requester's notes on prototypes A–D; the look is D (A's layout, M3E, C's colours)._
+
+Everything from here to [§7.17](#middle-ellipsis) holds for both kinds of composition unless it names one: a track's
+header renames with a double press and cuts its name in the middle as a layer's does, and both have the cache bar and
+the same playhead, gestures and number fields.
+
+```text
+┌ panel header ─────────────────────────────────────────────────────────────┐
+│ [icon] 时间线   [timecode field] [s|f]                      [snap] [＋]     │
+├ search field ────────────┬╎┬ time ruler ───────────────────────────────────┤
+│ timeline row header      │╎│ lane                     ▼ playhead head      │
+│ ▸ [type icon] name  [◆2] 👁 ◎ 🔒 🔊 │╎│ ▓▓▓▓ layer bar ▓▓▓▓      │ playhead line │
+│   ‹ ◇ ›  Position                     │╎│      ◆      ◆            │               │
+└──────────────────────────┴╎┴───────────────────────────────────────────────┘
+                            └ header gap
+```
+
+- **Panel header.** First the panel's icon and its name, as on every panel; then the **timecode field**: the playhead's
+  time, which a press turns into a field (`1:05`, `35f` or `35` in the shown unit; Enter goes there, Esc puts it back), and
+  beside it the switch between seconds and frames (this device). Then snapping and ＋. No words that explain.
+- **Search field.** Above the row headers, left of the time ruler: filters rows by name as it is typed (a group layer
+  stays while one of its layers matches); on a track composition it dims the clips that do not match instead.
+- **Time ruler** (时间标尺). The strip of times along the top of the lanes ([§7.10](#playhead)).
+- **Cache bar** (缓存条). A thin strip right under the time ruler that shows, frame by frame, what is ready to play
+  ([§7.10](#cache-bar)).
+- **Header gap.** The 8 px between the row headers and the lanes. Dragged sideways it sizes the row headers (200–520 px,
+  this device).
+- **Look.** Corners 2 px or none; no borders: parts are told apart by their surface tone; a bar is its layer label
+  colour's container tone with the ink for its name.
+- **Self-explaining.** No line on the panel says what a gesture does (松手写入 and the like). A control says what it is
+  by its icon and its tooltip, and what it does by doing it; anything more opens on hover or press (progressive disclosure).
+
+### 7.9 Pointer shapes
+
+<a id="cursors"></a>
+
+Every shape comes from `studio/ui/cursors.ts`, by its rule there; the timeline adds the trim edges.
+
+| Under the pointer                                    | Shape                                                                               | Press and drag                                                 |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Header gap                                           | column resize (`DIVIDER`)                                                           | sizes the row headers                                          |
+| A layer bar's or clip's head or tail (6 px grip)     | trim edge: `[` or `]` with arrows (new `trimCursor(edge)`, `ew-resize` until drawn) | trims that edge ([§6](#held))                                  |
+| A layer bar's or clip's body                         | open hand, closed while held (`dragCursor`)                                         | a click picks it; a drag moves it                              |
+| The same with Alt, on an element that plays a source | slip                                                                                | slips it                                                       |
+| A keyframe                                           | open hand (`dragCursor`)                                                            | a click picks it; a drag moves the picked keyframes            |
+| The playhead's head or line                          | column resize (`DIVIDER`)                                                           | moves the playhead                                             |
+| Time ruler                                           | open hand, closed while held (`scrubCursor`)                                        | a press puts the playhead there; held, it scrubs               |
+| A track's foot (track compositions)                  | row resize (`ROW_DIVIDER`)                                                          | sizes that track's height                                      |
+| Empty lane                                           | arrow                                                                               | a click lets the pick go; a drag boxes ([§7.1](#interactions)) |
+| A locked layer or track                              | arrow; the grips do not show                                                        | nothing                                                        |
+
+Grips win over the body, the playhead's line wins over a bar, and a keyframe wins over the bar it lies on.
+
+### 7.10 Playhead and time ruler
+
+<a id="playhead"></a>
+
+- **Drawn** as WeftCut draws it (MIT): a head (a short cap and a pentagon) on the time ruler and a line one device pixel
+  wide down the lanes, both snapped to device pixels at the start of the shown frame. Only the line: no band or
+  tint beside it, however far in it is zoomed.
+- **Moved** by dragging its head or its line, by a press on the time ruler (it goes there, frame-exact, the frame under the
+  pointer) and on along while held, by the timecode field, and by the keys of [§7.6](#keys). It snaps to keyframes and
+  edges while snapping is on. A press on an empty lane does not move it ([§7.1](#interactions)).
+- While playing, the view pages with it until the person scrolls ([§7.5](#moving-around)).
+
+<a id="cache-bar"></a>
+
+**Cache bar** (缓存条, _added 2026-12-12_). A strip 4 px high under the time ruler, the width of the lanes, as After
+Effects and DaVinci Resolve draw theirs. Each frame shows where its picture is, from the [baked frames](studio.md#baked-frames)
+state the play bar already reads (`bakeView` in `studio/features/bake-status.ts`):
+
+| Frame                                                         | Drawn                             |
+| ------------------------------------------------------------- | --------------------------------- |
+| In memory, ready to show at once (`ram`)                      | solid green (`label-green`)       |
+| On disk, a baked segment that still holds (`baked`)           | solid blue (`label-blue`)         |
+| Being baked now (`baking`)                                    | blue, lighter, moving             |
+| Made before an edit that changed it (its key no longer holds) | the old colour, faded and hatched |
+| Not made, or it cannot be (`live`)                            | empty                             |
+
+An edit fades only the frames whose key it changed, and they fill again as they are baked, nearest the playhead first.
+Hovering the bar says what a stretch is (在内存 · 已烘焙到磁盘 · 正在烘焙 · 已失效 · 未缓存) and how many frames;
+nothing on it is pressed. It belongs to this device and is never sent to an agent.
+
+### 7.11 Beyond the composition's time
+
+<a id="beyond"></a>
+
+- **A layer may start before 0 and end after the composition's end.** A 10 s layer at `start: -2s` shows its own 2 s at
+  the composition's 0. `I1` becomes `start < end` (with `0 ≤ in`); what lies outside `[0, duration)` is never drawn or
+  heard. The lanes scroll a little past both ends so such a bar is seen, and its part outside is drawn on the lane's
+  outside tone.
+- **Source range.** Unchanged from [§7.4](#interactions): a composition, video or sound layer shows its whole source,
+  the part it plays solid and the rest translucent (a nested composition B of 0–10 s used for its 2–3 s at A's 4–5 s
+  shows 2–3 s solid at 4–5 s, and B's 0–2 s and 3–10 s translucent either side).
+- **Keyframes outside the layer.** Allowed, before its start and after its end, and at negative times of the
+  composition: they shape the curve into what plays (as in After Effects) and `I3` keeps them. They are drawn faded
+  and are moved and picked like any other.
+- **Sticky name.** When a bar's head is scrolled off the left of the lane, its name (and type icon) stays at the lane's
+  left edge, inside the bar, until the bar's tail pushes it out (as Notion's timeline does).
+
+### 7.12 Timeline row header
+
+<a id="row-header"></a>
+
+One per row, left of the lanes, from left to right:
+
+- **Chevron** (`chevron-right`, `chevron-down` when open; every collapsible in the Studio uses the chevron). Opens the
+  layer to a keyframe row for each value it can animate ([§7.13](#keyframe-rows)).
+- **Type icon** in its **layer label colour**: the icon of the element's kind (as on the preview's tabs), its ink the
+  element's `label`, else its kind's (`KIND_LABEL` in `core/labels.ts`). A press opens the eight labels to pick
+  from (`set_layers { label }`). No coloured square and no type in words.
+- **Name.** One line, always; too long, it is cut in the middle (`intro-title…final.mp4`) so its start and end both show
+  ([§7.17](#middle-ellipsis)). A double press renames it in place (Enter keeps, Esc puts it back), as `edit_elements { name }`.
+- **Keyframe chip.** Shown only when the layer has keyframes: the keyframe icon and how many of its values have keyframes;
+  its tooltip says both counts (2 个属性 · 8 个关键帧). A press opens the layer to those values' keyframe rows only (After
+  Effects' U); a second press closes them. The chevron still opens every value.
+- **Layer row switches**, four fixed columns so they line up down the panel: visible (eye), solo, lock, sound. A layer
+  without sound leaves the last one empty. They are written in the document and act on renders and exports as on the
+  preview (what is seen is what is exported):
+  - `off`: not drawn, not heard. `solo`: while any layer of the composition is solo, only solo layers are drawn and heard.
+  - `locked`: refuses every edit to the layer (`I7` for layers), and does not change the picture.
+  - `muted`: its sound is not heard ([own sound](#own-sound)).
+  - A drag down one column sets the same switch on every row it passes, as in After Effects.
+
+A track's header (track compositions) has no type icon, since a track holds anything (_decided 2026-12-12 from the
+[E prototypes](https://claude.ai/artifact/6ghqdAobFnamyWCgmaTb3p): E1_): its **number** (from the bottom) in a chip,
+its **name** (untitled: 轨道, dimmed; renamed in place by a double press, `set_track { name }`), and five switch columns
+with the track's own fields: visible (`off`), solo, lock, sound (`muted`, every track has it: any track may hold sound),
+and **sync** (link / unlink: whether ripples and inserts move it). A drag down a column sets every track it passes in one
+`set_track`. Its right-click menu adds a track above or below it, moves it up or down (what is on it goes with it), and
+deletes it: at once when empty, after asking (saying how many clips go with it) when not; a locked track and the last
+track cannot be deleted.
+
+### 7.13 Keyframe rows
+
+<a id="keyframe-rows"></a>
+
+- **What they are.** Under an open layer, one row per value it can animate (position, scale, rotation, opacity, its
+  params…), in the order of its tab; values with keyframes first when opened by the keyframe chip. The lane draws the
+  value's keyframes, and a faint line between two keyframes.
+- **Their shape.** As in After Effects, a keyframe is drawn in two halves: the left one for how the value moves into
+  it, the right one for how it moves out of it (`core/key-shape.ts`). Each half is a point where the curve meets it at
+  speed (linear), a notch where the curve comes to rest there (eased: an ease-in, an ease-out at that end, a spring, the
+  default), a flat side for hold and a round side for smooth (auto Bézier); whether a curve is flat at an end decides,
+  so an ease-in leaves its first keyframe eased and reaches its second at speed. A first or last keyframe, with one
+  curve, has it on both sides. The left half is drawn in full and the right one lighter, every corner a little rounded
+  (M3E), in the timeline's rows and on the preview panel's keyframe row alike; the person picked this from the
+  prototypes.
+- **Their header.** Indented under the layer, the value's name and its current value as a number field, then, instead
+  of layer row switches: `‹` (previous keyframe of this value), the **keyframe toggle** (filled when a keyframe sits at
+  the playhead, hollow otherwise) and `›` (next). An arrow with nothing that way is dimmed.
+- **Add.** The keyframe toggle at the playhead (`set_param { t }` with the value there); changing the number field, or
+  the value on the frame, while the value has keyframes (a keyframe at the playhead, as `transform_elements`); a first
+  keyframe needs the toggle, so a value without keyframes is changed as a whole.
+- **Delete.** The filled toggle; Delete with keyframes picked; the popover's delete (`delete_keyframes`).
+- **Move.** Drag the picked keyframes (`move_keyframes`), snapping to the playhead, edges and other keyframes; Alt+drag
+  copies them (`move_keyframes { copy: true }`).
+- **Pick.** On the timeline a click picks a keyframe and does not move the playhead; Shift/Ctrl/⌘ add to it; a box on
+  the lanes picks the keyframes inside, across values and layers; a value's name picks all its keyframes. On the preview's play bar a press on a keyframe goes
+  to its time.
+- **Value popover.** Resting on a keyframe opens, after a moment, a small popover over it: the value as a number field
+  (typed or scrubbed, [§7.14](#number-field)), its ease, and delete. It writes on the keyframe's time, whatever the
+  playhead. Moving the pointer away closes it unless it has the focus.
+- **Floating toolbar.** With two or more keyframes picked, a small toolbar floats over the box: eases of the catalogue
+  (`ease_keyframes`), the curve area (opens the [curve area](studio.md#curve-area) for the picked values under the
+  lanes), copy, delete.
+
+### 7.14 Number fields
+
+<a id="number-field"></a>
+
+One number field everywhere (keyframe rows, the value popover, the panels): `NumberField` in `studio/ui/scrub.tsx`.
+A drag across it steps the value (the sideways arrows), a press types into it, Shift steps ten times, Alt a tenth; held
+as [§6](#held) and written once.
+
+### 7.15 Group layer
+
+<a id="group-layer"></a>
+
+- **What it is.** A row that holds adjacent layers of a layer composition, so they are dragged together and folded
+  away to save height. Each layer inside stays a layer of the same composition, picked, keyed and trimmed on its own; the
+  group draws nothing and changes no frame. It is a folder in the Studio only: it takes no place in the order of layers,
+  and nothing attaches to it (an effect, a mask or a motion belongs on a layer inside, never on the group).
+- **Not nesting.** [Nesting elements](../../GLOSSARY.md) moves the layers into a new composition and puts one element
+  where the topmost was; a group layer moves nothing, and taking it away (ungroup) leaves every layer where it was.
+  Not a card either: a card makes them travel as one plane.
+- **In the document.** `layer_groups: [{ id, name, label? }]` on the composition and `layer_group: <id>` on each
+  member (not `groups` / `group`, which the compiled document already uses for nested compositions). `I9`: the members
+  of a group are adjacent in element order. Open or folded is this device's.
+- **On the timeline.** Its header has the chevron, a folder icon in its label colour, its name and the same switches,
+  which show mixed when its layers differ and set them all when pressed. Its bar spans its members, from the earliest
+  start to the latest end; dragging it moves them all (`move_elements`), and its edges do not trim. Dragging a layer in or
+  out of it changes its `group`; dragging the group moves its members in element order together.
+- **Operations.** `group_elements { elements, name? }` (they become adjacent, above the topmost), `ungroup_elements { group }`,
+  `set_group { group, name?, label? }`. Picking several layers and ⌘/Ctrl+G groups them; ⌘/Ctrl+Shift+G ungroups.
+- **Later: groups inside groups.** The person wants a group to hold another group, as folders do. Today a layer
+  names one group and a group sits in no group; nesting needs `layer_groups[].layer_group` and `I9` checked per level.
+
+### 7.16 Trackpad and mouse
+
+<a id="gestures"></a>
+
+| Gesture                             | Does                                                    |
+| ----------------------------------- | ------------------------------------------------------- |
+| Trackpad pinch, Ctrl/⌘ + wheel      | zooms time about the pointer (the frame under it stays) |
+| Two fingers sideways, Shift + wheel | scrolls time                                            |
+| Two fingers up and down, wheel      | scrolls the rows                                        |
+| Alt + wheel                         | sizes the rows (track compositions: the track under it) |
+| `=` `-` `\`                         | zoom in, out, fit                                       |
+
+Zoom is limited from the whole composition (plus its margins) to 32 px a frame.
+
+### 7.17 Names cut in the middle
+
+<a id="middle-ellipsis"></a>
+
+Names of rows, bars and files cut in the middle, keeping the start and the end (a file's extension and a numbered
+take both show). The name is measured once, laid out unseen beside the row with the panel's font, and the row's room on
+every layout; cutting is arithmetic on the two at the name's mean character width (`studio/ui/middle-text.tsx`), so it
+needs no canvas and works on every target the Studio runs on. [Pretext](https://github.com/chenglou/pretext) measures
+per character and would cut closer, but it needs a canvas the desktop targets do not have. The full name is the
+tooltip.
+
+### 7.18 Interpolation still to settle
+
+<a id="interpolation"></a>
+
+Checked against an analysis of another editor's keyframes (hold, linear, smooth, bezier; auto, clamped and free
+handles; spatial position paths; presets that overshoot). What MOGA has today and what the keyframe tracer bullet
+settles first:
+
+| There                    | MOGA now                                                                               | To settle                                                                                                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Linear                   | `{ linear }`                                                                           |                                                                                                                                                                                |
+| Bezier, free handles     | `{ bezier }` per stretch ([speed curve](../../GLOSSARY.md)), handles in the curve area |                                                                                                                                                                                |
+| Presets that overshoot   | springs and named curves (`outBack(1.4)`), checked by lint `motion/overshoot`          |                                                                                                                                                                                |
+| Hold                     | none (`steps(1)` jumps at the stretch's middle, not at its end)                        | an ease `hold`: the value stays until the next keyframe, its diamond drawn square                                                                                              |
+| Smooth, auto and clamped | none: each stretch eases on its own, so speed can jump at a keyframe                   | an ease `auto` whose handles come from the neighbouring keyframes as After Effects works them out (continuous speed), and `clamped`, which never passes the values either side |
+| Spatial position paths   | `x` and `y` keyframed apart, so a move between two points is straight                  | a curved path for position with its own handles on the frame, kept apart from the speed along it                                                                               |
+
+The keyframe value popover ([§7.13](#keyframe-rows)) and the floating toolbar offer the eases this table ends with.
+
+### 7.19 The transform box on the frame
+
+<a id="transform-box"></a>
+
+The picked elements are changed on the frame as After Effects' selection tool changes layers. One picked element shows
+its own box as drawn (turned and scaled with it, through a camera too), eight scale handles and its anchor; several
+share one box around them all, with their own boxes drawn thin inside. A drag on an element moves it, snapping its
+edges and middle to the frame's and to the other elements' (a dashed line shows each), Shift keeping to one axis; a
+handle scales from the one across from it (Alt: from the middle), and as `scale` is one number the proportions stay; just
+outside a corner turns it around its anchor, several around their box's middle (Shift: steps of 15°); ⌘ or Ctrl on the
+anchor moves the anchor alone (Pan Behind), so nothing moves on the frame. A thin box (a line of text) drops the handles
+too near its middle, so a drag on it still moves it. While dragging, the stage draws the change tuned, not written
+([§6](#held)); letting go writes one `transform_elements` at the playhead, one undo.
+
+What the box is drawn from is the preview renderer's, behind one interface (`core/preview-boxes.ts`): `boxes(t, ids)`
+answers each element's local box, anchor, `matrix` (local pixels to frame pixels; only the best fit under perspective,
+`flat` says which), `quad` (the corners, exact) and `parent` (the space its x and y are in, a camera's at its depth, to
+the frame), and `hit(t, x, y)` the elements under a point as drawn. The WebView stage answers it today
+(`runtime/box-frame.ts`, read from its layout and checked against the browser's own box); the wgpu engine answers the
+same (`Comp::boxes`, `Comp::hit`), so the gestures (`core/transform-gesture.ts`) and the box
+(`studio/features/transform-box.tsx`) do not change when the preview does.
+
+### 7.20 The motion path on the frame
+
+<a id="motion-path"></a>
+
+As in After Effects: for the one picked element whose `x` or `y` has keyframes, the frame shows the path its anchor
+travels from its first keyframe to its last, a dot at every frame (close together where it moves slowly, apart where
+fast) and a square at each keyframe, filled when the playhead is on it. A square pressed (before the transform box takes
+the press) and dragged moves that keyframe's place: the path bends to it while dragged, and letting go writes one
+`transform_elements` at the keyframe's time, one undo. A value with keyframes gets its keyframe there moved; one without
+(only `x` keyed, say) moves where it rests, so the whole path shifts on that axis.
+
+The path is worked out from the element's values over time, mapped into the frame by the renderer's box at the playhead
+(its parent space and where its anchor is drawn): a parent or camera that moves over time is taken as it is at the
+playhead. Not yet: a path for a value moved by a preset, several picked elements at once, and curved paths with their
+own handles (spatial tangents, [§7.18](#interpolation)), which come with the wgpu position model (`position` keys with
+`path: { in, out }`).
+
+## 8. Checking it
+
+<a id="checks"></a>
+
+- **Monkey (document level).** `test/monkey/catalogue.ts` gains the actions of [§4](#actions), enabled by kind of
+  composition, with their values; after every step, `I1`–`I8` hold, frame keys equal a cold project's, and one key never
+  shows two pictures. The catalogue test fails when a timeline operation has no entry.
+- **Oracles per operation.** Written expectations where the effect is exact: a split leaves every frame's picture as
+  it was; a ripple delete moves later frames' pictures by exactly the length taken out; a trim changes only the frames
+  it uncovers or covers; an overwrite leaves the frames outside the dropped span as they were.
+- **TLC (interaction level).** `formal/timeline-held/` (`pnpm verify:timeline-held`) extends `Held.tla` with gestures
+  over several elements, the `base` check and remote edits and agent edits during a hold: `OneWritePerRelease`,
+  `NoFlashBack`, `Settles`, and `NoSilentOverwrite` (a write never replaces a value another copy set after `base` among those it
+  read), each with a config that takes its guard out and must fail. `formal/timeline-drop/`: an import and its add as
+  one action, with cancel, failure, a project switched mid-import and undo (the media stays, the element goes).
+- **Studio tests.** Each interaction of [§7](#interactions) in `studio/test/`, web target, light and dark.
+- **Reference.** The clickable [prototype](https://claude.ai/artifact/98g6NsWdBCHm88Y7UboKMj) shows the layouts,
+  ripple, the magnetic main track, overwrite, sync and the frame handles.
