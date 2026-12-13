@@ -1,4 +1,4 @@
-// Layers hold nodes; a node takes the nodes above it that its `in` names; nothing is drawn that a layer's Draw does not list, and its Output names what it shows.
+// Layers hold nodes; a node takes the nodes above it that its `in` names; nothing is drawn that a layer's Draw does not list; effects after Draw each take the picture before them, and Output names what it shows.
 export default (
   <Composition id="layers" width={1280} height={720} fps={30} duration={3} background="#f8f6fc">
     <Layer id="badge" x={420} y={360} rotate={(t) => t * 20}>
@@ -30,7 +30,9 @@ export default (
       <Text id="label" text="copies, laid out" size={24} color="#2a3a6a" />
       <Row id="line" gap={24} in={[ref('copies'), ref('label')]} />
       <Draw id="dots-draw" in={[ref('line')]} />
-      <Output id="dots-out" in={ref('dots-draw')} />
+      <Blur id="dots-soft" in={ref('dots-draw')} radius={(t) => max(0, 6 - t * 4)} />
+      <Grade id="dots-warm" in={ref('dots-soft')} temperature={0.3} saturation={1.2} />
+      <Output id="dots-out" in={ref('dots-warm')} />
     </Layer>
   </Composition>
 );
