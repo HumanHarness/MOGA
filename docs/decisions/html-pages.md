@@ -27,7 +27,8 @@ The outside renderer takes the page to frame `t` before each picture. A shim run
 
 So an agent writes the page as it would for a browser, and the frame at `t` is the same in a preview, an export, and
 any order of frames. A page that also defines `window.seek(t)` (ADR 0010's `seek` drive) is called with `t` each frame
-instead of being stepped, which makes jumping to any frame cheap; that is an optimisation, never required.
+instead of being stepped (the clock shim stays, so `requestAnimationFrame` and `Date` still read `t`), which makes
+jumping to any frame cheap; that is an optimisation, never required.
 
 The viewport is the element's `w × h` in CSS px, `devicePixelRatio` is its scale, and the background is transparent
 unless the page paints one. The frame is read as sRGB footage (P3 if the page draws P3) and blended in linear light
@@ -79,8 +80,9 @@ Before stepping to frame `t`, the renderer sets every declared parameter to its 
   - `moga.t` (seconds from the element's start), `moga.frame`, `moga.fps`, `moga.duration`;
   - `moga.mode`: `"preview"` or `"export"`;
   - `moga.onFrame(callback)`: `callback(t, params)` runs after the clock and the parameters are set and before the
-    picture is taken. It may return a promise, which the renderer waits for (an export waits as long as it takes; a
-    preview keeps its last frame when the deadline passes). This is how a canvas or three.js page draws exactly the
+    picture is taken. It may return a promise. A preview whose promise has not settled within the frame's budget keeps
+    the frame before on screen, marked stale. An export waits for it, up to a time limit that fails the export and
+    names the page. This is how a canvas or three.js page draws exactly the
     frame asked for instead of running its own loop.
 
 `window.moga` exists from the first line of the page's own scripts (the shim defines it), so a page can read
