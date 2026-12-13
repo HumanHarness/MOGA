@@ -53,7 +53,11 @@ test("an official bundle's next version may be a source package under the same n
     description: 'The kit, in the engine format.',
   });
   assert.equal((await send(source.bytes)).status, 201);
-  const found = (await (await fetch(`${base}/v1/packages?q=kit-port&kind=source`)).json()) as { packages: { name: string; kind: string }[] };
+  const found = (await (await fetch(`${base}/v1/packages?q=kit-port&kind=source`)).json()) as {
+    packages: { name: string; kind: string; contents?: Record<string, number> }[];
+  };
+  // its card counts the components it brings
+  assert.deepEqual(found.packages[0]?.contents, { component: 5 });
   assert.deepEqual(
     found.packages.map((p) => [p.name, p.kind]),
     [['@moga/kit-port', 'source']],
