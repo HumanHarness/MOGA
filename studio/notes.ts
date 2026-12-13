@@ -66,6 +66,12 @@ export async function settleNote(id: string, status: 'open' | 'resolved') {
   await rpc('set_note_status', { ...threadTarget(), id, status }, w);
   await w.run(refresh);
 }
+/** The person opened feedback about an element made again (docs/decisions/feedback.md §6): its rebuilt mark goes. */
+export async function seenRebuilt(id: string) {
+  const w = here();
+  await rpc('seen_rebuilt', { ...threadTarget(), id }, w);
+  await w.run(refresh);
+}
 /** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
 export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
   const w = here();

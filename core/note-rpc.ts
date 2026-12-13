@@ -29,6 +29,11 @@ const threadInputs = {
     required: ['id', 'status'],
     properties: { ...subject, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
   },
+  seen_rebuilt: {
+    type: 'object',
+    required: ['id'],
+    properties: { ...subject, id: { type: 'string', description: 'Note id' } },
+  },
   review_note: {
     type: 'object',
     required: ['id', 'verdict'],

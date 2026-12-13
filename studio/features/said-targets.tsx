@@ -12,6 +12,11 @@ import { pickLayer } from './feedback';
 import { keyPicked } from './key-picked';
 import { keyId } from './key-pick';
 import { lit, litOf } from './feedback-lit';
+import { scoped } from '../scope';
+
+/** The card open now and which of its targets showed rebuilt when it opened: opening it took the mark away
+ * (seen_rebuilt), but the card keeps showing it until it closes. */
+export const rebuiltShown = scoped<{ id: string; at: Set<number> } | null>(null);
 
 /** A target in words: an element or node by its id, keyframes by their element and value, a region as circled. */
 function nameOf(g: Target): string {
@@ -31,23 +36,26 @@ function pick(g: Target) {
   }
 }
 
-export function TargetChips(props: { targets: TargetNow[]; t: number; to?: number }) {
+export function TargetChips(props: { id?: string; targets: TargetNow[]; t: number; to?: number }) {
+  const shown = (i: number) => !!props.id && rebuiltShown()?.id === props.id && rebuiltShown()!.at.has(i);
   return (
     <View class="flex-row flex-wrap gap-(--space-2)" testID="said-targets">
-      {props.targets.map((x, i) => (
-        <View onMouseEnter={() => !x.gone && lit.set(litOf({ t: props.t, to: props.to, targets: [x] }))} onMouseLeave={() => lit.set(null)}>
-          <Chip
-            size="sm"
-            label={x.rebuilt ? `${nameOf(x.target)} · ${tr('feedback.rebuilt')}` : nameOf(x.target)}
-            icon={'keys' in x.target ? 'diamond' : undefined}
-            look={'element' in x.target ? (KIND_LABEL[x.target.kind?.toLowerCase() ?? ''] ?? undefined) : undefined}
-            gone={!!x.gone}
-            hint={x.gone ? tr('feedback.gone_hint') : x.rebuilt ? tr('feedback.rebuilt_hint') : undefined}
-            onPress={'region' in x.target ? undefined : () => pick(x.target)}
-            testID={`said-target-${i}${x.gone ? '-gone' : x.rebuilt ? '-rebuilt' : ''}`}
-          />
-        </View>
-      ))}
+      {props.targets
+        .map((y, i) => ({ ...y, ...(!y.gone && shown(i) ? { rebuilt: true as const } : {}) }))
+        .map((x, i) => (
+          <View onMouseEnter={() => !x.gone && lit.set(litOf({ t: props.t, to: props.to, targets: [x] }))} onMouseLeave={() => lit.set(null)}>
+            <Chip
+              size="sm"
+              label={x.rebuilt ? `${nameOf(x.target)} · ${tr('feedback.rebuilt')}` : nameOf(x.target)}
+              icon={'keys' in x.target ? 'diamond' : undefined}
+              look={'element' in x.target ? (KIND_LABEL[x.target.kind?.toLowerCase() ?? ''] ?? undefined) : undefined}
+              gone={!!x.gone}
+              hint={x.gone ? tr('feedback.gone_hint') : x.rebuilt ? tr('feedback.rebuilt_hint') : undefined}
+              onPress={'region' in x.target ? undefined : () => pick(x.target)}
+              testID={`said-target-${i}${x.gone ? '-gone' : x.rebuilt ? '-rebuilt' : ''}`}
+            />
+          </View>
+        ))}
     </View>
   );
 }

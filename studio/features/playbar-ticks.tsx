@@ -106,7 +106,7 @@ export function SaidCard() {
             <IconButton icon="x" label={tr('comments.close')} size="sm" onPress={() => noteFocused.set(null)} testID="said-close" />
           </View>
           <If when={it()!.targets?.length}>
-            <TargetChips targets={it()!.targets!} t={it()!.t} to={it()!.to} />
+            <TargetChips id={it()!.note?.id} targets={it()!.targets!} t={it()!.t} to={it()!.to} />
           </If>
           <NoteDetail />
         </View>

@@ -8,7 +8,7 @@ import { noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
 import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTime, type Target } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
-import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
+import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
@@ -325,6 +325,27 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       onNote(ctx, i, i.id, (note) => {
         note.thread = [...withIds(note.thread), reply(whoOf(ctx), i.text)];
       }),
+  }),
+  rpcOperation('seen_rebuilt', {
+    idempotent: true,
+    fr: 'FR7',
+    description:
+      'A person opened feedback about an element that was removed and made again (docs/decisions/feedback.md §6): the rebuilt mark on each of its targets that is there again goes. Agents leave it for the person.',
+    mutates: true,
+    run: (ctx, i) => {
+      const w = i.composition ? worldIn(ctx.project, i.composition) : undefined;
+      // there again, of the kind it was said about (core/feedback-place.ts thingOf)
+      const there = (path: string, kind?: string) => {
+        const e = w?.element(path.slice(path.indexOf('/') + 1));
+        return !!e && (kind === undefined || kind === e.kind);
+      };
+      return onNote(ctx, i, i.id, (note) => {
+        if (!note.targets) return;
+        note.targets = note.targets.map((g) =>
+          'element' in g && g.removed && there(g.element, g.kind) ? { element: g.element, ...(g.kind ? { kind: g.kind } : {}) } : g,
+        );
+      });
+    },
   }),
   rpcOperation('review_note', {
     fr: 'FR7',

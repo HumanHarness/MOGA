@@ -118,6 +118,12 @@ Resolving hides feedback from the bar, the frame and the timeline and lists it u
 with its thread, and agents still read it (`status: resolved`). Opening it again shows it again. A thread holds the
 turns of people and agents (`NoteReply`, each by `Who`), as today.
 
+Enforced by (F9): `Settle` in `studio/features/feedback-panel.tsx` (each row's one press: resolve what is open or
+lapsed, open again what is resolved, `set_note_status`); the rebuilt mark goes when a person opens the card
+(`openSaid` in `studio/features/said-menu.ts` calls `seen_rebuilt`, which `ops/registry/notes.ts` runs only on targets
+that are there again; the card keeps showing it until it closes, `rebuiltShown` in `studio/features/said-targets.tsx`).
+`studio/test/feedback-panel-settle.test.tsx`, `test/feedback-carry.test.ts`.
+
 ## 8. Feedback is stored beside the source, never in it
 
 <a id="stored-apart"></a>
