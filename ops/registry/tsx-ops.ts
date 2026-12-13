@@ -1,0 +1,62 @@
+// Which operations answer a TSX composition (compositions/<name>.tsx) their own way, from the engine's compiler and as
+// tree edits of the file, and how: each wraps the operation's run, so one that names a TSX composition goes here and any
+// other runs as before (docs/decisions/gpu-engine.md, 1.0 item 1). New operations of a TSX composition only are written
+// as operations of their own (ops/registry/tsx.ts). Part of the operation registry (DP6).
+import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
+import type { Context } from '../context.ts';
+import type { Operation } from '../operation.ts';
+import { tsxElementParams, tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline, tsxUsedIn } from './tsx-read.ts';
+import {
+  tsxDeleteElements,
+  tsxDeleteKeyframes,
+  tsxEaseKeyframes,
+  tsxMoveElements,
+  tsxMoveKeyframes,
+  tsxSplitElement,
+  tsxTrimElements,
+} from './tsx-timeline.ts';
+
+type Route<N extends RpcName> = {
+  /** The TSX composition the input names, or null: then the operation runs as before. Default: its `composition`. */
+  of?: (ctx: Context, i: RpcInput<N>) => string | null;
+  run: (ctx: Context, rel: string, i: RpcInput<N>) => RpcResults[N] | Promise<RpcResults[N]>;
+};
+type Routes = { [N in RpcName]?: Route<N> };
+
+const ROUTES: Routes = {
+  // read (step 3)
+  timeline: { run: tsxTimeline },
+  elements_at: { run: tsxElementsAt },
+  element_params: { run: tsxElementParams },
+  used_in: { run: tsxUsedIn },
+  lint: { run: tsxLint },
+  read_item: {
+    of: (ctx, i) => (i.kind === 'composition' || i.kind === 'element' ? tsxOf(ctx, { composition: i.name.split('#')[0] }) : null),
+    run: (ctx, _rel, i) => tsxItem(ctx, i.kind as 'composition' | 'element', i.name)!,
+  },
+  // the timeline (step 4, batch 1)
+  move_elements: { run: tsxMoveElements },
+  trim_elements: { run: tsxTrimElements },
+  split_element: { run: tsxSplitElement },
+  delete_elements: { run: tsxDeleteElements },
+  move_keyframes: { run: tsxMoveKeyframes },
+  delete_keyframes: { run: tsxDeleteKeyframes },
+  ease_keyframes: { run: tsxEaseKeyframes },
+};
+
+/** The operations, each with a route above sending a TSX composition there. */
+export function tsxRouted(ops: Operation[]): Operation[] {
+  return ops.map((op) => {
+    const route = ROUTES[op.name as RpcName] as Route<RpcName> | undefined;
+    if (!route) return op;
+    const of = route.of ?? ((ctx: Context, i: { composition?: string }) => tsxOf(ctx, i));
+    const run = op.run;
+    return {
+      ...op,
+      run: (ctx, i, prepared) => {
+        const rel = of(ctx, i as never);
+        return rel ? route.run(ctx, rel, i as never) : run(ctx, i, prepared);
+      },
+    };
+  });
+}

@@ -1,7 +1,6 @@
 // Writing assets and compositions (FR1): put one whole, start one, its format, nest one, nest elements in a new one,
 // add code and sound, patch it, move an element, set props. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their
 // place, so the order every surface shows stays the same.
-import { tsxOf, tsxUsedIn } from './tsx-read.ts';
 import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -260,9 +259,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     description:
       'The compositions that nest this one: one row per element that shows it (composition, element, the nested composition it sits in, its start and end in seconds). With t (seconds into this composition), each row also gives at: the time in that composition where t of this one plays (in, start and rate of the element taken back, held inside its start and end). Empty for a composition nothing nests.',
     positional: ['composition', 't'],
-    run: async (ctx, i) => {
-      const tsx = tsxOf(ctx, i);
-      if (tsx) return tsxUsedIn(ctx, tsx);
+    run: (ctx, i) => {
       const uses: CompositionUse[] = [];
       for (const n of ctx.project.list('compositions')) {
         if (n === i.composition || !MG.nestedNames(ctx.project.get('compositions', n)).includes(i.composition)) continue;
