@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>唱片 · 反馈示范</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f4ee;
+      color: #202723;
+      font:
+        15px/1.6 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 990px;
+      margin: 6vh auto;
+      padding: 20px;
+    }
+    header,
+    .line,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    header {
+      margin-bottom: 22px;
+    }
+    header strong {
+      font-size: 19px;
+      letter-spacing: 0.03em;
+    }
+    small,
+    .hint {
+      font-size: 13px;
+      color: #56645a;
+    }
+    article {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      background: white;
+      border-radius: 24px;
+      box-shadow: 0 9px 40px #1834210a;
+      overflow: hidden;
+    }
+    section,
+    aside {
+      padding: 24px;
+      min-width: 0;
+    }
+    section {
+      background: #e4e8df;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0;
+    }
+    #stage {
+      display: block;
+      width: 100%;
+      border-radius: 13px;
+      margin: 19px 0;
+    }
+    #stage.draw {
+      cursor: crosshair;
+      touch-action: none;
+    }
+    #track {
+      position: relative;
+      height: 33px;
+      background: #c9d9cb;
+      border-radius: 6px;
+      margin: 6px 0;
+      font-size: 13px;
+      line-height: 33px;
+      padding-left: 11px;
+    }
+    i {
+      position: absolute;
+      height: 100%;
+      width: 3px;
+      background: #176444;
+      top: 0;
+      border-radius: 3px;
+    }
+    #head {
+      background: #e3390b;
+      z-index: 2;
+    }
+    #status {
+      min-height: 44px;
+      margin: 14px 0 0;
+    }
+    button,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      background: #e5f1e7;
+      border: 0;
+      border-radius: 22px;
+      padding: 9px 15px;
+      font-weight: 550;
+      cursor: pointer;
+    }
+    button:hover:enabled {
+      filter: brightness(0.94);
+    }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    button.primary {
+      background: #176444;
+      color: #fff;
+    }
+    button.light {
+      background: transparent;
+      color: #365342;
+    }
+    :focus-visible {
+      outline: 3px solid #2360da;
+      outline-offset: 3px;
+    }
+    textarea {
+      width: 100%;
+      resize: vertical;
+      padding: 13px;
+      background: #f5f7f3;
+      border: 1px solid #d8dfd5;
+      border-radius: 13px;
+      margin: 18px 0 10px;
+    }
+    #tools {
+      min-height: 136px;
+    }
+    #tools p {
+      margin: 6px 0 13px;
+    }
+    .actions {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    #pad {
+      width: 100%;
+      padding: 16px;
+      background: #ffdebb;
+      touch-action: manipulation;
+      margin-bottom: 12px;
+    }
+    #pad:active {
+      background: #ffad67;
+    }
+    footer {
+      flex-wrap: wrap;
+      border-top: 1px solid #e3e9df;
+      margin-top: 16px;
+      padding-top: 16px;
+    }
+    output {
+      font:
+        13px ui-monospace,
+        monospace;
+    }
+    @media (max-width: 760px) {
+      main {
+        margin: 0 auto;
+        padding: 12px;
+        max-width: 560px;
+      }
+      article {
+        display: block;
+      }
+      section,
+      aside {
+        padding: 16px;
+      }
+      header {
+        margin: 10px 0;
+      }
+      #stage {
+        margin: 10px 0;
+      }
+      #status {
+        min-height: 0;
+      }
+      textarea {
+        margin: 10px 0;
+      }
+    }
+  </style>
+  <main>
+    <header><strong>MOGA　/　午后电台</strong><small>离线原型 · 仅本页</small></header>
+    <article>
+      <section>
+        <div class="line"><b>预览</b><small id="mode">原画面</small></div>
+        <svg id="stage" viewBox="0 0 640 360" aria-label="午后电台，已选中唱片" role="img">
+          <rect width="640" height="360" fill="#fee09b" />
+          <path d="M0 235Q125 92 315 247T640 126V360H0" fill="#f28f5d" />
+          <path d="M0 300Q100 177 285 301T640 196V360H0" fill="#cd5839" />
+          <g fill="#25302a" font-family="system-ui">
+            <text x="34" y="55" font-size="19" letter-spacing="4" font-weight="600">FM 86.0</text>
+            <text x="28" y="135" font-size="70" font-weight="900" letter-spacing="-4">午后</text>
+            <text x="28" y="210" font-size="70" font-weight="900" letter-spacing="-4">电台</text>
+            <text x="35" y="329" font-size="15" letter-spacing="3" fill="#fff6df">SIDE A　/　01</text>
+          </g>
+          <polyline id="trail" fill="none" stroke="#15553d" stroke-width="5" stroke-dasharray="7 6" stroke-linecap="round" />
+          <g id="record" transform="translate(455 174)">
+            <circle r="103" fill="#202723" />
+            <g fill="none" stroke="#586059">
+              <circle r="94" />
+              <circle r="87" />
+              <circle r="80" />
+              <circle r="73" />
+              <circle r="66" />
+              <circle r="59" />
+            </g>
+            <path d="M-92 -30A97 97 0 0 1 -51 -82L-24 -39L-43 -14ZM92 30A97 97 0 0 1 51 82L24 39L43 14Z" fill="#ffffff26" />
+            <circle r="43" fill="#c5eead" />
+            <circle r="9" fill="#202723" />
+            <rect x="-111" y="-111" width="222" height="222" fill="none" stroke="#196443" stroke-width="2" stroke-dasharray="8 5" />
+          </g>
+        </svg>
+        <div class="line"><output id="time">00:00</output><small>30 fps　·　00:00 – 03:00</small></div>
+        <div id="track">唱片<i id="head"></i></div>
+        <p id="status" class="hint" role="status"></p>
+      </section>
+      <aside>
+        <div class="line">
+          <h1>写反馈</h1>
+          <small>已选中 · 唱片</small>
+        </div>
+        <textarea aria-label="反馈内容" rows="3">唱片的动作再活泼一点。</textarea>
+        <div id="tools"></div>
+        <footer><small>不会修改合成或发送反馈</small><button id="attach" class="primary" disabled>附到反馈</button></footer>
+      </aside>
+    </article>
+  </main>
+  <script id="model">
+    const last = 89;
+    const frameAt = (ms) => Math.min(last, Math.max(0, Math.floor((ms * 30) / 1000)));
+    const start = [455, 174];
+    const bound = (x, y) => [Math.min(527, Math.max(113, x)), Math.min(247, Math.max(113, y))];
+    function pose(data, f) {
+      if (!data) return [...start, 1];
+      if (data.kind === 'beat') {
+        const age = f - data.points.filter((n) => n <= f).at(-1);
+        return [...start, age < 8 ? 1 + 0.24 * (1 - age / 8) ** 2 : 1];
+      }
+      const p = data.points;
+      const t = (f / last) * (p.length - 1),
+        i = Math.floor(t);
+      return [...p[i].map((v, k) => v + ((p[i + 1] || p[i])[k] - v) * (t - i)), 1];
+    }
+  </script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const stage = $('stage'),
+      tools = $('tools'),
+      attach = $('attach');
+    let draft = null,
+      saved = null,
+      run = '',
+      origin = 0,
+      raf = 0,
+      pointer = null,
+      down;
+    function paint(f = 0) {
+      const data = draft || saved;
+      const [x, y, s] = pose(data, f);
+      $('record').setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + s + ')');
+      $('trail').setAttribute('points', data?.kind === 'path' ? data.points.join(' ') : '');
+      $('head').style.left = (f / 90) * 100 + '%';
+      $('time').value = '0' + Math.floor(f / 30) + ':' + String(f % 30).padStart(2, '0');
+    }
+    function stop() {
+      cancelAnimationFrame(raf);
+      run = '';
+      if (pointer !== null) {
+        const id = pointer;
+        pointer = null;
+        if (stage.hasPointerCapture(id)) stage.releasePointerCapture(id);
+      }
+    }
+    function show(message, focus = true) {
+      const data = draft || saved,
+        path = data?.kind === 'path';
+      const ready = data?.points.length >= 2;
+      const busy = !!run;
+      const draw = draft && path && !ready && !busy;
+      const beat = draft && !path && !busy;
+      stage.classList.toggle('draw', !!draw);
+      stage.setAttribute('tabindex', draw ? '0' : '-1');
+      stage.setAttribute('role', draw ? 'application' : 'img');
+      stage.setAttribute('aria-label', draw ? '拖动唱片画轨迹，或用方向键移动，回车完成' : '午后电台，已选中唱片');
+      $('mode').textContent = run === 'play' ? '示范预览' : draft ? '示范草稿' : saved ? '已附示范' : '原画面';
+      $('status').textContent = message || '示范只用来说明动作，原画面保持不变。';
+      document.querySelectorAll('#track .tick').forEach((el) => el.remove());
+      if (data && !path)
+        for (const f of data.points) {
+          const el = document.createElement('i');
+          el.className = 'tick';
+          el.style.left = (f / 90) * 100 + '%';
+          $('track').append(el);
+        }
+      tools.replaceChildren();
+      const title = document.createElement('b');
+      title.textContent = data ? (draft ? '示范 · ' : '已附 · ') + (path ? '移动轨迹' : '节奏 ' + data.points.length + ' 拍') : '添加示范（可选）';
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = draw
+        ? '拖动唱片，松开完成。也可用方向键画，回车完成。'
+        : beat
+          ? '第一拍开始计时，3 秒内至少敲两拍。'
+          : path
+            ? '沿轨迹走完 3 秒，忽略绘制速度。'
+            : data
+              ? '每一拍让唱片放大一次。'
+              : '用动作补充文字，选一种即可。';
+      const buttons = document.createElement('div');
+      buttons.className = 'actions';
+      tools.append(title, hint, buttons);
+      function button(label, fn, light = false) {
+        const b = document.createElement('button');
+        b.className = light ? 'light' : '';
+        b.textContent = label;
+        b.onclick = fn;
+        buttons.append(b);
+        return b;
+      }
+      if (!data) {
+        button('画轨迹', () => begin('path'));
+        button('敲节奏', () => begin('beat'));
+      }
+      if (beat) {
+        const pad = button('敲一下 · 空格', tap);
+        pad.id = 'pad';
+        tools.insertBefore(pad, buttons);
+        pad.onkeydown = (e) => {
+          if (e.key === ' ' || e.key === 'Enter') {
+            e.preventDefault();
+            if (!e.repeat) tap();
+          }
+        };
+      }
+      if (run === 'play')
+        button('停止预览', () => {
+          stop();
+          show('已停止预览。');
+        });
+      else if (ready) {
+        button('预览', () => {
+          run = 'play';
+          origin = performance.now();
+          show('正在预览示范。');
+          tick();
+        });
+        button(path ? '重画' : '重敲', () => begin(data.kind));
+      }
+      if (draft) button('取消', cancel, true);
+      else if (saved && !busy)
+        button(
+          '移除',
+          () => {
+            saved = null;
+            show('已从反馈移除示范。');
+          },
+          true,
+        );
+      attach.disabled = !draft || !ready || busy;
+      attach.textContent = saved && !draft ? '已附到反馈' : '附到反馈';
+      paint();
+      if (focus) (draw ? stage : tools.querySelector('button')).focus({ preventScroll: true });
+    }
+    function begin(kind) {
+      stop();
+      draft = { kind, points: kind === 'path' ? [start] : [] };
+      show(kind === 'path' ? '从唱片开始拖动。' : '只在敲击按钮上记录，第一拍开始。');
+    }
+    function cancel() {
+      stop();
+      draft = null;
+      show(saved ? '已保留原示范。' : '已取消，反馈文字保留。');
+    }
+    attach.onclick = () => {
+      if (attach.disabled) return;
+      saved = draft;
+      draft = null;
+      show('已附到反馈草稿。合成没有改动。');
+    };
+    function tick() {
+      const ms = performance.now() - origin;
+      if (ms >= 3000) {
+        const playing = run === 'play';
+        stop();
+        if (!playing && draft.points.length < 2) return beginAgain();
+        return show(playing ? '预览结束。' : '节奏已录好，可以预览。');
+      }
+      paint(frameAt(ms));
+      raf = requestAnimationFrame(tick);
+    }
+    function beginAgain() {
+      draft.points = [];
+      show('不足两拍，已清空。再试一次。');
+    }
+    function tap() {
+      if (!draft || draft.kind !== 'beat' || run === 'play') return;
+      const now = performance.now();
+      if (!run) {
+        run = 'tap';
+        origin = now;
+        $('status').textContent = '正在记录，3 秒后自动结束。';
+        tick();
+      }
+      if (now - origin >= 3000) return;
+      const f = frameAt(now - origin);
+      if (draft.points.at(-1) === f) return;
+      draft.points.push(f);
+      $('pad').textContent = '第 ' + draft.points.length + ' 拍 · 继续敲';
+      const el = document.createElement('i');
+      el.className = 'tick';
+      el.style.left = (f / 90) * 100 + '%';
+      $('track').append(el);
+    }
+    function local(e) {
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(stage.getScreenCTM().inverse());
+      return [p.x, p.y];
+    }
+    function move(x, y) {
+      const p = bound(x, y),
+        prev = draft.points.at(-1);
+      if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < 3) return;
+      draft.points.push(p);
+      paint(last);
+    }
+    stage.onpointerdown = (e) => {
+      if (!stage.classList.contains('draw') || pointer !== null || e.button !== 0 || !e.isPrimary) return;
+      const [x, y] = local(e),
+        [a, b] = draft.points.at(-1);
+      if (Math.hypot(x - a, y - b) > 103) return;
+      down = [x - a, y - b];
+      pointer = e.pointerId;
+      stage.setPointerCapture(pointer);
+    };
+    stage.onpointermove = (e) => {
+      if (pointer !== e.pointerId) return;
+      const [x, y] = local(e);
+      move(x - down[0], y - down[1]);
+    };
+    stage.onpointerup = (e) => {
+      if (pointer !== e.pointerId) return;
+      stage.onpointermove(e);
+      pointer = null;
+      if (draft.points.length > 1) show('轨迹已画好，可以预览。');
+    };
+    stage.onlostpointercapture = stage.onpointercancel = (e) => {
+      if (pointer === e.pointerId) cancel();
+    };
+    stage.onkeydown = (e) => {
+      if (!stage.classList.contains('draw') || pointer !== null) return;
+      if (e.key === 'Enter' && draft.points.length > 1) {
+        show('轨迹已画好，可以预览。');
+        return;
+      }
+      const d = { ArrowUp: [0, -14], ArrowDown: [0, 14], ArrowLeft: [-14, 0], ArrowRight: [14, 0] }[e.key];
+      if (d) {
+        e.preventDefault();
+        const [x, y] = draft.points.at(-1);
+        move(x + d[0], y + d[1]);
+      }
+    };
+    document.onkeydown = (e) => {
+      if (e.key === 'Escape' && !e.isComposing) {
+        if (draft) cancel();
+        else if (run) {
+          stop();
+          show('已停止预览。');
+        }
+      }
+    };
+    document.onvisibilitychange = () => {
+      if (document.hidden && (run || pointer !== null)) cancel();
+    };
+    show('', false);
+  </script>
+</html>
