@@ -63,16 +63,17 @@ timeline row is drawn dashed.
 
 <a id="layers"></a>
 
-| Layer        | Tag                          | Initial state | Sections in the timeline and panel | Nodes it may hold               |
-| ------------ | ---------------------------- | ------------- | ---------------------------------- | ------------------------------- |
-| Generic      | `Layer`                      | vector        | 内容, 效果, 变换                   | every vector node, every effect |
-| Text         | `Text`                       | vector        | 文字, 效果, 变换                   | effects                         |
-| Image        | `Image`                      | pixel         | 效果, 变换 (source not keyed)      | effects                         |
-| Video        | `Video`                      | pixel         | 效果, 变换, 音频                   | effects                         |
-| Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters     | effects                         |
-| Audio        | `Audio`                      | sound         | 音频                               | none in 1.0                     |
-| Adjustment   | an image effect at the top   | none          | that effect's values, `to`         | none (it is the effect)         |
-| Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)      | none                            |
+| Layer        | Tag                          | Initial state | Sections in the timeline and panel  | Nodes it may hold               |
+| ------------ | ---------------------------- | ------------- | ----------------------------------- | ------------------------------- |
+| Generic      | `Layer`                      | vector        | 内容, 效果, 变换                    | every vector node, every effect |
+| Text         | `Text`                       | vector        | 文字, 效果, 变换                    | effects                         |
+| Image        | `Image`                      | pixel         | 效果, 变换 (source not keyed)       | effects                         |
+| Video        | `Video`                      | pixel         | 效果, 变换, 音频                    | effects                         |
+| Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters      | effects                         |
+| Audio        | `Audio`                      | sound         | 音频                                | none in 1.0                     |
+| Adjustment   | an image effect at the top   | none          | that effect's values, `to`          | none (it is the effect)         |
+| Web content  | `Html` (name not fixed)      | pixel         | 效果, 变换, its plugin's parameters | effects                         |
+| Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)       | none                            |
 
 Every layer with a picture has the transform `x`, `y`, `scale`, `rotate`, `opacity` (keyable) and `blend` (choice),
 and `start`, `duration` (timing, changed by the timeline's operations).
@@ -125,23 +126,23 @@ An error on one attribute only (a value of the wrong kind, out of range) makes t
 as [when a reference breaks](tsx-expressions.md#when-a-reference-breaks) says; only a parse error, a version the
 Studio does not know, or a file it cannot export fail the whole file. A **warning** draws.
 
-| Code               | When                                                                                                                                        | Severity                | Says                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------- |
-| `node-stage`       | a node in a layer whose initial state does not have its stage (`<Video><Union>`) or after a later stage (`<Layer><Glow /><Rect /></Layer>`) | error                   | where it goes                                                          |
-| `node-type`        | a reference into a port of another type (a Vector into `Union.in`)                                                                          | error                   | the port's type, the node's output, and the fix (add or remove a fill) |
-| `node-arity`       | a port with fewer or more inputs than it takes (`Morph` with one Path)                                                                      | error                   | how many it takes                                                      |
-| `node-missing`     | a reference to an id that is not a node of this layer                                                                                       | error                   | the id; the nearest id of the layer                                    |
-| `node-cross-layer` | a reference to a node of another layer                                                                                                      | error                   | a picture never crosses layers; use a composition or a matte           |
-| `node-cycle`       | references that loop                                                                                                                        | error                   | the loop, in order                                                     |
-| `node-order`       | an input written below the node that takes it                                                                                               | error                   | move it up; the Studio's writes never do this                          |
-| `id-duplicate`     | two layers or nodes of one composition with one id                                                                                          | error                   | both lines                                                             |
-| `layer-holds`      | a layer inside a layer (`<Layer><Video /></Layer>`)                                                                                         | error                   | several pictures together are a composition                            |
-| `draw-missing`     | a vector layer with nodes and no `Draw`, or with two                                                                                        | error                   | the nodes it would list; the fix writes it                             |
-| `output-missing`   | a layer with nodes and no `Output`, or with two                                                                                             | error                   | the last picture; the fix writes it                                    |
-| `draws-nothing`    | a Path in Draw's list with no fill or stroke                                                                                                | warning                 | give it a fill, or take it into a path operation                       |
-| `unused`           | a node that no node takes and Draw does not list: it is not drawn                                                                           | warning                 | not drawn: add it to Draw, connect it, or delete it                    |
-| `value-kind`       | a value of the wrong kind, keyframes on a value without them                                                                                | error on that attribute | the kind it takes; the attribute uses its default                      |
-| `value-range`      | out of range (`count={-1}`)                                                                                                                 | error on that attribute | the range                                                              |
+| Code               | When                                                                                                                                                                    | Severity                | Says                                                                   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------- |
+| `node-stage`       | a node in a layer whose initial state does not have its stage (`<Video><Union>`), after a later stage (`<Layer><Glow /><Rect /></Layer>`), or an effect outside a layer | error                   | where it goes                                                          |
+| `node-type`        | a reference into a port of another type (a Vector into `Union.in`)                                                                                                      | error                   | the port's type, the node's output, and the fix (add or remove a fill) |
+| `node-arity`       | a port with fewer or more inputs than it takes (`Morph` with one Path)                                                                                                  | error                   | how many it takes                                                      |
+| `node-missing`     | a reference to an id that is not a node of this layer                                                                                                                   | error                   | the id; the nearest id of the layer                                    |
+| `node-cross-layer` | a reference to a node of another layer                                                                                                                                  | error                   | a picture never crosses layers; use a composition or a matte           |
+| `node-cycle`       | references that loop                                                                                                                                                    | error                   | the loop, in order                                                     |
+| `node-order`       | an input written below the node that takes it                                                                                                                           | error                   | move it up; the Studio's writes never do this                          |
+| `id-duplicate`     | two layers or nodes of one composition with one id                                                                                                                      | error                   | both lines                                                             |
+| `layer-holds`      | a layer inside a layer (`<Layer><Video /></Layer>`)                                                                                                                     | error                   | several pictures together are a composition                            |
+| `draw-missing`     | a vector layer with nodes and no `Draw`, or with two                                                                                                                    | error                   | the nodes it would list; the fix writes it                             |
+| `output-missing`   | a layer with nodes and no `Output`, or with two                                                                                                                         | error                   | the last picture; the fix writes it                                    |
+| `draws-nothing`    | a Path in Draw's list with no fill or stroke                                                                                                                            | warning                 | give it a fill, or take it into a path operation                       |
+| `unused`           | a node that no node takes and Draw does not list: it is not drawn; an effect Output does not reach: it is not shown                                                     | warning                 | not drawn: add it to Draw, connect it, or delete it                    |
+| `value-kind`       | a value of the wrong kind, keyframes on a value without them                                                                                                            | error on that attribute | the kind it takes; the attribute uses its default                      |
+| `value-range`      | out of range (`count={-1}`)                                                                                                                                             | error on that attribute | the range                                                              |
 
 A layer with an error is shown as such everywhere: its timeline bar striped with the error colour and a mark, its row
 and its node's box with the message on hover, the code panel's line, and nothing of it in the frame. Fixing it (by any
@@ -311,9 +312,14 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   Nested inputs (today's `<Union><Rect /><Ellipse /></Union>`) still compile. Checks: a test per lint code, its
   message and its fix; a Union by reference draws as the Union that nests the same shapes. `Trim` and the table test
   of [§9](#checks) come with the node table (TB6).
-- **Then (TB2b).** `engine/convert.ts` writes the new form: nested inputs as `in`, and every `Group` that holds shapes
-  as a `<Layer>` with its `Draw` and `Output`, with the same frames; a `Group` that times, masks or nests layers stays
-  until `Group` becomes a folder only. Checks: every fixture and example converted draws the same frames.
+- **Then (TB2b).** `engine/convert.ts` writes the new form (`engine/explicit.ts`): every `Group` that only holds
+  shapes becomes a `<Layer>` with its `Draw` (what the group drew, in its order) and `Output`, and each path
+  operation's nested inputs are written above it and named in `in`. A `Group` that times, masks, clips, turns in depth
+  or holds anything that is not a node stays until `Group` becomes a folder only. Checks:
+  `test/explicit-layers.test.ts` (every layer made breaks no rule, on every engine TSX file) and
+  `test/explicit-frames.test.ts` (every fixture, and every example converted, draws the same display list on every
+  tenth frame with no new lint; run by hand with the engine built). A file the tree cannot read, such as one where
+  the converter gives two siblings one id, is still written as before.
 - **Then (TB3).** An error stops only its layer: the engine reads a layer with an error of [§5](#lint) (so what
   follows it still resolves), leaves it out of the picture and draws the rest; only an error outside every layer
   stops the file. Checks: the oracle that an error in one layer leaves every other layer's frames as they were
@@ -329,15 +335,30 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   operation. Checks: every row of [§6](#actions) in `test/monkey/catalogue.ts`, enabled by the states of
   [§7](#states); `N6` and `N9`; the live-sync model and stress test
   ([`verify-live-sync`](../../.agents/skills/verify-live-sync/SKILL.md)) with node operations from two copies at once.
-- **Then (TB5).** graph.json: `place_nodes` writes a box's place and the frames a person draws, one file beside the
-  composition, synced, one undo step, never in a frame key; a deleted node's place goes with it; a node with no place
-  is placed by the auto layout of the [graph view](graph-view.md) and keeps it once moved. Checks: `N7`; the oracle that
-  moving a box changes no frame; the monkey's undo of a place.
-- **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue): `Repeat`, `Row`
-  and `Column` with `in` (their nested form converted as in TB2); `Emitter`, `Solver`, `Instances`; the stage-3 nodes
-  (`Grade`, `Blur`, `Glow`, `Shadow`, `Displace` with `map`, `Shader`) inside a layer, which reach the engine's picture
-  passes and so are cut with the engine's own work there. Each adds its table rows, its lint tests, its catalogue
-  entries and a fixture.
+- **Then (TB5).** graph.json (`core/node-places.ts`): `place_nodes` writes a box's place and the frames a person
+  draws (moved with the boxes in them, resized, renamed, deleted), one file beside the composition, synced as JSON so
+  two moves at once both keep, never in a frame key; a deleted node's place goes with it, a renamed one keeps its
+  place, and a node with no place is placed by the auto layout and keeps it once moved. Checks: `N7` under random
+  node writes and moves (`test/node-places.test.ts`); two copies moving two boxes at once. As operations with TB4b.
+- **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue):
+  - `Repeat`, `Row` and `Column` with `in` (TB6a): each takes one or more nodes of any kind, in order, written above
+    it, and draws as the form that nests them (`engine/src/format.rs` `takes_drawn`); a node one takes leaves Draw's
+    list. `core/node-edits.ts` writes them, and `engine/explicit.ts` turns their nested form into `in`. Checks: the
+    engine tests that each draws as its nested form at three times, and the arity and order lint; the `dots` layer of
+    `engine/fixture/source/layers.tsx`; every fixture and example still draws the same frames.
+  - `Emitter`, `Solver`, `Instances`.
+  - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
+    takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
+    shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order
+    (`engine/src/format.rs` `effect_in`, `drawn`), separate from the layer's depth of field. Then `Glow` and `Shadow`
+    (TB6d), from the passes the engine has: each lays a blurred copy of the picture so far under it, a shadow's shape
+    in its `color` (black at half opacity unless set) moved by `x` `y`, a glow in its `color` or the picture's own,
+    added (`through`). Checks: the engine tests that each chain draws as a group written by hand at three times, and
+    the lint for a picture Output cannot show, an effect below what takes it, Draw listing an effect, two inputs, and
+    an effect outside a layer; the `dots` and `title` layers of `engine/fixture/source/layers.tsx`. Then `Displace`
+    with `map` and `Shader`, cut with the engine's own work on those passes.
+
+  Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 
 **The panels: as the [mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23) draws them.**
 

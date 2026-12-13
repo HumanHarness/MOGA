@@ -1,6 +1,6 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
-//   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine)
+//   GET  /api/engine-source?composition=x       → ops/engine-preview.ts (the preview through the engine; &tune=<JSON>)
 //   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
@@ -17,7 +17,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { enginePreview, packSheets } from '../ops/engine-preview.ts';
+import { enginePreview, packSheets, pickable } from '../ops/engine-preview.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
@@ -126,13 +126,15 @@ export function createHandler(
       if (u.pathname === '/api/engine-source') {
         const composition = u.searchParams.get('composition') || '';
         const theme = u.searchParams.get('theme') || undefined;
-        let compiled;
+        let compiled, tune;
         try {
           compiled = project.compiled({ composition });
+          // values the Studio tuned and has not written (&tune=<JSON>), converted in place of the elements' own
+          tune = JSON.parse(u.searchParams.get('tune') || 'null');
         } catch (e) {
           return json(res, 404, { error: (e as Error).message });
         }
-        return json(res, 200, { ...enginePreview(project.dir, composition, compiled, theme), sheets: packSheets() });
+        return json(res, 200, { ...enginePreview(project.dir, composition, compiled, theme, tune), sheets: packSheets(), pickable: pickable(compiled) });
       }
       if (u.pathname === '/api/events') {
         // live updates: an agent edits through the CLI or MCP, the Studio redraws

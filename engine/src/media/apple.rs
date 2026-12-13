@@ -37,19 +37,36 @@ impl Backend for AvFoundation {
     }
 
     fn open_clip(&self, path: &Path) -> Result<Box<dyn Decoder>, Error> {
-        autoreleasepool(|_| open(path))
+        match autoreleasepool(|_| open(path))? {
+            Some(clip) => Ok(clip),
+            // a file AVFoundation cannot read (WebM, VP9, Matroska) goes to ffmpeg, as on Windows; the phone has none
+            #[cfg(not(target_os = "ios"))]
+            None => super::ffmpeg::Ffmpeg::default().open_clip(path),
+            #[cfg(target_os = "ios")]
+            None => Err(err(format!(
+                "{}: this kind of video does not play on iOS",
+                path.display()
+            ))),
+        }
     }
 }
 
-fn open(path: &Path) -> Result<Box<dyn Decoder>, Error> {
+/// The clip, or None when AVFoundation has no reader or decoder for it.
+fn open(path: &Path) -> Result<Option<Box<dyn Decoder>>, Error> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     let asset = unsafe { AVURLAsset::URLAssetWithURL_options(&url, None) };
+    if !unsafe { asset.isReadable() } {
+        return Ok(None);
+    }
     let kind = unsafe { AVMediaTypeVideo }.ok_or_else(|| err("AVMediaTypeVideo missing"))?;
     #[allow(deprecated)]
     let tracks = unsafe { asset.tracksWithMediaType(kind) };
     let track = tracks
         .firstObject()
         .ok_or_else(|| err(format!("{} has no video", path.display())))?;
+    if !unsafe { track.isDecodable() } {
+        return Ok(None);
+    }
     let t = unsafe { track.preferredTransform() };
     // quarter turns clockwise, from the track's display matrix (an upright phone recording: 0 1 -1 0, a quarter)
     let turn = ((t.b.atan2(t.a).to_degrees() / 90.0).round() as i64).rem_euclid(4) as u8;
@@ -58,14 +75,14 @@ fn open(path: &Path) -> Result<Box<dyn Decoder>, Error> {
     if timing.times.is_empty() {
         return Err(err(format!("{} has no video frames", path.display())));
     }
-    Ok(Box::new(Clip {
+    Ok(Some(Box::new(Clip {
         asset,
         track,
         start,
         timing,
         turn,
         reader: None,
-    }))
+    })))
 }
 
 /// The track's edit list as (media start, media end, track start) in seconds, the edits that show media. A clip with
@@ -320,4 +337,21 @@ pub(super) fn packed(pb: &objc2_core_video::CVPixelBuffer) -> Vec<u8> {
         CVPixelBufferUnlockBaseAddress(pb, CVPixelBufferLockFlags::ReadOnly);
     }
     pixels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sample project's screen recordings are VP9 in WebM, which AVFoundation does not read: ffmpeg decodes them.
+    #[test]
+    fn a_webm_clip_is_decoded_by_ffmpeg() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
+        let mut clip = AvFoundation.open_clip(&path).unwrap();
+        assert_eq!(clip.backend(), Some("ffmpeg"));
+        for i in [0, 1, 30] {
+            let p = clip.frame(i).unwrap();
+            assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
+        }
+    }
 }

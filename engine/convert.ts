@@ -9,10 +9,15 @@
 // as linear keys, as few as keep it within that tolerance. What the engine does not draw yet is listed, element by
 // element, in convert.json.
 //
-//   node engine/convert.ts <project> <composition> [--out dir] [--theme light]
+// A group of shapes is written as a <Layer> with its <Draw> and <Output>, every wire written out (engine/explicit.ts).
+//
+//   node engine/convert.ts <project> <composition> [--out dir] [--theme light] [--tune '{"<element>":{"<prop>":value}}']
+//   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
+//   stage's runtime/props.ts propsOf draws them)
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { groundOf } from '../core/ground.ts';
 import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
@@ -29,15 +34,19 @@ import {
   type Palette as IuPalette,
 } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
+import { explicitLayers } from './explicit.ts';
+import { printTree } from '../core/tsx-tree.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, theme: { type: 'string' } },
+  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' } },
 });
 const [dir, composition] = positionals;
 if (!dir || !composition) throw new Error('usage: node engine/convert.ts <project> <composition> [--out dir]');
 const project = new Project(dir);
 const top = project.compiled({ composition });
+if (values.tune) tuneIn(top, JSON.parse(values.tune) as Record<string, Record<string, unknown>>);
 const theme = values.theme ?? top.meta.theme ?? 'light';
 // the colour tokens the engine knows (M3 Expressive's, engine/src/eval/tokens.rs), in this film's scheme
 const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
@@ -98,6 +107,8 @@ const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
 /** a time in seconds, to the microsecond: a frame's start at any rate (29.97 included) is read back as that frame */
 const sec = (v: number) => String(+v.toFixed(6));
 const str = (s: string) => JSON.stringify(s);
+/** a string as a JSX attribute's value: quoted, or in braces when it needs an escape (a JSX string reads none) */
+const attr_ = (s: string) => (JSON.stringify(s).includes('\\') ? `{${JSON.stringify(s)}}` : JSON.stringify(s));
 const tagOf = (name: string) => name.replace(/(^|[-_ ])(\w)/g, (_, _d, c: string) => c.toUpperCase()).replace(/\W/g, '');
 
 type Track = (n: number) => number;
@@ -189,14 +200,14 @@ function colorAttr(
   if (token) {
     let same = true;
     for (let n = n0; n <= n1 && same; n++) same = f(n) === token.value;
-    if (same) return `${name}=${str(token.ref)}`;
+    if (same) return `${name}=${attr_(token.ref)}`;
   }
   const vs: (string | undefined)[] = [];
   for (let n = n0; n <= n1; n++) vs.push(f(n));
   const first = vs[0];
-  if (vs.every((v) => v === first)) return first && first !== 'none' && first !== 'transparent' ? `${name}=${JSON.stringify(first)}` : null;
+  if (vs.every((v) => v === first)) return first && first !== 'none' && first !== 'transparent' ? `${name}=${attr_(first)}` : null;
   const cs = vs.map((v) => rgba(v ?? 'transparent'));
-  if (cs.some((c) => !c)) return first ? `${name}=${JSON.stringify(first)}` : null;
+  if (cs.some((c) => !c)) return first ? `${name}=${attr_(first)}` : null;
   const ts = vs.map((_, i) => (n0 + i) / fps - t0);
   // keys where any channel needs one
   const keep = new Set<number>([0, vs.length - 1]);
@@ -235,6 +246,21 @@ class Writer {
 
 const written = new Map<string, string>();
 
+/** The file with each group of shapes written as a layer with its Draw and Output (engine/explicit.ts), printed as
+ * live sync prints it. A file the tree cannot read (two siblings with one id) is written as it is; lint says why. */
+function explicit(text: string): string {
+  // the form before this one, which test/explicit-frames.test.ts draws to compare
+  if (process.env.MOGA_CONVERT_GROUPS) return text;
+  let tree;
+  try {
+    tree = parseTsx(text);
+  } catch {
+    return text;
+  }
+  const after = explicitLayers(tree);
+  return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
+}
+
 /** One composition as a file; its nested compositions first. Answers the component name it is imported by. */
 function convert(name: string, c: Compiled): string {
   const file = `${name}.tsx`;
@@ -242,11 +268,14 @@ function convert(name: string, c: Compiled): string {
   written.set(name, tagOf(name));
   const w = new Writer(c);
   const g0 = c.groups.find((g) => g.parent === null)!;
-  const bg = engineToken(c.meta.background, c) ?? resolve(c.meta.background, c.tokens, theme);
+  // the film itself paints the surface when it names no ground, as it always did (core/ground.ts); one inside it paints
+  // only what it names
+  const ground = name === composition ? groundOf(c.meta.background) : c.meta.background;
+  const bg = engineToken(ground, c) ?? resolve(ground, c.tokens, theme);
   const fps = c.meta.fps;
   w.line(
     1,
-    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}${look}>`,
+    `<Composition id=${attr_(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${attr_(bg)}` : ''}${look}>`,
   );
   group(w, g0, 2);
   w.line(1, '</Composition>');
@@ -259,7 +288,7 @@ function convert(name: string, c: Compiled): string {
     ');',
     '',
   ];
-  fs.writeFileSync(path.join(out, file), head.join('\n'));
+  fs.writeFileSync(path.join(out, file), explicit(head.join('\n')));
   report.push(...w.missing.map((m) => ({ composition: name, ...m })));
   return tagOf(name);
 }
@@ -282,9 +311,18 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     const keyed: CompiledLayer = focusRefs(cam).length
       ? {
           ...cam,
-          props: { ...cam.props, focus: zOf(cam.props.focus, g.start) as CompiledLayer['props'][string] },
+          props: {
+            ...cam.props,
+            focus: zOf(cam.props.focus, g.start) as CompiledLayer['props'][string],
+          },
           anim: cam.anim.map((s) =>
-            s.prop === 'focus' ? { ...s, from: zOf(s.from, g.start + s.at) as typeof s.from, to: zOf(s.to, g.start + s.at + (s.dur ?? 0)) as typeof s.to } : s,
+            s.prop === 'focus'
+              ? {
+                  ...s,
+                  from: zOf(s.from, g.start + s.at) as typeof s.from,
+                  to: zOf(s.to, g.start + s.at + (s.dur ?? 0)) as typeof s.to,
+                }
+              : s,
           ),
         }
       : cam;
@@ -296,7 +334,13 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     let held: number | null = lens(n0);
     for (let n = n0; n <= n1 && held !== null; n++) if (lens(n) !== held) held = null;
     const eye = (n: number) => (Number(p(n).z) || 0) + lens(n);
-    const zKeys = held === null ? null : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({ ...k, value: k.value + held! })) ?? null);
+    const zKeys =
+      held === null
+        ? null
+        : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({
+            ...k,
+            value: k.value + held!,
+          })) ?? null);
     const a = [
       C('x', 0, (n) => Number(p(n).x) || 0),
       C('y', 0, (n) => Number(p(n).y) || 0),
@@ -315,7 +359,7 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     if (live) {
       children(w, g, depth);
       // every element it reads is written once under the camera's container, where the engine's depthOf finds it
-      const beside = live.ids.every((id) => w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${str(id)}`)).length === 1);
+      const beside = live.ids.every((id) => w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${attr_(id)}`)).length === 1);
       if (beside) {
         const rest = a.filter((x) => !x?.startsWith('focusDistance='));
         w.lines[at] = '  '.repeat(depth) + `<Camera id="camera" ${[...rest, `focusDistance={${live.keys}}`].join(' ')} />`;
@@ -346,7 +390,13 @@ function liveFocus(c: Compiled, cam: CompiledLayer, g: CompiledGroup, n0: number
     ...cam,
     props: { ...cam.props, focus: as(cam.props.focus) },
     anim: cam.anim.map((s) =>
-      s.prop === 'focus' ? { ...s, from: s.from === undefined ? undefined : (as(s.from) as typeof s.from), to: as(s.to) as typeof s.to } : s,
+      s.prop === 'focus'
+        ? {
+            ...s,
+            from: s.from === undefined ? undefined : (as(s.from) as typeof s.from),
+            to: as(s.to) as typeof s.to,
+          }
+        : s,
     ),
   };
   const keys = authoredKeys(keyed, 'focus', c, theme, g.start);
@@ -369,7 +419,7 @@ function children(w: Writer, g: CompiledGroup, depth: number) {
   if (typeof ground === 'string' && ground !== 'transparent')
     w.line(
       depth,
-      `<Rect id=${str(`${g.id}-ground`)} fixed x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(ground)} />`,
+      `<Rect id=${attr_(`${g.id}-ground`)} fixed x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(ground)} />`,
     );
   const layers = new Map(g.layers.map((l) => [l.id, l]));
   const groups = new Map(c.groups.map((x) => [x.id, x]));
@@ -382,7 +432,7 @@ function children(w: Writer, g: CompiledGroup, depth: number) {
       let ground: string | null = null;
       if (sub.camera && bg !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background behind a camera' });
       else if (typeof bg === 'string' && bg !== 'transparent')
-        ground = `<Rect id=${str(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(bg)} />`;
+        ground = `<Rect id=${attr_(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(bg)} />`;
       else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
       transitioned(w, g, sub, depth, ground);
     } else if (ch.layer) layer(w, layers.get(ch.layer)!, g, depth);
@@ -442,7 +492,7 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   // an element that ends with the scene stays on under the next one's transition, as the stage keeps it
   if (end > sub.end) playsOn.set(sub.id, end - sub.end);
   const z = outType === 'uncover' ? ' z={1}' : '';
-  w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
+  w.line(depth, `<Group id=${attr_(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
   if (!inType && !outType) {
     if (ground) w.line(depth + 1, ground);
     group(w, sub, depth + 1);
@@ -495,7 +545,7 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   let d = depth + 1;
   const masked = inType === 'iris' || inType === 'split' || inType === 'clock' || inType === 'wipe';
   if (masked) {
-    w.line(d, `<Group id=${str(`${sub.id}-shown`)} mask="alpha">`);
+    w.line(d, `<Group id=${attr_(`${sub.id}-shown`)} mask="alpha">`);
     const k = (n: number) => eIO(at(n).pin);
     const R = Math.hypot(W, H) / 2 + 2;
     if (inType === 'iris')
@@ -505,7 +555,7 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
       // a ring as wide as its radius, swept from 12 o'clock: a wedge of the frame
       const r = R / 2;
       const ring = `M ${num(W / 2)} ${num(H / 2 - r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 + r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 - r)}`;
-      w.line(d + 1, `<Path id="hand" d=${str(ring)} stroke="#000" strokeWidth={${num(R)}} ${A('trimEnd', k, 1)} />`);
+      w.line(d + 1, `<Path id="hand" d=${attr_(ring)} stroke="#000" strokeWidth={${num(R)}} ${A('trimEnd', k, 1)} />`);
     }
     if (inType === 'wipe') {
       // the edge at x (−10 % to 100 % of the width), solid to its left and fading over the next tenth
@@ -528,17 +578,17 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
     A('blur', (n) => at(n).blur, 0),
   ].filter(Boolean);
   const slides = ['slide', 'cover', 'uncover'].some((t) => t === inType || t === outType);
-  w.line(d, `<Group id=${str(`${sub.id}-look`)} ${look.join(' ')}>`);
-  if (slides) w.line(++d, `<Group id=${str(`${sub.id}-slide`)} ${A('x', (n) => at(n).slide)} motionBlur={180}>`);
-  w.line(d + 1, `<Group id=${str(`${sub.id}-frame`)} x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  w.line(d, `<Group id=${attr_(`${sub.id}-look`)} ${look.join(' ')}>`);
+  if (slides) w.line(++d, `<Group id=${attr_(`${sub.id}-slide`)} ${A('x', (n) => at(n).slide)} motionBlur={180}>`);
+  w.line(d + 1, `<Group id=${attr_(`${sub.id}-frame`)} x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
   if (ground) w.line(d + 2, ground);
   const world = [A('x', (n) => at(n).drift, 0), A('blur', (n) => at(n).world, 0)].filter(Boolean);
-  w.line(d + 2, `<Group id=${str(`${sub.id}-world`)} ${world.join(' ')}>`);
+  w.line(d + 2, `<Group id=${attr_(`${sub.id}-world`)} ${world.join(' ')}>`);
   group(w, sub, d + 3);
   w.line(d + 2, '</Group>');
   const veil = A('opacity', (n) => Math.max(0, at(n).glow), 1);
   if ([...Array(n1 - n0 + 1).keys()].some((j) => at(n0 + j).glow > 0.001))
-    w.line(d + 2, `<Rect id=${str(`${sub.id}-burn`)} x={${num(W / 2)}} y={${num(H / 2)}} w={${W}} h={${H}} fill="#fff" ${veil ?? ''} />`);
+    w.line(d + 2, `<Rect id=${attr_(`${sub.id}-burn`)} x={${num(W / 2)}} y={${num(H / 2)}} w={${W}} h={${H}} fill="#fff" ${veil ?? ''} />`);
   w.line(d + 1, '</Group>');
   if (slides) w.line(d--, '</Group>');
   w.line(d, '</Group>');
@@ -575,7 +625,12 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     const start = n0 / fps - g.start,
       offset = n0 / fps - l.start;
     const held = past > 0 ? ` time={(t) => min(t + ${sec(offset - start)}, ${sec(Number(l.end) - l.start - 1e-4)})}` : '';
-    w.line(depth, `<Group id=${str(l.id + '@time')} start={${sec(start)}} duration={${sec((n1 + 1 - n0) / fps + past)}} offset={${sec(offset)}}${held}>`);
+    w.line(depth, `<Group id=${attr_(l.id + '@time')} start={${sec(start)}} duration={${sec((n1 + 1 - n0) / fps + past)}} offset={${sec(offset)}}${held}>`);
+    depth++;
+  }
+  // an idle element bobs, as the stage's paintLayer bobs it: 6 px, 0.3 times a second, phased by its id's length
+  if (l.idle) {
+    w.line(depth, `<Group id=${attr_(l.id + '@idle')} y={(t) => sin((t + ${sec(t0 - l.start)}) * ${sec(Math.PI * 2 * 0.3)} + ${l.id.length}) * 6}>`);
     depth++;
   }
   const p0 = P(n0);
@@ -592,7 +647,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   if (l.fixed) place.push('fixed');
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
   if (l.motionBlur) place.push(`motionBlur={${l.motionBlur === true ? 180 : Number(l.motionBlur) || 180}}`);
-  if (l.idle) why('idle bob');
   const varies = (k: string) => {
     const v = P(n0)[k];
     for (let n = n0; n <= n1; n++) if (P(n)[k] !== v) return true;
@@ -613,7 +667,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       attr('h', C('clipH', 1e5), n0, n1, fps, t0),
       attr('radius', C('clipR', 0), n0, n1, fps, t0, 0),
     ].filter(Boolean);
-    w.line(depth, `<Group id=${str(l.id + '@clip')} mask="alpha">`);
+    w.line(depth, `<Group id=${attr_(l.id + '@clip')} mask="alpha">`);
     w.line(depth + 1, `<Rect id="box" ${box.join(' ')} fill="#fff" />`);
     depth++;
   }
@@ -650,7 +704,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         w.line(depth, `<Group id=${id} ${place.join(' ')}>`);
         w.line(
           depth + 1,
-          `<Path id="path" x={${num(-wd / 2)}} y={${num(-ht / 2)}} d=${str(pathOf(p0, wd, ht))}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 8, N('strokeWidth', 8)) ?? 'strokeWidth={8}'}` : ''} ${draw.join(' ')} />`,
+          `<Path id="path" x={${num(-wd / 2)}} y={${num(-ht / 2)}} d=${attr_(pathOf(p0, wd, ht))}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 8, N('strokeWidth', 8)) ?? 'strokeWidth={8}'}` : ''} ${draw.join(' ')} />`,
         );
         w.line(depth, '</Group>');
       } else {
@@ -661,10 +715,25 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
           A('h', 'h', 0, (n) => Math.max(0, N('h')(n) - sw(n))),
           A('radius', 'radius', 0, (n) => Math.max(0, N('radius')(n) - sw(n) / 2)),
         ].filter(Boolean);
-        w.line(
-          depth,
-          `<Rect id=${id} ${[...place, ...size].join(' ')}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 2, sw) ?? ''}` : ''} ${draw.join(' ')} />`,
-        );
+        const box = `${size.join(' ')}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 2, sw) ?? ''}` : ''} ${draw.join(' ')}`;
+        if (!p0.shadow) w.line(depth, `<Rect id=${id} ${place.join(' ')} ${box} />`);
+        else {
+          if (varies('shadow')) why('its shadow turns on or off over time (kept as at first)');
+          // its shadow, as the stage's box-shadow draws it (runtime/runtime.ts): two soft boxes under it, each moved
+          // down, shrunk by its spread and blurred (a CSS shadow blur of B is a Gaussian of B / 2), the element's
+          // opacity over all three together
+          w.line(depth, `<Group id=${id} ${place.join(' ')}>`);
+          for (const [k, dy, b, spread, alpha] of [
+            [1, 30, 80, 30, 0.35],
+            [2, 8, 24, 12, 0.18],
+          ] as const) {
+            const less = (q: string) => attr(q, (n) => Math.max(0, N(q)(n) - (q === 'radius' ? spread : 2 * spread)), n0, n1, fps, t0, 0);
+            const at = [less('w'), less('h'), less('radius')].filter(Boolean).join(' ');
+            w.line(depth + 1, `<Rect id="shadow${k}" y={${dy}} ${at} fill="rgba(15, 17, 21, ${alpha})" blur={${b / 2}} />`);
+          }
+          w.line(depth + 1, `<Rect id="box" ${box} />`);
+          w.line(depth, '</Group>');
+        }
       }
       break;
     }
@@ -709,7 +778,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       if (p0.split && !l.typing && !p0.caret && p0.typed === undefined) {
         if (l.props.staggerFrom || l.props.staggerEase) why('stagger from or eased (drawn in order)');
         const each = Number(resolve(l.props.stagger, c.tokens, theme)) || 1 / 30;
-        units.push(`split=${str(/word/.test(String(p0.split)) ? 'words' : 'chars')}`, `stagger={${num(each)}}`);
+        units.push(`split=${attr_(/word/.test(String(p0.split)) ? 'words' : 'chars')}`, `stagger={${num(each)}}`);
         for (const [k, name, d] of [
           ['char:opacity', 'unitOpacity', 1],
           ['char:y', 'unitY', 0],
@@ -729,16 +798,17 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         `weight={${Number(p0.fontWeight) || 700}}`,
         colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0, layerToken(l, 'color', c)) ??
           'color="transparent"',
-        `align=${str(String(p0.align || 'center'))}`,
+        `align=${attr_(String(p0.align || 'center'))}`,
         p0.w ? `w={${num(Number(p0.w))}}` : '',
         p0.wrap ? 'wrap' : '',
         // keyed tracking (a tracking-in) moves; unset it is the stage's -0.01em
         A('letterSpacing', 'letterSpacing', -0.01),
-        p0.font ? `font=${str(String(p0.font))}` : '',
+        p0.font ? `font=${attr_(String(p0.font))}` : '',
         ...units,
         ...typing,
       ].filter(Boolean);
-      w.line(depth, `<Text id=${id} text=${str(String(p0.text ?? ''))} ${[...place, ...a].join(' ')} />`);
+      // the stage's `.layer.text` shows a line break as a space (`white-space: nowrap` or `normal`); in the format one breaks the line
+      w.line(depth, `<Text id=${id} text=${attr_(String(p0.text ?? '').replace(/[ \t]*[\r\n]+[ \t]*/g, ' '))} ${[...place, ...a].join(' ')} />`);
       break;
     }
     case 'image':
@@ -747,8 +817,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         A('w', 'w', 0, (n) => Math.max(0, N('w')(n))),
         A('h', 'h', 0, (n) => Math.max(0, N('h')(n))),
         A('radius'),
-        `src=${str(media(String(p0.src ?? '')))}`,
-        p0.fit ? `fit=${str(String(p0.fit))}` : '',
+        `src=${attr_(media(String(p0.src ?? '')))}`,
+        p0.fit ? `fit=${attr_(String(p0.fit))}` : '',
       ];
       if (l.type === 'video')
         a.push(`start={${sec(Number(p0.start) || 0)}}`, `offset={${sec(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
@@ -758,10 +828,11 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     case 'audio':
       w.line(
         depth,
-        `<Audio id=${id} src=${str(media(String(p0.src ?? '')))}${p0.volume !== undefined ? ` volume={${num(Number(p0.volume))}}` : ''}${p0.fadeOut ? ` fadeOut={${num(Number(p0.fadeOut))}}` : ''} />`,
+        `<Audio id=${id} src=${attr_(media(String(p0.src ?? '')))}${p0.volume !== undefined ? ` volume={${num(Number(p0.volume))}}` : ''}${p0.fadeOut ? ` fadeOut={${num(Number(p0.fadeOut))}}` : ''} />`,
       );
       break;
     case 'composition': {
+      if (p0.shadow) why('a nested composition is drawn without its shadow');
       const name = String(p0.composition);
       const child = c.nested?.[name];
       if (!child) {
@@ -797,6 +868,12 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-text-field') textField(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-chip') chip(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-list') m3eList(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-button') button(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'expressive-shape') expressiveShape(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'shape-beat') shapeBeat(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
@@ -806,8 +883,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
-      else if (libraryFile(String(p0.tag))) libraryComponent(w, l, depth, place, P, n0, n1, t0);
-      else why(`component <${p0.tag}>`);
+      else if (libraryFile(String(p0.tag))) {
+        libraryComponent(w, l, depth, place, P, n0, n1, t0);
+      } else why(`component <${p0.tag}>`);
       break;
     }
     case 'adjustment': {
@@ -820,7 +898,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         A('temperature'),
         A('tint'),
         A('lutMix', 'lutMix', 1, (n) => (P(n).lutMix === undefined ? 1 : Number(P(n).lutMix))),
-        p0.lut ? `lut=${str(media(String(p0.lut)))}` : '',
+        p0.lut ? `lut=${attr_(media(String(p0.lut)))}` : '',
       ].filter(Boolean);
       if (p0.curve) why('adjustment curve');
       w.line(depth, `<Grade id=${id} ${g.join(' ')} />`);
@@ -834,6 +912,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     w.lines.length = before;
     depth--;
   } else if (clip) w.line(--depth, '</Group>');
+  if (l.idle) w.line(--depth, '</Group>');
   if (windowed) w.line(depth - 1, '</Group>');
 }
 
@@ -868,17 +947,17 @@ function subtitleTrack(w: Writer, l: CompiledLayer, depth: number, place: string
   const lift = attr('lift', (n) => Number(a(n, 'lift')) || 0, n0, n1, fps, t0, 0);
   // the element's own time at the parent's t (its frames: on and off on whole frames)
   const local = sec(l.start - t0);
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   for (const [i, s] of spans.entries()) {
     const attrs = [
-      `text=${str(lines[i]!)}`,
+      `text=${attr_(lines[i]!)}`,
       size !== 40 ? `size={${num(size)}}` : '',
       a(n0, 'position') === 'top' ? 'edge="top"' : '',
       lift ?? '',
       k !== 1 ? `scale={${num(k)}}` : '',
       `when={(t) => { const f = floor((t - ${local}) * ${fps} + 0.5) / ${fps}; return f >= ${sec(s.at)} && f < ${sec(s.to)}; }}`,
     ].filter(Boolean);
-    w.line(depth + 1, `<${Tag} id=${str(`line-${i + 1}`)} ${attrs.join(' ')} />`);
+    w.line(depth + 1, `<${Tag} id=${attr_(`line-${i + 1}`)} ${attrs.join(' ')} />`);
   }
   w.line(depth, '</Group>');
 }
@@ -922,6 +1001,24 @@ const renamed: Record<string, Record<string, string>> = {
   'dumbbell-chart': { start: 'delay' },
   'spot-light': { x: 'spotX', y: 'spotY', w: 'spotW', h: 'spotH' },
   'toast-note': { time: 'stamp' },
+  'stat-tile': { start: 'delay' },
+  'countdown-flip': { start: 'delay' },
+  'decode-text': { start: 'delay' },
+  'name-reveal': { start: 'delay' },
+  'word-swap': { start: 'delay' },
+  'type-writer': { start: 'delay' },
+  'mesh-gradient': { speed: 'flow' },
+  'film-grain': { speed: 'flow' },
+  'dot-field': { speed: 'flow', x: 'originX', y: 'originY' },
+  'halftone-dots': { speed: 'flow' },
+  'light-sweep': { speed: 'flow' },
+  'logo-draw': { start: 'delay' },
+  'url-reveal': { start: 'delay' },
+  'kinetic-line': { start: 'delay' },
+  'stagger-list': { start: 'delay' },
+  'nav-pill': { start: 'delay' },
+  'claim-slam': { start: 'delay' },
+  'keyword-captions': { position: 'place' },
   // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
   'section-head': { scale: 'zoom' },
   'spec-table': { scale: 'zoom', step: 'pace' },
@@ -968,11 +1065,11 @@ const placesOf = (vs: number[]) => Math.max(0, ...vs.map((v) => (String(v).split
  * decimals, the highlighted row and the value's text with its unit. */
 const chart = {
   lists: {
-    items: (_: unknown, a: (k: string) => unknown) => chartRows(a)?.map((r) => r.label) ?? null,
-    values: (_: unknown, a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.value)) ?? null,
-    froms: (_: unknown, a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.from ?? 0)) ?? null,
+    items: (a: (k: string) => unknown) => chartRows(a)?.map((r) => r.label) ?? null,
+    values: (a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.value)) ?? null,
+    froms: (a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.from ?? 0)) ?? null,
     // each change as the stage writes it: signed, in the rows' places and unit
-    chips: (_: unknown, a: (k: string) => unknown) => {
+    chips: (a: (k: string) => unknown) => {
       const rows = chartRows(a);
       if (!rows) return null;
       const places = placesOf(rows.flatMap((r) => [r.value, r.from ?? 0]));
@@ -1083,53 +1180,251 @@ const implied: Record<string, Record<string, (a: (k: string) => unknown) => unkn
     },
   },
 };
-/** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
-/** A list prop the component's TSX takes otherwise than the stage: items the stage takes as one string ("Figma,
- * Slack" as ["Figma", "Slack"]), a cursor's arrival times worked out for each stop (missing ones 1.2 s apart). */
-const listed: Record<string, Record<string, (v: unknown, a: (k: string) => unknown) => string[] | null>> = {
+/** A list the component's TSX takes otherwise than the stage, from this instance's props: a chart's rows, a step
+ * flow's steps, items the stage takes as one string ("Figma, Slack" as ["Figma", "Slack"]), a cursor's arrival times
+ * (missing ones 1.2 s apart); null leaves the TSX's default. */
+const splitList = (v: unknown, by: RegExp) =>
+  v == null ? null : (Array.isArray(v) ? v.map(String) : String(v).split(by)).map((s) => s.trim()).filter(Boolean);
+const portedLists: Record<string, Record<string, (own: (k: string) => unknown) => string[] | null>> = {
   'bar-chart': chart.lists,
   'line-chart': {
     ...chart.lists,
-    ticks: (_, a) => lineAxis(a)?.ticks ?? null,
-    tans: (_, a) => lineAxis(a)?.tans ?? null,
+    ticks: (own) => lineAxis(own)?.ticks ?? null,
+    tans: (own) => lineAxis(own)?.tans ?? null,
   },
   'dumbbell-chart': chart.lists,
-  'hub-spokes': {
-    items: (v) => (Array.isArray(v) ? v.map(String) : String(v ?? '').split(/,|\n/)).map((s) => s.trim()).filter(Boolean),
-  },
+  'hub-spokes': { items: (own) => splitList(own('items'), /,|\n/) },
   'step-flow': {
-    items: (_, a) => stepsOf(a)?.map((s) => s.label) ?? null,
-    details: (_, a) => stepsOf(a)?.map((s) => s.detail) ?? null,
+    items: (own) => stepsOf(own)?.map((s) => s.label) ?? null,
+    details: (own) => stepsOf(own)?.map((s) => s.detail) ?? null,
   },
-  'marker-text': {
-    marks: (v) => (Array.isArray(v) ? v.map(String) : String(v ?? '').split(',')).map((s) => s.trim()).filter(Boolean),
-  },
+  'marker-text': { marks: (own) => splitList(own('marks'), /,/) },
   'cursor-click': {
-    at: (v, a) => {
+    at: (own) => {
+      const v = own('at');
+      if (v == null && own('stops') == null) return null;
       const given = Array.isArray(v) ? v.map(Number) : [];
-      const stops = a('stops');
+      const stops = own('stops');
       const times: number[] = [];
       for (let i = 0; i < (Array.isArray(stops) ? stops.length : 0); i++) times.push(Number.isFinite(given[i]) ? given[i]! : i ? times[i - 1]! + 1.2 : 0.4);
       return times.map(String);
     },
   },
 };
-const valued: Record<string, Record<string, (v: unknown) => string>> = {
-  'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` },
-  // an empty accent is the primary colour
-  'callout-note': { accent: (v) => String(v) || '{md.sys.color.primary}' },
-  // a screenshot, from where the converted file is
-  'phone-frame': { src: (v) => (v ? media(String(v)) : '') },
-  'laptop-frame': { src: (v) => (v ? media(String(v)) : '') },
+/** A given prop the component's TSX takes as another value (an empty accent as the primary colour, a screenshot from
+ * where the converted file is); not given, the TSX's default. */
+const given = (f: (v: unknown) => string) => (v: unknown) => (v == null ? null : f(v));
+const portedValues: Record<string, Record<string, (v: unknown) => string | null>> = {
+  'callout-note': { accent: given((v) => String(v) || '{md.sys.color.primary}') },
+  'phone-frame': { src: given((v) => (v ? media(String(v)) : '')) },
+  'laptop-frame': { src: given((v) => (v ? media(String(v)) : '')) },
+  'cursor-click': { ring: given((v) => String(v) || '{md.sys.color.primary}') },
   // an empty tab title reads New tab
-  // an empty ring is the primary colour
-  'cursor-click': { ring: (v) => String(v) || '{md.sys.color.primary}' },
-  'browser-frame': { src: (v) => (v ? media(String(v)) : ''), title: (v) => String(v) || 'New tab' },
-  // a picture the project names, from where the converted file is
-  'screen-card': { src: (v) => (v ? media(String(v)) : '') },
+  'browser-frame': { src: given((v) => (v ? media(String(v)) : '')), title: given((v) => String(v) || 'New tab') },
   // the stage uppercases it with CSS (text-transform)
-  'chapter-card': { kicker: (v) => String(v).toUpperCase() },
+  'chapter-card': { kicker: given((v) => String(v).toUpperCase()) },
 };
+/** A prop the component's TSX takes as another value (given or not: the prop, else undefined): an accent named by its
+ * role, as the colour token it is; null leaves the TSX's default (an empty logo-draw mark is its built-in one). */
+const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unknown) => string | null>> = {
+  ...portedValues,
+  'lower-third': {
+    accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`),
+  },
+  // a picture the project names, from where the converted file is
+  'screen-card': { src: (v) => (v == null ? null : v ? media(String(v)) : '') },
+  'logo-draw': { d: (v) => String(v ?? '').trim() || null },
+  // the set a scramble cycles through, by the stage's name for it (auto: CJK for a Chinese line), and the font by the
+  // engine's name
+  'decode-text': {
+    glyphs: (v, own) => {
+      const name = !(String(v) in GLYPH_SETS)
+        ? /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(String(own('text') ?? 'ACCESS GRANTED'))
+          ? 'cjk'
+          : 'latin'
+        : String(v);
+      return GLYPH_SETS[name]!;
+    },
+    font: (v) => (v === 'sans' ? 'flex' : null),
+  },
+  // a mesh's four pools from the colours named (repeating in order), or the tone's own in this theme; the theme itself
+  'mesh-gradient': {
+    c0: (_, own) => meshPool(own, 0),
+    c1: (_, own) => meshPool(own, 1),
+    c2: (_, own) => meshPool(own, 2),
+    c3: (_, own) => meshPool(own, 3),
+    theme: () => (theme === 'dark' ? 'dark' : null),
+  },
+  'halftone-dots': {
+    ink: (v) => (v == null || v === '' ? null : roleToken(String(v))),
+  },
+  'type-writer': {
+    theme: () => (theme === 'dark' ? 'dark' : null),
+  },
+  'light-sweep': {
+    theme: () => (theme === 'dark' ? 'dark' : null),
+    top: () => (theme === 'dark' ? '{md.sys.color.surface-container}' : null),
+    bottom: () => (theme === 'dark' ? '{md.sys.color.surface-container-lowest}' : null),
+  },
+};
+/** Components whose lists are beats in seconds: sorted, as the stage sorts them. */
+const beatLists = new Set(['dot-field', 'light-sweep']);
+/** A list the component's TSX takes that the stage worked out from other props: a type-writer's keystrokes. */
+const listed: Record<string, Record<string, (own: (k: string) => unknown, duration: number) => string[] | null>> = {
+  ...portedLists,
+  'type-writer': {
+    keys: (own) => keystrokes(String(own('text') ?? 'trymoga.app'), Number(own('cps')) || 14).map((s) => String(Number(s.toFixed(4)))),
+  },
+  // the claim's phrases, split after . ! ? or at | as the stage splits them
+  'claim-slam': {
+    phrases: (own) =>
+      String(own('text') ?? 'Faster. Simpler. Yours.')
+        .split(/(?<=[.!?。！？])\s*|\s*\|\s*/)
+        .map((p) => p.trim())
+        .filter(Boolean),
+  },
+  // the stage's { at, to } steps as "at,to", in time order
+  'nav-pill': {
+    steps: (own) =>
+      (
+        (own('steps') as { at: number; to: number }[] | undefined) ?? [
+          { at: 1.2, to: 2 },
+          { at: 2.2, to: 1 },
+          { at: 3, to: 3 },
+        ]
+      )
+        .map((s) => ({ at: Number(s.at) || 0, to: Number(s.to) || 0 }))
+        .sort((a, b) => a.at - b.at)
+        .map((s) => `${s.at},${s.to}`),
+  },
+  'keyword-captions': {
+    units: (own, d) => captionUnits(own, d).map((u) => u.text),
+    info: (own, d) => captionUnits(own, d).map((u) => `${u.page},${Number(u.at.toFixed(4))},${u.key ? 1 : 0},${u.space ? 1 : 0}`),
+    spans: (own, d) => captionTiming(own, d).spans.map((s) => `${Number(s.at.toFixed(4))},${Number(s.to.toFixed(4))}`),
+  },
+};
+/** keyword-captions' captions as the stage parses and times them (its component.ts): the spoken units of every caption
+ * in order, each with its caption, when it is said, whether it is a [keyword] and whether a space comes before it. */
+const CAPTION_CJK = '\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef';
+const captionCjk = (s: string) => new RegExp(`[${CAPTION_CJK}]`).test(s);
+type CaptionUnit = { text: string; key: boolean; space: boolean };
+function parseCaption(line: string): CaptionUnit[] {
+  const out: CaptionUnit[] = [];
+  for (const part of line.split(/(\[[^\]]+\])/)) {
+    if (!part) continue;
+    if (/^\[[^\]]+\]$/.test(part)) out.push({ text: part.slice(1, -1), key: true, space: false });
+    else
+      for (const u of part.match(new RegExp(`[${CAPTION_CJK}]|[^\\s${CAPTION_CJK}]+|\\s+`, 'g')) ?? [])
+        out.push({ text: u, key: false, space: /^\s+$/.test(u) });
+  }
+  return out;
+}
+const sayOf = (u: CaptionUnit, pace: number) => (u.space ? 0 : (captionCjk(u.text) ? [...u.text].length * 0.5 : 1) / pace);
+function captionTiming(own: (k: string) => unknown, end: number) {
+  const lines = ((own('lines') as string[] | undefined) ?? ['One element per [caption]', 'Words land as they are [said]', 'Keywords [pop]']).map(String);
+  const cues = ((own('cues') as number[] | undefined) ?? []).map(Number);
+  const pace = Math.min(6, Math.max(1, Number(own('pace')) || 2.6));
+  const spans: { at: number; to: number }[] = [];
+  let t = 0;
+  let last = 0;
+  lines.forEach((line, i) => {
+    const cue = Number(cues[i]);
+    const at = Math.max(Number.isFinite(cue) ? cue : t, last);
+    last = at;
+    const say = parseCaption(line).reduce((s, u) => s + sayOf(u, pace), 0);
+    spans.push({ at, to: at + say + 0.6 });
+    t = at + say + 0.6;
+  });
+  spans.forEach((s, i) => {
+    const next = spans[i + 1];
+    if (next) s.to = Math.min(s.to, next.at);
+    else if (Number.isFinite(end) && end > s.at) s.to = Math.max(s.to, end);
+  });
+  return { lines, pace, spans };
+}
+function captionUnits(own: (k: string) => unknown, end: number) {
+  const { lines, pace, spans } = captionTiming(own, end);
+  return lines.flatMap((line, page) => {
+    let said = spans[page]!.at;
+    let space = false;
+    const out: (CaptionUnit & { page: number; at: number })[] = [];
+    for (const u of parseCaption(line)) {
+      const at = said;
+      said += sayOf(u, pace);
+      if (u.space) space = true;
+      else {
+        out.push({ ...u, space, page, at });
+        space = false;
+      }
+    }
+    return out;
+  });
+}
+/** type-writer's keystrokes (its component.ts): seconds from the start of typing to each character's, 0.7–1.3 of a
+ * beat at random (the stage's hash), a beat longer after a space or a stop. */
+function keystrokes(text: string, cps: number): number[] {
+  const chars = [...text];
+  const beat = 1 / Math.min(40, Math.max(4, cps));
+  const at: number[] = [];
+  let t = 0;
+  chars.forEach((c, i) => {
+    at.push(t);
+    const pause = /[.,!?;:。，！？；：、]/.test(c) ? 2.6 : /\s/.test(c) ? 1.35 : 1;
+    t += beat * (0.7 + 0.6 * stageHash(i, chars.length)) * (i === chars.length - 1 ? 1 : pause);
+  });
+  return at;
+}
+/** The stage components' hash: a number in [0, 1) from two integers. */
+function stageHash(a: number, b = 0): number {
+  let x = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul((b | 0) + 0x632be5ab, 0x85ebca6b)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0;
+  x = Math.imul(x ^ (x >>> 12), 0x297a2d39) >>> 0;
+  return ((x ^ (x >>> 15)) >>> 0) / 4294967296;
+}
+/** A number prop the component's TSX takes as another value, from the instance's other props: a kinetic line's size
+ * when it gave none (the stage's autoSize, for the longest the line gets). */
+const numbered: Record<string, Record<string, (v: number, own: (k: string) => unknown) => number>> = {
+  'word-swap': {
+    size: (v, own) => {
+      if (v > 0) return v;
+      const words = (own('words') as unknown[] | undefined) ?? ['faster', 'clearer', 'yours'];
+      const longest = words.map(String).reduce((a, w) => (w.length > a.length ? w : a), '');
+      return autoSize(`${String(own('lead') ?? 'Make it')}${longest}${String(own('trail') ?? '')}`);
+    },
+  },
+};
+/** The kinetic-type stage's type size at 1080p for a line no size was given for (kinetic.ts autoSize). */
+function autoSize(text: string): number {
+  const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(text);
+  const n = [...text].length * (cjk ? 1.8 : 1);
+  return n <= 10 ? 200 : n <= 18 ? 160 : n <= 30 ? 112 : n <= 48 ? 80 : 60;
+}
+/** A scheme role ("primary") as its colour token; a colour written out stays as it is. */
+const roleToken = (r: string) => (/^(#|rgb)/i.test(r.trim()) ? r.trim() : `{md.sys.color.${r.trim()}}`);
+/** mesh-gradient's pool i, as the stage picks it (component.ts): the named colours in turn, else the tone's in this theme. */
+function meshPool(own: (k: string) => unknown, i: number): string | null {
+  const named = String(own('colors') ?? '')
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const fallback =
+    own('tone') === 'vivid'
+      ? theme === 'dark'
+        ? ['primary-container', 'tertiary-container', 'primary', 'secondary-container']
+        : ['primary', 'tertiary', 'secondary-container', 'primary-container']
+      : ['primary-container', 'tertiary-container', 'secondary-container', 'surface-container-high'];
+  const list = named.length ? named : fallback;
+  const v = roleToken(list[i % list.length]!);
+  return v === roleToken(['primary-container', 'tertiary-container', 'secondary-container', 'surface-container-high'][i]!) ? null : v;
+}
+const GLYPH_SETS: Record<string, string> = {
+  latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+  digits: '0123456789',
+  symbols: '!<>-_\\/[]{}=+*^?#%&$@',
+  cjk: '永字八法山水日月风云光影声色天地人和动静开合',
+};
+/** A component sized by its own box rather than scaled from 1080p: its TSX takes the box as `boxW` × `boxH`. */
+const boxed = new Set(['stat-tile', 'stagger-list', 'nav-pill']);
 
 /** @moga/industrial-ui's components (examples/industrial-ui): their colours are the pack's palette for the
  * instance's `theme` (auto follows the film: light-dark), `accent` and `paper`, worked out here and passed as colour
@@ -1189,14 +1484,23 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
   // chip-grid: its tiles, `no|label` a row
   if (tag === 'chip-grid') {
     const r = rows(String(a('tiles') ?? schemaDefault(tag, 'tiles') ?? ''));
-    return { numbers: r.map((x) => x[0] ?? ''), labels: r.map((x) => x[1] ?? '') };
+    return {
+      numbers: r.map((x) => x[0] ?? ''),
+      labels: r.map((x) => x[1] ?? ''),
+    };
   }
   // spec-table: its header row (a first row starting with #), and its cells a row at a time, each in the one list
   // its kind draws (a short Chinese name, a wide English label, or a value), the others holding "" there
   if (tag === 'spec-table') {
     const t = specTable(a);
     const pick = (kind: string) => t.body.flatMap((r) => t.cols.map((_, j) => (t.kind(r[j] ?? '') === kind ? (r[j] ?? '') : '')));
-    return { head: t.head, cn: pick('cn'), en: pick('en'), v: pick('v'), tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')) };
+    return {
+      head: t.head,
+      cn: pick('cn'),
+      en: pick('en'),
+      v: pick('v'),
+      tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')),
+    };
   }
   // boot-readout: its rows, `LABEL|中文|value`, the value in `vals` or, when Chinese, in `cjkVals`
   if (tag === 'boot-readout') {
@@ -1250,7 +1554,15 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
     const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
     const ts = rows(String(a('totals') ?? schemaDefault(tag, 'totals') ?? ''));
     const col = (x: string[][], j: number) => x.map((c) => c[j] ?? '');
-    return { tags: col(r, 0), dates: col(r, 1), names: col(r, 2), counts: col(r, 3), tfinal: col(ts, 0), tunits: col(ts, 1), tlabels: col(ts, 2) };
+    return {
+      tags: col(r, 0),
+      dates: col(r, 1),
+      names: col(r, 2),
+      counts: col(r, 3),
+      tfinal: col(ts, 0),
+      tunits: col(ts, 1),
+      tlabels: col(ts, 2),
+    };
   }
   return {};
 }
@@ -1276,7 +1588,10 @@ function specTable(a: (k: string) => unknown, w = 0) {
   const widths = all2.map((x) => (x.endsWith('fr') ? (frs ? (free * (parseFloat(x) || 1)) / frs : 0) : parseFloat(x) || 0));
   const lefts = widths.map((_, i) => widths.slice(0, i).reduce((s, x) => s + x + gap, 0));
   const off = numbered ? 1 : 0;
-  const cols = Array.from({ length: nc }, (_, j) => ({ x: lefts[j + off] ?? w, w: widths[j + off] ?? 0 }));
+  const cols = Array.from({ length: nc }, (_, j) => ({
+    x: lefts[j + off] ?? w,
+    w: widths[j + off] ?? 0,
+  }));
   const kind = (v: string) => (/[\u4e00-\u9fff]/.test(v) && v.length <= 8 ? 'cn' : /^[A-Z][A-Z0-9 /&.+-]*$/.test(v) ? 'en' : 'v');
   return { head, body, cols, kind };
 }
@@ -1286,12 +1601,18 @@ function curvePlot(a: (k: string) => unknown, n: number) {
   const W = Number(a('@w')) || 800,
     H = Number(a('@h')) || 460;
   const gap = 40 * (W / 640);
-  return { sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5) };
+  return {
+    sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5),
+  };
 }
 /** A cubic-bezier easing (snap, mech, ease, or x1,y1,x2,y2) plotted in a square `sz` wide, its start at the bottom left,
  * at 48 steps across as the stage samples it. */
 function curvePath(curve: string, sz: number): string {
-  const named: Record<string, number[]> = { snap: [0.16, 1, 0.3, 1], mech: [0.7, 0, 0.2, 1], ease: [0.2, 0.7, 0.1, 1] };
+  const named: Record<string, number[]> = {
+    snap: [0.16, 1, 0.3, 1],
+    mech: [0.7, 0, 0.2, 1],
+    ease: [0.2, 0.7, 0.1, 1],
+  };
   const nums = curve.split(',').map(Number);
   const [x1, y1, x2, y2] = nums.length === 4 && nums.every(Number.isFinite) ? nums : (named[curve] ?? named.snap!);
   const fn = iuBezier(x1!, y1!, x2!, y2!);
@@ -1419,7 +1740,10 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     words.markOn = mark && String(a('cn') ?? '').includes(mark) ? 'cn' : 'body';
     own.bodyColor = (p) => (a('bodyStyle') === 'bold' ? p.ink : p.ink2);
   }
-  return { ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])), ...words };
+  return {
+    ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])),
+    ...words,
+  };
 }
 
 /** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
@@ -1442,28 +1766,41 @@ function libraryComponent(
   const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
   const names = Object.fromEntries(Object.entries(renamed[tag] ?? {}).map(([k, v]) => [v, k]));
   const attrs: string[] = [];
-  const boxed = ['width', 'height'].every((b) => libraryParams(file).some((d) => d.name === b));
+  const sized = ['width', 'height'].every((b) => libraryParams(file).some((d) => d.name === b));
   const derived = industrialUi.has(tag) ? industrialColours(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k))) : {};
   for (const d of libraryParams(file)) {
-    if (boxed && (d.name === 'width' || d.name === 'height')) continue;
+    if (sized && (d.name === 'width' || d.name === 'height')) continue;
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
-      const raw =
-        a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k)))[d.name] : undefined);
-      const fix = listed[tag]?.[d.name];
-      const v = fix ? fix(raw, (p) => a(n0, p)) : Array.isArray(raw) ? raw.map(String) : null;
+      const derive = listed[tag]?.[d.name];
+      const raw = derive
+        ? derive((o) => a(n0, names[o] ?? o), Number(l.end) - Number(l.start))
+        : (a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k)))[d.name] : undefined));
+      // a list the stage wrote as one comma string ("1.6, 3.2"): its items, numbers in order
+      const items =
+        typeof raw === 'string'
+          ? raw
+              .split(',')
+              .map((x) => x.trim())
+              .filter(Boolean)
+          : raw;
+      const sorted =
+        beatLists.has(tag) && Array.isArray(items) && items.every((x) => Number.isFinite(Number(x))) ? [...items].sort((x, y) => Number(x) - Number(y)) : items;
+      const v = Array.isArray(sorted) ? sorted.map(String) : null;
       if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
       continue;
     }
     if (d.type === 'string' || d.type === 'color') {
       const raw = a(n0, k) ?? implied[tag]?.[d.name]?.((p) => a(n0, p)) ?? derived[d.name];
-      let v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));
+      const as = valued[tag]?.[d.name];
+      let v = as ? as(raw, (o) => a(n0, names[o] ?? o)) : raw == null ? null : String(raw);
       // industrial-ui's one-line texts collapse runs of spaces, as its CSS does (white-space: nowrap or pre-line)
       if (v != null && industrialUi.has(tag) && d.type === 'string' && !preformatted.has(`${tag}.${d.name}`)) v = v.replace(/[ \t]+/g, ' ');
       // a JSX attribute string takes no escapes: one with a line break is written as an expression
-      if (v != null && v !== d.default) attrs.push(/[\n"\\]/.test(v) ? `${d.name}={${str(v)}}` : `${d.name}=${str(v)}`);
+      if (v != null && v !== d.default) attrs.push(/[\n"\\]/.test(v) ? `${d.name}={${str(v)}}` : `${d.name}=${attr_(v)}`);
       continue;
     }
+    const as = numbered[tag]?.[d.name];
     const v = (n: number) => {
       const x = a(n, k) ?? implied[tag]?.[d.name]?.((p) => a(n, p));
       // an industrial-ui clock counts frames at the film's rate
@@ -1479,7 +1816,8 @@ function libraryComponent(
         const size = src ? pictureSize(path.resolve(out, media(String(src)))) : null;
         return size ? size[d.name === 'imageW' ? 'w' : 'h'] : Number(d.default);
       }
-      return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
+      const plain = x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
+      return as ? as(plain, (o) => a(n, names[o] ?? o)) : plain;
     };
     const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
     if (at) attrs.push(at);
@@ -1487,13 +1825,21 @@ function libraryComponent(
   const end = Number(l.end) - Number(l.start);
   if (Number.isFinite(end) && end > 0) attrs.push(`duration={${sec(end)}}`);
   // a component laid out in its element's box (it declares `width` and `height`) is given the box, at scale 1
-  if (boxed) attrs.push(`width={${num(Number(P(n0).w) || 1920)}}`, `height={${num(Number(P(n0).h) || 1080)}}`);
+  if (sized) attrs.push(`width={${num(Number(P(n0).w) || 1920)}}`, `height={${num(Number(P(n0).h) || 1080)}}`);
+  if (boxed.has(tag))
+    for (const [name, k] of [
+      ['boxW', 'w'],
+      ['boxH', 'h'],
+    ] as const) {
+      const at = attr(name, (n) => Number(P(n)[k]) || 0, n0, n1, fps, t0);
+      if (at) attrs.push(at);
+    }
   // industrial-ui draws in pixels whatever its box (it reads the box only to anchor itself): never scaled
-  const k = boxed || industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
+  const k = sized || boxed.has(tag) || industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
   const Tag = w.import(tagOf(tag), path.relative(out, file));
-  if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${str(l.id)} ${[...place, ...attrs].join(' ')} />`);
+  if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${attr_(l.id)} ${[...place, ...attrs].join(' ')} />`);
   else {
-    w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+    w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
     w.line(depth + 1, `<${Tag} id="c" scale={${num(k)}} ${attrs.join(' ')} />`);
     w.line(depth, '</Group>');
   }
@@ -1597,7 +1943,7 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
   const radius = attr('radius', (n) => m3e.buttonCorner(size, shape, sel(n), toggle, press(n)), n0, n1, fps, t0, 0);
   const fill = colorAttr('fill', face, n0, n1, fps, t0);
   const border = off.border === 'transparent' && on.border === 'transparent' ? null : colorAttr('stroke', ends('border'), n0, n1, fps, t0);
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Rect id="face" w={${wd}} h={${S.h}} ${[radius, fill, border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')} />`);
   const name = String(a(n0, 'icon') ?? '');
   const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
@@ -1609,11 +1955,406 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
     (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
       const d = iconPath(tag, at);
       if (!d) return why(`m3e-icon-button icon <${tag}>`);
-      w.line(depth + 2, `<Path id=${str(`p${i}`)} x={-12} y={-12} d=${str(d)} ${fg} strokeWidth={${sw}} />`);
+      w.line(depth + 2, `<Path id=${attr_(`p${i}`)} x={-12} y={-12} d=${attr_(d)} ${fg} strokeWidth={${sw}} />`);
     });
     w.line(depth + 1, '</Group>');
   }
   w.line(depth, '</Group>');
+}
+
+/** Lucide icon strokes as Paths in a `size` box from (x, y), in `stroke` (an attribute), as the kit's icon() draws them. */
+function iconPaths(w: Writer, depth: number, id: string, name: string, x: number, y: number, size: number, stroke: string, why: (s: string) => void) {
+  const { ICONS, ALIASES } = iconButtonKit!;
+  const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
+  if (!nodes) return why(`icon "${name}" not found`);
+  w.line(depth, `<Group id=${attr_(id)} x={${num(x)}} y={${num(y)}} scale={${num(size / 24)}}>`);
+  (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
+    const d = iconPath(tag, at);
+    if (!d) return why(`icon <${tag}>`);
+    w.line(depth + 1, `<Path id=${attr_(`p${i}`)} d=${attr_(d)} ${stroke} strokeWidth={${size >= 32 ? 2.25 : 2}} />`);
+  });
+  w.line(depth, '</Group>');
+}
+
+/**
+ * An <m3e-text-field> from basics, as its component.ts lays it out: the field (a Rect, its border inside it, or a
+ * filled one with a line under it), the label floating up and shrinking as `focused` or a typed value lifts it (on
+ * the surface's colour where it crosses an outlined border), the value typed in (`typed` of its characters) with the
+ * caret after it while focused, blinking on `phase`, an icon and a supporting line.
+ */
+function textField(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-text-field> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
+  const filled = a(n0, 'variant') === 'filled';
+  const label = String(a(n0, 'label') ?? ''),
+    value = String(a(n0, 'value') ?? ''),
+    supporting = String(a(n0, 'supporting') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const W = Number(a(n0, 'width')) || 280;
+  const H = 56 + (supporting ? 4 + 16 : 0);
+  const left = icon ? 52 : 16;
+  const f = (n: number) => clamp(Number(a(n, 'focused')) || 0);
+  const shown = (n: number) => Math.round(clamp(Number(a(n, 'typed')) || 0) * [...value].length);
+  const up = (n: number) => clamp(Math.max(f(n), shown(n) > 0 ? 1 : 0));
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const between = (x: string, y: string) => (n: number) => mixRgba(role(x), role(y), f(n));
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  const d = depth + 2;
+  if (filled) {
+    w.line(
+      d,
+      `<Rect id="field" x={${num(W / 2)}} y={28} w={${num(W)}} h={56} radiusTopLeft={4} radiusTopRight={4} fill=${attr_(mixRgba(role('surface-container-highest'), role('surface-container-highest'), 0))} />`,
+    );
+    const lw = (n: number) => lerp(1, 2, f(n));
+    w.line(
+      d,
+      `<Rect id="line" x={${num(W / 2)}} ${T('y', (n) => 56 - lw(n) / 2)} ${T('h', lw)} w={${num(W)}} ${colorAttr('fill', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} />`,
+    );
+  } else {
+    // the border inside the field, as an inset shadow draws it
+    const sw = (n: number) => lerp(1, 2, f(n));
+    w.line(
+      d,
+      `<Rect id="field" x={${num(W / 2)}} y={28} ${T('w', (n) => W - sw(n))} ${T('h', (n) => 56 - sw(n))} radius={4} ${colorAttr('stroke', between('outline', 'primary'), n0, n1, fps, t0)} ${T('strokeWidth', sw)} />`,
+    );
+  }
+  if (icon) iconPaths(w, d, 'icon', icon, 12, 16, 24, `stroke=${attr_(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))}`, why);
+  // the label: body-large, or body-small once mostly up (its line 24 or 16 px), at a size between
+  const lh = (n: number) => (up(n) > 0.5 ? 16 : 24);
+  const top = (n: number) => (filled ? lerp(16, 8, up(n)) : lerp(16, -9, up(n)));
+  if (!filled)
+    w.line(
+      d,
+      `<Rect id="label-plate" x={(t) => ${num(left)} + size("label").w / 2} w={(t) => size("label").w + 8} ${T('y', (n) => top(n) + lh(n) / 2)} ${T('h', lh)} ${T('opacity', (n) => (up(n) > 0 ? 1 : 0), 1) ?? ''} fill=${attr_(mixRgba(role('surface'), role('surface'), 0))} />`,
+    );
+  w.line(
+    d,
+    `<Text id="label" text=${attr_(label)} font="flex" weight={400} ${T('size', (n) => lerp(16, 12, up(n)))} ${colorAttr('color', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} x={(t) => ${num(left)} + size("label").w / 2} ${T('y', (n) => top(n) + lh(n) / 2)} />`,
+  );
+  const vy = (filled ? 24 : 16) + 12;
+  w.line(
+    d,
+    `<Text id="value" text=${attr_(value)} font="flex" weight={400} size={16} lineHeight={1.5} color=${attr_(mixRgba(role('on-surface'), role('on-surface'), 0))} ${T('typed', shown, -1) ?? ''} x={(t) => ${num(left)} + size("value").w / 2} y={${vy}} />`,
+  );
+  const caret = (n: number) => (f(n) > 0.5 && Math.floor((Number(a(n, 'phase')) || 0) * 2) % 2 === 0 ? 1 : 0);
+  w.line(
+    d,
+    `<Rect id="caret" w={2} h={20} x={(t) => ${num(left + 2)} + size("value").w} y={${vy}} fill=${attr_(mixRgba(role('primary'), role('primary'), 0))} ${T('opacity', caret, 1) ?? ''} />`,
+  );
+  if (supporting)
+    w.line(
+      d,
+      `<Text id="supporting" text=${attr_(supporting)} font="flex" weight={400} size={12} lineHeight={${num(16 / 12)}} color=${attr_(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => 16 + size("supporting").w / 2} y={68} />`,
+    );
+  w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
+}
+
+/**
+ * An <m3e-chip> from basics, as its component.ts lays it out: a Row 32 high (a filter chip's check, or the icon, in a
+ * box that grows from nothing as `selected` does; the label; an input chip's close icon), on the secondary container
+ * `selected` of the way, its outline fading as it does, with the pressed state layer over it.
+ */
+function chip(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-chip> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const kind = String(a(n0, 'kind') ?? 'assist'),
+    label = String(a(n0, 'label') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const elevated = !!a(n0, 'elevated');
+  if (elevated) why('m3e-chip: the elevated chip is drawn without its shadow');
+  const k = (n: number) => (kind === 'filter' || kind === 'input' ? clamp(Number(a(n, 'selected')) || 0) : 0);
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const clear = (x: number[]) => [x[0]!, x[1]!, x[2]!, 0];
+  const base = elevated ? role('surface-container-low') : null;
+  const bg = (n: number) => {
+    const sc = role('secondary-container');
+    return parseRgba(k(n) > 0 ? mixRgba(base ?? clear(sc), sc, k(n)) : base ? mixRgba(base, base, 0) : 'rgba(0, 0, 0, 0)');
+  };
+  const fg = (n: number) =>
+    parseRgba(
+      k(n) > 0
+        ? mixRgba(role('on-surface-variant'), role('on-secondary-container'), k(n))
+        : mixRgba(role(kind === 'assist' ? 'on-surface' : 'on-surface-variant'), role(kind === 'assist' ? 'on-surface' : 'on-surface-variant'), 0),
+    );
+  const face = (n: number) => mixRgba(bg(n), fg(n), clamp(Number(a(n, 'pressed')) || 0) * 0.1);
+  const lead = kind === 'filter' ? 'check' : icon;
+  const lw = (n: number) => (kind === 'filter' ? 18 * k(n) : icon ? 18 : 0);
+  const gap = (n: number) => (lw(n) > 0 ? 8 * Math.min(1, lw(n) / 18) : 0);
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d) ?? '';
+  const fgA = colorAttr('stroke', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0);
+  const out = colorAttr('stroke', (n) => mixRgba(role('outline-variant'), clear(role('outline-variant')), k(n)), n0, n1, fps, t0);
+  w.line(
+    depth,
+    `<Row id=${attr_(l.id)} ${place.join(' ')} h={32} align="center" radius={8} ${colorAttr('fill', face, n0, n1, fps, t0) ?? ''} ${elevated ? '' : `${out ?? ''} strokeWidth={1}`} ${T('paddingLeft', (n) => (lw(n) > 0 ? 8 : 16))} paddingRight={${kind === 'input' ? 8 : 16}}>`,
+  );
+  if (lead) {
+    w.line(depth + 1, `<Group id="lead" ${T('w', lw)} h={18} clip>`);
+    iconPaths(
+      w,
+      depth + 2,
+      'lead-icon',
+      lead,
+      0,
+      0,
+      18,
+      kind === 'assist' ? `stroke=${attr_(mixRgba(role('primary'), role('primary'), 0))}` : (fgA ?? ''),
+      why,
+    );
+    w.line(depth + 1, '</Group>');
+  }
+  w.line(depth + 1, `<Rect id="gap" ${T('w', gap)} h={0} />`);
+  w.line(
+    depth + 1,
+    `<Text id="label" text=${attr_(label)} font="flex" weight={500} size={14} lineHeight={${num(20 / 14)}} ${colorAttr('color', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0) ?? ''} />`,
+  );
+  if (kind === 'input') {
+    w.line(depth + 1, `<Rect id="close-gap" ${T('w', gap)} h={0} />`);
+    w.line(depth + 1, `<Group id="close" w={18} h={18}>`);
+    iconPaths(w, depth + 2, 'close-icon', 'x', 0, 0, 18, fgA ?? '', why);
+    w.line(depth + 1, '</Group>');
+  }
+  w.line(depth, '</Row>');
+}
+
+/**
+ * An <m3e-list> from basics, as its component.ts lays it out: a column of rows `width` wide (2 apart when segmented),
+ * each "icon|headline|supporting": 72 high with a supporting line, else 56, its corners 20 at the list's ends and 4
+ * between, all turning 28 and the row secondary-container as its `selected` goes to 1, its icon tile from
+ * primary-container to primary.
+ */
+function m3eList(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-list> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
+  const items = (
+    Array.isArray(a(n0, 'items'))
+      ? (a(n0, 'items') as unknown[])
+      : ['bot|托布|总管 · 在线', 'compass|架构师|正在评审 PR', 'flask-conical|测试工程师|跑完 128 个用例']
+  ).map(String);
+  const W = Number(a(n0, 'width')) || 320;
+  const segmented = a(n0, 'segmented') !== false;
+  const gap = segmented ? 2 : 0;
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d) ?? '';
+  const rows = items.map((item) => {
+    const [icon = '', head = '', sub = ''] = item.split('|');
+    return { icon, head, sub, h: sub ? 72 : 56 };
+  });
+  const H = rows.reduce((s, r) => s + r.h, 0) + gap * Math.max(0, rows.length - 1);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  const d = depth + 2;
+  let y = 0;
+  rows.forEach((r, i) => {
+    const s = (n: number) => {
+      const sel = a(n, 'selected');
+      return clamp(Number(Array.isArray(sel) ? sel[i] : 0) || 0);
+    };
+    const top = i === 0 ? 20 : 4,
+      bottom = i === rows.length - 1 ? 20 : 4;
+    const corner = (x: number) => (n: number) => (segmented ? lerp(x, 28, s(n)) : 0);
+    const bg = (n: number) => mixRgba(role(segmented ? 'surface-container' : 'surface'), role('secondary-container'), s(n));
+    w.line(
+      d,
+      `<Rect id=${attr_(`row${i}`)} x={${num(W / 2)}} y={${num(y + r.h / 2)}} w={${num(W)}} h={${r.h}} ${T('radiusTopLeft', corner(top))} ${T('radiusTopRight', corner(top))} ${T('radiusBottomLeft', corner(bottom))} ${T('radiusBottomRight', corner(bottom))} ${colorAttr('fill', bg, n0, n1, fps, t0) ?? ''} />`,
+    );
+    const mid = y + r.h / 2;
+    let left = 16;
+    if (r.icon) {
+      w.line(
+        d,
+        `<Rect id=${attr_(`tile${i}`)} x={${num(16 + 20)}} y={${num(mid)}} w={40} h={40} ${T('radius', (n) => lerp(20, 12, s(n)))} ${colorAttr('fill', (n) => mixRgba(role('primary-container'), role('primary'), s(n)), n0, n1, fps, t0) ?? ''} />`,
+      );
+      iconPaths(
+        w,
+        d,
+        `icon${i}`,
+        r.icon,
+        16 + 10,
+        mid - 10,
+        20,
+        colorAttr('stroke', (n) => mixRgba(role('on-primary-container'), role('on-primary'), s(n)), n0, n1, fps, t0) ?? '',
+        why,
+      );
+      left += 40 + 16;
+    }
+    // the text column, centred in the row: 8 above and below, a body-large line and a body-medium one
+    const colH = 8 + 24 + (r.sub ? 20 : 0) + 8;
+    const colTop = mid - colH / 2;
+    w.line(
+      d,
+      `<Text id=${attr_(`head${i}`)} text=${attr_(r.head)} font="flex" weight={400} size={16} lineHeight={1.5} color=${attr_(mixRgba(role('on-surface'), role('on-surface'), 0))} x={(t) => ${num(left)} + size(${str(`head${i}`)}).w / 2} y={${num(colTop + 8 + 12)}} />`,
+    );
+    if (r.sub)
+      w.line(
+        d,
+        `<Text id=${attr_(`sub${i}`)} text=${attr_(r.sub)} font="flex" weight={400} size={14} lineHeight={${num(20 / 14)}} color=${attr_(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => ${num(left)} + size(${str(`sub${i}`)}).w / 2} y={${num(colTop + 8 + 24 + 10)}} />`,
+      );
+    y += r.h + gap;
+  });
+  w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
+}
+
+/**
+ * A <shape-beat> from basics, as its component.tsx draws it: a column centred in its box (the shape 360 square, 56
+ * apart from a 56 px caption line): the shape morphs from shapes[i] to shapes[i + 1] on each beat on the expressive
+ * spatial spring, turning a quarter a beat, its colour swapping primary and tertiary on the slow effects spring, and
+ * springing in from nothing; the caption types at 18 characters a second, centred as it grows (a Text per length,
+ * each on while it is the one typed).
+ */
+function shapeBeat(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const motion = motionCtx(c.tokens, theme);
+  const SPATIAL = '{md.sys.motion.spring.expressive.spatial.default}';
+  const EFFECTS = '{md.sys.motion.spring.expressive.effects.slow}';
+  const COLORS = ['md.sys.color.primary', 'md.sys.color.tertiary'];
+  const shapes = (Array.isArray(a(n0, 'shapes')) ? (a(n0, 'shapes') as unknown[]) : ['cookie-9', 'soft-burst', 'clover-8', 'flower', 'gem', 'sunny']).map(
+    String,
+  );
+  const beat = Number(a(n0, 'beat')) || 0.55;
+  const start = a(n0, 'start') == null ? 0.3 : Number(a(n0, 'start')) || 0;
+  const caption = String(a(n0, 'caption') ?? 'Any shape your agent can write');
+  const as = (n: number) => {
+    const s = n / fps - l.start - start;
+    const i = Math.max(0, Math.min(shapes.length - 2, Math.floor(s / beat)));
+    const m = Math.max(0, motion.ease(SPATIAL, s - i * beat));
+    const size = 360 * Math.max(0, motion.ease(SPATIAL, s + 0.25));
+    return {
+      from: shapes[i] ?? 'circle',
+      to: shapes[Math.min(shapes.length - 1, i + 1)] ?? shapes[i] ?? 'circle',
+      morph: m,
+      rotation: 90 * (i + m),
+      width: size,
+      height: size,
+      color: motion.tween(motion.token(COLORS[i % 2]!), motion.token(COLORS[(i + 1) % 2]!), EFFECTS, s - i * beat),
+    };
+  };
+  // the column: 360 + 56 + 67.2 high, centred in the box
+  const H = 360 + 56 + 56 * 1.2;
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
+  m3eShape(w, { ...l, id: 'shape' }, depth + 1, [`y={${num(-H / 2 + 180)}}`], (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
+  const chars = [...caption];
+  const color = String(resolve('{md.sys.color.on-surface}', c.tokens, theme));
+  // its first k characters show from start + 0.3 + k / 18 s (the element's time) until the next one is typed
+  const at = (k: number) => l.start - t0 + start + 0.3 + k / 18;
+  for (let k = 1; k <= chars.length; k++)
+    w.line(
+      depth + 1,
+      `<Text id=${attr_(`caption${k}`)} text=${attr_(chars.slice(0, k).join('').trimEnd())} font="flex" weight={500} size={56} lineHeight={1.2} color=${attr_(color)} y={${num(H / 2 - 33.6)}} when={(t) => t >= ${num(at(k))}${k < chars.length ? ` && t < ${num(at(k + 1))}` : ''}} />`,
+    );
+  w.line(depth, '</Group>');
+}
+
+/** M3's type roles a button's label takes: size, weight and line. */
+const TYPE_ROLES: Record<string, [number, number, number]> = {
+  'label-large': [14, 500, 20],
+  'title-medium': [16, 500, 24],
+  'headline-small': [24, 400, 32],
+  'headline-large': [32, 400, 40],
+};
+
+/**
+ * An <m3e-button> from basics: a Row its size's height (the icon, then the label in its type role), the corner and
+ * colours toggled `selected` of the way and squished by `pressed`, the hover and press state layers over the face and
+ * its border inside it, as m3e-icon-button is drawn.
+ */
+function button(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-button> (its kit is not in the project)');
+  const { m3e } = iconButtonKit;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const size = String(a(n0, 'size') ?? 's') in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
+  const S = m3e.SIZES[size];
+  const variant = String(a(n0, 'variant') ?? 'filled'),
+    shape = String(a(n0, 'shape') ?? 'round'),
+    toggle = !!a(n0, 'toggle'),
+    label = String(a(n0, 'label') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const sel = (n: number) => Number(a(n, 'selected')) || 0,
+    press = (n: number) => Number(a(n, 'pressed')) || 0,
+    hover = (n: number) => Number(a(n, 'hovered')) || 0;
+  const off = m3e.buttonColors(variant, 0, toggle),
+    on = m3e.buttonColors(variant, 1, toggle);
+  if (off.shadow) why('m3e-button: the elevated button is drawn without its shadow');
+  const mixed = (k: 'bg' | 'fg' | 'border') => {
+    const [x, y] = [String(off[k]), String(on[k])];
+    const a0 = x === 'transparent' ? [...roleColor(c, y).slice(0, 3), 0] : roleColor(c, x);
+    const a1 = y === 'transparent' ? [...roleColor(c, x).slice(0, 3), 0] : roleColor(c, y);
+    return (n: number) => parseRgba(mixRgba(a0, a1, Math.max(0, Math.min(1, sel(n)))));
+  };
+  const solid = (k: 'bg' | 'fg' | 'border') => (n: number) => mixRgba(mixed(k)(n), mixed(k)(n), 0);
+  const face = (n: number) => mixRgba(mixed('bg')(n), mixed('fg')(n), Math.max(0, Math.min(1, hover(n) * 0.08 + press(n) * 0.1)));
+  const radius = attr('radius', (n) => m3e.buttonCorner(size, shape, sel(n), toggle, press(n)), n0, n1, fps, t0, 0);
+  const border = off.border === 'transparent' && on.border === 'transparent' ? null : colorAttr('stroke', solid('border'), n0, n1, fps, t0);
+  const [px, weight, line] = TYPE_ROLES[S.type] ?? TYPE_ROLES['label-large']!;
+  w.line(
+    depth,
+    `<Row id=${attr_(l.id)} ${place.join(' ')} h={${S.h}} paddingX={${S.pad}} gap={${S.gap}} align="center" ${[radius, colorAttr('fill', face, n0, n1, fps, t0), border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')}>`,
+  );
+  if (icon) {
+    w.line(depth + 1, `<Group id="icon" w={${S.icon}} h={${S.icon}}>`);
+    iconPaths(w, depth + 2, 'icon-art', icon, 0, 0, S.icon, colorAttr('stroke', solid('fg'), n0, n1, fps, t0) ?? '', why);
+    w.line(depth + 1, '</Group>');
+  }
+  if (label)
+    w.line(
+      depth + 1,
+      `<Text id="label" text=${attr_(label)} font="flex" weight={${weight}} size={${px}} lineHeight={${num(line / px)}} ${colorAttr('color', solid('fg'), n0, n1, fps, t0) ?? ''} />`,
+    );
+  w.line(depth, '</Row>');
+}
+
+/** An <expressive-shape> as the <m3e-shape> it draws at each frame: the pair of its `shapes` that `step` falls
+ * between, morphed `step`'s fraction of the way, turned `turn` degrees a step, `scale` of its box. */
+function expressiveShape(
+  w: Writer,
+  l: CompiledLayer,
+  depth: number,
+  place: string[],
+  P: (n: number) => Record<string, any>,
+  n0: number,
+  n1: number,
+  t0: number,
+) {
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const shapes = (Array.isArray(a(n0, 'shapes')) ? (a(n0, 'shapes') as unknown[]) : ['circle']).map(String);
+  const as = (n: number) => {
+    const last = Math.max(0, shapes.length - 1);
+    const step = Number(a(n, 'step')) || 0;
+    const i = Math.max(0, Math.min(last - 1, Math.floor(step)));
+    const k = a(n, 'scale') === undefined ? 1 : Number(a(n, 'scale'));
+    return {
+      from: shapes[i] ?? 'circle',
+      to: shapes[Math.min(last, i + 1)] ?? shapes[i] ?? 'circle',
+      morph: step - i,
+      rotation: (Number(a(n, 'turn')) || 0) * step,
+      width: (Number(P(n).w) || 0) * k,
+      height: (Number(P(n).h) || 0) * k,
+      color: a(n, 'color') ?? '{md.sys.color.primary}',
+    };
+  };
+  m3eShape(w, l, depth, place, (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
 }
 
 /**
@@ -1669,12 +2410,12 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
     ].filter(Boolean);
     w.line(
       depth + 1,
-      `<Text id=${str(`w${k}`)} text=${str(word)} font="Inter" size={${num(fs)}} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${str(ink)} ${at.join(' ')} />`,
+      `<Text id=${attr_(`w${k}`)} text=${attr_(word)} font="Inter" size={${num(fs)}} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${attr_(ink)} ${at.join(' ')} />`,
     );
   };
   // the pill's margin either side, kept even when it is closed
   const margin = attr('w', (n) => fs * (0.1 + 0.16 * clamp(open(n))), n0, n1, fps, t0);
-  w.line(depth, `<Row id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Row id=${attr_(l.id)} ${place.join(' ')}>`);
   for (const word of words(a(n0, 'before'))) text(word);
   w.line(depth + 1, `<Rect id="m0" ${margin} h={0} />`);
   const accent = color(a(n0, 'accent'), '#0f9d63');
@@ -1683,13 +2424,13 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const shows = accent !== 'transparent' || colors.length > 1;
   w.line(
     depth + 1,
-    `<Row id=${str(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${str(accent)}` : ''}>`,
+    `<Row id=${attr_(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${attr_(accent)}` : ''}>`,
   );
   if (shows)
     colors.forEach((col, j) => {
       const s = (n: number) => clamp(k(n) - j);
       const sc = attr('scale', (n) => (s(n) < 1 ? s(n) * (1 + 0.35 * Math.sin(s(n) * Math.PI)) : 1), n0, n1, fps, t0, 1);
-      w.line(depth + 2, `<Ellipse id=${str(`d${j}`)} w={${num(dot)}} h={${num(dot)}} fill=${str(col)} ${sc ?? ''} />`);
+      w.line(depth + 2, `<Ellipse id=${attr_(`d${j}`)} w={${num(dot)}} h={${num(dot)}} fill=${attr_(col)} ${sc ?? ''} />`);
     });
   w.line(depth + 1, '</Row>');
   w.line(depth + 1, `<Rect id="m1" ${margin} h={0} />`);
@@ -1731,11 +2472,11 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
   ].filter(Boolean);
   w.line(
     depth,
-    `<Row id=${str(l.id)} ${place.join(' ')} w={${num(Number(box.w) || 0)}} h={${num(Number(box.h) || 0)}} justify=${str(right ? 'end' : 'start')}>`,
+    `<Row id=${attr_(l.id)} ${place.join(' ')} w={${num(Number(box.w) || 0)}} h={${num(Number(box.h) || 0)}} justify=${attr_(right ? 'end' : 'start')}>`,
   );
   w.line(
     depth + 1,
-    `<Row id="bubble" h={${num(h)}} radius={${num(h / 2)}} paddingX={${num(fs * 0.62)}} gap={${num(fs * 0.22)}} fill=${str(bg)} clip ${look.join(' ')}>`,
+    `<Row id="bubble" h={${num(h)}} radius={${num(h / 2)}} paddingX={${num(fs * 0.62)}} gap={${num(fs * 0.22)}} fill=${attr_(bg)} clip ${look.join(' ')}>`,
   );
   if (a(n0, 'typing')) {
     for (let i = 0; i < 3; i++) {
@@ -1745,7 +2486,7 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
         attr('h', (n) => fs * 0.28 * k(n), n0, n1, fps, t0),
         attr('opacity', (n) => 0.35 + 0.65 * Math.max(0, Math.sin((n / fps - t0) * 6 - i * 0.9)), n0, n1, fps, t0, 1),
       ];
-      w.line(depth + 2, `<Ellipse id=${str(`dot${i}`)} ${at.join(' ')} fill=${str(ink)} />`);
+      w.line(depth + 2, `<Ellipse id=${attr_(`dot${i}`)} ${at.join(' ')} fill=${attr_(ink)} />`);
     }
   } else {
     const all = Array.from(String(a(n0, 'text') ?? ''));
@@ -1757,7 +2498,7 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
     const typed = attr('typed', shown, n0, n1, fps, t0, all.length);
     w.line(
       depth + 2,
-      `<Text id="words" text=${str(all.join(''))} font="Inter" size={${num(fs)}} weight={${tone === 'green' ? 500 : 400}} letterSpacing={-0.01} color=${str(ink)}${typed ? ` ${typed}` : ''} />`,
+      `<Text id="words" text=${attr_(all.join(''))} font="Inter" size={${num(fs)}} weight={${tone === 'green' ? 500 : 400}} letterSpacing={-0.01} color=${attr_(ink)}${typed ? ` ${typed}` : ''} />`,
     );
   }
   w.line(depth + 1, '</Row>');
@@ -1777,7 +2518,7 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
   const g = (n: number) => Math.max(0, Number(a(n, 'glow') ?? 1));
   const b = (n: number) => 1 + 0.04 * Math.sin((n / fps - t0) * 1.3);
   w.missing.push({ id: l.id, why: 'night-ground dot grid' });
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Rect id="ground" w={${num(W)}} h={${num(H)}} fill="#010d06" />`);
   for (const [id, cx, cy, rx, ry, alpha] of [
     ['glow-a', -W / 2, H / 2, 0.4, 0.55, 0.8],
@@ -1789,7 +2530,7 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
     const fill = `radial-gradient(${num((rx * 100) / 2)}% ${num((ry * 100) / 2)}% at 50% 50%, rgba(11, 90, 56, ${alpha}), transparent 70%)`;
     w.line(
       depth + 1,
-      `<Rect id=${str(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${str(fill)} />`,
+      `<Rect id=${attr_(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${attr_(fill)} />`,
     );
   }
   w.line(depth, '</Group>');
@@ -1817,13 +2558,16 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   const look = [attr('scale', v, n0, n1, fps, t0, 1), attr('opacity', (n) => clamp(v(n) * 2), n0, n1, fps, t0, 1), 'originX={0} originY={0}'].filter(Boolean);
   w.line(
     depth,
-    `<Column id=${str(l.id)} ${place.join(' ')} w={${num(W)}} h={${num(H)}} radius={${num(Math.min(W * 0.032, H * 0.05))}} fill="#0f9d63" clip ${look.join(' ')}>`,
+    `<Column id=${attr_(l.id)} ${place.join(' ')} w={${num(W)}} h={${num(H)}} radius={${num(Math.min(W * 0.032, H * 0.05))}} fill="#0f9d63" clip ${look.join(' ')}>`,
   );
   w.line(depth + 1, `<Group id="top" w={${num(W)}} h={${num(top)}}>`);
   const video = a(n0, 'video');
   if (video) {
     const play = W * 0.13;
-    w.line(depth + 2, `<Image id="still" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} src=${str(media(String(video)))} fit="cover" />`);
+    w.line(
+      depth + 2,
+      `<Image id="still" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} src=${attr_(media(String(video)))} fit="cover" />`,
+    );
     w.line(depth + 2, `<Group id="play" x={${num(W / 2)}} y={${num(top / 2)}}>`);
     w.line(depth + 3, `<Ellipse id="disc" w={${num(play)}} h={${num(play)}} fill="rgba(0, 0, 0, 0.55)" />`);
     w.line(
@@ -1855,13 +2599,16 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     w.line(depth + 3, `<Column id="bands" w={${num(bw)}} h={${num(inner[1]!)}} gap={${num(gap)}} align="start">`);
     colors.forEach((col, i) => {
       const bwAt = attr('w', (n) => clamp(f(n) - i) * bw, n0, n1, fps, t0);
-      w.line(depth + 4, `<Rect id=${str(`b${i}`)} ${bwAt} h={${num(bh)}} radius={6} fill=${str(String(col))} stroke="rgba(0, 0, 0, 0.08)" strokeWidth={1} />`);
+      w.line(
+        depth + 4,
+        `<Rect id=${attr_(`b${i}`)} ${bwAt} h={${num(bh)}} radius={6} fill=${attr_(String(col))} stroke="rgba(0, 0, 0, 0.08)" strokeWidth={1} />`,
+      );
     });
     w.line(depth + 3, '</Column>');
     w.line(depth + 3, `<Column id="spec" align="start">`);
     w.line(depth + 4, `<Text id="aa" text="Aa" font="Inter" size={${num(W * 0.13)}} weight={600} letterSpacing={-0.04} color="#1c1c22" />`);
     const face = String(a(n0, 'font') ?? '');
-    if (face) w.line(depth + 4, `<Text id="face" y={${num(W * 0.02)}} text=${str(face)} font="Inter" size={${num(W * 0.032)}} color="#8e8e93" />`);
+    if (face) w.line(depth + 4, `<Text id="face" y={${num(W * 0.02)}} text=${attr_(face)} font="Inter" size={${num(W * 0.032)}} color="#8e8e93" />`);
     w.line(depth + 3, '</Column>');
     w.line(depth + 2, '</Row>');
   }
@@ -1869,8 +2616,8 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   const mark = W * 0.055;
   w.line(depth + 1, `<Row id="foot" w={${num(W)}} h={${num(foot)}} paddingX={${num(W * 0.05)}} justify="between">`);
   w.line(depth + 2, `<Column id="words" gap={${num(W * 0.008)}} align="start">`);
-  w.line(depth + 3, `<Text id="title" text=${str(String(a(n0, 'title') ?? ''))} font="Inter" size={${num(title)}} weight={500} color="#fff" />`);
-  w.line(depth + 3, `<Text id="sub" text=${str(String(a(n0, 'sub') ?? ''))} font="Inter" size={${num(sub)}} color="#fff" opacity={0.8} />`);
+  w.line(depth + 3, `<Text id="title" text=${attr_(String(a(n0, 'title') ?? ''))} font="Inter" size={${num(title)}} weight={500} color="#fff" />`);
+  w.line(depth + 3, `<Text id="sub" text=${attr_(String(a(n0, 'sub') ?? ''))} font="Inter" size={${num(sub)}} color="#fff" opacity={0.8} />`);
   w.line(depth + 2, '</Column>');
   w.line(depth + 2, `<Group id="link" w={${num(mark)}} h={${num(mark)}}>`);
   w.line(
@@ -1907,21 +2654,21 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     u = W / 1620,
     H = (Number(P(n0).h) || 1000) / u;
   const L = (d: number, line: string) => w.line(depth + d, line);
-  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num((-H * u) / 2)}} scale={${num(u)}}>`);
   // the window: its shadow, then the page clipped to its corners, then its hairline
   L(2, `<Rect id="shadow" x={810} y={${num(H / 2 + 30)}} w={1620} h={${num(H)}} radius={22} fill="rgba(20, 24, 40, 0.16)" blur={40} />`);
   L(2, `<Row id="window" x={810} y={${num(H / 2)}} w={1620} h={${num(H)}} radius={22} fill="#fff" clip>`);
   L(3, `<Group id="page" w={1620} h={${num(H)}}>`);
   // the bar: traffic lights, the link in its field, a line under it
-  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => L(4, `<Ellipse id=${str(`light${i}`)} x={${33 + 23 * i}} y={32} w={14} h={14} fill=${str(c)} />`));
+  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => L(4, `<Ellipse id=${attr_(`light${i}`)} x={${33 + 23 * i}} y={32} w={14} h={14} fill=${attr_(c)} />`));
   L(4, `<Rect id="bar-line" x={810} y={64.5} w={1620} h={1} fill="#eceef2" />`);
   L(4, `<Row id="url" x={810} y={32} h={38} paddingX={18} gap={8} radius={12} fill="#f1f2f5">`);
   L(5, `<Group id="lock" w={18} h={18}>`);
   L(6, `<Path id="lock-body" scale={0.75} d="M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z" stroke="#8e8e93" strokeWidth={2.2} />`);
   L(6, `<Path id="lock-arc" scale={0.75} d="M8 11V8a4 4 0 0 1 8 0v3" stroke="#8e8e93" strokeWidth={2.2} />`);
   L(5, '</Group>');
-  L(5, `<Text id="link" text=${str(s('url'))} font="Inter" size={19} color="#5b6170" />`);
+  L(5, `<Text id="link" text=${attr_(s('url'))} font="Inter" size={19} color="#5b6170" />`);
   L(4, '</Row>');
   // the film's still, 16:9, and the mark dragged out on it from its top left
   const SX = 24,
@@ -1930,7 +2677,7 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     SH = (SW * 9) / 16;
   L(4, `<Rect id="stage" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} fill="#f7f8fd" />`);
   if (s('still'))
-    L(4, `<Image id="still" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} src=${str(media(s('still')))} fit="cover" />`);
+    L(4, `<Image id="still" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} src=${attr_(media(s('still')))} fit="cover" />`);
   const num0 = (k: string, d: number) => Number(a(n0, k) ?? d);
   const left = SX + num0('boxX', 0.43) * SW,
     top = SY + num0('boxY', 0.45) * SH;
@@ -1939,10 +2686,10 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     bh = (n: number) => num0('boxH', 0.21) * SH * m(n);
   L(
     4,
-    `<Rect id="mark" ${A('x', (n) => left + bw(n) / 2)} ${A('y', (n) => top + bh(n) / 2)} ${A('w', bw)} ${A('h', bh)} radius={10} fill="rgba(255, 90, 54, 0.08)" stroke=${str(MARK)} strokeWidth={3.5} ${A('opacity', (n) => (m(n) > 0 ? 1 : 0), 1)} />`,
+    `<Rect id="mark" ${A('x', (n) => left + bw(n) / 2)} ${A('y', (n) => top + bh(n) / 2)} ${A('w', bw)} ${A('h', bh)} radius={10} fill="rgba(255, 90, 54, 0.08)" stroke=${attr_(MARK)} strokeWidth={3.5} ${A('opacity', (n) => (m(n) > 0 ? 1 : 0), 1)} />`,
   );
   const pin = (d: number, id: string, size: number, font: number, more = '') => {
-    L(d, `<Row id=${str(id)} w={${size}} h={${size}} radius={${size / 2}} fill=${str(MARK)} justify="center"${more}>`);
+    L(d, `<Row id=${attr_(id)} w={${size}} h={${size}} radius={${size / 2}} fill=${attr_(MARK)} justify="center"${more}>`);
     L(d + 1, `<Text id="n" text="1" font="Inter" size={${font}} weight={700} color="#fff" />`);
     L(d, '</Row>');
   };
@@ -1958,7 +2705,7 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
   L(6, `<Rect id="rail" x={${num(track / 2)}} y={3} w={${num(track)}} h={6} radius={3} fill="#e6e8ee" />`);
   L(6, `<Rect id="played" x={${num(track * 0.065)}} y={3} w={${num(track * 0.13)}} h={6} radius={3} fill="#1b1d1f" />`);
   L(5, '</Group>');
-  L(5, `<Text id="time" text=${str(time)} font="Inter" size={17} color="#8e8e93" />`);
+  L(5, `<Text id="time" text=${attr_(time)} font="Inter" size={17} color="#8e8e93" />`);
   L(4, '</Row>');
   // the conversation's side: its ground and line, Kiko's name over the thread
   const SIDE = 1620 - 1064,
@@ -1976,22 +2723,22 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
   L(7, `<Path id="arms" d="M27 49 L16 47 M73 49 L84 47" stroke="#3ddc84" strokeWidth={3.6} />`);
   L(6, '</Group>');
   L(5, '</Group>');
-  L(5, `<Text id="who" text=${str(s('who'))} font="Inter" size={20} weight={600} color="#1b1d1f" />`);
+  L(5, `<Text id="who" text=${attr_(s('who'))} font="Inter" size={20} weight={600} color="#1b1d1f" />`);
   L(4, '</Row>');
   // the thread, from 150 down to the composer
   const INNER = SIDE - 52;
   const words = (id: string, text: string, color: string) => {
     const wide = guessWidth(text, 22) > 420 - 36;
-    return `<Text id=${str(id)} text=${str(text)} font="Inter" size={22} color=${str(color)}${wide ? ' w={384} wrap align="left"' : ''} />`;
+    return `<Text id=${attr_(id)} text=${attr_(text)} font="Inter" size={22} color=${attr_(color)}${wide ? ' w={384} wrap align="left"' : ''} />`;
   };
   const sent = (n: number) => clamp(Number(a(n, 'sent')) || 0);
   const chip = (d: number, id: string, mine: boolean, more = '') => {
     L(
       d,
-      `<Row id=${str(id)} h={36} radius={18} paddingLeft={4} paddingRight={12} gap={6} fill=${str(mine ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 90, 54, 0.12)')}${more}>`,
+      `<Row id=${attr_(id)} h={36} radius={18} paddingLeft={4} paddingRight={12} gap={6} fill=${attr_(mine ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 90, 54, 0.12)')}${more}>`,
     );
     pin(d + 1, 'pin', 30, 19);
-    L(d + 1, `<Text id="label" text=${str(s('chip'))} font="Inter" size={18} weight={600} color=${str(mine ? '#fff' : MARK)} />`);
+    L(d + 1, `<Text id="label" text=${attr_(s('chip'))} font="Inter" size={18} weight={600} color=${attr_(mine ? '#fff' : MARK)} />`);
     L(d, '</Row>');
   };
   L(4, `<Column id="thread" x={${CX}} y={${150 + (500 - 16 - 150) / 2}} w={${SIDE}} h={${500 - 16 - 150}} paddingX={26} gap={16} align="start">`);
@@ -2054,9 +2801,9 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     ['placeholder', s('placeholder'), '#a0a4ad', (n: number) => (ty(n) > 0 ? 0 : 1)],
     ['typing', note.join(''), '#1b1d1f', (n: number) => (ty(n) > 0 ? 1 : 0)],
   ] as const) {
-    L(7, `<Row id=${str(id)} x={${num(room / 2)}} y={15} w={${num(room)}} h={30} clip ${A('opacity', shown, 1)}>`);
+    L(7, `<Row id=${attr_(id)} x={${num(room / 2)}} y={15} w={${num(room)}} h={30} clip ${A('opacity', shown, 1)}>`);
     const typed = id === 'typing' ? ` ${A('typed', (n) => Math.round(note.length * ty(n)), note.length)}` : '';
-    L(8, `<Text id="words" text=${str(text)} font="Inter" size={21} color=${str(color)}${typed} />`);
+    L(8, `<Text id="words" text=${attr_(text)} font="Inter" size={21} color=${attr_(color)}${typed} />`);
     L(7, '</Row>');
   }
   L(6, '</Group>');
@@ -2127,7 +2874,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   const SHOTS = 6;
   const found = (n: number, i: number) => back((prog(n) * SHOTS - i - 0.7) / 0.3);
 
-  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
   // the bezel, lit along its top edge
   const top = `radiusBottomLeft={0} radiusBottomRight={0}`;
@@ -2185,7 +2932,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     const scan = (n: number) => clamp(d(n) / 0.75);
     L(
       4,
-      `<Row id=${str(`shot${i}`)} x={${num(x + cw / 2)}} y={${num(y + chh / 2)}} w={${num(cw)}} h={${num(chh)}} radius={${num(cw * 0.08)}} fill="#f7f8fd" clip>`,
+      `<Row id=${attr_(`shot${i}`)} x={${num(x + cw / 2)}} y={${num(y + chh / 2)}} w={${num(cw)}} h={${num(chh)}} radius={${num(cw * 0.08)}} fill="#f7f8fd" clip>`,
     );
     L(5, `<Group id="picture" w={${num(cw)}} h={${num(chh)}}>`);
     if (i === 5) {
@@ -2205,7 +2952,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
             : `radius={${num(r < 1 ? Math.min(bw, bh) * r : r)}}`;
       L(
         6,
-        `<Rect id=${str(`s${j}`)} x={${num(sx * cw + bw / 2)}} y={${num(sy * chh + bh / 2)}} w={${num(bw)}} h={${num(bh)}} ${radius} fill=${str(fill)}${ring ? ` stroke=${str(ring)} strokeWidth={1}` : ''} />`,
+        `<Rect id=${attr_(`s${j}`)} x={${num(sx * cw + bw / 2)}} y={${num(sy * chh + bh / 2)}} w={${num(bw)}} h={${num(bh)}} ${radius} fill=${attr_(fill)}${ring ? ` stroke=${attr_(ring)} strokeWidth={1}` : ''} />`,
       );
     });
     // the part not yet scanned, dimmed; the sweep and its glow
@@ -2216,7 +2963,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
       6,
       `<Rect id="glow" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw + 8)}} h={11} fill="rgba(61, 220, 132, 0.7)" blur={7} ${A('opacity', sweep, 1)} />`,
     );
-    L(6, `<Rect id="sweep" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw)}} h={3} fill=${str(GREEN)} ${A('opacity', sweep, 1)} />`);
+    L(6, `<Rect id="sweep" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw)}} h={3} fill=${attr_(GREEN)} ${A('opacity', sweep, 1)} />`);
     // corner brackets: the outline of a rounded box, shown only near its corners
     const on = (n: number) => (d(n) > 0 && d(n) < 0.95 ? Math.min(1, d(n) / 0.08, (0.95 - d(n)) / 0.15) : 0);
     const bx = cw * 0.86,
@@ -2232,10 +2979,10 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
         kh = by * 0.3;
       const ox = -bx / 2 + qx! * (bx - kw),
         oy = -by / 2 + qy! * (by - kh);
-      L(7, `<Group id=${str(`corner${k}`)} x={${num(ox)}} y={${num(oy)}} w={${num(kw)}} h={${num(kh)}} clip>`);
+      L(7, `<Group id=${attr_(`corner${k}`)} x={${num(ox)}} y={${num(oy)}} w={${num(kw)}} h={${num(kh)}} clip>`);
       L(
         8,
-        `<Rect id="edge" x={${num(bx / 2 - qx! * (bx - kw))}} y={${num(by / 2 - qy! * (by - kh))}} w={${num(bx)}} h={${num(by)}} radius={10} stroke=${str(GREEN)} strokeWidth={3} />`,
+        `<Rect id="edge" x={${num(bx / 2 - qx! * (bx - kw))}} y={${num(by / 2 - qy! * (by - kh))}} w={${num(bx)}} h={${num(by)}} radius={10} stroke=${attr_(GREEN)} strokeWidth={3} />`,
       );
       L(7, '</Group>');
     });
@@ -2252,16 +2999,19 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
       const v = (n: number) => back((d(n) - 0.7 - j * 0.12) / 0.3);
       L(
         7,
-        `<Row id=${str(kind)} h={${num(fs * 2)}} radius={${num(fs)}} paddingLeft={${num(fs * (j ? 0.75 : 0.5))}} paddingRight={${num(fs * 0.75)}} gap={${num(fs * 0.45)}} fill="rgba(255, 255, 255, 0.94)" originX={0} ${A('scale', (n) => Math.max(0, v(n)), 1)} ${A('opacity', (n) => clamp(v(n) * 2), 1)}>`,
+        `<Row id=${attr_(kind)} h={${num(fs * 2)}} radius={${num(fs)}} paddingLeft={${num(fs * (j ? 0.75 : 0.5))}} paddingRight={${num(fs * 0.75)}} gap={${num(fs * 0.45)}} fill="rgba(255, 255, 255, 0.94)" originX={0} ${A('scale', (n) => Math.max(0, v(n)), 1)} ${A('opacity', (n) => clamp(v(n) * 2), 1)}>`,
       );
       if (kind === 'palette') {
         L(8, `<Row id="dots" gap={${num(-fs * 0.3)}}>`);
         PAL[i]!.forEach((c, k) =>
-          L(9, `<Ellipse id=${str(`dot${k}`)} w={${num(fs * 0.95)}} h={${num(fs * 0.95)}} fill=${str(c)} stroke="rgba(27, 29, 31, 0.35)" strokeWidth={1} />`),
+          L(
+            9,
+            `<Ellipse id=${attr_(`dot${k}`)} w={${num(fs * 0.95)}} h={${num(fs * 0.95)}} fill=${attr_(c)} stroke="rgba(27, 29, 31, 0.35)" strokeWidth={1} />`,
+          ),
         );
         L(8, '</Row>');
-        L(8, `<Text id="label" text=${str(s('paletteLabel'))} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
-      } else L(8, `<Text id="token" text=${str(tokens[i]!)} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+        L(8, `<Text id="label" text=${attr_(s('paletteLabel'))} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+      } else L(8, `<Text id="token" text=${attr_(tokens[i]!)} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
       L(7, '</Row>');
     });
     L(6, '</Column>');
@@ -2292,7 +3042,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   L(7, `<Group id="box" ${A('scale', (n) => kd(n) / 100)}>`);
   L(
     8,
-    `<Path id="spin" x={50} y={50} d=${str(circlePath(0, 0, 48 * 1.24))} stroke=${str(GREEN)} strokeWidth={${num(3.2 * 1.24)}} trimEnd={0.22} ${A('rotate', (n) => tl(n) * 300)} ${A('opacity', busy, 1)} />`,
+    `<Path id="spin" x={50} y={50} d=${attr_(circlePath(0, 0, 48 * 1.24))} stroke=${attr_(GREEN)} strokeWidth={${num(3.2 * 1.24)}} trimEnd={0.22} ${A('rotate', (n) => tl(n) * 300)} ${A('opacity', busy, 1)} />`,
   );
   L(8, `<Group id="film" ${A('opacity', (n) => 1 - kv(n), 1)}>`);
   L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill="#8e8e93" />`);
@@ -2314,7 +3064,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     [0, 42],
     [1, 58],
   ] as const)
-    L(11, `<Rect id=${str(`eye${k}`)} x={${ex}} y={59.5} w={7} ${A('h', (n) => 15 * blink(n), 15)} radius={3.5} fill="#fff" />`);
+    L(11, `<Rect id=${attr_(`eye${k}`)} x={${ex}} y={59.5} w={7} ${A('h', (n) => 15 * blink(n), 15)} radius={3.5} fill="#fff" />`);
   L(10, '</Group>');
   const glint = (n: number) => 3.2 + busy(n) * 1.2 * (0.5 + 0.5 * Math.sin(tl(n) * 9));
   for (const [k, gx2] of [
@@ -2323,9 +3073,9 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   ] as const)
     L(
       10,
-      `<Rect id=${str(`lens${k}`)} x={${gx2}} y={59} ${A('w', (n) => 21 + glint(n))} ${A('h', (n) => 23 + glint(n))} radius={7.6} stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`,
+      `<Rect id=${attr_(`lens${k}`)} x={${gx2}} y={59} ${A('w', (n) => 21 + glint(n))} ${A('h', (n) => 23 + glint(n))} radius={7.6} stroke=${attr_(GREEN)} ${A('strokeWidth', glint)} />`,
     );
-  L(10, `<Path id="arms" d="M29 54 L21 52.5 M71 54 L79 52.5" stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`);
+  L(10, `<Path id="arms" d="M29 54 L21 52.5 M71 54 L79 52.5" stroke=${attr_(GREEN)} ${A('strokeWidth', glint)} />`);
   L(9, '</Group>');
   L(8, '</Group>');
   L(7, '</Group>');
@@ -2339,10 +3089,10 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     ['call', 'callSub', 'callLabel', (n: number) => (call(n) > 0.5 ? 1 : 0)],
     ['work', 'sub', 'label', (n: number) => (call(n) > 0.5 ? 0 : 1)],
   ] as const) {
-    L(7, `<Row id=${str(id)} x={${num(label / 2)}} ${A('y', (n) => lineH(n) / 2)} w={${num(label)}} ${A('opacity', when, 1)}>`);
+    L(7, `<Row id=${attr_(id)} x={${num(label / 2)}} ${A('y', (n) => lineH(n) / 2)} w={${num(label)}} ${A('opacity', when, 1)}>`);
     L(8, `<Column id="lines" align="start">`);
-    L(9, `<Text id="small" text=${str(s(sub))} font="Inter" ${A('size', (n) => Math.max(20, fsI(n) * 0.8))} weight={400} color="#8e8e93" />`);
-    L(9, `<Text id="big" text=${str(s(main))} font="Inter" ${A('size', fsI)} weight={400} color="#fff" />`);
+    L(9, `<Text id="small" text=${attr_(s(sub))} font="Inter" ${A('size', (n) => Math.max(20, fsI(n) * 0.8))} weight={400} color="#8e8e93" />`);
+    L(9, `<Text id="big" text=${attr_(s(main))} font="Inter" ${A('size', fsI)} weight={400} color="#fff" />`);
     L(8, '</Column>');
     L(7, '</Row>');
   }
@@ -2355,17 +3105,17 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     const dd = (n: number) => ih(n) * 0.2 * Math.max(0, found(n, i));
     L(
       7,
-      `<Ellipse id=${str(`c${i}`)} ${A('w', dd)} ${A('h', dd)} ${i ? A('x', (n) => -ih(n) * 0.2 * 0.22 * clamp(found(n, i)) * i, 0) : ''} fill=${str(PAL[i]![0]!)} stroke="rgba(255, 255, 255, 0.35)" strokeWidth={1} ${A('opacity', (n) => clamp(found(n, i) * 3), 1)} />`,
+      `<Ellipse id=${attr_(`c${i}`)} ${A('w', dd)} ${A('h', dd)} ${i ? A('x', (n) => -ih(n) * 0.2 * 0.22 * clamp(found(n, i)) * i, 0) : ''} fill=${attr_(PAL[i]![0]!)} stroke="rgba(255, 255, 255, 0.35)" strokeWidth={1} ${A('opacity', (n) => clamp(found(n, i) * 3), 1)} />`,
     );
   }
   L(6, '</Row>');
   const rd = (n: number) => (call(n) >= 1 ? 0 : ih(n) * 0.55);
   L(6, `<Group id="ring" ${A('w', rd)} ${A('h', rd)} ${A('opacity', (n) => show(n) * (1 - call(n)), 1)}>`);
   L(7, `<Group id="box" ${A('scale', (n) => rd(n) / 100)}>`);
-  L(8, `<Path id="track" d=${str(circlePath(50, 50, 46))} stroke="rgba(255, 255, 255, 0.16)" strokeWidth={8} />`);
+  L(8, `<Path id="track" d=${attr_(circlePath(50, 50, 46))} stroke="rgba(255, 255, 255, 0.16)" strokeWidth={8} />`);
   L(
     8,
-    `<Path id="done" d=${str(circlePath(50, 50, 46))} stroke=${str(GREEN)} strokeWidth={8} ${A('trimEnd', prog, 1)} ${A('opacity', (n) => (prog(n) > 0 ? 1 : 0), 1)} />`,
+    `<Path id="done" d=${attr_(circlePath(50, 50, 46))} stroke=${attr_(GREEN)} strokeWidth={8} ${A('trimEnd', prog, 1)} ${A('opacity', (n) => (prog(n) > 0 ? 1 : 0), 1)} />`,
   );
   L(7, '</Group>');
   const pct = a(n0, 'percent') !== false;
@@ -2376,7 +3126,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     );
   L(
     7,
-    `<Text id="tick" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="✓" font="Inter" ${A('size', (n) => ih(n) * 0.24)} weight={600} color=${str(GREEN)} ${A('opacity', (n) => (prog(n) >= 1 ? 1 : 0), 1)} />`,
+    `<Text id="tick" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="✓" font="Inter" ${A('size', (n) => ih(n) * 0.24)} weight={600} color=${attr_(GREEN)} ${A('opacity', (n) => (prog(n) >= 1 ? 1 : 0), 1)} />`,
   );
   L(6, '</Group>');
   const bd = (n: number) => (call(n) > 0 ? ih(n) * 0.55 : 0);
@@ -2385,10 +3135,10 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     ['dismiss', '#ff3b30', 'M36 36 L64 64 M64 36 L36 64'],
     ['accept', '#34c759', 'M32 51 L45 64 L69 38'],
   ] as const) {
-    L(7, `<Group id=${str(id)} ${A('w', bd)} ${A('h', bd)}>`);
+    L(7, `<Group id=${attr_(id)} ${A('w', bd)} ${A('h', bd)}>`);
     L(8, `<Group id="box" ${A('scale', (n) => bd(n) / 100)}>`);
-    L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill=${str(bg)} />`);
-    L(9, `<Path id="mark" d=${str(d)} stroke="#fff" strokeWidth={9} />`);
+    L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill=${attr_(bg)} />`);
+    L(9, `<Path id="mark" d=${attr_(d)} stroke="#fff" strokeWidth={9} />`);
     L(8, '</Group>');
     L(7, '</Group>');
   }
@@ -2611,7 +3361,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     const T = turns(m);
     L(
       d,
-      `<Group id=${str(id)} ${A('x', (n) => centre(n)[0])} ${A('y', (n) => centre(n)[1])} ${A('rotate', (n) => T(n).r1, 0)} ${A('scaleX', (n) => T(n).s1, 1)} ${A('scaleY', (n) => T(n).s2, 1)}${opacity ? ` ${A('opacity', opacity, 1)}` : ''}>`,
+      `<Group id=${attr_(id)} ${A('x', (n) => centre(n)[0])} ${A('y', (n) => centre(n)[1])} ${A('rotate', (n) => T(n).r1, 0)} ${A('scaleX', (n) => T(n).s1, 1)} ${A('scaleY', (n) => T(n).s2, 1)}${opacity ? ` ${A('opacity', opacity, 1)}` : ''}>`,
     );
     L(d + 1, shape(A('rotate', (n) => T(n).r2, 0)));
     L(d, '</Group>');
@@ -2637,7 +3387,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
         '1',
       )} * ${num(100 / W)}}`
     : '';
-  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="box" x={${num(-W / 2)}} y={${num(-H / 2)}} scaleX={${num(W / 100)}} scaleY={${num(H / 100)}}>`);
   L(2, `<Group id="slot" ${slotAttr}>`);
   // the disc behind it
@@ -2668,7 +3418,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     }
     L(
       d,
-      `<Rect id=${str(id)} ${A('x', (n) => (p(n)[0] + q(n)[0]) / 2)} ${A('y', (n) => (p(n)[1] + q(n)[1]) / 2)} ${A('w', (n) => Math.hypot(q(n)[0] - p(n)[0], q(n)[1] - p(n)[1]) + width(n))} ${A('h', width)} ${A('radius', (n) => width(n) / 2)} ${A('rotate', (n) => ang.get(n)!, 0)} fill=${str(color)} ${A('opacity', opacity, 1)} />`,
+      `<Rect id=${attr_(id)} ${A('x', (n) => (p(n)[0] + q(n)[0]) / 2)} ${A('y', (n) => (p(n)[1] + q(n)[1]) / 2)} ${A('w', (n) => Math.hypot(q(n)[0] - p(n)[0], q(n)[1] - p(n)[1]) + width(n))} ${A('h', width)} ${A('radius', (n) => width(n) / 2)} ${A('rotate', (n) => ang.get(n)!, 0)} fill=${attr_(color)} ${A('opacity', opacity, 1)} />`,
     );
   };
   const arm = (side: number) => {
@@ -2771,7 +3521,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
         (n) => at(n).proj(c).slice(0, 2) as [number, number],
         (n) => at(n).linear(c, [ca, 0, -sa], [0, 1, 0]).m,
         (rot) =>
-          `<Rect id="frame" ${A('w', (n) => 2 * 12.4 * g(n) + sw(n))} ${A('h', (n) => 2 * 12.2 * g(n) + sw(n))} ${A('radius', (n) => 12.2 * g(n) * 0.62)} stroke=${str(color)} ${A('strokeWidth', sw)} ${rot} />`,
+          `<Rect id="frame" ${A('w', (n) => 2 * 12.4 * g(n) + sw(n))} ${A('h', (n) => 2 * 12.2 * g(n) + sw(n))} ${A('radius', (n) => 12.2 * g(n) * 0.62)} stroke=${attr_(color)} ${A('strokeWidth', sw)} ${rot} />`,
         vis,
       );
     });
@@ -2786,7 +3536,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
       (n) => at(n).proj(bc).slice(0, 2) as [number, number],
       (n) => at(n).linear(bc, [1, 0, 0], [0, 1, 0]).m,
       (rot) =>
-        `<Path id="arch" d=${str(`M${num(b0x)} ${num(by0)} Q0 ${num(bcy)} ${num(-b0x)} ${num(by0)}`)} stroke=${str(color)} strokeWidth={${num(2.8 * 0.85)}} ${rot} />`,
+        `<Path id="arch" d=${attr_(`M${num(b0x)} ${num(by0)} Q0 ${num(bcy)} ${num(-b0x)} ${num(by0)}`)} stroke=${attr_(color)} strokeWidth={${num(2.8 * 0.85)}} ${rot} />`,
       vis,
     );
   }
@@ -2837,7 +3587,11 @@ const transitionKit = await (async () => {
     const defaults: Record<string, unknown> = {};
     for (const [k, v] of Object.entries((schema.properties ?? {}) as Record<string, { default?: unknown }>))
       if (v.default !== undefined) defaults[k] = v.default;
-    kits.set(tag, { mod: await import(path.join(at, 'component.ts')), cover: await import(path.join(at, 'cover.ts')), defaults });
+    kits.set(tag, {
+      mod: await import(path.join(at, 'component.ts')),
+      cover: await import(path.join(at, 'cover.ts')),
+      defaults,
+    });
   }
   return kits;
 })();
@@ -2847,7 +3601,11 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     fps = c.meta.fps,
     tag = String(P(n0).tag);
   const kit = transitionKit.get(tag);
-  if (!kit) return w.missing.push({ id: l.id, why: `component <${tag}> (its files are not in the project)` });
+  if (!kit)
+    return w.missing.push({
+      id: l.id,
+      why: `component <${tag}> (its files are not in the project)`,
+    });
   const { mod, cover } = kit;
   const W = Number(P(n0).w) || c.meta.width,
     H = Number(P(n0).h) || c.meta.height;
@@ -2865,7 +3623,10 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
   // its props as the component reads them: the schema's defaults under its attributes, numbers as numbers
   const props = (n: number) => {
     const q = P(n);
-    const out: Record<string, any> = { ...kit.defaults, ...(q.attrs as object) };
+    const out: Record<string, any> = {
+      ...kit.defaults,
+      ...(q.attrs as object),
+    };
     for (const k in q) if (k.startsWith('attr:')) out[k.slice(5)] = q[k];
     for (const k in out) if (typeof kit.defaults[k] === 'number' && typeof out[k] === 'string') out[k] = Number(out[k]);
     return out;
@@ -2882,7 +3643,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
   // CSS brightness() multiplies display values; in linear light that is a gain of b^2.2, in stops
   const stops = (b: number) => 2.2 * Math.log2(Math.max(1e-6, b));
   const line = (d: number, s: string) => w.line(depth + d, s);
-  line(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  line(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   if (tag === 'wipe-panels') {
     const n = Math.round(clamp(p.panels || 3, 1, 4));
     const turn = ({ left: 180, right: 0, up: -90, down: 90 } as Record<string, number>)[p.direction] ?? 0;
@@ -2902,7 +3663,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
       const shown = A('opacity', (nn) => (Math.abs(at(nn, i)) >= 101 ? 0 : 1), 1);
       line(
         2,
-        `<Rect id=${str(`band-${i}`)} ${some([xs, shown]).join(' ')} w={${num(W * 2.2)}} h={${num(H * 2.2)}} fill=${str(role(colours[(n - 1 - i) % colours.length]))}${blurOf} />`,
+        `<Rect id=${attr_(`band-${i}`)} ${some([xs, shown]).join(' ')} w={${num(W * 2.2)}} h={${num(H * 2.2)}} fill=${attr_(role(colours[(n - 1 - i) % colours.length]))}${blurOf} />`,
       );
     }
     line(1, '</Group>');
@@ -2931,7 +3692,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     };
     // a solid backing, shown only while every tile is full, so no hairline seams show at the cut
     const back = A('opacity', (nn) => (Math.min(...S(nn)) >= 0.999 ? 1 : 0), 1);
-    line(1, `<Rect id="back" w={${num(W)}} h={${num(H)}} fill=${str(mixRgba(main, main, 0))} ${back ?? ''} />`);
+    line(1, `<Rect id="back" w={${num(W)}} h={${num(H)}} fill=${attr_(mixRgba(main, main, 0))} ${back ?? ''} />`);
     for (let r = 0; r < rows; r++)
       for (let col = 0; col < cols; col++) {
         const i = r * cols + col;
@@ -2944,7 +3705,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
         ]);
         line(
           1,
-          `<Rect id=${str(`tile-${i}`)} x={${num((col + 0.5) * cw - W / 2)}} y={${num((r + 0.5) * ch - H / 2)}} w={${num(cw)}} h={${num(ch)}} ${look.join(' ')} />`,
+          `<Rect id=${attr_(`tile-${i}`)} x={${num((col + 0.5) * cw - W / 2)}} y={${num((r + 0.5) * ch - H / 2)}} w={${num(cw)}} h={${num(ch)}} ${look.join(' ')} />`,
         );
       }
   } else if (tag === 'shape-reveal') {
@@ -2970,7 +3731,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     // a shape at radius 100 and the circle it rounds into, point for point (the shape's own 144 angles)
     const outline = (shape: string, k: number) => mod.shapePath(shape, k, 0, 0, 100, 0);
     const morph = (shape: string, progress: string | null) =>
-      `<Morph id="shape" ${progress ?? ''}><Path id="from" d=${str(outline(shape, 0))} /><Path id="to" d=${str(outline(shape, 1))} /></Morph>`;
+      `<Morph id="shape" ${progress ?? ''}><Path id="from" d=${attr_(outline(shape, 0))} /><Path id="to" d=${attr_(outline(shape, 1))} /></Morph>`;
     for (const i of [1, 0] as const) {
       const at = (nn: number) => pose(T(nn), i, nn);
       const blur = A('blur', (nn) => {
@@ -2984,7 +3745,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
       const fill = str(role(colours[i]));
       const turnA = A('rotate', (nn) => deg(at(nn).turn));
       const sizeA = A('scale', (nn) => (far * at(nn).g) / 100, 1);
-      line(1, `<Group id=${str(`layer-${i}`)} ${blur ?? ''}>`);
+      line(1, `<Group id=${attr_(`layer-${i}`)} ${blur ?? ''}>`);
       // on the way in, the shape grows from the point, rounding toward a circle as it fills
       const coverShown = A('opacity', (nn) => (!at(nn).hole && at(nn).g > 0 ? 1 : 0), 1);
       line(2, `<Group id="cover" x={${num(cx - W / 2)}} y={${num(cy - H / 2)}} ${some([turnA, sizeA, coverShown]).join(' ')}>`);
@@ -3039,17 +3800,23 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     };
     // the drops joined (the stage's smooth union also bridges drops closer than ~96 px; here they only overlap),
     // less the new shot's blooms
-    line(1, `<Subtract id="ink" fill=${str(role(main))}>`);
+    line(1, `<Subtract id="ink" fill=${attr_(role(main))}>`);
     line(2, '<Union id="drops">');
     line(3, `<Rect id="whole" ${some([A('w', (nn) => (R(nn).full ? W + 4 : 0)), A('h', (nn) => (R(nn).full ? H + 4 : 0))]).join(' ')} />`);
     drops.forEach((d, i) => {
       const size = A('w', (nn) => 2 * R(nn).ri[i]!);
-      line(3, `<Ellipse id=${str(`drop-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`);
+      line(
+        3,
+        `<Ellipse id=${attr_(`drop-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`,
+      );
     });
     line(2, '</Union>');
     drops.forEach((d, i) => {
       const size = A('w', (nn) => 2 * R(nn).ro[i]!);
-      line(2, `<Ellipse id=${str(`bloom-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`);
+      line(
+        2,
+        `<Ellipse id=${attr_(`bloom-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`,
+      );
     });
     line(1, '</Subtract>');
   } else if (tag === 'light-sweep') {
@@ -3098,11 +3865,11 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     };
     const core = `linear-gradient(90deg, rgba(0, 0, 0, 0), ${tint('primary', 0.22)} 30%, ${tint('surface-bright', 0.92)} 50%, ${tint('primary', 0.22)} 70%, rgba(0, 0, 0, 0))`;
     line(1, `<Group id="rig" rotate={${num(angle)}}>`);
-    line(2, `<Rect id="core" ${band} h={${num(2 * H)}} fill=${str(core)} ${A('opacity', (nn) => st(nn).opacity, 1) ?? ''}${blurOf} />`);
+    line(2, `<Rect id="core" ${band} h={${num(2 * H)}} fill=${attr_(core)} ${A('opacity', (nn) => st(nn).opacity, 1) ?? ''}${blurOf} />`);
     line(1, '</Group>');
     // the flash: the whole frame washes to the lightest surface around the cut, fading fast either side
     const wash = A('opacity', (nn) => st(nn).flash, 1);
-    if (wash !== 'opacity={0}') line(1, `<Rect id="wash" w={${num(W)}} h={${num(H)}} fill=${str(role('surface-bright'))} ${wash ?? ''} />`);
+    if (wash !== 'opacity={0}') line(1, `<Rect id="wash" w={${num(W)}} h={${num(H)}} fill=${attr_(role('surface-bright'))} ${wash ?? ''} />`);
   } else if (tag === 'whip-blur') {
     const strength = clamp(p.strength ?? 1, 0, 2);
     const vertical = p.direction === 'up' || p.direction === 'down';
@@ -3144,7 +3911,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
       const at = vertical ? some([`x={${num(across)}}`, A('y', pos)]) : some([A('x', pos), `y={${num(across)}}`]);
       line(
         1,
-        `<Rect id=${str(`streak-${i}`)} ${at.join(' ')} w={${num(vertical ? thick : len)}} h={${num(vertical ? len : thick)}} radius={${num(thick / 2)}} fill=${str(fill)} ${opacity ?? ''} />`,
+        `<Rect id=${attr_(`streak-${i}`)} ${at.join(' ')} w={${num(vertical ? thick : len)}} h={${num(vertical ? len : thick)}} radius={${num(thick / 2)}} fill=${attr_(fill)} ${opacity ?? ''} />`,
       );
     }
   }
@@ -3179,14 +3946,14 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
     const k = Math.max(0, Math.min(1, a(n, 'fillOpacity') ?? 1));
     return k > 0 ? withAlpha(s, k) : null;
   };
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   for (const [r0, r1] of runs) {
     const [from, to] = pair(r0).split('>') as [string, string];
     const T = (n: number) => n / fps - t0;
     const windowed = runs.length > 1;
     const d = depth + 1 + (windowed ? 1 : 0);
     if (windowed)
-      w.line(depth + 1, `<Group id=${str(`${from}-${to}@${r0}`)} start={${num(T(r0))}} duration={${num((r1 + 1 - r0) / fps)}} offset={${num(T(r0))}}>`);
+      w.line(depth + 1, `<Group id=${attr_(`${from}-${to}@${r0}`)} start={${num(T(r0))}} duration={${num((r1 + 1 - r0) / fps)}} offset={${num(T(r0))}}>`);
     const fill = colorAttr('fill', (n) => colour(n) ?? 'transparent', r0, r1, fps, t0);
     const swAt = (n: number) => Math.max(0, Number(a(n, 'strokeWidth')) || 0);
     let sw = 0;
@@ -3199,22 +3966,35 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
     const A = w.import(tagOf(from), `${library}/${from}.tsx`),
       B = w.import(tagOf(to), `${library}/${to}.tsx`);
     const morph = (d: number, id: string, more: (string | null)[]) => {
-      w.line(d, `<Morph id=${str(id)} ${[progress, turn, ...more].filter(Boolean).join(' ')}>`);
+      w.line(d, `<Morph id=${attr_(id)} ${[progress, turn, ...more].filter(Boolean).join(' ')}>`);
       w.line(d + 1, `<${A} id="from" />`);
       w.line(d + 1, `<${B} id="to" />`);
       w.line(d, '</Morph>');
     };
     let square = true;
     for (let n = r0; n <= r1 && square; n++) square = Math.abs(size(n) - sizeH(n)) <= 0.5;
-    const paint = (k: number) => [fill, stroke, stroke ? (attr('strokeWidth', (n) => swAt(n) / Math.max(1e-6, k), r0, r1, fps, t0) ?? '') : '', draw];
-    if (square) morph(d, 'shape', [attr('scale', (n) => size(n) / 100, r0, r1, fps, t0, 1), ...paint(size(r0) / 100)]);
+    // an outline sits inside the box, as the stage draws it: the shape smaller by half its stroke on every side
+    const inW = (n: number) => Math.max(0, size(n) - swAt(n)),
+      inH = (n: number) => Math.max(0, sizeH(n) - swAt(n));
+    // the stroke's width in the shape's own space, where the scale `k` at frame n draws it
+    const paint = (k: (n: number) => number) => [
+      fill,
+      stroke,
+      stroke ? (attr('strokeWidth', (n) => swAt(n) / Math.max(1e-6, k(n)), r0, r1, fps, t0) ?? '') : '',
+      draw,
+    ];
+    if (square) morph(d, 'shape', [attr('scale', (n) => inW(n) / 100, r0, r1, fps, t0, 1), ...paint((n) => inW(n) / 100)]);
     else if (a(r0, 'stretch') !== 'ends') {
       // stretched as a whole: the turned outline scaled to w × h
       w.line(
         d,
-        `<Group id="size" ${[attr('scaleX', (n) => size(n) / 100, r0, r1, fps, t0, 1), attr('scaleY', (n) => sizeH(n) / 100, r0, r1, fps, t0, 1)].filter(Boolean).join(' ')}>`,
+        `<Group id="size" ${[attr('scaleX', (n) => inW(n) / 100, r0, r1, fps, t0, 1), attr('scaleY', (n) => inH(n) / 100, r0, r1, fps, t0, 1)].filter(Boolean).join(' ')}>`,
       );
-      morph(d + 1, 'shape', paint(Math.sqrt((size(r0) * sizeH(r0)) / 1e4)));
+      morph(
+        d + 1,
+        'shape',
+        paint((n) => Math.sqrt((inW(n) * inH(n)) / 1e4)),
+      );
       w.line(d, '</Group>');
     } else {
       // stretch "ends": the outline at the short side, its two halves pushed apart along the long side and the gap
@@ -3222,14 +4002,19 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
       const wide = !way(r0);
       const [along, across, sAlong] = wide ? ['x', 'y', 'scaleX'] : ['y', 'x', 'scaleY'];
       const [wa, ha] = wide ? ['w', 'h'] : ['h', 'w'];
-      const r = attr('scale', (n) => Math.min(size(n), sizeH(n)) / 100, r0, r1, fps, t0, 1);
+      const r = attr('scale', (n) => Math.min(inW(n), inH(n)) / 100, r0, r1, fps, t0, 1);
       const gap = (k: number) => (n: number) => (k * Math.max(0, Math.abs(size(n) - sizeH(n)))) / 2;
-      w.line(d, `<Union id="shape" ${paint(1).filter(Boolean).join(' ')}>`);
+      w.line(
+        d,
+        `<Union id="shape" ${paint(() => 1)
+          .filter(Boolean)
+          .join(' ')}>`,
+      );
       for (const [id, k] of [
         ['a', -1],
         ['b', 1],
       ] as const) {
-        w.line(d + 1, `<Intersect id=${str(id)} ${attr(along, gap(k), r0, r1, fps, t0, 0) ?? ''}>`);
+        w.line(d + 1, `<Intersect id=${attr_(id)} ${attr(along, gap(k), r0, r1, fps, t0, 0) ?? ''}>`);
         morph(d + 2, 'half', [r]);
         w.line(d + 2, `<Rect id="side" ${along}={${k * 1e4}} ${across}={0} ${wa}={2e4} ${ha}={2e4} />`);
         w.line(d + 1, '</Intersect>');
@@ -3288,18 +4073,18 @@ function loader(w: Writer, l: CompiledLayer, depth: number, place: string[], P: 
   const contained = !!a(n0, 'contained');
   const inner = contained ? size * 0.79 * 0.8 : size * 0.79;
   const colour = String(resolve(contained ? '{md.sys.color.on-primary-container}' : a(n0, 'color'), c.tokens, theme) ?? a(n0, 'color') ?? '#000');
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   if (contained)
     w.line(
       depth + 1,
-      `<Ellipse id="container" w={${num(size)}} h={${num(size)}} fill=${str(String(resolve('{md.sys.color.primary-container}', c.tokens, theme)))} />`,
+      `<Ellipse id="container" w={${num(size)}} h={${num(size)}} fill=${attr_(String(resolve('{md.sys.color.primary-container}', c.tokens, theme)))} />`,
     );
   const progress = attr('progress', (n) => loaderAt(phase(n)).pos, n0, n1, fps, t0, 0);
   const turn = attr('rotate', (n) => loaderAt(phase(n)).turn, n0, n1, fps, t0, 0);
-  w.line(depth + 1, `<Morph id="shape" scale={${num(inner / 100)}} ${[progress, turn].filter(Boolean).join(' ')} fill=${str(colour)}>`);
+  w.line(depth + 1, `<Morph id="shape" scale={${num(inner / 100)}} ${[progress, turn].filter(Boolean).join(' ')} fill=${attr_(colour)}>`);
   for (let k = 0; k <= Math.floor(most) + 1; k++) {
     const name = shapes[k % shapes.length]!;
-    w.line(depth + 2, `<${w.import(tagOf(name), `${library}/${name}.tsx`)} id=${str(`s${k}`)} />`);
+    w.line(depth + 2, `<${w.import(tagOf(name), `${library}/${name}.tsx`)} id=${attr_(`s${k}`)} />`);
   }
   w.line(depth + 1, '</Morph>');
   w.line(depth, '</Group>');
@@ -3342,3 +4127,18 @@ console.log(
     2,
   ),
 );
+
+/** Values tuned in the Studio drawn in place of the element's own, here and in every composition inside: the value
+ * stands at every time, so the prop's own motion goes. */
+function tuneIn(c: Compiled, over: Record<string, Record<string, unknown>>, seen = new Set<Compiled>()) {
+  if (seen.has(c)) return;
+  seen.add(c);
+  for (const g of c.groups)
+    for (const l of g.layers) {
+      const o = over[l.id];
+      if (!o) continue;
+      l.props = { ...l.props, ...(o as CompiledLayer['props']) };
+      l.anim = l.anim.filter((s) => !(s.prop in o));
+    }
+  for (const n of Object.values(c.nested ?? {})) tuneIn(n, over, seen);
+}

@@ -368,6 +368,12 @@ pub enum Kind {
     Row,
     Column,
     Grade,
+    /// an effect of a layer: its picture blurred (`radius`, a Gaussian's standard deviation), as a grade blurs it
+    Blur,
+    /// an effect of a layer: a blurred copy of its picture in one colour (or its own), added under it
+    Glow,
+    /// an effect of a layer: a blurred copy of its picture's shape in one colour, moved, laid under it
+    Shadow,
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
@@ -467,6 +473,48 @@ impl Compiler<'_, '_> {
         });
     }
 
+    /// An effect's `in`: the one picture it takes, a `<Draw>` or another effect of its layer.
+    fn effect_in(&mut self, el: &JSXElement, tag: &str, id: &str) {
+        let Some(layer) = self.layer.clone() else {
+            self.error(
+                "node-stage",
+                &format!("<{tag}> `{id}` is an effect: it takes a layer's picture, so it is a node of a <Layer>"),
+                el.opening_element.span,
+                Some(id),
+                None,
+                Some("put it in a <Layer>, after its <Draw>, with in={ref(\"draw\")}".into()),
+            );
+            return;
+        };
+        let value = el.opening_element.attributes.iter().find_map(|a| match a {
+            JSXAttributeItem::Attribute(a) if attr_name(a) == "in" => Some(a),
+            _ => None,
+        });
+        let refs = match value.and_then(|v| v.value.as_ref()) {
+            Some(JSXAttributeValue::ExpressionContainer(c)) => match c.expression.as_expression() {
+                Some(x) => self.refs(unparen(x), tag, &layer, true),
+                None => vec![],
+            },
+            _ => vec![],
+        };
+        if refs.len() != 1 {
+            self.error(
+                "node-arity",
+                &format!("<{tag}> `{id}` takes exactly one picture: a <Draw> or another effect"),
+                el.opening_element.span,
+                Some(id),
+                Some("in"),
+                Some("in={ref(\"draw\")}".into()),
+            );
+        }
+        self.effects.push(Wire {
+            output: false,
+            id: id.to_owned(),
+            span: el.span,
+            refs,
+        });
+    }
+
     /// `ref("a")`, or `[ref("a"), ref("b")]` where a list is taken: the ids named, each with where it is written.
     fn refs(&mut self, x: &Expression, tag: &str, layer: &str, one: bool) -> Vec<(String, Span)> {
         let one_ref = |x: &Expression| -> Option<(String, Span)> {
@@ -521,6 +569,7 @@ impl Compiler<'_, '_> {
     /// Output is said where it is written.
     fn drawn(&mut self, el: &JSXElement, layer: &str, nodes: Vec<Node>) -> Vec<Node> {
         let wires = std::mem::take(&mut self.wires);
+        let effects = std::mem::take(&mut self.effects);
         let (outs, draws): (Vec<&Wire>, Vec<&Wire>) = wires.iter().partition(|w| w.output);
         // where each node is written, for what comes below what
         let mut at: HashMap<String, u32> = HashMap::new();
@@ -627,6 +676,22 @@ impl Compiler<'_, '_> {
                         Some(format!("move `{r}` above <Draw>")),
                     );
                 }
+                Some(_) if effects.iter().any(|e| e.id == *r) => {
+                    ok = false;
+                    self.error(
+                        "node-type",
+                        &format!(
+                            "<Draw> stacks what is drawn; `{r}` is an effect, which takes a picture"
+                        ),
+                        *span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!(
+                            "take `{r}` out of <Draw>; give it in={{ref(\"{}\")}}",
+                            draw.id
+                        )),
+                    );
+                }
                 Some(n) => {
                     if n.is_path()
                         && !n.props.contains_key("fill")
@@ -662,20 +727,83 @@ impl Compiler<'_, '_> {
         if draw.refs.is_empty() {
             ok = false;
         }
-        match out.refs.as_slice() {
-            [(r, _)] if *r == draw.id => {}
-            [(r, span)] => {
-                ok = false;
-                self.error(
-                    "node-type",
-                    &format!("<Output> takes a picture; `{r}` is not one (in this layer only <Draw> `{}` makes one)", draw.id),
-                    *span,
-                    Some(layer),
-                    Some("in"),
-                    Some(format!("in={{ref(\"{}\")}}", draw.id)),
-                );
+        // what Output shows: Draw, or the last of a chain of effects that starts at Draw, each written above what
+        // takes it
+        let mut chain: Vec<&Wire> = vec![];
+        if let [(r, span)] = out.refs.as_slice() {
+            let (mut r, mut span, mut by, mut at) =
+                (r.clone(), *span, out.id.clone(), out.span.start);
+            loop {
+                let above = if r == draw.id {
+                    draw.span.start
+                } else if let Some(e) = effects.iter().find(|e| e.id == r) {
+                    e.span.start
+                } else {
+                    ok = false;
+                    self.error(
+                        "node-type",
+                        &format!("`{by}` takes a picture; `{r}` is not one (in this layer <Draw> `{}` and the effects after it make one)", draw.id),
+                        span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("in={{ref(\"{}\")}}", draw.id)),
+                    );
+                    break;
+                };
+                if above > at {
+                    ok = false;
+                    self.error(
+                        "node-order",
+                        &format!("`{r}` is written below `{by}`, which takes it; an input is written above"),
+                        span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!("move `{r}` above `{by}`")),
+                    );
+                    break;
+                }
+                if r == draw.id {
+                    break;
+                }
+                let e = effects.iter().find(|e| e.id == r).unwrap();
+                if chain.iter().any(|c| c.id == e.id) {
+                    ok = false;
+                    break;
+                }
+                chain.push(e);
+                match e.refs.as_slice() {
+                    [(next, s)] => {
+                        (by, at) = (r.clone(), e.span.start);
+                        (r, span) = (next.clone(), *s);
+                    }
+                    // said where the effect is read
+                    _ => {
+                        ok = false;
+                        break;
+                    }
+                }
             }
-            _ => ok = false,
+        } else {
+            ok = false;
+        }
+        for e in &effects {
+            if !chain.iter().any(|c| c.id == e.id) {
+                let mut d = self.diag(
+                    Severity::Warning,
+                    "unused",
+                    format!(
+                        "`{}` is not shown: <Output> `{}` does not reach it",
+                        e.id, out.id
+                    ),
+                    e.span,
+                );
+                d.element = Some(layer.to_owned());
+                d.suggestion = Some(format!(
+                    "name `{}` in <Output>'s in, or in the effect after it",
+                    e.id
+                ));
+                self.out.diagnostics.push(d);
+            }
         }
         if out.span.start < draw.span.start {
             ok = false;
@@ -698,6 +826,9 @@ impl Compiler<'_, '_> {
             .flat_map(|n| n.children.iter().map(|c| c.id.clone()))
             .collect();
         for n in &nodes {
+            if effects.iter().any(|e| e.id == n.id) {
+                continue;
+            }
             if !draw.refs.iter().any(|(r, _)| *r == n.id) && !taken.contains(&n.id) {
                 let mut d = self.diag(
                     Severity::Warning,
@@ -718,7 +849,18 @@ impl Compiler<'_, '_> {
                 self.out.diagnostics.push(d);
             }
         }
-        if ok { drawn } else { vec![] }
+        if !ok {
+            return vec![];
+        }
+        // each effect grades or blurs what is drawn before it in the layer, in the chain's order from Draw: an
+        // adjustment (a `<Grade>` with no children) at the end of the layer
+        for e in chain.iter().rev() {
+            let Some(n) = nodes.iter().find(|n| n.id == e.id) else {
+                continue;
+            };
+            drawn = through(n, drawn);
+        }
+        drawn
     }
 
     /// The references that named no node above them in this layer: one below it (`node-order`), one of another layer
@@ -785,8 +927,112 @@ fn drop_broken(nodes: &mut Vec<Node>, broken: &std::collections::HashSet<String>
 fn takes_in(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
+        Kind::Union
+            | Kind::Intersect
+            | Kind::Subtract
+            | Kind::Xor
+            | Kind::Morph
+            | Kind::Repeat
+            | Kind::Row
+            | Kind::Column
     )
+}
+
+/// A node made here, not written: what an effect draws as.
+fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
+    Node {
+        id,
+        kind,
+        props,
+        children,
+        parent: None,
+        memo: Memo::default(),
+    }
+}
+
+/// What a layer draws once `effect` has taken the picture `content` draws: a blur or a grade an adjustment after it;
+/// a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added; each a group of its own.
+fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
+    let take = |k: &str| effect.props.get(k).cloned();
+    let fixed = |v: Value| Param::Fixed(v);
+    match effect.kind {
+        Kind::Blur => {
+            let mut props = Props::default();
+            if let Some(r) = take("radius") {
+                props.insert("blur", r);
+            }
+            content.push(made(effect.id.clone(), Kind::Grade, props, vec![]));
+            content
+        }
+        Kind::Glow | Kind::Shadow => {
+            let glow = effect.kind == Kind::Glow;
+            let picture = made(
+                format!("{}:picture", effect.id),
+                Kind::Group,
+                Props::default(),
+                content,
+            );
+            let mut props = Props::default();
+            props.insert(
+                "blur",
+                take(if glow { "radius" } else { "blur" }).unwrap_or(fixed(Value::Num(if glow {
+                    12.0
+                } else {
+                    8.0
+                }))),
+            );
+            props.insert(
+                "opacity",
+                take("opacity").unwrap_or(fixed(Value::Num(if glow { 1.0 } else { 0.5 }))),
+            );
+            if glow {
+                props.insert("blend", fixed(Value::Str("add".into())));
+            } else {
+                props.insert("x", take("x").unwrap_or(fixed(Value::Num(0.0))));
+                props.insert("y", take("y").unwrap_or(fixed(Value::Num(4.0))));
+            }
+            let mut shape = picture.clone();
+            shape.id = format!("{}:shape", effect.id);
+            let color = take("color").or((!glow).then(|| fixed(Value::Str("#000000".into()))));
+            let copy = match color {
+                // the picture's alpha, in one colour: a colour as large as anything is drawn, through it
+                Some(color) => {
+                    props.insert("mask", fixed(Value::Str("alpha".into())));
+                    let mut fill = Props::default();
+                    fill.insert("w", fixed(Value::Num(1e5)));
+                    fill.insert("h", fixed(Value::Num(1e5)));
+                    fill.insert("fill", color);
+                    made(
+                        effect.id.clone(),
+                        Kind::Group,
+                        props,
+                        vec![
+                            shape,
+                            made(format!("{}:color", effect.id), Kind::Rect, fill, vec![]),
+                        ],
+                    )
+                }
+                None => made(effect.id.clone(), Kind::Group, props, vec![shape]),
+            };
+            // both laid under the picture: a shadow seen where it is moved out, a glow (added) around its edges
+            vec![copy, picture]
+        }
+        _ => {
+            content.push(effect.clone());
+            content
+        }
+    }
+}
+
+/// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
+fn is_effect(kind: Kind, el: &JSXElement) -> bool {
+    matches!(kind, Kind::Blur | Kind::Glow | Kind::Shadow)
+        || (kind == Kind::Grade && has_attr(el, "in"))
+}
+
+/// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
+fn takes_drawn(kind: Kind) -> bool {
+    matches!(kind, Kind::Repeat | Kind::Row | Kind::Column)
 }
 
 fn has_attr(e: &JSXElement, name: &str) -> bool {
@@ -797,8 +1043,9 @@ fn has_attr(e: &JSXElement, name: &str) -> bool {
 }
 
 impl Compiler<'_, '_> {
-    /// A path operation's inputs, when it names them (`in={[ref("ring"), ref("bar")]}`): each a Path written above it in
-    /// its layer, as many as it takes. `None` when it has no `in` (its children are its inputs, the older form).
+    /// A node's inputs, when it names them (`in={[ref("ring"), ref("bar")]}`): each written above it in its layer, as
+    /// many as it takes; a path operation's each a Path, a copy's or a layout's anything drawn, in order. `None` when it
+    /// has no `in` (its children are its inputs, the older form).
     fn inputs(&mut self, el: &JSXElement, kind: Kind, tag: &str, id: &str) -> Option<Vec<Node>> {
         if !takes_in(kind) {
             return None;
@@ -838,7 +1085,7 @@ impl Compiler<'_, '_> {
         let mut taken = vec![];
         for (r, span) in &refs {
             match self.read.iter().find(|n| n.id == *r) {
-                Some(n) if !n.is_path() => self.error(
+                Some(n) if !takes_drawn(kind) && !n.is_path() => self.error(
                     "node-type",
                     &format!("<{tag}> `{id}` takes Paths; `{r}` is not one"),
                     *span,
@@ -857,6 +1104,16 @@ impl Compiler<'_, '_> {
         let (least, most, says) = match kind {
             Kind::Subtract => (2, usize::MAX, "two or more Paths: the first minus the rest"),
             Kind::Morph => (2, 2, "exactly two Paths: from and to"),
+            Kind::Repeat => (
+                1,
+                usize::MAX,
+                "one or more nodes: what each copy draws, in order",
+            ),
+            Kind::Row | Kind::Column => (
+                1,
+                usize::MAX,
+                "one or more nodes: what it lays out, in order",
+            ),
             _ => (1, usize::MAX, "one or more Paths"),
         };
         if n < least || n > most {
@@ -992,6 +1249,31 @@ impl PathOf {
         }
         out
     }
+}
+
+/// A text's white space as CSS `white-space: pre-line` shows it: each run of spaces and tabs is one space, a line
+/// break stays a line break, and the spaces at either end of a line go.
+pub(crate) fn collapse_spaces(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for ch in text.chars() {
+        match ch {
+            ' ' | '\t' | '\x0c' => space = true,
+            '\r' => {}
+            '\n' => {
+                out.push('\n');
+                space = false;
+            }
+            _ => {
+                if space && !out.is_empty() && !out.ends_with('\n') {
+                    out.push(' ');
+                }
+                out.push(ch);
+                space = false;
+            }
+        }
+    }
+    out
 }
 
 /// A colour keyframe's value: premultiplied sRGB, or a colour token, read in the scheme and theme it is shown in.
@@ -2564,6 +2846,22 @@ const GRADE: &[Spec] = &[
     p("lut", Type::String, false, None),
     p("lutMix", Type::Number, true, Some((0.0, 1.0))),
 ];
+/// an effect: the picture it takes, blurred
+const BLUR: &[Spec] = &[p("radius", Type::Number, true, Some((0.0, 1e3)))];
+/// an effect: its picture's blurred copy added under it, in `color` when set (its own colours when not)
+const GLOW: &[Spec] = &[
+    p("radius", Type::Number, true, Some((0.0, 1e3))),
+    p("color", Type::Color, false, None),
+    p("opacity", Type::Number, true, Some((0.0, 1.0))),
+];
+/// an effect: its picture's shape, blurred, in `color`, moved by `x` `y` and laid under it (CSS drop-shadow)
+const SHADOW: &[Spec] = &[
+    p("blur", Type::Number, true, Some((0.0, 1e3))),
+    p("color", Type::Color, false, None),
+    p("x", Type::Number, true, None),
+    p("y", Type::Number, true, None),
+    p("opacity", Type::Number, true, Some((0.0, 1.0))),
+];
 /// sound: played, not drawn
 const AUDIO: &[Spec] = &[
     p("src", Type::String, false, None),
@@ -2595,6 +2893,9 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Group) => GROUP,
         Some(Kind::Row | Kind::Column) => ROW,
         Some(Kind::Grade) => GRADE,
+        Some(Kind::Blur) => BLUR,
+        Some(Kind::Glow) => GLOW,
+        Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
     place.iter().chain(own.iter()).collect()
@@ -2627,6 +2928,9 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Row" => Some(Kind::Row),
         "Column" => Some(Kind::Column),
         "Grade" => Some(Kind::Grade),
+        "Blur" => Some(Kind::Blur),
+        "Glow" => Some(Kind::Glow),
+        "Shadow" => Some(Kind::Shadow),
         _ => None,
     }
 }
@@ -2815,6 +3119,7 @@ fn compile_file(
         clip: vec![],
         layer: None,
         wires: vec![],
+        effects: vec![],
         read: vec![],
         pending: vec![],
         elsewhere: HashMap::new(),
@@ -2977,6 +3282,8 @@ struct Compiler<'s, 'r> {
     layer: Option<String>,
     /// the `<Draw>` and `<Output>` read in the layer being read, in source order
     wires: Vec<Wire>,
+    /// the effects read in the layer being read (`<Blur>`, a `<Grade>` with `in`), each with the picture it takes
+    effects: Vec<Wire>,
     /// the nodes of the layer being read, as far as it has been read: what an `in={[ref(…)]}` can name
     read: Vec<Node>,
     /// each `ref` a node's `in` wrote that names no node above it, (node, id, where), said once the layer is read
@@ -3837,6 +4144,9 @@ impl Compiler<'_, '_> {
         };
         let (id, props) = self.attrs(el, Some(kind), &[]);
         let id = id.unwrap_or_default();
+        if is_effect(kind, el) {
+            self.effect_in(el, &tag, &id);
+        }
         let boolean = matches!(
             kind,
             Kind::Union | Kind::Intersect | Kind::Subtract | Kind::Xor | Kind::Morph
@@ -4118,7 +4428,13 @@ impl Compiler<'_, '_> {
             };
             let name = attr_name(a);
             // a path operation's inputs are references, read by the element itself (`inputs`)
-            if name == "id" || (name == "in" && kind.is_some_and(takes_in)) {
+            if name == "id"
+                || (name == "in"
+                    && kind.is_some_and(|k| {
+                        takes_in(k)
+                            || matches!(k, Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade)
+                    }))
+            {
                 continue;
             }
             // a shader's uniform: a colour when written as one (or as a colour parameter), else a number
@@ -6655,6 +6971,18 @@ impl Comp {
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
+    /// The frame at `t` as the Studio's solo and hide show it ([`crate::boxes::shown`]).
+    pub fn frame_shown(
+        &self,
+        t: f64,
+        solo: &[&str],
+        hidden: &[&str],
+        measure: Option<&Measure>,
+    ) -> Frame {
+        let (frame, marks) = self.marked(t, measure);
+        crate::boxes::shown(frame, &marks, solo, hidden)
+    }
+
     pub fn boxes(
         &self,
         t: f64,
@@ -6680,7 +7008,11 @@ impl Comp {
     }
 
     /// The frame at `t` and the run of items each element drew in it.
-    fn marked(&self, t: f64, measure: Option<&Measure>) -> (Frame, Vec<crate::boxes::Mark>) {
+    pub(crate) fn marked(
+        &self,
+        t: f64,
+        measure: Option<&Measure>,
+    ) -> (Frame, Vec<crate::boxes::Mark>) {
         MARKS.with(|m| *m.borrow_mut() = Some(vec![]));
         let frame = self.sampled(t, measure);
         (
@@ -7220,7 +7552,13 @@ impl Node {
     fn streak(&self, t: At) -> Option<[f64; 2]> {
         if matches!(
             self.kind,
-            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade
+            Kind::Camera
+                | Kind::Null
+                | Kind::Audio
+                | Kind::Grade
+                | Kind::Blur
+                | Kind::Glow
+                | Kind::Shadow
         ) {
             return None;
         }
@@ -7260,7 +7598,13 @@ impl Node {
     fn blur(&self, t: At, flat: Option<Cam>) -> f64 {
         if matches!(
             self.kind,
-            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade
+            Kind::Camera
+                | Kind::Null
+                | Kind::Audio
+                | Kind::Grade
+                | Kind::Blur
+                | Kind::Glow
+                | Kind::Shadow
         ) {
             return 0.0;
         }
@@ -7943,7 +8287,7 @@ impl Node {
 
     /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
     fn text(&self, t: At) -> String {
-        let text = self.str("text").unwrap_or_default();
+        let text = collapse_spaces(&self.str("text").unwrap_or_default());
         let text = if self.bool("upper") {
             text.to_uppercase()
         } else {
@@ -7987,7 +8331,7 @@ impl Node {
             balance: self.bool("balance"),
             hug: self.bool("hug"),
             mark: self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
-                let text = self.text(t);
+                let (text, m) = (self.text(t), collapse_spaces(&m));
                 text.find(&m).map(|i| [i, i + m.len()])
             }),
             mark_color: self.color("markColor", t),
@@ -8078,7 +8422,13 @@ impl Node {
             .filter(|c| {
                 !matches!(
                     c.kind,
-                    Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade
+                    Kind::Camera
+                        | Kind::Null
+                        | Kind::Audio
+                        | Kind::Grade
+                        | Kind::Blur
+                        | Kind::Glow
+                        | Kind::Shadow
                 ) && c.drawn(t)
             })
             .map(|c| {
@@ -8283,7 +8633,13 @@ impl Node {
                 })
             }
             // seen through, or heard: nothing to draw
-            Kind::Camera | Kind::Null | Kind::Audio | Kind::Grade => {}
+            Kind::Camera
+            | Kind::Null
+            | Kind::Audio
+            | Kind::Grade
+            | Kind::Blur
+            | Kind::Glow
+            | Kind::Shadow => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Shader => items.push(Item::Shader {
                 place,
@@ -9115,6 +9471,262 @@ mod tests {
         );
     }
 
+    /// A layer whose nodes are SHAPES drawn by `draw`, then `effects`, shown by Output `out`.
+    fn layer_through(effects: &str, out: &str) -> String {
+        layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n{effects}\n      <Output id=\"out\" in={{ref(\"{out}\")}} />"
+        ))
+    }
+
+    /// The same shapes in a group, with adjustments after them: what effects in a layer draw as.
+    fn group_adjusted(adjust: &str) -> String {
+        format!(
+            r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Group id="card" x={{320}} y={{180}}>
+{SHAPES}
+{adjust}
+    </Group>
+  </Composition>
+);"##
+        )
+    }
+
+    #[test]
+    fn effects_after_draw_draw_as_adjustments_of_the_layer_in_their_order() {
+        let cases = [
+            (
+                "      <Blur id=\"soft\" in={ref(\"draw\")} radius={(t) => 2 + t * 6} />",
+                "soft",
+                "      <Grade id=\"soft\" blur={(t) => 2 + t * 6} />",
+            ),
+            (
+                "      <Blur id=\"soft\" in={ref(\"draw\")} radius={4} />\n      <Grade id=\"warm\" in={ref(\"soft\")} exposure={0.5} temperature={0.3} />",
+                "warm",
+                "      <Grade id=\"soft\" blur={4} />\n      <Grade id=\"warm\" exposure={0.5} temperature={0.3} />",
+            ),
+            (
+                "      <Grade id=\"warm\" in={ref(\"draw\")} saturation={0.2} />\n      <Blur id=\"soft\" in={ref(\"warm\")} radius={3} />",
+                "soft",
+                "      <Grade id=\"warm\" saturation={0.2} />\n      <Grade id=\"soft\" blur={3} />",
+            ),
+        ];
+        for (effects, out, adjust) in cases {
+            let a = compile(&layer_through(effects, out));
+            assert!(a.diagnostics.is_empty(), "{effects}: {:?}", a.diagnostics);
+            let b = compile(&group_adjusted(adjust));
+            assert!(b.diagnostics.is_empty(), "{adjust}: {:?}", b.diagnostics);
+            let (a, b) = (a.comp.unwrap(), b.comp.unwrap());
+            assert!(
+                a.frame(0.5)
+                    .items
+                    .iter()
+                    .any(|i| matches!(i, Item::Push { grade: Some(_), .. })),
+                "{effects}"
+            );
+            for t in [0.0, 0.5, 0.9] {
+                assert_eq!(
+                    format!("{:?}", a.frame(t).items),
+                    format!("{:?}", b.frame(t).items),
+                    "{effects} at {t}"
+                );
+            }
+        }
+    }
+
+    /// A group `card` holding `body`, as the layer fixtures place it.
+    fn group_of(body: &str) -> String {
+        format!(
+            r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{1}}>
+    <Group id="card" x={{320}} y={{180}}>
+{body}
+    </Group>
+  </Composition>
+);"##
+        )
+    }
+
+    #[test]
+    fn a_shadow_or_a_glow_draws_as_a_blurred_copy_of_the_picture_under_it() {
+        let shapes = |id: &str| format!("<Group id=\"{id}\">\n{SHAPES}\n</Group>");
+        let cases = [
+            (
+                "      <Shadow id=\"sh\" in={ref(\"draw\")} blur={(t) => 2 + t * 8} y={8} color=\"#102030\" opacity={0.4} />",
+                "sh",
+                format!(
+                    "<Group id=\"sh\" blur={{(t) => 2 + t * 8}} opacity={{0.4}} x={{0}} y={{8}} mask=\"alpha\">\n{}\n<Rect id=\"sh:color\" w={{100000}} h={{100000}} fill=\"#102030\" />\n</Group>\n{}",
+                    shapes("sh:shape"),
+                    shapes("sh:picture")
+                ),
+            ),
+            (
+                "      <Glow id=\"gl\" in={ref(\"draw\")} radius={10} />",
+                "gl",
+                format!(
+                    "<Group id=\"gl\" blur={{10}} opacity={{1}} blend=\"add\">\n{}\n</Group>\n{}",
+                    shapes("gl:shape"),
+                    shapes("gl:picture")
+                ),
+            ),
+            (
+                "      <Glow id=\"gl\" in={ref(\"draw\")} radius={6} color=\"#ffcc00\" opacity={0.7} />\n      <Blur id=\"soft\" in={ref(\"gl\")} radius={2} />",
+                "soft",
+                format!(
+                    "<Group id=\"gl\" blur={{6}} opacity={{0.7}} blend=\"add\" mask=\"alpha\">\n{}\n<Rect id=\"gl:color\" w={{100000}} h={{100000}} fill=\"#ffcc00\" />\n</Group>\n{}\n<Grade id=\"soft\" blur={{2}} />",
+                    shapes("gl:shape"),
+                    shapes("gl:picture")
+                ),
+            ),
+        ];
+        for (effects, out, by_hand) in cases {
+            let a = compile(&layer_through(effects, out));
+            assert!(a.diagnostics.is_empty(), "{effects}: {:?}", a.diagnostics);
+            let b = compile(&group_of(&by_hand));
+            assert!(
+                b.diagnostics
+                    .iter()
+                    .all(|d| d.severity == Severity::Warning),
+                "{by_hand}: {:?}",
+                b.diagnostics
+            );
+            let (a, b) = (a.comp.unwrap(), b.comp.unwrap());
+            assert!(a.frame(0.5).items.len() > b.frame(0.5).items.len() / 2);
+            for t in [0.0, 0.5, 0.9] {
+                assert_eq!(
+                    format!("{:?}", a.frame(t).items),
+                    format!("{:?}", b.frame(t).items),
+                    "{effects} at {t}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_effect_takes_one_picture_above_it_and_output_shows_one() {
+        let says = |effects: &str, out: &str| {
+            let o = compile(&layer_through(effects, out));
+            o.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>()
+        };
+        // Output naming a shape, not a picture
+        assert!(says("", "ring").contains(&"node-type"));
+        // an effect below what takes it
+        let below = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\")]}} />\n      <Output id=\"out\" in={{ref(\"soft\")}} />\n      <Blur id=\"soft\" in={{ref(\"draw\")}} radius={{2}} />"
+        )));
+        assert!(
+            codes(&below).contains(&"node-order"),
+            "{:?}",
+            below.diagnostics
+        );
+        // an effect Output does not reach is unused, a warning, and the layer still draws
+        let stray = compile(&layer_through(
+            "      <Blur id=\"soft\" in={ref(\"draw\")} radius={2} />",
+            "draw",
+        ));
+        assert_eq!(codes(&stray), ["unused"]);
+        assert!(stray.comp.is_some());
+        // Draw stacks what is drawn, never an effect
+        let listed = compile(&layer(&format!(
+            "{SHAPES}\n      <Blur id=\"soft\" in={{ref(\"draw\")}} radius={{2}} />\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"soft\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert!(
+            codes(&listed).contains(&"node-type"),
+            "{:?}",
+            listed.diagnostics
+        );
+        // one picture, not two
+        assert!(
+            says(
+                "      <Blur id=\"soft\" in={[ref(\"draw\"), ref(\"draw\")]} radius={2} />",
+                "soft"
+            )
+            .contains(&"bad-ref")
+        );
+        // an effect is a node of a layer
+        let loose = compile(&group_adjusted(
+            "      <Blur id=\"soft\" in={ref(\"card\")} radius={2} />",
+        ));
+        assert!(
+            codes(&loose).contains(&"node-stage"),
+            "{:?}",
+            loose.diagnostics
+        );
+    }
+
+    /// A copy and a layout name what they take, in order, and draw as the forms that nest it, at three times.
+    #[test]
+    fn a_repeat_or_a_row_named_by_ref_draws_as_the_one_that_nests_them() {
+        for (open, close) in [
+            (
+                "<Repeat id=\"copies\" count={4} gap={(t) => 40 + t * 20}",
+                "</Repeat>",
+            ),
+            ("<Row id=\"copies\" gap={12}", "</Row>"),
+            ("<Column id=\"copies\" gap={8}", "</Column>"),
+        ] {
+            let kids = "<Ellipse id=\"dot\" w={(t, i) => 10 + i * 4} h={10} fill=\"#f5a524\" />\n      <Text id=\"word\" text=\"hi\" size={14} />";
+            let refs = compile(&layer_drawing(
+                &format!("      {kids}\n      {open} in={{[ref(\"dot\"), ref(\"word\")]}} />"),
+                "ref(\"copies\")",
+            ));
+            assert!(
+                refs.diagnostics.is_empty(),
+                "{open}: {:?}",
+                refs.diagnostics
+            );
+            let nested = compile(&layer_drawing(
+                &format!("      {open}>\n      {kids}\n      {close}"),
+                "ref(\"copies\")",
+            ));
+            assert!(
+                nested.diagnostics.is_empty(),
+                "{open}: {:?}",
+                nested.diagnostics
+            );
+            let (a, b) = (refs.comp.unwrap(), nested.comp.unwrap());
+            assert!(
+                a.frame(0.5).items.len() >= 4,
+                "{open}: {:?}",
+                a.frame(0.5).items
+            );
+            for t in [0.0, 0.5, 1.5] {
+                assert_eq!(
+                    format!("{:?}", a.frame(t).items),
+                    format!("{:?}", b.frame(t).items),
+                    "{open} at {t}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_or_a_layout_takes_one_or_more_nodes_of_any_kind() {
+        let none = compile(&layer_drawing(
+            "      <Rect id=\"a\" w={4} h={4} fill=\"#000\" />\n      <Row id=\"r\" in={[]} />",
+            "ref(\"r\"), ref(\"a\")",
+        ));
+        assert!(
+            codes(&none).contains(&"node-arity"),
+            "{:?}",
+            none.diagnostics
+        );
+        let text = compile(&layer_drawing(
+            "      <Text id=\"w\" text=\"hi\" />\n      <Repeat id=\"r\" count={3} in={ref(\"w\")} />",
+            "ref(\"r\")",
+        ));
+        assert!(text.diagnostics.is_empty(), "{:?}", text.diagnostics);
+        let order = compile(&layer_drawing(
+            "      <Column id=\"c\" in={ref(\"w\")} />\n      <Text id=\"w\" text=\"hi\" />",
+            "ref(\"c\")",
+        ));
+        assert!(
+            codes(&order).contains(&"node-order"),
+            "{:?}",
+            order.diagnostics
+        );
+    }
+
     #[test]
     fn a_node_another_takes_is_not_unused_and_draws_through_it() {
         let out = compile(&layer_drawing(
@@ -9213,7 +9825,7 @@ mod tests {
         let out = compile(&broken);
         assert_eq!(out.errors(), 1, "{:?}", out.diagnostics);
         let comp = out.comp.expect("the rest still draws");
-        assert_eq!(comp.nodes.len(), 1, "the broken layer is left out");
+        assert_eq!(comp.nodes.len(), 2, "the broken layer is left out");
         // the other layer draws as it does with the broken one gone
         let start = fixture.find("    <Layer id=\"badge\"").unwrap();
         let end = start + fixture[start..].find("</Layer>\n").unwrap() + "</Layer>\n".len();
@@ -9239,7 +9851,8 @@ mod tests {
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         let c = out.comp.unwrap();
         let drawn: Vec<usize> = c.nodes.iter().map(|n| n.children.len()).collect();
-        assert_eq!(drawn, [3, 2]);
+        // the dots layer: its row, then its two effects as adjustments of it
+        assert_eq!(drawn, [3, 2, 3]);
     }
 
     #[test]
@@ -11147,6 +11760,22 @@ export default (
         assert_eq!(words(0.0), "0%");
         assert_eq!(words(0.5), "50%");
         assert_eq!(words(1.0), "100%");
+    }
+
+    #[test]
+    fn a_texts_runs_of_white_space_show_as_one_space_as_the_stage_shows_them() {
+        let src = "export default (
+  <Composition id=\"c\" width={400} height={200}>
+    <Text id=\"n\" text=\"场景   >  intro\u{3000}·\u{a0}f66\" mark=\">  intro\" />
+  </Composition>
+);";
+        let comp = compile(src).comp.unwrap();
+        let Item::Text { text, mark, .. } = &comp.frame(0.0).items[0] else {
+            unreachable!()
+        };
+        assert_eq!(text, "场景 > intro\u{3000}·\u{a0}f66");
+        assert_eq!(collapse_spaces("  a \t b  \r\n  c  "), "a b\nc");
+        assert_eq!(mark.map(|[a, b]| &text[a..b]), Some("> intro"));
     }
 
     #[test]

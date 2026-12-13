@@ -1,28 +1,24 @@
-// <footage-shot> (examples/footage/components/footage-shot): the source of @moga/footage's clips. Each shot is one
-// fragment shader that loops seamlessly: every motion in it runs on whole turns of one phase (`uA`, 2π·t/loop), so the
-// last frame leads into the first. It fills the `width` × `height` box centred where it is placed.
-//
-// Each shot is the stage's GLSL as it is (the shared noise and lighting helpers, then the shot), drawn by a `<Shader>`
-// shown while `shot` names it; a name it does not know draws glass-blobs, as the stage does.
+// <footage-shot> (examples/footage/components/footage-shot), written by generate/footage-shot.ts: the source of @moga/footage's clips, one looping fragment
+// shader per shot. Generated from that component's own shaders (the runner's noise, the shared helpers, then the shot),
+// with the same uniforms: uA is the loop's phase, 2π·t/loop. Each shot is its own <Shader>, drawn only when it is the one
+// named; an unknown name draws glass-blobs, as the stage does.
 export const params = {
   shot: { type: 'string', default: 'glass-blobs', group: 'Look' },
   loop: { type: 'number', default: 10, min: 1, group: 'Timing' },
-  width: { type: 'number', default: 1920, min: 1, group: 'Box' },
-  height: { type: 'number', default: 1080, min: 1, group: 'Box' },
 };
 
 export default () => (
   <Group id="shots">
     <Shader
       id="glass-blobs"
-      when={
+      w={1920}
+      h={1080}
+      resolution={1}
+      when={(t) =>
         shot === 'glass-blobs' ||
         (shot !== 'chrome-rings' && shot !== 'leaf-shadows' && shot !== 'water-caustics' && shot !== 'paper-light' && shot !== 'bokeh-night')
       }
-      w={width}
-      h={height}
-      resolution={1}
-      uA={(t) => ((((t % max(1, loop)) + max(1, loop)) % max(1, loop)) / max(1, loop)) * PI * 2}
+      uA={(t) => ((t - floor(t / max(1, loop)) * max(1, loop)) / max(1, loop)) * 2 * PI}
       frag={`
 precision highp float;
 uniform vec2 uRes;
@@ -117,11 +113,11 @@ void main() {
     />
     <Shader
       id="chrome-rings"
-      when={shot === 'chrome-rings'}
-      w={width}
-      h={height}
+      w={1920}
+      h={1080}
       resolution={1}
-      uA={(t) => ((((t % max(1, loop)) + max(1, loop)) % max(1, loop)) / max(1, loop)) * PI * 2}
+      when={(t) => shot === 'chrome-rings'}
+      uA={(t) => ((t - floor(t / max(1, loop)) * max(1, loop)) / max(1, loop)) * 2 * PI}
       frag={`
 precision highp float;
 uniform vec2 uRes;
@@ -207,11 +203,11 @@ void main() {
     />
     <Shader
       id="leaf-shadows"
-      when={shot === 'leaf-shadows'}
-      w={width}
-      h={height}
+      w={1920}
+      h={1080}
       resolution={1}
-      uA={(t) => ((((t % max(1, loop)) + max(1, loop)) % max(1, loop)) / max(1, loop)) * PI * 2}
+      when={(t) => shot === 'leaf-shadows'}
+      uA={(t) => ((t - floor(t / max(1, loop)) * max(1, loop)) / max(1, loop)) * 2 * PI}
       frag={`
 precision highp float;
 uniform vec2 uRes;
@@ -302,11 +298,11 @@ void main() {
     />
     <Shader
       id="water-caustics"
-      when={shot === 'water-caustics'}
-      w={width}
-      h={height}
+      w={1920}
+      h={1080}
       resolution={1}
-      uA={(t) => ((((t % max(1, loop)) + max(1, loop)) % max(1, loop)) / max(1, loop)) * PI * 2}
+      when={(t) => shot === 'water-caustics'}
+      uA={(t) => ((t - floor(t / max(1, loop)) * max(1, loop)) / max(1, loop)) * 2 * PI}
       frag={`
 precision highp float;
 uniform vec2 uRes;
@@ -382,11 +378,11 @@ void main() {
     />
     <Shader
       id="paper-light"
-      when={shot === 'paper-light'}
-      w={width}
-      h={height}
+      w={1920}
+      h={1080}
       resolution={1}
-      uA={(t) => ((((t % max(1, loop)) + max(1, loop)) % max(1, loop)) / max(1, loop)) * PI * 2}
+      when={(t) => shot === 'paper-light'}
+      uA={(t) => ((t - floor(t / max(1, loop)) * max(1, loop)) / max(1, loop)) * 2 * PI}
       frag={`
 precision highp float;
 uniform vec2 uRes;
@@ -462,11 +458,11 @@ void main() {
     />
     <Shader
       id="bokeh-night"
-      when={shot === 'bokeh-night'}
-      w={width}
-      h={height}
+      w={1920}
+      h={1080}
       resolution={1}
-      uA={(t) => ((((t % max(1, loop)) + max(1, loop)) % max(1, loop)) / max(1, loop)) * PI * 2}
+      when={(t) => shot === 'bokeh-night'}
+      uA={(t) => ((t - floor(t / max(1, loop)) * max(1, loop)) / max(1, loop)) * 2 * PI}
       frag={`
 precision highp float;
 uniform vec2 uRes;

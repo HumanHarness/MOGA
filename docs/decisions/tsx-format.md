@@ -139,7 +139,7 @@ Refused, each with the line, the column and the supported way to write it:
 
 - **Any import that is not a project file or a package of the project** (`react`, `lodash`, `./util.js`, a URL,
   `import()`): `unsupported-import`. Code that needs a library or a page stays in a code element of its own, which is
-  not this format.
+  not this format: see [web content](#web-content).
 - **Statements and declarations**: `let`, `function`, `class`, loops, `if`, a `return` with work before it.
   Repetition is `<Repeat>`, choice is `? :` in a value, state across frames is a Solver ([minimal core](gpu-engine.md#the-minimal-core)).
 - **Anything that reads the world or keeps state**: `Math.random` (use `rand(i)`), `Date`, `fetch`, globals,
@@ -151,6 +151,17 @@ Why so strict: a frame must depend only on `t` (any frame renders alone, preview
 stranger must be safe to import and render on a phone, in a browser or in the Hub's Worker without a sandbox; every
 literal must be editable from the timeline and written back; and every value must have a place in the tree that
 [sync](#sync) merges. Each construct allowed is one the engine, the timeline and sync all understand.
+
+<a id="web-content"></a>
+
+**Web content is a plugin layer, never translated (VeReach, 2026-12-13).** HTML, CSS and JavaScript a person writes
+are never turned into this format's elements; translation (`engine/convert.ts`) is only for closed formats: old MOGA
+projects, SVG, Lottie. A page enters as one element (`<Html src="…" />`, name not fixed) that is a layer of its own:
+its source is opaque to the converter and to lint, its other attributes are parameters passed through to the plugin,
+and it has the transform, effects and timing of any pixel layer. Each frame the engine asks the plugin for a texture at
+`t`, the size and scale, those parameters, the colour space it wants and whether it is a preview or an export
+([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). Checking stops at the element: its id, its
+`src` as a project path, its parameters as literals or expressions of `t`.
 
 <a id="ids"></a>
 
@@ -501,5 +512,6 @@ phone stay under one frame (16 ms) for a 50 KB file.
 - **Producing a web component** (the [motion spec](../motion-spec.md) contract) from a 1.0 component, so the shadcn
   registry and `@moga/player` keep working: the engine's Wasm drawing into a canvas inside the element is the
   likely way.
+- **The web-content element's name** (`Html`, `Web`, `Page`) and how its parameters are declared to the panels.
 - **A keyframe's own identity**: today one attribute's keyframes are one value; two people adding different keyframes
   to one attribute at once keep the later list. Ids per keyframe would keep both, at the cost of an id on every key.

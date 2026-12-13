@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Compiled } from '../core/types.ts';
-import { engineSource } from './engine-render.ts';
+import { engineSource, type Tune } from './engine-render.ts';
 import type { Target } from './project.ts';
 
 export type EngineFiles = { entry: string; files: Record<string, string> } | { skipped: string };
@@ -28,10 +28,16 @@ export function sourceFiles(file: string): { entry: string; files: Record<string
 }
 
 /** A composition's engine source, or why the engine cannot draw it exactly (the preview then keeps the DOM stage). */
-export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string): EngineFiles {
+export function enginePreview(dir: string, composition: string, compiled: Compiled, theme?: string, tune?: Tune | null): EngineFiles {
   const target: Target = { composition };
-  const made = engineSource({ dir, target, compiled, theme });
+  const made = engineSource({ dir, target, compiled, theme, tune });
   return 'skipped' in made ? made : sourceFiles(made.file);
+}
+
+/** Each element the preview can pick, by id, with the group it is in: what the engine page names when it answers
+ * `pick`, `hit` and `follow` (the engine's marks carry every id it drew, its own groups' too). */
+export function pickable(compiled: Compiled): Record<string, string> {
+  return Object.fromEntries(compiled.groups.flatMap((g) => g.layers.map((l) => [l.id, g.id])));
 }
 
 /** The packs' stylesheets of faces (engine/library/<pack>/fonts.css), as the stage server serves them, beside the

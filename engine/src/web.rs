@@ -22,6 +22,9 @@ pub struct WebEngine {
     painter: Painter,
     gpu: Renderer,
     comp: Option<Comp>,
+    /// the Studio's solo and hide: only these elements drawn (none: all), and these left out
+    solo: Vec<String>,
+    hidden: Vec<String>,
 }
 
 fn js(e: impl std::fmt::Display) -> JsValue {
@@ -82,6 +85,8 @@ pub async fn create_engine(canvas: HtmlCanvasElement) -> Result<WebEngine, JsVal
         painter: Painter::new(false),
         gpu: Renderer::with_output(device, queue, format),
         comp: None,
+        solo: vec![],
+        hidden: vec![],
     })
 }
 
@@ -182,10 +187,25 @@ impl WebEngine {
         serde_json::to_string(&comp.hit(t, x, y, Some(&measure))).map_err(|e| js(&e.to_string()))
     }
 
+    /// What the next frames draw as the Studio's solo and hide ask (JSON arrays of ids; empty: everything).
+    #[wasm_bindgen(js_name = setShown)]
+    pub fn set_shown(&mut self, solo: &str, hidden: &str) -> Result<(), JsValue> {
+        self.solo = serde_json::from_str(solo).map_err(js)?;
+        self.hidden = serde_json::from_str(hidden).map_err(js)?;
+        Ok(())
+    }
+
     fn frame_at(&mut self, t: f64) -> Result<Frame, JsValue> {
         let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
-        let painter = &mut self.painter;
-        Ok(comp.frame_with(t, &mut |item, span| painter.laid(item, span, None)))
+        if self.solo.is_empty() && self.hidden.is_empty() {
+            let painter = &mut self.painter;
+            return Ok(comp.frame_with(t, &mut |item, span| painter.laid(item, span, None)));
+        }
+        let solo: Vec<&str> = self.solo.iter().map(String::as_str).collect();
+        let hidden: Vec<&str> = self.hidden.iter().map(String::as_str).collect();
+        let painter = std::cell::RefCell::new(&mut self.painter);
+        let measure = |item: &crate::scene::Item, span| painter.borrow_mut().laid(item, span, None);
+        Ok(comp.frame_shown(t, &solo, &hidden, Some(&measure)))
     }
 
     /// Draws one frame (a display list as JSON) and shows it. Answers the items and glyphs it drew.

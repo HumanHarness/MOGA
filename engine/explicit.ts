@@ -1,0 +1,94 @@
+// A file in the explicit form of docs/decisions/nodes.md (TB2b): every <Group> that only holds shapes becomes a <Layer>
+// with its <Draw> and <Output> written out, and every path operation, copy (<Repeat>) or layout (<Row>, <Column>) that
+// nests its inputs names them in `in`, each written above it. Nothing is left for the engine to work out: what is
+// drawn, in what order, and what each node takes are all in the file. The frames are the same;
+// test/explicit-frames.test.ts checks that against the engine.
+//
+// A <Group> stays a group when it is more than a picture of shapes: when it has its own time (`start`, `duration`,
+// `speed`, `offset`, `time`, `fps`), a mask, a clip box, or a turn in depth; when it holds anything that is not a node
+// (an image, a video, a component, another group, a list); or when it is inside a layer or a path operation already.
+// Pure: answers a new tree and never changes the one it was given.
+
+import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
+import { freeId } from '../core/tsx-tree.ts';
+import { isPath, refList, refOne, takesAny, takesIn } from '../core/node-edits.ts';
+
+/** What a group keeps that a layer has no place for. */
+const GROUP_ONLY = new Set(['start', 'duration', 'speed', 'offset', 'time', 'fps', 'mask', 'clip', 'w', 'h', 'rotateX', 'rotateY', 'perspective', 'originZ']);
+/** The nodes a converted layer holds: the shapes of stage 1 (nodes.md, node catalogue) the engine draws today. */
+const SHAPES = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', 'Text']);
+
+/** How many inputs a path operation takes inside a layer (nodes.md, node catalogue); a nested one with more stays. */
+const ARITY: Record<string, [number, number]> = { Subtract: [2, Infinity], Morph: [2, 2] };
+
+/** Whether an element can be a node of a layer, its nested inputs included (each a Path, as a path operation takes;
+ * anything a node, as a copy or a layout takes). */
+function isNode(e: TsxEl): boolean {
+  if (takesIn(e.tag)) {
+    if (e.attrs.in !== undefined) return !e.children.length;
+    const [least, most] = ARITY[e.tag] ?? [1, Infinity];
+    const n = e.children.length;
+    return n >= least && n <= most && e.children.every((c) => (takesAny(e.tag) || isPath(c.tag)) && isNode(c));
+  }
+  if (e.tag === 'Text') return true;
+  return SHAPES.has(e.tag) && !e.children.length;
+}
+
+/** Whether this group becomes a layer. */
+export function becomesLayer(e: TsxEl): boolean {
+  return e.tag === 'Group' && e.children.length > 0 && !Object.keys(e.attrs).some((k) => GROUP_ONLY.has(k)) && e.children.every(isNode);
+}
+
+/** A group's children as a layer's nodes: each nested input written above the node that takes it, under an id free in
+ * the layer, and named in its `in`. Answers the nodes in order and the ids of the ones the group drew. */
+function flatten(children: TsxEl[], taken: Set<string>): { nodes: TsxEl[]; top: string[] } {
+  const nodes: TsxEl[] = [];
+  const top: string[] = [];
+  const place = (e: TsxEl, own = false): string => {
+    let { attrs, children } = e;
+    if (takesIn(e.tag) && attrs.in === undefined) {
+      const ins = e.children.map((c) => place(c));
+      attrs = { ...attrs, in: refList(ins) };
+      children = [];
+    }
+    // the group's own children keep their ids; a nested input that has one of them is given another
+    const id = own ? e.id : freeId(e.id, taken);
+    taken.add(id);
+    nodes.push({ ...e, id, attrs, children });
+    return id;
+  };
+  for (const c of children) taken.add(c.id);
+  for (const c of children) top.push(place(c, true));
+  return { nodes, top };
+}
+
+/** The group as a layer: its nodes, its Draw listing what the group drew in the same order, its Output showing it. */
+export function toLayer(g: TsxEl): TsxEl {
+  const taken = new Set<string>();
+  const { nodes, top } = flatten(g.children, taken);
+  const draw = freeId(`${g.id}-draw`, taken);
+  taken.add(draw);
+  const out = freeId(`${g.id}-out`, taken);
+  return {
+    ...g,
+    tag: 'Layer',
+    children: [
+      ...nodes,
+      { id: draw, tag: 'Draw', attrs: { in: refList(top) }, children: [] },
+      { id: out, tag: 'Output', attrs: { in: refOne(draw) }, children: [] },
+    ],
+  };
+}
+
+function walk(e: TsxEl): TsxEl {
+  if (becomesLayer(e)) return toLayer(e);
+  // a layer or a path operation is left as it is: nothing in it becomes a layer (a copy or a layout outside a layer
+  // may still hold groups that do)
+  if (e.tag === 'Layer' || (takesIn(e.tag) && !takesAny(e.tag))) return e;
+  return e.children.length ? { ...e, children: e.children.map(walk) } : e;
+}
+
+/** The file with every group of shapes a layer, written explicitly. */
+export function explicitLayers(t: TsxTree): TsxTree {
+  return { ...t, root: t.root.map(walk) };
+}

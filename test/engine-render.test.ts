@@ -76,5 +76,120 @@ test("a scene's own background is drawn, and a transition between scenes is draw
   assert.match(plain.tsx, /<Rect id="a-ground" x=\{50\} y=\{50\} w=\{100\} h=\{100\} fill="#123456" \/>/);
   const faded = run(film({ transition: { type: 'fade', dur: 0.5 } }));
   assert.deepEqual(faded.missing, []);
-  assert.match(faded.tsx, /<Group id="b-look"[^>]* opacity=\{\[/);
+  // printed as live sync prints it (attributes by name, a long tag over lines), its shapes a layer (engine/explicit.ts)
+  assert.match(faded.tsx, /<Group\s+id="b-look"[^>]*\sopacity=\{\[/);
+  assert.match(faded.tsx, /<Layer id="b-world">/);
+});
+
+test('a value tuned in the Studio is converted in place of the element’s own, its motion gone', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tune-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const text = { id: 'hi', type: 'text', props: { text: 'hi', x: 50, y: 50, color: '#fff' }, anim: [{ prop: 'x', from: 0, to: 50, dur: 1 }] };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 100, height: 100, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 2, elements: [text] }],
+    }),
+  );
+  const tsx = (...more: string[]) => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tuned-'));
+    const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out, ...more], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  };
+  const line = (s: string) => s.split('\n').find((l) => l.includes('<Text id="hi"'))!;
+  assert.doesNotMatch(line(tsx()), / x=\{20\}/);
+  assert.match(line(tsx('--tune', JSON.stringify({ hi: { x: 20 } }))), / x=\{20\}/);
+});
+
+test('a box with a shadow is drawn with the stage’s two soft boxes under it', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shadow-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const card = { id: 'card', type: 'rect', props: { x: 50, y: 50, w: 60, h: 80, radius: 10, fill: '#fff', shadow: true } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 100, height: 100, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [card] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shadowed-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const tag = (id: string) => {
+    const m = tsx.match(new RegExp(`<(\\w+) id="${id}"([^>]*?)/?>`));
+    assert.ok(m, `no element ${id}`);
+    return { kind: m[1], attrs: new Set(m[2].trim().split(/\s+(?=[a-z]+=)/)) };
+  };
+  const has = (id: string, ...attrs: string[]) => {
+    const t = tag(id);
+    for (const a of attrs) assert.ok(t.attrs.has(a), `${id} lacks ${a}: ${[...t.attrs].join(' ')}`);
+    return t;
+  };
+  assert.notEqual(has('card', 'x={50}', 'y={50}').kind, 'Rect');
+  has('shadow1', 'y={30}', 'h={20}', 'fill="rgba(15, 17, 21, 0.35)"', 'blur={40}');
+  has('shadow2', 'y={8}', 'w={36}', 'h={56}', 'fill="rgba(15, 17, 21, 0.18)"', 'blur={12}');
+  has('box', 'w={60}', 'h={80}', 'radius={10}', 'fill="#fff"');
+  const order = ['shadow1', 'shadow2', 'box'].map((id) => tsx.indexOf(`id="${id}"`));
+  assert.deepEqual(
+    [...order].sort((a, b) => a - b),
+    order,
+  );
+});
+
+test('a text that needs an escape is written in braces, since a JSX string reads none; a line break shows as a space', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-escape-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const lines = { id: 'two', type: 'text', props: { text: 'a\n"b"', x: 50, y: 50, color: '#fff' } };
+  const plain = { id: 'one', type: 'text', props: { text: 'a  b', x: 50, y: 50, color: '#fff' } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 100, height: 100, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [lines, plain] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-escaped-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  assert.ok(tsx.includes('text={"a \\"b\\""}'), tsx);
+  assert.ok(tsx.includes('text="a  b"'), tsx);
+});
+
+test('an outlined M3 shape is drawn inside its box, smaller by half its stroke on every side, as the stage draws it', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-inset-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const attrs = { from: 'circle', to: 'circle', width: 220, height: 220, color: '#4e5e8c', strokeWidth: 20 };
+  const ring = { id: 'ring', type: 'component', props: { tag: 'm3e-shape', x: 100, y: 100, w: 220, h: 220, attrs } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 200, height: 200, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [ring] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-inset-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  const morph = tsx.split('\n').find((l) => l.includes('<Morph id="shape"'));
+  assert.ok(morph, tsx);
+  // (220 − 20) / 100, and a stroke that is 20 px once scaled
+  assert.match(morph, / scale=\{2\}/);
+  assert.match(morph, / strokeWidth=\{10\}/);
 });

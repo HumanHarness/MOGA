@@ -8,19 +8,28 @@
 
 import type { TsxEl } from './tsx-tree.ts';
 
-/** What a node of each kind takes in `in`: its least and most inputs, all Paths. */
-const TAKES: Record<string, { least: number; most: number; says: string }> = {
+/** What a node of each kind takes in `in`: its least and most inputs, all Paths, or (`any`) any node, as a copy or a
+ * layout takes what is drawn. */
+const TAKES: Record<string, { least: number; most: number; says: string; any?: true }> = {
   Union: { least: 1, most: Infinity, says: 'one or more Paths' },
   Intersect: { least: 1, most: Infinity, says: 'one or more Paths' },
   Xor: { least: 1, most: Infinity, says: 'one or more Paths' },
   Subtract: { least: 2, most: Infinity, says: 'two or more Paths: the first minus the rest' },
   Morph: { least: 2, most: 2, says: 'exactly two Paths: from and to' },
+  Repeat: { least: 1, most: Infinity, says: 'one or more nodes: what each copy draws, in order', any: true },
+  Row: { least: 1, most: Infinity, says: 'one or more nodes: what it lays out, in order', any: true },
+  Column: { least: 1, most: Infinity, says: 'one or more nodes: what it lays out, in order', any: true },
 };
 /** The kinds whose output is a Path (what a path operation takes), as the engine's `is_path` has them. */
-const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES)]);
+const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any)]);
 const WIRES = new Set(['Draw', 'Output']);
+/** Whether a layer's child is an effect: it takes the picture Draw or another effect makes (`<Blur>`, `<Glow>`,
+ * `<Shadow>`, a `<Grade>` with `in`), and is written between Draw and Output. */
+export const isEffect = (e: TsxEl) => ['Blur', 'Glow', 'Shadow'].includes(e.tag) || (e.tag === 'Grade' && e.attrs.in !== undefined);
 
 export const takesIn = (kind: string) => kind in TAKES;
+/** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
+export const takesAny = (kind: string) => TAKES[kind]?.any === true;
 export const isPath = (kind: string) => PATHS.has(kind);
 
 /** The ids an `in` value names: `{ref("a")}` or `{[ref("a"), ref("b")]}`; null when it is written any other way. */
@@ -48,15 +57,18 @@ export type Graph = {
   takes: Map<string, string[]>;
   draw?: TsxEl;
   output?: TsxEl;
+  /** the effects, in the order written */
+  effects: TsxEl[];
   drawn: string[];
 };
 export function graphOf(layer: TsxEl): Graph {
-  const nodes = layer.children.filter((c) => !WIRES.has(c.tag));
+  const nodes = layer.children.filter((c) => !WIRES.has(c.tag) && !isEffect(c));
   const takes = new Map<string, string[]>();
   for (const n of nodes) if (takesIn(n.tag)) takes.set(n.id, refsOf(n.attrs.in) ?? []);
   const draw = layer.children.find((c) => c.tag === 'Draw');
   const output = layer.children.find((c) => c.tag === 'Output');
-  return { nodes, takes, draw, output, drawn: (draw && refsOf(draw.attrs.in)) ?? [] };
+  const effects = layer.children.filter(isEffect);
+  return { nodes, takes, draw, output, effects, drawn: (draw && refsOf(draw.attrs.in)) ?? [] };
 }
 /** The nodes that take this one. */
 export const takersOf = (g: Graph, id: string) => [...g.takes].filter(([, ins]) => ins.includes(id)).map(([d]) => d);
@@ -90,7 +102,7 @@ function rebuild(layer: TsxEl, nodes: TsxEl[], drawn: string[]): TsxEl {
   const g = graphOf(layer);
   const draw = g.draw ?? { id: `${layer.id}-draw`, tag: 'Draw', attrs: {}, children: [] };
   const output = g.output ?? { id: `${layer.id}-out`, tag: 'Output', attrs: { in: refOne(draw.id) }, children: [] };
-  return { ...layer, children: [...nodes, { ...draw, attrs: { ...draw.attrs, in: refList(drawn) } }, output] };
+  return { ...layer, children: [...nodes, { ...draw, attrs: { ...draw.attrs, in: refList(drawn) } }, ...g.effects, output] };
 }
 
 /** The nodes in an order where each is below every node it takes, as near the order given as can be. */
@@ -142,7 +154,7 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
     for (const s of inputs) {
       const m = g.nodes.find((n) => n.id === s);
       if (!m) return refuse(`\`${s}\` is not a node of layer \`${layer.id}\``);
-      if (!isPath(m.tag)) return refuse(`<${node.tag}> takes Paths; \`${s}\` (<${m.tag}>) is not one`);
+      if (!takes.any && !isPath(m.tag)) return refuse(`<${node.tag}> takes Paths; \`${s}\` (<${m.tag}>) is not one`);
     }
   } else if (inputs.length) return refuse(`<${node.tag}> takes no inputs`);
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
@@ -197,7 +209,7 @@ export function linkNodes(layer: TsxEl, from: string, to: string): Written {
   const k = TAKES[d.tag];
   if (!k) return refuse(`<${d.tag}> \`${to}\` takes no inputs`);
   if (from === to) return refuse('a node does not take itself');
-  if (!isPath(s.tag)) return refuse(`\`${to}\` takes Paths; \`${from}\` (<${s.tag}>) is not one`);
+  if (!k.any && !isPath(s.tag)) return refuse(`\`${to}\` takes Paths; \`${from}\` (<${s.tag}>) is not one`);
   if (upstream(g, from).has(to)) return refuse(`\`${from}\` already takes \`${to}\`: the wires would loop`);
   const ins = g.takes.get(to) ?? [];
   if (ins.includes(from)) return refuse(`\`${from}\` is already in \`${to}\``);
@@ -260,7 +272,28 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
   if (layer.children.filter((c) => c.tag === 'Draw').length !== 1) out.push('draw-missing');
   if (layer.children.filter((c) => c.tag === 'Output').length !== 1) out.push('output-missing');
   if (g.draw && refsOf(g.draw.attrs.in) === null) out.push(`bad-ref: ${g.draw.id}`);
-  if (g.output && refsOf(g.output.attrs.in)?.[0] !== g.draw?.id) out.push(`node-type: ${g.output.id} shows no Draw`);
+  // Output shows Draw, or the last of a chain of effects from Draw, each written above what takes it
+  if (g.output) {
+    let r = refsOf(g.output.attrs.in)?.[0];
+    let by = g.output.id;
+    const seen = new Set<string>();
+    for (;;) {
+      if (g.draw && r === g.draw.id) {
+        if (at.get(r)! > at.get(by)!) out.push(`node-order: ${r} below ${by}`);
+        break;
+      }
+      const e = g.effects.find((x) => x.id === r);
+      if (!e || seen.has(e.id)) {
+        out.push(`node-type: ${by} takes no picture`);
+        break;
+      }
+      if (at.get(e.id)! > at.get(by)!) out.push(`node-order: ${e.id} below ${by}`);
+      seen.add(e.id);
+      by = e.id;
+      r = refsOf(e.attrs.in)?.[0];
+    }
+    for (const e of g.effects) if (!seen.has(e.id) && !chosen.has(e.id)) out.push(`unused: ${e.id}`);
+  }
   for (const r of g.drawn) if (!ids.has(r)) out.push(`node-missing: Draw names ${r}`); // N1
   for (const n of g.nodes) {
     const ins = g.takes.get(n.id);
@@ -270,7 +303,7 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
     for (const s of ins) {
       const m = g.nodes.find((x) => x.id === s);
       if (!m) out.push(`node-missing: ${n.id} names ${s}`); // N1
-      else if (!isPath(m.tag)) out.push(`node-type: ${n.id} takes ${s}`); // N3
+      else if (!k.any && !isPath(m.tag)) out.push(`node-type: ${n.id} takes ${s}`); // N3
       else if (at.get(s)! > at.get(n.id)!) out.push(`node-order: ${s} below ${n.id}`); // N2
     }
     if (upstream(g, n.id).has(n.id)) out.push(`node-cycle: ${n.id}`); // N2
