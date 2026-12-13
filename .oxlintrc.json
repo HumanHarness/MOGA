@@ -19,6 +19,7 @@
     "examples/**/media/**",
     "examples/**/*.min.js",
     "web/dist/**",
+    "engine/format/dist/**",
     "packages/player/dist/**",
     "packages/cli/dist/**",
     "out/**",

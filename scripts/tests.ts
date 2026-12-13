@@ -1,5 +1,5 @@
 // Runs one list of test files (test/lists/<list>.txt, one file per line) with that list's flags: `pnpm test`,
-// `pnpm test:render`, `pnpm test:web` and `pnpm test:format`. Files after the list's name run alone, with the same flags:
+// `pnpm test:render` and `pnpm test:web`. Files after the list's name run alone, with the same flags:
 //   node scripts/tests.ts fast test/ops.test.ts
 // Keeping the lists one file per line, not in package.json, lets two changes that each add a test merge cleanly.
 import { spawnSync } from 'node:child_process';
@@ -15,8 +15,6 @@ export const LISTS = {
   // test/slow-test.ts, which fails a stuck test after 90 s
   render: ['--test-timeout=300000'],
   web: ['--test-timeout=180000'],
-  // the TSX format's Wasm against its TypeScript twin: needs Rust (pnpm test:format builds it first), on GitHub CI
-  format: [],
   // run by hand, each as its top says: listed so test/test-lists.test.ts knows they are left out on purpose
   manual: [],
 } satisfies Record<string, string[]>;

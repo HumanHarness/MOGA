@@ -1,3 +1,0 @@
-# The TSX format built from engine/format (Rust, as Wasm) against ops/tsx-parse.ts and core/tsx-tree.ts:
-# `pnpm test:format`, on GitHub CI. One file per line, kept sorted.
-test/format-wasm.test.ts
