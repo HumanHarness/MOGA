@@ -49,8 +49,17 @@ export const SKIP = {
   render: [...PROSE, /^studio\//, /^hub\//, /^bench\//, fastTest, otherExample],
 };
 
+// The example projects the UI checks reach: the ones the web version builds in (web/vite.config.ts prebuiltComponents)
+// and opens in its measured Studio (scripts/ui-perf/studio.ts, ui-heavy's copy of the sample)
+const UI_EXAMPLES = new Set(['sample', 'sample-en', 'tobs']);
+const otherUiExample = {
+  test: (f: string) => {
+    const m = /^examples\/([^/]+)\//.exec(f);
+    return m !== null && !UI_EXAMPLES.has(m[1]);
+  },
+};
 // Unknown paths may feed the web build, the fixtures or the check itself. Skip only known unrelated files.
-const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//];
+const NO_UI = [/^docs\//, /^[^/]+\.md$/, /^test\//, /^formal\//, /^bench\/native-render\//, otherUiExample];
 export const reachesUi = (files: string[] | null) => reaches(files, NO_UI);
 export const reachesCi = (files: string[] | null) => reaches(files, [/^docs\/(?!design\.md$)/, /^[^/]+\.md$/]);
 // The formal models (formal/<name>, `pnpm verify:<name>`) a change reaches: its own folder, TLC's runner, a file of the

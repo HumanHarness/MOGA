@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ACTION, nextStep, rng, type Step } from './ui-perf/model.ts';
+import { machine } from './ui-perf/machine.ts';
 import { REPO, UI_PERF, frameGaps, launch, openStudio, serve, serveDesktop, watchPerf, type Engine, type Sample } from './ui-perf/studio.ts';
 
 const arg = (k: string, d: string) => {
@@ -75,6 +76,7 @@ export async function fuzz(opts: {
     (opts.served ? { ...CONFIG.fuzz[opts.engine], ...(CONFIG.fuzz as Record<string, object>)[`${opts.engine}-desktop`] } : CONFIG.fuzz[opts.engine])) as Limits;
   const log = opts.log ?? (() => {});
   const browser = await launch(opts.engine);
+  const host = await machine(browser);
   const s = await openStudio(browser, opts.base, { engine: opts.engine, project: opts.project, served: opts.served });
   const page = s.page;
   const r = rng(opts.seed);
@@ -88,6 +90,9 @@ export async function fuzz(opts: {
     // going on past failures (to see every kind a long run meets) stops only for a crash
     if (!opts.keepGoing || check === 'crash') failure ??= { step, check, detail };
   };
+  // a time past its ceiling, on a machine whose times are not held to them (scripts/ui-perf/machine.ts), is only said
+  const slow = (step: number, check: string, detail: string) =>
+    host.strictTimes ? fail(step, check, detail) : console.log(`  slow (not failed: ${host.why}): ${check} at step ${step}: ${detail}`);
   try {
     await page.waitForTimeout(2000);
     const read = await watchPerf(s);
@@ -149,7 +154,7 @@ export async function fuzz(opts: {
       if (busy && !again.length) log(`    still finishing ${asked.length} different pieces of work after 60 s: idle not measured`);
       if (!busy && idle.domPerSecond > L.idleDomPerSecond)
         fail(step, 'idle-redraws', `left alone, the page changed its DOM ${idle.domPerSecond} times a second (most in ${idle.busiest})`);
-      if (!busy && idle.longMs > L.idleLongMs) fail(step, 'idle-long-work', `left alone, the page ran ${idle.longMs} ms of long main-thread work in 2 s`);
+      if (!busy && idle.longMs > L.idleLongMs) slow(step, 'idle-long-work', `left alone, the page ran ${idle.longMs} ms of long main-thread work in 2 s`);
       if (!busy && expensive(idle.ops) > L.idleExpensiveOps) fail(step, 'idle-work', `left alone, the Studio asked for ${JSON.stringify(idle.ops)}`);
       // a leak is memory that stays up: the lowest of the last three checkpoints against the highest of the first two
       // (the first steps load what a session holds anyway: the compositions opened, the stage's pages, frames baked),
@@ -208,7 +213,7 @@ export async function fuzz(opts: {
       done.push(cost);
       if (s.crashed()) fail(i, 'crash', `the tab crashed during ${step.action}`);
       if (s.errors.length) fail(i, 'page-error', s.errors.splice(0).join(' | '));
-      if (cost.worstGapMs > L.stepGapMs) fail(i, 'frozen', `${step.action} ${JSON.stringify(step.params)} held a frame back ${cost.worstGapMs} ms`);
+      if (cost.worstGapMs > L.stepGapMs) slow(i, 'frozen', `${step.action} ${JSON.stringify(step.params)} held a frame back ${cost.worstGapMs} ms`);
       if (a.drag && expensive(ops) > L.dragExpensiveOps)
         fail(
           i,
