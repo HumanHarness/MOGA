@@ -12,24 +12,24 @@
 pub mod apple_surface;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod baked;
-pub mod boxes;
+pub use moga_format::boxes;
 pub mod colour;
 pub mod encode;
-pub mod eval;
+pub use moga_format::eval;
 pub mod fonts;
-pub mod format;
+pub use moga_format::format;
 pub mod gpu;
-pub mod html_page;
+pub use moga_format::html_page;
 pub mod media;
-pub mod morph;
+pub use moga_format::morph;
 pub mod outside;
-pub mod paint;
+pub use moga_format::paint;
 pub mod protocol;
-pub mod scene;
-pub mod shader;
+pub use moga_format::scene;
+pub use moga_format::shader;
 pub mod shapes;
 pub mod svg;
-pub mod time;
+pub use moga_format::time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 pub mod yuv;
@@ -53,8 +53,8 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 /// How far a flattened curve may stray from the true one, in frame pixels.
 const TOLERANCE: f64 = 0.1;
 
-/// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
-pub type Rgba = [f32; 4];
+// what the format crate shares with the painter: a colour as the GPU blends it, how an element is placed, a CSS colour
+pub use moga_format::{Rgba, color, placed};
 
 /// What the GPU draws for one frame, in paint order.
 #[derive(Default)]
@@ -2349,26 +2349,6 @@ pub fn fitted(
         k.map(|x| x as f32),
         [x0 as f32, y0 as f32, (x0 + dw) as f32, (y0 + dh) as f32],
     )
-}
-
-pub fn placed(p: &Place, w: f64, h: f64) -> Affine {
-    let ax = p.anchor_x.unwrap_or(w / 2.0);
-    let ay = p.anchor_y.unwrap_or(h / 2.0);
-    Affine::translate((p.x, p.y))
-        * Affine::rotate(p.rotate.to_radians())
-        * Affine::scale_non_uniform(p.scale * p.scale_x, p.scale * p.scale_y)
-        * Affine::translate((-ax, -ay))
-}
-
-/// A CSS colour (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, names), sRGB-encoded and premultiplied, as a
-/// browser composites it. None for `transparent` and anything that is not a colour.
-pub fn color(css: &str) -> Option<Rgba> {
-    let c = color::parse_color(css.trim()).ok()?;
-    let [r, g, b, a] = c.to_alpha_color::<color::Srgb>().components;
-    if a <= 0.0 {
-        return None;
-    }
-    Some([r * a, g * a, b * a, a])
 }
 
 #[cfg(test)]

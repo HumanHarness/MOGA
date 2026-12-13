@@ -142,6 +142,7 @@
         "core/node-edits.ts",
         "core/presets.ts",
         "core/tsx-attr.ts",
+        "core/tsx-edits.ts",
         "core/node-places.ts",
         "core/machine.ts",
         "ops/media-used.ts",

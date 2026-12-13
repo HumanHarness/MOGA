@@ -234,7 +234,7 @@ and existing components are rewritten into it, by AI, in bulk.
   between layers, nodes in the same graph.
 - **Browser content through an outside renderer.** See [Browser content](#browser-content).
 
-## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS built)
+## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS and Linux built)
 
 <a id="web-content-the-chromium-plugin"></a>
 <a id="browser-content"></a>
@@ -264,7 +264,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 - **Chromium is the first outside renderer.** One offscreen Chromium serves both preview and export, as OBS's browser
   source does, driven by the engine's time.
   - Preview: each frame comes back as a GPU texture with no CPU copy: IOSurface on macOS, a shared D3D handle on
-    Windows.
+    Windows. Linux paints in software, headless, and each frame's pixels are uploaded.
   - Export: the same page at the same `t`, waited for. It may be kept as lossless baked frames (MOG2) by content hash.
 - **Preview and export show the same pixels** because MOGA takes the page to `t`, using ADR 0010's seek, adapter and
   clock:
@@ -333,13 +333,18 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is
-    `engine/tests/outside_cef.rs`, ignored by default since CI has no CEF. moga-gpu draws and reads back about 15 ms a
+    `engine/tests/outside_cef.rs`, ignored by default and run by CI's `cef` job on Linux. moga-gpu draws and reads back about 15 ms a
     frame, the page included.
   - **Not yet:**
     - the live preview in the Studio (moga-play has it: below);
-    - the page's colour space (sRGB assumed);
-    - pages that use `vh` see the 4 marker pixels;
-    - Windows (shared D3D textures) and Linux;
+    - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
+      `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
+      for it (#1236);
+    - pages that use `vh` see the 4 marker pixels. The engine sets `--moga-width` and `--moga-height` to the element's
+      size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
+      viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
+      the marker below it (#1236);
+    - Windows (shared D3D textures, #1232);
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
   for its frame with no wait (`Mode::Preview`), lets them draw together for half the frame interval
@@ -367,6 +372,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     A plain page keeps up at 30 fps and nearly at 60. A page that waits (an `onFrame` promise that draws an
     `ImageBitmap`, or a video seeked and waited for at each frame) takes 2 to 3 begin-frames a frame, about 50 ms. So
     it shows every second or third frame at 30 fps, and falls behind at 60.
+- **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
+  GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
+  export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
+  Two fixes came from it, and both platforms take them:
+  - a paint that comes after a reload (going back in time) and before the new document loads is of the old document,
+    and is not taken;
+  - CSS animations run on the page's thread (`--disable-threaded-animation`). On the compositor's, one could still move
+    between the shim's pause and the paint: under load, frame 0 of the fixture drew its spinner turned 3°.
 - **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
   default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
   component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
@@ -380,14 +393,18 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 
   | 云窗 kumomado-launch (104 elements, 2760 frames at 1080p60) | baked (stage stills)  | live (CEF)            |
   | ----------------------------------------------------------- | --------------------- | --------------------- |
-  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 28.6 / 32.1 / 32.1 dB |
+  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 37.5 / 33.0 / 30.4 dB |
   | convert                                                     | 21.7 min (the bake)   | 3.4 s                 |
   | export (H.264, hardware)                                    | 38 s                  | 24.8 min              |
   | first export in all                                         | 22.4 min              | 24.8 min              |
   | disk                                                        | 615 MB of frames      | 1.2 MB of pages       |
 
-  Live is less close to the stage. At 518 most of the gap is on horizontal edges, which suggests a sub-pixel vertical
-  offset of the page's picture; this is not checked yet. It costs as much for the first export, and every export
+  At first live gave 28.6 / 32.1 / 32.1 dB. The gap at 518 was a vertical offset: the component filled the page's
+  viewport, 4 px taller than its element (the frame marker), so a centred component sat 2 px low. The host page now
+  sizes itself by `--moga-height` (#1237), and 518 and 1208 are within 0.2 dB of baked, 0 px off. At 1898 live is
+  still 2 dB behind: the typed title (`km-type`) sits about 1.25 px higher than baked. Alone at scale 1 the page and
+  its baked frame match (ink centroid 43.30 against 43.33 px), so the offset comes in the 3D frame. Drawing pages at
+  scale 1 there gives 31.0 dB, so the page's scale is part of it; the rest is not found yet. Live costs as much for the first export, and every export
   after that pays it again, where a bake is reused. So baked stays the default. kiko-promo-film draws no component as
   a page in either mode: the converter translates all of its components, so both conversions are the same file.
 
@@ -677,7 +694,7 @@ expression, or a colour (straight sRGB 0–1, or a choice between colours: `cond
 `uOrigin={[x, y]}` (each number its own value), and an array's element i from `name_i`. Floats, vectors and ints only;
 no textures yet.
 
-`engine/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
+`engine/format/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
 with naga (wgpu's own shader compiler), so a shader that does not compile is a diagnostic when the source compiles,
 never a lost device. naga writes it out as WGSL. Each frame it draws into a texture of its own (kept while its size
 holds), at `resolution` of the pixels the box covers, and that texture is laid down as a picture: placed, turned,
@@ -777,7 +794,7 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    instead of per-frame keys.
 6. **Engine built-ins from the coverage plan:** glow, lens blur (beyond the Gaussian), colour management, particles,
    tracking, optical flow.
-7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
+7. **Folding in:** switch format.rs to `engine/format/src/eval` (keys, eases); fold the backend-independent parts of
    render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
    document and the Rust compile step.
 8. **Syncing TSX projects in the cloud, edit by edit (required for 1.0).** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)

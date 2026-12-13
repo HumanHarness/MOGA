@@ -1714,7 +1714,7 @@ impl PathOf {
 
 /// A text's white space as CSS `white-space: pre-line` shows it: each run of spaces and tabs is one space, a line
 /// break stays a line break, and the spaces at either end of a line go.
-pub(crate) fn collapse_spaces(text: &str) -> String {
+pub fn collapse_spaces(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut space = false;
     for ch in text.chars() {
@@ -2323,7 +2323,7 @@ impl TextFn {
 }
 
 /// Han, kana, Hangul and their punctuation and full-width forms
-pub(crate) fn is_cjk(c: char) -> bool {
+pub fn is_cjk(c: char) -> bool {
     matches!(c as u32,
         0x1100..=0x11ff | 0x2e80..=0x2fdf | 0x3000..=0x30ff | 0x3130..=0x318f | 0x31f0..=0x31ff
         | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0xff00..=0xffef
@@ -8076,11 +8076,7 @@ impl Comp {
     }
 
     /// The frame at `t` and the run of items each element drew in it.
-    pub(crate) fn marked(
-        &self,
-        t: f64,
-        measure: Option<&Measure>,
-    ) -> (Frame, Vec<crate::boxes::Mark>) {
+    pub fn marked(&self, t: f64, measure: Option<&Measure>) -> (Frame, Vec<crate::boxes::Mark>) {
         MARKS.with(|m| *m.borrow_mut() = Some(vec![]));
         let frame = self.sampled(t, measure);
         (
@@ -11209,7 +11205,7 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
     fn particles_are_worked_out_exactly_and_drawn_by_instances() {
         let src = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/fixture/source/particles.tsx"
+            "/../fixture/source/particles.tsx"
         ))
         .unwrap();
         let out = compile(&src);
@@ -11536,7 +11532,7 @@ void main() {
 
     #[test]
     fn every_shader_preset_compiles_as_a_filter_with_its_parameters_given() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let read = |p: &str| std::fs::read_to_string(root.join("fixture/source").join(p)).ok();
         let out = compile_files("shaders.tsx", &read);
         assert!(out.diagnostics.is_empty(), "{:#?}", out.diagnostics);
@@ -11838,7 +11834,7 @@ void main() {
 
     #[test]
     fn an_error_in_a_layer_stops_only_that_layer() {
-        let fixture = include_str!("../fixture/source/layers.tsx");
+        let fixture = include_str!("../../fixture/source/layers.tsx");
         let broken = fixture.replace(
             "in={[ref('ring'), ref('hole')]}",
             "in={[ref('rnig'), ref('hole')]}",
@@ -11869,7 +11865,7 @@ void main() {
 
     #[test]
     fn the_layers_fixture_compiles_clean() {
-        let out = compile(include_str!("../fixture/source/layers.tsx"));
+        let out = compile(include_str!("../../fixture/source/layers.tsx"));
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         let c = out.comp.unwrap();
         let drawn: Vec<usize> = c.nodes.iter().map(|n| n.children.len()).collect();

@@ -1,20 +1,82 @@
-//! MOGA's TSX format without a GPU (docs/decisions/tsx-format.md): a file read into the tree live sync carries
-//! ([`parse::parse`]), the tree printed back in its one canonical layout ([`tree::print`]), and a file checked. No
-//! wgpu, fonts or files, so it builds to wasm32 small: the web version reads and prints TSX with it
-//! (`tree`, `print`, `check` below, JSON in and out), in place of oxc-parser's Wasm.
+//! MOGA's TSX format without a GPU (docs/decisions/tsx-format.md, docs/decisions/web.md#tsx): a file read into the
+//! tree live sync carries ([`parse::parse`]), the tree printed back in its one canonical layout ([`tree::print`]), a
+//! file checked, and (feature `compile`, on by default) compiled to a [`format::Comp`] and sampled at any time into a
+//! [`scene::Frame`]. No wgpu, fonts or files: moga-gpu paints what this compiles, and re-exports these modules under
+//! their old paths (`moga_gpu::format`, `crate::scene`…). The TypeScript side runs it as Wasm (`tree`, `print`,
+//! `check` below, JSON in and out; scripts/format-wasm.ts builds it without `compile` for now, to stay small).
 
 pub mod parse;
 pub mod tree;
+
+#[cfg(feature = "compile")]
+pub mod boxes;
+#[cfg(feature = "compile")]
+pub mod eval;
+#[cfg(feature = "compile")]
+pub mod format;
+#[cfg(feature = "compile")]
+pub mod html_page;
+#[cfg(feature = "compile")]
+pub mod morph;
+#[cfg(feature = "compile")]
+pub mod outside;
+#[cfg(feature = "compile")]
+pub mod paint;
+#[cfg(feature = "compile")]
+pub mod scene;
+#[cfg(feature = "compile")]
+pub mod shader;
+#[cfg(feature = "compile")]
+pub mod summary;
+#[cfg(feature = "compile")]
+pub mod time;
+
+/// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
+#[cfg(feature = "compile")]
+pub type Rgba = [f32; 4];
+
+/// Where an element's own box lands: its place (x, y, rotate, scale, anchor) as one transform, for a box w × h.
+#[cfg(feature = "compile")]
+pub fn placed(p: &scene::Place, w: f64, h: f64) -> kurbo::Affine {
+    use kurbo::Affine;
+    let ax = p.anchor_x.unwrap_or(w / 2.0);
+    let ay = p.anchor_y.unwrap_or(h / 2.0);
+    Affine::translate((p.x, p.y))
+        * Affine::rotate(p.rotate.to_radians())
+        * Affine::scale_non_uniform(p.scale * p.scale_x, p.scale * p.scale_y)
+        * Affine::translate((-ax, -ay))
+}
+
+/// A CSS colour (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, names), sRGB-encoded and premultiplied, as a
+/// browser composites it. None for `transparent` and anything that is not a colour.
+#[cfg(feature = "compile")]
+pub fn color(css: &str) -> Option<Rgba> {
+    let c = color::parse_color(css.trim()).ok()?;
+    let [r, g, b, a] = c.to_alpha_color::<color::Srgb>().components;
+    if a <= 0.0 {
+        return None;
+    }
+    Some([r * a, g * a, b * a, a])
+}
 
 pub use parse::{Mark, TsxError, marks, parse};
 pub use tree::{El, Top, Tree, canon_value, print};
 
 /// `tree(text)` as JSON: `{"tree": …}`, or `{"error": {code, message, at}}` for a file that is not the format.
 pub fn tree_json(text: &str) -> String {
-    match parse(text) {
-        Ok(t) => serde_json::json!({ "tree": t }).to_string(),
-        Err(e) => serde_json::json!({ "error": e }).to_string(),
+    // serialized straight, never through `serde_json::Value`: a value's object sorts its keys (no `preserve_order`
+    // here), and an element's attributes are in the order written
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "lowercase")]
+    enum Read {
+        Tree(Tree),
+        Error(TsxError),
     }
+    let read = match parse(text) {
+        Ok(t) => Read::Tree(t),
+        Err(e) => Read::Error(e),
+    };
+    serde_json::to_string(&read).expect("a tree serializes")
 }
 
 /// `print(treeJson)`: the file's bytes, or `Err` when the JSON is not a tree. Keys a tree does not have (a copy's
@@ -79,7 +141,17 @@ pub fn check_json(text: &str) -> String {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+/// `compile(entry, filesJson)` as JSON: the composition at `entry` compiled with the files it imports (`files`, by
+/// path), as [`summary::Summary`].
+#[cfg(feature = "compile")]
+pub fn compile_json(entry: &str, files: &str) -> Result<String, String> {
+    let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
+        .map_err(|e| format!("files are an object of texts by path: {e}"))?;
+    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    serde_json::to_string(&summary::summary(&out)).map_err(|e| e.to_string())
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm"))]
 mod web {
     use wasm_bindgen::prelude::*;
 
@@ -101,6 +173,29 @@ mod web {
     #[wasm_bindgen]
     pub fn check(text: &str) -> String {
         super::check_json(text)
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
+    pub fn compile(entry: &str, files: &str) -> Result<String, JsError> {
+        super::compile_json(entry, files).map_err(|e| JsError::new(&e))
+    }
+}
+
+#[cfg(test)]
+mod read_order {
+    #[test]
+    fn a_trees_attributes_keep_the_order_written() {
+        let json = super::tree_json(
+            "export default (\n  <Composition id=\"c\" width={1} height={1} fps={1} duration={1}>\n    <Rect id=\"r\" w={1} fill=\"#fff\" h={2} />\n  </Composition>\n);\n",
+        );
+        let (w, fill, h) = (
+            json.find("\"w\"").unwrap(),
+            json.find("\"fill\"").unwrap(),
+            json.find("\"h\"").unwrap(),
+        );
+        assert!(json.starts_with("{\"tree\":"), "{json}");
+        assert!(w < fill && fill < h, "{json}");
     }
 }
 

@@ -54,7 +54,7 @@ const project = new Project(dir);
 const top = project.compiled({ composition });
 if (values.tune) tuneIn(top, JSON.parse(values.tune) as Record<string, Record<string, unknown>>);
 const theme = values.theme ?? top.meta.theme ?? 'light';
-// the colour tokens the engine knows (M3 Expressive's, engine/src/eval/tokens.rs), in this film's scheme
+// the colour tokens the engine knows (M3 Expressive's, engine/format/src/eval/tokens.rs), in this film's scheme
 const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
   seed: top.meta.seed,
   variant: top.meta.variant,
@@ -431,22 +431,45 @@ function liveHtml(w: Writer, l: CompiledLayer, depth: number, place: string[], n
   }
   const seed = Number(props0.seed);
   if (seed) params.push(`param:__seed={${seed}}`);
-  hostPage(tag, c);
+  hostPage(
+    tag,
+    c,
+    params.map((a) => a.slice('param:'.length, a.indexOf('='))),
+  );
   w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} w={${W}} h={${H}} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
   return true;
 }
 
 /** components/<tag>/ beside the converted film, once a conversion: the page, the component's module and the host. */
-const hosted = new Set<string>();
-function hostPage(tag: string, c: Compiled) {
-  if (hosted.has(tag)) return;
-  hosted.add(tag);
+const hosted = new Map<string, Set<string>>();
+function hostPage(tag: string, c: Compiled, used: string[]) {
   const into = path.join(out, 'components', tag);
+  const names = hosted.get(tag) ?? new Set<string>();
+  const before = names.size;
+  for (const n of used) names.add(n);
+  if (hosted.has(tag) && names.size === before) return;
+  const first = !hosted.has(tag);
+  hosted.set(tag, names);
   fs.mkdirSync(into, { recursive: true });
-  fs.writeFileSync(path.join(into, 'component.js'), moduleCode(path.resolve(dir), tag));
-  fs.writeFileSync(path.join(into, 'host.js'), hostBundle());
+  if (first) {
+    fs.writeFileSync(path.join(into, 'component.js'), moduleCode(path.resolve(dir), tag));
+    fs.writeFileSync(path.join(into, 'host.js'), hostBundle());
+  }
   const schemaFile = path.join(dir, 'components', tag, 'schema.json');
-  const props = (fs.existsSync(schemaFile) ? JSON.parse(fs.readFileSync(schemaFile, 'utf8')).properties : null) ?? {};
+  const props: Record<string, { type?: string; default?: unknown }> =
+    (fs.existsSync(schemaFile) ? JSON.parse(fs.readFileSync(schemaFile, 'utf8')).properties : null) ?? {};
+  // the parameters it declares (docs/decisions/html-pages.md): every prop of its schema and every one an element
+  // passes; a number or a boolean (0/1) as a number, anything else as text (a colour passed to text arrives as hex)
+  const declared: Record<string, { type: string; default: unknown }> = {};
+  for (const k of [...new Set([...Object.keys(props), ...names])].sort()) {
+    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k)) continue;
+    const p = props[k],
+      d = p?.default;
+    declared[k] =
+      p?.type === 'number' || p?.type === 'boolean' || k === '__seed'
+        ? { type: 'number', default: typeof d === 'number' ? d : d === true ? 1 : 0 }
+        : { type: 'string', default: typeof d === 'string' ? d : d === undefined ? '' : JSON.stringify(d) };
+  }
   const repo = path.join(import.meta.dirname, '..');
   const rel = (f: string) => path.relative(into, path.join(repo, f));
   const faces = [
@@ -476,8 +499,9 @@ ${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontso
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
-      #stage { position: absolute; inset: 0; color: #000; font-family: Roboto, 'Noto Sans SC', sans-serif; }
+      #stage { position: absolute; left: 0; top: 0; width: var(--moga-width, 100%); height: var(--moga-height, 100%); color: #000; font-family: Roboto, 'Noto Sans SC', sans-serif; }
     </style>
+    <script type="application/moga+json">${JSON.stringify({ params: declared }).replace(/</g, '\\u003c')}</script>
     <script type="application/json" id="moga-host">${JSON.stringify(config).replace(/</g, '\\u003c')}</script>
     <script type="module" src="host.js"></script>
   </head>

@@ -32,7 +32,7 @@ linear light; nothing here adds a Chromium path.
 - **Shared spaces** (`space: "shared"`) collapse a nested composition into the outer depth space, as After Effects'
   collapsed 3D precomps do (`core/collapse.ts`).
 
-### The engine (`engine/src/format.rs`)
+### The engine (`engine/format/src/format.rs`)
 
 - **`<Camera>` is an element** of any container: `x`, `y`, `z`, `lens`, `zoom`, `roll`, `aperture`, `focus` (a number
   only), `shutter`. "The last camera in a container is the one used" (`fn camera`): it has no time range, so there is
