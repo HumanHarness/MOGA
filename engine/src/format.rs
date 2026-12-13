@@ -576,7 +576,7 @@ impl Compiler<'_, '_> {
         if self.notes.contains(r) {
             self.error(
                 "note-ref",
-                &format!("`{r}` is a note or a frame: read by people and agents, never drawn or taken as an input"),
+                &format!("`{r}` is a note or a section: read by people and agents, never drawn or taken as an input"),
                 span,
                 Some(layer),
                 Some(param),
@@ -594,19 +594,19 @@ impl Compiler<'_, '_> {
         }
     }
 
-    /// A `<Note>` (an `id`, its `text` and what it is `about`, anywhere an element is), a `<Frame>` (an `id`, a
-    /// `title` and what it holds, `of`: the graph view's box around nodes) or a `<Marker>` (an `id`, a moment `at` in
+    /// A `<Note>` (an `id`, its `text` and what it is `about`, anywhere an element is), a `<Section>` (an `id`, a
+    /// `title` and what it holds, `of`: the graph view's titled area around nodes) or a `<Marker>` (an `id`, a moment `at` in
     /// seconds and an optional `text`, only straight in the composition): read by people and agents, never drawn
     /// (tsx-format.md, notes and markers). Its attributes are checked; nothing of it reaches the picture.
     fn note(&mut self, el: &JSXElement, tag: &str, parent: &str) {
         let marker = tag == "Marker";
-        let frame = tag == "Frame";
-        // what names what it is about: a note's `about`, a frame's `of`
-        let names = if frame { "of" } else { "about" };
-        let words = if frame { "title" } else { "text" };
+        let section = tag == "Section";
+        // what names what it is about: a note's `about`, a section's `of`
+        let names = if section { "of" } else { "about" };
+        let words = if section { "title" } else { "text" };
         let takes = match tag {
             "Marker" => "`id`, `at` and `text`",
-            "Frame" => "`id`, `title` and `of`",
+            "Section" => "`id`, `title` and `of`",
             _ => "`id`, `text` and `about`",
         };
         if marker && (self.layer.is_some() || self.in_component || parent != self.top) {
@@ -647,7 +647,7 @@ impl Compiler<'_, '_> {
                         let one = !matches!(x, Expression::ArrayExpression(_));
                         let layer = self.layer.clone();
                         for (r, span) in self.refs(x, tag, parent, one) {
-                            self.abouts.push((layer.clone(), r, span, frame));
+                            self.abouts.push((layer.clone(), r, span, section));
                         }
                     }
                 }
@@ -734,7 +734,7 @@ impl Compiler<'_, '_> {
                 _ => None,
             })
             .collect();
-        for (layer, r, span, frame) in std::mem::take(&mut self.abouts) {
+        for (layer, r, span, section) in std::mem::take(&mut self.abouts) {
             let names: Vec<String> = match &layer {
                 Some(l) => self
                     .elsewhere
@@ -753,15 +753,15 @@ impl Compiler<'_, '_> {
                 None => "in the composition".into(),
             };
             self.error(
-                if frame { "frame-of" } else { "note-about" },
-                &if frame {
-                    format!("a <Frame> holds `{r}`, which is not {place}")
+                if section { "section-of" } else { "note-about" },
+                &if section {
+                    format!("a <Section> holds `{r}`, which is not {place}")
                 } else {
                     format!("a <Note> is about `{r}`, which is not {place}")
                 },
                 span,
                 layer.as_deref(),
-                Some(if frame { "of" } else { "about" }),
+                Some(if section { "of" } else { "about" }),
                 closest(&r, &near).map(|c| format!("did you mean ref(\"{c}\")?")),
             );
         }
@@ -3487,7 +3487,7 @@ const TAGS: &[&str] = &[
     "Row",
     "Column",
     "Note",
-    "Frame",
+    "Section",
     "Marker",
 ];
 
@@ -3890,8 +3890,8 @@ struct Compiler<'s, 'r> {
     notes: std::collections::HashSet<String>,
     /// the composition's id: what a `<Marker>` is written straight in
     top: String,
-    /// each name a `<Note>`'s `about` or a `<Frame>`'s `of` gives, with the layer it is in (None: straight in the
-    /// composition) and whether it is a frame's,
+    /// each name a `<Note>`'s `about` or a `<Section>`'s `of` gives, with the layer it is in (None: straight in the
+    /// composition) and whether it is a section's,
     /// checked once the composition is read (`check_abouts`): a layer's note is about its nodes, the composition's
     /// about what it holds
     abouts: Vec<(Option<String>, String, Span, bool)>,
@@ -4767,8 +4767,8 @@ impl Compiler<'_, '_> {
         if let Some(c) = self.components.get(&tag).cloned() {
             return self.instance(el, &tag, &c);
         }
-        // a component imported under the name is that component; else a note, a frame or a marker, never drawn
-        if matches!(tag.as_str(), "Note" | "Frame" | "Marker") {
+        // a component imported under the name is that component; else a note, a section or a marker, never drawn
+        if matches!(tag.as_str(), "Note" | "Section" | "Marker") {
             self.note(el, &tag, parent);
             return None;
         }
@@ -10702,31 +10702,31 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_holds_nodes_in_the_graph_view_and_is_never_drawn() {
+    fn a_section_holds_nodes_in_the_graph_view_and_is_never_drawn() {
         let body = |frame: &str| {
             layer(&format!(
                 "{frame}\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
             ))
         };
         let ok = compile(&body(
-            "      <Frame id=\"parts\" title=\"the badge\" of={[ref(\"ring\"), ref(\"bar\")]} />",
+            "      <Section id=\"parts\" title=\"the badge\" of={[ref(\"ring\"), ref(\"bar\")]} />",
         ));
         assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
         let empty = compile(&body(
-            "      <Frame id=\"parts\" title=\"later\" of={[]} />",
+            "      <Section id=\"parts\" title=\"later\" of={[]} />",
         ));
         assert!(empty.diagnostics.is_empty(), "{:?}", empty.diagnostics);
         let typo = compile(&body(
-            "      <Frame id=\"parts\" title=\"…\" of={[ref(\"rnig\")]} />",
+            "      <Section id=\"parts\" title=\"…\" of={[ref(\"rnig\")]} />",
         ));
         let d = typo
             .diagnostics
             .iter()
-            .find(|d| d.code == "frame-of")
-            .expect("frame-of");
+            .find(|d| d.code == "section-of")
+            .expect("section-of");
         assert_eq!(d.suggestion.as_deref(), Some("did you mean ref(\"ring\")?"));
         assert_eq!(
-            codes(&compile(&body("      <Frame id=\"parts\" text=\"…\" />"))),
+            codes(&compile(&body("      <Section id=\"parts\" text=\"…\" />"))),
             ["unknown-prop"]
         );
     }
