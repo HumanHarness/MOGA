@@ -81,6 +81,7 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.ok(placement.params.some((p: { prop: string; keyable: boolean }) => p.prop === 'anchorX' && p.keyable));
     const load = tools.find((t) => t.name === 'load_tools')!;
     assert.match(load.description!, /Versions: history, snapshot, restore, undo, redo/);
+    assert.match(load.description!, /Versions:[^;]*list_directions, fork_direction, save_direction, choose_direction/);
     assert.match(
       text(await client.callTool({ name: 'load_tools', arguments: { names: ['undo', 'nope'] } })),
       /^undo: Take back[\s\S]*input: \{[\s\S]*no such operation: nope/,
