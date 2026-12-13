@@ -4,6 +4,7 @@
 import { expect, open, test } from 'nsh/test';
 import { pickOnFrame, SEEDED } from './place';
 
+import { openWords } from './words';
 const EN = JSON.stringify({ ui: 'en' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -19,6 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await pickOnFrame(app, SEEDED.headline);
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`toolbar-placeholder-${colorScheme}`));

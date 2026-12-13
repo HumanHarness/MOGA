@@ -30,7 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.keyboard.press('mod+g');
     // the pick's feedback bar off the timeline
-    await app.press('id:toolbar-close');
+    await app.press('id:pick-close');
     await app.waitFor('id:timeline-head-group-g1', { timeout: 10000 });
     // the kicker, dragged up into the headline's row, joins its group
     await app.drag('id:timeline-clip-kicker', { x: 0, y: -LANE });

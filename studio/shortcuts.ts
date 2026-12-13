@@ -12,7 +12,19 @@ import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
 import { undoLook } from './features/visibility';
-import { focusSay, commentOnPreviewed, quotePreviewed, subject, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
+import {
+  focusSay,
+  commentOnPreviewed,
+  quotePreviewed,
+  sayAboutIt,
+  subject,
+  quoteSelection,
+  seek,
+  setEnd,
+  toggleFocus,
+  toggleHide,
+  writing,
+} from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { heardKeyboard } from './ui/keyboard';
@@ -229,11 +241,12 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.comment');
     },
-    // the preview's 批注 button: what the preview shows, whole, at the playhead; what is picked stays picked
+    // the pick toolbar's 批注: the words on what is picked; nothing picked, what the preview shows, whole, at the playhead
     keys: 'c',
     run: () => {
       if ((!composition() && !noteOn()) || !free()) return;
-      commentOnPreviewed();
+      if (selection() && !subject()) sayAboutIt();
+      else commentOnPreviewed();
     },
   },
   {
@@ -392,8 +405,9 @@ export const ACTIONS: Action[] = [
     keys: 'escape',
     // 批注's toolbar closes first, leaving what is picked as it was
     run: () => {
+      // the words opened on a pick close first, leaving the pick
       if (subject()) subject.set(null);
-      else selection.set(null);
+      else if (!writing() || !selection()) selection.set(null);
       writing.set(null);
     },
   },

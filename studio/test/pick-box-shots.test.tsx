@@ -5,6 +5,7 @@
 // nsh test --target web test/pick-box-shots.test.tsx
 import { open, test, type App } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const shot = (app: App, name: string, scheme: string) => app.screenshot(`../out/pick-box/${name}-${scheme}.png`);
 const at = async (app: App, t: string) => {
@@ -17,6 +18,7 @@ const at = async (app: App, t: string) => {
  * when nothing is picked yet). */
 const pick = async (app: App, layer: string) => {
   if (!app.shows('id:selection-toolbar')) await app.drag('id:inspector', { x: 0, y: 0 });
+  await openWords(app, 5000);
   await app.waitFor('id:selection-toolbar', { timeout: 5000 });
   await app.waitFor(`id:toolbar-nearby-${layer}`, { timeout: 5000 });
   await app.press(`id:toolbar-nearby-${layer}`);

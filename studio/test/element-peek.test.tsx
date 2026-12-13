@@ -9,6 +9,7 @@ import { expect, open, test } from 'nsh/test';
 // the demo's own colours (elements-entry.tsx draws with them)
 import C from './fixtures/peek-colors.json';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
@@ -89,6 +90,7 @@ for (const size of SIZES)
         expect(app.shows('id:hovered-box')).toBe(false);
         // let go on the row, the press picks
         await app.press('id:element-row-demo-swatch');
+        await openWords(app, 3000);
         await app.waitFor('id:selection-toolbar', { timeout: 3000 });
         await app.waitFor('id:picked-box-demo-swatch', { timeout: 3000 });
 

@@ -5,6 +5,7 @@
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const settings = (send: 'enter' | 'mod-enter') => JSON.stringify({ ui: 'zh-CN', send });
 
@@ -25,6 +26,7 @@ async function toolbar(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   await quiet(app);
   await app.press('id:element-row-intro');
+  await openWords(app, 5000);
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   return app;
 }

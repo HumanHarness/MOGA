@@ -143,7 +143,7 @@ export function SelectionToolbar() {
     wide.set(w);
   });
   return (
-    <If when={(selection() || subject()) && !launching() && !settingsOpen() && !comparing()}>
+    <If when={((selection() && writing()) || subject()) && !launching() && !settingsOpen() && !comparing()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={float.onArea}>
         <View
           {...lift.props}
