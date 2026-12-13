@@ -14,12 +14,17 @@ const COL_GAP = 56;
 const ROW_GAP = 24;
 const PAD = 20;
 
-/** The boxes a group holds: those whose top left is inside it, each in the first group that holds it. */
-export function members(boxes: Box[], frames: Frame[]): Map<string, string> {
+/** The boxes a group holds: those its `<Frame>` names (`of`), or, for a frame given no `of`, those whose top left is
+ * inside it; each in the first group that holds it. */
+export function members(boxes: Box[], frames: GF[]): Map<string, string> {
   const of = new Map<string, string>();
-  for (const f of frames) for (const b of boxes) if (!of.has(b.id) && b.x >= f.x && b.y >= f.y && b.x < f.x + f.w && b.y < f.y + f.h) of.set(b.id, f.id);
+  for (const f of frames)
+    for (const b of boxes)
+      if (!of.has(b.id) && (f.of ? f.of.includes(b.id) : b.x >= f.x && b.y >= f.y && b.x < f.x + f.w && b.y < f.y + f.h)) of.set(b.id, f.id);
   return of;
 }
+/** A group as laid out: where it sits and how big, and what its `<Frame>` names, when it has one. */
+type GF = Frame & { of?: string[] };
 
 type Block = { id: string; w: number; h: number; y: number };
 
@@ -57,7 +62,7 @@ const edges = (wires: Wire[]) => wires.filter((w) => !w.through).map((w) => [w.f
 const topLeft = (xs: { x: number; y: number }[]) => ({ x: Math.min(...xs.map((b) => b.x)), y: Math.min(...xs.map((b) => b.y)) });
 
 /** The inside of one group laid out from its top left, and the group fitted round it. */
-function layOutGroup(f: Frame, inner: Box[], wires: Wire[], at: Record<string, At>): Frame {
+function layOutGroup(f: GF, inner: Box[], wires: Wire[], at: Record<string, At>): Frame {
   if (!inner.length) return f;
   const placed = columns(
     inner.map((b) => ({ id: b.id, w: BOX_W, h: boxHeight(b), y: b.y })),
@@ -71,7 +76,7 @@ function layOutGroup(f: Frame, inner: Box[], wires: Wire[], at: Record<string, A
 }
 
 /** Where every box and group goes. `picked`: a group's id (only its inside), node ids (only those), or null (all). */
-export function layOut(boxes: Box[], wires: Wire[], frames: Frame[], picked: { frame: string } | { nodes: string[] } | null): Laid {
+export function layOut(boxes: Box[], wires: Wire[], frames: GF[], picked: { frame: string } | { nodes: string[] } | null): Laid {
   const at: Record<string, At> = {};
   const of = members(boxes, frames);
   if (picked && 'frame' in picked) {

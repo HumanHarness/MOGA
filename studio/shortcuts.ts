@@ -276,6 +276,14 @@ export const ACTIONS: Action[] = [
     run: () => graphHere()?.layout(),
   },
   {
+    id: 'graph-note',
+    get label() {
+      return tr('graph.note_add');
+    },
+    keys: 'n',
+    run: () => graphHere()?.note(),
+  },
+  {
     id: 'graph-cut',
     get label() {
       return tr('graph.cut_tool');

@@ -7,14 +7,14 @@ import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { layOut } from './graph-layout';
 export { crossed } from './graph-layout';
-import { BOX_W, boxHeight, type LayerGraph, type Wire } from './graph-model';
+import { BOX_W, boxHeight, NOTE_H, NOTE_W, type LayerGraph, type Wire } from './graph-model';
 import type { ViewCtl } from './graph-surface';
 import { unlinkAsk } from './graph-gesture';
 import { editTsx, placeTsx, tsxState } from './tsx-open';
 import { findLayer } from './tsx-pick';
 
-/** What the graph under the pointer does for F and L; null when the pointer is elsewhere. */
-export type GraphHere = { fit: () => void; layout: () => void };
+/** What the graph under the pointer does for F, L and N; null when the pointer is elsewhere. */
+export type GraphHere = { fit: () => void; layout: () => void; note: () => void };
 export const graphHere = signal<GraphHere | null>(null);
 /** The tool the background drag uses: select (the default) or cut. */
 export const graphTool = scoped<'select' | 'cut'>('select');
@@ -26,6 +26,7 @@ export function fitView(ctl: ViewCtl, g: LayerGraph, only?: string[]) {
   const rects = [
     ...boxes.map((b) => ({ x: b.x, y: b.y, w: BOX_W, h: boxHeight(b) })),
     ...(only?.length ? [] : g.frames.map((f) => ({ x: f.x, y: f.y - 32, w: f.w, h: f.h + 32 }))),
+    ...(only?.length ? [] : g.notes.map((n) => ({ x: n.x, y: n.y, w: NOTE_W, h: NOTE_H }))),
   ];
   if (!rects.length) return;
   const x0 = Math.min(...rects.map((r) => r.x));
@@ -40,12 +41,29 @@ export function fitView(ctl: ViewCtl, g: LayerGraph, only?: string[]) {
   ctl.setPan({ x: x0 * z - Math.max(room, (width - (x1 - x0) * z) / 2), y: y0 * z - Math.max(room, (height - (y1 - y0) * z) / 2) });
 }
 
-/** L over the graph: laid out again (graph-layout.ts) and written with one place_nodes: every box, each group fitted. */
+/** L over the graph: laid out again (graph-layout.ts) and written with one place_nodes: every box, each group fitted,
+ * and each note put above the boxes it is about. */
 export function relayout(layer: TsxEl, g: LayerGraph, picked: { frame: string } | { nodes: string[] } | null) {
   const laid = layOut(g.boxes, g.wires, g.frames, picked);
-  const frame: FrameEdit[] = laid.frames.map((f) => ({ resize: f.id, w: f.w, h: f.h, x: f.x, y: f.y }));
-  if (!Object.keys(laid.at).length && !frame.length) return;
-  void placeTsx(layer.id, { at: laid.at, ...(frame.length ? { frame } : {}) });
+  const frame: FrameEdit[] = laid.frames.map((f) => {
+    const was = g.frames.find((x) => x.id === f.id);
+    return was && !was.placed ? { add: { id: f.id, title: was.title, x: f.x, y: f.y, w: f.w, h: f.h } } : { resize: f.id, w: f.w, h: f.h, x: f.x, y: f.y };
+  });
+  const at = { ...laid.at };
+  const where = (id: string) => at[id] ?? g.boxes.find((b) => b.id === id);
+  const stacked = new Map<string, number>();
+  for (const n of g.notes) {
+    const held = n.about.map((id) => ({ id, p: where(id) })).filter((x) => x.p && laid.at[x.id]);
+    if (!held.length) continue;
+    const key = n.about.join(',');
+    const k = stacked.get(key) ?? 0;
+    stacked.set(key, k + 1);
+    const x0 = Math.min(...held.map((x) => x.p!.x));
+    const x1 = Math.max(...held.map((x) => x.p!.x + BOX_W));
+    at[n.id] = { x: Math.max(0, (x0 + x1) / 2 - NOTE_W / 2), y: Math.max(0, Math.min(...held.map((x) => x.p!.y)) - (NOTE_H + 24) * (k + 1)) };
+  }
+  if (!Object.keys(at).length && !frame.length) return;
+  void placeTsx(layer.id, { at, ...(frame.length ? { frame } : {}) });
 }
 
 /** The cut tool's stroke let go: each wire it crossed cut in turn, against the file as each cut left it; a wire written

@@ -20,6 +20,7 @@ import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { COMP, controls, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
+import { addNote, aboutLines, noteLink, NoteView, notePicked } from './graph-note';
 import { crossed, cutWires, fitView, graphHere, graphTool, relayout, toggleCut, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
@@ -29,6 +30,8 @@ import type { Label } from '../ui/labels';
 import { ADD_ALONE, ADD_TAKING, linkAsk, movedTo, newId, STARTS, unlinkAsk, type Target } from './graph-gesture';
 import {
   BOX_W,
+  NOTE_H,
+  NOTE_W,
   boxHeight,
   extent,
   HEAD_H,
@@ -133,7 +136,20 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
         </Text>
         <If when={props.layer}>
           <Button size="sm" variant="text" icon="plus" label={tr('graph.add')} onPress={() => adding.set(!adding())} testID="graph-add" />
-          <IconButton size="sm" icon="square-dashed" label={tr('graph.frame_add')} onPress={() => addFrame(props.layer!, props.ctl)} testID="graph-frame-add" />
+          <IconButton
+            size="sm"
+            icon="square-dashed"
+            label={tr('graph.frame_add')}
+            onPress={() => void addFrame(props.layer!, props.ctl)}
+            testID="graph-frame-add"
+          />
+          <IconButton
+            size="sm"
+            icon="sticky-note"
+            label={tr('graph.note_add')}
+            onPress={() => void addNote(props.layer!, pickedNode(pick()))}
+            testID="graph-note-add"
+          />
           <IconButton
             size="sm"
             icon="scissors"
@@ -238,19 +254,22 @@ async function cut(layer: TsxEl, p: TsxPick) {
 }
 const tsxStateSay = (why: string) => graphSaid.set(why);
 
-/** A frame drawn around the box picked, or at the top left of what is in view. */
-function addFrame(layer: TsxEl, ctl: ViewCtl) {
+/** A frame drawn around the box picked (a `<Frame>` holding it, written just above it in the TSX), or an empty one at
+ * the top left of what is in view; then where it sits, so it is drawn where it was made. */
+async function addFrame(layer: TsxEl, ctl: ViewCtl) {
   const g = layerGraph(layer, placesFor(placesNow(), layer.id));
   const id = newId(
-    'Frame',
-    g.frames.map((f) => f.id),
+    'frame',
+    layer.children.map((c) => c.id),
   );
   const b = g.boxes.find((x) => x.id === pickedNode(tsxPick()));
-  const fr: Frame = b
-    ? { id, x: b.x - 20, y: b.y - 20, w: BOX_W + 40, h: boxHeight(b) + 40, title: tr('graph.frame_title') }
-    : { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24 + FRAME_HEAD, w: 320, h: 200, title: tr('graph.frame_title') };
+  const title = tr('graph.frame_title');
+  const attrs: Record<string, string> = { title: JSON.stringify(title), of: b ? `{[ref(${JSON.stringify(b.id)})]}` : '{[]}' };
   framePicked.set(`${layer.id}/${id}`);
-  void placeTsx(layer.id, { at: unplaced(layer), frame: { add: { ...fr, x: Math.max(0, fr.x), y: Math.max(0, fr.y) } } });
+  if (!(await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: 'Frame', attrs } } }))) return;
+  if (b) return;
+  const fr: Frame = { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24 + FRAME_HEAD, w: 320, h: 200, title };
+  void placeTsx(layer.id, { at: unplaced(layer), frame: { add: fr } });
 }
 
 /** F and L for one layer's graph: fit it into view (the node picked, when one is), and lay it out again (the group
@@ -264,6 +283,7 @@ function toolsFor(layer: TsxEl, ctl: ViewCtl): GraphHere {
   return {
     fit: () => fitView(ctl, g(), pickedNode(tsxPick()) ? [pickedNode(tsxPick())!] : undefined),
     layout: () => relayout(layer, g(), frame() ? { frame: frame()! } : null),
+    note: () => void addNote(layer, pickedNode(tsxPick())),
   };
 }
 
@@ -291,18 +311,20 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
     const g = placed();
     const fr = g.frames.map((f) => frameDrafts()[`${id()}/${f.id}`] ?? { ...f, dx: 0, dy: 0 });
     const shifted = (b: Box): XY => {
-      for (const f of fr) {
-        const was = g.frames.find((x) => x.id === f.id)!;
-        if ((f.dx || f.dy) && b.x >= was.x && b.y >= was.y && b.x < was.x + was.w && b.y < was.y + was.h) return { x: b.x + f.dx, y: b.y + f.dy };
-      }
+      for (const f of fr) if ((f.dx || f.dy) && f.of.includes(b.id)) return { x: b.x + f.dx, y: b.y + f.dy };
       return b;
     };
-    return { ...g, frames: fr, boxes: g.boxes.map((b) => ({ ...b, ...(placeDraft(id(), b.id) ?? shifted(b)) })) };
+    return {
+      ...g,
+      frames: fr,
+      boxes: g.boxes.map((b) => ({ ...b, ...(placeDraft(id(), b.id) ?? shifted(b)) })),
+      notes: g.notes.map((n) => ({ ...n, ...placeDraft(id(), n.id) })),
+    };
   };
   const byId = () => new Map(graph().boxes.map((b) => [b.id, b]));
   const size = () =>
     extent(
-      graph().boxes.map((b) => ({ x: b.x, y: b.y, h: boxHeight(b) })),
+      [...graph().boxes.map((b) => ({ x: b.x, y: b.y, h: boxHeight(b) })), ...graph().notes.map((n) => ({ x: n.x + NOTE_W - BOX_W, y: n.y, h: NOTE_H }))],
       graph().frames,
     );
   const pick = () => tsxPick();
@@ -353,19 +375,25 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             const w = nearestWire(curves(), at.x, at.y);
             graphSaid.set(null);
             framePicked.set(null);
+            notePicked.set(null);
             pickTsx(w ? { kind: 'wire', layer: id(), from: w.wire.from, to: w.wire.to, port: w.wire.port } : { kind: 'layer', layer: id() });
           }}
         >
           {/* in a view of their own, so a frame drawn after the boxes still lies under them */}
           <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
             <Each of={graph().frames} key={(f) => f.id}>
-              {(f) => <FrameView frame={f()} layer={props.layer} ctl={props.ctl} />}
+              {(f) => <FrameView part="under" frame={f()} layer={props.layer} ctl={props.ctl} at={(n) => placed().boxes.find((b) => b.id === n)} />}
             </Each>
           </View>
           <Canvas
             class="absolute inset-0"
             style={{ pointerEvents: 'none' }}
-            draw={(cx) => drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine())}
+            draw={(cx) =>
+              drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), [
+                ...aboutLines(graph().notes, byId()),
+                ...(noteLink()?.layer === id() ? [{ a: noteLink()!.a, b: noteLink()!.at }] : []),
+              ])
+            }
             testID="graph-wires"
           />
           {/* each wire, as an empty view at its middle: its words for screen readers, its testID for tests */}
@@ -389,6 +417,22 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
                 ctl={props.ctl}
                 picked={pickedNode(pick()) === b().id}
                 mark={marks()?.get(b().id) ?? null}
+              />
+            )}
+          </Each>
+          <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
+            <Each of={graph().frames} key={(f) => f.id}>
+              {(f) => <FrameView part="over" frame={f()} layer={props.layer} ctl={props.ctl} at={(n) => placed().boxes.find((b) => b.id === n)} />}
+            </Each>
+          </View>
+          <Each of={graph().notes} key={(n) => n.id}>
+            {(n) => (
+              <NoteView
+                note={n()}
+                shown={() => placed().notes.find((x) => x.id === n().id) ?? n()}
+                layer={props.layer}
+                ctl={props.ctl}
+                boxes={() => graph().boxes}
               />
             )}
           </Each>
@@ -491,6 +535,7 @@ function NodeBox(props: {
           if (move.moved()) return;
           graphSaid.set(null);
           framePicked.set(null);
+          notePicked.set(null);
           pickTsx({ kind: 'node', layer: layer(), node: b().id });
           reveal(layer(), b().id);
         }}
@@ -643,7 +688,18 @@ function ghostOf(l: LinkDraft | null, boxes: Map<string, Box>): Ghost | null {
   return { a: portAt(from, null), b: l.at, ok: l.ask ? 'edit' in l.ask : null };
 }
 
-function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null, stroke: XY[] | null) {
+function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null, stroke: XY[] | null, about: { a: XY; b: XY }[]) {
+  // each note's dashed line to the boxes it is about
+  cx.strokeStyle = token('label-amber') as string;
+  cx.lineWidth = 1.5;
+  cx.setLineDash([4, 4]);
+  for (const l of about) {
+    cx.beginPath();
+    cx.moveTo(l.a.x, l.a.y);
+    cx.lineTo(l.b.x, l.b.y);
+    cx.stroke();
+  }
+  cx.setLineDash([]);
   for (const c of curves) {
     const on = isWire(pick, c.wire) || (pick.kind === 'node' && (pick.node === c.wire.from || pick.node === c.wire.to));
     const [p0, p1, p2, p3] = controls(c);

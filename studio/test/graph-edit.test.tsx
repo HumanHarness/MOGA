@@ -161,7 +161,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => app.texts().includes('100%'));
 
     // the composition's graph: a wire from title's dot let go on dots asks parent or matte; parent sends one
-    // set_tsx_attr (the ops thread's; until it is on the server, the file refuses it and says why)
+    // set_tsx_attr, and the reference is drawn; picked and cut, it is taken away again (the file as it was)
     await app.press('id:graph-crumb-comp');
     await app.waitFor('id:graph-layer-title');
     const attrs0 = sent(app, 'set_tsx_attr');
@@ -175,6 +175,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:graph-comp-set-parent');
     await app.waitUntil(() => sent(app, 'set_tsx_attr') > attrs0);
     expect(app.shows('id:graph-comp-choice')).toBe(false);
-    await app.wait(800);
+    await app.waitFor('id:graph-ref-title-dots-parent');
+    await app.wait(400);
     await app.screenshot(out(`graph-edit-comp-sent-${colorScheme}`));
+    const r = centre(app, 'id:graph-ref-title-dots-parent');
+    const cs = app.layout('id:graph-surface')!;
+    await app.press('id:graph-surface', { position: { x: r.x - cs.x, y: r.y - cs.y } });
+    await app.waitFor('id:graph-ref-title-dots-parent-picked');
+    await app.press('id:graph-comp-unlink');
+    await app.waitUntil(() => !app.shows('id:graph-ref-title-dots-parent') && !app.shows('id:graph-ref-title-dots-parent-picked'));
+    expect(sent(app, 'set_tsx_attr') - attrs0).toBe(2);
   });

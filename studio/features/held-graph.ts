@@ -54,9 +54,6 @@ export const cancelPlace = (a: Adapter) => held().cancel(a.key);
  * or frame written, so the layout a person sees is the one kept. */
 export function unplaced(layer: TsxEl): Record<string, At> {
   const p = placesFor(tsxState().places, layer.id);
-  return Object.fromEntries(
-    layerGraph(layer, p)
-      .boxes.filter((b) => !p?.nodes[b.id])
-      .map((b) => [b.id, { x: b.x, y: b.y }]),
-  );
+  const g = layerGraph(layer, p);
+  return Object.fromEntries([...g.boxes.filter((b) => !p?.nodes[b.id]), ...g.notes.filter((n) => !n.placed)].map((b) => [b.id, { x: b.x, y: b.y }]));
 }

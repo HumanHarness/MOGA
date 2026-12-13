@@ -3,7 +3,7 @@
 // layer, the references that cross layers). Nothing here is drawn or written: graph-view.tsx draws it, and every write
 // goes through core/node-edits.ts and place_nodes.
 import type { GraphFile, LayerPlaces } from '../../core/node-places.ts';
-import { graphOf, isEffect, isPath, isPoints, refsOf, stateOf, takesAny, takesIn, type Graph, type NodeState } from '../../core/node-edits.ts';
+import { aboutOf, graphOf, isEffect, isNote, isPath, isPoints, refsOf, stateOf, takesAny, takesIn, type Graph, type NodeState } from '../../core/node-edits.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 
 /** What a wire carries, and the colour of the ports that take it (nodes.md §4). */
@@ -27,7 +27,12 @@ export type Box = {
   y: number;
 };
 export type Wire = { from: string; to: string; port: string; through: boolean };
-export type LayerGraph = { layer: string; boxes: Box[]; wires: Wire[]; frames: LayerPlaces['frames'] };
+/** A `<Note>` in the layer: its text, the boxes it is about, and where it sits (graph.json's place, else above them). */
+export type NoteBox = { id: string; text: string; about: string[]; x: number; y: number; placed: boolean };
+/** A `<Frame>` in the layer: its title and the boxes it holds (`of`), where it sits and how big (graph.json's frame by
+ * its id, else fitted round what it holds). `placed`: graph.json has it. */
+export type GraphFrame = { id: string; title: string; of: string[]; x: number; y: number; w: number; h: number; placed: boolean };
+export type LayerGraph = { layer: string; boxes: Box[]; wires: Wire[]; frames: GraphFrame[]; notes: NoteBox[] };
 
 /** A box's width, its header's height and a row's: the wires' ends and the canvas size are worked out from them. */
 export const BOX_W = 208;
@@ -74,6 +79,7 @@ export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph
   const boxes: Box[] = [];
   const wires: Wire[] = [];
   for (const c of layer.children) {
+    if (isNote(c)) continue;
     const ports: Port[] = [];
     const values: BoxValue[] = [];
     for (const [name, src] of Object.entries(c.attrs)) {
@@ -106,7 +112,71 @@ export function layerGraph(layer: TsxEl, places: LayerPlaces | null): LayerGraph
     });
   }
   placeRest(g, boxes);
-  return { layer: layer.id, boxes, wires, frames: places?.frames ?? [] };
+  return { layer: layer.id, boxes, wires, frames: framesOf(layer, boxes, places), notes: notesOf(layer, boxes, have) };
+}
+
+/** Room round what a frame holds, and the note's size. */
+export const FRAME_PAD = 20;
+export const NOTE_W = 220;
+export const NOTE_H = 88;
+
+/** The layer's frames: each `<Frame>` where graph.json has it, or fitted round the boxes it holds. */
+function framesOf(layer: TsxEl, boxes: Box[], places: LayerPlaces | null): GraphFrame[] {
+  return layer.children
+    .filter((c) => c.tag === 'Frame')
+    .map((c) => {
+      const of = aboutOf(c);
+      const title = unquote(c.attrs.title) ?? c.id;
+      const kept = places?.frames.find((f) => f.id === c.id);
+      if (kept) return { id: c.id, title, of, x: kept.x, y: kept.y, w: kept.w, h: kept.h, placed: true };
+      const held = boxes.filter((b) => of.includes(b.id));
+      if (!held.length) return { id: c.id, title, of, x: 40, y: 40, w: 320, h: 200, placed: false };
+      const x = Math.min(...held.map((b) => b.x)) - FRAME_PAD;
+      const y = Math.min(...held.map((b) => b.y)) - FRAME_PAD;
+      const w = Math.max(...held.map((b) => b.x + BOX_W)) + FRAME_PAD - x;
+      const h = Math.max(...held.map((b) => b.y + boxHeight(b))) + FRAME_PAD - y;
+      return { id: c.id, title, of, x, y, w, h, placed: false };
+    });
+}
+
+/** The layer's notes: each `<Note>` where graph.json has it, or above the boxes it is about (stacked when several are
+ * about the same), or right of everything when it is about none. */
+function notesOf(layer: TsxEl, boxes: Box[], have: Record<string, { x: number; y: number }>): NoteBox[] {
+  const right = Math.max(40, ...boxes.map((b) => b.x + BOX_W + 48));
+  let free = 24;
+  const above = new Map<string, number>();
+  return layer.children
+    .filter((c) => c.tag === 'Note')
+    .map((c) => {
+      const about = aboutOf(c);
+      const text = unquote(c.attrs.text) ?? '';
+      const at = have[c.id];
+      if (at) return { id: c.id, text, about, x: at.x, y: at.y, placed: true };
+      const held = boxes.filter((b) => about.includes(b.id));
+      if (!held.length) {
+        free += NOTE_H + 16;
+        return { id: c.id, text, about, x: right, y: free - NOTE_H - 16, placed: false };
+      }
+      const key = about.join(',');
+      const n = above.get(key) ?? 0;
+      above.set(key, n + 1);
+      const x = (Math.min(...held.map((b) => b.x)) + Math.max(...held.map((b) => b.x + BOX_W))) / 2 - NOTE_W / 2;
+      const top = Math.min(...held.map((b) => b.y));
+      const y = top - (NOTE_H + 24) * (n + 1);
+      // above them when there is room, else under the lowest box in the note's way
+      if (y >= 0) return { id: c.id, text, about, x: Math.max(0, x), y, placed: false };
+      const nx = Math.max(0, x);
+      const below = Math.max(...boxes.filter((b) => b.x < nx + NOTE_W && b.x + BOX_W > nx).map((b) => b.y + boxHeight(b)), top);
+      return { id: c.id, text, about, x: nx, y: below + 24 + (NOTE_H + 16) * n, placed: false };
+    });
+}
+
+/** An attribute's text: a string literal's, or a template literal's (`{`…`}`), or undefined. */
+export function unquote(src: string | undefined): string | undefined {
+  if (src === undefined) return undefined;
+  const s = src.trim();
+  const m = /^"([\s\S]*)"$/.exec(s) ?? /^\{\s*`([\s\S]*)`\s*\}$/.exec(s) ?? /^\{\s*"([\s\S]*)"\s*\}$/.exec(s);
+  return m ? m[1] : s;
 }
 
 const COL = 248;
@@ -187,7 +257,7 @@ export type CompGraph = { boxes: CompBox[]; wires: CompWire[] };
 /** The layers of a composition: its root's elements, a `<Group>` (a timeline folder) opened, since the graph shows data,
  * not folders. */
 export function compLayers(tree: TsxTree): TsxEl[] {
-  const open = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Group' ? open(e.children) : [e]));
+  const open = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Group' ? open(e.children) : isNote(e) ? [] : [e]));
   return open(tree.root[0]?.children ?? []);
 }
 
