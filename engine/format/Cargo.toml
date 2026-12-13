@@ -5,7 +5,6 @@ edition = "2024"
 publish = false
 description = "MOGA's TSX format without a GPU: a file read into the tree live sync carries, printed back canonically, and checked. Builds to wasm32 for the web version."
 
-
 [lib]
 crate-type = ["rlib", "cdylib"]
 

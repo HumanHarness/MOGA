@@ -31,11 +31,15 @@ const cargoHome = process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo');
 // read, print and check only (no `compile`, so no geometry or shader code), with the bindings; run in engine/format so
 // its rust-toolchain.toml picks the Rust, in engine/'s workspace (its lock and target, the format-wasm profile)
 const ENGINE = path.dirname(CRATE);
-execFileSync('cargo', ['build', '-p', 'moga-format', '--lib', '--profile', 'format-wasm', '--target', 'wasm32-unknown-unknown', '--no-default-features', '--features', 'wasm'], {
-  cwd: CRATE,
-  stdio: 'inherit',
-  env: { ...process.env, RUSTFLAGS: `--remap-path-prefix=${cargoHome}=/cargo --remap-path-prefix=${ENGINE}=/engine` },
-});
+execFileSync(
+  'cargo',
+  ['build', '-p', 'moga-format', '--lib', '--profile', 'format-wasm', '--target', 'wasm32-unknown-unknown', '--no-default-features', '--features', 'wasm'],
+  {
+    cwd: CRATE,
+    stdio: 'inherit',
+    env: { ...process.env, RUSTFLAGS: `--remap-path-prefix=${cargoHome}=/cargo --remap-path-prefix=${ENGINE}=/engine` },
+  },
+);
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
 execFileSync(
   'wasm-bindgen',
