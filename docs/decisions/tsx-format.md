@@ -163,7 +163,7 @@ and it has the transform, effects and timing of any pixel layer. Each frame the 
 ([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). Checking stops at the element: its id, its
 `src` as a project path, its parameters as literals or expressions of `t`. Until the plugin draws live, the engine
 shows the frames the outside renderer baked for it: `frames` names them with `{n}` for the frame number (five digits),
-and at the element's own time it shows frame n as a picture (`engine/src/format.rs` `Kind::Html`).
+and at the element's own time it shows frame n as a picture (`engine/format/src/format.rs` `Kind::Html`).
 
 <a id="ids"></a>
 
@@ -191,7 +191,7 @@ and at the element's own time it shows frame n as a picture (`engine/src/format.
   not imported by name), and the project is the nearest folder up from the file with a `moga.json`. A name that
   `moga.json` does not name and whose copy is not there is `unknown-package`, with the command that adds it
   (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
-  other relatively (`engine/src/format.rs` `imports`). A package is still a copy, pinned by its hash
+  other relatively (`engine/format/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it.
 - **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
   hash and its record stay in `library/media.json` as today.
@@ -222,7 +222,7 @@ and at the element's own time it shows frame n as a picture (`engine/src/format.
 
 One checker, the engine's (Rust, the same natively, in Wasm and behind MCP): `moga check [files] [--json]`, the MCP
 operation `check_source`, and every operation that writes a TSX file. Each finding is the diagnostic the engine already
-writes (`engine/src/format.rs` `Diagnostic`):
+writes (`engine/format/src/format.rs` `Diagnostic`):
 
 ```json
 {
@@ -396,7 +396,7 @@ _Decided 2026-12-13 by VeReach._ A project's source has three forms, and each bo
    order) is the contract. It is lossless (printed, it is the same file), versioned with the file's `"format"`, and the
    one form that is stable outside the engine: sync, the room, MCP, `@moga/format`'s types, lint and every outside tool
    read and write it. A change to its shape is a change of format version.
-3. **The engine's `Comp`** (`engine/src/format.rs`) is what the tree compiles to: expressions as stack programs,
+3. **The engine's `Comp`** (`engine/format/src/format.rs`) is what the tree compiles to: expressions as stack programs,
    components placed, defaults filled, runtime caches. It is private to the engine and changes whenever the engine
    needs it to; nothing outside the engine keeps it, syncs it or depends on its shape. It loses what a person wrote
    (comments, an expression as written), so nothing is ever printed back from it. A read-only dump of it for debugging

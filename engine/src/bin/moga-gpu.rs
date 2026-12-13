@@ -4,7 +4,7 @@
 //!   moga-gpu --frames out/frames.jsonl --faces out/fonts/faces.json [--out dir] [--repeat N] [--json] [--no-device-fonts]
 //!   moga-gpu --source film.tsx [--from 0 --to 119] [--step 2] [--check] …
 //!
-//! `--source` compiles MOGA's source format (engine/src/format.rs) and samples its frames in process, with no display
+//! `--source` compiles MOGA's source format (engine/format/src/format.rs) and samples its frames in process, with no display
 //! list in between; `--check` only prints its diagnostics, as JSON, and exits 2 when there are errors; `--items` prints
 //! each frame's display list, one line a frame, and draws nothing (to compare two sources that should draw the same).
 //!

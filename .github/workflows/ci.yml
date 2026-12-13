@@ -93,8 +93,8 @@ jobs:
         with:
           path: |
             ~/.cargo/registry
-            engine/format/target
-          key: format-${{ runner.os }}-${{ hashFiles('engine/format/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
+            engine/target
+          key: format-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/format/rust-toolchain.toml') }}
       - run: pnpm test:format
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;

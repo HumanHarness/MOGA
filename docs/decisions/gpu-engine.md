@@ -654,7 +654,7 @@ expression, or a colour (straight sRGB 0–1, or a choice between colours: `cond
 `uOrigin={[x, y]}` (each number its own value), and an array's element i from `name_i`. Floats, vectors and ints only;
 no textures yet.
 
-`engine/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
+`engine/format/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it
 with naga (wgpu's own shader compiler), so a shader that does not compile is a diagnostic when the source compiles,
 never a lost device. naga writes it out as WGSL. Each frame it draws into a texture of its own (kept while its size
 holds), at `resolution` of the pixels the box covers, and that texture is laid down as a picture: placed, turned,
@@ -754,7 +754,7 @@ keeping their own frames, `scaleX`/`scaleY`, lines in depth (`<Path points>`).
    instead of per-frame keys.
 6. **Engine built-ins from the coverage plan:** glow, lens blur (beyond the Gaussian), colour management, particles,
    tracking, optical flow.
-7. **Folding in:** switch format.rs to `engine/src/eval` (keys, eases); fold the backend-independent parts of
+7. **Folding in:** switch format.rs to `engine/format/src/eval` (keys, eases); fold the backend-independent parts of
    render-graph.md (plan per composition, layer order, adjustments, depth runs, per-frame cache, key oracle) into this
    document and the Rust compile step.
 8. **Syncing TSX projects in the cloud, edit by edit (required for 1.0).** Today's live sync (docs/decisions/sync.md, core/sync-patch.ts)

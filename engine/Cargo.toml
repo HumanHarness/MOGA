@@ -6,6 +6,8 @@ publish = false
 description = "Prototype: MOGA's frames drawn by its own wgpu pipelines, natively and in the browser over WebGPU."
 
 [workspace]
+# the TSX format, compiled and checked with no GPU (engine/format): this crate paints what it compiles
+members = ["format"]
 
 [lib]
 crate-type = ["rlib", "cdylib"]
@@ -20,6 +22,7 @@ cef = ["dep:cef"]
 libav = ["dep:ffmpeg-sys-next"]
 
 [dependencies]
+moga-format = { path = "format" }
 # wgpu 29: the version nsh-gpu 0.9 draws its GPU views with, so the engine can share the Studio's device
 wgpu = "29"
 bytemuck = { version = "1", features = ["derive"] }
@@ -173,6 +176,14 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas"] }
 console_error_panic_hook = "0.1"
+
+# the TSX format's Wasm for TypeScript (scripts/format-wasm.ts): small over fast, as it only reads and prints files
+[profile.format-wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
 
 [profile.release]
 debug = false

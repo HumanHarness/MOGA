@@ -3,7 +3,7 @@
 // each node names the nodes it takes, each written above it, and `<Output in={ref(..)}>` names what the layer shows.
 // Every write here keeps that true and writes each wire it makes where the file shows it: a node added goes into
 // Draw's list, a node taken by another leaves it, a node no longer taken goes back. A write lint would refuse is
-// refused here, with the reason, and changes nothing. The engine reads the same rules (engine/src/format.rs `drawn`,
+// refused here, with the reason, and changes nothing. The engine reads the same rules (engine/format/src/format.rs `drawn`,
 // `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
 
 import { canonValue, type TsxEl } from './tsx-tree.ts';

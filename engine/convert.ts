@@ -53,7 +53,7 @@ const project = new Project(dir);
 const top = project.compiled({ composition });
 if (values.tune) tuneIn(top, JSON.parse(values.tune) as Record<string, Record<string, unknown>>);
 const theme = values.theme ?? top.meta.theme ?? 'light';
-// the colour tokens the engine knows (M3 Expressive's, engine/src/eval/tokens.rs), in this film's scheme
+// the colour tokens the engine knows (M3 Expressive's, engine/format/src/eval/tokens.rs), in this film's scheme
 const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
   seed: top.meta.seed,
   variant: top.meta.variant,

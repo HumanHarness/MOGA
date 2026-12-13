@@ -1,5 +1,5 @@
 // A converted element's keys as its author wrote them: each of a 0.x layer's segments (start, target, ease) becomes
-// the 1.0 keys that draw it (engine/src/eval/keys.rs: a key pins its value at its time, the segment into it eases as
+// the 1.0 keys that draw it (engine/format/src/eval/keys.rs: a key pins its value at its time, the segment into it eases as
 // the key says), with the ease kept as written: a spring or bezier token stays a token, a felt spring stays
 // { bounce, duration }, a named curve keeps its name. So a converted film stays editable on the timeline instead of
 // being a key on every few frames.
@@ -13,7 +13,7 @@ import type { Compiled, CompiledLayer, EaseSpec, Segment } from '../core/types.t
 /** A key as the engine reads it: time, value, and how the segment into it goes (null: linear). */
 export type Key = { at: number; value: number; ease: EaseSpec | null; written: string };
 
-/** The value of keys at t, in 1.0's model (engine/src/eval/keys.rs sample, for the eases written here). */
+/** The value of keys at t, in 1.0's model (engine/format/src/eval/keys.rs sample, for the eases written here). */
 export function sampleKeys(keys: Key[], t: number): number {
   const first = keys[0];
   if (!first) return 0;
