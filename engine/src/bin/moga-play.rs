@@ -189,7 +189,7 @@ impl App {
         let painter = &mut self.painter;
         let mut frame = self
             .comp
-            .frame_with(t, &mut |item| painter.measure(item, None));
+            .frame_with(t, &mut |item, span| painter.laid(item, span, None));
         // drawn at the window's size: the composition scaled to fit
         let k = (r.config.width as f64 / frame.width).min(r.config.height as f64 / frame.height);
         frame.items.insert(
@@ -217,10 +217,10 @@ impl App {
             let at = (t + PREROLL) % self.comp.duration.max(1e-3);
             let comp = &self.comp;
             let painter = &mut self.painter;
-            let soon = comp.frame_with(at, &mut |item| painter.measure(item, None));
+            let soon = comp.frame_with(at, &mut |item, span| painter.laid(item, span, None));
             // from each cut's first frame, though the sample may land well past it
             painter.preroll_from(t, at, &soon, |p, s| {
-                comp.frame_with(s, &mut |item| p.measure(item, None))
+                comp.frame_with(s, &mut |item, span| p.laid(item, span, None))
             });
         }
         let sample_ms = now.elapsed().as_secs_f64() * 1e3;

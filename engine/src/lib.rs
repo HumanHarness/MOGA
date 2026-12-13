@@ -1100,6 +1100,19 @@ impl Painter {
     /// A text's size as [`Painter::paint`] would lay it out: what a `<Row>` and `size()` place by
     /// ([`crate::format::Comp::frame_with`]). Zero for anything else.
     pub fn measure(&mut self, item: &Item, locale: Option<&str>) -> [f64; 2] {
+        let [w, h, ..] = self.laid(item, None, locale);
+        [w, h]
+    }
+
+    /// As [`Painter::measure`] ([w, h, 0, 0]), or with a run of the text (bytes from, to): its box on the line it
+    /// starts on, [x, y, w, h] from the text box's top left, as a browser gives an inline span's `offsetLeft` …
+    /// (`spanOf("line", …)`). Zero when the run is not in it.
+    pub fn laid(
+        &mut self,
+        item: &Item,
+        span: Option<[usize; 2]>,
+        locale: Option<&str>,
+    ) -> [f64; 4] {
         let Item::Text {
             text,
             family,
@@ -1121,7 +1134,7 @@ impl Painter {
             ..
         } = item
         else {
-            return [0.0, 0.0];
+            return [0.0; 4];
         };
         let s = TextStyle {
             text,
@@ -1163,8 +1176,46 @@ impl Painter {
             }
             _ => text.as_str(),
         };
-        let (_, w, h, _) = self.lay_out(&s, shown, &[]);
-        [w, h]
+        let Some([a, b]) = span else {
+            let (_, w, h, _) = self.lay_out(&s, shown, &[]);
+            return [w, h, 0.0, 0.0];
+        };
+        let (layout, box_w, _, alignment) = self.lay_out(&s, text, &[]);
+        let range = a..b.max(a + 1);
+        for line in layout.lines() {
+            let lw = (line.metrics().advance - line.metrics().hanging_advance) as f64;
+            let first = line.items().find_map(|i| match i {
+                PositionedLayoutItem::GlyphRun(g) => Some(g.offset() as f64),
+                _ => None,
+            });
+            let dx = match alignment {
+                Alignment::Left => 0.0,
+                Alignment::Right => box_w - lw,
+                _ => (box_w - lw) / 2.0,
+            } - first.unwrap_or(0.0);
+            let (mut x0, mut x1, mut foot, mut head) = (f64::MAX, f64::MIN, 0.0f64, f64::MAX);
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(run) = item else {
+                    continue;
+                };
+                let r = run.run();
+                let mut x = run.offset() as f64 + dx;
+                for c in r.visual_clusters() {
+                    let adv = c.advance() as f64;
+                    if range.contains(&c.text_range().start) {
+                        x0 = x0.min(x);
+                        x1 = x1.max(x + adv);
+                        foot = foot.max(run.baseline() as f64 + r.font_metrics().descent as f64);
+                        head = head.min(run.baseline() as f64 - r.font_metrics().ascent as f64);
+                    }
+                    x += adv;
+                }
+            }
+            if x1 > x0 {
+                return [x0, head, x1 - x0, foot - head];
+            }
+        }
+        [0.0; 4]
     }
 
     /// Lays out a text as the stage's `.layer.text` lays it out and adds each glyph as a filled outline.
@@ -2145,5 +2196,42 @@ mod tests {
             let f = clip_band(&mut segs, f, m, 20.0, 30.0);
             assert!(area(&segs[f.0 as usize..]).abs() < 1e-3 * k);
         }
+    }
+}
+
+#[cfg(test)]
+mod span_tests {
+    use super::*;
+
+    #[test]
+    fn a_runs_box_is_on_its_line_after_the_text_before_it() {
+        let src = r##"export default (<Composition id="t" width={400} height={400} fps={10} duration={1}><Text id="line" text={"mark one mark"} size={40} /></Composition>);"##;
+        let out = crate::format::compile(src);
+        let comp = out.comp.unwrap();
+        let item = comp
+            .frame(0.0)
+            .items
+            .into_iter()
+            .find(|i| matches!(i, Item::Text { .. }))
+            .unwrap();
+        // the machine's own faces: the repository carries none
+        let mut p = Painter::new(true);
+        let [w, h, ..] = p.laid(&item, None, None);
+        if w == 0.0 {
+            eprintln!("no font on this machine to lay a text out with");
+            return;
+        }
+        let a = p.laid(&item, Some([0, 4]), None);
+        let b = p.laid(&item, Some([9, 13]), None);
+        assert!(w > 0.0 && h > 0.0);
+        // the same word twice: the same width, the second further along the line, both on it
+        assert!((a[2] - b[2]).abs() < 0.5 && a[2] > 10.0, "{a:?} {b:?}");
+        assert!(b[0] > a[0] + a[2], "{a:?} {b:?}");
+        // its content area (ascent to descent), which may stand a little past a tight line box, as a browser's does
+        assert!(
+            a[1].abs() < 0.1 * 40.0 && (a[1] + a[3] - h).abs() < 0.1 * 40.0,
+            "{a:?} {h}"
+        );
+        assert!((b[0] + b[2] - w).abs() < 1.0, "{b:?} {w}");
     }
 }
