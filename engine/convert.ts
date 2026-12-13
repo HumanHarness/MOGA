@@ -20,6 +20,13 @@ import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
+import {
+  alpha as iuAlpha,
+  bezier as iuBezier,
+  palette as iuPalette,
+  rows,
+  type Palette as IuPalette,
+} from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
 
 const { values, positionals } = parseArgs({
@@ -919,11 +926,21 @@ const renamed: Record<string, Record<string, string>> = {
   'url-reveal': { start: 'delay' },
   'kinetic-line': { start: 'delay' },
   'stagger-list': { start: 'delay' },
+  // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
+  'section-head': { scale: 'zoom' },
+  'spec-table': { scale: 'zoom', step: 'pace' },
+  'record-list': { scale: 'zoom', step: 'pace' },
+  'boot-readout': { scale: 'zoom', step: 'pace' },
+  'ledger-table': { scale: 'zoom' },
+  'curve-plot': { step: 'pace' },
+  'ticker-band': { speed: 'pace' },
 };
 /** A prop the component's TSX takes as another value (given or not: the prop, else undefined): an accent named by its
  * role, as the colour token it is; null leaves the TSX's default (an empty logo-draw mark is its built-in one). */
 const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unknown) => string | null>> = {
   'lower-third': { accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`) },
+  // a picture the project names, from where the converted file is
+  'screen-card': { src: (v) => (v == null ? null : v ? media(String(v)) : '') },
   'logo-draw': { d: (v) => String(v ?? '').trim() || null },
   // the set a scramble cycles through, by the stage's name for it (auto: CJK for a Chinese line), and the font by the
   // engine's name
@@ -1028,6 +1045,253 @@ const GLYPH_SETS: Record<string, string> = {
 /** A component sized by its own box rather than scaled from 1080p: its TSX takes the box as `boxW` × `boxH`. */
 const boxed = new Set(['stat-tile', 'stagger-list']);
 
+/** @moga/industrial-ui's components (examples/industrial-ui): their colours are the pack's palette for the
+ * instance's `theme` (auto follows the film: light-dark), `accent` and `paper`, worked out here and passed as colour
+ * parameters, since a TSX colour cannot yet be chosen by a string parameter. Each component declares the ones it uses. */
+const industrialUi = new Set([
+  'big-word',
+  'boot-readout',
+  'chip-grid',
+  'curve-plot',
+  'cut-button',
+  'hud-chrome',
+  'ledger-table',
+  'outline-word',
+  'record-list',
+  'screen-card',
+  'section-head',
+  'shutter-wipe',
+  'spec-table',
+  'swatch-row',
+  'terminal-card',
+  'ticker-band',
+  'wide-title',
+]);
+/** A picture's size in pixels from its header (PNG, JPEG, WebP), or null. */
+function pictureSize(file: string): { w: number; h: number } | null {
+  let b: Buffer;
+  try {
+    b = fs.readFileSync(file);
+  } catch {
+    return null;
+  }
+  if (b.readUInt32BE(0) === 0x89504e47) return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') {
+    const kind = b.toString('ascii', 12, 16);
+    if (kind === 'VP8X') return { w: 1 + b.readUIntLE(24, 3), h: 1 + b.readUIntLE(27, 3) };
+    if (kind === 'VP8L') {
+      const v = b.readUInt32LE(21);
+      return { w: (v & 0x3fff) + 1, h: ((v >> 14) & 0x3fff) + 1 };
+    }
+    return { w: b.readUInt16LE(26) & 0x3fff, h: b.readUInt16LE(28) & 0x3fff };
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 9 < b.length;) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1]!;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+
+/** industrial-ui's props that are lists written as one string, as the lists its TSX takes. */
+function industrialLists(tag: string, a: (k: string) => unknown): Record<string, string[]> {
+  // big-word: its word a character at a time
+  if (tag === 'big-word') return { letters: [...String(a('word') ?? 'MOTION')] };
+  // chip-grid: its tiles, `no|label` a row
+  if (tag === 'chip-grid') {
+    const r = rows(String(a('tiles') ?? schemaDefault(tag, 'tiles') ?? ''));
+    return { numbers: r.map((x) => x[0] ?? ''), labels: r.map((x) => x[1] ?? '') };
+  }
+  // spec-table: its header row (a first row starting with #), and its cells a row at a time, each in the one list
+  // its kind draws (a short Chinese name, a wide English label, or a value), the others holding "" there
+  if (tag === 'spec-table') {
+    const t = specTable(a);
+    const pick = (kind: string) => t.body.flatMap((r) => t.cols.map((_, j) => (t.kind(r[j] ?? '') === kind ? (r[j] ?? '') : '')));
+    return { head: t.head, cn: pick('cn'), en: pick('en'), v: pick('v'), tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')) };
+  }
+  // boot-readout: its rows, `LABEL|中文|value`, the value in `vals` or, when Chinese, in `cjkVals`
+  if (tag === 'boot-readout') {
+    const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
+    const cjk = (v: string) => /[\u4e00-\u9fff]/.test(v);
+    return {
+      tags: r.map((_, i) => String(i + 1).padStart(2, '0')),
+      labels: r.map((c) => (c[1] ? `${c[0] ?? ''}\u2002\u2009${c[1]}` : (c[0] ?? ''))),
+      vals: r.map((c) => (cjk(c[2] ?? '') ? '' : (c[2] ?? ''))),
+      cjkVals: r.map((c) => (cjk(c[2] ?? '') ? (c[2] ?? '') : '')),
+    };
+  }
+  // ledger-table: its header row, and its cells under it a row at a time, figures in `figs` and words in `words`
+  if (tag === 'ledger-table') {
+    const r = rows(String(a('cells') ?? schemaDefault(tag, 'cells') ?? ''));
+    const nc = Math.max(1, ...r.map((x) => x.length));
+    const body = r.slice(1).flatMap((x) => Array.from({ length: nc }, (_, j) => x[j] ?? ''));
+    const isFigure = (v: string) => /^[\d.,:%/+\-\s]+[A-Za-z%]*\s*[A-Za-z]*$/.test(v.trim()) && /\d/.test(v);
+    const fig = (v: string, j: number) => j % nc > 0 && isFigure(v);
+    return {
+      heads: Array.from({ length: nc }, (_, j) => r[0]?.[j] ?? ''),
+      words: body.map((v, j) => (fig(v, j) ? '' : v)),
+      figs: body.map((v, j) => (fig(v, j) ? v : '')),
+    };
+  }
+  // curve-plot: its curves, `LABEL|中文|curve`, each plotted as the stage plots it, `sz` square (curvePlot)
+  if (tag === 'curve-plot') {
+    const r = rows(String(a('curves') ?? schemaDefault(tag, 'curves') ?? ''));
+    const { sz } = curvePlot(a, r.length);
+    return {
+      labels: r.map((c) => c[0] ?? ''),
+      cns: r.map((c) => c[1] ?? ''),
+      kinds: r.map((c) => (['snap', 'mech', 'ease'].includes(c[2] ?? '') ? c[2]! : 'snap')),
+      paths: r.map((c) => curvePath(c[2] ?? 'snap', sz)),
+    };
+  }
+  // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
+  if (tag === 'record-list') {
+    const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
+    const ts = rows(String(a('totals') ?? schemaDefault(tag, 'totals') ?? ''));
+    const col = (x: string[][], j: number) => x.map((c) => c[j] ?? '');
+    return { tags: col(r, 0), dates: col(r, 1), names: col(r, 2), counts: col(r, 3), tfinal: col(ts, 0), tunits: col(ts, 1), tlabels: col(ts, 2) };
+  }
+  return {};
+}
+
+/** spec-table's rows and columns, as its stage copy lays them out: the header if there is one, the rows under it,
+ * how a cell is drawn, and each column's left edge and width in a box `w` wide (CSS grid: `px` columns as written,
+ * `fr` ones sharing the rest, 24 apart, after a 64-wide tag column when numbered) */
+function specTable(a: (k: string) => unknown, w = 0) {
+  const all = rows(String(a('rows') ?? schemaDefault('spec-table', 'rows') ?? ''));
+  const hasHead = !!all[0]?.[0]?.startsWith('#');
+  const head = hasHead ? all[0]!.map((x, i) => (i === 0 ? x.slice(1).trim() : x)) : [];
+  const body = hasHead ? all.slice(1) : all;
+  const nc = Math.max(1, ...all.map((r) => r.length));
+  const k = Number(a('scale') ?? 1) || 1;
+  const numbered = a('numbered') !== false;
+  const spec = String(a('columns') ?? '').trim();
+  const tracks = spec ? spec.split(/\s+/) : Array.from({ length: nc }, (_, i) => (i === nc - 1 ? '2fr' : '1fr'));
+  const all2 = [...(numbered ? [`${64 * k}px`] : []), ...tracks];
+  const gap = 24 * k;
+  const fixed = all2.reduce((s, x) => s + (x.endsWith('fr') ? 0 : parseFloat(x) || 0), 0);
+  const frs = all2.reduce((s, x) => s + (x.endsWith('fr') ? parseFloat(x) || 1 : 0), 0);
+  const free = Math.max(0, w - fixed - gap * (all2.length - 1));
+  const widths = all2.map((x) => (x.endsWith('fr') ? (frs ? (free * (parseFloat(x) || 1)) / frs : 0) : parseFloat(x) || 0));
+  const lefts = widths.map((_, i) => widths.slice(0, i).reduce((s, x) => s + x + gap, 0));
+  const off = numbered ? 1 : 0;
+  const cols = Array.from({ length: nc }, (_, j) => ({ x: lefts[j + off] ?? w, w: widths[j + off] ?? 0 }));
+  const kind = (v: string) => (/[\u4e00-\u9fff]/.test(v) && v.length <= 8 ? 'cn' : /^[A-Z][A-Z0-9 /&.+-]*$/.test(v) ? 'en' : 'v');
+  return { head, body, cols, kind };
+}
+
+/** curve-plot's square: its plots side by side across the box, 40 apart at 640 wide, at most half its height */
+function curvePlot(a: (k: string) => unknown, n: number) {
+  const W = Number(a('@w')) || 800,
+    H = Number(a('@h')) || 460;
+  const gap = 40 * (W / 640);
+  return { sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5) };
+}
+/** A cubic-bezier easing (snap, mech, ease, or x1,y1,x2,y2) plotted in a square `sz` wide, its start at the bottom left,
+ * at 48 steps across as the stage samples it. */
+function curvePath(curve: string, sz: number): string {
+  const named: Record<string, number[]> = { snap: [0.16, 1, 0.3, 1], mech: [0.7, 0, 0.2, 1], ease: [0.2, 0.7, 0.1, 1] };
+  const nums = curve.split(',').map(Number);
+  const [x1, y1, x2, y2] = nums.length === 4 && nums.every(Number.isFinite) ? nums : (named[curve] ?? named.snap!);
+  const fn = iuBezier(x1!, y1!, x2!, y2!);
+  return Array.from({ length: 49 }, (_, j) => `${j ? 'L' : 'M'}${((j / 48) * sz).toFixed(1)} ${(sz - fn(j / 48) * sz).toFixed(1)}`).join('');
+}
+
+/** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
+const preformatted = new Set(['section-head.cn', 'shutter-wipe.label', 'ticker-band.run']);
+/** A prop's default in the project's own copy of the component (its schema.json). */
+function schemaDefault(tag: string, prop: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'components', tag, 'schema.json'), 'utf8')).properties?.[prop]?.default;
+  } catch {
+    return undefined;
+  }
+}
+function industrialColours(tag: string, a: (k: string) => unknown): Record<string, string> {
+  const pal = (th: 'light' | 'dark') => iuPalette(th, String(a('accent') ?? 'yellow'), String(a('paper') ?? 'neutral'));
+  const th = a('theme');
+  const pick = (f: (p: IuPalette) => string) => {
+    if (th === 'light' || th === 'dark') return f(pal(th));
+    const [l, d] = [f(pal('light')), f(pal('dark'))];
+    return l === d ? l : `light-dark(${l}, ${d})`;
+  };
+  const own: Record<string, (p: IuPalette) => string> = {
+    paperColor: (p) => p.paper,
+    panel: (p) => p.panel,
+    ink: (p) => p.ink,
+    ink2: (p) => p.ink2,
+    rule: (p) => p.rule,
+    chip: (p) => p.chip,
+    signal: (p) => p.signal,
+    onSignal: (p) => p.onSignal,
+    trace: (p) => p.trace,
+    tagBg: (p) => p.tagBg,
+    tagFg: (p) => p.tagFg,
+    bar: (p) => p.bar,
+    barText: (p) => p.barText,
+  };
+  if (tag === 'shutter-wipe') {
+    const which = String(a('palette') ?? 'ink');
+    // what the slabs are, and the label on them
+    own.slab = (p) => (which === 'accent' ? p.signal : which === 'paper' ? p.paper : p.bar);
+    own.labelColor = (p) => (which === 'accent' ? p.onSignal : p.signal);
+    own.panelLabel = (p) => (which === 'accent' ? p.onSignal : p.barText);
+  }
+  if (tag === 'hud-chrome') {
+    const grid = a('ground') === 'grid';
+    own.groundLine = (p) => iuAlpha(p.ink, grid ? 0.07 : 0.13);
+    own.frameLine = (p) => iuAlpha(p.ink, 0.28);
+    own.tickLine = (p) => iuAlpha(p.ink, 0.55);
+    own.hatchLine = (p) => iuAlpha(p.ink, 0.22);
+  }
+  if (tag === 'outline-word') own.line = (p) => iuAlpha(p.ink, Number(a('strength') ?? 0.16));
+  const words: Record<string, string> = {};
+  if (tag === 'ticker-band') {
+    // the run as the stage writes it: each item as `//  item  `, repeated to cover the band twice over
+    const items = rows(String(a('items') ?? schemaDefault(tag, 'items') ?? '')).map((r) => r.join(' '));
+    const one = items.map((x) => `//  ${x}  `).join('');
+    const W = Number(a('@w')) || 1920,
+      H = Number(a('@h')) || 40;
+    const copies = Math.max(2, Math.ceil((2 * W) / Math.max(1, one.length * H * 0.5)) + 1);
+    words.run = one.repeat(copies);
+    words.copies = String(copies);
+  }
+  if (tag === 'spec-table') {
+    // its columns, at most six, across its box
+    const { cols } = specTable(a, Number(a('@w')) || 1100);
+    words.ncols = String(cols.length);
+    for (let j = 0; j < 6; j++) {
+      words[`x${j}`] = String(cols[j]?.x ?? 0);
+      words[`w${j}`] = String(cols[j]?.w ?? 0);
+    }
+  }
+  if (tag === 'record-list') {
+    // the counter padded to its digits, and the first four totals' values (and their decimals) to count up to
+    const ends = [a('from') ?? 2600, a('to') ?? 2780].map((x) => String(Math.round(Math.abs(Number(x) || 0))).length);
+    words.counterText = '0'.repeat(Math.max(0, Math.round(Number(a('digits') ?? 6)) - Math.max(...ends))) + '{}';
+    const ts = rows(String(a('totals') ?? schemaDefault(tag, 'totals') ?? ''));
+    for (let j = 0; j < 4; j++) {
+      const raw = (/[\d,]*\.?\d+/.exec(ts[j]?.[0] ?? '')?.[0] ?? '0').replace(/,/g, '');
+      words[`tv${j}`] = String(Number(raw) || 0);
+      words[`td${j}`] = String(raw.includes('.') ? Math.min(2, raw.split('.')[1]!.length) : 0);
+    }
+  }
+  if (tag === 'curve-plot') {
+    const n = rows(String(a('curves') ?? schemaDefault(tag, 'curves') ?? '')).length;
+    words.sz = String(curvePlot(a, n).sz);
+  }
+  if (tag === 'section-head') {
+    // the mark lies on the Chinese title when it holds the words, else on the body
+    const mark = String(a('mark') ?? '');
+    words.markOn = mark && String(a('cn') ?? '').includes(mark) ? 'cn' : 'body';
+    own.bodyColor = (p) => (a('bodyStyle') === 'bold' ? p.ink : p.ink2);
+  }
+  return { ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])), ...words };
+}
+
 /** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
  * number keyed where it moves), timed by the element (its `duration` is how long the element is on screen), at its
  * place, and scaled as the stage scales it (1 at a box 1080 high). */
@@ -1048,11 +1312,14 @@ function libraryComponent(
   const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
   const names = Object.fromEntries(Object.entries(renamed[tag] ?? {}).map(([k, v]) => [v, k]));
   const attrs: string[] = [];
+  const derived = industrialUi.has(tag) ? industrialColours(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k))) : {};
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
       const derive = listed[tag]?.[d.name];
-      const raw = derive ? derive((o) => a(n0, names[o] ?? o)) : a(n0, k);
+      const raw = derive
+        ? derive((o) => a(n0, names[o] ?? o))
+        : (a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k)))[d.name] : undefined));
       // a list the stage wrote as one comma string ("1.6, 3.2"): its items, numbers in order
       const items =
         typeof raw === 'string'
@@ -1068,15 +1335,31 @@ function libraryComponent(
       continue;
     }
     if (d.type === 'string' || d.type === 'color') {
-      const raw = a(n0, k);
+      const raw = a(n0, k) ?? derived[d.name];
       const as = valued[tag]?.[d.name];
-      const v = as ? as(raw, (o) => a(n0, names[o] ?? o)) : raw == null ? null : String(raw);
-      if (v != null && v !== d.default) attrs.push(`${d.name}=${str(v)}`);
+      let v = as ? as(raw, (o) => a(n0, names[o] ?? o)) : raw == null ? null : String(raw);
+      // industrial-ui's one-line texts collapse runs of spaces, as its CSS does (white-space: nowrap or pre-line)
+      if (v != null && industrialUi.has(tag) && d.type === 'string' && !preformatted.has(`${tag}.${d.name}`)) v = v.replace(/[ \t]+/g, ' ');
+      // a JSX attribute string takes no escapes: one with a line break is written as an expression
+      if (v != null && v !== d.default) attrs.push(/[\n"\\]/.test(v) ? `${d.name}={${str(v)}}` : `${d.name}=${str(v)}`);
       continue;
     }
     const as = numbered[tag]?.[d.name];
     const v = (n: number) => {
       const x = a(n, k);
+      // an industrial-ui clock counts frames at the film's rate
+      if (x == null && d.name === 'rate' && industrialUi.has(tag)) return fps;
+      // a number the converter works out for it (ticker-band's copies)
+      if (x == null && derived[d.name] != null) return Number(derived[d.name]);
+      // and its box, which it anchors itself in (a corner, or an edge)
+      if (x == null && (d.name === 'boxW' || d.name === 'boxH') && industrialUi.has(tag))
+        return Number(P(n)[d.name === 'boxW' ? 'w' : 'h']) || Number(d.default);
+      // and the size of the picture it shows (screen-card), which it lays out at its own width
+      if (x == null && (d.name === 'imageW' || d.name === 'imageH') && industrialUi.has(tag)) {
+        const src = a(n0, 'src');
+        const size = src ? pictureSize(path.resolve(out, media(String(src)))) : null;
+        return size ? size[d.name === 'imageW' ? 'w' : 'h'] : Number(d.default);
+      }
       const plain = x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
       return as ? as(plain, (o) => a(n, names[o] ?? o)) : plain;
     };
@@ -1093,7 +1376,8 @@ function libraryComponent(
       const at = attr(name, (n) => Number(P(n)[k]) || 0, n0, n1, fps, t0);
       if (at) attrs.push(at);
     }
-  const k = boxed.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
+  // industrial-ui draws in pixels whatever its box (it reads the box only to anchor itself): never scaled
+  const k = boxed.has(tag) || industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
   const Tag = w.import(tagOf(tag), path.relative(out, file));
   if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${str(l.id)} ${[...place, ...attrs].join(' ')} />`);
   else {

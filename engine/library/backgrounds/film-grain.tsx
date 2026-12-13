@@ -2,7 +2,9 @@
 // size, reseeded every film frame so it boils rather than slides, a breath of flicker and a dark vignette.
 //
 // One <Shader> over the 1080p box, the stage's own fragment shader (its noise, then its body) with the same uniforms;
-// sizes in frame pixels are times `resolution`, as the stage's canvas pixels are. `speed` is `flow` here (a group's own
+// sizes in frame pixels are times `resolution`, as the stage's canvas pixels are. One change to its GLSL, a stopgap:
+// its dark veil's alpha is raised to read as the stage's sRGB blend does (see the end of main), until the engine
+// decides how it blends. `speed` is `flow` here (a group's own
 // attribute is named speed).
 export const params = {
   amount: { type: 'number', default: 0.4, min: 0, max: 1, group: 'Look' },
@@ -61,6 +63,11 @@ void main() {
   vec2 c = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
   float vig = smoothstep(0.35, 1.05, length(c)) * uVignette;
   col = col * (1.0 - vig) + vec4(0.0, 0.0, 0.0, vig);
+  // stopgap while the engine blends in linear light (the stage blends in sRGB): the black part's alpha raised so that
+  // over a ground it darkens as much as the stage's does ((1 - a)^2.2, exact for black; the white specks are kept)
+  float white = col.r;
+  float black = max(0.0, col.a - white);
+  col.a = min(1.0, white + 1.0 - pow(1.0 - black, 2.2));
   gl_FragColor = col;
 }
 `}
