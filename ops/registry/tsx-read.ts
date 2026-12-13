@@ -8,12 +8,14 @@ import { toFrames } from '../../core/core.ts';
 import { nearest, type NearBox } from '../../core/near.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
+import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
 import type { Lint } from '../../core/chat-rpc.ts';
 import type { ItemText } from '../../core/edit-rpc.ts';
+import type { TimelineRow, TimelineRows } from '../../core/timeline-edit-rpc.ts';
 import type { ElementParams, ParamType } from '../../core/params.ts';
 import type { CompositionUse, PlacedFrame, PlacedStretch, TimelineOverview, TimelineResult, TsxElementInfo } from '../../core/timeline-rpc.ts';
 
@@ -328,4 +330,36 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
       uses.push({ composition: f, element: p.id, in: p.in, start: by.get(p.id)?.start ?? 0, end: by.get(p.id)?.end ?? s.composition?.duration ?? 0 });
   }
   return uses;
+}
+
+/** `timeline_rows` for a TSX composition: one row per element, top first (the last drawn on top), each by its path of
+ * ids, since ids are only unique among siblings. An element with children is a group, and its children's rows name it
+ * (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose time is not written as
+ * a number runs from its parent's start to its end. */
+export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
+  const c = (await compiled(ctx, rel)).composition;
+  const rows: TimelineRow[] = [];
+  const groups: NonNullable<TimelineRows['groups']> = [];
+  const walk = (list: TsxElement[], parent: string | undefined, from: number, until: number) => {
+    for (const e of [...list].reverse()) {
+      const id = parent ? `${parent}/${e.id}` : e.id;
+      const start = from + (e.start ?? 0);
+      const end = e.duration !== undefined ? start + e.duration : until;
+      const clip = { element: id, type: e.kind, start, end: Math.max(start, end) };
+      rows.push({ id, label: e.id, layer: { type: e.kind, ...(parent ? { group: parent } : {}) }, clips: [clip] });
+      if (e.children?.length) {
+        groups.push({ id, name: e.id });
+        walk(e.children, id, start, clip.end);
+      }
+    }
+  };
+  walk(c.elements, undefined, 0, c.duration);
+  return {
+    version: history.head(ctx.project)?.id ?? null,
+    layout: 'layers',
+    fps: c.fps,
+    duration: c.duration,
+    rows,
+    ...(groups.length ? { groups } : {}),
+  };
 }

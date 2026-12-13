@@ -8,7 +8,7 @@ import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { findElement } from '../../core/tsx-attr.ts';
 import { timeEdit, windowOf, type TimeEdit } from '../../core/tsx-time.ts';
-import type { TsxTree } from '../../core/tsx-tree.ts';
+import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { writeTsxTree, readTsx } from '../tsx-nodes.ts';
@@ -54,17 +54,30 @@ function windows(tree: TsxTree, names: string[]): TimedElement[] {
 
 type Key = { element: string; value: string; t: number };
 
+/** The element and attribute a value names: `attr` of the element itself, or `node/attr` of a node inside it (a
+ * layer's node, as the timeline shows its keyframes under the layer's row). */
+export function nodeAttr(tree: TsxTree, element: string, value: string): { element: string; attr: string; el: TsxEl } {
+  const cut = value.lastIndexOf('/');
+  const f = findElement(tree, element);
+  if ('why' in f) throw new Error(f.why);
+  if (cut < 0) return { element: f.path.join('/'), attr: value, el: f.el };
+  const n = findElement(tree, [...f.path, value.slice(0, cut)].join('/'));
+  if ('why' in n) throw new Error(`${element} has no node \`${value.slice(0, cut)}\``);
+  return { element: n.path.join('/'), attr: value.slice(cut + 1), el: n.el };
+}
+
 /** The keyframes named, by element and value, as one edit each. */
-function byValue(keys: Key[], make: (element: string, attr: string, at: number[]) => TimeEdit): TimeEdit[] {
+function byValue(tree: TsxTree, keys: Key[], make: (element: string, attr: string, at: number[]) => TimeEdit): TimeEdit[] {
   const groups = new Map<string, Key[]>();
   for (const k of keys) groups.set(`${k.element}\n${k.value}`, [...(groups.get(`${k.element}\n${k.value}`) ?? []), k]);
-  return [...groups.values()].map((ks) =>
-    make(
-      ks[0]!.element,
-      ks[0]!.value,
+  return [...groups.values()].map((ks) => {
+    const { element, attr } = nodeAttr(tree, ks[0]!.element, ks[0]!.value);
+    return make(
+      element,
+      attr,
       ks.map((k) => k.t),
-    ),
-  );
+    );
+  });
 }
 
 export type TsxTimelineInput = {
@@ -142,16 +155,16 @@ export function tsxDeleteElements(ctx: Context, rel: string, i: { elements: stri
 
 export function tsxMoveKeyframes(ctx: Context, rel: string, i: { keys: Key[]; by: number; copy?: boolean }) {
   if (i.copy) throw new Error('copy is not yet for a TSX composition: paste_keyframes is coming');
-  apply(ctx, rel, (t) => byValue(i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, move: i.by / fpsOf(t) })));
+  apply(ctx, rel, (t) => byValue(t, i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, move: i.by / fpsOf(t) })));
   return { keys: i.keys.length };
 }
 
 export function tsxDeleteKeyframes(ctx: Context, rel: string, i: { keys: Key[] }) {
-  apply(ctx, rel, () => byValue(i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, remove: true })));
+  apply(ctx, rel, (t) => byValue(t, i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, remove: true })));
   return { keys: i.keys.length };
 }
 
 export function tsxEaseKeyframes(ctx: Context, rel: string, i: { keys: Key[]; ease: string | number[] }) {
-  apply(ctx, rel, () => byValue(i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, ease: i.ease })));
+  apply(ctx, rel, (t) => byValue(t, i.keys, (element, attr, at) => ({ edit: 'keys', element, attr, at, ease: i.ease })));
   return { keys: i.keys.length };
 }

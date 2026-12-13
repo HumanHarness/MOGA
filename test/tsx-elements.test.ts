@@ -76,3 +76,22 @@ test('set_props writes several attributes in one change, null taking one away', 
   assert.equal(attrs().radius, '{12}');
   assert.equal(attrs().y, undefined);
 });
+
+test('set_param and the keyframe operations reach a node inside the element named, by node/attr', async () => {
+  const dir = tmpProject();
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  const file = path.join(dir, 'compositions', 'film.tsx');
+  fs.writeFileSync(
+    file,
+    SOURCE.replace(/ {4}<Rect id="plate"[^\n]*\n/, (r) => `    <Group id="card">\n  ${r}    </Group>\n`),
+  );
+  const ctx = createContext(dir);
+  const plate = () => parseTsx(fs.readFileSync(file, 'utf8')).root[0]!.children[0]!.children[0]!.attrs;
+  await registry.run('set_param', { composition: 'film', element: 'card', name: 'plate/y', value: 260 }, ctx);
+  assert.equal(plate().y, '{260}');
+  await registry.run('move_keyframes', { composition: 'film', keys: [{ element: 'card', value: 'plate/x', t: 2 }], by: 15 }, ctx);
+  assert.equal(plate().x, '{[{at: 0, value: 200}, {at: 2.5, value: 1000}]}');
+  await registry.run('delete_keyframes', { composition: 'film', keys: [{ element: 'card', value: 'plate/x', t: 0 }] }, ctx);
+  assert.equal(plate().x, '{[{at: 2.5, value: 1000}]}');
+  await assert.rejects(registry.run('set_param', { composition: 'film', element: 'card', name: 'knob/y', value: 1 }, ctx), /no node `knob`/);
+});

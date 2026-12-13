@@ -9,6 +9,7 @@ import type { TsxTree } from '../../core/tsx-tree.ts';
 import { keyAt, sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
+import { nodeAttr } from './tsx-timeline.ts';
 
 /** A value as the operations take it (JSON) written as an attribute's source: a text as "text", anything else as an
  * expression; a keyframe list as the file writes one. */
@@ -52,13 +53,15 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
   let tree = readTsx(ctx.project.dir, rel).tree;
   const f = findElement(tree, i.element);
   if ('why' in f) throw new Error(f.why);
-  const element = f.path.join('/');
+  // each name an attribute of the element, or `node/attr` of a node inside it
+  const where = (name: string) => nodeAttr(tree, f.path.join('/'), name);
   if (i.remove || i.to !== undefined || (i.ease !== undefined && i.value === undefined)) {
     const at = i.ts ?? (typeof i.t === 'number' ? [i.t] : []);
     if (!at.length) throw new Error('remove, to and ease take t: the moment of the keyframe');
     if (i.ease !== undefined && typeof i.ease !== 'string' && !Array.isArray(i.ease))
       throw new Error('on a TSX composition an ease is a name or [x1, y1, x2, y2]');
-    for (const attr of names) {
+    for (const name of names) {
+      const { element, attr } = where(name);
       const w = timeEdit(tree, {
         edit: 'keys',
         element,
@@ -71,8 +74,8 @@ export function tsxSetParam(ctx: Context, rel: string, i: SetParamInput) {
   } else {
     if (names.length > 1) throw new Error('names is for moving several keyframes: give t and to');
     if (i.value === undefined) throw new Error('set_param takes a value (or t with remove, to or ease)');
-    const attr = names[0]!;
-    const src = f.el.attrs[attr];
+    const { element, attr, el } = where(names[0]!);
+    const src = el.attrs[attr];
     const now = src === undefined ? null : valueOf(src);
     if (i.t === undefined) {
       if (now?.kind === 'keys') throw new Error(`${attr} has keyframes: give t, the moment to set`);

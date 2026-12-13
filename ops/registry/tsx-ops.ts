@@ -5,7 +5,7 @@
 import type { RpcInput, RpcName, RpcResults } from '../../core/operation-rpc.ts';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
-import { tsxElementParams, tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline, tsxUsedIn } from './tsx-read.ts';
+import { tsxElementParams, tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline, tsxTimelineRows, tsxUsedIn } from './tsx-read.ts';
 import {
   tsxDeleteElements,
   tsxDeleteKeyframes,
@@ -27,6 +27,7 @@ type Routes = { [N in RpcName]?: Route<N> };
 const ROUTES: Routes = {
   // read (step 3)
   timeline: { run: tsxTimeline },
+  timeline_rows: { run: tsxTimelineRows },
   elements_at: { run: tsxElementsAt },
   element_params: { run: tsxElementParams },
   used_in: { run: tsxUsedIn },

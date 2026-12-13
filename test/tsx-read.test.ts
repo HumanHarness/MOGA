@@ -13,6 +13,7 @@ import type { PlacedFrame, PlacedStretch, TimelineOverview } from '../core/timel
 import type { Lint } from '../core/chat-rpc.ts';
 import type { ElementParams } from '../core/params.ts';
 import type { ItemText } from '../core/edit-rpc.ts';
+import type { TimelineRows } from '../core/timeline-edit-rpc.ts';
 
 const SOURCE = `export default (
   <Composition id="film" width={1280} height={720} fps={30} duration={4}>
@@ -155,4 +156,20 @@ test('used_in finds the TSX compositions that place this one', async () => {
   const uses = await registry.run('used_in', { composition: 'badge' }, ctx);
   assert.deepEqual(uses, [{ composition: 'compositions/film.tsx', element: 'b1', in: 'card', start: 1.5, end: 2.5 }]);
   assert.deepEqual(await registry.run('used_in', { composition: 'film' }, ctx), []);
+});
+
+test("timeline_rows gives a row per element, top first, each group's children naming it", async () => {
+  const { ctx } = project();
+  const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
+  assert.equal(r.layout, 'layers');
+  assert.deepEqual([r.fps, r.duration], [30, 4]);
+  assert.deepEqual(
+    r.rows.map((x) => [x.id, x.layer?.group ?? null, x.clips[0]!.start, x.clips[0]!.end]),
+    [
+      ['card', null, 1, 3],
+      ['card/plate', 'card', 1, 3],
+      ['ground', null, 0, 4],
+    ],
+  );
+  assert.deepEqual(r.groups, [{ id: 'card', name: 'card' }]);
 });
