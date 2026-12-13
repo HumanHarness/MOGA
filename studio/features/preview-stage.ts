@@ -29,6 +29,7 @@ import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
 import { landedPicks } from './presence-changed';
+import { litPicks } from './feedback-lit';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
@@ -420,11 +421,10 @@ export const colorsOf = scoped<Record<string, string[]>>({});
 export type FollowedBox = { scene: string; layer: string; box: Region; frame?: import('../../core/preview-boxes.ts').PreviewBox };
 export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
 export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
-/** What the stage follows: this window's picks, then the elements others on the composition have picked or are
- * changing (presence.tsx), each once. */
+/** What the stage follows: this window's picks, then others' picks and changes (presence.tsx) and lit feedback, each once. */
 export const followList = (): ElementPick[] => {
   const mine = picksOf(selection());
-  const more = [...othersPicks(), ...landedPicks()];
+  const more = [...othersPicks(), ...landedPicks(), ...litPicks()];
   return [...mine, ...more.filter((o, i) => !mine.some((m) => m.layer === o.layer) && more.findIndex((x) => x.layer === o.layer) === i)];
 };
 scopeEffect(() => {

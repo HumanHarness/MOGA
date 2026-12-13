@@ -66,6 +66,7 @@ import { laneDrop } from './timeline-drop';
 import { DRAG_PX } from './param-looks';
 import { arrange, GroupHeader, GroupLane, type PanelRow } from './timeline-group';
 import { SourceSpans } from './timeline-source';
+import { lit } from './feedback-lit';
 
 export const TIMELINE = 'timeline';
 const LANE = 32;
@@ -694,7 +695,7 @@ function Clip(props: {
   const look = () => LOOK[props.label];
   return (
     <View
-      class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().solid : pointed() === c.element ? look().fill : look().fillSoft}`}
+      class={`absolute top-0 bottom-0 flex-row items-center overflow-hidden rounded-(--radius-xs) px-(--space-2) ${picked() ? look().solid : pointed() === c.element || lit()?.elements.has(c.element) ? look().fill : look().fillSoft} ${lit()?.elements.size && !lit()!.elements.has(c.element) ? 'opacity-40' : ''}`}
       style={{ left: props.x(start()), width: Math.max(2, props.x(end()) - props.x(start())), transform: [{ translateY: held()?.dy ?? 0 }] }}
       onMouseEnter={() => pointed.set(c.element)}
       onMouseLeave={() => pointed() === c.element && pointed.set(null)}

@@ -12,6 +12,7 @@ import { perScope } from '../scope';
 import { composition, playhead } from '../store';
 import { inContent } from '../ui/zoom';
 import { bakeView } from './bake-status';
+import { lit } from './feedback-lit';
 import { cacheBar, type CacheState, type Stretch } from './cache-bar';
 import { panelMoments, snapLine } from './timeline-snapping';
 import { SNAP_PX, snapNear } from './timeline-snap';
@@ -122,6 +123,18 @@ export function TimeRuler(props: { length: () => number; fps: () => number; widt
         accessibilityLabel={tr('timeline.ruler')}
         testID="timeline-ruler"
       >
+        {/* the moment (a line) or stretch (a band) of the feedback pointed at (feedback-lit.tsx) */}
+        <If when={lit()?.stretch}>
+          <View
+            class={`absolute bottom-0 top-0 rounded-(--radius-xs) ${lit()!.stretch!.to === undefined ? 'bg-primary' : 'bg-primary/25'}`}
+            style={{
+              left: props.x(lit()!.stretch!.t) - (lit()!.stretch!.to === undefined ? 2 : 0),
+              width: Math.max(4, props.x(lit()!.stretch!.to ?? lit()!.stretch!.t) - props.x(lit()!.stretch!.t)),
+              pointerEvents: 'none',
+            }}
+            testID="timeline-ruler-lit"
+          />
+        </If>
         {ticks().at.map((t) => (
           <View class="absolute bottom-0 top-0 justify-between" style={{ left: props.x(t), width: LABEL_ROOM, pointerEvents: 'none' }}>
             <Text class="pl-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">

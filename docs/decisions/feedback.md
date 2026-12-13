@@ -169,6 +169,13 @@ they open are kept as their targets (`add_note { keys }`, a keys target first so
   the pick" (feedback with a target in the pick, or whose time meets a picked stretch).
 - Rows and keyframes carry at most a count of the open feedback about them, never a pin.
 
+Enforced by (F6): `Ticks` in `studio/features/playbar-ticks.tsx` (`stack`: at most two rows; more at one place gather
+into a chip with their count, which opens their list; a comment in its author's colour, `labelOf`, a mark in its
+verdict's), `studio/features/said.ts` (the worked-out time, lapsed left out), `studio/features/feedback-lit.tsx` (what
+is lit: the frame's fill, the clips not lit dimmed, the keyframes in the primary colour, the moment or stretch on the
+ruler) and `studio/features/said-targets.tsx` (the card's chips). `studio/test/feedback-lit.test.tsx`,
+`studio/test/playbar-ticks.test.tsx`.
+
 ## 11. Agents read and write the same targets
 
 <a id="agent-targets"></a>
