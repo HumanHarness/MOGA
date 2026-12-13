@@ -1,0 +1,134 @@
+// What a hand does in the graph view (studio/features/graph-gesture.ts, docs/decisions/nodes.md TB11): the gesture table
+// walked at random (a move it does not have throws, one gesture at a time), a wire let go over every input of every
+// fixture's layers either gives the edit core/node-edits.ts takes or a reason and no edit, a wire cut likewise, every
+// kind the add row offers is added as the add row sends it, new ids are free, and a held drag near an edge scrolls on
+// toward that edge only. formal/graph-held models the same hand with TLC.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseTsx } from '../ops/tsx-parse.ts';
+import { addNode, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
+import type { TsxEl } from '../core/tsx-tree.ts';
+import {
+  ADD_ALONE,
+  ADD_TAKING,
+  edgePan,
+  GESTURE,
+  gestures,
+  linkAsk,
+  movedTo,
+  newId,
+  STARTS,
+  unlinkAsk,
+  type Gesture,
+} from '../studio/features/graph-gesture.ts';
+import { layerGraph } from '../studio/features/graph-model.ts';
+
+const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
+const layers = fs
+  .readdirSync(DIR)
+  .filter((f) => f.endsWith('.tsx'))
+  .flatMap((f) => {
+    const walk = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer' ? [e, ...walk(e.children)] : walk(e.children)));
+    return walk(parseTsx(fs.readFileSync(path.join(DIR, f), 'utf8')).root).map((l) => ({ name: `${f} ${l.id}`, l }));
+  });
+
+/** What core/node-edits.ts does with an edit, as write_tsx_nodes would. */
+function apply(layer: TsxEl, e: NodeEdit) {
+  if (e.edit === 'link') return linkNodes(layer, e.from, e.to);
+  if (e.edit === 'unlink') return unlinkNodes(layer, e.from, e.to);
+  if (e.edit === 'drawn') return setDrawn(layer, e.node, e.drawn);
+  if (e.edit === 'add') return addNode(layer, e.node, e.inputs);
+  if (e.edit === 'delete') return deleteNodes(layer, e.nodes);
+  throw new Error(`not sent by the graph view: ${e.edit}`);
+}
+
+test('the gesture table at random: one gesture at a time, a move it lacks throws', () => {
+  const said: string[] = [];
+  const m = gestures((s) => said.push(s));
+  const all = Object.keys(GESTURE) as Gesture[];
+  let seed = 7;
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  let at: Gesture = 'idle';
+  for (let i = 0; i < 5000; i++) {
+    const to = all[rnd(all.length)]!;
+    const can = (GESTURE[at] as readonly Gesture[]).includes(to);
+    if (can) {
+      m.move(at, to);
+      at = to;
+    } else assert.throws(() => m.move(at, to), /cannot go/);
+    // a gesture never starts from inside another
+    if (at !== 'idle') for (const other of all) if (other !== at && other !== 'idle') assert.equal(m.can(at, other), false);
+  }
+  assert.ok(said.length > 0);
+});
+
+test('every fixture: a wire let go over each input gives an edit the layer takes, or why and nothing', () => {
+  let ok = 0;
+  let no = 0;
+  for (const { name, l } of layers) {
+    const g = layerGraph(l, null);
+    for (const from of g.boxes.filter((b) => b.out))
+      for (const to of g.boxes)
+        for (const port of ['in', ...to.ports.map((p) => p.name)]) {
+          const a = linkAsk(l, from.id, { node: to.id, port });
+          assert.ok(a, `${name}: over ${to.id} says something`);
+          if ('edit' in a) {
+            const w = apply(l, a.edit);
+            assert.ok(w.ok, `${name}: ${from.id} → ${to.id}.${port} was offered but ${w.ok ? '' : w.why}`);
+            ok++;
+          } else {
+            assert.ok(a.why.length > 0);
+            no++;
+          }
+        }
+    assert.equal(linkAsk(l, 'x', null), null, 'over nothing: nothing');
+  }
+  assert.ok(ok > 10 && no > 10, `both kinds seen (${ok} taken, ${no} refused)`);
+});
+
+test('every fixture: cutting each wire gives an edit the layer takes, or why', () => {
+  let ok = 0;
+  for (const { name, l } of layers)
+    for (const w of layerGraph(l, null).wires.filter((x) => !x.through)) {
+      const a = unlinkAsk(l, w);
+      if ('edit' in a) {
+        const r = apply(l, a.edit);
+        // a port left short is refused by the file, with why; the graph view says it
+        if (r.ok) ok++;
+        else assert.ok(r.why.length > 0, name);
+      } else assert.ok(a.why.length > 0);
+    }
+  assert.ok(ok > 5);
+});
+
+test('every kind the add row offers is added as it sends it, with a free id', () => {
+  for (const { name, l } of layers) {
+    const ids = l.children.map((c) => c.id);
+    for (const k of ADD_ALONE) {
+      const id = newId(k, ids);
+      assert.ok(!ids.includes(id));
+      const w = addNode(l, { id, tag: k, attrs: STARTS[k] });
+      assert.ok(w.ok, `${name}: ${k} ${w.ok ? '' : w.why}`);
+      assert.equal(graphOf(w.ok ? w.layer : l).drawn.at(-1), id, 'drawn on top');
+    }
+    const shape = graphOf(l).nodes.find((n) => n.tag === 'Rect' || n.tag === 'Ellipse' || n.tag === 'Star');
+    if (!shape) continue;
+    for (const k of ADD_TAKING) {
+      const w = addNode(l, { id: newId(k, ids), tag: k, attrs: STARTS[k] }, [shape.id]);
+      assert.ok(w.ok, `${name}: ${k} taking ${shape.id}: ${w.ok ? '' : w.why}`);
+    }
+  }
+  assert.equal(newId('Rect', ['rect1', 'rect2', 'rect4']), 'rect3');
+});
+
+test('a box moved lands on whole points, never left of or above the canvas; a drag scrolls on only near an edge', () => {
+  assert.deepEqual(movedTo({ x: 10, y: 10 }, 5.4, -30), { x: 15, y: 0 });
+  const size = { width: 800, height: 600 };
+  assert.deepEqual(edgePan({ x: 400, y: 300 }, size), { x: 0, y: 0 });
+  assert.ok(edgePan({ x: 2, y: 300 }, size).x < 0);
+  assert.ok(edgePan({ x: 798, y: 300 }, size).x > 0);
+  assert.ok(edgePan({ x: 400, y: 598 }, size).y > 0);
+  assert.equal(edgePan({ x: 400, y: 598 }, size).x, 0);
+});

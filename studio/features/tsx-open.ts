@@ -3,6 +3,7 @@
 // when a TSX tab comes in front, closes it when another does, and has it read again when the project changes.
 // tsxOpen is what the preview and the tab column read: the file, its tree, and the revision the preview reloads on
 // (it goes up only after the file was written).
+import type { FrameEdit, GraphFile } from '../../core/node-places.ts';
 import { formatOf, type TsxTree } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
@@ -46,13 +47,13 @@ export function tsxEvent(e: TsxEvent, s: Win = here()) {
 function send(o: TsxSend, s: Win) {
   const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
   if (o.type === 'read')
-    void op<{ tree: TsxTree; text: string }>('read_tsx', { path: o.path }, s).then(
-      (r) => tsxEvent({ type: 'read', n: o.n, tree: r.tree, text: r.text }, s),
+    void op<{ tree: TsxTree; text: string; places?: GraphFile | null }>('read_tsx', { path: o.path }, s).then(
+      (r) => tsxEvent({ type: 'read', n: o.n, tree: r.tree, text: r.text, places: r.places ?? null }, s),
       (err) => tsxEvent({ type: 'unread', n: o.n, why: why(err) }, s),
     );
   else
-    void op<{ tree: TsxTree; text: string }>('write_tsx_nodes', { path: o.path, layer: o.edit.layer, edit: o.edit.edit }, s).then(
-      (r) => tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text }, s),
+    void op<{ tree: TsxTree; text: string; places?: GraphFile | null }>('write_tsx_nodes', { path: o.path, layer: o.edit.layer, edit: o.edit.edit }, s).then(
+      (r) => tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text, places: r.places }, s),
       (err) => tsxEvent({ type: 'refused', n: o.n, why: why(err) }, s),
     );
 }
@@ -65,4 +66,19 @@ export function editTsx(edit: LayerEdit, s: Win = here()): Promise<boolean> {
     waiting(s).edits.push(done);
     tsxEvent({ type: 'edit', edit }, s);
   });
+}
+
+/** Boxes put where they were let go, and a frame drawn, moved, resized, renamed or deleted, in the graph view of the
+ * file open in front: place_nodes writes graph.json alone (no frame changes), in one write, and its answer is the places
+ * now. True once written, false when refused or no file is open. */
+export function placeTsx(layer: string, change: { at?: Record<string, { x: number; y: number }>; frame?: FrameEdit }, s: Win = here()): Promise<boolean> {
+  const path = s.run(() => tsxState().path);
+  if (!path) return Promise.resolve(false);
+  return op<{ path: string; places: GraphFile }>('place_nodes', { path, layer, ...change }, s).then(
+    (r) => {
+      tsxEvent({ type: 'placed', path: r.path, places: r.places }, s);
+      return true;
+    },
+    () => false,
+  );
 }

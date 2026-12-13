@@ -1,0 +1,163 @@
+// The area a graph view draws on (graph-view.tsx): scrolled by a drag on its background or the wheel, zoomed by Ctrl/⌘ +
+// the wheel, and the one gesture a hand makes on it at a time (graph-gesture.ts's table), with what it moved in the
+// content's own points and the view scrolling on when a held drag comes near an edge.
+import { signal, View, type GestureResponderEvent, type JSX, type PressEvent, type WheelEvent } from 'nsh';
+import { scoped } from '../scope';
+import { dragCursor } from '../ui/cursors';
+import { inContent } from '../ui/zoom';
+import { edgePan, gestures, type Gesture } from './graph-gesture';
+
+export const ZOOM_MIN = 0.25;
+export const ZOOM_MAX = 2;
+
+export type XY = { x: number; y: number };
+
+/** Where each view was moved to and how far it is zoomed, by what it shows (a layer's id, or the composition's): kept
+ * while the app is open. */
+const pans = scoped<Record<string, XY>>({});
+const zooms = scoped<Record<string, number>>({});
+export const COMP = '';
+
+/** The gesture under the hand, one at a time, moving only as graph-gesture.ts's table says. */
+export const gestureNow = scoped<Gesture>('idle');
+const GESTURES = gestures((m) => console.warn(m));
+function gestureTo(g: Gesture) {
+  GESTURES.move(gestureNow(), g);
+  gestureNow.set(g);
+}
+
+/** One view's scroll and zoom, and its size on screen (for scrolling on at its edges). */
+export type ViewCtl = {
+  view: () => string;
+  size: () => { width: number; height: number };
+  setSize: (s: { width: number; height: number }) => void;
+  pan: () => XY;
+  setPan: (p: XY) => void;
+  zoom: () => number;
+  setZoom: (z: number) => void;
+};
+export function viewCtl(view: () => string): ViewCtl {
+  const size = signal({ width: 0, height: 0 });
+  const pan = () => pans()[view()] ?? { x: 0, y: 0 };
+  const setPan = (p: XY) => pans.set({ ...pans(), [view()]: { x: Math.max(0, Math.round(p.x)), y: Math.max(0, Math.round(p.y)) } });
+  const zoom = () => zooms()[view()] ?? 1;
+  return {
+    view,
+    size,
+    setSize: (s) => size.set(s),
+    pan,
+    setPan,
+    zoom,
+    setZoom: (z) => {
+      const z0 = zoom();
+      const z1 = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 100) / 100;
+      if (z1 === z0) return;
+      const p = pan();
+      zooms.set({ ...zooms(), [view()]: z1 });
+      setPan({ x: (p.x * z1) / z0, y: (p.y * z1) / z0 });
+    },
+  };
+}
+
+/** A hand held on something of the view: `move` hears how far it went, in the content's points (with what the view
+ * scrolled on at an edge), `end` whether it moved before it was let go, `cancel` a hand taken away (written nothing).
+ * `near` is where in the content the hand started, for the edges. Starts only while no other gesture is under way. */
+export function drag(
+  ctl: ViewCtl,
+  kind: Gesture,
+  h: { start?: () => void; near: () => XY; move: (d: XY) => void; end: (moved: boolean) => void; cancel?: () => void },
+) {
+  let p0: XY = { x: 0, y: 0 };
+  let last: XY = { x: 0, y: 0 };
+  let pan0: XY = { x: 0, y: 0 };
+  let moved = false;
+  let on = false;
+  const delta = () => ({ x: (last.x - p0.x + ctl.pan().x - pan0.x) / ctl.zoom(), y: (last.y - p0.y + ctl.pan().y - pan0.y) / ctl.zoom() });
+  const stop = (then: () => void) => {
+    if (!on) return;
+    on = false;
+    gestureTo('idle');
+    then();
+  };
+  return {
+    moved: () => moved,
+    props: {
+      onStartShouldSetResponder: () => gestureNow() === 'idle',
+      onResponderGrant: (e: GestureResponderEvent) => {
+        const p = inContent(e);
+        p0 = last = { x: p.pageX, y: p.pageY };
+        pan0 = ctl.pan();
+        moved = false;
+        on = true;
+        gestureTo(kind);
+        h.start?.();
+      },
+      onResponderMove: (e: GestureResponderEvent) => {
+        if (!on) return;
+        const p = inContent(e);
+        last = { x: p.pageX, y: p.pageY };
+        if (!moved && Math.abs(last.x - p0.x) + Math.abs(last.y - p0.y) < 4) return;
+        moved = true;
+        gestureTo(kind);
+        h.move(delta());
+        if (kind === 'panning') return;
+        // near an edge, the view scrolls on under a held box, wire or frame
+        const z = ctl.zoom();
+        const n = h.near();
+        const d = delta();
+        const local = { x: (n.x + d.x) * z - ctl.pan().x, y: (n.y + d.y) * z - ctl.pan().y };
+        const by = edgePan(local, ctl.size());
+        if (by.x || by.y) {
+          ctl.setPan({ x: ctl.pan().x + by.x, y: ctl.pan().y + by.y });
+          h.move(delta());
+        }
+      },
+      onResponderRelease: () => stop(() => h.end(moved)),
+      onResponderTerminate: () => stop(() => (h.cancel ?? (() => h.end(false)))()),
+    },
+  };
+}
+
+/** The area the boxes sit on: scrolled by a drag on its background or the wheel, zoomed by Ctrl/⌘ + the wheel.
+ * `onPress` gets the point pressed in the content's own points, when the press was on the background. */
+export function Surface(props: { ctl: ViewCtl; width: number; height: number; onPress: (at: XY) => void; children?: JSX.Element }) {
+  const ctl = props.ctl;
+  let from = { x: 0, y: 0 };
+  const pan = drag(ctl, 'panning', {
+    start: () => (from = ctl.pan()),
+    near: () => ({ x: 0, y: 0 }),
+    move: (d) => ctl.setPan({ x: from.x - d.x * ctl.zoom(), y: from.y - d.y * ctl.zoom() }),
+    end: () => {},
+  });
+  return (
+    <View
+      class="flex-1 overflow-hidden"
+      style={{ cursor: dragCursor(gestureNow() === 'panning') }}
+      onLayout={(e) => ctl.setSize({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      onWheel={(e: WheelEvent) => {
+        const k = e.deltaMode === 'lines' ? 24 : 1;
+        if (e.modifiers.control || e.modifiers.platform) ctl.setZoom(ctl.zoom() * Math.exp(-(e.delta.y || e.delta.x) * k * 0.01));
+        else ctl.setPan({ x: ctl.pan().x + e.delta.x * k, y: ctl.pan().y + e.delta.y * k });
+      }}
+      {...pan.props}
+      onPress={(e: PressEvent) => {
+        if (!pan.moved()) props.onPress({ x: (e.position.x + ctl.pan().x) / ctl.zoom(), y: (e.position.y + ctl.pan().y) / ctl.zoom() });
+      }}
+      testID={`graph-surface${ctl.view() ? `-${ctl.view()}` : ''}`}
+    >
+      <View
+        class="absolute"
+        style={{
+          left: -ctl.pan().x,
+          top: -ctl.pan().y,
+          width: props.width,
+          height: props.height,
+          ...(ctl.zoom() === 1 ? {} : { scale: ctl.zoom(), transformOrigin: 'top left' }),
+        }}
+        testID="graph-content"
+      >
+        {props.children}
+      </View>
+    </View>
+  );
+}

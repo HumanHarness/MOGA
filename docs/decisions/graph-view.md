@@ -1,6 +1,6 @@
 # The graph view: how data flows, beside the parameter panel
 
-Status: **decided 2026-12-13 by VeReach; reading built (nodes.md TB10), writing not yet (TB11).** Part of MOGA 1.0
+Status: **decided 2026-12-13 by VeReach; reading and writing built (nodes.md TB10, TB11).** Part of MOGA 1.0
 ([what 1.0 takes](gpu-engine.md#moga-100-what-it-takes-desktop-and-web-phones-later), item 9). Borrowed from Caddis's
 node-based procedural rendering, with one difference: the source stays TSX, and the graph is a view of it.
 

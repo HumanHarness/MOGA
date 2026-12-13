@@ -481,6 +481,29 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   node added from the menu, zoom and scroll with the edge scrolling a held drag, frames drawn, moved with what they
   hold, resized, named and deleted. Checks: `formal/graph-held/` with TLC (`OneWritePerRelease`, `NoSilentOverwrite`,
   `RefusedLinkChangesNothing`, each with a config that must fail); the graph's actions in the catalogue.
+
+  Done: what a hand does is one table, `studio/features/graph-gesture.ts` (`GESTURE`: idle, panning, moving, linking,
+  framing; one at a time), with `linkAsk` and `unlinkAsk` (the edit a wire let go or cut sends, or why not: Draw's `in`
+  is its list, `setDrawn`; a path operation's or a layout's `in` is `linkNodes`; any other port is written in the file).
+  `graph-surface.tsx` scrolls (wheel, a drag on the background) and zooms (Ctrl/⌘ + the wheel, − and +, 25% to 200%,
+  the Studio's per layer), and runs every drag in the content's own points, scrolling on when a held drag nears an
+  edge. A box's header held moves it through the `graph` adapter of the held values (`held-graph.ts`): drawn under the
+  hand, written once as it is let go and only when it moved (`place_nodes`), drawn there until the answer is back; the
+  first place written carries the places of every box laid out so far, so no other box moves. An output's dot held
+  draws a wire: the boxes that take it marked, the rest dimmed, what letting go writes or why not said beside the
+  pointer, one `write_tsx_nodes` as it is let go over one that takes it. The crumb row adds a node (the kinds a layer
+  draws on its own, and, with a node picked, Union, Repeat, Row and Column taking it; named `rect1`, `rect2`…), cuts
+  the wire picked, deletes the node picked, and says why a write was refused. Frames (`graph-frame.tsx`) are drawn
+  around the box picked, moved by their grip with the boxes in them, sized by their corner, renamed in place and
+  deleted, each one `place_nodes` frame edit. Checks: `formal/graph-held/GraphHeld.tla` (`pnpm verify:graph-held`;
+  `WriteOnMove`, `WriteUnmoved`, `DropEarly` and `WriteRefused` must fail), `test/graph-gesture.test.ts` (the table
+  walked at random; every wire let go over every input of every fixture and every wire cut gives an edit the layer
+  takes or why; every kind the add row offers is added) and `studio/test/graph-edit.test.tsx` (a box moved and kept, a
+  wire refused and one written, cut, a node added and deleted, a frame drawn, moved with its box, renamed and deleted,
+  zoom, light and dark). The web target cannot hold a drag midway, so what is marked and said while a wire is held is
+  checked through `linkAsk`, not on screen. The graph's actions are the ops it sends, `place_nodes` and
+  `write_tsx_nodes`, already in the catalogue.
+
 - **Then (TB12).** The code panel: the composition's TSX read only, highlighted, its lines picking what they write and
   the pick showing its lines, the lines a write changed flashed once. Checks: a press on every line of each fixture
   picks the element or node that line writes.

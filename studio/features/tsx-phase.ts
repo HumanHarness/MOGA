@@ -6,6 +6,7 @@
 // was written: the preview reloads on it (studio/features/tsx-open.ts gives it as tsxOpen). Pure: `step` answers the next
 // state and what to send; tsx-open.ts sends it.
 import type { NodeEdit } from '../../core/node-edits.ts';
+import type { GraphFile } from '../../core/node-places.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 
 /** One edit of one layer's nodes, as write_tsx_nodes takes it. */
@@ -19,6 +20,9 @@ export type TsxState = {
   phase: 'closed' | 'reading' | 'ready' | 'failed';
   tree: TsxTree | null;
   text: string | null;
+  /** Where the graph view draws its nodes (graph.json beside it), as last read, written or placed; null when it has
+   * none. It changes no frame, so it never moves the revision. */
+  places: GraphFile | null;
   /** Goes up by one each time the text taken changes. */
   revision: number;
   /** Why the file could not be read (phase failed). */
@@ -41,10 +45,12 @@ export type TsxEvent =
   | { type: 'close' }
   /** The file may have changed (live sync, an agent, the history): read it again. */
   | { type: 'reread' }
-  | { type: 'read'; n: number; tree: TsxTree; text: string }
+  | { type: 'read'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
   | { type: 'unread'; n: number; why: string }
   | { type: 'edit'; edit: LayerEdit }
-  | { type: 'written'; n: number; tree: TsxTree; text: string }
+  | { type: 'written'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
+  /** place_nodes answered: the places now. Outside the queue: graph.json alone changes, never the file. */
+  | { type: 'placed'; path: string; places: GraphFile }
   | { type: 'refused'; n: number; why: string };
 
 /** What to send: a read of the file, or an edit, each with its number. */
@@ -55,6 +61,7 @@ export const CLOSED: TsxState = {
   phase: 'closed',
   tree: null,
   text: null,
+  places: null,
   revision: 0,
   why: null,
   flight: null,
@@ -69,10 +76,11 @@ export const shownPhase = (s: TsxState): 'closed' | 'reading' | 'ready' | 'writi
   s.phase === 'ready' && (s.queue.length || (s.flight && !s.flight.read)) ? 'writing' : s.phase;
 
 /** The text and tree taken from an answer: the revision goes up when the text is not the one held. */
-const took = (s: TsxState, tree: TsxTree, text: string): TsxState => ({
+const took = (s: TsxState, tree: TsxTree, text: string, places: GraphFile | null | undefined): TsxState => ({
   ...s,
   tree,
   text,
+  places: places === undefined ? s.places : places,
   phase: 'ready',
   why: null,
   revision: text === s.text ? s.revision : s.revision + 1,
@@ -105,7 +113,7 @@ export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
       const answered = { ...s, flight: null };
       return send(
         e.type === 'read'
-          ? took(answered, e.tree, e.text)
+          ? took(answered, e.tree, e.text, e.places)
           : {
               ...answered,
               phase: 'failed',
@@ -119,11 +127,13 @@ export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
     case 'edit':
       if (s.phase !== 'ready') return [{ ...s, refused: s.phase === 'failed' ? (s.why ?? 'the file could not be read') : 'the file is not read yet' }, []];
       return send({ ...s, refused: null, queue: [...s.queue, e.edit] });
+    case 'placed':
+      return [e.path === s.path && s.phase !== 'closed' ? { ...s, places: e.places } : s, []];
     case 'written':
     case 'refused': {
       if (!s.flight || s.flight.read || e.n !== s.flight.n) return [s, []];
       const answered = { ...s, flight: null };
-      return send(e.type === 'written' ? took(answered, e.tree, e.text) : { ...answered, refused: e.why });
+      return send(e.type === 'written' ? took(answered, e.tree, e.text, e.places) : { ...answered, refused: e.why });
     }
   }
 }

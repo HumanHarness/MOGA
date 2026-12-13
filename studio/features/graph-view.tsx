@@ -1,20 +1,31 @@
-// The graph view (节点图, docs/decisions/graph-view.md; nodes.md TB10): a panel of its own that draws how a composition
-// written in TSX is built. With a layer picked, its graph: each node a box at its place (graph.json, else laid out by
-// what it takes), each typed port in its type's colour, a wire per reference (dashed where it is named inside an
-// expression), Draw's list one row per node in stacking order, top last. With nothing picked, the composition's graph:
-// a box per layer, top first, and the references that cross layers (prop, parent, matte, an adjustment's to, a sound's
-// level). A press picks everywhere (tsx-pick.ts): a box its node, a wire that wire, the background the layer alone, a
-// layer's box in the composition's graph that layer. The view is moved by a drag on its background or the wheel; where
-// it was moved to is the Studio's, never the file's. Writing from it (boxes moved, wires drawn) is TB11.
-import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D, type GestureResponderEvent, type JSX, type PressEvent, type WheelEvent } from 'nsh';
+// The graph view (节点图, docs/decisions/graph-view.md; nodes.md TB10, TB11): a panel of its own that draws how a
+// composition written in TSX is built, and writes it. With a layer picked, its graph: each node a box at its place
+// (graph.json, else laid out by what it takes), each typed port in its type's colour, a wire per reference (dashed where
+// it is named inside an expression), Draw's list one row per node in stacking order, top last. With nothing picked, the
+// composition's graph: a box per layer, top first, and the references that cross layers (prop, parent, matte, an
+// adjustment's to, a sound's level). A press picks everywhere (tsx-pick.ts): a box its node, a wire that wire, the
+// background the layer alone, a layer's box in the composition's graph that layer.
+//
+// Writing (TB11; graph-gesture.ts is what a hand does, formal/graph-held checks it): a box's header held moves the box,
+// drawn under the hand at once and written once as it is let go (place_nodes, through held-graph.ts); an output's dot
+// held draws a wire, the inputs that take it marked and the rest dimmed, the reason said beside the pointer, written
+// once as it is let go over one that takes it (write_tsx_nodes link, or Draw's list); a wire picked is cut, a node
+// picked deleted, a node added from the add row. Frames are drawn around boxes, moved with what they hold, resized,
+// renamed and deleted (place_nodes frame). Ctrl/⌘ + the wheel zooms, the wheel scrolls, and a held drag near an edge
+// scrolls on. Where the view was moved and zoomed to is the Studio's, never the file's.
+import { Canvas, signal, Text, token, View, type CanvasRenderingContext2D } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
+import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
-import { Icon } from '../ui/icon';
+import { COMP, drag, gestureNow, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
+import { FRAME_HEAD, FrameView, frameDrafts } from './graph-frame';
+import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
-import { inContent } from '../ui/zoom';
+import { Icon } from '../ui/icon';
 import type { Label } from '../ui/labels';
+import { ADD_ALONE, ADD_TAKING, linkAsk, movedTo, newId, STARTS, unlinkAsk, type Target } from './graph-gesture';
 import {
   BOX_W,
   boxHeight,
@@ -32,8 +43,9 @@ import {
   type PortType,
   type Wire,
 } from './graph-model';
+import { cancelPlace, commitPlace, graphHeld, holdPlace, placeDraft, unplaced } from './held-graph';
 import { reveal } from './tsx-nodes';
-import { tsxOpen, tsxState } from './tsx-open';
+import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { findLayer, pickedNode, type TsxPick } from './tsx-pick';
 import { pickTsx, tsxPick } from './tsx-picked';
 
@@ -43,16 +55,19 @@ const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)'
 /** Each type's colour, on its ports and its wires (the mock-up's: Path teal, Vector amber, Pixel green, Points pink). */
 const TYPE_LABEL: Record<PortType, Label> = { Path: 'teal', Vector: 'amber', Pixel: 'green', Points: 'pink' };
 const DOT = 12;
+/** How big an output's dot is to a hand: bigger than drawn, so it is easy to take. */
+const DOT_HIT = 22;
 /** How near (points) a press must come to a wire to pick it. */
 const WIRE_HIT = 7;
 
-/** Where each view was moved to, by what it shows (a layer's id, or the composition's): kept while the app is open. */
-const pans = scoped<Record<string, { x: number; y: number }>>({});
-const COMP = '';
+/** A wire being drawn from an output: where the hand is (the content's points), what it is over, and what letting it go
+ * there would write. */
+type LinkDraft = { layer: string; from: string; at: XY; target: Target; ask: ReturnType<typeof linkAsk> };
+const linkDraft = scoped<LinkDraft | null>(null);
 
 /** The places the file open in front keeps beside it, once read_tsx answers them; none until then (laid out by what
  * each node takes). */
-const placesNow = () => (tsxState() as { places?: Parameters<typeof placesFor>[0] }).places ?? null;
+const placesNow = () => tsxState().places;
 
 export function GraphPane() {
   const open = () => tsxOpen();
@@ -61,6 +76,7 @@ export function GraphPane() {
     const p = pick();
     return p.kind === 'none' ? null : findLayer(open()?.tree, p.layer);
   };
+  const ctl = viewCtl(() => layer()?.id ?? COMP);
   return (
     <View class="flex-1" testID="graph-pane">
       <If
@@ -73,40 +89,103 @@ export function GraphPane() {
           </View>
         }
       >
-        <Crumbs layer={layer()} />
-        <If when={layer()} else={<CompView />}>
-          <LayerView layer={layer()!} />
+        <Crumbs layer={layer()} ctl={ctl} />
+        <If when={layer()} else={<CompView ctl={ctl} />}>
+          <LayerView layer={layer()!} ctl={ctl} />
         </If>
       </If>
     </View>
   );
 }
 
-/** Where the view is: the composition, and the layer when one is picked; a press on the composition goes back to it. */
-function Crumbs(props: { layer: TsxEl | null }) {
+/** Where the view is (the composition, and the layer when one is picked; a press on the composition goes back to it),
+ * what can be done to what is picked, and the zoom. A write the file refused says why here. */
+function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
   const name = () => tsxOpen()?.tree.root[0]?.id ?? '';
+  const adding = signal(false);
+  const pick = () => tsxPick();
+  const node = () => (props.layer ? props.layer.children.find((c) => c.id === pickedNode(pick())) : undefined);
+  const said = () => refusedHere() ?? tsxState().refused;
   return (
-    <View class="h-9 flex-row items-center gap-(--space-1) px-(--space-2)">
-      <Press
-        onPress={() => pickTsx({ kind: 'none' })}
-        accessibilityLabel={tr('graph.comp', { name: name() })}
-        class={`h-7 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-3) ${props.layer ? 'hover:bg-accent' : 'bg-secondary-container'}`}
-        testID="graph-crumb-comp"
-      >
-        <Icon name="layers" size={14} tone="muted-foreground" />
-        <Text class={`${LABEL} text-foreground`}>{name()}</Text>
-      </Press>
-      <If when={props.layer}>
-        <Icon name="chevron-right" size={14} tone="muted-foreground" />
-        <View class="h-7 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)" testID="graph-crumb-layer">
-          <Text class={`${LABEL} text-on-secondary-container`}>{props.layer!.id}</Text>
-          <Text class={`${SMALL} text-on-secondary-container`}>{props.layer!.tag}</Text>
+    <View>
+      <View class="h-11 flex-row items-center gap-(--space-1) px-(--space-2)">
+        <Press
+          onPress={() => pickTsx({ kind: 'none' })}
+          accessibilityLabel={tr('graph.comp', { name: name() })}
+          class={`h-7 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-3) ${props.layer ? 'hover:bg-accent' : 'bg-secondary-container'}`}
+          testID="graph-crumb-comp"
+        >
+          <Icon name="layers" size={14} tone="muted-foreground" />
+          <Text class={`${LABEL} text-foreground`}>{name()}</Text>
+        </Press>
+        <If when={props.layer}>
+          <Icon name="chevron-right" size={14} tone="muted-foreground" />
+          <View class="h-7 flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container px-(--space-3)" testID="graph-crumb-layer">
+            <Text class={`${LABEL} text-on-secondary-container`}>{props.layer!.id}</Text>
+            <Text class={`${SMALL} text-on-secondary-container`}>{props.layer!.tag}</Text>
+          </View>
+        </If>
+        <Text
+          class={`min-w-0 flex-1 truncate px-(--space-2) ${SMALL} ${said() ? 'text-destructive' : 'text-muted-foreground'}`}
+          testID={said() ? 'graph-refused' : 'graph-hint'}
+        >
+          {said() ? tr('graph.refused', { why: said()! }) : hintOf(pick())}
+        </Text>
+        <If when={props.layer}>
+          <Button size="sm" variant="text" icon="plus" label={tr('graph.add')} onPress={() => adding.set(!adding())} testID="graph-add" />
+          <IconButton size="sm" icon="square-dashed" label={tr('graph.frame_add')} onPress={() => addFrame(props.layer!, props.ctl)} testID="graph-frame-add" />
+          <If when={pick().kind === 'wire'}>
+            <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => cut(props.layer!, pick())} testID="graph-unlink" />
+          </If>
+          <If when={node() && node()!.tag !== 'Draw' && node()!.tag !== 'Output'}>
+            <IconButton
+              size="sm"
+              icon="trash"
+              label={tr('graph.delete', { node: node()!.id })}
+              onPress={() => remove(props.layer!, node()!.id)}
+              testID="graph-delete"
+            />
+          </If>
+        </If>
+        <IconButton
+          size="sm"
+          icon="zoom-out"
+          label={tr('graph.zoom_out')}
+          disabled={props.ctl.zoom() <= ZOOM_MIN}
+          onPress={() => props.ctl.setZoom(props.ctl.zoom() - 0.25)}
+          testID="graph-zoom-out"
+        />
+        <Text class={`w-10 text-center ${SMALL} tabular-nums text-muted-foreground`} testID="graph-zoom">
+          {`${Math.round(props.ctl.zoom() * 100)}%`}
+        </Text>
+        <IconButton
+          size="sm"
+          icon="zoom-in"
+          label={tr('graph.zoom_in')}
+          disabled={props.ctl.zoom() >= ZOOM_MAX}
+          onPress={() => props.ctl.setZoom(props.ctl.zoom() + 0.25)}
+          testID="graph-zoom-in"
+        />
+      </View>
+      <If when={props.layer && adding()}>
+        <View class="flex-row flex-wrap items-center gap-(--space-1) px-(--space-3) pb-(--space-2)" testID="graph-add-row">
+          <Each of={[...ADD_ALONE, ...(node() && node()!.tag !== 'Output' ? ADD_TAKING : [])]} key={(k) => k}>
+            {(k) => (
+              <Press
+                onPress={() => {
+                  adding.set(false);
+                  add(props.layer!, k(), ADD_TAKING.includes(k() as never) ? node()?.id : undefined);
+                }}
+                accessibilityLabel={ADD_TAKING.includes(k() as never) ? tr('graph.add_taking', { kind: k(), node: node()?.id ?? '' }) : k()}
+                class="h-7 justify-center rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-accent"
+                testID={`graph-add-${k()}`}
+              >
+                <Text class={`${LABEL} text-foreground`}>{k()}</Text>
+              </Press>
+            )}
+          </Each>
         </View>
       </If>
-      <View class="flex-1" />
-      <Text class={`${SMALL} text-muted-foreground`} testID="graph-hint">
-        {hintOf(tsxPick())}
-      </Text>
     </View>
   );
 }
@@ -120,54 +199,80 @@ const hintOf = (p: TsxPick) =>
         ? tr('graph.hint_node', { node: p.node })
         : tr('graph.hint_wire', { from: p.from, to: p.to, port: p.port });
 
-/** The area the boxes sit on, moved by a drag on its background or the wheel. `onPress` gets the point pressed in the
- * content's own coordinates, when the press was on the background. */
-function Surface(props: { view: string; width: number; height: number; onPress: (x: number, y: number) => void; children?: JSX.Element }) {
-  const pan = () => pans()[props.view] ?? { x: 0, y: 0 };
-  const setPan = (p: { x: number; y: number }) => pans.set({ ...pans(), [props.view]: { x: Math.max(0, p.x), y: Math.max(0, p.y) } });
-  const held = signal(false);
-  let from = { x: 0, y: 0, px: 0, py: 0 };
-  let moved = false;
-  return (
-    <View
-      class="flex-1 overflow-hidden"
-      style={{ cursor: dragCursor(held()) }}
-      onWheel={(e: WheelEvent) => {
-        const k = e.deltaMode === 'lines' ? 24 : 1;
-        setPan({ x: pan().x + e.delta.x * k, y: pan().y + e.delta.y * k });
-      }}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e: GestureResponderEvent) => {
-        const p = inContent(e);
-        from = { x: pan().x, y: pan().y, px: p.pageX, py: p.pageY };
-        moved = false;
-        held.set(true);
-      }}
-      onResponderMove={(e: GestureResponderEvent) => {
-        const p = inContent(e);
-        const dx = p.pageX - from.px;
-        const dy = p.pageY - from.py;
-        if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
-        if (moved) setPan({ x: from.x - dx, y: from.y - dy });
-      }}
-      onResponderRelease={() => held.set(false)}
-      onPress={(e: PressEvent) => {
-        if (!moved) props.onPress(e.position.x + pan().x, e.position.y + pan().y);
-      }}
-      onResponderTerminate={() => held.set(false)}
-      testID={`graph-surface${props.view ? `-${props.view}` : ''}`}
-    >
-      <View class="absolute" style={{ left: -pan().x, top: -pan().y, width: props.width, height: props.height }}>
-        {props.children}
-      </View>
-    </View>
+// ---------------------------------------------------------------- writes a press makes
+
+/** A node of `kind` added to the layer, taking the node picked when it is one that takes others, and picked. */
+async function add(layer: TsxEl, kind: string, taking?: string) {
+  const id = newId(
+    kind,
+    layer.children.map((c) => c.id),
   );
+  const ok = await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: kind, attrs: STARTS[kind] ?? {} }, inputs: taking ? [taking] : [] } });
+  if (ok) pickTsx({ kind: 'node', layer: layer.id, node: id });
+}
+/** The node deleted (and every reference to it, as delete_nodes does); the layer picked. */
+async function remove(layer: TsxEl, id: string) {
+  if (await editTsx({ layer: layer.id, edit: { edit: 'delete', nodes: [id] } })) pickTsx({ kind: 'layer', layer: layer.id });
+}
+/** The wire picked cut: out of Draw's list, or out of what takes it; one that is written in the file is refused. */
+async function cut(layer: TsxEl, p: TsxPick) {
+  if (p.kind !== 'wire') return;
+  const a = unlinkAsk(layer, p);
+  if ('why' in a) return void tsxStateSay(a.why);
+  if (await editTsx({ layer: layer.id, edit: a.edit })) pickTsx({ kind: 'layer', layer: layer.id });
+}
+/** Why a write was not sent (a wire written in the file), said where a write the file refused is, until the next
+ * press. */
+const refusedHere = scoped<string | null>(null);
+const tsxStateSay = (why: string) => refusedHere.set(why);
+
+/** A frame drawn around the box picked, or at the top left of what is in view. */
+function addFrame(layer: TsxEl, ctl: ViewCtl) {
+  const g = layerGraph(layer, placesFor(placesNow(), layer.id));
+  const id = newId(
+    'Frame',
+    g.frames.map((f) => f.id),
+  );
+  const b = g.boxes.find((x) => x.id === pickedNode(tsxPick()));
+  const fr: Frame = b
+    ? { id, x: b.x - 16, y: b.y - FRAME_HEAD - 8, w: BOX_W + 32, h: boxHeight(b) + FRAME_HEAD + 24, title: tr('graph.frame_title') }
+    : { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24, w: 320, h: 200, title: tr('graph.frame_title') };
+  void placeTsx(layer.id, { at: unplaced(layer), frame: { add: { ...fr, x: Math.max(0, fr.x), y: Math.max(0, fr.y) } } });
 }
 
 // ---------------------------------------------------------------- a layer's graph
 
-function LayerView(props: { layer: TsxEl }) {
-  const graph = (): LayerGraph => layerGraph(props.layer, placesFor(placesNow(), props.layer.id));
+/** The input a wire held at `at` is over: a port's row of a box (its first input when over the box elsewhere), not the
+ * box it comes from. */
+function targetAt(boxes: Box[], from: string, at: XY): Target {
+  for (const b of boxes) {
+    if (b.id === from || at.x < b.x - DOT_HIT || at.x > b.x + BOX_W || at.y < b.y || at.y > b.y + boxHeight(b)) continue;
+    for (const p of b.ports) {
+      if (p.through) continue;
+      const rows = b.tag === 'Draw' && p.name === 'in' && p.refs.length ? p.refs : [undefined];
+      for (const r of rows) if (Math.abs(portAt(b, p.name, r).y - at.y) <= ROW_H / 2) return { node: b.id, port: p.name };
+    }
+    return { node: b.id, port: 'in' };
+  }
+  return null;
+}
+
+function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
+  const id = () => props.layer.id;
+  const placed = (): LayerGraph => layerGraph(props.layer, placesFor(placesNow(), id()));
+  /** The graph as drawn: a box held where the hand has it, the boxes in a frame held moved with it. */
+  const graph = () => {
+    const g = placed();
+    const fr = g.frames.map((f) => frameDrafts()[`${id()}/${f.id}`] ?? { ...f, dx: 0, dy: 0 });
+    const shifted = (b: Box): XY => {
+      for (const f of fr) {
+        const was = g.frames.find((x) => x.id === f.id)!;
+        if ((f.dx || f.dy) && b.x >= was.x && b.y >= was.y && b.x < was.x + was.w && b.y < was.y + was.h) return { x: b.x + f.dx, y: b.y + f.dy };
+      }
+      return b;
+    };
+    return { ...g, frames: fr, boxes: g.boxes.map((b) => ({ ...b, ...(placeDraft(id(), b.id) ?? shifted(b)) })) };
+  };
   const byId = () => new Map(graph().boxes.map((b) => [b.id, b]));
   const size = () =>
     extent(
@@ -176,6 +281,21 @@ function LayerView(props: { layer: TsxEl }) {
     );
   const pick = () => tsxPick();
   const curves = () => graph().wires.flatMap((w) => curveOf(w, byId()));
+  const link = () => (linkDraft()?.layer === id() ? linkDraft() : null);
+  /** While a wire is held: what each box would do with it (taken, refused, or the box it comes from). */
+  const marks = () => {
+    const l = link();
+    if (!l) return null;
+    const out = new Map<string, 'takes' | 'refuses' | 'from'>();
+    for (const b of graph().boxes) {
+      if (b.id === l.from) out.set(b.id, 'from');
+      else {
+        const a = linkAsk(props.layer, l.from, { node: b.id, port: 'in' });
+        out.set(b.id, a && 'edit' in a ? 'takes' : 'refuses');
+      }
+    }
+    return out;
+  };
   return (
     <If
       when={props.layer.children.length > 0}
@@ -188,26 +308,27 @@ function LayerView(props: { layer: TsxEl }) {
       }
     >
       <Surface
-        view={props.layer.id}
+        ctl={props.ctl}
         width={size().width}
         height={size().height}
-        onPress={(x, y) => {
-          const w = nearestWire(curves(), x, y);
-          pickTsx(w ? { kind: 'wire', layer: props.layer.id, from: w.wire.from, to: w.wire.to, port: w.wire.port } : { kind: 'layer', layer: props.layer.id });
+        onPress={(at) => {
+          const w = nearestWire(curves(), at.x, at.y);
+          refusedHere.set(null);
+          pickTsx(w ? { kind: 'wire', layer: id(), from: w.wire.from, to: w.wire.to, port: w.wire.port } : { kind: 'layer', layer: id() });
         }}
       >
-        <Each of={graph().frames} key={(f) => f.id}>
-          {(f) => (
-            <View
-              class="absolute rounded-(--radius-xl) bg-surface-container"
-              style={{ left: f().x, top: f().y, width: f().w, height: f().h, pointerEvents: 'none' }}
-              testID={`graph-frame-${f().id}`}
-            >
-              <Text class={`px-(--space-3) py-(--space-2) ${LABEL} text-muted-foreground`}>{f().title}</Text>
-            </View>
-          )}
-        </Each>
-        <Canvas class="absolute inset-0" style={{ pointerEvents: 'none' }} draw={(cx) => drawWires(cx, curves(), pick())} testID="graph-wires" />
+        {/* in a view of their own, so a frame drawn after the boxes still lies under them */}
+        <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
+          <Each of={graph().frames} key={(f) => f.id}>
+            {(f) => <FrameView frame={f()} layer={props.layer} ctl={props.ctl} />}
+          </Each>
+        </View>
+        <Canvas
+          class="absolute inset-0"
+          style={{ pointerEvents: 'none' }}
+          draw={(cx) => drawWires(cx, curves(), pick(), ghostOf(link(), byId()))}
+          testID="graph-wires"
+        />
         {/* each wire, as an empty view at its middle: its words for screen readers, its testID for tests */}
         <Each of={curves()} key={(c) => keyOf(c.wire)}>
           {(c) => (
@@ -220,34 +341,121 @@ function LayerView(props: { layer: TsxEl }) {
           )}
         </Each>
         <Each of={graph().boxes} key={(b) => b.id}>
-          {(b) => <NodeBox box={b()} layer={props.layer.id} picked={pickedNode(pick()) === b().id} />}
+          {(b) => (
+            <NodeBox
+              box={b()}
+              shown={() => placed().boxes.find((x) => x.id === b().id) ?? b()}
+              boxes={() => graph().boxes}
+              layer={props.layer}
+              ctl={props.ctl}
+              picked={pickedNode(pick()) === b().id}
+              mark={marks()?.get(b().id) ?? null}
+            />
+          )}
         </Each>
+        <If when={link()}>
+          <View
+            class="absolute rounded-(--radius-sm) bg-inverse-surface px-(--space-2) py-(--space-1)"
+            style={{ left: link()!.at.x + 14, top: link()!.at.y + 10, maxWidth: 280, pointerEvents: 'none' }}
+            testID={`graph-link-${link()!.ask && 'edit' in link()!.ask! ? 'takes' : link()!.ask ? 'refused' : 'none'}`}
+          >
+            <Text class={`${SMALL} text-inverse-on-surface`}>{linkSaid(link()!)}</Text>
+          </View>
+        </If>
       </Surface>
     </If>
   );
 }
 
+/** What is said beside a wire held: where letting it go writes it, why not, or what to do. */
+function linkSaid(l: LinkDraft) {
+  if (!l.ask) return tr('graph.link_hint', { from: l.from });
+  if ('why' in l.ask) return tr('graph.link_refused', { why: l.ask.why });
+  return tr('graph.link_to', { from: l.from, to: l.target!.node, port: l.target!.port });
+}
+
 const keyOf = (w: Wire) => `${w.from}-${w.to}-${w.port}`;
 const isWire = (p: TsxPick, w: Wire) => p.kind === 'wire' && p.from === w.from && p.to === w.to && p.port === w.port;
 
-function NodeBox(props: { box: Box; layer: string; picked: boolean }) {
+function NodeBox(props: {
+  box: Box;
+  /** Where the box is without a hand on it. */
+  shown: () => Box;
+  boxes: () => Box[];
+  layer: TsxEl;
+  ctl: ViewCtl;
+  picked: boolean;
+  mark: 'takes' | 'refuses' | 'from' | null;
+}) {
   const b = () => props.box;
-  const head = () => (props.picked ? 'bg-primary-container' : b().fixed ? 'bg-surface-container-highest' : 'bg-surface-container-high');
-  const ink = () => (props.picked ? 'text-on-primary-container' : 'text-foreground');
+  const layer = () => props.layer.id;
+  const head = () =>
+    props.mark === 'takes'
+      ? 'bg-tertiary-container'
+      : props.picked || props.mark === 'from'
+        ? 'bg-primary-container'
+        : b().fixed
+          ? 'bg-surface-container-highest'
+          : 'bg-surface-container-high';
+  const ink = () =>
+    props.mark === 'takes' ? 'text-on-tertiary-container' : props.picked || props.mark === 'from' ? 'text-on-primary-container' : 'text-foreground';
+  const adapter = () =>
+    graphHeld(
+      layer(),
+      b().id,
+      () => ({ x: props.shown().x, y: props.shown().y }),
+      () => unplaced(props.layer),
+    );
+  let at0: XY = { x: 0, y: 0 };
+  let a = adapter();
+  const move = drag(props.ctl, 'moving', {
+    start: () => {
+      a = adapter();
+      at0 = { x: props.shown().x, y: props.shown().y };
+    },
+    near: () => ({ x: at0.x + BOX_W / 2, y: at0.y + HEAD_H / 2 }),
+    move: (d) => holdPlace(a, movedTo(at0, d.x, d.y)),
+    end: (moved) => {
+      if (moved) void commitPlace(a);
+    },
+    cancel: () => cancelPlace(a),
+  });
+  let from: XY = { x: 0, y: 0 };
+  const wire = drag(props.ctl, 'linking', {
+    start: () => {
+      from = portAt(b(), null);
+      linkDraft.set({ layer: layer(), from: b().id, at: from, target: null, ask: null });
+    },
+    near: () => from,
+    move: (d) => {
+      const at = { x: from.x + d.x, y: from.y + d.y };
+      const target = targetAt(props.boxes(), b().id, at);
+      linkDraft.set({ layer: layer(), from: b().id, at, target, ask: linkAsk(props.layer, b().id, target) });
+    },
+    end: () => {
+      const l = linkDraft();
+      linkDraft.set(null);
+      if (l?.ask && 'edit' in l.ask) void editTsx({ layer: layer(), edit: l.ask.edit });
+    },
+    cancel: () => linkDraft.set(null),
+  });
   return (
     <View
       class="absolute rounded-(--radius-lg) bg-surface-container"
-      style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()) }}
-      testID={`graph-box-${b().id}`}
+      style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()), opacity: props.mark === 'refuses' ? 0.4 : 1 }}
+      testID={`graph-box-${b().id}${props.mark ? `-${props.mark}` : ''}`}
     >
-      <Press
+      <View
+        {...move.props}
         onPress={() => {
-          pickTsx({ kind: 'node', layer: props.layer, node: b().id });
-          reveal(props.layer, b().id);
+          if (move.moved()) return;
+          refusedHere.set(null);
+          pickTsx({ kind: 'node', layer: layer(), node: b().id });
+          reveal(layer(), b().id);
         }}
         accessibilityLabel={`${b().tag} ${b().id}${stateWord(b().state)}`}
         class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) px-(--space-3) ${head()}`}
-        style={{ height: HEAD_H }}
+        style={{ height: HEAD_H, cursor: dragCursor(gestureNow() === 'moving') }}
         testID={`graph-node-${b().id}${props.picked ? '-picked' : ''}`}
       >
         <Text class={`flex-1 truncate ${LABEL} font-medium ${ink()}`}>{b().id}</Text>
@@ -257,9 +465,17 @@ function NodeBox(props: { box: Box; layer: string; picked: boolean }) {
             {stateWord(b().state).trim()}
           </Text>
         </If>
-      </Press>
+      </View>
       <If when={b().out}>
         <PortDot type={b().out} side="out" y={HEAD_H / 2} id={`graph-out-${b().id}`} />
+        {/* the output's dot, bigger to a hand than drawn: held, it draws a wire */}
+        <View
+          {...wire.props}
+          class="absolute rounded-(--radius-full)"
+          style={{ left: BOX_W - DOT_HIT / 2, top: HEAD_H / 2 - DOT_HIT / 2, width: DOT_HIT, height: DOT_HIT, cursor: 'crosshair' }}
+          accessibilityLabel={tr('graph.link_from', { node: b().id })}
+          testID={`graph-link-from-${b().id}`}
+        />
       </If>
       <Each of={b().ports} key={(p) => p.name}>
         {(p) => (
@@ -271,7 +487,7 @@ function NodeBox(props: { box: Box; layer: string; picked: boolean }) {
                   <PortDot type={p().type} side="in" y={y()} id={`graph-in-${b().id}-${p().name}${r() ? `-${r()}` : ''}`} />
                   <View
                     class="absolute flex-row items-center gap-(--space-2) px-(--space-3)"
-                    style={{ left: 0, top: y() - ROW_H / 2, width: BOX_W, height: ROW_H }}
+                    style={{ left: 0, top: y() - ROW_H / 2, width: BOX_W, height: ROW_H, pointerEvents: 'none' }}
                   >
                     <Text class={`${SMALL} tabular-nums text-muted-foreground`}>{b().tag === 'Draw' && r() ? `${p().refs.indexOf(r()!) + 1}` : p().name}</Text>
                     <Text class={`flex-1 truncate text-right ${SMALL} tabular-nums ${p().through ? 'italic text-muted-foreground' : 'text-foreground'}`}>
@@ -288,7 +504,7 @@ function NodeBox(props: { box: Box; layer: string; picked: boolean }) {
         {(v, i) => (
           <View
             class="absolute flex-row items-center gap-(--space-2) px-(--space-3)"
-            style={{ left: 0, top: boxHeight(b()) - 6 - (b().values.length - i()) * ROW_H, width: BOX_W, height: ROW_H }}
+            style={{ left: 0, top: boxHeight(b()) - 6 - (b().values.length - i()) * ROW_H, width: BOX_W, height: ROW_H, pointerEvents: 'none' }}
             testID={`graph-value-${b().id}-${v().name}`}
           >
             <Text class={`${SMALL} text-muted-foreground`}>{v().name}</Text>
@@ -363,7 +579,16 @@ export function nearestWire(curves: Curve[], x: number, y: number): Curve | null
   return best;
 }
 
-function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick) {
+/** The wire held from an output, to where the hand is: primary over an input that takes it, the error colour over one
+ * that does not. */
+type Ghost = { a: XY; b: XY; ok: boolean | null };
+function ghostOf(l: LinkDraft | null, boxes: Map<string, Box>): Ghost | null {
+  const from = l && boxes.get(l.from);
+  if (!l || !from) return null;
+  return { a: portAt(from, null), b: l.at, ok: l.ask ? 'edit' in l.ask : null };
+}
+
+function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null) {
   for (const c of curves) {
     const on = isWire(pick, c.wire) || (pick.kind === 'node' && (pick.node === c.wire.from || pick.node === c.wire.to));
     const [p0, p1, p2, p3] = controls(c);
@@ -377,6 +602,16 @@ function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick)
     cx.stroke();
   }
   cx.globalAlpha = 1;
+  if (ghost) {
+    const [p0, p1, p2, p3] = controls(ghost);
+    cx.strokeStyle = (ghost.ok === false ? token('destructive') : token('primary')) as string;
+    cx.lineWidth = 2.5;
+    cx.setLineDash(ghost.ok ? [] : [4, 4]);
+    cx.beginPath();
+    cx.moveTo(p0.x, p0.y);
+    cx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+    cx.stroke();
+  }
   cx.setLineDash([]);
 }
 
@@ -385,7 +620,7 @@ function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick)
 const COMP_W = 200;
 const COMP_H = 56;
 
-function CompView() {
+function CompView(props: { ctl: ViewCtl }) {
   const graph = (): CompGraph => compGraph(tsxOpen()!.tree);
   const at = () => new Map(graph().boxes.map((b) => [b.id, b]));
   const size = () => extent(graph().boxes.map((b) => ({ x: b.x, y: b.y, h: COMP_ROW })));
@@ -396,7 +631,7 @@ function CompView() {
       return a && b ? [{ w, a: { x: a.x + COMP_W, y: a.y + COMP_H / 2 }, b: { x: b.x, y: b.y + COMP_H / 2 } }] : [];
     });
   return (
-    <Surface view={COMP} width={size().width} height={size().height} onPress={() => {}}>
+    <Surface ctl={props.ctl} width={size().width} height={size().height} onPress={() => {}}>
       <Canvas
         class="absolute inset-0"
         style={{ pointerEvents: 'none' }}
