@@ -16,6 +16,8 @@ type Msg = {
   seq?: number;
   request?: number;
   composition?: string;
+  /** a TSX composition of the project, by path (compositions/<name>.tsx), loaded as written */
+  tsx?: string;
   theme?: string;
   picks?: Pick[];
   x?: number;
@@ -126,14 +128,17 @@ async function addFonts(e: Engine, sheets: string[]) {
 }
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
-let shown: { composition: string; theme?: string; tune: Tune | null } | null = null;
+let shown: { composition: string; tsx?: string; theme?: string; tune: Tune | null } | null = null;
 /** The source last loaded untuned, with the spans the engine can edit in it: a tune of a placing number is set there. */
 let untuned: { entry: string; files: Record<string, string>; editable: Editable[] } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
 async function source(e: Engine, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
   const s = shown!;
-  const q = new URLSearchParams({ composition: s.composition, ...(s.theme ? { theme: s.theme } : {}), ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}) });
+  const q = new URLSearchParams({
+    ...(s.tsx ? { tsx: s.tsx } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
+    ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}),
+  });
   const got = (await (await fetch(`/api/engine-source?${q}`)).json()) as {
     entry?: string;
     files?: Record<string, string>;
@@ -165,7 +170,7 @@ async function load(m: Msg) {
   const gen = ++loadGen;
   running = false;
   const e = await boot();
-  shown = { composition: m.composition ?? '', theme: m.theme, tune: m.tune ?? null };
+  shown = { composition: m.composition ?? '', tsx: m.tsx, theme: m.theme, tune: m.tune ?? null };
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
   const meta = JSON.parse(e.meta()) as { width: number; height: number; fps: number; duration: number };
@@ -185,7 +190,7 @@ async function tune(over: Tune | null) {
   if (!shown || !engine) return;
   shown = { ...shown, tune: over };
   if (tuning) return;
-  const fast = untuned && (over ? tunedSource(untuned.files[untuned.entry]!, untuned.editable, over) : untuned.files[untuned.entry]!);
+  const fast = untuned && (over ? tunedSource(untuned.files[untuned.entry]!, untuned.editable, over, !!shown.tsx) : untuned.files[untuned.entry]!);
   if (untuned && fast) {
     compile(engine, untuned.entry, { ...untuned.files, [untuned.entry]: fast });
     if (!running) engine.drawAt(t);

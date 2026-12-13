@@ -1,6 +1,6 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme?, motion?, bakeScale?, previewScale?, version?, doc?, tokens?, flat?, baking?, seq? }
+//   → { type: "load", composition | asset | tsx, lang?, theme?, motion?, bakeScale?, previewScale?, version?, doc?, tokens?, flat?, baking?, seq? }
 //     Inline doc/tokens avoid a stage server; flat is an export. The current load replies with loaded (duration, fps,
 //     width, height) or error (message), echoing seq. A reference load instead takes reference and optional inline src;
 //     its video uses the decoder clock, replying with time and ended.

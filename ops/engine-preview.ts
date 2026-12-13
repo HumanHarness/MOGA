@@ -3,6 +3,7 @@
 // every file it imports, by path, as the Wasm engine's `loadFiles` reads them.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isTsxPath, printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import type { Compiled } from '../core/types.ts';
 import { engineSource, type Tune } from './engine-render.ts';
 import type { Target } from './project.ts';
@@ -33,6 +34,52 @@ export function enginePreview(dir: string, composition: string, compiled: Compil
   const made = engineSource({ dir, target, compiled, theme, tune });
   return 'skipped' in made ? made : sourceFiles(made.file);
 }
+
+/** A TSX composition of the project (`compositions/<name>.tsx`) as the engine's source: the file as written, and each
+ * file it imports, with no conversion. Values tuned and not yet written are set in the file's tree and printed
+ * (core/tsx-tree.ts), so any attribute can be tuned, not only the placing numbers the page sets in place. Each element
+ * is pickable, under the composition's id. `parse` reads the file into its tree (ops/tsx-parse.ts, which live sync
+ * owns). */
+export function tsxPreview(
+  dir: string,
+  rel: string,
+  parse: (text: string) => TsxTree,
+  tune?: Tune | null,
+): EngineFiles & { pickable?: Record<string, string> } {
+  const file = path.resolve(dir, rel);
+  if (!isTsxPath(rel) || path.relative(dir, file).startsWith('..') || !fs.existsSync(file)) throw new Error(`no TSX composition ${rel}`);
+  const got = sourceFiles(file);
+  const tree = parse(got.files[got.entry]!);
+  if (tune) {
+    for (const [id, props] of Object.entries(tune)) {
+      const el = findEl(tree.root, id);
+      if (!el) continue;
+      for (const [prop, value] of Object.entries(props)) if (value !== undefined) el.attrs[prop] = attrSource(value);
+    }
+    got.files[got.entry] = printTree(tree);
+  }
+  const root = tree.root[0];
+  const pickable: Record<string, string> = {};
+  const walk = (els: TsxEl[]) => {
+    for (const e of els) {
+      if (e !== root) pickable[e.id] = root!.id;
+      walk(e.children);
+    }
+  };
+  if (root) walk([root]);
+  return { ...got, pickable };
+}
+
+const findEl = (els: TsxEl[], id: string): TsxEl | undefined => {
+  for (const e of els) {
+    if (e.id === id) return e;
+    const inner = findEl(e.children, id);
+    if (inner) return inner;
+  }
+};
+
+/** A value as an attribute's source: a string quoted, anything else (a number, keys, a point) as an expression. */
+export const attrSource = (v: unknown) => (typeof v === 'string' ? JSON.stringify(v) : `{${JSON.stringify(v)}}`);
 
 /** Each element the preview can pick, by id, with the group it is in: what the engine page names when it answers
  * `pick`, `hit` and `follow` (the engine's marks carry every id it drew, its own groups' too). */
