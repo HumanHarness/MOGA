@@ -827,6 +827,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'm3e-list') m3eList(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-button') button(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'expressive-shape') expressiveShape(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'shape-beat') shapeBeat(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
@@ -1941,6 +1942,58 @@ function m3eList(w: Writer, l: CompiledLayer, depth: number, place: string[], P:
     y += r.h + gap;
   });
   w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
+}
+
+/**
+ * A <shape-beat> from basics, as its component.tsx draws it: a column centred in its box (the shape 360 square, 56
+ * apart from a 56 px caption line): the shape morphs from shapes[i] to shapes[i + 1] on each beat on the expressive
+ * spatial spring, turning a quarter a beat, its colour swapping primary and tertiary on the slow effects spring, and
+ * springing in from nothing; the caption types at 18 characters a second, centred as it grows (a Text per length,
+ * each on while it is the one typed).
+ */
+function shapeBeat(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const motion = motionCtx(c.tokens, theme);
+  const SPATIAL = '{md.sys.motion.spring.expressive.spatial.default}';
+  const EFFECTS = '{md.sys.motion.spring.expressive.effects.slow}';
+  const COLORS = ['md.sys.color.primary', 'md.sys.color.tertiary'];
+  const shapes = (Array.isArray(a(n0, 'shapes')) ? (a(n0, 'shapes') as unknown[]) : ['cookie-9', 'soft-burst', 'clover-8', 'flower', 'gem', 'sunny']).map(
+    String,
+  );
+  const beat = Number(a(n0, 'beat')) || 0.55;
+  const start = a(n0, 'start') == null ? 0.3 : Number(a(n0, 'start')) || 0;
+  const caption = String(a(n0, 'caption') ?? 'Any shape your agent can write');
+  const as = (n: number) => {
+    const s = n / fps - l.start - start;
+    const i = Math.max(0, Math.min(shapes.length - 2, Math.floor(s / beat)));
+    const m = Math.max(0, motion.ease(SPATIAL, s - i * beat));
+    const size = 360 * Math.max(0, motion.ease(SPATIAL, s + 0.25));
+    return {
+      from: shapes[i] ?? 'circle',
+      to: shapes[Math.min(shapes.length - 1, i + 1)] ?? shapes[i] ?? 'circle',
+      morph: m,
+      rotation: 90 * (i + m),
+      width: size,
+      height: size,
+      color: motion.tween(motion.token(COLORS[i % 2]!), motion.token(COLORS[(i + 1) % 2]!), EFFECTS, s - i * beat),
+    };
+  };
+  // the column: 360 + 56 + 67.2 high, centred in the box
+  const H = 360 + 56 + 56 * 1.2;
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  m3eShape(w, { ...l, id: 'shape' }, depth + 1, [`y={${num(-H / 2 + 180)}}`], (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
+  const chars = [...caption];
+  const color = String(resolve('{md.sys.color.on-surface}', c.tokens, theme));
+  // its first k characters show from start + 0.3 + k / 18 s (the element's time) until the next one is typed
+  const at = (k: number) => l.start - t0 + start + 0.3 + k / 18;
+  for (let k = 1; k <= chars.length; k++)
+    w.line(
+      depth + 1,
+      `<Text id=${str(`caption${k}`)} text=${str(chars.slice(0, k).join('').trimEnd())} font="flex" weight={500} size={56} lineHeight={1.2} color=${str(color)} y={${num(H / 2 - 33.6)}} when={(t) => t >= ${num(at(k))}${k < chars.length ? ` && t < ${num(at(k + 1))}` : ''}} />`,
+    );
   w.line(depth, '</Group>');
 }
 
