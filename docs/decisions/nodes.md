@@ -319,17 +319,21 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   stops the file. Checks: the oracle that an error in one layer leaves every other layer's frames as they were
   (`N8`); `formal/node-lint/` with TLC ([§9](#checks)). Still to come: an attribute error drawing that attribute's
   default, and the Studio marking the layer (with the panels).
-- **Then (TB4).** The node operations: `set_param { node }`, `add_nodes`, `delete_nodes`, `rename_node`,
-  `link_nodes`, `unlink_nodes`, `order_nodes`, in `core/operation-rpc.ts` and from the CLI, MCP and HTTP. Each writes
-  the TSX through `core/tsx-tree.ts` (an input above its consumer, references renamed with the node), is one undo step,
-  is refused as [§6](#actions) says, and syncs as a patch like every other operation. Checks: every row of
-  [§6](#actions) in `test/monkey/catalogue.ts`, enabled by the states of [§7](#states); the document monkey with
-  `N1`–`N6` and `N9`; the oracles of linking and unlinking; the live-sync model and stress test
+- **Then (TB4).** The node writes: `add_nodes`, `delete_nodes`, `rename_node`, `link_nodes`, `unlink_nodes`, Draw's
+  order, and a node taken out of Draw's list or put back, as pure writes on a layer of the TSX tree live sync carries
+  (`core/node-edits.ts`): each refused as [§6](#actions) says, writing every wire it makes (an input above its
+  consumer, references renamed with the node). Checks: the document monkey (`test/node-edits.test.ts`) with `N1`,
+  `N2`, `N3` and `N5` after every step, refused writes included, and each file printed and read back the same.
+- **Then (TB4b), once operations read TSX (1.0 item 1).** The same writes as operations in `ops/registry.ts`, from
+  the CLI, MCP and HTTP, with `set_param { node }`, one undo step each, synced as a patch like every other
+  operation. Checks: every row of [§6](#actions) in `test/monkey/catalogue.ts`, enabled by the states of
+  [§7](#states); `N6` and `N9`; the live-sync model and stress test
   ([`verify-live-sync`](../../.agents/skills/verify-live-sync/SKILL.md)) with node operations from two copies at once.
-- **Then (TB5).** graph.json: `place_nodes` writes a box's place and the frames a person draws, one file beside the
-  composition, synced, one undo step, never in a frame key; a deleted node's place goes with it; a node with no place
-  is placed by the auto layout of the [graph view](graph-view.md) and keeps it once moved. Checks: `N7`; the oracle that
-  moving a box changes no frame; the monkey's undo of a place.
+- **Then (TB5).** graph.json (`core/node-places.ts`): `place_nodes` writes a box's place and the frames a person
+  draws (moved with the boxes in them, resized, renamed, deleted), one file beside the composition, synced as JSON so
+  two moves at once both keep, never in a frame key; a deleted node's place goes with it, a renamed one keeps its
+  place, and a node with no place is placed by the auto layout and keeps it once moved. Checks: `N7` under random
+  node writes and moves (`test/node-places.test.ts`); two copies moving two boxes at once. As operations with TB4b.
 - **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue): `Repeat`, `Row`
   and `Column` with `in` (their nested form converted as in TB2); `Emitter`, `Solver`, `Instances`; the stage-3 nodes
   (`Grade`, `Blur`, `Glow`, `Shadow`, `Displace` with `map`, `Shader`) inside a layer, which reach the engine's picture

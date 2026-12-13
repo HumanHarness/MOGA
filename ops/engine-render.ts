@@ -50,7 +50,10 @@ export function engineRefusal(a: EngineAsk): string | undefined {
 
 /** The composition as the engine's source, converted once per compiled composition and theme: its main file, or why
  * the engine cannot draw it exactly. */
-export function engineSource(a: EngineAsk): { file: string } | { skipped: string } {
+/** Values the Studio tuned and has not written: element id → prop → value (runtime/props.ts `tune`). */
+export type Tune = Record<string, Record<string, unknown>>;
+
+export function engineSource(a: Pick<EngineAsk, 'dir' | 'target' | 'compiled' | 'theme'> & { tune?: Tune | null }): { file: string } | { skipped: string } {
   // a render's pin (slideshow@1) lives in the renderer's process only: the converter reads the composition's file, which
   // is what the pin froze unless it was edited in the moment since
   const name = a.target.composition!.replace(/@.*$/, '');
@@ -63,15 +66,20 @@ export function engineSource(a: EngineAsk): { file: string } | { skipped: string
     .update(String(fs.statSync(convert).mtimeMs))
     .digest('hex')
     .slice(0, 16);
-  const out = path.join(a.dir, 'out', 'engine', `${name}-${key}`);
+  // tuned values change as a slider moves: they are converted every time, into one folder, never kept by their key
+  const out = path.join(a.dir, 'out', 'engine', a.tune ? `${name}-tuned` : `${name}-${key}`);
   const report = path.join(out, 'convert.json');
-  if (!fs.existsSync(report)) {
-    const r = spawnSync(process.execPath, [convert, a.dir, name, '--out', out, '--theme', theme], { encoding: 'utf8' });
+  if (a.tune || !fs.existsSync(report)) {
+    const tune = a.tune ? ['--tune', JSON.stringify(a.tune)] : [];
+    const r = spawnSync(process.execPath, [convert, a.dir, name, '--out', out, '--theme', theme, ...tune], { encoding: 'utf8' });
     if (r.status) return { skipped: `convert: ${r.stderr.split('\n').find((l) => l.startsWith('Error')) ?? r.status}` };
   }
   const missing = (JSON.parse(fs.readFileSync(report, 'utf8')) as { missing: { why: string }[] }).missing;
   if (missing.length) return { skipped: `the engine does not draw ${[...new Set(missing.map((m) => m.why))].slice(0, 3).join(', ')}` };
   const file = path.join(out, `${name}.tsx`);
+  // without the native engine (the preview reads its own diagnostics in Wasm) there is nothing more to check here;
+  // a tuned preview's source: the Wasm engine reads its diagnostics as it loads it
+  if (!fs.existsSync(binary()) || a.tune) return { file };
   const check = spawnSync(binary(), ['--source', file, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (check.status) return { skipped: `moga-gpu --check failed (${check.status})` };
   const said = (JSON.parse(check.stdout) as { diagnostics: { message?: string }[] }).diagnostics;

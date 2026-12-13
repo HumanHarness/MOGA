@@ -3207,7 +3207,7 @@ impl Compiler<'_, '_> {
         let Some(k) = self
             .scope
             .iter()
-            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+            .rposition(|d| d.name == list.name.as_str() && d.ty == Type::List)
         else {
             self.error(
                 "bad-list",
@@ -4123,18 +4123,32 @@ impl Compiler<'_, '_> {
             }
             // a shader's uniform: a colour when written as one (or as a colour parameter), else a number
             let uniform = (kind == Some(Kind::Shader) && is_uniform(&name)).then(|| {
+                // a string, a colour parameter, or a choice (`c ? a : b`, `t => …`) between them
+                fn colour_like(c: &Compiler, x: &Expression) -> bool {
+                    match unparen(x) {
+                        Expression::StringLiteral(_) => true,
+                        Expression::Identifier(i) => c
+                            .scope
+                            .iter()
+                            .any(|d| d.name == i.name.as_str() && d.ty == Type::Color),
+                        Expression::ConditionalExpression(k) => {
+                            colour_like(c, &k.consequent) && colour_like(c, &k.alternate)
+                        }
+                        Expression::ArrowFunctionExpression(f) => {
+                            f.body.as_expression().is_some_and(|b| {
+                                matches!(unparen(b), Expression::ConditionalExpression(_))
+                                    && colour_like(c, b)
+                            })
+                        }
+                        _ => false,
+                    }
+                }
                 let colour = match &a.value {
                     Some(JSXAttributeValue::StringLiteral(_)) => true,
-                    Some(JSXAttributeValue::ExpressionContainer(c)) => {
-                        match c.expression.as_expression().map(unparen) {
-                            Some(Expression::StringLiteral(_)) => true,
-                            Some(Expression::Identifier(i)) => self
-                                .scope
-                                .iter()
-                                .any(|d| d.name == i.name.as_str() && d.ty == Type::Color),
-                            _ => false,
-                        }
-                    }
+                    Some(JSXAttributeValue::ExpressionContainer(c)) => c
+                        .expression
+                        .as_expression()
+                        .is_some_and(|x| colour_like(self, x)),
                     _ => false,
                 };
                 Spec {
@@ -4166,6 +4180,31 @@ impl Compiler<'_, '_> {
                 continue;
             };
             let path = format!("{el}/{name}");
+            // a shader's vector: `uOrigin={[x, y]}`, each number its own value under the name and its place
+            if uniform.is_some()
+                && let Some(JSXAttributeValue::ExpressionContainer(c)) = &a.value
+                && let Some(Expression::ArrayExpression(arr)) =
+                    c.expression.as_expression().map(unparen)
+                && (2..=4).contains(&arr.elements.len())
+                && arr.elements.iter().all(|e| {
+                    e.as_expression()
+                        .is_some_and(|x| !matches!(unparen(x), Expression::ObjectExpression(_)))
+                })
+            {
+                for (n, e) in arr.elements.iter().enumerate() {
+                    let part = Spec {
+                        name: intern(&format!("{name}{VECTOR_SEP}{n}")),
+                        ty: Type::Number,
+                        keys: true,
+                        range: None,
+                    };
+                    let x = unparen(e.as_expression().unwrap());
+                    if let Some(param) = self.expr(x, &part, &el, &format!("{path}/{n}")) {
+                        props.insert(part.name, param);
+                    }
+                }
+                continue;
+            }
             let param = match &a.value {
                 None if spec.ty == Type::Bool => Some(Param::Fixed(Value::Bool(true))),
                 None => {
@@ -4687,7 +4726,7 @@ impl Compiler<'_, '_> {
                 let k = self
                     .scope
                     .iter()
-                    .position(|d| d.name == id.name.as_str())
+                    .rposition(|d| d.name == id.name.as_str())
                     .unwrap();
                 let d = &self.scope[k];
                 // a string parameter may be SVG path data (`d={mark}`), checked when an instance gives it
@@ -5193,7 +5232,7 @@ impl Compiler<'_, '_> {
                 let k = self
                     .scope
                     .iter()
-                    .position(|d| d.name == i.name.as_str())
+                    .rposition(|d| d.name == i.name.as_str())
                     .unwrap();
                 if self.scope[k].ty != Type::Number {
                     return bad(
@@ -5220,7 +5259,7 @@ impl Compiler<'_, '_> {
                 let k = self
                     .scope
                     .iter()
-                    .position(|d| d.name == o.name.as_str())
+                    .rposition(|d| d.name == o.name.as_str())
                     .unwrap();
                 Some(Expr::Text(TextFn::Count, k))
             }
@@ -5260,7 +5299,7 @@ impl Compiler<'_, '_> {
                     Expression::Identifier(o) => c
                         .scope
                         .iter()
-                        .position(|d| d.name == o.name.as_str() && d.ty == ty),
+                        .rposition(|d| d.name == o.name.as_str() && d.ty == ty),
                     _ => None,
                 };
                 let (id, run) = match args[..] {
@@ -5409,7 +5448,7 @@ impl Compiler<'_, '_> {
                 let Some(k) = self
                     .scope
                     .iter()
-                    .position(|d| d.name == a.name.as_str() && d.ty == Type::String)
+                    .rposition(|d| d.name == a.name.as_str() && d.ty == Type::String)
                 else {
                     return bad(
                         self,
@@ -5581,7 +5620,7 @@ impl Compiler<'_, '_> {
                         Some(Expression::Identifier(a)) => self
                             .scope
                             .iter()
-                            .position(|d| d.name == a.name.as_str() && d.ty == Type::String),
+                            .rposition(|d| d.name == a.name.as_str() && d.ty == Type::String),
                         _ => None,
                     };
                     // an item of a list: `num(values[j])`
@@ -5590,7 +5629,7 @@ impl Compiler<'_, '_> {
                         && let Some(k) = self
                             .scope
                             .iter()
-                            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+                            .rposition(|d| d.name == list.name.as_str() && d.ty == Type::List)
                     {
                         let at = self.lower(&m.expression, spec, el)?;
                         return Some(Expr::TextAt(f, k, Box::new(at)));
@@ -6616,6 +6655,18 @@ impl Comp {
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
+    /// The frame at `t` as the Studio's solo and hide show it ([`crate::boxes::shown`]).
+    pub fn frame_shown(
+        &self,
+        t: f64,
+        solo: &[&str],
+        hidden: &[&str],
+        measure: Option<&Measure>,
+    ) -> Frame {
+        let (frame, marks) = self.marked(t, measure);
+        crate::boxes::shown(frame, &marks, solo, hidden)
+    }
+
     pub fn boxes(
         &self,
         t: f64,
@@ -6641,7 +6692,11 @@ impl Comp {
     }
 
     /// The frame at `t` and the run of items each element drew in it.
-    fn marked(&self, t: f64, measure: Option<&Measure>) -> (Frame, Vec<crate::boxes::Mark>) {
+    pub(crate) fn marked(
+        &self,
+        t: f64,
+        measure: Option<&Measure>,
+    ) -> (Frame, Vec<crate::boxes::Mark>) {
         MARKS.with(|m| *m.borrow_mut() = Some(vec![]));
         let frame = self.sampled(t, measure);
         (
@@ -8253,26 +8308,59 @@ impl Node {
                 frag: self.str("frag").unwrap_or_default(),
                 resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
                 time: t.t,
-                uniforms: self
-                    .props
-                    .keys()
-                    .filter(|k| is_uniform(k) && !SHADER.iter().any(|s| s.name == **k))
-                    .map(|k| {
-                        let v = match self.props.get(*k) {
-                            Some(Param::Fixed(Value::Str(_)) | Param::Colors(_))
-                            | Some(Param::Arg(_)) => self
-                                .color(k, t)
-                                .and_then(|c| crate::color(&c))
-                                .map(|[r, g, b, a]| {
-                                    let k = if a > 0.0 { 1.0 / a } else { 0.0 };
-                                    vec![(r * k) as f64, (g * k) as f64, (b * k) as f64, a as f64]
-                                })
-                                .unwrap_or_default(),
-                            _ => vec![self.num(k, t, 0.0)],
-                        };
-                        (k.to_string(), v)
-                    })
-                    .collect(),
+                uniforms: {
+                    let mut vectors: std::collections::BTreeMap<&str, Vec<(usize, f64)>> =
+                        Default::default();
+                    for k in self.props.keys() {
+                        if let Some((base, n)) = k.split_once(VECTOR_SEP) {
+                            vectors
+                                .entry(base)
+                                .or_default()
+                                .push((n.parse().unwrap_or(0), self.num(k, t, 0.0)));
+                        }
+                    }
+                    let mut out: Vec<(String, Vec<f64>)> = vectors
+                        .into_iter()
+                        .map(|(base, mut v)| {
+                            v.sort_by_key(|p| p.0);
+                            (base.to_string(), v.into_iter().map(|p| p.1).collect())
+                        })
+                        .collect();
+                    out.extend(
+                        self.props
+                            .keys()
+                            .filter(|k| {
+                                is_uniform(k)
+                                    && !k.contains(VECTOR_SEP)
+                                    && !SHADER.iter().any(|s| s.name == **k)
+                            })
+                            .map(|k| {
+                                let v = match self.props.get(*k) {
+                                    Some(
+                                        Param::Fixed(Value::Str(_))
+                                        | Param::Colors(_)
+                                        | Param::ColorIf(_),
+                                    )
+                                    | Some(Param::Arg(_)) => self
+                                        .color(k, t)
+                                        .and_then(|c| crate::color(&c))
+                                        .map(|[r, g, b, a]| {
+                                            let k = if a > 0.0 { 1.0 / a } else { 0.0 };
+                                            vec![
+                                                (r * k) as f64,
+                                                (g * k) as f64,
+                                                (b * k) as f64,
+                                                a as f64,
+                                            ]
+                                        })
+                                        .unwrap_or_default(),
+                                    _ => vec![self.num(k, t, 0.0)],
+                                };
+                                (k.to_string(), v)
+                            }),
+                    );
+                    out
+                },
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
@@ -8866,6 +8954,9 @@ fn camera(c: &Node, siblings: &[Node], t: At) -> Cam {
 
 /// A `<Shader>` attribute naming one of its uniforms: `u` and a capital, digit or underscore after it (`uSpeed`,
 /// `uC_0`).
+/// Between a shader vector's name and each number's place in its props (`uOrigin` 0 and 1).
+const VECTOR_SEP: char = '\u{2}';
+
 fn is_uniform(name: &str) -> bool {
     let mut c = name.chars();
     c.next() == Some('u')
@@ -10650,6 +10741,45 @@ export default (
     }
 
     #[test]
+    fn a_sums_own_item_shadows_the_maps() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "bars.tsx",
+                r##"export const params = { rows: { type: "list", default: [] }, steps: { type: "list", default: [] } };
+export default () => (
+  <Column id="c">
+    {rows.map((item, i) => (
+      <Rect id="r" w={(t) => sum(steps, (item, j) => num(item, 0))} h={(t) => num(item, 0)} fill="#000" />
+    ))}
+  </Column>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Bars from "./bars.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Bars id="b" rows={["7"]} steps={["1", "2", "3"]} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let r = &comp.nodes[0].children[0].children[0];
+        // the sum adds its own items (1 + 2 + 3), the map's item (7) is the row's own height
+        assert_eq!(
+            (
+                r.num("w", At::default(), -1.0),
+                r.num("h", At::default(), -1.0)
+            ),
+            (6.0, 7.0)
+        );
+    }
+
+    #[test]
     fn span_of_reads_a_run_of_a_texts_box() {
         let files: HashMap<&str, &str> = HashMap::from([
             (
@@ -10798,11 +10928,14 @@ export default (
         let out = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={2}>
-    <Shader id="s" w={200} h={100} uSpeed={(t) => t * 2} uTint="#ff0000" uC_1={3}
+    <Shader id="s" w={200} h={100} uSpeed={(t) => t * 2} uTint="#ff0000" uC_1={3} uOrigin={[0.25, (t) => t / 2]}
+      uDeep={(t) => (t > 1.5 ? "#000000" : "#0000ff")}
       frag={`uniform float uSpeed;
 uniform vec3 uTint;
+uniform vec3 uDeep;
+uniform vec2 uOrigin;
 uniform float uC[2];
-void main() { gl_FragColor = vec4(uTint * uSpeed + uC[1], 1.0); }`} />
+void main() { gl_FragColor = vec4(uTint * uSpeed + uDeep + uC[1] + uOrigin.x, 1.0); }`} />
   </Composition>
 );"##,
         );
@@ -10828,6 +10961,8 @@ void main() { gl_FragColor = vec4(uTint * uSpeed + uC[1], 1.0); }`} />
         assert_eq!(get("uSpeed"), Some(vec![2.0]));
         assert_eq!(get("uTint"), Some(vec![1.0, 0.0, 0.0, 1.0]));
         assert_eq!(get("uC_1"), Some(vec![3.0]));
+        assert_eq!(get("uOrigin"), Some(vec![0.25, 0.5]));
+        assert_eq!(get("uDeep"), Some(vec![0.0, 0.0, 1.0, 1.0]));
         let bad = compile(
             r##"export default (
   <Composition id="t" width={400} height={400} fps={10} duration={2}>

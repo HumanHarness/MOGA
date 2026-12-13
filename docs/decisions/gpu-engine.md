@@ -152,6 +152,48 @@ manages 21 fps) and at WebKit's 72 fps requestAnimationFrame cap (5.58 ms; the D
 per frame is about twice the native CPU time (2.6 ms); caching segments that do not change between frames and Wasm
 SIMD are where to take it next.
 
+### The Studio's preview through the engine (plan, being built)
+
+The preview is a web view of `runtime/stage.html` today, spoken to in messages (`studio/features/preview-stage.ts`:
+`load`, `frame`, `play`, `tune`, `follow` …; it answers `hello`, `loaded`, `time`, `boxes`, `hit` …). The engine's
+preview is a second page that speaks the same messages, so the Studio, the web version and the phone app keep one
+preview and choose the page:
+
+1. **`runtime/engine-stage.html`**: the Wasm build over WebGPU, in the same web view. It asks MOGA for the
+   composition's engine source (`/api/engine-source?composition=…`: the converted TSX and every file it imports, by
+   path, as `engine.loadFiles` reads them) and for its faces (the stage's and the packs' `fonts.css`, parsed in Wasm
+   from the stylesheets the page fetches, so the web version needs nothing native). It answers `hello`, `loaded`,
+   `time` and `ended`, and draws on `frame` and `play`.
+2. **The Studio's choice** (Settings › General, "Preview with the MOGA engine (beta)", off by default, kept on the
+   device as `moga.engine-preview`; built): with it on, an open composition is shown by the engine page
+   (`stagePage` in `preview-stage.ts`). The page's `error` for a load (no WebGPU in the web view, a composition the
+   converter cannot draw exactly, as an engine export says in `ops/engine-render.ts`) is no failure: that composition
+   goes back to the DOM stage until another opens, and the reason is logged (`stage.engine-refused`). Assets,
+   references, the web version and the phone app keep the DOM stage: there the app hands the stage its document, which
+   the engine page does not take yet.
+3. **Picking and following** (built): `boxes` and `hit` from the engine (`engine.boxes`, `engine.hit`), so selection,
+   the outline and the on-canvas handles work over the engine's pixels. The engine page answers `follow` (and `boxes`
+   after each frame, in each `time` while playing), `pick`, `hit` (a marquee or lasso, on a frame or a stretch),
+   `drawn` and `near`, naming only the elements the Studio can pick (`pickable` in `ops/engine-preview.ts`: each
+   scene's elements with their scene) and each by the box around its drawn corners. `solo` is drawn by the engine too
+   (`setShown`: only what the elements named drew, inside what places them; the hidden left out; an adjustment left out
+   grades nothing), and what it leaves out is not picked. Not yet: picking a nested composition as a whole, and an
+   element's text in `drawn`.
+4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's
+   id), as dragging a slider needs at 60 fps; any other edit loads the source again. Built first, correct but slow:
+   the engine page asks for the source again with the values tuned (`/api/engine-source?tune=`, `convert.ts --tune`:
+   each value in place of the element's own at every time, its motion gone, as `runtime/props.ts` draws it), about a
+   second each, converted into one `out/engine/<name>-tuned` folder and never kept; the frame shown stays until it
+   lands, and tunes that come meanwhile are taken together. Next: the converter names each value it writes, so a
+   tune sets it in the engine directly.
+5. **Sound, video and baked frames**: the media thread's decoders feed the engine's pictures; sound stays in the
+   page's audio, timed by the engine's clock.
+6. **The native surface on the desktop**, when the Wasm page measures slower than native by more than the frame
+   budget on the Mac and on Windows: the same messages, drawn by `moga-gpu` into the window. Wasm first because it is
+   one page for the desktop, the web version and the phone app, and the native route can replace it page for page.
+
+Once every example passes frame by frame (item 4 below), the engine page becomes the default and the DOM stage goes.
+
 ## Components and code: the engine's own element format
 
 The 317 component elements are not made to work. A component that builds its own DOM is not drawn by the engine, and
@@ -473,7 +515,8 @@ wired yet).
 WebGL 1 writes one (`gl_FragCoord` from the bottom left, `gl_FragColor`, loose `uniform`s), so the packs' shaders
 (backgrounds, footage) and a person's own move over unchanged. `uRes` (the pixels it draws at) and `uT` (its element's
 seconds) are given; every other `uniform` it declares comes from the attribute of its name: a number, keys or an
-expression, or a colour (straight sRGB 0–1), and an array's element i from `name_i`. Floats, vectors and ints only;
+expression, or a colour (straight sRGB 0–1, or a choice between colours: `cond ? "#000" : accent`), a vector from
+`uOrigin={[x, y]}` (each number its own value), and an array's element i from `name_i`. Floats, vectors and ints only;
 no textures yet.
 
 `engine/src/shader.rs` lifts the uniforms into one std140 block, wraps the source as GLSL 450, and reads and checks it

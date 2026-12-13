@@ -161,15 +161,31 @@ export function parseTsx(text: string): TsxTree {
   const tops: TsxTop[] = [];
   let root: TsxEl | undefined;
   let form: 'value' | 'fn' = 'value';
+  let name: string | undefined;
+  const lets: string[] = [];
   let n = 0;
   const trailing: string[] = [];
   for (const st of r.program.body as Node[]) {
     const lead = before(st.start);
     if (st.type === 'ExportDefaultDeclaration') {
       let d = st.declaration as Node;
-      if (d.type === 'ArrowFunctionExpression' && !d.params.length) {
+      if ((d.type === 'ArrowFunctionExpression' || d.type === 'FunctionDeclaration') && !d.params.length) {
         form = 'fn';
-        d = d.expression ? d.body : d.body?.body?.length === 1 && d.body.body[0].type === 'ReturnStatement' ? d.body.body[0].argument : d;
+        if (d.type === 'FunctionDeclaration' && d.id) name = d.id.name as string;
+        if (d.type === 'ArrowFunctionExpression' && d.expression) d = d.body;
+        else {
+          // `const` lines, then one return: the lines are kept as written, one statement a line
+          const body = (d.body?.body ?? []) as Node[];
+          const ret = body.at(-1);
+          if (!ret || ret.type !== 'ReturnStatement' || body.slice(0, -1).some((x) => x.type !== 'VariableDeclaration' || x.kind !== 'const'))
+            throw new TsxError('no-export', 'a component is `const` lines and one return of an element', d.start);
+          for (const x of body.slice(0, -1)) {
+            lets.push(...before(x.start).map((c) => `// ${c}`));
+            lets.push(canonValue(src(x).replace(/;?\s*$/, ';')));
+          }
+          lets.push(...before(ret.start).map((c) => `// ${c}`));
+          d = ret.argument;
+        }
       }
       while (d?.type === 'ParenthesizedExpression') d = d.expression;
       if (d?.type === 'JSXElement') {
@@ -191,7 +207,15 @@ export function parseTsx(text: string): TsxTree {
     tops.push({ id, src: src(st).trim(), ...(lead.length ? { lead } : {}) });
   }
   const end = [...trailing, ...before(Infinity)];
-  return { $tsx: 1, tops, form, root: root ? [root] : [], ...(end.length ? { end } : {}) };
+  return {
+    $tsx: 1,
+    tops,
+    form,
+    ...(name ? { name } : {}),
+    ...(lets.length ? { lets } : {}),
+    root: root ? [root] : [],
+    ...(end.length ? { end } : {}),
+  };
 }
 
 // where the parser loads when first needed (the web version's Wasm, web/src/node/oxc.ts), sync waits for it

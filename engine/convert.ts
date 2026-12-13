@@ -9,7 +9,9 @@
 // as linear keys, as few as keep it within that tolerance. What the engine does not draw yet is listed, element by
 // element, in convert.json.
 //
-//   node engine/convert.ts <project> <composition> [--out dir] [--theme light]
+//   node engine/convert.ts <project> <composition> [--out dir] [--theme light] [--tune '{"<element>":{"<prop>":value}}']
+//   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
+//   stage's runtime/props.ts propsOf draws them)
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -32,12 +34,13 @@ import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, theme: { type: 'string' } },
+  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' } },
 });
 const [dir, composition] = positionals;
 if (!dir || !composition) throw new Error('usage: node engine/convert.ts <project> <composition> [--out dir]');
 const project = new Project(dir);
 const top = project.compiled({ composition });
+if (values.tune) tuneIn(top, JSON.parse(values.tune) as Record<string, Record<string, unknown>>);
 const theme = values.theme ?? top.meta.theme ?? 'light';
 // the colour tokens the engine knows (M3 Expressive's, engine/src/eval/tokens.rs), in this film's scheme
 const m3e = flattenTokens(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../tokens/m3e.json'), 'utf8')), {
@@ -282,9 +285,18 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     const keyed: CompiledLayer = focusRefs(cam).length
       ? {
           ...cam,
-          props: { ...cam.props, focus: zOf(cam.props.focus, g.start) as CompiledLayer['props'][string] },
+          props: {
+            ...cam.props,
+            focus: zOf(cam.props.focus, g.start) as CompiledLayer['props'][string],
+          },
           anim: cam.anim.map((s) =>
-            s.prop === 'focus' ? { ...s, from: zOf(s.from, g.start + s.at) as typeof s.from, to: zOf(s.to, g.start + s.at + (s.dur ?? 0)) as typeof s.to } : s,
+            s.prop === 'focus'
+              ? {
+                  ...s,
+                  from: zOf(s.from, g.start + s.at) as typeof s.from,
+                  to: zOf(s.to, g.start + s.at + (s.dur ?? 0)) as typeof s.to,
+                }
+              : s,
           ),
         }
       : cam;
@@ -296,7 +308,13 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     let held: number | null = lens(n0);
     for (let n = n0; n <= n1 && held !== null; n++) if (lens(n) !== held) held = null;
     const eye = (n: number) => (Number(p(n).z) || 0) + lens(n);
-    const zKeys = held === null ? null : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({ ...k, value: k.value + held! })) ?? null);
+    const zKeys =
+      held === null
+        ? null
+        : (authoredKeys(keyed, 'z', c, theme, g.start)?.map((k) => ({
+            ...k,
+            value: k.value + held!,
+          })) ?? null);
     const a = [
       C('x', 0, (n) => Number(p(n).x) || 0),
       C('y', 0, (n) => Number(p(n).y) || 0),
@@ -346,7 +364,13 @@ function liveFocus(c: Compiled, cam: CompiledLayer, g: CompiledGroup, n0: number
     ...cam,
     props: { ...cam.props, focus: as(cam.props.focus) },
     anim: cam.anim.map((s) =>
-      s.prop === 'focus' ? { ...s, from: s.from === undefined ? undefined : (as(s.from) as typeof s.from), to: as(s.to) as typeof s.to } : s,
+      s.prop === 'focus'
+        ? {
+            ...s,
+            from: s.from === undefined ? undefined : (as(s.from) as typeof s.from),
+            to: as(s.to) as typeof s.to,
+          }
+        : s,
     ),
   };
   const keys = authoredKeys(keyed, 'focus', c, theme, g.start);
@@ -439,6 +463,8 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   const outType = next?.transition && next.transition.type !== 'cut' ? next.transition.type : null;
   const inType = sub.transition && sub.transition.type !== 'cut' && i > 0 ? sub.transition.type : null;
   const end = outType ? next!.start + (next!.transition!.dur || 0) : sub.end;
+  // an element that ends with the scene stays on under the next one's transition, as the stage keeps it
+  if (end > sub.end) playsOn.set(sub.id, end - sub.end);
   const z = outType === 'uncover' ? ' z={1}' : '';
   w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
   if (!inType && !outType) {
@@ -544,6 +570,9 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   w.line(depth, '</Group>');
 }
 
+/** How long a scene plays on past its end, under the next one's transition (`transitioned`), by its id. */
+const playsOn = new Map<string, number>();
+
 /** One element: its window as a group's time range when it is not the whole composition's, then the element. */
 function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   const c = w.c,
@@ -551,7 +580,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   // frames it shows on, and its own time at each
   const n0 = l.startFrame,
     n1 = Math.max(n0, Math.min(l.endFrame, g.endFrame) - 1);
-  const windowed = n0 > g.startFrame || n1 < g.endFrame - 1;
+  // a pack's instance is timed by its own duration, which would end it with the scene: one that ends with a scene
+  // that plays on under a transition is held at its end there, as the stage keeps drawing it past its end
+  const past = l.endFrame >= g.endFrame && libraryFile(String(l.props.tag ?? '')) ? (playsOn.get(g.id) ?? 0) : 0;
+  const windowed = past > 0 || n0 > g.startFrame || n1 < g.endFrame - 1;
   const t0 = windowed ? l.start : g.start;
   const at = (n: number) => layerProps(l, n / fps - l.start, c, theme);
   const cache = new Map<number, Record<string, any>>();
@@ -564,10 +596,15 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     };
   const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d, authoredKeys(l, k, c, theme, t0));
   if (windowed) {
-    w.line(
-      depth,
-      `<Group id=${str(l.id + '@time')} start={${sec(n0 / fps - g.start)}} duration={${sec((n1 + 1 - n0) / fps)}} offset={${sec(n0 / fps - l.start)}}>`,
-    );
+    const start = n0 / fps - g.start,
+      offset = n0 / fps - l.start;
+    const held = past > 0 ? ` time={(t) => min(t + ${sec(offset - start)}, ${sec(Number(l.end) - l.start - 1e-4)})}` : '';
+    w.line(depth, `<Group id=${str(l.id + '@time')} start={${sec(start)}} duration={${sec((n1 + 1 - n0) / fps + past)}} offset={${sec(offset)}}${held}>`);
+    depth++;
+  }
+  // an idle element bobs, as the stage's paintLayer bobs it: 6 px, 0.3 times a second, phased by its id's length
+  if (l.idle) {
+    w.line(depth, `<Group id=${str(l.id + '@idle')} y={(t) => sin((t + ${sec(t0 - l.start)}) * ${sec(Math.PI * 2 * 0.3)} + ${l.id.length}) * 6}>`);
     depth++;
   }
   const p0 = P(n0);
@@ -584,7 +621,6 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   if (l.fixed) place.push('fixed');
   const why = (s: string) => w.missing.push({ id: l.id, why: s });
   if (l.motionBlur) place.push(`motionBlur={${l.motionBlur === true ? 180 : Number(l.motionBlur) || 180}}`);
-  if (l.idle) why('idle bob');
   const varies = (k: string) => {
     const v = P(n0)[k];
     for (let n = n0; n <= n1; n++) if (P(n)[k] !== v) return true;
@@ -789,6 +825,12 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       if (p0.tag === 'm3e-shape') m3eShape(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-loading-indicator') loader(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-text-field') textField(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-chip') chip(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-list') m3eList(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-button') button(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'expressive-shape') expressiveShape(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'shape-beat') shapeBeat(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'chat-bubble') chatBubble(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'night-ground') nightGround(w, l, depth, place, P, n0, n1, t0);
@@ -798,8 +840,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'kiko-agent') kikoAgent(w, l, depth, place, P, n0, n1, t0);
       else if (transitionKit.has(String(p0.tag))) transition(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'subtitle-track') subtitleTrack(w, l, depth, place, P, n0, n1, t0);
-      else if (libraryFile(String(p0.tag))) libraryComponent(w, l, depth, place, P, n0, n1, t0);
-      else why(`component <${p0.tag}>`);
+      else if (libraryFile(String(p0.tag))) {
+        libraryComponent(w, l, depth, place, P, n0, n1, t0);
+      } else why(`component <${p0.tag}>`);
       break;
     }
     case 'adjustment': {
@@ -826,6 +869,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     w.lines.length = before;
     depth--;
   } else if (clip) w.line(--depth, '</Group>');
+  if (l.idle) w.line(--depth, '</Group>');
   if (windowed) w.line(depth - 1, '</Group>');
 }
 
@@ -902,6 +946,24 @@ const renamed: Record<string, Record<string, string>> = {
   'end-card': { start: 'delay' },
   'quote-card': { start: 'delay' },
   'list-reveal': { start: 'delay' },
+  'stat-tile': { start: 'delay' },
+  'countdown-flip': { start: 'delay' },
+  'decode-text': { start: 'delay' },
+  'name-reveal': { start: 'delay' },
+  'word-swap': { start: 'delay' },
+  'type-writer': { start: 'delay' },
+  'mesh-gradient': { speed: 'flow' },
+  'film-grain': { speed: 'flow' },
+  'dot-field': { speed: 'flow', x: 'originX', y: 'originY' },
+  'halftone-dots': { speed: 'flow' },
+  'light-sweep': { speed: 'flow' },
+  'logo-draw': { start: 'delay' },
+  'url-reveal': { start: 'delay' },
+  'kinetic-line': { start: 'delay' },
+  'stagger-list': { start: 'delay' },
+  'nav-pill': { start: 'delay' },
+  'claim-slam': { start: 'delay' },
+  'keyword-captions': { position: 'place' },
   // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
   'section-head': { scale: 'zoom' },
   'spec-table': { scale: 'zoom', step: 'pace' },
@@ -914,12 +976,205 @@ const renamed: Record<string, Record<string, string>> = {
   'swatch-row': { names: 'showNames' },
   'ticker-band': { speed: 'pace' },
 };
-/** A prop the component's TSX takes as another value: an accent named by its role, as the colour token it is. */
-const valued: Record<string, Record<string, (v: unknown) => string>> = {
-  'lower-third': { accent: (v) => `{md.sys.color.${String(v)}}` },
+/** A prop the component's TSX takes as another value (given or not: the prop, else undefined): an accent named by its
+ * role, as the colour token it is; null leaves the TSX's default (an empty logo-draw mark is its built-in one). */
+const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unknown) => string | null>> = {
+  'lower-third': {
+    accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`),
+  },
   // a picture the project names, from where the converted file is
-  'screen-card': { src: (v) => (v ? media(String(v)) : '') },
+  'screen-card': { src: (v) => (v == null ? null : v ? media(String(v)) : '') },
+  'logo-draw': { d: (v) => String(v ?? '').trim() || null },
+  // the set a scramble cycles through, by the stage's name for it (auto: CJK for a Chinese line), and the font by the
+  // engine's name
+  'decode-text': {
+    glyphs: (v, own) => {
+      const name = !(String(v) in GLYPH_SETS)
+        ? /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(String(own('text') ?? 'ACCESS GRANTED'))
+          ? 'cjk'
+          : 'latin'
+        : String(v);
+      return GLYPH_SETS[name]!;
+    },
+    font: (v) => (v === 'sans' ? 'flex' : null),
+  },
+  // a mesh's four pools from the colours named (repeating in order), or the tone's own in this theme; the theme itself
+  'mesh-gradient': {
+    c0: (_, own) => meshPool(own, 0),
+    c1: (_, own) => meshPool(own, 1),
+    c2: (_, own) => meshPool(own, 2),
+    c3: (_, own) => meshPool(own, 3),
+    theme: () => (theme === 'dark' ? 'dark' : null),
+  },
+  'halftone-dots': {
+    ink: (v) => (v == null || v === '' ? null : roleToken(String(v))),
+  },
+  'type-writer': {
+    theme: () => (theme === 'dark' ? 'dark' : null),
+  },
+  'light-sweep': {
+    theme: () => (theme === 'dark' ? 'dark' : null),
+    top: () => (theme === 'dark' ? '{md.sys.color.surface-container}' : null),
+    bottom: () => (theme === 'dark' ? '{md.sys.color.surface-container-lowest}' : null),
+  },
 };
+/** Components whose lists are beats in seconds: sorted, as the stage sorts them. */
+const beatLists = new Set(['dot-field', 'light-sweep']);
+/** A list the component's TSX takes that the stage worked out from other props: a type-writer's keystrokes. */
+const listed: Record<string, Record<string, (own: (k: string) => unknown, duration: number) => string[]>> = {
+  'type-writer': {
+    keys: (own) => keystrokes(String(own('text') ?? 'trymoga.app'), Number(own('cps')) || 14).map((s) => String(Number(s.toFixed(4)))),
+  },
+  // the claim's phrases, split after . ! ? or at | as the stage splits them
+  'claim-slam': {
+    phrases: (own) =>
+      String(own('text') ?? 'Faster. Simpler. Yours.')
+        .split(/(?<=[.!?。！？])\s*|\s*\|\s*/)
+        .map((p) => p.trim())
+        .filter(Boolean),
+  },
+  // the stage's { at, to } steps as "at,to", in time order
+  'nav-pill': {
+    steps: (own) =>
+      (
+        (own('steps') as { at: number; to: number }[] | undefined) ?? [
+          { at: 1.2, to: 2 },
+          { at: 2.2, to: 1 },
+          { at: 3, to: 3 },
+        ]
+      )
+        .map((s) => ({ at: Number(s.at) || 0, to: Number(s.to) || 0 }))
+        .sort((a, b) => a.at - b.at)
+        .map((s) => `${s.at},${s.to}`),
+  },
+  'keyword-captions': {
+    units: (own, d) => captionUnits(own, d).map((u) => u.text),
+    info: (own, d) => captionUnits(own, d).map((u) => `${u.page},${Number(u.at.toFixed(4))},${u.key ? 1 : 0},${u.space ? 1 : 0}`),
+    spans: (own, d) => captionTiming(own, d).spans.map((s) => `${Number(s.at.toFixed(4))},${Number(s.to.toFixed(4))}`),
+  },
+};
+/** keyword-captions' captions as the stage parses and times them (its component.ts): the spoken units of every caption
+ * in order, each with its caption, when it is said, whether it is a [keyword] and whether a space comes before it. */
+const CAPTION_CJK = '\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef';
+const captionCjk = (s: string) => new RegExp(`[${CAPTION_CJK}]`).test(s);
+type CaptionUnit = { text: string; key: boolean; space: boolean };
+function parseCaption(line: string): CaptionUnit[] {
+  const out: CaptionUnit[] = [];
+  for (const part of line.split(/(\[[^\]]+\])/)) {
+    if (!part) continue;
+    if (/^\[[^\]]+\]$/.test(part)) out.push({ text: part.slice(1, -1), key: true, space: false });
+    else
+      for (const u of part.match(new RegExp(`[${CAPTION_CJK}]|[^\\s${CAPTION_CJK}]+|\\s+`, 'g')) ?? [])
+        out.push({ text: u, key: false, space: /^\s+$/.test(u) });
+  }
+  return out;
+}
+const sayOf = (u: CaptionUnit, pace: number) => (u.space ? 0 : (captionCjk(u.text) ? [...u.text].length * 0.5 : 1) / pace);
+function captionTiming(own: (k: string) => unknown, end: number) {
+  const lines = ((own('lines') as string[] | undefined) ?? ['One element per [caption]', 'Words land as they are [said]', 'Keywords [pop]']).map(String);
+  const cues = ((own('cues') as number[] | undefined) ?? []).map(Number);
+  const pace = Math.min(6, Math.max(1, Number(own('pace')) || 2.6));
+  const spans: { at: number; to: number }[] = [];
+  let t = 0;
+  let last = 0;
+  lines.forEach((line, i) => {
+    const cue = Number(cues[i]);
+    const at = Math.max(Number.isFinite(cue) ? cue : t, last);
+    last = at;
+    const say = parseCaption(line).reduce((s, u) => s + sayOf(u, pace), 0);
+    spans.push({ at, to: at + say + 0.6 });
+    t = at + say + 0.6;
+  });
+  spans.forEach((s, i) => {
+    const next = spans[i + 1];
+    if (next) s.to = Math.min(s.to, next.at);
+    else if (Number.isFinite(end) && end > s.at) s.to = Math.max(s.to, end);
+  });
+  return { lines, pace, spans };
+}
+function captionUnits(own: (k: string) => unknown, end: number) {
+  const { lines, pace, spans } = captionTiming(own, end);
+  return lines.flatMap((line, page) => {
+    let said = spans[page]!.at;
+    let space = false;
+    const out: (CaptionUnit & { page: number; at: number })[] = [];
+    for (const u of parseCaption(line)) {
+      const at = said;
+      said += sayOf(u, pace);
+      if (u.space) space = true;
+      else {
+        out.push({ ...u, space, page, at });
+        space = false;
+      }
+    }
+    return out;
+  });
+}
+/** type-writer's keystrokes (its component.ts): seconds from the start of typing to each character's, 0.7–1.3 of a
+ * beat at random (the stage's hash), a beat longer after a space or a stop. */
+function keystrokes(text: string, cps: number): number[] {
+  const chars = [...text];
+  const beat = 1 / Math.min(40, Math.max(4, cps));
+  const at: number[] = [];
+  let t = 0;
+  chars.forEach((c, i) => {
+    at.push(t);
+    const pause = /[.,!?;:。，！？；：、]/.test(c) ? 2.6 : /\s/.test(c) ? 1.35 : 1;
+    t += beat * (0.7 + 0.6 * stageHash(i, chars.length)) * (i === chars.length - 1 ? 1 : pause);
+  });
+  return at;
+}
+/** The stage components' hash: a number in [0, 1) from two integers. */
+function stageHash(a: number, b = 0): number {
+  let x = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul((b | 0) + 0x632be5ab, 0x85ebca6b)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0;
+  x = Math.imul(x ^ (x >>> 12), 0x297a2d39) >>> 0;
+  return ((x ^ (x >>> 15)) >>> 0) / 4294967296;
+}
+/** A number prop the component's TSX takes as another value, from the instance's other props: a kinetic line's size
+ * when it gave none (the stage's autoSize, for the longest the line gets). */
+const numbered: Record<string, Record<string, (v: number, own: (k: string) => unknown) => number>> = {
+  'word-swap': {
+    size: (v, own) => {
+      if (v > 0) return v;
+      const words = (own('words') as unknown[] | undefined) ?? ['faster', 'clearer', 'yours'];
+      const longest = words.map(String).reduce((a, w) => (w.length > a.length ? w : a), '');
+      return autoSize(`${String(own('lead') ?? 'Make it')}${longest}${String(own('trail') ?? '')}`);
+    },
+  },
+};
+/** The kinetic-type stage's type size at 1080p for a line no size was given for (kinetic.ts autoSize). */
+function autoSize(text: string): number {
+  const cjk = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(text);
+  const n = [...text].length * (cjk ? 1.8 : 1);
+  return n <= 10 ? 200 : n <= 18 ? 160 : n <= 30 ? 112 : n <= 48 ? 80 : 60;
+}
+/** A scheme role ("primary") as its colour token; a colour written out stays as it is. */
+const roleToken = (r: string) => (/^(#|rgb)/i.test(r.trim()) ? r.trim() : `{md.sys.color.${r.trim()}}`);
+/** mesh-gradient's pool i, as the stage picks it (component.ts): the named colours in turn, else the tone's in this theme. */
+function meshPool(own: (k: string) => unknown, i: number): string | null {
+  const named = String(own('colors') ?? '')
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const fallback =
+    own('tone') === 'vivid'
+      ? theme === 'dark'
+        ? ['primary-container', 'tertiary-container', 'primary', 'secondary-container']
+        : ['primary', 'tertiary', 'secondary-container', 'primary-container']
+      : ['primary-container', 'tertiary-container', 'secondary-container', 'surface-container-high'];
+  const list = named.length ? named : fallback;
+  const v = roleToken(list[i % list.length]!);
+  return v === roleToken(['primary-container', 'tertiary-container', 'secondary-container', 'surface-container-high'][i]!) ? null : v;
+}
+const GLYPH_SETS: Record<string, string> = {
+  latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+  digits: '0123456789',
+  symbols: '!<>-_\\/[]{}=+*^?#%&$@',
+  cjk: '永字八法山水日月风云光影声色天地人和动静开合',
+};
+/** A component sized by its own box rather than scaled from 1080p: its TSX takes the box as `boxW` × `boxH`. */
+const boxed = new Set(['stat-tile', 'stagger-list', 'nav-pill']);
 
 /** @moga/industrial-ui's components (examples/industrial-ui): their colours are the pack's palette for the
  * instance's `theme` (auto follows the film: light-dark), `accent` and `paper`, worked out here and passed as colour
@@ -979,14 +1234,23 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
   // chip-grid: its tiles, `no|label` a row
   if (tag === 'chip-grid') {
     const r = rows(String(a('tiles') ?? schemaDefault(tag, 'tiles') ?? ''));
-    return { numbers: r.map((x) => x[0] ?? ''), labels: r.map((x) => x[1] ?? '') };
+    return {
+      numbers: r.map((x) => x[0] ?? ''),
+      labels: r.map((x) => x[1] ?? ''),
+    };
   }
   // spec-table: its header row (a first row starting with #), and its cells a row at a time, each in the one list
   // its kind draws (a short Chinese name, a wide English label, or a value), the others holding "" there
   if (tag === 'spec-table') {
     const t = specTable(a);
     const pick = (kind: string) => t.body.flatMap((r) => t.cols.map((_, j) => (t.kind(r[j] ?? '') === kind ? (r[j] ?? '') : '')));
-    return { head: t.head, cn: pick('cn'), en: pick('en'), v: pick('v'), tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')) };
+    return {
+      head: t.head,
+      cn: pick('cn'),
+      en: pick('en'),
+      v: pick('v'),
+      tags: t.body.map((_, i) => String(i + 1).padStart(2, '0')),
+    };
   }
   // boot-readout: its rows, `LABEL|中文|value`, the value in `vals` or, when Chinese, in `cjkVals`
   if (tag === 'boot-readout') {
@@ -1040,7 +1304,15 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
     const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
     const ts = rows(String(a('totals') ?? schemaDefault(tag, 'totals') ?? ''));
     const col = (x: string[][], j: number) => x.map((c) => c[j] ?? '');
-    return { tags: col(r, 0), dates: col(r, 1), names: col(r, 2), counts: col(r, 3), tfinal: col(ts, 0), tunits: col(ts, 1), tlabels: col(ts, 2) };
+    return {
+      tags: col(r, 0),
+      dates: col(r, 1),
+      names: col(r, 2),
+      counts: col(r, 3),
+      tfinal: col(ts, 0),
+      tunits: col(ts, 1),
+      tlabels: col(ts, 2),
+    };
   }
   return {};
 }
@@ -1066,7 +1338,10 @@ function specTable(a: (k: string) => unknown, w = 0) {
   const widths = all2.map((x) => (x.endsWith('fr') ? (frs ? (free * (parseFloat(x) || 1)) / frs : 0) : parseFloat(x) || 0));
   const lefts = widths.map((_, i) => widths.slice(0, i).reduce((s, x) => s + x + gap, 0));
   const off = numbered ? 1 : 0;
-  const cols = Array.from({ length: nc }, (_, j) => ({ x: lefts[j + off] ?? w, w: widths[j + off] ?? 0 }));
+  const cols = Array.from({ length: nc }, (_, j) => ({
+    x: lefts[j + off] ?? w,
+    w: widths[j + off] ?? 0,
+  }));
   const kind = (v: string) => (/[\u4e00-\u9fff]/.test(v) && v.length <= 8 ? 'cn' : /^[A-Z][A-Z0-9 /&.+-]*$/.test(v) ? 'en' : 'v');
   return { head, body, cols, kind };
 }
@@ -1076,12 +1351,18 @@ function curvePlot(a: (k: string) => unknown, n: number) {
   const W = Number(a('@w')) || 800,
     H = Number(a('@h')) || 460;
   const gap = 40 * (W / 640);
-  return { sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5) };
+  return {
+    sz: Math.min((W - gap * (Math.max(1, n) - 1)) / Math.max(1, n), H * 0.5),
+  };
 }
 /** A cubic-bezier easing (snap, mech, ease, or x1,y1,x2,y2) plotted in a square `sz` wide, its start at the bottom left,
  * at 48 steps across as the stage samples it. */
 function curvePath(curve: string, sz: number): string {
-  const named: Record<string, number[]> = { snap: [0.16, 1, 0.3, 1], mech: [0.7, 0, 0.2, 1], ease: [0.2, 0.7, 0.1, 1] };
+  const named: Record<string, number[]> = {
+    snap: [0.16, 1, 0.3, 1],
+    mech: [0.7, 0, 0.2, 1],
+    ease: [0.2, 0.7, 0.1, 1],
+  };
   const nums = curve.split(',').map(Number);
   const [x1, y1, x2, y2] = nums.length === 4 && nums.every(Number.isFinite) ? nums : (named[curve] ?? named.snap!);
   const fn = iuBezier(x1!, y1!, x2!, y2!);
@@ -1209,7 +1490,10 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
     words.markOn = mark && String(a('cn') ?? '').includes(mark) ? 'cn' : 'body';
     own.bodyColor = (p) => (a('bodyStyle') === 'bold' ? p.ink : p.ink2);
   }
-  return { ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])), ...words };
+  return {
+    ...Object.fromEntries(Object.entries(own).map(([k, f]) => [k, pick(f)])),
+    ...words,
+  };
 }
 
 /** A project component the engine has in TSX: an instance of it, its props as its parameters (a boolean as 1 or 0, a
@@ -1236,21 +1520,35 @@ function libraryComponent(
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
-      const raw =
-        a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k)))[d.name] : undefined);
-      const v = Array.isArray(raw) ? raw.map(String) : null;
+      const derive = listed[tag]?.[d.name];
+      const raw = derive
+        ? derive((o) => a(n0, names[o] ?? o), Number(l.end) - Number(l.start))
+        : (a(n0, k) ?? (industrialUi.has(tag) ? industrialLists(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k)))[d.name] : undefined));
+      // a list the stage wrote as one comma string ("1.6, 3.2"): its items, numbers in order
+      const items =
+        typeof raw === 'string'
+          ? raw
+              .split(',')
+              .map((x) => x.trim())
+              .filter(Boolean)
+          : raw;
+      const sorted =
+        beatLists.has(tag) && Array.isArray(items) && items.every((x) => Number.isFinite(Number(x))) ? [...items].sort((x, y) => Number(x) - Number(y)) : items;
+      const v = Array.isArray(sorted) ? sorted.map(String) : null;
       if (v && JSON.stringify(v) !== JSON.stringify(d.default)) attrs.push(`${d.name}={[${v.map(str).join(', ')}]}`);
       continue;
     }
     if (d.type === 'string' || d.type === 'color') {
       const raw = a(n0, k) ?? derived[d.name];
-      let v = raw == null ? null : (valued[tag]?.[d.name]?.(raw) ?? String(raw));
+      const as = valued[tag]?.[d.name];
+      let v = as ? as(raw, (o) => a(n0, names[o] ?? o)) : raw == null ? null : String(raw);
       // industrial-ui's one-line texts collapse runs of spaces, as its CSS does (white-space: nowrap or pre-line)
       if (v != null && industrialUi.has(tag) && d.type === 'string' && !preformatted.has(`${tag}.${d.name}`)) v = v.replace(/[ \t]+/g, ' ');
       // a JSX attribute string takes no escapes: one with a line break is written as an expression
       if (v != null && v !== d.default) attrs.push(/[\n"\\]/.test(v) ? `${d.name}={${str(v)}}` : `${d.name}=${str(v)}`);
       continue;
     }
+    const as = numbered[tag]?.[d.name];
     const v = (n: number) => {
       const x = a(n, k);
       // an industrial-ui clock counts frames at the film's rate
@@ -1266,15 +1564,24 @@ function libraryComponent(
         const size = src ? pictureSize(path.resolve(out, media(String(src)))) : null;
         return size ? size[d.name === 'imageW' ? 'w' : 'h'] : Number(d.default);
       }
-      return x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
+      const plain = x === true ? 1 : x === false ? 0 : x == null || x === '' ? Number(d.default) : Number(x);
+      return as ? as(plain, (o) => a(n, names[o] ?? o)) : plain;
     };
     const at = attr(d.name, v, n0, n1, fps, t0, Number(d.default));
     if (at) attrs.push(at);
   }
   const end = Number(l.end) - Number(l.start);
   if (Number.isFinite(end) && end > 0) attrs.push(`duration={${sec(end)}}`);
+  if (boxed.has(tag))
+    for (const [name, k] of [
+      ['boxW', 'w'],
+      ['boxH', 'h'],
+    ] as const) {
+      const at = attr(name, (n) => Number(P(n)[k]) || 0, n0, n1, fps, t0);
+      if (at) attrs.push(at);
+    }
   // industrial-ui draws in pixels whatever its box (it reads the box only to anchor itself): never scaled
-  const k = industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
+  const k = boxed.has(tag) || industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
   const Tag = w.import(tagOf(tag), path.relative(out, file));
   if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${str(l.id)} ${[...place, ...attrs].join(' ')} />`);
   else {
@@ -1399,6 +1706,391 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
     w.line(depth + 1, '</Group>');
   }
   w.line(depth, '</Group>');
+}
+
+/** Lucide icon strokes as Paths in a `size` box from (x, y), in `stroke` (an attribute), as the kit's icon() draws them. */
+function iconPaths(w: Writer, depth: number, id: string, name: string, x: number, y: number, size: number, stroke: string, why: (s: string) => void) {
+  const { ICONS, ALIASES } = iconButtonKit!;
+  const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
+  if (!nodes) return why(`icon "${name}" not found`);
+  w.line(depth, `<Group id=${str(id)} x={${num(x)}} y={${num(y)}} scale={${num(size / 24)}}>`);
+  (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
+    const d = iconPath(tag, at);
+    if (!d) return why(`icon <${tag}>`);
+    w.line(depth + 1, `<Path id=${str(`p${i}`)} d=${str(d)} ${stroke} strokeWidth={${size >= 32 ? 2.25 : 2}} />`);
+  });
+  w.line(depth, '</Group>');
+}
+
+/**
+ * An <m3e-text-field> from basics, as its component.ts lays it out: the field (a Rect, its border inside it, or a
+ * filled one with a line under it), the label floating up and shrinking as `focused` or a typed value lifts it (on
+ * the surface's colour where it crosses an outlined border), the value typed in (`typed` of its characters) with the
+ * caret after it while focused, blinking on `phase`, an icon and a supporting line.
+ */
+function textField(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-text-field> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
+  const filled = a(n0, 'variant') === 'filled';
+  const label = String(a(n0, 'label') ?? ''),
+    value = String(a(n0, 'value') ?? ''),
+    supporting = String(a(n0, 'supporting') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const W = Number(a(n0, 'width')) || 280;
+  const H = 56 + (supporting ? 4 + 16 : 0);
+  const left = icon ? 52 : 16;
+  const f = (n: number) => clamp(Number(a(n, 'focused')) || 0);
+  const shown = (n: number) => Math.round(clamp(Number(a(n, 'typed')) || 0) * [...value].length);
+  const up = (n: number) => clamp(Math.max(f(n), shown(n) > 0 ? 1 : 0));
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const between = (x: string, y: string) => (n: number) => mixRgba(role(x), role(y), f(n));
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d);
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  const d = depth + 2;
+  if (filled) {
+    w.line(
+      d,
+      `<Rect id="field" x={${num(W / 2)}} y={28} w={${num(W)}} h={56} radiusTopLeft={4} radiusTopRight={4} fill=${str(mixRgba(role('surface-container-highest'), role('surface-container-highest'), 0))} />`,
+    );
+    const lw = (n: number) => lerp(1, 2, f(n));
+    w.line(
+      d,
+      `<Rect id="line" x={${num(W / 2)}} ${T('y', (n) => 56 - lw(n) / 2)} ${T('h', lw)} w={${num(W)}} ${colorAttr('fill', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} />`,
+    );
+  } else {
+    // the border inside the field, as an inset shadow draws it
+    const sw = (n: number) => lerp(1, 2, f(n));
+    w.line(
+      d,
+      `<Rect id="field" x={${num(W / 2)}} y={28} ${T('w', (n) => W - sw(n))} ${T('h', (n) => 56 - sw(n))} radius={4} ${colorAttr('stroke', between('outline', 'primary'), n0, n1, fps, t0)} ${T('strokeWidth', sw)} />`,
+    );
+  }
+  if (icon) iconPaths(w, d, 'icon', icon, 12, 16, 24, `stroke=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))}`, why);
+  // the label: body-large, or body-small once mostly up (its line 24 or 16 px), at a size between
+  const lh = (n: number) => (up(n) > 0.5 ? 16 : 24);
+  const top = (n: number) => (filled ? lerp(16, 8, up(n)) : lerp(16, -9, up(n)));
+  if (!filled)
+    w.line(
+      d,
+      `<Rect id="label-plate" x={(t) => ${num(left)} + size("label").w / 2} w={(t) => size("label").w + 8} ${T('y', (n) => top(n) + lh(n) / 2)} ${T('h', lh)} ${T('opacity', (n) => (up(n) > 0 ? 1 : 0), 1) ?? ''} fill=${str(mixRgba(role('surface'), role('surface'), 0))} />`,
+    );
+  w.line(
+    d,
+    `<Text id="label" text=${str(label)} font="flex" weight={400} ${T('size', (n) => lerp(16, 12, up(n)))} ${colorAttr('color', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} x={(t) => ${num(left)} + size("label").w / 2} ${T('y', (n) => top(n) + lh(n) / 2)} />`,
+  );
+  const vy = (filled ? 24 : 16) + 12;
+  w.line(
+    d,
+    `<Text id="value" text=${str(value)} font="flex" weight={400} size={16} lineHeight={1.5} color=${str(mixRgba(role('on-surface'), role('on-surface'), 0))} ${T('typed', shown, -1) ?? ''} x={(t) => ${num(left)} + size("value").w / 2} y={${vy}} />`,
+  );
+  const caret = (n: number) => (f(n) > 0.5 && Math.floor((Number(a(n, 'phase')) || 0) * 2) % 2 === 0 ? 1 : 0);
+  w.line(
+    d,
+    `<Rect id="caret" w={2} h={20} x={(t) => ${num(left + 2)} + size("value").w} y={${vy}} fill=${str(mixRgba(role('primary'), role('primary'), 0))} ${T('opacity', caret, 1) ?? ''} />`,
+  );
+  if (supporting)
+    w.line(
+      d,
+      `<Text id="supporting" text=${str(supporting)} font="flex" weight={400} size={12} lineHeight={${num(16 / 12)}} color=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => 16 + size("supporting").w / 2} y={68} />`,
+    );
+  w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
+}
+
+/**
+ * An <m3e-chip> from basics, as its component.ts lays it out: a Row 32 high (a filter chip's check, or the icon, in a
+ * box that grows from nothing as `selected` does; the label; an input chip's close icon), on the secondary container
+ * `selected` of the way, its outline fading as it does, with the pressed state layer over it.
+ */
+function chip(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-chip> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const kind = String(a(n0, 'kind') ?? 'assist'),
+    label = String(a(n0, 'label') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const elevated = !!a(n0, 'elevated');
+  if (elevated) why('m3e-chip: the elevated chip is drawn without its shadow');
+  const k = (n: number) => (kind === 'filter' || kind === 'input' ? clamp(Number(a(n, 'selected')) || 0) : 0);
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const clear = (x: number[]) => [x[0]!, x[1]!, x[2]!, 0];
+  const base = elevated ? role('surface-container-low') : null;
+  const bg = (n: number) => {
+    const sc = role('secondary-container');
+    return parseRgba(k(n) > 0 ? mixRgba(base ?? clear(sc), sc, k(n)) : base ? mixRgba(base, base, 0) : 'rgba(0, 0, 0, 0)');
+  };
+  const fg = (n: number) =>
+    parseRgba(
+      k(n) > 0
+        ? mixRgba(role('on-surface-variant'), role('on-secondary-container'), k(n))
+        : mixRgba(role(kind === 'assist' ? 'on-surface' : 'on-surface-variant'), role(kind === 'assist' ? 'on-surface' : 'on-surface-variant'), 0),
+    );
+  const face = (n: number) => mixRgba(bg(n), fg(n), clamp(Number(a(n, 'pressed')) || 0) * 0.1);
+  const lead = kind === 'filter' ? 'check' : icon;
+  const lw = (n: number) => (kind === 'filter' ? 18 * k(n) : icon ? 18 : 0);
+  const gap = (n: number) => (lw(n) > 0 ? 8 * Math.min(1, lw(n) / 18) : 0);
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d) ?? '';
+  const fgA = colorAttr('stroke', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0);
+  const out = colorAttr('stroke', (n) => mixRgba(role('outline-variant'), clear(role('outline-variant')), k(n)), n0, n1, fps, t0);
+  w.line(
+    depth,
+    `<Row id=${str(l.id)} ${place.join(' ')} h={32} align="center" radius={8} ${colorAttr('fill', face, n0, n1, fps, t0) ?? ''} ${elevated ? '' : `${out ?? ''} strokeWidth={1}`} ${T('paddingLeft', (n) => (lw(n) > 0 ? 8 : 16))} paddingRight={${kind === 'input' ? 8 : 16}}>`,
+  );
+  if (lead) {
+    w.line(depth + 1, `<Group id="lead" ${T('w', lw)} h={18} clip>`);
+    iconPaths(w, depth + 2, 'lead-icon', lead, 0, 0, 18, kind === 'assist' ? `stroke=${str(mixRgba(role('primary'), role('primary'), 0))}` : (fgA ?? ''), why);
+    w.line(depth + 1, '</Group>');
+  }
+  w.line(depth + 1, `<Rect id="gap" ${T('w', gap)} h={0} />`);
+  w.line(
+    depth + 1,
+    `<Text id="label" text=${str(label)} font="flex" weight={500} size={14} lineHeight={${num(20 / 14)}} ${colorAttr('color', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0) ?? ''} />`,
+  );
+  if (kind === 'input') {
+    w.line(depth + 1, `<Rect id="close-gap" ${T('w', gap)} h={0} />`);
+    w.line(depth + 1, `<Group id="close" w={18} h={18}>`);
+    iconPaths(w, depth + 2, 'close-icon', 'x', 0, 0, 18, fgA ?? '', why);
+    w.line(depth + 1, '</Group>');
+  }
+  w.line(depth, '</Row>');
+}
+
+/**
+ * An <m3e-list> from basics, as its component.ts lays it out: a column of rows `width` wide (2 apart when segmented),
+ * each "icon|headline|supporting": 72 high with a supporting line, else 56, its corners 20 at the list's ends and 4
+ * between, all turning 28 and the row secondary-container as its `selected` goes to 1, its icon tile from
+ * primary-container to primary.
+ */
+function m3eList(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-list> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
+  const items = (
+    Array.isArray(a(n0, 'items'))
+      ? (a(n0, 'items') as unknown[])
+      : ['bot|托布|总管 · 在线', 'compass|架构师|正在评审 PR', 'flask-conical|测试工程师|跑完 128 个用例']
+  ).map(String);
+  const W = Number(a(n0, 'width')) || 320;
+  const segmented = a(n0, 'segmented') !== false;
+  const gap = segmented ? 2 : 0;
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d) ?? '';
+  const rows = items.map((item) => {
+    const [icon = '', head = '', sub = ''] = item.split('|');
+    return { icon, head, sub, h: sub ? 72 : 56 };
+  });
+  const H = rows.reduce((s, r) => s + r.h, 0) + gap * Math.max(0, rows.length - 1);
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  const d = depth + 2;
+  let y = 0;
+  rows.forEach((r, i) => {
+    const s = (n: number) => {
+      const sel = a(n, 'selected');
+      return clamp(Number(Array.isArray(sel) ? sel[i] : 0) || 0);
+    };
+    const top = i === 0 ? 20 : 4,
+      bottom = i === rows.length - 1 ? 20 : 4;
+    const corner = (x: number) => (n: number) => (segmented ? lerp(x, 28, s(n)) : 0);
+    const bg = (n: number) => mixRgba(role(segmented ? 'surface-container' : 'surface'), role('secondary-container'), s(n));
+    w.line(
+      d,
+      `<Rect id=${str(`row${i}`)} x={${num(W / 2)}} y={${num(y + r.h / 2)}} w={${num(W)}} h={${r.h}} ${T('radiusTopLeft', corner(top))} ${T('radiusTopRight', corner(top))} ${T('radiusBottomLeft', corner(bottom))} ${T('radiusBottomRight', corner(bottom))} ${colorAttr('fill', bg, n0, n1, fps, t0) ?? ''} />`,
+    );
+    const mid = y + r.h / 2;
+    let left = 16;
+    if (r.icon) {
+      w.line(
+        d,
+        `<Rect id=${str(`tile${i}`)} x={${num(16 + 20)}} y={${num(mid)}} w={40} h={40} ${T('radius', (n) => lerp(20, 12, s(n)))} ${colorAttr('fill', (n) => mixRgba(role('primary-container'), role('primary'), s(n)), n0, n1, fps, t0) ?? ''} />`,
+      );
+      iconPaths(
+        w,
+        d,
+        `icon${i}`,
+        r.icon,
+        16 + 10,
+        mid - 10,
+        20,
+        colorAttr('stroke', (n) => mixRgba(role('on-primary-container'), role('on-primary'), s(n)), n0, n1, fps, t0) ?? '',
+        why,
+      );
+      left += 40 + 16;
+    }
+    // the text column, centred in the row: 8 above and below, a body-large line and a body-medium one
+    const colH = 8 + 24 + (r.sub ? 20 : 0) + 8;
+    const colTop = mid - colH / 2;
+    w.line(
+      d,
+      `<Text id=${str(`head${i}`)} text=${str(r.head)} font="flex" weight={400} size={16} lineHeight={1.5} color=${str(mixRgba(role('on-surface'), role('on-surface'), 0))} x={(t) => ${num(left)} + size(${str(`head${i}`)}).w / 2} y={${num(colTop + 8 + 12)}} />`,
+    );
+    if (r.sub)
+      w.line(
+        d,
+        `<Text id=${str(`sub${i}`)} text=${str(r.sub)} font="flex" weight={400} size={14} lineHeight={${num(20 / 14)}} color=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => ${num(left)} + size(${str(`sub${i}`)}).w / 2} y={${num(colTop + 8 + 24 + 10)}} />`,
+      );
+    y += r.h + gap;
+  });
+  w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
+}
+
+/**
+ * A <shape-beat> from basics, as its component.tsx draws it: a column centred in its box (the shape 360 square, 56
+ * apart from a 56 px caption line): the shape morphs from shapes[i] to shapes[i + 1] on each beat on the expressive
+ * spatial spring, turning a quarter a beat, its colour swapping primary and tertiary on the slow effects spring, and
+ * springing in from nothing; the caption types at 18 characters a second, centred as it grows (a Text per length,
+ * each on while it is the one typed).
+ */
+function shapeBeat(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const motion = motionCtx(c.tokens, theme);
+  const SPATIAL = '{md.sys.motion.spring.expressive.spatial.default}';
+  const EFFECTS = '{md.sys.motion.spring.expressive.effects.slow}';
+  const COLORS = ['md.sys.color.primary', 'md.sys.color.tertiary'];
+  const shapes = (Array.isArray(a(n0, 'shapes')) ? (a(n0, 'shapes') as unknown[]) : ['cookie-9', 'soft-burst', 'clover-8', 'flower', 'gem', 'sunny']).map(
+    String,
+  );
+  const beat = Number(a(n0, 'beat')) || 0.55;
+  const start = a(n0, 'start') == null ? 0.3 : Number(a(n0, 'start')) || 0;
+  const caption = String(a(n0, 'caption') ?? 'Any shape your agent can write');
+  const as = (n: number) => {
+    const s = n / fps - l.start - start;
+    const i = Math.max(0, Math.min(shapes.length - 2, Math.floor(s / beat)));
+    const m = Math.max(0, motion.ease(SPATIAL, s - i * beat));
+    const size = 360 * Math.max(0, motion.ease(SPATIAL, s + 0.25));
+    return {
+      from: shapes[i] ?? 'circle',
+      to: shapes[Math.min(shapes.length - 1, i + 1)] ?? shapes[i] ?? 'circle',
+      morph: m,
+      rotation: 90 * (i + m),
+      width: size,
+      height: size,
+      color: motion.tween(motion.token(COLORS[i % 2]!), motion.token(COLORS[(i + 1) % 2]!), EFFECTS, s - i * beat),
+    };
+  };
+  // the column: 360 + 56 + 67.2 high, centred in the box
+  const H = 360 + 56 + 56 * 1.2;
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  m3eShape(w, { ...l, id: 'shape' }, depth + 1, [`y={${num(-H / 2 + 180)}}`], (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
+  const chars = [...caption];
+  const color = String(resolve('{md.sys.color.on-surface}', c.tokens, theme));
+  // its first k characters show from start + 0.3 + k / 18 s (the element's time) until the next one is typed
+  const at = (k: number) => l.start - t0 + start + 0.3 + k / 18;
+  for (let k = 1; k <= chars.length; k++)
+    w.line(
+      depth + 1,
+      `<Text id=${str(`caption${k}`)} text=${str(chars.slice(0, k).join('').trimEnd())} font="flex" weight={500} size={56} lineHeight={1.2} color=${str(color)} y={${num(H / 2 - 33.6)}} when={(t) => t >= ${num(at(k))}${k < chars.length ? ` && t < ${num(at(k + 1))}` : ''}} />`,
+    );
+  w.line(depth, '</Group>');
+}
+
+/** M3's type roles a button's label takes: size, weight and line. */
+const TYPE_ROLES: Record<string, [number, number, number]> = {
+  'label-large': [14, 500, 20],
+  'title-medium': [16, 500, 24],
+  'headline-small': [24, 400, 32],
+  'headline-large': [32, 400, 40],
+};
+
+/**
+ * An <m3e-button> from basics: a Row its size's height (the icon, then the label in its type role), the corner and
+ * colours toggled `selected` of the way and squished by `pressed`, the hover and press state layers over the face and
+ * its border inside it, as m3e-icon-button is drawn.
+ */
+function button(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-button> (its kit is not in the project)');
+  const { m3e } = iconButtonKit;
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const size = String(a(n0, 'size') ?? 's') in m3e.SIZES ? String(a(n0, 'size') ?? 's') : 's';
+  const S = m3e.SIZES[size];
+  const variant = String(a(n0, 'variant') ?? 'filled'),
+    shape = String(a(n0, 'shape') ?? 'round'),
+    toggle = !!a(n0, 'toggle'),
+    label = String(a(n0, 'label') ?? ''),
+    icon = String(a(n0, 'icon') ?? '');
+  const sel = (n: number) => Number(a(n, 'selected')) || 0,
+    press = (n: number) => Number(a(n, 'pressed')) || 0,
+    hover = (n: number) => Number(a(n, 'hovered')) || 0;
+  const off = m3e.buttonColors(variant, 0, toggle),
+    on = m3e.buttonColors(variant, 1, toggle);
+  if (off.shadow) why('m3e-button: the elevated button is drawn without its shadow');
+  const mixed = (k: 'bg' | 'fg' | 'border') => {
+    const [x, y] = [String(off[k]), String(on[k])];
+    const a0 = x === 'transparent' ? [...roleColor(c, y).slice(0, 3), 0] : roleColor(c, x);
+    const a1 = y === 'transparent' ? [...roleColor(c, x).slice(0, 3), 0] : roleColor(c, y);
+    return (n: number) => parseRgba(mixRgba(a0, a1, Math.max(0, Math.min(1, sel(n)))));
+  };
+  const solid = (k: 'bg' | 'fg' | 'border') => (n: number) => mixRgba(mixed(k)(n), mixed(k)(n), 0);
+  const face = (n: number) => mixRgba(mixed('bg')(n), mixed('fg')(n), Math.max(0, Math.min(1, hover(n) * 0.08 + press(n) * 0.1)));
+  const radius = attr('radius', (n) => m3e.buttonCorner(size, shape, sel(n), toggle, press(n)), n0, n1, fps, t0, 0);
+  const border = off.border === 'transparent' && on.border === 'transparent' ? null : colorAttr('stroke', solid('border'), n0, n1, fps, t0);
+  const [px, weight, line] = TYPE_ROLES[S.type] ?? TYPE_ROLES['label-large']!;
+  w.line(
+    depth,
+    `<Row id=${str(l.id)} ${place.join(' ')} h={${S.h}} paddingX={${S.pad}} gap={${S.gap}} align="center" ${[radius, colorAttr('fill', face, n0, n1, fps, t0), border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')}>`,
+  );
+  if (icon) {
+    w.line(depth + 1, `<Group id="icon" w={${S.icon}} h={${S.icon}}>`);
+    iconPaths(w, depth + 2, 'icon-art', icon, 0, 0, S.icon, colorAttr('stroke', solid('fg'), n0, n1, fps, t0) ?? '', why);
+    w.line(depth + 1, '</Group>');
+  }
+  if (label)
+    w.line(
+      depth + 1,
+      `<Text id="label" text=${str(label)} font="flex" weight={${weight}} size={${px}} lineHeight={${num(line / px)}} ${colorAttr('color', solid('fg'), n0, n1, fps, t0) ?? ''} />`,
+    );
+  w.line(depth, '</Row>');
+}
+
+/** An <expressive-shape> as the <m3e-shape> it draws at each frame: the pair of its `shapes` that `step` falls
+ * between, morphed `step`'s fraction of the way, turned `turn` degrees a step, `scale` of its box. */
+function expressiveShape(
+  w: Writer,
+  l: CompiledLayer,
+  depth: number,
+  place: string[],
+  P: (n: number) => Record<string, any>,
+  n0: number,
+  n1: number,
+  t0: number,
+) {
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const shapes = (Array.isArray(a(n0, 'shapes')) ? (a(n0, 'shapes') as unknown[]) : ['circle']).map(String);
+  const as = (n: number) => {
+    const last = Math.max(0, shapes.length - 1);
+    const step = Number(a(n, 'step')) || 0;
+    const i = Math.max(0, Math.min(last - 1, Math.floor(step)));
+    const k = a(n, 'scale') === undefined ? 1 : Number(a(n, 'scale'));
+    return {
+      from: shapes[i] ?? 'circle',
+      to: shapes[Math.min(last, i + 1)] ?? shapes[i] ?? 'circle',
+      morph: step - i,
+      rotation: (Number(a(n, 'turn')) || 0) * step,
+      width: (Number(P(n).w) || 0) * k,
+      height: (Number(P(n).h) || 0) * k,
+      color: a(n, 'color') ?? '{md.sys.color.primary}',
+    };
+  };
+  m3eShape(w, l, depth, place, (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
 }
 
 /**
@@ -2622,7 +3314,11 @@ const transitionKit = await (async () => {
     const defaults: Record<string, unknown> = {};
     for (const [k, v] of Object.entries((schema.properties ?? {}) as Record<string, { default?: unknown }>))
       if (v.default !== undefined) defaults[k] = v.default;
-    kits.set(tag, { mod: await import(path.join(at, 'component.ts')), cover: await import(path.join(at, 'cover.ts')), defaults });
+    kits.set(tag, {
+      mod: await import(path.join(at, 'component.ts')),
+      cover: await import(path.join(at, 'cover.ts')),
+      defaults,
+    });
   }
   return kits;
 })();
@@ -2632,7 +3328,11 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     fps = c.meta.fps,
     tag = String(P(n0).tag);
   const kit = transitionKit.get(tag);
-  if (!kit) return w.missing.push({ id: l.id, why: `component <${tag}> (its files are not in the project)` });
+  if (!kit)
+    return w.missing.push({
+      id: l.id,
+      why: `component <${tag}> (its files are not in the project)`,
+    });
   const { mod, cover } = kit;
   const W = Number(P(n0).w) || c.meta.width,
     H = Number(P(n0).h) || c.meta.height;
@@ -2650,7 +3350,10 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
   // its props as the component reads them: the schema's defaults under its attributes, numbers as numbers
   const props = (n: number) => {
     const q = P(n);
-    const out: Record<string, any> = { ...kit.defaults, ...(q.attrs as object) };
+    const out: Record<string, any> = {
+      ...kit.defaults,
+      ...(q.attrs as object),
+    };
     for (const k in q) if (k.startsWith('attr:')) out[k.slice(5)] = q[k];
     for (const k in out) if (typeof kit.defaults[k] === 'number' && typeof out[k] === 'string') out[k] = Number(out[k]);
     return out;
@@ -3127,3 +3830,18 @@ console.log(
     2,
   ),
 );
+
+/** Values tuned in the Studio drawn in place of the element's own, here and in every composition inside: the value
+ * stands at every time, so the prop's own motion goes. */
+function tuneIn(c: Compiled, over: Record<string, Record<string, unknown>>, seen = new Set<Compiled>()) {
+  if (seen.has(c)) return;
+  seen.add(c);
+  for (const g of c.groups)
+    for (const l of g.layers) {
+      const o = over[l.id];
+      if (!o) continue;
+      l.props = { ...l.props, ...(o as CompiledLayer['props']) };
+      l.anim = l.anim.filter((s) => !(s.prop in o));
+    }
+  for (const n of Object.values(c.nested ?? {})) tuneIn(n, over, seen);
+}
