@@ -8,6 +8,7 @@
 import { expect, open, test } from 'nsh/test';
 import { said } from './said';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN', send: 'enter' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
@@ -17,6 +18,7 @@ const RUN = Date.now().toString(36).slice(-4);
 /** 批注 in the tab in front, the words typed and kept (Enter). */
 async function comment(app: App, text: string, shot: string) {
   await app.press('id:comment-frame');
+  await openWords(app, 5000);
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out(shot));
@@ -76,6 +78,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:hand-feedback')).toBe(true);
     expect(app.shows('id:item-notes-list')).toBe(false);
     await app.press('id:comment-frame');
+    await openWords(app, 5000);
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
     expect(app.shows('id:toolbar-range')).toBe(false);
     expect(app.shows('id:toolbar-good')).toBe(false);
@@ -97,6 +100,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:said-close');
     // a part circled on the picture: the toolbar is on it, still with no time
     await app.drag('id:picture-region', { x: 200, y: 120 });
+    await openWords(app, 5000);
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
     expect(app.shows('id:picked-region')).toBe(true);
     expect(app.shows('id:toolbar-range')).toBe(false);

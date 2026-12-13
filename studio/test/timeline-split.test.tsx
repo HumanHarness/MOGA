@@ -43,8 +43,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(b.x + b.width - (clip.x + clip.width))).toBeLessThan(2);
     expect(Math.abs(b.x - mid)).toBeLessThan(12);
     expect(b.y).toBeLessThan(a.y);
-    // the card the pick opened shut, so the picture shows the lanes
-    await app.press('id:toolbar-close');
+    // the pick let go, so the picture shows the lanes
+    await app.press('id:pick-close');
     await app.wait(600);
     await app.screenshot(out(`timeline-split-after-${colorScheme}`));
     await app.keyboard.press('mod+z');
@@ -60,7 +60,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     const cut = app.layout('id:timeline-clip-intro')!;
     expect(Math.abs(cut.x + cut.width - mid)).toBeLessThan(12);
     expect(Math.abs(cut.x - clip.x)).toBeLessThan(2);
-    await app.press('id:toolbar-close');
+    await app.press('id:pick-close');
     await app.wait(400);
     await app.screenshot(out(`timeline-trim-playhead-${colorScheme}`));
     await app.keyboard.press('mod+z');

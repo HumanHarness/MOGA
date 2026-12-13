@@ -609,9 +609,13 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
   // the first feedback asks once whether to share it with the MOGA team
   askShare(given?.id);
 }
-// something picked is something to say about: the card opens ready to write
+// a pick no longer opens the words (docs/decisions/feedback.md#pick-toolbar): 批注 in the pick toolbar does. Nothing
+// picked any more, the words opened on it close (what was written stays in the draft)
+let pickedBefore = false;
 scopeEffect(() => {
-  if (selection() && !untracked(writing)) writing.set('note');
+  const now = !!selection();
+  if (pickedBefore && !now && !untracked(subject)) writing.set(null);
+  pickedBefore = now;
 });
 
 /** Puts what is selected into the composer, as a moment of the video with the component and the stretch named. */

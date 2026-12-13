@@ -7,6 +7,7 @@
 // --nested: the test opens the teaser itself rather than counting on it being the first composition).
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const INTRO = ['kicker', 'headline', 'sub', 'rec', 'frame-tl', 'frame-br', 'intro-glow', 'intro-shade', 'vignette', 'intro-footage', 'intro-grain'];
@@ -52,6 +53,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.submit('id:clock');
     await app.wait(400);
     await app.drag('id:inspector', { x: 60, y: 40 });
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:toolbar-cards', { timeout: 5000 });
     await app.wait(400);

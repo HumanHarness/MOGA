@@ -146,6 +146,11 @@ The selection toolbar's card rows ([studio §5](studio.md#selection-model)) no l
 Why: a pick now moves things (the transform box, the motion path, dragging clips and keys), so opening a writing panel
 on every pick got in the way of editing.
 
+Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed where the hand let go when the pick changed,
+so a press on the toolbar itself never moves it); the words (`studio/features/selection-toolbar.tsx`) show only once
+批注 or C opens them; Esc closes the words and keeps the pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests
+open the words with `openWords` (`studio/test/words.ts`).
+
 ## 10. The feedback bar, its cards and the panel
 
 <a id="feedback-bar"></a>

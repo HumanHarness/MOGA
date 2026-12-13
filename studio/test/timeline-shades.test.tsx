@@ -34,7 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:timeline-clip-team', { x: 0, y: 0 });
     await app.wait(800);
     await app.screenshot(out(`timeline-shades-picked-${colorScheme}`));
-    await app.press('id:toolbar-close');
+    await app.press('id:pick-close');
     await app.keyboard.press('mod+z');
     await app.waitUntil(() => Math.abs(app.layout('id:timeline-clip-team')!.x - before.x) < 2, { timeout: 8000 });
   }, 120000);
