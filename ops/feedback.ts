@@ -6,6 +6,8 @@ import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.t
 import type { Project } from './project.ts';
 import type { Note, Who } from '../core/types.ts';
 import { feedbackShape, ownClockStart, type Look } from '../core/feedback-targets.ts';
+import { placeFeedback, type ElementNow, type World } from '../core/feedback-place.ts';
+import { elementParams } from '../core/params.ts';
 
 /** Open: something to do about it. A mark said nothing of it: a bad one is open until a rule guards it. */
 export const statusOf = (e: Example): 'open' | 'resolved' => e.status ?? (e.verdict === 'bad' && !e.guard ? 'open' : 'resolved');
@@ -51,10 +53,18 @@ export const hiddenFrom = (e: Example, r: NoteReader) => r !== 'person' && (!!e.
 
 /** Every piece of feedback on a composition, as notes, oldest first, as `reader` may see them (hiddenFrom). */
 export function notesOf(p: Project, composition: string, reader: NoteReader = 'person'): (Note & { mark?: boolean })[] {
+  const look = lookIn(p, composition);
+  const world = worldIn(p, composition);
   return new Library(p)
     .examples({ composition, all: true })
     .filter((e) => e.scope !== 'asset' && e.scope !== 'reference' && !hiddenFrom(e, reader))
-    .map((e) => asNote(e, lookIn(p, composition)));
+    .map((e) => placed(asNote(e, look), world));
+}
+
+/** A note with where it is now (core/feedback-place.ts). */
+export function placed<N extends Note>(n: N, w: World): N {
+  if (!n.targets || !n.time) return n;
+  return { ...n, placed: placeFeedback(n as N & Required<Pick<Note, 'targets' | 'time'>>, { t: n.t, ...(n.to !== undefined ? { to: n.to } : {}) }, w) };
 }
 
 /** What a record from before needs from its composition to be read as targets: a track's elements, each one's clock. */
@@ -64,13 +74,51 @@ export function lookIn(p: Project, composition: string): Look {
   return {
     track: (track) => trackElements(p, composition, track),
     clockStart: (id) => {
-      try {
-        const l = layersOf(compiled()).find((x) => x.id === id);
-        return l ? ownClockStart(l.start, l.props as { in?: unknown; rate?: unknown }) : undefined;
-      } catch {
-        return undefined;
-      }
+      const l = layerIn(id);
+      return l ? ownClockStart(l.start, l.props as { in?: unknown; rate?: unknown }) : undefined;
     },
+    kind: (id) => layerIn(id)?.type,
+  };
+  function layerIn(id: string) {
+    try {
+      return layersOf(compiled()).find((x) => x.id === id);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/** The composition as it is now, for placing its feedback (core/feedback-place.ts): gone when it is not there. */
+export function worldIn(p: Project, composition: string): World {
+  let c: ReturnType<Project['compiled']>;
+  try {
+    c = p.compiled({ composition });
+  } catch {
+    return { home: false, duration: 0, near: 0, element: () => undefined };
+  }
+  const fps = c.meta.fps ?? 30;
+  const raw = new Map(docLayers(migrate(p.get('compositions', composition))).map((x) => [x.layer.id, x.layer]));
+  const nowOf = (l: ReturnType<typeof layersOf>[number]): ElementNow => {
+    let stops: Record<string, number[]> | undefined;
+    return {
+      kind: l.type,
+      start: l.start,
+      end: l.end,
+      clockStart: ownClockStart(l.start, l.props as { in?: unknown; rate?: unknown }),
+      keys: (value) => {
+        stops ??= Object.fromEntries(
+          elementParams(l, undefined, fps, c.tokens, undefined, raw.get(l.id)?.anim).params.map((x) => [x.name, (x.stops ?? []).map((s) => s.t)]),
+        );
+        return stops[value] ?? [];
+      },
+    };
+  };
+  const byId = new Map(layersOf(c).map((l) => [l.id, l]));
+  return {
+    home: true,
+    duration: c.frames / fps,
+    near: 0.5 / fps,
+    element: (id) => ((l) => (l ? nowOf(l) : undefined))(byId.get(id)),
   };
 }
 

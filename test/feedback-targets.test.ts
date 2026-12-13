@@ -54,7 +54,7 @@ const run = (name: string, input: Record<string, unknown>): Promise<any> => regi
 
 test('add_note keeps targets and a time on the element’s own clock, and lists them', async () => {
   const n = await run('add_note', { composition: 'teaser', t: 9.2, to: 9.7, element: 'logo', region: { x: 10, y: 20, w: 30, h: 40 }, text: 'logo 太小' });
-  assert.deepEqual(n.targets, [{ element: 'teaser/logo' }, { region: { x: 10, y: 20, w: 30, h: 40 } }]);
+  assert.deepEqual(n.targets, [{ element: 'teaser/logo', kind: 'text' }, { region: { x: 10, y: 20, w: 30, h: 40 } }]);
   assert.equal(n.time.from, 0);
   assert.equal(n.time.length, 0.5);
   const logo = (await run('get_composition', { name: 'teaser' })).elements;
@@ -86,7 +86,7 @@ test('a record saved before targets existed is listed with them', async () => {
     status: 'open',
   });
   const listed = (await run('list_notes', { composition: 'teaser' })).find((x: any) => x.id === 'nold01');
-  assert.deepEqual(listed.targets, [{ element: 'teaser/logo' }]);
+  assert.deepEqual(listed.targets, [{ element: 'teaser/logo', kind: 'text' }]);
   assert.equal(listed.time.from, 0);
   assert.equal(lib.example('nold01').targets, undefined, 'reading writes nothing');
 });
