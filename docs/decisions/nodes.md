@@ -63,16 +63,17 @@ timeline row is drawn dashed.
 
 <a id="layers"></a>
 
-| Layer        | Tag                          | Initial state | Sections in the timeline and panel | Nodes it may hold               |
-| ------------ | ---------------------------- | ------------- | ---------------------------------- | ------------------------------- |
-| Generic      | `Layer`                      | vector        | 内容, 效果, 变换                   | every vector node, every effect |
-| Text         | `Text`                       | vector        | 文字, 效果, 变换                   | effects                         |
-| Image        | `Image`                      | pixel         | 效果, 变换 (source not keyed)      | effects                         |
-| Video        | `Video`                      | pixel         | 效果, 变换, 音频                   | effects                         |
-| Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters     | effects                         |
-| Audio        | `Audio`                      | sound         | 音频                               | none in 1.0                     |
-| Adjustment   | an image effect at the top   | none          | that effect's values, `to`         | none (it is the effect)         |
-| Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)      | none                            |
+| Layer        | Tag                          | Initial state | Sections in the timeline and panel  | Nodes it may hold               |
+| ------------ | ---------------------------- | ------------- | ----------------------------------- | ------------------------------- |
+| Generic      | `Layer`                      | vector        | 内容, 效果, 变换                    | every vector node, every effect |
+| Text         | `Text`                       | vector        | 文字, 效果, 变换                    | effects                         |
+| Image        | `Image`                      | pixel         | 效果, 变换 (source not keyed)       | effects                         |
+| Video        | `Video`                      | pixel         | 效果, 变换, 音频                    | effects                         |
+| Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters      | effects                         |
+| Audio        | `Audio`                      | sound         | 音频                                | none in 1.0                     |
+| Adjustment   | an image effect at the top   | none          | that effect's values, `to`          | none (it is the effect)         |
+| Web content  | `Html` (name not fixed)      | pixel         | 效果, 变换, its plugin's parameters | effects                         |
+| Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)       | none                            |
 
 Every layer with a picture has the transform `x`, `y`, `scale`, `rotate`, `opacity` (keyable) and `blend` (choice),
 and `start`, `duration` (timing, changed by the timeline's operations).
