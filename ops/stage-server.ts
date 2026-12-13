@@ -1,5 +1,6 @@
 // Stage server (DP2): what a stage page needs and nothing else.
 //   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html (&version=<commit>: as it was then)
+//   GET /api/engine-source?composition=x     → { entry, files } | { skipped } for runtime/engine-stage.html
 //   GET /runtime/*, /core/*, bundled fonts    → static files
 //   GET /media/*, /sites/*, /baked/*          → the project's media/, kept sites' pictures, baked seconds (out/baked/)
 //   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
@@ -17,6 +18,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
 import { REPO, type Project } from './project.ts';
 import { readFrame } from './preview-rgba.ts';
+import { enginePreview } from './engine-preview.ts';
 import { stageFrameBytes } from './memory.ts';
 import { stageDocAt } from './review.ts';
 
@@ -41,8 +43,10 @@ const MIME: Record<string, string> = {
   '.webm': 'video/webm',
   '.mkv': 'video/x-matroska',
   '.woff': 'font/woff',
+  '.wasm': 'application/wasm',
 };
-const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/'];
+// the engine's Wasm build (engine/pkg) and the packs' faces, for the preview through the engine
+const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/', '/engine/pkg/', '/engine/library/'];
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.
@@ -127,6 +131,26 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       return true;
     }
     json(res, 200, { doc, tokens: version || asset ? project.tokens() : project.tokensFor(composition) });
+    return true;
+  }
+  // the composition as the engine's source, for the preview through the engine (runtime/engine-stage.html)
+  if (u.pathname === '/api/engine-source') {
+    const composition = u.searchParams.get('composition') || '';
+    try {
+      const compiled = project.compiled({ composition });
+      // the packs' faces, beside the stage's own (which the page reads from stage.html)
+      const library = path.join(REPO, 'engine', 'library');
+      const sheets = fs.existsSync(library)
+        ? fs
+            .readdirSync(library)
+            .sort()
+            .filter((d) => fs.existsSync(path.join(library, d, 'fonts.css')))
+            .map((d) => `/engine/library/${d}/fonts.css`)
+        : [];
+      json(res, 200, { ...enginePreview(project.dir, composition, compiled, u.searchParams.get('theme') || undefined), sheets });
+    } catch (e) {
+      json(res, 404, { error: (e as Error).message });
+    }
     return true;
   }
   // a reference video, inside the project or linked from elsewhere on disk (only the ones the project names)
