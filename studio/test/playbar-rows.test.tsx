@@ -3,6 +3,7 @@
 // keyframes, and a comment on a stretch, a good and a bad note together (one chip) and a comment.
 // Pictures land in out/studio-nsh/playbar-rows-*.png. nsh test --target web test/playbar-rows.test.tsx
 import { expect, open, test } from 'nsh/test';
+import { said as find } from './said';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -29,7 +30,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     try {
       await app.waitFor('id:playbar-keys', { timeout: 15000 });
       await app.keyboard.press('f8');
-      await app.waitFor('id:playbar-ticks >> label:旋转这段太快，看不清', { timeout: 10000 });
+      // (its own icon, or a row in a chip's list once runs before this one left more said at the same place)
+      await find(app, '旋转这段太快，看不清', 10000);
+      if (app.shows('id:tick-cluster-list')) await app.keyboard.press('Escape');
       await app.wait(1500);
       const said = app.layout('id:playbar-ticks')!;
       const keys = app.layout('id:playbar-keys')!;
