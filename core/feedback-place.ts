@@ -1,7 +1,7 @@
 // Where a piece of feedback is now (docs/decisions/feedback.md §3, §5, §6, §12): its time worked out from the target it
 // was said about, which of its targets are gone or rebuilt, whether it has lapsed, and whether it falls outside its
 // composition or its clip. Pure: the composition as it is now comes in as a World.
-import { idOfPath, targetPath, type FeedbackShape, type Target } from './feedback-targets.ts';
+import { targetPath, type FeedbackShape, type Target } from './feedback-targets.ts';
 
 /** An element as it is now. Times are on the home composition's clock, keyframe times on the element's (from its start). */
 export type ElementNow = {
@@ -21,7 +21,8 @@ export type World = {
   duration: number;
   /** Half a frame: keyframe times closer than this are the same keyframe. */
   near: number;
-  element: (id: string) => ElementNow | undefined;
+  /** An element by its path after the home: `hero`, or `intro/hero` inside the composition element `intro`. */
+  element: (path: string) => ElementNow | undefined;
   /** A node of a layer, by the layer's id and its own: its layer when it is there (none in a document with no nodes). */
   node?: (layer: string, node: string) => ElementNow | undefined;
 };
@@ -51,7 +52,7 @@ function thingOf(g: Target, w: World): ElementNow | undefined {
   }
   const path = targetPath(g);
   if (path === undefined) return undefined;
-  const e = w.element(idOfPath(path));
+  const e = w.element(path.slice(path.indexOf('/') + 1));
   if (!e) return undefined;
   if ('element' in g && g.kind !== undefined && g.kind !== e.kind) return undefined;
   return e;

@@ -71,6 +71,12 @@ renamed or moved are gone ([§5](#gone-and-lapsed)), and keyframes no longer at 
 
 Why: the operation knows the old and the new names; working them out again from a diff of the text guesses.
 
+Enforced by (§4, §13): `carryFeedback` in `core/feedback-carry.ts` says what each edit does to a target; every
+operation on a composition runs through `carried` in `ops/feedback-carry.ts`, which writes it when the change is made.
+Feedback is outside the history, so what each change rewrote is kept in `history/feedback-carry.jsonl`, and undo and
+redo put it back and forth from there. `test/feedback-carry.test.ts`. For now an edit inside a nested composition carries only the feedback whose home is
+that composition.
+
 ## 5. Nothing deletes feedback; with every target gone it lapses
 
 <a id="gone-and-lapsed"></a>
