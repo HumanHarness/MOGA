@@ -184,8 +184,12 @@ and it has the transform, effects and timing of any pixel layer. Each frame the 
   error naming its chain (`import-cycle`, built).
 - **Packages** are imported by their name: `import Card from '@moga/motion/title-card.tsx'`. The name resolves
   through `moga.json` `packages` to the project's copy in `packages/@moga/motion/`; the version lives in `moga.json`,
-  never in the import, so updating a package changes one line. A name not in `moga.json` is `unknown-package`, with
-  the command that adds it (`moga add @moga/motion`). A package is still a copy, pinned by its hash
+  never in the import, so updating a package changes one line. `moga.json` names a package under its own name
+  (`"packages": { "@moga/motion": { "name", "version", "hash" } }`; a key that is a component's tag is a 0.x package,
+  not imported by name), and the project is the nearest folder up from the file with a `moga.json`. A name that
+  `moga.json` does not name and whose copy is not there is `unknown-package`, with the command that adds it
+  (`moga add @moga/motion`); a named one whose copy is missing is `missing-file`. Files inside a package import each
+  other relatively (`engine/src/format.rs` `imports`). A package is still a copy, pinned by its hash
   ([package](../../GLOSSARY.md)): renders never fetch it.
 - **Media** is a project path in a string (`src="media/clip.mp4"`), checked to exist (`missing-file`, built); its
   hash and its record stay in `library/media.json` as today.
