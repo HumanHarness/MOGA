@@ -87,7 +87,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg libfontconfig1-dev pkg-config
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
