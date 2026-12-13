@@ -147,6 +147,18 @@ export function printTree(t: TsxTree): string {
   return out.join('\n') + '\n';
 }
 
+/** A composition's format from its root's attributes as written (`width`, `height`, `fps`, `duration`); a value
+ * written as an expression, or left out, counts as 0. Null for a file with no root. */
+export function formatOf(t: TsxTree): { width: number; height: number; fps: number; duration: number } | null {
+  const root = t.root[0];
+  if (!root) return null;
+  const num = (k: string) => {
+    const v = Number(root.attrs[k]?.replace(/^\{(.*)\}$/s, '$1') ?? '');
+    return Number.isFinite(v) ? v : 0;
+  };
+  return { width: num('width'), height: num('height'), fps: num('fps'), duration: num('duration') };
+}
+
 /** A free id among these: the id itself, else `<id>-2`, `<id>-3`… */
 export function freeId(id: string, taken: Set<string>): string {
   if (!taken.has(id)) return id;
