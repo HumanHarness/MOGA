@@ -337,8 +337,13 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     frame, the page included.
   - **Not yet:**
     - the live preview in the Studio (moga-play has it: below);
-    - the page's colour space (sRGB assumed);
-    - pages that use `vh` see the 4 marker pixels;
+    - the page's colour space: CEF's offscreen picture is sRGB, so a Display P3 colour is clipped to sRGB. Chromium's
+      `--force-color-profile` and `--force-raster-color-profile` change nothing there, and CEF has no colour space
+      for it (#1236);
+    - pages that use `vh` see the 4 marker pixels. The engine sets `--moga-width` and `--moga-height` to the element's
+      size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
+      viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
+      the marker below it (#1236);
     - Windows (shared D3D textures) and Linux;
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
@@ -380,14 +385,18 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 
   | 云窗 kumomado-launch (104 elements, 2760 frames at 1080p60) | baked (stage stills)  | live (CEF)            |
   | ----------------------------------------------------------- | --------------------- | --------------------- |
-  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 28.6 / 32.1 / 32.1 dB |
+  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 37.5 / 33.0 / 30.4 dB |
   | convert                                                     | 21.7 min (the bake)   | 3.4 s                 |
   | export (H.264, hardware)                                    | 38 s                  | 24.8 min              |
   | first export in all                                         | 22.4 min              | 24.8 min              |
   | disk                                                        | 615 MB of frames      | 1.2 MB of pages       |
 
-  Live is less close to the stage. At 518 most of the gap is on horizontal edges, which suggests a sub-pixel vertical
-  offset of the page's picture; this is not checked yet. It costs as much for the first export, and every export
+  At first live gave 28.6 / 32.1 / 32.1 dB. The gap at 518 was a vertical offset: the component filled the page's
+  viewport, 4 px taller than its element (the frame marker), so a centred component sat 2 px low. The host page now
+  sizes itself by `--moga-height` (#1237), and 518 and 1208 are within 0.2 dB of baked, 0 px off. At 1898 live is
+  still 2 dB behind: the typed title (`km-type`) sits about 1.25 px higher than baked. Alone at scale 1 the page and
+  its baked frame match (ink centroid 43.30 against 43.33 px), so the offset comes in the 3D frame. Drawing pages at
+  scale 1 there gives 31.0 dB, so the page's scale is part of it; the rest is not found yet. Live costs as much for the first export, and every export
   after that pays it again, where a bake is reused. So baked stays the default. kiko-promo-film draws no component as
   a page in either mode: the converter translates all of its components, so both conversions are the same file.
 

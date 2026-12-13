@@ -233,3 +233,35 @@ fn a_page_with_seek_goes_back_in_time_without_a_reload() {
         "a page without seek must load again: {said}"
     );
 }
+
+#[test]
+#[ignore = "needs CEF and a Mac"]
+fn a_page_sized_by_moga_height_fills_its_element_exactly() {
+    // the viewport is 4 px taller than the element (the frame marker under it); --moga-height is the element's own
+    let out = scratch("size");
+    let frames = export_of("size.tsx", &out, 1);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&frames[0].1))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    let at = |x: usize, y: usize| {
+        let i = (y * info.width as usize + x) * 4;
+        [buf[i], buf[i + 1], buf[i + 2]]
+    };
+    // red down to the element's last row (179) and no further; the white line at half its height
+    assert_eq!(at(100, 0), [255, 0, 0]);
+    assert_eq!(
+        at(100, 179),
+        [255, 0, 0],
+        "the page ends before its element does"
+    );
+    assert_eq!(at(100, 180), [0, 0, 0]);
+    assert_eq!(
+        at(100, 90),
+        [255, 255, 255],
+        "half the page's height is not half the element's"
+    );
+    assert_eq!(at(100, 89), [255, 0, 0]);
+    let _ = std::fs::remove_dir_all(out);
+}
