@@ -91,14 +91,15 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      - run: cargo test --release --lib --manifest-path engine/Cargo.toml
-      - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
-      - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
-      - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
+      # the tests read the stage's faces, which the packages bring
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - run: cargo test --release --lib --manifest-path engine/Cargo.toml
+      - run: cargo build --release --bin moga-gpu --manifest-path engine/Cargo.toml
+      - run: cargo build --release --lib --target wasm32-unknown-unknown --manifest-path engine/Cargo.toml
+      - run: wasm-bindgen --target web --out-dir engine/pkg engine/target/wasm32-unknown-unknown/release/moga_gpu.wasm
       - id: pw
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
