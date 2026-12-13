@@ -569,7 +569,7 @@ export function onMessage(data: string) {
     }
     playhead.set(from);
     post({ type: 'play', t: from });
-  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn') st().geometry.receive(m as GeometryReply);
+  } else if (m.type === 'hit' || m.type === 'near' || m.type === 'drawn' || m.type === 'values') st().geometry.receive(m as GeometryReply);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
@@ -761,7 +761,7 @@ export function stageOwner() {
   const view = own.queryView;
   return () => !w.closed && own.web === page && own.loadSeq === load && own.queryView === view && base.of(w)() === source;
 }
-function measure(type: 'pick' | 'hit' | 'near' | 'drawn', args: object) {
+export function measure(type: 'pick' | 'hit' | 'near' | 'drawn' | 'values', args: object) {
   const w = here();
   const own = st();
   const current = stageOwner();
