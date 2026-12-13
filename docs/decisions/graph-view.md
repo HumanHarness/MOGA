@@ -111,7 +111,8 @@ nothing can refer to it.
 Each note is its own element. A note says which boxes it explains with `about={[ref("draw"), ref("glow")]}` (or one `ref`). `about` is not a data
 input: nothing reads it to draw. A note in a layer can be about that layer's elements; a note at the composition's top
 can be about its layers. Rename and delete keep `about` in step. A new note with `about` is written into the TSX just before the first element
-it is about, so it reads next to them in the source. The graph draws a dashed line from the note to each
+it is about, so it reads next to them in the source; a note about nothing goes after the layer's elements and before
+its `Draw`. Later writes leave a note where it is, beside the element after it. The graph draws a dashed line from the note to each
 box it is about, and laying out puts the note above them. Where a note sits is kept with the boxes' places in
 `<name>.graph.json`.
 
