@@ -4,7 +4,7 @@
 // the 0.x bundle instead (version 1), for projects still drawn by the stage; a pack with no port has only that.
 // This packs it into out/packages/, imports it into each project named, and with --publish sends it to MOGA Hub
 // as MOGA (a person who runs the Hub signed in with hub_sign_in, or MOGA_HUB_TOKEN for a local Hub).
-//   node scripts/official-package.ts <pack> [--stage] [--version 2.0.0] [--publish] [project…]
+//   node scripts/official-package.ts <pack> [--stage] [--no-covers] [--version 2.0.0] [--publish] [project…]
 // Each component builds alone with its own copy of the pack's shared file (motion.ts, kinetic.ts, cover.ts, ui.ts), so the copies must
 // stay the same: this refuses to pack when they differ.
 import fs from 'node:fs';
@@ -15,6 +15,7 @@ import { registry } from '../ops/registry.ts';
 import { actAsMoga, publish as publishToHub } from '../ops/hub.ts';
 import { Project } from '../ops/project.ts';
 import { importSource, packSource } from '../ops/source-packages.ts';
+import { sourceCovers } from './source-covers.ts';
 
 /** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers. renders:
  * media the pack carries that are made, not kept in Git: composition → the file under dir it renders to (rendered
@@ -168,7 +169,8 @@ export async function officialPackage(id: string, argv: string[]) {
   const source = !stage && fs.existsSync(port);
   const version = flag('--version') ?? (source ? '2.0.0' : '1.0.0');
   const publish = flag('--publish') === 'true';
-  if (source) return sourcePackage(pack, port, version, publish, args);
+  const covers = flag('--no-covers') !== 'true';
+  if (source) return sourcePackage(pack, port, version, publish, args, { covers });
   const differ = differingCopies(pack);
   if (differ.length) throw new Error(`${pack.shared} differs in ${differ.join(', ')}: copy one over the others`);
 
@@ -210,14 +212,15 @@ export async function officialPackage(id: string, argv: string[]) {
   }
 }
 
-/** The pack as a source package of its port's components (a generator's folder stays out), kept in out/packages/,
+/** The pack as a source package of its port's components (a generator's folder stays out) with the engine's covers
+ * of them, kept in out/packages/,
  * published with --publish and imported into each project named. */
-export async function sourcePackage(pack: Pack, dir: string, version: string, publish: boolean, projects: string[]) {
-  const { bytes, manifest } = packSource(
-    dir,
-    { name: pack.name, version, title: pack.title, description: pack.description, tags: pack.tags },
-    { skip: ['generate'] },
-  );
+export async function sourcePackage(pack: Pack, dir: string, version: string, publish: boolean, projects: string[], o: { covers?: boolean } = {}) {
+  const meta = { name: pack.name, version, title: pack.title, description: pack.description, tags: pack.tags };
+  // its covers, drawn by the engine from what is packed (--no-covers: none)
+  const components = packSource(dir, meta, { skip: ['generate'] }).manifest.components;
+  const previews = o.covers ? sourceCovers(dir, components) : {};
+  const { bytes, manifest } = packSource(dir, meta, { skip: ['generate'], previews });
   const OUT = path.join(REPO, 'out/packages');
   fs.mkdirSync(OUT, { recursive: true });
   const kept = path.join(OUT, `${pack.name.replace(/^@/, '').replace('/', '-')}-${version}.mogapkg`);
