@@ -23,7 +23,7 @@ export function attrSource(v: unknown): string {
   return `{${JSON.stringify(v)}}`;
 }
 
-const ok = (w: ReturnType<typeof setAttr>): TsxTree => {
+export const ok = (w: ReturnType<typeof setAttr>): TsxTree => {
   if (!w.ok) throw new Error(w.why);
   return w.tree;
 };

@@ -16,6 +16,7 @@ import {
   tsxTrimElements,
 } from './tsx-timeline.ts';
 import { tsxSetParam, tsxSetProps } from './tsx-elements.ts';
+import { tsxEditElements } from './tsx-edit-elements.ts';
 
 type Route<N extends RpcName> = {
   /** The TSX composition the input names, or null: then the operation runs as before. Default: its `composition`. */
@@ -46,6 +47,7 @@ const ROUTES: Routes = {
   ease_keyframes: { run: tsxEaseKeyframes },
   // element edits (step 4, batch 2)
   set_param: { run: tsxSetParam },
+  edit_elements: { run: tsxEditElements },
 };
 
 /** Operations whose input has no schema of its own in core/operation-rpc.ts. */

@@ -16,12 +16,12 @@ import { writeTsxTree, readTsx } from '../tsx-nodes.ts';
 type Time = number | string;
 const TRACKS = 'is for track compositions: a TSX composition has a row per element';
 
-const fpsOf = (tree: TsxTree) => {
+export const fpsOf = (tree: TsxTree) => {
   const v = valueOf(tree.root[0]?.attrs.fps ?? '{30}');
   return v.kind === 'number' ? v.n : 30;
 };
 /** A time or a shift ("12f", -0.5) in seconds, snapped to a whole frame. */
-const seconds = (t: Time, fps: number) => Math.round(toFrames(t, fps) + 1e-9) / fps;
+export const seconds = (t: Time, fps: number) => Math.round(toFrames(t, fps) + 1e-9) / fps;
 
 /** Edits made one after another on the file's tree, written once; refused whole with why. */
 function apply(ctx: Context, rel: string, edits: (tree: TsxTree) => TimeEdit[] | ReturnType<typeof editTree>): TsxTree {
