@@ -271,6 +271,16 @@ preview.tsx_state.unused:
   de: 'Unbenutzt'
   fr: 'Inutilisé'
   pt: 'Não usado'
+preview.tsx_no_layers:
+  en: "No <Layer> in this file: its elements are drawn straight in the composition, and only a layer's nodes are edited here."
+  zh: '这个文件没有 <Layer>：元素直接画在作品里，这里只编辑图层里的节点。'
+  zh-Hant: '這個檔案沒有 <Layer>：元素直接畫在作品裡，這裡只編輯圖層裡的節點。'
+  ja: 'このファイルには <Layer> がありません。要素はコンポジションに直接描かれ、ここで編集できるのはレイヤーのノードだけです。'
+  ko: '이 파일에는 <Layer>가 없습니다. 요소가 컴포지션에 바로 그려지며, 여기서는 레이어의 노드만 편집합니다.'
+  es: 'Este archivo no tiene <Layer>: sus elementos se dibujan directamente en la composición y aquí solo se editan los nodos de una capa.'
+  de: 'Diese Datei hat keine <Layer>: Ihre Elemente werden direkt in der Komposition gezeichnet, und hier werden nur Knoten einer Ebene bearbeitet.'
+  fr: 'Ce fichier n’a pas de <Layer> : ses éléments sont dessinés directement dans la composition, et seuls les nœuds d’un calque se modifient ici.'
+  pt: 'Este arquivo não tem <Layer>: seus elementos são desenhados diretamente na composição, e aqui só se editam os nós de uma camada.'
 preview.tsx_no_values:
   en: 'No values written'
   zh: '没有写出的参数'
