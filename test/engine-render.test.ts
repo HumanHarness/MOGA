@@ -304,3 +304,26 @@ test('a pill headline’s words keep the component’s own font stack and its li
   // the component keeps the space between words; a word's own leading space would be dropped
   assert.ok(tsx.includes('text="\u00a0MOGA"'), tsx);
 });
+
+test("with --live-components a project's own component is a page the engine draws live, its props as param: attributes", async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-'));
+  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  // the project's own, not the pack's port
+  fs.appendFileSync(path.join(dir, 'components/arrow-note/component.ts'), '\n// mine\n');
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-live-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out, '--live-components'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8');
+  const page = tsx.split('\n').find((l) => l.includes('src="components/arrow-note/index.html"'));
+  assert.ok(page, 'an <Html> of the component page');
+  assert.doesNotMatch(page, /frames=/);
+  assert.match(page, /param:[A-Za-z_]+=/);
+  // nothing baked into the project
+  assert.ok(!fs.existsSync(path.join(dir, 'out/baked')));
+  const host = path.join(out, 'components/arrow-note');
+  for (const f of ['index.html', 'component.js', 'host.js']) assert.ok(fs.existsSync(path.join(host, f)), f);
+  const config = JSON.parse(/<script type="application\/json" id="moga-host">(.*)<\/script>/.exec(fs.readFileSync(path.join(host, 'index.html'), 'utf8'))![1]!);
+  assert.equal(config.tag, 'arrow-note');
+  assert.match(fs.readFileSync(path.join(host, 'host.js'), 'utf8'), /renderAt/);
+});
