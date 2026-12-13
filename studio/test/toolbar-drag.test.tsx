@@ -6,6 +6,7 @@
 import { expect, open, test } from 'nsh/test';
 import { pickOnFrame, SEEDED } from './place';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -21,6 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await pickOnFrame(app, SEEDED.cta);
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:toolbar-top', { timeout: 5000 });
     await app.wait(500);
@@ -61,6 +63,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.shows(`id:toolbar-nearby-${chip}`)).toBe(true);
       expect(app.shows(`id:toolbar-selected-${chip}`)).toBe(false);
     }
+    await openWords(app);
     expect(app.shows('id:selection-toolbar')).toBe(true);
     expect(app.texts().filter((t) => t.includes('cta')).length).toBe(picked);
   }, 60000);

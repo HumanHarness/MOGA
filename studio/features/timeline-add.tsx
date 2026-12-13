@@ -1,0 +1,72 @@
+// The timeline's ＋ (docs/decisions/timeline.md §7.3): a text, a shape, an adjustment element or an empty composition,
+// added at the playhead (add_elements), 3 s, on the picked clip's track (up to a free one, as a paste goes) or above the
+// picked layer, and picked at once so it can be edited on the frame. One change, one undo.
+import { untracked } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import type { TimedElement } from '../../core/timeline-edit-rpc.ts';
+import { rpc } from '../api';
+import { here } from '../scope';
+import { composition, playhead, refresh, selection, tell } from '../store';
+import { IconButton } from '../ui/button';
+import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
+import { pickLayer } from './feedback';
+import { changedSince } from './held-timing';
+import { iconOfTrack } from './labels';
+import { rows } from './timeline-rows';
+
+const KINDS = ['text', 'shape', 'adjustment', 'composition'] as const;
+type Kind = (typeof KINDS)[number];
+
+/** Adds one element of a kind where the ＋ puts it, then picks it. */
+export function addElement(kind: Kind, w = here()) {
+  const name = untracked(composition);
+  const r = untracked(rows);
+  if (!name || !r) return;
+  const picked = untracked(selection);
+  const layer = picked?.scope === 'layer' ? picked.layer : null;
+  // the picked clip's track, or the picked layer's row
+  const where =
+    layer === null
+      ? {}
+      : r.layout === 'tracks'
+        ? { track: r.rows.find((x) => x.clips.some((c) => c.element === layer))?.id }
+        : r.rows.some((x) => x.id === layer)
+          ? { row: layer }
+          : {};
+  void rpc(
+    'add_elements',
+    {
+      composition: name,
+      items: [{ kind }],
+      start: Math.max(0, untracked(playhead)),
+      ...where,
+      ...(kind === 'text' ? { text: tr('timeline.new_text') } : {}),
+      ...(r.version ? { base: r.version } : {}),
+    },
+    w,
+  ).then(
+    async (out: { elements: TimedElement[] }) => {
+      await w.run(refresh);
+      w.run(() => pickLayer('', out.elements[0]!.element));
+    },
+    (e: unknown) => w.run(() => tell(changedSince(e) ? tr('timeline.changed_since') : String((e as Error)?.message ?? e))),
+  );
+}
+
+/** The ＋ beside the magnet: a press opens the four kinds to add. */
+export function AddButton() {
+  const w = here();
+  const opener = menuOpener();
+  const items = (): MenuEntries =>
+    KINDS.map((k) => ({
+      label: tr(`timeline.add_${k}`),
+      icon: iconOfTrack({ type: k }),
+      onSelect: () => addElement(k, w),
+      testID: `timeline-add-${k}`,
+    }));
+  return (
+    <RightMenu class="" items={items} opener={opener}>
+      <IconButton icon="plus" label={tr('timeline.add')} size="sm" onPress={opener.hold} testID="timeline-add" />
+    </RightMenu>
+  );
+}

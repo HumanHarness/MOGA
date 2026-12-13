@@ -103,8 +103,11 @@ try {
   s.takeOps();
   const p0 = Date.now();
   await page.mouse.click(frame.x + frame.width * 0.6, frame.y + frame.height * 0.45);
-  await page.locator('[data-testid="toolbar-cards"]').first().waitFor({ timeout: 15_000 });
+  // a pick shows the pick toolbar by the hand; its 批注 opens the words, with the picked cards (feedback.md#pick-toolbar)
+  await page.locator('[data-testid="pick-toolbar"]').first().waitFor({ timeout: 15_000 });
   const toolbarMs = Date.now() - p0;
+  await page.locator('[data-testid="pick-comment"]').first().click();
+  await page.locator('[data-testid="toolbar-cards"]').first().waitFor({ timeout: 15_000 });
   await page.waitForTimeout(2500);
   const picked = await mem();
   report('pick', {
