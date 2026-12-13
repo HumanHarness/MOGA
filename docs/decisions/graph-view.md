@@ -76,6 +76,45 @@ Beside the composition, in `compositions/<name>.graph.json`:
 - Without it the graph is laid out in layers automatically; losing it loses no content. A rename moves its key, ids
   that are gone are dropped on save, and a new box without a place goes to the right of what feeds it.
 
+## How the graph looks and is handled
+
+Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7eE8P9Cf2aB8umfa4da8EM):
+
+- Boxes have a 12 corner radius and a coloured header, as in Blender.
+- An input that takes several wires is one port with a count beside it, not one port per wire.
+- A port's colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square), so the type
+  reads without colour too.
+- A group is a full-width title bar over its area. A long title is cut in the middle (`ring …spark`), and the title
+  keeps its size on screen as the graph zooms out, so groups can be found from far away.
+- A group is picked and dragged as a whole, as in FigJam: by its bar or by any empty part of its area. A press on a
+  box or wire inside it goes to that box or wire.
+- The canvas follows the system's light or dark theme.
+- Handling: K or ctrl+right-drag cuts every wire the stroke crosses; right-click an output to wire it to a box and
+  then one of its inputs; a wire dropped on empty space offers boxes that take it; drag on empty space box-selects
+  (shift adds, ctrl/⌘ toggles); space-drag pans; F fits; L lays out the picked boxes or all; ctrl/⌘+G groups the
+  picked boxes; N adds a note.
+
+## Notes in the graph
+
+A note is a `Note` element in the TSX ([TSX format](tsx-format.md)), not side data: the composition is the whole
+project, so an agent writes notes as it writes elements, and a person sees them in the graph. A note is not drawn and
+nothing can refer to it.
+
+A note says which boxes it explains with `about={[ref("draw"), ref("glow")]}` (or one `ref`). `about` is not a data
+input: nothing reads it to draw. A note in a layer can be about that layer's elements; a note at the composition's top
+can be about its layers. Rename and delete keep `about` in step. The graph draws a dashed line from the note to each
+box it is about, and laying out puts the note above them. Where a note sits is kept with the boxes' places in
+`<name>.graph.json`.
+
+## Presets: a layer's graph to reuse and share
+
+A preset is one `Layer` saved as its own file, `presets/<name>.layer.tsx`, so it can be imported into another
+composition or shared on the market as it is. It declares what it needs from outside with `takes`, written as a
+`Layer` attribute, for example `takes={{ in: 'Pixel' }}`; a preset that draws by itself leaves `takes` out. That is
+what decides where it applies: a preset that takes `Pixel` applies to a layer that has a picture to hand it, one
+without `takes` applies anywhere. Its notes come with it. Saving a layer as a preset and applying one go through the
+same TSX writes as any other edit, and the engine checks `takes` when the preset is applied.
+
 ## Open
 
 - Point sets, fields, `Instances` and the Solver's elements (`Emitter`, `Advect`, `Kill`) come after 1.0 with the
