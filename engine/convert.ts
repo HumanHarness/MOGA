@@ -612,11 +612,9 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     depth++;
   }
   const p0 = P(n0);
-  // an idle element bobs 6 px up and down at 0.3 Hz over its own y, as the stage draws it (runtime/runtime.ts paintLayer)
-  const bob = (n: number) => N('y')(n) + Math.sin((n / fps - l.start) * Math.PI * 2 * 0.3 + l.id.length) * 6;
   const place = some([
     A('x'),
-    l.idle ? attr('y', bob, n0, n1, fps, t0, 0) : A('y'),
+    A('y'),
     A('rotate'),
     A('scale', 'scale', 1),
     A('opacity', 'opacity', 1, (n) => Math.max(0, Math.min(1, N('opacity', 1)(n)))),
