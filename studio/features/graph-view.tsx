@@ -391,7 +391,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
             draw={(cx) =>
               drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine(), [
                 ...aboutLines(graph().notes, byId()),
-                ...(noteLink()?.layer === id() ? [{ a: noteLink()!.a, b: noteLink()!.at }] : []),
+                ...(noteLink()?.layer === id() ? [[noteLink()!.a, noteLink()!.a, noteLink()!.at, noteLink()!.at] as [XY, XY, XY, XY]] : []),
               ])
             }
             testID="graph-wires"
@@ -688,15 +688,15 @@ function ghostOf(l: LinkDraft | null, boxes: Map<string, Box>): Ghost | null {
   return { a: portAt(from, null), b: l.at, ok: l.ask ? 'edit' in l.ask : null };
 }
 
-function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null, stroke: XY[] | null, about: { a: XY; b: XY }[]) {
+function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null, stroke: XY[] | null, about: [XY, XY, XY, XY][]) {
   // each note's dashed line to the boxes it is about
   cx.strokeStyle = token('label-amber') as string;
   cx.lineWidth = 1.5;
   cx.setLineDash([4, 4]);
-  for (const l of about) {
+  for (const [p0, p1, p2, p3] of about) {
     cx.beginPath();
-    cx.moveTo(l.a.x, l.a.y);
-    cx.lineTo(l.b.x, l.b.y);
+    cx.moveTo(p0.x, p0.y);
+    cx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
     cx.stroke();
   }
   cx.setLineDash([]);

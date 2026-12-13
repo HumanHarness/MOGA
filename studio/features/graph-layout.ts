@@ -147,3 +147,26 @@ export function crossed<T>(wires: { wire: T; points: XY[] }[], stroke: XY[]): T[
     .filter(({ points }) => points.some((p, i) => i > 0 && stroke.some((q, j) => j > 0 && cross(points[i - 1]!, p, stroke[j - 1]!, q))))
     .map((w) => w.wire);
 }
+
+type Rect = { x: number; y: number; w: number; h: number };
+/** A note's line to a box it is about, as a wire is drawn: from the side of the note that faces the box to the box's
+ * side that faces the note (left/right when they are further apart across than down, else top/bottom), each end
+ * as near the other's middle as that side allows, the curve leaving each side square to it. */
+export function sideLink(a: Rect, b: Rect): [XY, XY, XY, XY] {
+  const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+  const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const gapX = Math.abs(bc.x - ac.x) - (a.w + b.w) / 2;
+  const gapY = Math.abs(bc.y - ac.y) - (a.h + b.h) / 2;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+  const across = gapX >= gapY;
+  const sign = across ? Math.sign(bc.x - ac.x) || 1 : Math.sign(bc.y - ac.y) || 1;
+  const end = (r: Rect, s: number, toward: XY): XY =>
+    across
+      ? { x: s > 0 ? r.x + r.w : r.x, y: clamp(toward.y, r.y + 12, r.y + r.h - 12) }
+      : { x: clamp(toward.x, r.x + 12, r.x + r.w - 12), y: s > 0 ? r.y + r.h : r.y };
+  const p0 = end(a, sign, bc);
+  const p3 = end(b, -sign, ac);
+  const reach = Math.max(24, (across ? Math.abs(p3.x - p0.x) : Math.abs(p3.y - p0.y)) / 2);
+  const off = (p: XY, s: number): XY => (across ? { x: p.x + s * reach, y: p.y } : { x: p.x, y: p.y + s * reach });
+  return [p0, off(p0, sign), off(p3, -sign), p3];
+}

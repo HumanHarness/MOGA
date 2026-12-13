@@ -167,8 +167,18 @@ function notesOf(layer: TsxEl, boxes: Box[], have: Record<string, { x: number; y
       if (y >= 0) return { id: c.id, text, about, x: Math.max(0, x), y, placed: false };
       const nx = Math.max(0, x);
       const below = Math.max(...boxes.filter((b) => b.x < nx + NOTE_W && b.x + BOX_W > nx).map((b) => b.y + boxHeight(b)), top);
-      return { id: c.id, text, about, x: nx, y: below + 24 + (NOTE_H + 16) * n, placed: false };
+      return { id: c.id, text, about, x: nx, y: clear(boxes, nx, below + 24 + (NOTE_H + 16) * n), placed: false };
     });
+}
+
+/** The first y from y down where a note at x lies on no box. */
+function clear(boxes: Box[], x: number, y: number): number {
+  for (let i = 0; i < boxes.length; i++) {
+    const hit = boxes.find((b) => b.x < x + NOTE_W && b.x + BOX_W > x && b.y < y + NOTE_H && b.y + boxHeight(b) > y);
+    if (!hit) return y;
+    y = hit.y + boxHeight(hit) + 24;
+  }
+  return y;
 }
 
 /** An attribute's text: a string literal's, or a template literal's (`{`…`}`), or undefined. */

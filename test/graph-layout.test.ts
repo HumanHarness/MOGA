@@ -10,7 +10,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import type { Frame } from '../core/node-places.ts';
 import { BOX_W, boxHeight, layerGraph, type Box } from '../studio/features/graph-model.ts';
-import { layOut, members } from '../studio/features/graph-layout.ts';
+import { layOut, members, sideLink } from '../studio/features/graph-layout.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
 const layersIn = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer' ? [e, ...layersIn(e.children)] : layersIn(e.children)));
@@ -103,4 +103,17 @@ test("the cut tool's stroke cuts the wires it crosses, and only those", async ()
     ]),
     [],
   );
+});
+
+test('a note links to a box by the sides that face each other, its ends as near each other as those sides allow', () => {
+  const note = { x: 300, y: 200, w: 220, h: 88 };
+  // a box to the left, level with the note: the note's left side to the box's right side
+  const [a, , , b] = sideLink(note, { x: 40, y: 190, w: 208, h: 100 });
+  assert.deepEqual(a, { x: 300, y: 240 });
+  assert.deepEqual(b, { x: 248, y: 244 });
+  // a box straight above: the note's top to the box's bottom
+  const [c, c1, , d] = sideLink(note, { x: 300, y: 20, w: 208, h: 100 });
+  assert.equal(c.y, 200);
+  assert.equal(d.y, 120);
+  assert.ok(c1.y < c.y);
 });

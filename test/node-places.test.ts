@@ -38,6 +38,22 @@ test('every node of a new file gets a place, Draw and Output after the nodes the
   assert.ok(badge['badge-out']!.x > badge['badge-draw']!.x);
 });
 
+test('a note or frame added to a placed layer gets no box place: the graph view places it by what it is about', () => {
+  const placed = keepPlaces(emptyFile(), LAYERS);
+  const badge = parseTsx(
+    fs
+      .readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8')
+      .replace(
+        '<Ellipse id="ring"',
+        '<Note id="note1" about={[ref("donut")]} text="a" />\n      <Frame id="frame1" of={[ref("bar")]} title="g" />\n      <Ellipse id="ring"',
+      ),
+  ).root[0]!.children.filter((c) => c.tag === 'Layer');
+  const nodes = keepPlaces(placed, badge).layers.badge!.nodes;
+  assert.equal(nodes.note1, undefined);
+  assert.equal(nodes.frame1, undefined);
+  assert.ok(nodes.spark);
+});
+
 test('boxes placed by their heights never overlap in a column; without heights, a row of 120', () => {
   const layer = LAYERS[0]!;
   const g = graphOf(layer);

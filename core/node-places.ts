@@ -5,7 +5,7 @@
 // renames nodes is followed by `keepPlaces`, which drops or moves their places in the same step. Pure: every write
 // answers a new file.
 
-import { graphOf, type Graph } from './node-edits.ts';
+import { graphOf, isNote, type Graph } from './node-edits.ts';
 import type { TsxEl } from './tsx-tree.ts';
 
 /** A frame a person drew: where, how big, and its title. Kept by id, so frames merge one by one. */
@@ -116,7 +116,8 @@ export function autoPlace(g: Graph, layer: TsxEl, have: LayerPlaces['nodes'], he
   for (const [id, xy] of Object.entries(have)) used.set(col(id), Math.max(used.get(col(id)) ?? 0, xy.y + step(id)));
   const out: LayerPlaces['nodes'] = {};
   for (const c of layer.children) {
-    if (have[c.id]) continue;
+    // a note, frame or marker is not a box: the graph view places it by what it is about (or its frame entry)
+    if (have[c.id] || isNote(c)) continue;
     const k = col(c.id);
     const y = used.get(k) ?? 40;
     out[c.id] = { x: 40 + k * COL, y };

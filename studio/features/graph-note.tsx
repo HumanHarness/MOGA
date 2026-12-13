@@ -10,6 +10,7 @@ import { IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { TextField } from '../ui/field';
 import { movedTo, newId } from './graph-gesture';
+import { sideLink } from './graph-layout';
 import { BOX_W, boxHeight, NOTE_H, NOTE_W, type Box, type NoteBox } from './graph-model';
 import { drag, gestureNow, type ViewCtl, type XY } from './graph-surface';
 import { cancelPlace, commitPlace, graphHeld, holdPlace, unplaced } from './held-graph';
@@ -174,12 +175,12 @@ export async function addNote(layer: TsxEl, about: string | null) {
   if (await editTsx({ layer: layer.id, edit: { edit: 'add', node: { id, tag: 'Note', attrs } } })) notePicked.set(`${layer.id}/${id}`);
 }
 
-/** Where a note's dashed line to each box it is about runs: from the note's bottom middle to the box's top middle. */
-export function aboutLines(notes: NoteBox[], boxes: Map<string, Box>): { a: XY; b: XY }[] {
+/** Where a note's dashed line to each box it is about runs: between the sides that face each other, curved like a wire. */
+export function aboutLines(notes: NoteBox[], boxes: Map<string, Box>): [XY, XY, XY, XY][] {
   return notes.flatMap((n) =>
     n.about.flatMap((id) => {
       const b = boxes.get(id);
-      return b ? [{ a: { x: n.x + NOTE_W / 2, y: n.y + NOTE_H }, b: { x: b.x + BOX_W / 2, y: b.y } }] : [];
+      return b ? [sideLink({ x: n.x, y: n.y, w: NOTE_W, h: NOTE_H }, { x: b.x, y: b.y, w: BOX_W, h: boxHeight(b) })] : [];
     }),
   );
 }
