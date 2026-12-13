@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>手势录制 · MOGA</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f4ee;
+      color: #23213c;
+      font:
+        15px/1.5 system-ui,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main {
+      max-width: 980px;
+      margin: auto;
+      padding: 3vh 22px;
+    }
+    header,
+    .row,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    h1 {
+      font-size: 30px;
+      margin: 0;
+      letter-spacing: 0.03em;
+    }
+    small,
+    p,
+    footer {
+      font-size: 13px;
+      color: #606078;
+    }
+    p {
+      margin: 5px 0 17px;
+    }
+    small {
+      font-weight: 650;
+      letter-spacing: 0.08em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    section {
+      border: 1px solid #deddd8;
+      background: white;
+      border-radius: 20px;
+      padding: 16px;
+      min-width: 0;
+    }
+    svg {
+      width: 100%;
+      display: block;
+      border-radius: 13px;
+      margin: 12px 0;
+    }
+    #pad {
+      touch-action: none;
+      cursor: crosshair;
+      background-color: #25234a;
+      background-image: radial-gradient(#49466a 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    #art {
+      background: #eeebff;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      padding: 8px 15px;
+      background: #efeff6;
+      border: 0;
+      border-radius: 20px;
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      filter: brightness(0.95);
+    }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    #record {
+      background: #fa5749;
+      color: white;
+      font-weight: 650;
+    }
+    #play {
+      background: #5442d1;
+      color: white;
+      min-width: 86px;
+    }
+    #state {
+      color: #b63629;
+    }
+    input {
+      accent-color: #5442d1;
+      cursor: pointer;
+      vertical-align: middle;
+      margin: 0;
+      min-width: 0;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+    }
+    label input {
+      flex: 1;
+      width: 90px;
+    }
+    .controls {
+      display: grid;
+      gap: 9px;
+    }
+    #history {
+      margin-top: 16px;
+    }
+    #graph {
+      height: 72px;
+      border-radius: 4px;
+      margin-bottom: 0;
+    }
+    #time {
+      width: 100%;
+    }
+    #log {
+      font: 13px/1.6 monospace;
+      max-height: 130px;
+      overflow: auto;
+    }
+    details {
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    footer {
+      margin-top: 10px;
+    }
+    @media (max-width: 680px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      main {
+        padding: 14px;
+      }
+      .row {
+        gap: 7px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>手势录制</h1>
+      <small>MOGA　/　输入实验</small>
+    </header>
+    <p>按下后拖动，停住或松开，再次按下。横向改变花朵旋转和波峰位置，纵向改变花朵大小和波峰高度。</p>
+    <div class="grid">
+      <section>
+        <header><b>输入板</b><small id="coords"></small></header>
+        <svg id="pad" viewBox="0 0 400 235" role="img" aria-label="手势输入板">
+          <g id="trail" fill="none" stroke="#9081ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></g>
+          <circle id="cursor" r="10" stroke="white" stroke-width="3" />
+        </svg>
+        <div class="row"><button id="record">● 录制选段</button><span id="state" role="status">先选范围，再点录制</span></div>
+        <small>首次按下开始计时，选段结束自动保存。</small>
+      </section>
+      <section>
+        <header><b>花朵与波峰</b><small id="gate"></small></header>
+        <svg id="art" viewBox="0 0 400 235" role="img" aria-label="共同响应手势的花朵与波峰">
+          <g transform="translate(108 117)">
+            <g id="flower"></g>
+            <circle r="18" fill="#25234a" />
+            <circle id="core" r="9" />
+          </g>
+          <g id="bars"></g>
+        </svg>
+        <div class="controls">
+          <label>共同幅度<input type="range" id="gain" min="0" max="2" step=".05" value="1" /><output id="amount"></output></label>
+          <label>仅花瓣数<input type="range" id="petals" min="3" max="12" value="7" /><output id="count"></output></label>
+        </div>
+      </section>
+    </div>
+    <section id="history">
+      <header>
+        <div class="row">
+          <button id="play">▶ 回放</button><b id="clock"></b>
+          <select id="fps" aria-label="帧率">
+            <option>24</option>
+            <option selected>30</option>
+            <option>60</option></select
+          >帧/秒
+        </div>
+        <div class="row">
+          <select id="version" aria-label="录制版本"></select
+          ><button id="undo">撤销重录</button>
+        </div>
+      </header>
+      <svg id="graph" viewBox="0 0 800 72" preserveAspectRatio="none" aria-label="横向与纵向数值曲线">
+        <rect width="800" height="72" fill="#f6f5f9" />
+        <rect id="range" height="72" fill="#e5e0ff" />
+        <g id="curves" fill="none" stroke-width="2"></g>
+        <path id="needle" stroke="#25234a" stroke-width="2" />
+      </svg>
+      <input type="range" id="time" min="0" max="120" value="24" aria-label="播放位置" />
+      <footer>
+        <span><b style="color: #5442d1">━ 横向</b>　<b style="color: #bb4333">━ 纵向</b>　底部粗线代表按下</span><span id="source"></span>
+      </footer>
+      <footer>
+        <div class="row">
+          <label>从<input type="range" id="from" min="0" max="3.75" step=".25" value="1" /><output id="a"></output></label>
+          <label>到<input type="range" id="to" min=".25" max="4" step=".25" value="3" /><output id="b"></output></label>
+          <button id="all">全段</button>
+        </div>
+        <span>范围外保留原动作</span>
+      </footer>
+      <details>
+        <summary id="events"></summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+    <footer>仅在此页内存中保存，刷新即清空。无需连接设备。</footer>
+  </main>
+  <script src="model.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const { end, point, demo, read, pose, frame } = gesture;
+    const takes = [demo];
+    let ms = 800,
+      start,
+      raf,
+      armed = false,
+      active = null,
+      pointer = null;
+    const fps = () => +$('fps').value;
+    const visible = () => (active ? [...takes, active] : takes.slice(0, +$('version').value + 1));
+    const nameOf = (n) => (n ? '录制 ' + n : '示例');
+    const seconds = (t) => (t / 1000).toFixed(2) + ' 秒';
+    function versions() {
+      $('version').replaceChildren(...takes.map((t, i) => new Option(nameOf(i), i)));
+      $('version').value = takes.length - 1;
+    }
+    function draw() {
+      const list = visible();
+      const n = Math.round((ms * fps()) / 1000);
+      const state = active ? read(list, ms) : frame(list, n, fps());
+      const { x, y, pressed, source } = state;
+      const { angle, radius, petals, bars } = pose(state, +$('gain').value, +$('petals').value);
+      $('time').max = 4 * fps();
+      $('time').value = n;
+      $('clock').textContent = seconds(ms) + ' / 4.00';
+      $('coords').textContent = 'X ' + x.toFixed(2) + '　Y ' + y.toFixed(2);
+      $('gate').textContent = pressed ? '按下' : '松开';
+      $('source').textContent = '当前输入来自' + nameOf(source);
+      $('needle').setAttribute('d', 'M' + ms / 5 + ' 0v72');
+      const accent = pressed ? '#ff674e' : '#b1aacd';
+      $('cursor').setAttribute('cx', x * 400);
+      $('cursor').setAttribute('cy', (1 - y) * 235);
+      $('cursor').setAttribute('fill', accent);
+      $('core').setAttribute('fill', accent);
+      $('flower').innerHTML = Array.from(
+        { length: petals },
+        (_, i) =>
+          `<ellipse cy="${-radius * 0.73}" rx="${radius * 0.43}" ry="${radius * 0.83}" fill="${i ? '#6351ec' : accent}" transform="rotate(${angle + (i * 360) / petals})"/>`,
+      ).join('');
+      $('bars').innerHTML = bars
+        .map((h, i) => `<rect x="${220 + i * 12}" y="${174 - h}" width="9" height="${h}" rx="4.5" fill="${i === Math.round(x * 12) ? accent : '#292654'}"/>`)
+        .join('');
+      $('amount').value = (+$('gain').value).toFixed(2) + '×';
+      $('count').value = petals;
+    }
+    function plot() {
+      const list = visible();
+      let xLine = '',
+        yLine = '',
+        down = '',
+        trail = '',
+        prev;
+      for (let i = 0; i <= 800; i++) {
+        const s = read(list, i * 5);
+        const cmd = i ? 'L' : 'M';
+        xLine += cmd + i + ' ' + (60 - s.x * 55);
+        yLine += cmd + i + ' ' + (60 - s.y * 55);
+        if (s.pressed) down += 'M' + i + ' 68h1';
+        trail += (prev?.pressed && prev.source === s.source ? 'L' : 'M') + s.x * 400 + ' ' + (1 - s.y) * 235;
+        prev = s;
+      }
+      $('curves').innerHTML = `<path stroke="#5442d1" d="${xLine}"/><path stroke="#e25340" d="${yLine}"/><path stroke="#25234a" stroke-width="5" d="${down}"/>`;
+      $('trail').innerHTML = `<path d="${trail}"/>`;
+      const last = list.at(-1);
+      $('events').textContent = nameOf(list.length - 1) + ' · ' + seconds(last.from) + ' 至 ' + seconds(last.to) + ' · ' + last.points.length + ' 条输入记录';
+      $('log').textContent = last.points
+        .map((p) => p.ms.toFixed(1) + ' ms　' + { down: '按下', up: '松开', move: '移动' }[p.kind] + '　X ' + p.x.toFixed(3) + '　Y ' + p.y.toFixed(3))
+        .join('\n');
+      $('undo').disabled = armed || takes.length === 1;
+      $('record').disabled = list.length !== takes.length && !active;
+      draw();
+    }
+    function stop() {
+      cancelAnimationFrame(raf);
+      raf = null;
+      $('play').textContent = '▶ 回放';
+    }
+    $('play').onclick = () => {
+      if (raf) return stop();
+      if (ms >= end) ms = 0;
+      start = performance.now() - ms;
+      $('play').textContent = '暂停';
+      function tick(now) {
+        ms = Math.min(end, Math.max(0, (Math.floor(((now - start) * fps()) / 1000) * 1000) / fps()));
+        draw();
+        if (ms < end) raf = requestAnimationFrame(tick);
+        else stop();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    function snap() {
+      stop();
+      ms = (Math.round((ms * fps()) / 1000) * 1000) / fps();
+      draw();
+    }
+    $('fps').onchange = snap;
+    $('time').oninput = () => {
+      ms = (+$('time').value * 1000) / fps();
+      snap();
+    };
+    $('version').onchange = () => {
+      stop();
+      plot();
+      $('state').textContent = $('record').disabled ? '选择最新版本后可继续录制' : '可继续录制';
+    };
+    $('undo').onclick = () => {
+      stop();
+      takes.pop();
+      versions();
+      plot();
+      $('state').textContent = '已撤销上次录制';
+    };
+    $('gain').oninput = $('petals').oninput = draw;
+    function range(e) {
+      if (+$('from').value >= +$('to').value) {
+        if (e.target === $('from')) $('to').value = +$('from').value + 0.25;
+        else $('from').value = +$('to').value - 0.25;
+      }
+      $('a').value = seconds(1000 * $('from').value);
+      $('b').value = seconds(1000 * $('to').value);
+      $('range').setAttribute('x', 200 * $('from').value);
+      $('range').setAttribute('width', 200 * ($('to').value - $('from').value));
+    }
+    $('from').oninput = $('to').oninput = range;
+    $('all').onclick = () => {
+      $('from').value = 0;
+      $('to').value = 4;
+      range();
+    };
+    function arm(value) {
+      armed = value;
+      for (const id of ['play', 'fps', 'version', 'time', 'from', 'to', 'all', 'undo']) $(id).disabled = armed;
+      $('record').textContent = armed ? '取消录制' : '● 录制选段';
+    }
+    function finish(save) {
+      stop();
+      if (save) {
+        takes.push(active);
+        versions();
+        ms = active.from;
+      }
+      active = pointer = null;
+      arm(false);
+      $('state').textContent = save ? '已保存，回放查看' : '已取消';
+      snap();
+      plot();
+    }
+    $('record').onclick = () => {
+      if (armed) return finish(false);
+      stop();
+      arm(true);
+      $('state').textContent = '请在输入板按下';
+    };
+    function capture(now) {
+      ms = active.from + Math.max(0, now - start);
+      if (ms >= active.to) return finish(true);
+      $('state').textContent = '录制中　剩余 ' + seconds(active.to - ms);
+      draw();
+      raf = requestAnimationFrame(capture);
+    }
+    function input(e, kind) {
+      if (!armed) return;
+      if (kind === 'down') {
+        if (pointer !== null || e.button !== 0) return;
+        pointer = e.pointerId;
+        $('pad').setPointerCapture(pointer);
+        if (!active) {
+          $('trail').innerHTML = '';
+          start = e.timeStamp;
+          active = { from: 1000 * $('from').value, to: 1000 * $('to').value, points: [] };
+        }
+      }
+      if (pointer !== e.pointerId) return;
+      const t = active.from + (e.timeStamp - start);
+      if (t >= active.to) return finish(true);
+      const box = $('pad').getBoundingClientRect();
+      active.points.push(point(t, kind, (e.clientX - box.left) / box.width, 1 - (e.clientY - box.top) / box.height));
+      if (kind === 'up') pointer = null;
+      if (!raf) capture(performance.now());
+    }
+    const pad = $('pad');
+    pad.onpointerdown = (e) => input(e, 'down');
+    pad.onpointermove = (e) => input(e, 'move');
+    pad.onpointerup = (e) => input(e, 'up');
+    pad.onpointercancel = pad.onlostpointercapture = (e) => {
+      if (e.pointerId === pointer) finish(false);
+    };
+    versions();
+    range();
+    plot();
+  </script>
+</html>

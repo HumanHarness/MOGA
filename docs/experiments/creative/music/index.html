@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>雨后四小节 · MOGA 音乐原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font: 16px/1.6 system-ui;
+      color: #1e342e;
+      background: #f4f7f2;
+      max-width: 850px;
+      margin: 4vh auto;
+      padding: 0 16px;
+    }
+    h1,
+    p {
+      margin: 4px 0 12px;
+    }
+    section {
+      background: white;
+      border: 1px solid #dce6df;
+      border-radius: 18px;
+      padding: 18px;
+      margin: 14px 0;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    audio {
+      flex: 1;
+      min-width: 200px;
+      width: 100%;
+    }
+    button,
+    a,
+    select {
+      font: inherit;
+      padding: 6px 11px;
+      border: 0;
+      border-radius: 10px;
+      background: #e6f2ec;
+      color: #085840;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    a,
+    button[aria-pressed='true'] {
+      background: #12654c;
+      color: white;
+    }
+    button:hover,
+    a:hover {
+      filter: brightness(0.93);
+    }
+    #phrase,
+    #bars,
+    .controls {
+      display: grid;
+      gap: 8px;
+      margin: 12px 0;
+      grid-template-columns: repeat(4, 1fr);
+    }
+    label {
+      display: grid;
+      font-size: 14px;
+      color: #476257;
+      gap: 3px;
+    }
+    input {
+      width: 100%;
+      margin: 8px 0;
+      accent-color: #12654c;
+    }
+    small,
+    output {
+      font-size: 14px;
+      color: #46655c;
+      font-variant-numeric: tabular-nums;
+    }
+    output,
+    svg {
+      display: block;
+      margin: 12px 0;
+      width: 100%;
+    }
+    @media (min-width: 650px) {
+      #phrase {
+        grid-template-columns: repeat(8, 1fr);
+      }
+    }
+    @media (max-width: 649px) {
+      .controls,
+      #bars {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+  </style>
+  <small>MOGA　/　音乐原型　·　48 kHz　·　4/4</small>
+  <h1>雨后四小节</h1>
+  <p>乐句按拍写，演奏按采样点落下。换速度、换视频帧率，能保留两帧之间的起音吗？</p>
+  <section>
+    <div class="row"><audio controls></audio><a download="after-rain.wav">保存 WAV</a></div>
+    <svg viewBox="0 0 800 124" role="img" aria-label="四小节音符，横向按实际时间排列"></svg>
+    <div class="row">
+      视频帧率
+      <select id="fps" aria-label="视频帧率">
+        <option>24</option>
+        <option>30000/1001</option>
+        <option>60</option>
+      </select>
+      <span id="digest"></span>
+    </div>
+    <output></output>
+    <small>深绿为主旋律。修改后试听会回到开头，试听与保存共用同一份音频。</small>
+  </section>
+  <section>
+    <div class="row"><b>乐句</b>　每格半拍 <button id="generate">生成变奏</button><button id="reset">还原</button></div>
+    <div id="phrase"></div>
+    <b>编曲</b>　每小节选一种奏法
+    <div id="bars"></div>
+    <div class="controls"></div>
+  </section>
+  <section>
+    <div class="row"><b>试一试</b><button id="timing">帧间起音</button><button id="tempo">跨拍变速</button></div>
+    <p id="hint"></p>
+    <div class="row" id="steps"></div>
+  </section>
+  <script id="music">
+    const rate = 48000;
+    const initial = {
+      motif: [64, 67, 69, 0, 72, 69, 67, 0],
+      bars: [1, 2, 3, 2],
+      bpm: 100,
+      next: 120,
+      delay: 137,
+      swing: 9,
+      bright: 45,
+      seed: 0,
+    };
+    const scale = [60, 62, 64, 67, 69, 72, 74, 76];
+    function variation(seed) {
+      let index = seed % 5;
+      return Array.from({ length: 8 }, (_, i) => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        index = Math.max(0, Math.min(7, index + ((seed >>> 16) % 5) - 2));
+        return i === 7 || (i > 0 && seed % 6 === 0) ? 0 : scale[index];
+      });
+    }
+    function at(s, beat) {
+      return Math.round(rate * 60 * (Math.min(beat, 8) / s.bpm + Math.max(0, beat - 8) / s.next));
+    }
+    function arrange(s) {
+      const notes = [];
+      function add(kind, pitch, beat, length, gain, delay = 0) {
+        const start = at(s, beat) + delay;
+        const end = at(s, beat + length) + delay;
+        notes.push({ kind, pitch, start, end, gain, hz: 440 * 2 ** ((pitch - 69) / 12) });
+      }
+      const chords = [
+        [41, 57, 60, 64],
+        [40, 55, 59, 62],
+        [38, 53, 57, 60],
+        [36, 52, 55, 59],
+      ];
+      s.bars.forEach((mode, bar) => {
+        const b = 4 * bar;
+        const [bass, ...keys] = chords[bar];
+        if (mode > 0) keys.forEach((p) => add('keys', p, b, bar === 3 ? 4 : 4.25, 0.064));
+        if (mode > 1) {
+          add('bass', bass, b, 1.85, 0.19);
+          add('bass', bass + 12, b + 2.5, 1.3, 0.14);
+          for (const beat of [0, 2]) add('kick', 36, b + beat, 0.55, 0.23);
+        }
+        for (let i = 0; i < 8; i++) {
+          const beat = b + i / 2 + ((i % 2) * s.swing) / 100;
+          const pitch = s.motif[mode === 3 ? 7 - i : i];
+          if (pitch) add('lead', pitch, beat, i === 7 ? 0.29 : 0.62, i % 2 ? 0.16 : 0.22, s.delay);
+        }
+      });
+      return { notes, length: at(s, 16), bright: s.bright / 100 };
+    }
+
+    // Phase and dynamics depend only on note age. Any interval can be read in isolation.
+    function read(song, from, until) {
+      const values = new Float64Array(until - from);
+      for (const { start, end, hz, gain, kind } of song.notes) {
+        const stop = Math.min(end, until);
+        for (let n = Math.max(start, from); n < stop; n++) {
+          const t = (n - start) / rate;
+          const phase = 2 * Math.PI * hz * t;
+          const fade = Math.min(1, (end - 1 - n) / 2400, t / (kind === 'keys' ? 0.045 : 0.004));
+          let wave;
+          if (kind === 'kick') wave = Math.sin(2 * Math.PI * (49 * t + 2.8 * (1 - Math.exp(-32 * t)))) * Math.exp(-15 * t);
+          if (kind === 'bass') wave = (Math.sin(phase) + 0.22 * Math.sin(2 * phase)) * Math.exp(-1.3 * t);
+          if (kind === 'keys') wave = Math.sin(phase + 0.32 * Math.sin(phase * 2)) * Math.exp(-0.55 * t);
+          if (kind === 'lead') wave = Math.sin(phase + song.bright * 2 * Math.exp(-9 * t) * Math.sin(phase * 3)) * Math.exp(-4 * t);
+          values[n - from] += gain * fade * wave;
+        }
+      }
+      return Int16Array.from(values, (x) => Math.round(32767 * Math.tanh(x)));
+    }
+
+    // Optional video boundaries partition requests only. No event is rounded to them.
+    function pcm(song, block, fps) {
+      const out = new Int16Array(song.length);
+      const [num, den = 1] = fps ? fps.split('/').map(Number) : [0];
+      for (let start = 0, frame = 1; start < song.length; frame++) {
+        const end = num ? Math.min(song.length, Math.floor((frame * rate * den) / num)) : song.length;
+        while (start < end) {
+          const to = Math.min(start + block, end);
+          out.set(read(song, start, to), start);
+          start = to;
+        }
+      }
+      return out;
+    }
+    function wav(data) {
+      const bytes = new Uint8Array(44 + data.byteLength);
+      const view = new DataView(bytes.buffer);
+      const encoder = new TextEncoder();
+      bytes.set(encoder.encode('RIFF'));
+      bytes.set(encoder.encode('WAVEfmt '), 8);
+      bytes.set(encoder.encode('data'), 36);
+      for (const [offset, v] of [
+        [4, bytes.length - 8],
+        [16, 16],
+        [24, rate],
+        [28, rate * 2],
+        [40, data.byteLength],
+      ])
+        view.setUint32(offset, v, true);
+      for (const [offset, v] of [
+        [20, 1],
+        [22, 1],
+        [32, 2],
+        [34, 16],
+      ])
+        view.setUint16(offset, v, true);
+      data.forEach((v, i) => view.setInt16(44 + 2 * i, v, true));
+      return bytes;
+    }
+  </script>
+  <script>
+    const $ = (sel) => document.querySelector(sel);
+    const controls = [
+      ['bpm', '前两小节 BPM', 72, 150],
+      ['next', '后两小节 BPM', 72, 150],
+      ['delay', '旋律延后 / 采样点', 0, 960],
+      ['swing', '弱拍延后 / 拍的百分比', 0, 16],
+      ['bright', '旋律明亮度 %', 0, 100],
+    ];
+    let state, url;
+    function refresh() {
+      const song = arrange(state);
+      const data = pcm(song, 1024, $('#fps').value);
+      const hash = data.reduce((h, n) => Math.imul(h ^ n, 16777619), 2166136261) >>> 0;
+      $('#digest').textContent = 'PCM 指纹 ' + hash.toString(16).padStart(8, '0') + '　·　' + data.length + ' 个采样点';
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(new Blob([wav(data)], { type: 'audio/wav' }));
+      $('audio').src = $('a').href = url;
+      const [num, den = 1] = $('#fps').value.split('/').map(Number);
+      const start = song.notes.find((n) => n.kind === 'lead')?.start;
+      const frame = Math.floor((start * num) / (rate * den));
+      const distance = start - (frame * rate * den) / num;
+      $('output').textContent =
+        '第 3 小节从采样点 ' +
+        at(state, 8) +
+        ' 开始。' +
+        (start === undefined
+          ? '旋律全部休止。'
+          : '旋律首次起音在采样点 ' + start + '，距第 ' + frame + ' 帧起点 ' + Number(distance.toFixed(2)) + ' 个采样间隔（从 0 计）。');
+      const x = (n) => (800 * n) / song.length;
+      $('svg').innerHTML =
+        Array.from({ length: 16 }, (_, i) => '<rect x="' + x(at(state, i)) + '" width="1" height="124" fill="' + (i % 4 ? '#edf1ee' : '#a8b9ae') + '"/>').join(
+          '',
+        ) +
+        song.notes
+          .map(
+            (n) =>
+              '<rect rx="3" x="' +
+              x(n.start) +
+              '" y="' +
+              (111 - (n.pitch - 36) * 2.6) +
+              '" width="' +
+              x(n.end - n.start) +
+              '" height="6" fill="' +
+              { lead: '#12654c', keys: '#b3d7c9', bass: '#659e88', kick: '#dc9e5b' }[n.kind] +
+              '"/>',
+          )
+          .join('');
+    }
+    function pick(parent, label, choices, row, i) {
+      const el = document.createElement('label');
+      el.textContent = label;
+      const select = document.createElement('select');
+      choices.forEach(([value, text]) => select.add(new Option(text, value)));
+      select.value = row[i];
+      select.onchange = () => {
+        row[i] = Number(select.value);
+        refresh();
+      };
+      el.append(select);
+      $(parent).append(el);
+    }
+    function draw() {
+      for (const id of ['#phrase', '#bars', '.controls']) $(id).replaceChildren();
+      state.motif.forEach((_, i) =>
+        pick('#phrase', i / 2 + 1 + ' 拍', [[0, '休'], ...scale.map((p, j) => [p, ['C4', 'D4', 'E4', 'G4', 'A4', 'C5', 'D5', 'E5'][j]])], state.motif, i),
+      );
+      state.bars.forEach((_, i) =>
+        pick(
+          '#bars',
+          i + 1 + ' · ' + ['Fmaj7', 'Em7', 'Dm7', 'Cmaj7'][i],
+          [
+            [0, '独奏'],
+            [1, '加和弦'],
+            [2, '加和弦与节奏'],
+            [3, '全奏 · 旋律倒序'],
+          ],
+          state.bars,
+          i,
+        ),
+      );
+      for (const [key, title, min, max] of controls) {
+        const label = document.createElement('label');
+        const range = document.createElement('input');
+        Object.assign(range, { type: 'range', min, max, value: state[key] });
+        label.append(title + ' · ' + state[key], range);
+        range.oninput = () => {
+          label.firstChild.data = title + ' · ' + range.value;
+        };
+        range.onchange = () => {
+          state[key] = Number(range.value);
+          refresh();
+        };
+        $('.controls').append(label);
+      }
+      refresh();
+    }
+    $('#fps').onchange = refresh;
+    $('#generate').onclick = () => {
+      state.motif = variation(++state.seed);
+      draw();
+    };
+    function guide(time) {
+      state = structuredClone(initial);
+      $('#fps').value = '24';
+      $('#timing').setAttribute('aria-pressed', String(time));
+      $('#tempo').setAttribute('aria-pressed', String(!time));
+      $('#hint').textContent = time
+        ? '起音延后 137 个采样点。切换帧率时观察指纹，再把起音推迟一个采样点。'
+        : '听第三小节的速度变化。第二小节的和弦持续到第三小节第一拍的四分之一处。';
+      $('#steps').replaceChildren();
+      function step(name, action) {
+        const btn = document.createElement('button');
+        btn.textContent = name;
+        btn.onclick = () => {
+          action();
+          draw();
+        };
+        $('#steps').append(btn);
+      }
+      if (time) {
+        step('① 切换到 60 帧', () => ($('#fps').value = '60'));
+        step('② 改为 138 个采样点', () => (state.delay = 138));
+      } else {
+        step('① 全曲 100 BPM', () => (state.bpm = state.next = 100));
+        step('② 后半加速到 140 BPM', () => (state.next = 140));
+      }
+      draw();
+    }
+    $('#reset').onclick = $('#timing').onclick = () => guide(true);
+    $('#tempo').onclick = () => guide(false);
+    guide(true);
+  </script>
+</html>
