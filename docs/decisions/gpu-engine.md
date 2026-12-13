@@ -234,7 +234,7 @@ and existing components are rewritten into it, by AI, in bulk.
   between layers, nodes in the same graph.
 - **Browser content through an outside renderer.** See [Browser content](#browser-content).
 
-## Browser content: an outside renderer (accepted 2026-12-13, not built)
+## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live not)
 
 <a id="web-content-the-chromium-plugin"></a>
 <a id="browser-content"></a>
@@ -285,6 +285,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - baking only, with no live preview (kept as the export cache instead);
   - translating pages (lossy);
   - replaying Chromium's or Skia's paint operations as vectors (incomplete).
+- **Built first: baked frames for old projects' own components** (VeReach, 2026-12-13). A component a project
+  writes itself (`components/<tag>/`) that the converter does not translate becomes
+  `<Html src="components/<tag>" w h frames="…/f{n}.png" />`. `engine/convert.ts` bakes its frames on the stage:
+  the component alone in its own box, transparent, with only its own attributes moving. They go to
+  `out/baked/<hash>/` (by the component's files and its attributes, so a bake is reused). The engine shows frame `n`
+  of the element's own time as a picture, placed, faded and filmed in depth like any other. A kiko-agent the
+  converter cannot draw whole (a rounded cube or an antenna) is baked too. 云窗 kumomado-launch: 94 components,
+  about 25 min and 580 MB to bake on Linux; frames 518/1208/1898 go from 13.6/14.9/14.6 to 37.7/33.3/32.5 dB.
 - **Not decided:** its place in the 1.0 list.
 - **First experiments, on the Mac:**
   - an offscreen Chromium's IOSurface into wgpu: latency and time a frame;
