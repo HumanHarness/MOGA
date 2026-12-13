@@ -75,6 +75,8 @@ export CEF_PATH=$HOME/code/.cache/cef/158.0.7+g8900448+chromium-158.0.8127.108/c
 cargo build --release --features cef --manifest-path engine/Cargo.toml
 engine/target/release/moga-gpu --source engine/fixture/outside/film.tsx --outside cef --out engine/out/outside
 cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+# live, in a window: late pages keep their last frame, the player never waits (counts in its summary)
+engine/target/release/moga-play --source engine/fixture/outside/live.tsx --outside cef --vsync --window-scale 1
 ```
 
 Without `--outside cef` (or the feature) such pages draw nothing, with a note.
