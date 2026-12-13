@@ -7,6 +7,7 @@
 //     a source in engine/fixture/source, compiled and sampled in Wasm, against <dir>/gpu from
 //     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the page still needs <dir>/fonts
 //   The engine runs in its worker (runtime/engine-worker.ts), drawing to an OffscreenCanvas; --page runs it on the page.
+//   --bench <n> draws n frames back to back with no clock and reports the most frames a second the tab can draw.
 //   --min-psnr <dB> fails (exit 1) when any frame is further from native than that, or a page error came up (CI).
 //   --gpu draws on the machine's own GPU (add --headed where headless Chromium has none) instead of SwiftShader.
 //
@@ -30,6 +31,7 @@ const { values } = parseArgs({
     source: { type: 'string' },
     page: { type: 'boolean' },
     'min-psnr': { type: 'string' },
+    bench: { type: 'string' },
   },
 });
 const out = path.resolve(values.out!);
@@ -91,6 +93,12 @@ try {
     await page.waitForTimeout(Number(values.play) * 1000);
     play = await page.evaluate(() => (window as any).moga);
   }
+  let bench = null;
+  if (values.source && Number(values.bench) > 0) {
+    await page.goto(`http://localhost:${values.port}/?source=${values.source}&bench=${values.bench}${values.page ? '&page' : ''}`);
+    await page.waitForFunction(() => (window as any).moga, null, { timeout: 600_000 });
+    bench = await page.evaluate(() => (window as any).moga);
+  }
   const adapter = await page.evaluate(async () => {
     const a = await (navigator as any).gpu?.requestAdapter();
     // GPUAdapterInfo's fields are getters on its prototype, which evaluate does not carry over
@@ -108,6 +116,7 @@ try {
         },
         frames: rows,
         play,
+        bench,
       },
       null,
       2,

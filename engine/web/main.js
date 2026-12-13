@@ -4,6 +4,8 @@
 // the engine's format (engine/fixture/source, compiled and sampled in Wasm as natively) or the display lists
 // engine/frames.ts wrote (/out/frames.jsonl).
 //   ?source=field.tsx&play           plays the source in real time and reports frames per second
+//   ?source=field.tsx&bench=300      draws 300 frames back to back with no clock (then reads one back, so the GPU has
+//                                    finished them) and reports how many a second it could draw
 //   ?source=field.tsx&frame=45       reads that frame's pixels back (add &show to draw it on the canvas instead)
 //   ?frame=60       reads that frame of the display lists back from the GPU (what engine/web/check.ts compares)
 //   ?frame=60&show  draws it on the canvas
@@ -53,6 +55,16 @@ try {
     const errors = checked.diagnostics.filter((d) => d.severity === 'error');
     if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
     const { answer: meta } = await engine.ask({ op: 'meta' });
+    if (params.has('bench')) {
+      const n = Number(params.get('bench')) || 300;
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) await engine.ask({ op: 'draw', at: { frame: i % meta.frames, rate: meta.rate } });
+      await engine.ask({ op: 'pixels', at: { frame: 0, rate: meta.rate } });
+      const seconds = (performance.now() - t0) / 1000;
+      say(`${(n / seconds).toFixed(1)} frames/s at most`);
+      window.moga = { bench: { frames: n, seconds, fps: n / seconds }, where: engine.where, size: [meta.width, meta.height] };
+      throw null;
+    }
     if (params.has('play')) {
       // the engine's own clock, in its worker: each frame it drew is said here
       let shown = 0;
