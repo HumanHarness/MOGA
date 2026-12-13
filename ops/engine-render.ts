@@ -50,7 +50,7 @@ export function engineRefusal(a: EngineAsk): string | undefined {
 
 /** The composition as the engine's source, converted once per compiled composition and theme: its main file, or why
  * the engine cannot draw it exactly. */
-export function engineSource(a: EngineAsk): { file: string } | { skipped: string } {
+export function engineSource(a: Pick<EngineAsk, 'dir' | 'target' | 'compiled' | 'theme'>): { file: string } | { skipped: string } {
   // a render's pin (slideshow@1) lives in the renderer's process only: the converter reads the composition's file, which
   // is what the pin froze unless it was edited in the moment since
   const name = a.target.composition!.replace(/@.*$/, '');
@@ -72,6 +72,8 @@ export function engineSource(a: EngineAsk): { file: string } | { skipped: string
   const missing = (JSON.parse(fs.readFileSync(report, 'utf8')) as { missing: { why: string }[] }).missing;
   if (missing.length) return { skipped: `the engine does not draw ${[...new Set(missing.map((m) => m.why))].slice(0, 3).join(', ')}` };
   const file = path.join(out, `${name}.tsx`);
+  // without the native engine (the preview reads its own diagnostics in Wasm) there is nothing more to check here
+  if (!fs.existsSync(binary())) return { file };
   const check = spawnSync(binary(), ['--source', file, '--check'], { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (check.status) return { skipped: `moga-gpu --check failed (${check.status})` };
   const said = (JSON.parse(check.stdout) as { diagnostics: { message?: string }[] }).diagnostics;

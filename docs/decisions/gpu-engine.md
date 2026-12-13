@@ -152,6 +152,33 @@ manages 21 fps) and at WebKit's 72 fps requestAnimationFrame cap (5.58 ms; the D
 per frame is about twice the native CPU time (2.6 ms); caching segments that do not change between frames and Wasm
 SIMD are where to take it next.
 
+### The Studio's preview through the engine (plan, being built)
+
+The preview is a web view of `runtime/stage.html` today, spoken to in messages (`studio/features/preview-stage.ts`:
+`load`, `frame`, `play`, `tune`, `follow` …; it answers `hello`, `loaded`, `time`, `boxes`, `hit` …). The engine's
+preview is a second page that speaks the same messages, so the Studio, the web version and the phone app keep one
+preview and choose the page:
+
+1. **`runtime/engine-stage.html`**: the Wasm build over WebGPU, in the same web view. It asks MOGA for the
+   composition's engine source (`/api/engine-source?composition=…`: the converted TSX and every file it imports, by
+   path, as `engine.loadFiles` reads them) and for its faces (the stage's and the packs' `fonts.css`, parsed in Wasm
+   from the stylesheets the page fetches, so the web version needs nothing native). It answers `hello`, `loaded`,
+   `time` and `ended`, and draws on `frame` and `play`.
+2. **The Studio's choice** (Settings, beta): the DOM stage or the engine; a web view without WebGPU is told so and
+   keeps the DOM stage. A composition the converter cannot draw exactly says why and keeps the DOM stage, as an
+   engine export does (`ops/engine-render.ts`).
+3. **Picking and following**: `boxes` and `hit` from the engine (`engine.boxes`, `engine.hit`), so selection, the
+   outline and the on-canvas handles work over the engine's pixels.
+4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's
+   id), as dragging a slider needs at 60 fps; any other edit loads the source again.
+5. **Sound, video and baked frames**: the media thread's decoders feed the engine's pictures; sound stays in the
+   page's audio, timed by the engine's clock.
+6. **The native surface on the desktop**, when the Wasm page measures slower than native by more than the frame
+   budget on the Mac and on Windows: the same messages, drawn by `moga-gpu` into the window. Wasm first because it is
+   one page for the desktop, the web version and the phone app, and the native route can replace it page for page.
+
+Once every example passes frame by frame (item 4 below), the engine page becomes the default and the DOM stage goes.
+
 ## Components and code: the engine's own element format
 
 The 317 component elements are not made to work. A component that builds its own DOM is not drawn by the engine, and

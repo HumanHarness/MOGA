@@ -3207,7 +3207,7 @@ impl Compiler<'_, '_> {
         let Some(k) = self
             .scope
             .iter()
-            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+            .rposition(|d| d.name == list.name.as_str() && d.ty == Type::List)
         else {
             self.error(
                 "bad-list",
@@ -4726,7 +4726,7 @@ impl Compiler<'_, '_> {
                 let k = self
                     .scope
                     .iter()
-                    .position(|d| d.name == id.name.as_str())
+                    .rposition(|d| d.name == id.name.as_str())
                     .unwrap();
                 let d = &self.scope[k];
                 // a string parameter may be SVG path data (`d={mark}`), checked when an instance gives it
@@ -5232,7 +5232,7 @@ impl Compiler<'_, '_> {
                 let k = self
                     .scope
                     .iter()
-                    .position(|d| d.name == i.name.as_str())
+                    .rposition(|d| d.name == i.name.as_str())
                     .unwrap();
                 if self.scope[k].ty != Type::Number {
                     return bad(
@@ -5259,7 +5259,7 @@ impl Compiler<'_, '_> {
                 let k = self
                     .scope
                     .iter()
-                    .position(|d| d.name == o.name.as_str())
+                    .rposition(|d| d.name == o.name.as_str())
                     .unwrap();
                 Some(Expr::Text(TextFn::Count, k))
             }
@@ -5299,7 +5299,7 @@ impl Compiler<'_, '_> {
                     Expression::Identifier(o) => c
                         .scope
                         .iter()
-                        .position(|d| d.name == o.name.as_str() && d.ty == ty),
+                        .rposition(|d| d.name == o.name.as_str() && d.ty == ty),
                     _ => None,
                 };
                 let (id, run) = match args[..] {
@@ -5448,7 +5448,7 @@ impl Compiler<'_, '_> {
                 let Some(k) = self
                     .scope
                     .iter()
-                    .position(|d| d.name == a.name.as_str() && d.ty == Type::String)
+                    .rposition(|d| d.name == a.name.as_str() && d.ty == Type::String)
                 else {
                     return bad(
                         self,
@@ -5620,7 +5620,7 @@ impl Compiler<'_, '_> {
                         Some(Expression::Identifier(a)) => self
                             .scope
                             .iter()
-                            .position(|d| d.name == a.name.as_str() && d.ty == Type::String),
+                            .rposition(|d| d.name == a.name.as_str() && d.ty == Type::String),
                         _ => None,
                     };
                     // an item of a list: `num(values[j])`
@@ -5629,7 +5629,7 @@ impl Compiler<'_, '_> {
                         && let Some(k) = self
                             .scope
                             .iter()
-                            .position(|d| d.name == list.name.as_str() && d.ty == Type::List)
+                            .rposition(|d| d.name == list.name.as_str() && d.ty == Type::List)
                     {
                         let at = self.lower(&m.expression, spec, el)?;
                         return Some(Expr::TextAt(f, k, Box::new(at)));
@@ -10721,6 +10721,45 @@ export default (
         assert_eq!(
             blink.color("fill", At::from(0.8)).as_deref(),
             Some("#0000ff")
+        );
+    }
+
+    #[test]
+    fn a_sums_own_item_shadows_the_maps() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "bars.tsx",
+                r##"export const params = { rows: { type: "list", default: [] }, steps: { type: "list", default: [] } };
+export default () => (
+  <Column id="c">
+    {rows.map((item, i) => (
+      <Rect id="r" w={(t) => sum(steps, (item, j) => num(item, 0))} h={(t) => num(item, 0)} fill="#000" />
+    ))}
+  </Column>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Bars from "./bars.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Bars id="b" rows={["7"]} steps={["1", "2", "3"]} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let r = &comp.nodes[0].children[0].children[0];
+        // the sum adds its own items (1 + 2 + 3), the map's item (7) is the row's own height
+        assert_eq!(
+            (
+                r.num("w", At::default(), -1.0),
+                r.num("h", At::default(), -1.0)
+            ),
+            (6.0, 7.0)
         );
     }
 
