@@ -372,6 +372,14 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
     }
   };
   walk(root.children, c.elements, [root.id], 0, c.duration);
+  // the composition's markers, for the ruler
+  const text = (el: TsxEl, a: string) => {
+    const v = el.attrs[a] === undefined ? null : valueOf(el.attrs[a]);
+    return v?.kind === 'text' ? v.text : v?.kind === 'number' ? v.n : undefined;
+  };
+  const markers = root.children
+    .filter((el) => el.tag === 'Marker' && typeof text(el, 'at') === 'number')
+    .map((el) => ({ id: el.id, at: text(el, 'at') as number, text: String(text(el, 'text') ?? '') }));
   return {
     version: history.head(ctx.project)?.id ?? null,
     layout: 'layers',
@@ -379,5 +387,6 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
     duration: c.duration,
     rows,
     ...(groups.length ? { groups } : {}),
+    ...(markers.length ? { markers } : {}),
   };
 }

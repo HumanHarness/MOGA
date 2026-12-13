@@ -87,7 +87,7 @@ test('edit_elements refuses what only a JSON element has, and a window that ends
     /into: not for a TSX/,
   );
   await assert.rejects(run({ elements: [{ element: 'label', start: 2, end: 1.5 }] }), /would end/);
-  await assert.rejects(run({ align: { elements: ['plate'], edge: 'left' } }), /not yet/);
+  await assert.rejects(run({ script: 'void 0' }), /not yet/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
@@ -126,4 +126,13 @@ test('set_keyframe sets the keyframe of a prop at a moment from the element star
     "{[{at: 0, value: 200}, {at: 1, value: 600, ease: '{md.sys.motion.spring.standard.spatial.default}'}, {at: 2, value: 1000}]}",
   );
   await assert.rejects(op('set_keyframe', { element: 'plate', prop: 'x', to: 1, at: 0, index: 0 }), /segments/);
+});
+
+test('edit_elements aligns and distributes by the boxes on screen, a keyframed x moving every stop', async () => {
+  const { root, run } = project();
+  // at 1 s: plate is 200 wide at x 200 (left 100); label sits at 200
+  await run({ t: 1, align: { elements: ['plate'], edge: 'left', to: 'frame' } });
+  assert.equal(root().children[1]!.children[0]!.attrs.x, '{[{at: 0, value: 100}, {at: 2, value: 900}]}');
+  await run({ t: 1, align: { elements: ['ground'], edge: 'top', to: 'frame' } });
+  assert.equal(root().children[0]!.attrs.y, '{360}');
 });

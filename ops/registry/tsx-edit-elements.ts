@@ -2,8 +2,8 @@
 // null takes one away), start and end on the composition's clock (written as start, from its parent's, and duration),
 // keyframes (per prop its stops, written as the attribute's keyframe list; null leaves the first stop's value at rest),
 // order among its siblings, and name (its id: unique beside it), all in one change. What only a JSON element has (motion
-// presets, into, space, card, a sequence's dur) and what measures the screen (align, distribute, script) are refused,
-// writing nothing. Part of the operation registry (DP6).
+// presets, into, space, card, a sequence's dur) and a script are refused, writing nothing; align and distribute measure
+// the screen (ops/registry/tsx-align.ts). Part of the operation registry (DP6).
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
 import { windowOf } from '../../core/tsx-time.ts';
@@ -13,6 +13,7 @@ import type { Context } from '../context.ts';
 import { readTsx, writeTsxTree } from '../tsx-nodes.ts';
 import { attrSource, ok } from './tsx-elements.ts';
 import { fpsOf, seconds } from './tsx-timeline.ts';
+import { arranged, type Arrange } from './tsx-align.ts';
 
 type Time = number | string;
 type Key = { t: number; v: number | string; ease?: string | number[] };
@@ -77,11 +78,14 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
   return tree;
 }
 
-export function tsxEditElements(ctx: Context, rel: string, i: { elements?: TsxEditInput[]; align?: unknown; distribute?: unknown; script?: string }) {
-  if (i.align || i.distribute || i.script) throw new Error('align, distribute and script are not yet for a TSX composition: set x and y in props');
+export async function tsxEditElements(ctx: Context, rel: string, i: Arrange & { elements?: TsxEditInput[]; script?: string }) {
+  if (i.script) throw new Error('script is not yet for a TSX composition: list the elements, or align and distribute');
   const each = i.elements ?? [];
-  if (!each.length) throw new Error('give elements: [{ element: "headline", props: { fontSize: 140 } }]');
+  if (!each.length && !i.align && !i.distribute)
+    throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
   let tree = readTsx(ctx.project.dir, rel).tree;
+  // align and distribute measure the file as it is; the elements listed apply after
+  if (i.align || i.distribute) tree = await arranged(ctx, rel, tree, i);
   for (const x of each) tree = edit(tree, x);
   writeTsxTree(ctx.project.dir, rel, tree);
   return {

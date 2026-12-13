@@ -451,6 +451,8 @@ export type TimelineRows = {
   rows: TimelineRow[];
   /** A layer composition's group layers; their members' rows name them (layer.group) and are side by side. */
   groups?: { id: string; name: string; label?: string }[];
+  /** A TSX composition's markers (<Marker>, at in seconds), for the ruler. */
+  markers?: { id: string; at: number; text: string }[];
 };
 
 export type TimelineEditResults = {
