@@ -36,7 +36,7 @@ import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { frontAfter } from './features/tabs-gone';
-import { tsxEvent } from './features/tsx-open';
+import { tsxEvent, tsxFormat } from './features/tsx-open';
 export { tsxOpen } from './features/tsx-open';
 import { keepMessages } from './features/chat-keep';
 import { openSide } from './panels';
@@ -104,8 +104,10 @@ export const itemNotes = scoped<Note[]>([]);
 export const shownNotes = () => timeline()?.notes ?? itemNotes();
 /** How far compare mode's two versions run on the one playhead: the longer of the two (0 outside compare mode). */
 export const compareLength = scoped(0);
-/** How long the playhead may run: the composition, or in compare mode whichever of its two versions is longer. */
-export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
+/** How long the playhead may run: the composition (one in TSX by its own `duration`), or in compare mode whichever of
+ * its two versions is longer. tsxFormat is set only while a TSX tab is in front; reading activeTab() here instead
+ * left activeTab stale after a tab switch (the preview showed the empty state for a TSX tab). */
+export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength(), tsxFormat()?.duration ?? 0));
 export const examples = scoped<Example[]>([]);
 /** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, clip). */
 export const listedAsNote = (n: Note) => !n.mark;

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseTsx, TsxError } from '../ops/tsx-parse.ts';
-import { canonValue, printTree, type TsxTree } from '../core/tsx-tree.ts';
+import { canonValue, formatOf, printTree, type TsxTree } from '../core/tsx-tree.ts';
 import { diff, applyAll, parseFile, formatFile } from '../core/sync-patch.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -204,4 +204,21 @@ test('a function component with const lines, a template d and a conditional colo
   const arrow = printTree(parseTsx('export default () => {\n  const a = 1;\n  return <Rect id="r" w={a} />;\n};\n'));
   assert.equal(printTree(parseTsx(arrow)), arrow);
   assert.match(arrow, /^export default \(\) => \{\n {2}const a = 1;\n {2}return \(/);
+});
+
+test("a composition's format is read from its root's attributes as written", () => {
+  const root = (attrs: Record<string, string>) => ({
+    $tsx: 1 as const,
+    tops: [],
+    form: 'value' as const,
+    root: [{ id: 'a', tag: 'Composition', attrs, children: [] }],
+  });
+  assert.deepEqual(formatOf(root({ width: '{1920}', height: '{1080}', fps: '{29.97}', duration: '{4.5}' })), {
+    width: 1920,
+    height: 1080,
+    fps: 29.97,
+    duration: 4.5,
+  });
+  assert.equal(formatOf(root({ duration: '{len * 2}' }))?.duration, 0);
+  assert.equal(formatOf({ $tsx: 1, tops: [], form: 'value', root: [] }), null);
 });
