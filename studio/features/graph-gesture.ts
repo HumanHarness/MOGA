@@ -5,7 +5,7 @@
 // (place_nodes frame). A wire over an input that does not take it is refused before it is let go, said beside the
 // pointer, and writes nothing. Pure: graph-view.tsx draws and sends.
 import { machine } from '../../core/machine.ts';
-import { linkNodes, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
+import { linkNodes, refsOf, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 
 export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing';
@@ -80,4 +80,45 @@ export function newId(kind: string, taken: Iterable<string>) {
   const have = new Set(taken);
   const base = kind.toLowerCase();
   for (let n = 1; ; n++) if (!have.has(`${base}${n}`)) return `${base}${n}`;
+}
+
+// ---------------------------------------------------------------- the composition's graph
+
+/** The layer attributes a wire drawn between two layers' boxes writes: `to` follows `from` (parent), or `to` shows only
+ * where `from` is (matte). */
+export const COMP_ATTRS = ['parent', 'matte'] as const;
+export type CompAttr = (typeof COMP_ATTRS)[number];
+
+const refOf = (src: string | undefined) => (src === undefined ? undefined : (refsOf(src)?.[0] ?? undefined));
+
+/** What a wire let go from layer `from` onto layer `to` as `attr` writes (set_tsx_attr on `to`), or why not. A parent
+ * that would follow itself round (a loop of parents) is refused; a matte replaces the one `to` had, said. */
+export function compLinkAsk(
+  layers: TsxEl[],
+  from: string,
+  to: string,
+  attr: CompAttr,
+): { set: { element: string; attr: string; value: string }; replaces?: string } | { why: string } {
+  const a = layers.find((l) => l.id === from);
+  const b = layers.find((l) => l.id === to);
+  if (!a || !b) return { why: `\`${a ? to : from}\` is gone` };
+  if (from === to) return { why: 'a layer does not take itself' };
+  const now = refOf(b.attrs[attr]);
+  if (now === from) return { why: `\`${to}\`'s ${attr} is already \`${from}\`` };
+  if (attr === 'parent') {
+    // follow from's parents up: reaching `to` would make a loop
+    const seen = new Set<string>();
+    for (let at: string | undefined = from; at && !seen.has(at); at = refOf(layers.find((l) => l.id === at)?.attrs.parent)) {
+      if (at === to) return { why: `\`${from}\` already follows \`${to}\`: the parents would loop` };
+      seen.add(at);
+    }
+  } else if (refOf(a.attrs.matte) === to) return { why: `\`${to}\` is already \`${from}\`'s matte` };
+  return { set: { element: to, attr, value: `{ref("${from}")}` }, ...(now ? { replaces: now } : {}) };
+}
+
+/** What cutting a wire of the composition's graph writes: a parent or a matte taken away; any other reference (a
+ * `prop` in an expression, an adjustment's `to`, a sound's `level`) is written where it is. */
+export function compUnlinkAsk(w: { from: string; to: string; attr: string }): { set: { element: string; attr: string; value: null } } | { why: string } {
+  if (w.attr === 'parent' || w.attr === 'matte') return { set: { element: w.to, attr: w.attr, value: null } };
+  return { why: `\`${w.to}\`'s ${w.attr} is written in the file` };
 }

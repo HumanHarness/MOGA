@@ -11,6 +11,9 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import { addNode, deleteNodes, graphOf, linkNodes, setDrawn, unlinkNodes, type NodeEdit } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import {
+  COMP_ATTRS,
+  compLinkAsk,
+  compUnlinkAsk,
   ADD_ALONE,
   ADD_TAKING,
   edgePan,
@@ -23,7 +26,7 @@ import {
   unlinkAsk,
   type Gesture,
 } from '../studio/features/graph-gesture.ts';
-import { layerGraph } from '../studio/features/graph-model.ts';
+import { compLayers, layerGraph } from '../studio/features/graph-model.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
 const layers = fs
@@ -33,6 +36,11 @@ const layers = fs
     const walk = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer' ? [e, ...walk(e.children)] : walk(e.children)));
     return walk(parseTsx(fs.readFileSync(path.join(DIR, f), 'utf8')).root).map((l) => ({ name: `${f} ${l.id}`, l }));
   });
+
+const fixtureComps = fs
+  .readdirSync(DIR)
+  .filter((f) => f.endsWith('.tsx'))
+  .map((f) => ({ name: f, l: compLayers(parseTsx(fs.readFileSync(path.join(DIR, f), 'utf8'))) }));
 
 /** What core/node-edits.ts does with an edit, as write_tsx_nodes would. */
 function apply(layer: TsxEl, e: NodeEdit) {
@@ -131,4 +139,30 @@ test('a box moved lands on whole points, never left of or above the canvas; a dr
   assert.ok(edgePan({ x: 798, y: 300 }, size).x > 0);
   assert.ok(edgePan({ x: 400, y: 598 }, size).y > 0);
   assert.equal(edgePan({ x: 400, y: 598 }, size).x, 0);
+});
+
+test("the composition's graph: a wire between layers sets a parent or a matte, never a loop, and cuts only those", () => {
+  const L = (id: string, attrs: Record<string, string> = {}): TsxEl => ({ id, tag: 'Layer', attrs, children: [] });
+  const layers = [L('a'), L('b', { parent: `{ref('a')}` }), L('c', { parent: `{ref("b")}`, matte: `{ref('a')}` })];
+  // c follows b follows a: a following c would loop, a following b too; b already follows a
+  assert.ok('why' in compLinkAsk(layers, 'c', 'a', 'parent'));
+  assert.ok('why' in compLinkAsk(layers, 'b', 'a', 'parent'));
+  assert.ok('why' in compLinkAsk(layers, 'a', 'b', 'parent'));
+  assert.ok('why' in compLinkAsk(layers, 'a', 'a', 'matte'));
+  assert.deepEqual(compLinkAsk(layers, 'a', 'c', 'parent'), { set: { element: 'c', attr: 'parent', value: '{ref("a")}' }, replaces: 'b' });
+  assert.deepEqual(compLinkAsk(layers, 'b', 'c', 'matte'), { set: { element: 'c', attr: 'matte', value: '{ref("b")}' }, replaces: 'a' });
+  // a matte the other way round is refused
+  assert.ok('why' in compLinkAsk([L('x', { matte: `{ref('y')}` }), L('y')], 'x', 'y', 'matte'));
+  assert.deepEqual(compUnlinkAsk({ from: 'a', to: 'c', attr: 'matte' }), { set: { element: 'c', attr: 'matte', value: null } });
+  assert.ok('why' in compUnlinkAsk({ from: 'a', to: 'c', attr: 'opacity' }));
+  // over every fixture: whatever is asked is either a value or why, and its value names the layer it came from
+  for (const { l } of fixtureComps) {
+    for (const a of l)
+      for (const b of l)
+        for (const attr of COMP_ATTRS) {
+          const r = compLinkAsk(l, a.id, b.id, attr);
+          if ('set' in r) assert.equal(r.set.value, `{ref("${a.id}")}`);
+          else assert.ok(r.why.length > 0);
+        }
+  }
 });

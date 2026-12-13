@@ -145,4 +145,22 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:graph-zoom-in');
     await app.press('id:graph-zoom-in');
     await app.waitUntil(() => app.texts().includes('100%'));
+
+    // the composition's graph: a wire from title's dot let go on dots asks parent or matte; parent sends one
+    // set_tsx_attr (the ops thread's; until it is on the server, the file refuses it and says why)
+    await app.press('id:graph-crumb-comp');
+    await app.waitFor('id:graph-layer-title');
+    const attrs0 = sent(app, 'set_tsx_attr');
+    a = centre(app, 'id:graph-comp-from-title');
+    b = centre(app, 'id:graph-layer-dots');
+    await app.drag('id:graph-comp-from-title', { x: b.x - a.x, y: b.y - a.y });
+    await app.waitFor('id:graph-comp-choice');
+    expect(app.shows('id:graph-comp-set-parent')).toBe(true);
+    expect(app.shows('id:graph-comp-set-matte')).toBe(true);
+    await app.screenshot(out(`graph-edit-comp-choice-${colorScheme}`));
+    await app.press('id:graph-comp-set-parent');
+    await app.waitUntil(() => sent(app, 'set_tsx_attr') > attrs0);
+    expect(app.shows('id:graph-comp-choice')).toBe(false);
+    await app.wait(800);
+    await app.screenshot(out(`graph-edit-comp-sent-${colorScheme}`));
   });

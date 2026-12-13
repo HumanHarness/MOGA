@@ -161,3 +161,13 @@ export function Surface(props: { ctl: ViewCtl; width: number; height: number; on
     </View>
   );
 }
+
+/** The control points of a wire: out to the right of its start, in from the left of its end. */
+export function controls(c: { a: { x: number; y: number }; b: { x: number; y: number } }) {
+  const dx = Math.max(40, Math.abs(c.b.x - c.a.x) / 2);
+  return [c.a, { x: c.a.x + dx, y: c.a.y }, { x: c.b.x - dx, y: c.b.y }, c.b] as const;
+}
+
+/** Why a write of the graph view was not sent (a wire written in the file), said where a write the file refused is, until
+ * the next press. */
+export const graphSaid = scoped<string | null>(null);

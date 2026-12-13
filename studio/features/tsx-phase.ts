@@ -11,6 +11,11 @@ import type { TsxTree } from '../../core/tsx-tree.ts';
 
 /** One edit of one layer's nodes, as write_tsx_nodes takes it. */
 export type LayerEdit = { layer: string; edit: NodeEdit };
+/** One attribute of any element (a `<Layer>`'s parent or matte), as set_tsx_attr takes it: its source, or null to take
+ * it away. */
+export type AttrEdit = { set: { element: string; attr: string; value: string | null } };
+/** What the queue sends, in order: a node edit or an attribute. */
+export type TsxEdit = LayerEdit | AttrEdit;
 
 export type TsxState = {
   /** The file, compositions/….tsx, or null with no TSX tab in front. */
@@ -29,9 +34,9 @@ export type TsxState = {
   why: string | null;
   /** The one request sent and not answered yet: a read, or an edit. Only one is ever in flight, so answers come back in
    * the order they were asked and an older file never replaces a newer one. */
-  flight: { n: number; read: true } | (LayerEdit & { n: number; read?: false }) | null;
+  flight: { n: number; read: true } | (TsxEdit & { n: number; read?: false }) | null;
   /** Edits made while a request was in flight, sent after it in order. */
-  queue: LayerEdit[];
+  queue: TsxEdit[];
   /** The file may have changed while a request was in flight: read it once that is answered. */
   owed: boolean;
   /** Why the last edit was refused, until the next edit is made. */
@@ -47,14 +52,14 @@ export type TsxEvent =
   | { type: 'reread' }
   | { type: 'read'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
   | { type: 'unread'; n: number; why: string }
-  | { type: 'edit'; edit: LayerEdit }
+  | { type: 'edit'; edit: TsxEdit }
   | { type: 'written'; n: number; tree: TsxTree; text: string; places?: GraphFile | null }
   /** place_nodes answered: the places now. Outside the queue: graph.json alone changes, never the file. */
   | { type: 'placed'; path: string; places: GraphFile }
   | { type: 'refused'; n: number; why: string };
 
 /** What to send: a read of the file, or an edit, each with its number. */
-export type TsxSend = { type: 'read'; n: number; path: string } | { type: 'write'; n: number; path: string; edit: LayerEdit };
+export type TsxSend = { type: 'read'; n: number; path: string } | { type: 'write'; n: number; path: string; edit: TsxEdit };
 
 export const CLOSED: TsxState = {
   path: null,

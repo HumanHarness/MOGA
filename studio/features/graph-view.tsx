@@ -19,7 +19,7 @@ import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
-import { COMP, drag, gestureNow, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
+import { COMP, controls, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
 import { FRAME_HEAD, FrameView, frameDrafts } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
@@ -29,8 +29,6 @@ import { ADD_ALONE, ADD_TAKING, linkAsk, movedTo, newId, STARTS, unlinkAsk, type
 import {
   BOX_W,
   boxHeight,
-  COMP_ROW,
-  compGraph,
   extent,
   HEAD_H,
   layerGraph,
@@ -38,12 +36,12 @@ import {
   portAt,
   ROW_H,
   type Box,
-  type CompGraph,
   type LayerGraph,
   type PortType,
   type Wire,
 } from './graph-model';
 import { cancelPlace, commitPlace, graphHeld, holdPlace, placeDraft, unplaced } from './held-graph';
+import { CompView, compWire, cutCompWire } from './graph-comp';
 import { reveal } from './tsx-nodes';
 import { editTsx, placeTsx, tsxOpen, tsxState } from './tsx-open';
 import { findLayer, pickedNode, type TsxPick } from './tsx-pick';
@@ -105,7 +103,7 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
   const adding = signal(false);
   const pick = () => tsxPick();
   const node = () => (props.layer ? props.layer.children.find((c) => c.id === pickedNode(pick())) : undefined);
-  const said = () => refusedHere() ?? tsxState().refused;
+  const said = () => graphSaid() ?? tsxState().refused;
   return (
     <View>
       <View class="h-11 flex-row items-center gap-(--space-1) px-(--space-2)">
@@ -129,7 +127,7 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
           class={`min-w-0 flex-1 truncate px-(--space-2) ${SMALL} ${said() ? 'text-destructive' : 'text-muted-foreground'}`}
           testID={said() ? 'graph-refused' : 'graph-hint'}
         >
-          {said() ? tr('graph.refused', { why: said()! }) : hintOf(pick())}
+          {said() ? tr('graph.refused', { why: said()! }) : !props.layer && compWire() ? tr('graph.hint_ref', compWire()!) : hintOf(pick())}
         </Text>
         <If when={props.layer}>
           <Button size="sm" variant="text" icon="plus" label={tr('graph.add')} onPress={() => adding.set(!adding())} testID="graph-add" />
@@ -146,6 +144,9 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
               testID="graph-delete"
             />
           </If>
+        </If>
+        <If when={!props.layer && compWire()}>
+          <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => void cutCompWire()} testID="graph-comp-unlink" />
         </If>
         <IconButton
           size="sm"
@@ -221,10 +222,7 @@ async function cut(layer: TsxEl, p: TsxPick) {
   if ('why' in a) return void tsxStateSay(a.why);
   if (await editTsx({ layer: layer.id, edit: a.edit })) pickTsx({ kind: 'layer', layer: layer.id });
 }
-/** Why a write was not sent (a wire written in the file), said where a write the file refused is, until the next
- * press. */
-const refusedHere = scoped<string | null>(null);
-const tsxStateSay = (why: string) => refusedHere.set(why);
+const tsxStateSay = (why: string) => graphSaid.set(why);
 
 /** A frame drawn around the box picked, or at the top left of what is in view. */
 function addFrame(layer: TsxEl, ctl: ViewCtl) {
@@ -313,7 +311,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
         height={size().height}
         onPress={(at) => {
           const w = nearestWire(curves(), at.x, at.y);
-          refusedHere.set(null);
+          graphSaid.set(null);
           pickTsx(w ? { kind: 'wire', layer: id(), from: w.wire.from, to: w.wire.to, port: w.wire.port } : { kind: 'layer', layer: id() });
         }}
       >
@@ -449,7 +447,7 @@ function NodeBox(props: {
         {...move.props}
         onPress={() => {
           if (move.moved()) return;
-          refusedHere.set(null);
+          graphSaid.set(null);
           pickTsx({ kind: 'node', layer: layer(), node: b().id });
           reveal(layer(), b().id);
         }}
@@ -549,11 +547,6 @@ function curveOf(w: Wire, boxes: Map<string, Box>): Curve[] {
   if (!from || !to) return [];
   return [{ wire: w, a: portAt(from, null), b: portAt(to, w.port, w.from), type: from.out }];
 }
-/** The control points of a wire: out to the right of its start, in from the left of its end. */
-function controls(c: { a: { x: number; y: number }; b: { x: number; y: number } }) {
-  const dx = Math.max(40, Math.abs(c.b.x - c.a.x) / 2);
-  return [c.a, { x: c.a.x + dx, y: c.a.y }, { x: c.b.x - dx, y: c.b.y }, c.b] as const;
-}
 function pointOn(c: Curve, t: number) {
   const [p0, p1, p2, p3] = controls(c);
   const u = 1 - t;
@@ -613,73 +606,4 @@ function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick,
     cx.stroke();
   }
   cx.setLineDash([]);
-}
-
-// ---------------------------------------------------------------- the composition's graph
-
-const COMP_W = 200;
-const COMP_H = 56;
-
-function CompView(props: { ctl: ViewCtl }) {
-  const graph = (): CompGraph => compGraph(tsxOpen()!.tree);
-  const at = () => new Map(graph().boxes.map((b) => [b.id, b]));
-  const size = () => extent(graph().boxes.map((b) => ({ x: b.x, y: b.y, h: COMP_ROW })));
-  const curves = () =>
-    graph().wires.flatMap((w) => {
-      const a = at().get(w.from);
-      const b = at().get(w.to);
-      return a && b ? [{ w, a: { x: a.x + COMP_W, y: a.y + COMP_H / 2 }, b: { x: b.x, y: b.y + COMP_H / 2 } }] : [];
-    });
-  return (
-    <Surface ctl={props.ctl} width={size().width} height={size().height} onPress={() => {}}>
-      <Canvas
-        class="absolute inset-0"
-        style={{ pointerEvents: 'none' }}
-        draw={(cx) => {
-          for (const c of curves()) {
-            const [p0, p1, p2, p3] = controls(c);
-            cx.strokeStyle = token('label-pink') as string;
-            cx.lineWidth = 1.75;
-            cx.setLineDash([6, 4]);
-            cx.beginPath();
-            cx.moveTo(p0.x, p0.y);
-            cx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-            cx.stroke();
-          }
-          cx.setLineDash([]);
-        }}
-        testID="graph-comp-wires"
-      />
-      <Each of={curves()} key={(c) => `${c.w.from}-${c.w.to}-${c.w.attr}`}>
-        {(c) => (
-          <View
-            class="absolute"
-            style={{ left: (c().a.x + c().b.x) / 2 - 4, top: (c().a.y + c().b.y) / 2 - 4, width: 8, height: 8, pointerEvents: 'none' }}
-            accessibilityLabel={tr('graph.ref', { from: c().w.from, to: c().w.to, attr: c().w.attr })}
-            testID={`graph-ref-${c().w.from}-${c().w.to}-${c().w.attr}`}
-          />
-        )}
-      </Each>
-      <Each of={graph().boxes} key={(b) => b.id}>
-        {(b) => (
-          <Press
-            onPress={() => {
-              pickTsx({ kind: 'layer', layer: b().id });
-              reveal(b().id);
-            }}
-            accessibilityLabel={`${b().tag} ${b().id}`}
-            class="absolute justify-center gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high px-(--space-3) hover:bg-accent"
-            style={{ left: b().x, top: b().y, width: COMP_W, height: COMP_H }}
-            testID={`graph-layer-${b().id}`}
-          >
-            <View class="flex-row items-center gap-(--space-2)">
-              <Text class={`flex-1 truncate ${LABEL} font-medium text-foreground`}>{b().id}</Text>
-              <Text class={`${SMALL} text-muted-foreground`}>{b().tag}</Text>
-            </View>
-            <Text class={`${SMALL} text-muted-foreground`}>{b().nodes ? tr('preview.tsx_nodes', { n: b().nodes }) : tr('graph.own_picture')}</Text>
-          </Press>
-        )}
-      </Each>
-    </Surface>
-  );
 }

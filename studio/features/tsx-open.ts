@@ -7,7 +7,7 @@ import type { FrameEdit, GraphFile } from '../../core/node-places.ts';
 import { formatOf, type TsxTree } from '../../core/tsx-tree.ts';
 import { op } from '../api';
 import { here, perScope, scoped, scopedComputed, type Win } from '../scope';
-import { CLOSED, step, type LayerEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
+import { CLOSED, step, type TsxEdit, type TsxEvent, type TsxSend, type TsxState } from './tsx-phase';
 
 export const tsxState = scoped<TsxState>(CLOSED);
 
@@ -52,16 +52,20 @@ function send(o: TsxSend, s: Win) {
       (err) => tsxEvent({ type: 'unread', n: o.n, why: why(err) }, s),
     );
   else
-    void op<{ tree: TsxTree; text: string; places?: GraphFile | null }>('write_tsx_nodes', { path: o.path, layer: o.edit.layer, edit: o.edit.edit }, s).then(
+    void op<{ tree: TsxTree; text: string; places?: GraphFile | null }>(
+      'set' in o.edit ? 'set_tsx_attr' : 'write_tsx_nodes',
+      'set' in o.edit ? { path: o.path, ...o.edit.set } : { path: o.path, layer: o.edit.layer, edit: o.edit.edit },
+      s,
+    ).then(
       (r) => tsxEvent({ type: 'written', n: o.n, tree: r.tree, text: r.text, places: r.places }, s),
       (err) => tsxEvent({ type: 'refused', n: o.n, why: why(err) }, s),
     );
 }
 
-/** An edit of a layer's nodes in the file open in front: true once it is written, false once refused (the tab column
- * says why). A slider let go hands this to the preview's untune, so the stage keeps the tuned value until it loads the
- * written one. */
-export function editTsx(edit: LayerEdit, s: Win = here()): Promise<boolean> {
+/** An edit of a layer's nodes, or an attribute of an element (set_tsx_attr: a layer's parent or matte), in the file open
+ * in front: true once it is written, false once refused (the tab column says why). A slider let go hands this to the
+ * preview's untune, so the stage keeps the tuned value until it loads the written one. */
+export function editTsx(edit: TsxEdit, s: Win = here()): Promise<boolean> {
   return new Promise((done) => {
     waiting(s).edits.push(done);
     tsxEvent({ type: 'edit', edit }, s);
