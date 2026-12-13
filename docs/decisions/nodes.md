@@ -72,7 +72,7 @@ timeline row is drawn dashed.
 | Composition  | its import's tag (`<Intro>`) | pixel         | 效果, 变换, its own parameters      | effects                         |
 | Audio        | `Audio`                      | sound         | 音频                                | none in 1.0                     |
 | Adjustment   | an image effect at the top   | none          | that effect's values, `to`          | none (it is the effect)         |
-| Web content  | `Html` (name not fixed)      | pixel         | 效果, 变换, its plugin's parameters | effects                         |
+| Web content  | `Html`                       | pixel         | 效果, 变换, its plugin's parameters | effects                         |
 | Null, Camera | `Null`, `Camera`             | none          | 变换 (a camera: its lens too)       | none                            |
 
 Every layer with a picture has the transform `x`, `y`, `scale`, `rotate`, `opacity` (keyable) and `blend` (choice),
@@ -99,9 +99,9 @@ only its type; `Path` is an outline with no paint, `Vector` paint that is still 
 | `Trim`                      | 1     | `in`: Path, exactly 1                                     | Path; with `stroke` Vector        | `start`, `end`, `offset`, `stroke`?                                         |
 | `Repeat`                    | 1     | `in`: Vector, 1 or more, ordered (stacking in each copy)  | Vector                            | `count` (integer), `gap`, `columns` (integer), `x y`                        |
 | `Row`, `Column`             | 1     | `in`: Vector, 1 or more, ordered (along the axis)         | Vector                            | `gap`, `padding`, `align` (choice), `fill`?                                 |
-| `Emitter`                   | 1     | none                                                      | Points                            | `rate`, `seed` (integer, not keyed), `x y`, `spread`                        |
-| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`, `step` (choice, not keyed)                               |
-| `Instances`                 | 1     | `in`: Points, exactly 1; `of`: Vector, exactly 1          | Vector                            | `scale`                                                                     |
+| `Emitter`                   | 1     | none                                                      | Points                            | `rate`, `seed` (integer, not keyed), `x y`, `angle`, `spread`, `speed`, `life` |
+| `Solver`                    | 1     | `in`: Points, exactly 1                                   | Points                            | `gravity`, `drag`                                                           |
+| `Instances`                 | 1     | `in`: Points, exactly 1; `of`: Vector, exactly 1          | Vector                            | `scale`, `shrink` (not keyed)                                               |
 | `Draw`                      | 2     | `in`: Vectors, 1 or more, ordered (the stacking)          | Pixel                             | none (its list is its order)                                                |
 | `Shader` generator          | 3     | none (first node of a `Layer`)                            | Pixel                             | its declared uniforms                                                       |
 | `Grade`                     | 3     | `in`: Pixel, exactly 1                                    | Pixel                             | `exposure`, `contrast`, `saturation`, `temperature`, `lut` (source)         |
@@ -346,7 +346,16 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
     list. `core/node-edits.ts` writes them, and `engine/explicit.ts` turns their nested form into `in`. Checks: the
     engine tests that each draws as its nested form at three times, and the arity and order lint; the `dots` layer of
     `engine/fixture/source/layers.tsx`; every fixture and example still draws the same frames.
-  - `Emitter`, `Solver`, `Instances`.
+  - `Emitter`, `Solver`, `Instances` (TB6g). An `<Emitter>` makes particles: one born every 1 / `rate` s (`rate` read
+    where it starts), sent from `x y` at its birth at between half and all of `speed` px/s, `spread` degrees about
+    `angle`, living `life` s; `seed` picks the same ones every time. A `<Solver in>` moves them by `gravity` (px/s²,
+    down) and `drag` (1/s), worked out exactly (v' = g − k v), so a frame still depends only on `t` with no steps or
+    checkpoints. An `<Instances in of>` draws the node `of` names at each living particle, which reads its particle's
+    index as `i` (`rand(i)`), smaller as it ages with `shrink`; it is what Draw lists. Particles are drawn only by an
+    Instances: Draw listing an Emitter or a Solver, a Solver or an Instances taking anything else, and an `of` that is
+    particles are `node-type` (`engine/src/format.rs` `particles`; `core/node-edits.ts` `points`). Checks: the engine
+    test that counts the particles living at two times, that one is where it was whichever way the playhead came and
+    under gravity below its straight line, and the lint; `engine/fixture/source/particles.tsx` rendered.
   - The stage-3 nodes inside a layer, which reach the engine's picture passes. `Blur` and `Grade` first (TB6c): each
     takes exactly one picture in `in`, `<Draw>` or the effect before it, written above what takes it, and `<Output>`
     shows `<Draw>` or the last effect of that chain; the engine draws the chain as adjustments of the layer, in order

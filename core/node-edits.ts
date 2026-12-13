@@ -8,9 +8,9 @@
 
 import type { TsxEl } from './tsx-tree.ts';
 
-/** What a node of each kind takes in `in`: its least and most inputs, all Paths, or (`any`) any node, as a copy or a
- * layout takes what is drawn. */
-const TAKES: Record<string, { least: number; most: number; says: string; any?: true }> = {
+/** What a node of each kind takes in `in`: its least and most inputs, all Paths, (`any`) any node that is drawn, as a
+ * copy or a layout takes it, or (`points`) particles, an `<Emitter>`'s or a `<Solver>`'s. */
+const TAKES: Record<string, { least: number; most: number; says: string; any?: true; points?: true }> = {
   Union: { least: 1, most: Infinity, says: 'one or more Paths' },
   Intersect: { least: 1, most: Infinity, says: 'one or more Paths' },
   Xor: { least: 1, most: Infinity, says: 'one or more Paths' },
@@ -19,9 +19,14 @@ const TAKES: Record<string, { least: number; most: number; says: string; any?: t
   Repeat: { least: 1, most: Infinity, says: 'one or more nodes: what each copy draws, in order', any: true },
   Row: { least: 1, most: Infinity, says: 'one or more nodes: what it lays out, in order', any: true },
   Column: { least: 1, most: Infinity, says: 'one or more nodes: what it lays out, in order', any: true },
+  Solver: { least: 1, most: 1, says: 'exactly one set of particles', points: true },
+  Instances: { least: 1, most: 1, says: 'exactly one set of particles', points: true },
 };
+/** The kinds whose output is particles, drawn only by an `<Instances>` (`of` names what it draws at each). */
+const POINTS = new Set(['Emitter', 'Solver']);
+export const isPoints = (kind: string) => POINTS.has(kind);
 /** The kinds whose output is a Path (what a path operation takes), as the engine's `is_path` has them. */
-const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any)]);
+const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any && !TAKES[k]!.points)]);
 const WIRES = new Set(['Draw', 'Output']);
 /** Whether a layer's child is an effect: it takes the picture Draw or another effect makes (`<Blur>`, `<Glow>`,
  * `<Shadow>`, `<Displace>`, a `<Grade>` or a `<Shader>` with `in`), and is written between Draw and Output. */
@@ -32,6 +37,9 @@ export const takesIn = (kind: string) => kind in TAKES;
 /** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
 export const takesAny = (kind: string) => TAKES[kind]?.any === true;
 export const isPath = (kind: string) => PATHS.has(kind);
+/** Whether a node of kind `tag` fits what `k` takes, and what it takes when it does not. */
+const fits = (k: (typeof TAKES)[string], tag: string) => (k.points ? isPoints(tag) : k.any ? !isPoints(tag) : isPath(tag));
+const takesWhat = (k: (typeof TAKES)[string]) => (k.points ? 'particles' : k.any ? 'what is drawn' : 'Paths');
 
 /** The ids an `in` value names: `{ref("a")}` or `{[ref("a"), ref("b")]}`; null when it is written any other way. */
 export function refsOf(src: string | undefined): string[] | null {
@@ -71,9 +79,10 @@ export function graphOf(layer: TsxEl): Graph {
   const effects = layer.children.filter(isEffect);
   return { nodes, takes, draw, output, effects, drawn: (draw && refsOf(draw.attrs.in)) ?? [] };
 }
-/** The nodes that take this one, by `in`, or as a side input: a `<Displace>`'s `map`. */
+/** The nodes that take this one, by `in`, or as a side input: a `<Displace>`'s `map`, an `<Instances>`'s `of`. */
 export const takersOf = (g: Graph, id: string) => [
   ...[...g.takes].filter(([, ins]) => ins.includes(id)).map(([d]) => d),
+  ...g.nodes.filter((n) => n.attrs.of !== undefined && (refsOf(n.attrs.of) ?? []).includes(id)).map((n) => n.id),
   ...g.effects.filter((e) => e.attrs.map !== undefined && (refsOf(e.attrs.map) ?? []).includes(id)).map((e) => e.id),
 ];
 
@@ -158,7 +167,7 @@ export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: R
     for (const s of inputs) {
       const m = g.nodes.find((n) => n.id === s);
       if (!m) return refuse(`\`${s}\` is not a node of layer \`${layer.id}\``);
-      if (!takes.any && !isPath(m.tag)) return refuse(`<${node.tag}> takes Paths; \`${s}\` (<${m.tag}>) is not one`);
+      if (!fits(takes, m.tag)) return refuse(`<${node.tag}> takes ${takesWhat(takes)}; \`${s}\` (<${m.tag}>) is not`);
     }
   } else if (inputs.length) return refuse(`<${node.tag}> takes no inputs`);
   const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
@@ -213,7 +222,7 @@ export function linkNodes(layer: TsxEl, from: string, to: string): Written {
   const k = TAKES[d.tag];
   if (!k) return refuse(`<${d.tag}> \`${to}\` takes no inputs`);
   if (from === to) return refuse('a node does not take itself');
-  if (!k.any && !isPath(s.tag)) return refuse(`\`${to}\` takes Paths; \`${from}\` (<${s.tag}>) is not one`);
+  if (!fits(k, s.tag)) return refuse(`\`${to}\` takes ${takesWhat(k)}; \`${from}\` (<${s.tag}>) is not`);
   if (upstream(g, from).has(to)) return refuse(`\`${from}\` already takes \`${to}\`: the wires would loop`);
   const ins = g.takes.get(to) ?? [];
   if (ins.includes(from)) return refuse(`\`${from}\` is already in \`${to}\``);
@@ -307,7 +316,7 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
     for (const s of ins) {
       const m = g.nodes.find((x) => x.id === s);
       if (!m) out.push(`node-missing: ${n.id} names ${s}`); // N1
-      else if (!k.any && !isPath(m.tag)) out.push(`node-type: ${n.id} takes ${s}`); // N3
+      else if (!fits(k, m.tag)) out.push(`node-type: ${n.id} takes ${s}`); // N3
       else if (at.get(s)! > at.get(n.id)!) out.push(`node-order: ${s} below ${n.id}`); // N2
     }
     if (upstream(g, n.id).has(n.id)) out.push(`node-cycle: ${n.id}`); // N2
