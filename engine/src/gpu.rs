@@ -1290,6 +1290,9 @@ impl Renderer {
             }
             mode => self.draw_outside(prims, mode, true),
         }
+        if let Some(o) = self.outside.as_mut() {
+            o.end_frame();
+        }
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;

@@ -367,6 +367,29 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     A plain page keeps up at 30 fps and nearly at 60. A page that waits (an `onFrame` promise that draws an
     `ImageBitmap`, or a video seeked and waited for at each frame) takes 2 to 3 begin-frames a frame, about 50 ms. So
     it shows every second or third frame at 30 fps, and falls behind at 60.
+- **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
+  default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
+  component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
+  element becomes `<Html src="components/<tag>/index.html" w h param:…>` with no frames:
+  - its props, typed at each frame as the stage types them, are keyed numbers (booleans as 0/1) and colours;
+  - text, arrays and objects are written as JSON text;
+  - a prop that cannot be a parameter and changes keeps the element baked.
+
+  An export with many pages closes a page's browser once it has gone 30 frames unasked. 104 open browsers ran
+  Chromium out of shared images. A/B on the Mac (2026-12-14, M2 Pro), against the stage's own stills:
+
+  | 云窗 kumomado-launch (104 elements, 2760 frames at 1080p60) | baked (stage stills)  | live (CEF)            |
+  | ----------------------------------------------------------- | --------------------- | --------------------- |
+  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 28.6 / 32.1 / 32.1 dB |
+  | convert                                                     | 21.7 min (the bake)   | 3.4 s                 |
+  | export (H.264, hardware)                                    | 38 s                  | 24.8 min              |
+  | first export in all                                         | 22.4 min              | 24.8 min              |
+  | disk                                                        | 615 MB of frames      | 1.2 MB of pages       |
+
+  Live is less close to the stage. At 518 most of the gap is on horizontal edges, which suggests a sub-pixel vertical
+  offset of the page's picture; this is not checked yet. It costs as much for the first export, and every export
+  after that pays it again, where a bake is reused. So baked stays the default. kiko-promo-film draws no component as
+  a page in either mode: the converter translates all of its components, so both conversions are the same file.
 
 ## The minimal core
 
