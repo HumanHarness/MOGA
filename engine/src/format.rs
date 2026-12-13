@@ -3596,6 +3596,7 @@ pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Outp
         read,
         done: HashMap::new(),
         chain: vec![],
+        pages_said: std::collections::HashSet::new(),
         root,
         packages,
     });
@@ -3627,6 +3628,8 @@ struct Project<'r> {
     done: HashMap<String, Option<Arc<Component>>>,
     /// the files being compiled, outermost first: an import of one of them is a cycle
     chain: Vec<String>,
+    /// the pages of `Html` elements whose own issues were said: each once, however many elements use it
+    pages_said: std::collections::HashSet<String>,
     /// the project's folder (where its moga.json is; the entry's folder when none is found), "" for the current one
     root: String,
     /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
@@ -3965,6 +3968,164 @@ impl Compiler<'_, '_> {
         d.param = param.map(str::to_owned);
         d.suggestion = suggestion;
         self.out.diagnostics.push(d);
+    }
+
+    /// An `Html` element against its page (docs/decisions/html-pages.md): the page at `src` (a project path, or a folder
+    /// with an `index.html`) is read through the project's reader, its block's parameters taken (`html_page.rs`), and
+    /// each `param:<name>` checked: a name the page does not declare is `html/param-unknown`, a literal that is not of
+    /// the declared type (or is outside its min and max) `html/param-type`; an expression or keyframes are checked by
+    /// what they give, at render. What is wrong in the page itself (its block, a network load, a real-time clock) is
+    /// said against the page's own file, once per page. A page that cannot be read (no such file, or a source compiled
+    /// on its own, with no project to read from) is not checked here.
+    fn page_check(&mut self, el: &JSXElement, id: &str) {
+        use crate::html_page::{self, ParamValue};
+        let attrs: Vec<&JSXAttribute> = el
+            .opening_element
+            .attributes
+            .iter()
+            .filter_map(|i| match i {
+                JSXAttributeItem::Attribute(a) => Some(&**a),
+                _ => None,
+            })
+            .collect();
+        let literal = |a: &JSXAttribute| -> Option<ParamValue> {
+            match &a.value {
+                Some(JSXAttributeValue::StringLiteral(l)) => {
+                    Some(ParamValue::Text(l.value.as_str().unwrap_or("").to_owned()))
+                }
+                Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                    match c.expression.as_expression().map(unparen) {
+                        Some(Expression::StringLiteral(l)) => {
+                            Some(ParamValue::Text(l.value.as_str().unwrap_or("").to_owned()))
+                        }
+                        Some(Expression::NumericLiteral(n)) => Some(ParamValue::Num(n.value)),
+                        Some(Expression::UnaryExpression(u))
+                            if u.operator == UnaryOperator::UnaryNegation =>
+                        {
+                            match unparen(&u.argument) {
+                                Expression::NumericLiteral(n) => Some(ParamValue::Num(-n.value)),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        };
+        let Some(src) =
+            attrs
+                .iter()
+                .find(|a| attr_name(a) == "src")
+                .and_then(|a| match literal(a) {
+                    Some(ParamValue::Text(t)) => Some(t),
+                    _ => None,
+                })
+        else {
+            return;
+        };
+        if src.contains("://") || src.starts_with("data:") {
+            return;
+        }
+        let (root, read) = {
+            let p = self.project.borrow();
+            (p.root.clone(), p.read)
+        };
+        let path = resolve(
+            &format!("{root}{}x", if root.is_empty() { "" } else { "/" }),
+            &src,
+        );
+        let index = format!("{}/index.html", path.trim_end_matches('/'));
+        let Some((page_path, page)) = read(&path)
+            .map(|t| (path.clone(), t))
+            .or_else(|| read(&index).map(|t| (index, t)))
+        else {
+            return;
+        };
+        let declared = html_page::page_params(&page);
+        // the page's own issues, against its file, once per page
+        if self
+            .project
+            .borrow_mut()
+            .pages_said
+            .insert(page_path.clone())
+        {
+            let starts = line_starts(&page);
+            let at = |o: usize| -> (u32, u32) {
+                let o = o.min(page.len()) as u32;
+                let i = starts.partition_point(|s| *s <= o).saturating_sub(1);
+                (i as u32 + 1, o - starts[i] + 1)
+            };
+            let mut issues = declared.issues.clone();
+            for i in html_page::page_issues(&page) {
+                if !issues.contains(&i) {
+                    issues.push(i);
+                }
+            }
+            for i in issues {
+                let (line, column) = at(i.span.0);
+                let (end_line, end_column) = at(i.span.1);
+                self.out.diagnostics.push(Diagnostic {
+                    file: Some(page_path.clone()),
+                    severity: match i.severity {
+                        html_page::Severity::Error => Severity::Error,
+                        // a review is said, never refused: a warning
+                        html_page::Severity::Warn | html_page::Severity::Review => {
+                            Severity::Warning
+                        }
+                    },
+                    code: i.code,
+                    message: i.message,
+                    line,
+                    column,
+                    end_line,
+                    end_column,
+                    element: Some(id.to_owned()),
+                    param: None,
+                    expected: None,
+                    suggestion: (!i.fix.is_empty()).then_some(i.fix),
+                    fix: None,
+                });
+            }
+        }
+        let names: Vec<&str> = declared.params.keys().map(String::as_str).collect();
+        for a in &attrs {
+            let full = attr_name(a);
+            let Some(name) = full.strip_prefix("param:") else {
+                continue;
+            };
+            let Some(p) = declared.params.get(name) else {
+                let message = if names.is_empty() {
+                    format!(
+                        "the page {page_path} declares no parameters, so {full} is not passed to it"
+                    )
+                } else {
+                    format!(
+                        "the page {page_path} declares no parameter `{name}`, so it is not passed to it"
+                    )
+                };
+                let suggestion =
+                    closest(name, &names)
+                        .map(|n| format!("param:{n}"))
+                        .or_else(|| {
+                            (!names.is_empty()).then(|| format!("one of: {}", names.join(", ")))
+                        });
+                self.error(
+                    "html/param-unknown",
+                    &message,
+                    a.span,
+                    Some(id),
+                    Some(&full),
+                    suggestion,
+                );
+                continue;
+            };
+            if let Some(v) = literal(a)
+                && let Some(why) = html_page::param_value_issue(name, p, &v)
+            {
+                self.error("html/param-type", &why, a.span, Some(id), Some(&full), None);
+            }
+        }
     }
 
     /// `import Badge from "./badge.tsx"`: each import compiled (once per project) and named for this file's elements.
@@ -4788,6 +4949,9 @@ impl Compiler<'_, '_> {
         };
         let (id, mut props) = self.attrs(el, Some(kind), &[]);
         let id = id.unwrap_or_default();
+        if kind == Kind::Html {
+            self.page_check(el, &id);
+        }
         if is_effect(kind, el) {
             self.effect_in(el, &tag, &id);
         }
@@ -11123,6 +11287,134 @@ void main() {
 }`}
   />
 );"##;
+
+    const PAGE: &str = r##"<!doctype html>
+<html><head>
+<script type="application/moga+json">
+{ "params": {
+  "color": { "type": "color", "default": "#6750a4" },
+  "size": { "type": "number", "default": 40, "min": 0, "max": 160 },
+  "label": { "type": "string", "default": "Hello" }
+} }
+</script>
+</head><body><script>const w = new Worker('w.js');</script></body></html>
+"##;
+
+    fn with_page(attrs: &str) -> Output {
+        let main = format!(
+            "export default (\n  <Composition id=\"p\" width={{320}} height={{180}} fps={{30}} duration={{1}}>\n    <Html id=\"a\" w={{320}} h={{180}} src=\"pages/knot.html\" {attrs} />\n    <Html id=\"b\" w={{320}} h={{180}} src=\"pages/knot\" />\n  </Composition>\n);\n"
+        );
+        let files: HashMap<&str, String> = HashMap::from([
+            ("pages/knot.html", PAGE.to_owned()),
+            ("pages/knot/index.html", PAGE.to_owned()),
+            ("main.tsx", main),
+        ]);
+        compile_files("main.tsx", &|p: &str| files.get(p).cloned())
+    }
+    fn page_codes(o: &Output, file: &str) -> Vec<(&'static str, Option<String>)> {
+        o.diagnostics
+            .iter()
+            // the entry's own diagnostics carry no file
+            .filter(|d| d.file.as_deref().unwrap_or("main.tsx") == file)
+            .map(|d| (d.code, d.param.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_page_parameter_the_page_declares_and_of_its_type_says_nothing() {
+        let o = with_page(
+            r#"param:color="{md.sys.color.primary}" param:size={120} param:label="Hi" param:speed={(t) => t}"#
+                .replace("param:speed={(t) => t}", "")
+                .as_str(),
+        );
+        assert!(page_codes(&o, "main.tsx").is_empty(), "{:?}", o.diagnostics);
+    }
+
+    #[test]
+    fn a_page_parameter_the_page_does_not_declare_is_named_with_the_nearest() {
+        let o = with_page(r##"param:colour="#ff0000""##);
+        let d = o
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "html/param-unknown")
+            .expect("html/param-unknown");
+        assert_eq!(d.severity, Severity::Error);
+        assert_eq!(d.param.as_deref(), Some("param:colour"));
+        assert_eq!(d.suggestion.as_deref(), Some("param:color"));
+        assert_eq!(d.element.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_literal_not_of_the_declared_type_or_out_of_range_is_said() {
+        let o = with_page(r#"param:size="big" param:color={12} param:label={3} param:size2={1}"#);
+        let mine = page_codes(&o, "main.tsx");
+        assert!(
+            mine.contains(&("html/param-type", Some("param:size".into()))),
+            "{mine:?}"
+        );
+        assert!(
+            mine.contains(&("html/param-type", Some("param:color".into()))),
+            "{mine:?}"
+        );
+        assert!(
+            mine.contains(&("html/param-type", Some("param:label".into()))),
+            "{mine:?}"
+        );
+        assert!(
+            mine.contains(&("html/param-unknown", Some("param:size2".into()))),
+            "{mine:?}"
+        );
+        let o = with_page("param:size={200}");
+        let d = o
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "html/param-type")
+            .expect("above its max");
+        assert!(d.message.contains("max"), "{}", d.message);
+        // an expression or keyframes are checked by what they give, at render
+        let o = with_page(
+            "param:size={(t) => t * 400} param:color={[{ at: 0, value: '#ff0000' }, { at: 1, value: '#0000ff' }]}",
+        );
+        assert!(page_codes(&o, "main.tsx").is_empty(), "{:?}", o.diagnostics);
+    }
+
+    #[test]
+    fn a_pages_own_issues_are_said_against_its_file_once() {
+        let o = with_page("");
+        let page = page_codes(&o, "pages/knot.html");
+        assert!(
+            page.iter().any(|(c, _)| *c == "html/clock"),
+            "{:?}",
+            o.diagnostics
+        );
+        // the second element reads the same page through its folder's index.html: said there, once
+        let n = |f: &str| {
+            page_codes(&o, f)
+                .iter()
+                .filter(|(c, _)| *c == "html/clock")
+                .count()
+        };
+        assert_eq!(n("pages/knot.html"), 1);
+        assert_eq!(n("pages/knot/index.html"), 1);
+        let d = o
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "html/clock")
+            .unwrap();
+        assert!(d.line >= 9, "line {} in the page", d.line);
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_read_is_not_checked() {
+        let o = compile(
+            "export default (\n  <Composition id=\"p\" width={320} height={180} fps={30} duration={1}>\n    <Html id=\"a\" w={320} h={180} src=\"pages/none.html\" param:any={1} />\n  </Composition>\n);\n",
+        );
+        assert!(
+            !o.diagnostics.iter().any(|d| d.code.starts_with("html/")),
+            "{:?}",
+            o.diagnostics
+        );
+    }
 
     fn with_tint(effects: &str, out: &str) -> Output {
         let main = format!(

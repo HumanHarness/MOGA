@@ -160,8 +160,14 @@ projects, SVG, Lottie. A page enters as one element, `<Html src="…" w h />`, t
 its source is opaque to the converter and to lint, its other attributes are parameters passed through to the plugin,
 and it has the transform, effects and timing of any pixel layer. Each frame the engine asks the plugin for a texture at
 `t`, the size and scale, those parameters, the colour space it wants and whether it is a preview or an export
-([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). Checking stops at the element: its id, its
-`src` as a project path, its parameters as literals or expressions of `t`. Until the plugin draws live, the engine
+([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). A parameter is an attribute `param:<name>`, and
+the page declares the ones it reads in its `application/moga+json` block ([html-pages.md](html-pages.md)). Checking
+reads the page without running it (`engine/src/html_page.rs`) where the checker reads files (`moga check`,
+`check_source`, an operation writing a file; a source compiled on its own has no page to read): a name the page does
+not declare is `html/param-unknown`, a literal not of its type or outside its range `html/param-type`, each with the
+nearest name; an expression or keyframes are checked by what they give. What is wrong in the page itself (its block,
+a network load, a real-time clock) is said against the page's file, once per page (`html/block`, `html/network`,
+`html/clock`). Until the plugin draws live, the engine
 shows the frames the outside renderer baked for it: `frames` names them with `{n}` for the frame number (five digits),
 and at the element's own time it shows frame n as a picture (`engine/src/format.rs` `Kind::Html`).
 
@@ -578,6 +584,5 @@ phone stay under one frame (16 ms) for a 50 KB file.
 - **Producing a web component** (the [motion spec](../motion-spec.md) contract) from a 1.0 component, so the shadcn
   registry and `@moga/player` keep working: the engine's Wasm drawing into a canvas inside the element is the
   likely way.
-- **How a web-content element's parameters are declared to the panels** (its name is `Html`).
 - **A keyframe's own identity**: today one attribute's keyframes are one value; two people adding different keyframes
   to one attribute at once keep the later list. Ids per keyframe would keep both, at the cost of an id on every key.
