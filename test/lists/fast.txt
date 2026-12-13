@@ -251,6 +251,7 @@ test/room-share.test.ts
 test/rpc-child.test.ts
 test/said-clusters.test.ts
 test/sample-package.test.ts
+test/sample-points.test.ts
 test/sampler.test.ts
 test/scene-ci.test.ts
 test/search-words.test.ts
