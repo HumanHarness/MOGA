@@ -64,6 +64,12 @@ export function TsxNodes() {
             <Text class={`${SMALL} text-destructive`}>{tr('preview.tsx_refused', { why: s().refused ?? '' })}</Text>
           </View>
         </If>
+        {/* a file read with no <Layer> (elements drawn straight in the composition) says so: its rows are not nodes */}
+        <If when={s().phase === 'ready' && !layersOf(s().tree?.root ?? []).length}>
+          <Text class={`px-(--space-3) ${SMALL} text-muted-foreground`} testID="tsx-no-layers">
+            {tr('preview.tsx_no_layers')}
+          </Text>
+        </If>
         <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="tsx-rows">
           <Each of={layersOf(s().tree?.root ?? [])} key={(l: TsxEl) => l.id}>
             {(l: () => TsxEl) => <LayerRow layer={l()} />}
