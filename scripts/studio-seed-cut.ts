@@ -1,0 +1,44 @@
+// `cut`, the seed's track composition (scripts/studio-seed.ts --tracks): two shots one after the other on track 1 and a
+// title over the first on track 2, for the timeline's track drags (studio/test/timeline-move-track.test.tsx); on track 3
+// a stretch of teaser, a clip that plays a source, for the slip (studio/test/timeline-slip.test.tsx).
+export function cut(L: (zh: string, english: string) => string) {
+  const shot = (id: string, start: number, end: number, fill: string) => ({
+    id,
+    type: 'shape',
+    track: 'v1',
+    start,
+    end,
+    props: { x: 960, y: 540, w: 1920, h: 1080, fill },
+  });
+  return {
+    version: 2,
+    timeline: 'tracks',
+    meta: { title: L('剪辑', 'Cut'), width: 1920, height: 1080, fps: 30, duration: 6, background: '{md.sys.color.surface}' },
+    tracks: [{ id: 'v1' }, { id: 'v2' }, { id: 'v3' }],
+    elements: [
+      shot('shot-a', 0, 3, '{md.sys.color.primary-container}'),
+      shot('shot-b', 3, 6, '{md.sys.color.tertiary-container}'),
+      {
+        id: 'title',
+        type: 'text',
+        track: 'v2',
+        start: 0.5,
+        end: 2.5,
+        props: { text: L('标题', 'Title'), x: 960, y: 540, fontSize: 140, color: '{md.sys.color.on-primary-container}' },
+      },
+      { id: 'nest', type: 'composition', track: 'v3', start: 3.5, end: 5.5, props: { composition: 'teaser', in: 1 } },
+    ],
+  };
+}
+
+// `street`, a track composition with a street shot on it, a video whose sound is turned off or split off onto a track
+// under it (studio/test/timeline-clip-sound.test.tsx).
+export function street(L: (zh: string, english: string) => string) {
+  return {
+    version: 2,
+    timeline: 'tracks',
+    meta: { title: L('街景', 'Street'), width: 1920, height: 1080, fps: 30, duration: 4, background: '{md.sys.color.surface}' },
+    tracks: [{ id: 'v1' }],
+    elements: [{ id: 'street', type: 'video', track: 'v1', start: 0, end: 3, props: { src: 'media:street', in: 0, x: 960, y: 540, w: 1920, h: 1080 } }],
+  };
+}

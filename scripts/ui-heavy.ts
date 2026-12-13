@@ -8,6 +8,7 @@
 //           elements the stage holds
 //   play    the poster played for 6 s: frames the Studio drew a second, frames the stage painted a second (stageFps),
 //           the worst frame, memory after
+// Times past their ceilings fail only on CI or a hardware GPU (scripts/ui-perf/machine.ts); counts fail anywhere.
 // Needs ffmpeg (the picture and the poster script) and a web build.
 //   pnpm web:build && node scripts/ui-heavy.ts [--browser chromium|ipad] [--keep <dir>]
 // --keep leaves the project there. The web version runs only the components built with it (web/vite.config.ts, by
@@ -16,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { judge, machine, type Machine } from './ui-perf/machine.ts';
 import { REPO, UI_PERF, frameGaps, launch, openStudio, serve, type Engine } from './ui-perf/studio.ts';
 
 const arg = (k: string, d: string) => {
@@ -45,6 +47,9 @@ console.log(`ui-heavy: ${engine}, a poster of ${shapes} shapes, checkout ${revis
 
 const results: Record<string, Record<string, number>> = {};
 const failed: string[] = [];
+/** times past their ceilings on a machine they are not held to (scripts/ui-perf/machine.ts) */
+const slow: string[] = [];
+let host: Machine | undefined;
 type FrameSample = { frame: number; drawMs: number; nextFrameMs: number; totalMs: number };
 let frameSamples: FrameSample[] = [];
 const report = (scenario: string, m: Record<string, number>) => {
@@ -53,9 +58,9 @@ const report = (scenario: string, m: Record<string, number>) => {
     const l = limits[scenario]?.[k];
     let mark = '';
     if (l) {
-      const bad = (l.max != null && v > l.max) || (l.min != null && v < l.min);
-      mark = `${bad ? 'FAIL' : 'ok'} (${l.max != null ? `≤ ${l.max}` : `≥ ${l.min}`})`;
-      if (bad) failed.push(`${scenario}.${k} = ${v} ${mark.slice(5)}`);
+      const { verdict, bound } = judge(k, v, l, host);
+      mark = `${verdict === 'ok' ? 'ok' : verdict.toUpperCase()} (${bound})`;
+      if (verdict !== 'ok') (verdict === 'fail' ? failed : slow).push(`${scenario}.${k} = ${v} (${bound})`);
     }
     console.log(`  ${scenario.padEnd(6)} ${k.padEnd(16)} ${String(v).padStart(8)}  ${mark}`);
   }
@@ -64,6 +69,7 @@ const report = (scenario: string, m: Record<string, number>) => {
 const { base, server } = await serve(path.resolve(REPO, arg('--dist', 'web/dist')));
 const browser = await launch(engine);
 try {
+  host = await machine(browser);
   const t0 = Date.now();
   const s = await openStudio(browser, base, { engine, project: dir, composition: 'poster' });
   const page = s.page;
@@ -125,7 +131,8 @@ try {
 }
 const out = path.join(REPO, 'out/ui-heavy', `${engine}.json`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, JSON.stringify({ revision, engine, shapes, results, frameSamples, failed }, null, 2));
+fs.writeFileSync(out, JSON.stringify({ revision, engine, machine: host, shapes, results, frameSamples, failed, slow }, null, 2));
+if (slow.length) console.log(`\nSLOW (not failed: ${host?.why}):\n  ${slow.join('\n  ')}`);
 console.log(failed.length ? `\nFAIL:\n  ${failed.join('\n  ')}` : '\nok: within bench/ui-perf.json heavy');
 console.log(`numbers: ${path.relative(REPO, out)}`);
 process.exit(failed.length ? 1 : 0);

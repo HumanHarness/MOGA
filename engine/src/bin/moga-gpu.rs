@@ -659,6 +659,12 @@ fn unexact_check(
         }
     }
     outside_done(gpu)?;
+    if let Some(o) = &gpu.outside {
+        eprintln!(
+            "moga-gpu: html: pages loaded again to go back in time: {}",
+            o.reloads()
+        );
+    }
     if differ.is_empty() {
         eprintln!(
             "moga-gpu: html/unexact: {} frames the same in either order",

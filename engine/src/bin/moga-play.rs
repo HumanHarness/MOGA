@@ -3,6 +3,14 @@
 //!
 //!   moga-play --source engine/fixture/source/poster.tsx [--seconds 10] [--vsync] [--no-device-fonts] [--hdr]
 //!   moga-play --baked frames.txt --width 3840 --height 2160 --fps 30 [--report frames.jsonl] …
+//!   moga-play --source engine/fixture/outside/pages.tsx --outside cef --vsync [--window-scale 1]
+//!
+//! `--outside cef` (a macOS build with `--features cef`) draws `<Html>` pages with no baked frames live, through the
+//! CEF outside renderer in its preview mode: each frame gives the film's pages, together, half the frame interval
+//! (`Mode::Preview`); a page that is late or still loading keeps the picture it had (`Got::Stale`), so the player never
+//! waits on one; one that is late but moving on shows the newest frame it finished (`Got::Behind`). The summary then
+//! counts the film's frames shown, while due, with every page at its time (`pagesFresh`), and those only ever shown
+//! with a page's picture from an earlier frame (`pagesStale`).
 //!
 //! `--baked` plays the Studio's baked preview frames (one `.rgba.z` file a line, in the film's order) as a clip filling
 //! the frame, read ahead on several threads as a preview reads video (media::Pace::Live). `--report` writes a line a
@@ -40,6 +48,21 @@ struct Run {
 
 struct App {
     comp: Comp,
+    /// the outside renderer, until the window's renderer takes it
+    outside: Option<Box<dyn moga_gpu::outside::OutsideRenderer>>,
+    /// the film's frames shown (each once, when first due): every page fresh, or a page kept from before
+    pages_fresh: usize,
+    pages_stale: usize,
+    last_due: Option<usize>,
+    due_fresh: bool,
+    /// whether each page of the frame due was fresh at some draw; and, by page, its frames fresh and stale
+    due_pages: std::collections::BTreeMap<String, bool>,
+    by_page: std::collections::BTreeMap<String, [usize; 2]>,
+    page_reloads: Option<usize>,
+    /// frames sampled but not drawn: the system gave no surface (the window hidden, the display asleep)
+    unpresented: usize,
+    /// the window's size against the composition's (0.5: a 4K one fits a screen)
+    window_scale: f64,
     painter: Painter,
     seconds: f64,
     vsync: bool,
@@ -101,16 +124,26 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
+
+    // CEF shuts down while the event loop still runs: after it, the system's callbacks would find no loop
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if let Some(r) = &mut self.run
+            && let Some(o) = r.gpu.outside.take()
+        {
+            self.page_reloads = Some(o.reloads());
+        }
+    }
 }
 
 impl App {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<Run, String> {
-        // the composition at half size, so a 4K one fits a screen; the surface is drawn at the window's pixels
+        // the composition at half size unless asked, so a 4K one fits a screen; the surface is drawn at the window's
+        // pixels
         let attrs = Window::default_attributes()
             .with_title(format!("moga-play: {}", self.comp.id))
             .with_inner_size(LogicalSize::new(
-                self.comp.width / 2.0,
-                self.comp.height / 2.0,
+                self.comp.width * self.window_scale,
+                self.comp.height * self.window_scale,
             ));
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         let instance =
@@ -165,6 +198,7 @@ impl App {
                 if wide {
                     gpu.output = moga_gpu::colour::Output::ExtendedLinear;
                 }
+                gpu.outside = self.outside.take();
                 gpu
             },
             adapter: format!(
@@ -172,6 +206,18 @@ impl App {
                 info.name, info.backend, present_mode
             ),
         })
+    }
+
+    /// Counts the film frame last due as shown fresh or stale, as a whole and page by page.
+    fn settle_due(&mut self) {
+        settle(
+            self.last_due,
+            self.due_fresh,
+            &self.due_pages,
+            &mut self.pages_fresh,
+            &mut self.pages_stale,
+            &mut self.by_page,
+        );
     }
 
     fn draw(&mut self) -> Result<(), String> {
@@ -244,6 +290,16 @@ impl App {
         if shown.is_some_and(|s| s < due) {
             self.held += 1;
         }
+        // the film's pages share half a frame interval: a page not drawn by then keeps its picture
+        if !prims.outside.is_empty() {
+            let interval = 1.0 / self.comp.fps.max(1.0);
+            r.gpu.outside_mode = moga_gpu::outside::Mode::Preview {
+                budget: std::time::Duration::from_secs_f64(
+                    PAGE_SHARE * interval / prims.outside.len() as f64,
+                ),
+            };
+        }
+        let stale_before = r.gpu.outside_stale + r.gpu.outside_behind;
         let texture = match r.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
@@ -251,13 +307,38 @@ impl App {
                 r.surface.configure(&r.gpu.device, &r.config);
                 return Ok(());
             }
-            _ => return Ok(()),
+            _ => {
+                self.unpresented += 1;
+                return Ok(());
+            }
         };
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let encode = Instant::now();
         r.gpu.draw(&prims, &view);
+        // a film frame counts as fresh when, at some draw while it was due, every page was at its time
+        if !prims.outside.is_empty() {
+            let fresh = r.gpu.outside_stale + r.gpu.outside_behind == stale_before;
+            if self.last_due != Some(due) {
+                settle(
+                    self.last_due,
+                    self.due_fresh,
+                    &self.due_pages,
+                    &mut self.pages_fresh,
+                    &mut self.pages_stale,
+                    &mut self.by_page,
+                );
+                self.last_due = Some(due);
+                self.due_fresh = false;
+                self.due_pages.clear();
+            }
+            self.due_fresh |= fresh;
+            for (src, got) in &r.gpu.outside_got {
+                *self.due_pages.entry(src.clone()).or_default() |=
+                    *got == moga_gpu::outside::Got::Fresh;
+            }
+        }
         if let Some(out) = &mut self.report {
             use std::io::Write;
             let read = self.painter.media.as_ref().and_then(|m| m.read_ms(BAKED));
@@ -276,9 +357,34 @@ impl App {
     }
 }
 
+/// Counts a film frame that was due as shown fresh (every page at its time at some draw) or stale, and each page's.
+fn settle(
+    due: Option<usize>,
+    fresh: bool,
+    pages: &std::collections::BTreeMap<String, bool>,
+    all: &mut usize,
+    stale: &mut usize,
+    by_page: &mut std::collections::BTreeMap<String, [usize; 2]>,
+) {
+    if due.is_none() {
+        return;
+    }
+    if fresh {
+        *all += 1;
+    } else {
+        *stale += 1;
+    }
+    for (src, f) in pages {
+        by_page.entry(src.clone()).or_default()[!*f as usize] += 1;
+    }
+}
+
 /// How far ahead, in seconds, the clips a film will show are read: more than a seek takes (up to about 250 ms with
 /// Media Foundation).
 const PREROLL: f64 = 0.5;
+
+/// The share of a frame interval the film's pages may take together, in a preview with `--outside cef`.
+const PAGE_SHARE: f64 = 0.5;
 
 /// The src the baked frames are drawn from.
 const BAKED: &str = "baked:frames";
@@ -293,6 +399,11 @@ fn pct(v: &[f64], p: f64) -> f64 {
 }
 
 fn main() {
+    // CEF starts its own processes as this executable again
+    #[cfg(all(feature = "cef", target_os = "macos"))]
+    if let Some(code) = moga_gpu::outside::cef::subprocess() {
+        std::process::exit(code);
+    }
     if let Err(e) = run() {
         eprintln!("moga-play: {e}");
         std::process::exit(1);
@@ -304,6 +415,8 @@ fn run() -> Result<(), String> {
     let (mut source, mut seconds, mut vsync, mut device_fonts) =
         (None::<String>, 10.0, false, true);
     let mut hdr = false;
+    let mut outside = None::<String>;
+    let mut window_scale = 0.5;
     let (mut baked, mut width, mut height, mut fps, mut report) =
         (None::<String>, 1920u32, 1080u32, 30.0f64, None::<String>);
     let num = |v: Option<String>, a: &str| {
@@ -321,6 +434,8 @@ fn run() -> Result<(), String> {
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0),
             "--vsync" => vsync = true,
             "--hdr" => hdr = true,
+            "--outside" => outside = args.next(),
+            "--window-scale" => window_scale = num(args.next(), &a)?,
             "--no-device-fonts" => device_fonts = false,
             _ => return Err(format!("unknown argument {a}")),
         }
@@ -406,11 +521,36 @@ fn run() -> Result<(), String> {
         moga_gpu::fonts::add_used(&mut painter, &faces, &comp.chars())?;
     }
 
+    let outside: Option<Box<dyn moga_gpu::outside::OutsideRenderer>> = match outside.as_deref() {
+        None => None,
+        #[cfg(all(feature = "cef", target_os = "macos"))]
+        Some("cef") => Some(Box::new(moga_gpu::outside::cef::Cef::new(
+            std::path::Path::new(&source)
+                .parent()
+                .unwrap_or(std::path::Path::new(".")),
+        )?)),
+        Some(other) => {
+            return Err(format!(
+                "--outside {other}: this moga-play has no such renderer (cef needs a macOS build with --features cef)"
+            ));
+        }
+    };
+
     let el = EventLoop::new().map_err(|e| e.to_string())?;
     el.set_control_flow(ControlFlow::Poll);
     let mut app = App {
         clips: comp.has_clips(),
         comp,
+        outside,
+        pages_fresh: 0,
+        pages_stale: 0,
+        last_due: None,
+        due_fresh: false,
+        due_pages: Default::default(),
+        by_page: Default::default(),
+        page_reloads: None,
+        unpresented: 0,
+        window_scale,
         painter,
         seconds,
         vsync,
@@ -433,7 +573,14 @@ fn run() -> Result<(), String> {
     if let Some(e) = app.error {
         return Err(e);
     }
-    let r = app.run.as_ref().ok_or("no window")?;
+    app.settle_due();
+    app.last_due = None;
+    let r = app.run.as_mut().ok_or("no window")?;
+    let mut page_errors = std::mem::take(&mut r.gpu.outside_errors);
+    let errors = page_errors.len();
+    page_errors.dedup();
+    page_errors.truncate(5);
+    let seconds = app.start.map(|s| s.elapsed().as_secs_f64()).unwrap_or(1.0);
     let summary = serde_json::json!({
         "adapter": r.adapter,
         "size": [r.config.width, r.config.height],
@@ -446,6 +593,13 @@ fn run() -> Result<(), String> {
         "framesHeld": app.held,
         "readMs": app.painter.media.as_ref().and_then(|m| m.read_ms(BAKED)).map(|r| r.0),
         "readThreads": app.painter.media.as_ref().and_then(|m| m.read_ms(BAKED)).map(|r| r.1),
+        "unpresented": app.unpresented,
+        "pagesFresh": app.pages_fresh,
+        "pagesStale": app.pages_stale,
+        "pageFramesPerSecond": app.pages_fresh as f64 / seconds,
+        "pageRequests": { "fresh": r.gpu.outside_fresh, "behind": r.gpu.outside_behind, "stale": r.gpu.outside_stale, "errors": errors, "first": page_errors },
+        "pageReloads": app.page_reloads,
+        "byPage": app.by_page.iter().map(|(k, v)| (k.clone(), serde_json::json!({ "fresh": v[0], "stale": v[1] }))).collect::<serde_json::Map<_, _>>(),
     });
     println!("{summary}");
     Ok(())

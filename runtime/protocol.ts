@@ -53,8 +53,9 @@ export type Stage = {
   readonly tally: { frames: number; painted: number; still: number };
   /** What each element cost since costs(true) (runtime/diag.ts costs); costs(false) stops counting. */
   costs(on?: boolean): Record<string, ElementCost>;
-  /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
-  play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
+  /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time (and whether the page painted
+   * it itself, not from a baked picture), then null at the end. */
+  play(t: number, onFrame?: (t: number | null, live?: boolean) => void): Promise<void>;
   /** Stops playing and returns the time of the frame on screen. */
   pause(): number;
   /**

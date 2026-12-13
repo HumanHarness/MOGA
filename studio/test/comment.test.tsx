@@ -3,6 +3,7 @@
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -28,7 +29,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('c');
     // the selection toolbar takes it at once, its words ready; its chip says what it is about: this film (the frame is
     // the range bar's)
+    await openWords(app, 5000);
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
+    await openWords(app, 3000);
     await app.waitFor('id:toolbar-picked', { timeout: 3000 });
     expect(app.shows('id:level-composition')).toBe(true);
     expect(app.shows('id:toolbar-range')).toBe(true);

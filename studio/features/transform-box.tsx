@@ -1,0 +1,168 @@
+// The transform box on the frame (docs/decisions/timeline.md §7.19), as in After Effects: the picked elements' boxes as drawn,
+// with eight scale handles and the anchor. A drag on an element moves it (snapping to the frame's edges and centre and
+// to the other elements'), on a handle scales it (Alt: from the centre), just outside a corner turns it (Shift: 15°), on
+// the anchor with ⌘ or Ctrl held moves the anchor alone; several picked elements share one box. While dragging, the stage draws the change
+// (tuned, not written); on release it is written in one change (transform_elements), one undo. The boxes come from the
+// renderer (core/preview-boxes.ts): the WebView stage's today, the wgpu engine's later; the gestures are core/transform-gesture.ts.
+import { Canvas, token, untracked } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import type { PreviewBox, PreviewBoxes, Pt, Quad } from '../../core/preview-boxes.ts';
+import { anchorAt, changed, dragTo, grab, handleBox, handles, type Grab, type Guide } from '../../core/transform-gesture.ts';
+import { here, scoped } from '../scope';
+import { composition, playhead, selection, timeline } from '../store';
+import type { Point } from '../ui/spot';
+import { picksOf } from './feedback';
+import { cancelTransform, dropTransform, holdTransform, transformShown, type TransformDrag } from './held-transform';
+import { DRAG_SLOP } from './double-press';
+import { drawn, followed, pickAt } from './preview-stage';
+import { rows } from './timeline-rows';
+import { pathCancel, pathMove, pathPress, pathRelease } from './motion-path';
+
+/** A handle's size and its reach (screen points). */
+const HANDLE = 8;
+const REACH = 7;
+
+/** The WebView stage as a preview renderer: the boxes it follows on the frame shown, and what is under a point. */
+export const webBoxes: PreviewBoxes = {
+  boxes: async (_t, ids) => (untracked(followed)?.boxes ?? []).flatMap((b) => (b.frame && ids.includes(b.layer) ? [b.frame] : [])),
+  hit: async (_t, x, y) => ((await pickAt(x, y))?.layers ?? []).map((l) => l.layer),
+};
+
+/** The picked elements' boxes as the stage draws them now (an element's, with its turned box, on screen). */
+function pickedBoxes(): PreviewBox[] {
+  const picks = picksOf(selection()).map((p) => p.layer);
+  return (followed()?.boxes ?? []).flatMap((b) => (b.frame && picks.includes(b.layer) ? [b.frame] : []));
+}
+
+type Drag = { held: TransformDrag; grab: Grab; from: Pt; others: Quad[]; moved: boolean; guides: Guide[] };
+const dragging = scoped<Drag | null>(null);
+
+const frameSize = () => ({ w: untracked(timeline)?.width ?? 1920, h: untracked(timeline)?.height ?? 1080 });
+
+/** A press on the frame (k: screen points per frame pixel): whether the transform box takes it. */
+export function transformPress(e: Point, k: number): boolean {
+  // a keyframe's square on the motion path is pressed before the box (motion-path.tsx)
+  if (pathPress(e, k)) return true;
+  const boxes = untracked(pickedBoxes);
+  const name = untracked(composition);
+  const g = name ? grab(boxes, [e.locationX / k, e.locationY / k], REACH / k, !!(e.modifiers?.platform || e.modifiers?.control)) : null;
+  if (!g || !name) return false;
+  const held = { composition: name, at: +Math.max(0, untracked(playhead)).toFixed(4), boxes, version: untracked(rows)?.version ?? null };
+  const d: Drag = { held, grab: g, from: [e.locationX / k, e.locationY / k], others: [], moved: false, guides: [] };
+  dragging.set(d);
+  // the other elements' boxes, to snap a move to
+  if (g.kind === 'move') {
+    const w = here();
+    const ids = boxes.map((b) => b.id);
+    void drawn().then((all) =>
+      w.run(() => {
+        if (untracked(dragging) !== d) return;
+        d.others = (all ?? [])
+          .filter((o) => !ids.includes(o.element))
+          .map(({ box: b }): Quad => [
+            [b.x, b.y],
+            [b.x + b.w, b.y],
+            [b.x + b.w, b.y + b.h],
+            [b.x, b.y + b.h],
+          ]);
+      }),
+    );
+  }
+  return true;
+}
+
+/** The pointer moved: once past the slop the drag is the box's, held (held-transform.ts). Whether it is. */
+export function transformMove(e: Point, k: number): boolean {
+  if (pathMove(e, k)) return true;
+  const d = untracked(dragging);
+  if (!d) return false;
+  const to: Pt = [e.locationX / k, e.locationY / k];
+  if (!d.moved && Math.hypot(to[0] - d.from[0], to[1] - d.from[1]) * k < DRAG_SLOP) return false;
+  const r = dragTo(d.held.boxes, d.grab, d.from, to, { shift: e.modifiers?.shift, alt: e.modifiers?.alt }, d.others, frameSize(), REACH / k);
+  dragging.set({ ...d, moved: true, guides: r.guides });
+  holdTransform(d.held, r.change);
+  return true;
+}
+
+/** The pointer let go: a drag is written, one change. Whether there was one (else the press was a click). */
+export function transformRelease(): boolean {
+  if (pathRelease()) return true;
+  const d = untracked(dragging);
+  dragging.set(null);
+  if (!d?.moved) return false;
+  void dropTransform(d.held);
+  return true;
+}
+
+export function transformCancel() {
+  pathCancel();
+  const d = untracked(dragging);
+  dragging.set(null);
+  if (d?.moved) cancelTransform(d.held);
+}
+
+/** The box, its handles and anchor, and the lines a move snapped to, over the frame (width: the frame's on screen). */
+export function TransformBox(props: { width: number }) {
+  const k = () => props.width / (timeline()?.width ?? 1920);
+  const boxes = () => {
+    const held = transformShown();
+    return held ? changed(held.boxes, held.change) : pickedBoxes();
+  };
+  return (
+    <Canvas
+      class="absolute inset-0"
+      style={{ pointerEvents: 'none' }}
+      testID="transform-box"
+      accessibilityLabel={tr('preview.transform_box')}
+      draw={(cx, size) => {
+        cx.clearRect(0, 0, size.width, size.height);
+        const bs = boxes();
+        if (!bs.length) return;
+        const s = k();
+        const edge = token('primary') as string;
+        const at = ([x, y]: Pt): Pt => [x * s, y * s];
+        const trace = (q: Quad, width: number) => {
+          cx.beginPath();
+          q.map(at).forEach(([x, y], i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y)));
+          cx.closePath();
+          cx.lineWidth = width;
+          cx.strokeStyle = edge;
+          cx.stroke();
+        };
+        // the lines a move snapped to, across the frame
+        cx.setLineDash([4, 4]);
+        cx.lineWidth = 1;
+        cx.strokeStyle = edge;
+        for (const g of dragging()?.guides ?? []) {
+          cx.beginPath();
+          const across = g.axis === 'x';
+          cx.moveTo(across ? g.at * s : 0, across ? 0 : g.at * s);
+          cx.lineTo(across ? g.at * s : size.width, across ? size.height : g.at * s);
+          cx.stroke();
+        }
+        cx.setLineDash([]);
+        if (bs.length > 1) for (const b of bs) trace(b.quad, 1);
+        const box = handleBox(bs);
+        trace(box.quad, 1.5);
+        for (const h of handles(box, REACH / s)) {
+          const [x, y] = at(h.at);
+          cx.fillStyle = token('background') as string;
+          cx.fillRect(x - HANDLE / 2, y - HANDLE / 2, HANDLE, HANDLE);
+          cx.lineWidth = 1.5;
+          cx.strokeRect(x - HANDLE / 2, y - HANDLE / 2, HANDLE, HANDLE);
+        }
+        if (bs.length > 1) return;
+        // the anchor: a ring with a cross, as After Effects draws it
+        const [ax, ay] = at(anchorAt(box));
+        cx.beginPath();
+        cx.arc(ax, ay, HANDLE / 2 + 1, 0, Math.PI * 2);
+        cx.moveTo(ax - HANDLE, ay);
+        cx.lineTo(ax + HANDLE, ay);
+        cx.moveTo(ax, ay - HANDLE);
+        cx.lineTo(ax, ay + HANDLE);
+        cx.lineWidth = 1.5;
+        cx.stroke();
+      }}
+    />
+  );
+}

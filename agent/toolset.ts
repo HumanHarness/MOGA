@@ -26,9 +26,9 @@ export const APP_ONLY = new Set(
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder memory set_memory export_project pack_project export_feedback reveal open_pack new_project use_project rename_project project_settings duplicate_project forget_project delete_project ' +
-    'jobs cancel ci bake bake_status cut_still undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
+    'jobs cancel ci bake bake_status cut_still timeline_rows undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling feedback
-    'set_note_status review_note ' +
+    'set_note_status review_note seen_rebuilt ' +
     // what an agent outside MOGA waits on: the Studio's own agent is woken by the person's messages
     'wait_feedback hand_feedback feedback_state'
   ).split(' '),
@@ -41,7 +41,7 @@ export const STUDIO_ONLY = new Set(
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync live_sync live_sync_status live_sync_restore live_sync_seen live_sync_reconnect presence presence_set track ' +
     'list_prices set_price list_engines list_agent_models list_providers set_provider add_model remove_model remove_provider list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
-    'review_change edit_change review_note set_note_status hand_feedback feedback_state reveal undo_state clip_height ' +
+    'review_change edit_change review_note set_note_status seen_rebuilt hand_feedback feedback_state reveal undo_state clip_height ' +
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
@@ -121,6 +121,7 @@ export const AREAS: [string, string[]][] = [
       'put_composition',
       'read_tsx',
       'write_tsx_nodes',
+      'set_tsx_attr',
       'place_nodes',
       'separate_compositions',
       'put_asset',
@@ -128,6 +129,27 @@ export const AREAS: [string, string[]][] = [
       'set_label',
       'nest_composition',
       'nest_elements',
+      'trim_elements',
+      'set_layers',
+      'set_track',
+      'add_track',
+      'move_track',
+      'delete_track',
+      'group_elements',
+      'ungroup_elements',
+      'set_group',
+      'paste_elements',
+      'add_elements',
+      'transform_elements',
+      'slip_elements',
+      'separate_audio',
+      'split_element',
+      'delete_elements',
+      'move_elements',
+      'move_keyframes',
+      'paste_keyframes',
+      'delete_keyframes',
+      'ease_keyframes',
       'add_code',
       'add_adjustment',
       'add_sound',

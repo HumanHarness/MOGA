@@ -1,0 +1,69 @@
+// Keyframes picked on the timeline's keyframe rows (studio/features/key-pick.ts): what a press picks, where a move
+// leaves them, how far a drag may take them, what a box picks, and where a paste puts them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { clampMove, keyId, keysInBox, keysInput, pastedKeys, pickedAfter, pressed, type LaneSlot } from '../studio/features/key-pick.ts';
+
+const a = keyId({ element: 'intro', name: 'scale', frame: 6 });
+const b = keyId({ element: 'intro', name: 'opacity', frame: 0 });
+const c = keyId({ element: 'card', name: 'x', frame: -3 });
+
+test('a press picks one alone; Shift, ⌘ or Ctrl adds it or takes it out; one already picked keeps the others', () => {
+  assert.deepEqual([...pressed(new Set([b]), a, false)], [a]);
+  assert.deepEqual([...pressed(new Set([b]), a, true)].sort(), [a, b].sort());
+  assert.deepEqual([...pressed(new Set([a, b]), a, true)], [b]);
+  assert.deepEqual([...pressed(new Set([a, b]), a, false)].sort(), [a, b].sort());
+});
+
+test('moved, they stay picked where they landed; the ops take them in seconds from the element start', () => {
+  assert.deepEqual(
+    [...pickedAfter(new Set([a, b]), 3)].sort(),
+    [keyId({ element: 'intro', name: 'scale', frame: 9 }), keyId({ element: 'intro', name: 'opacity', frame: 3 })].sort(),
+  );
+  assert.deepEqual(keysInput(new Set([a]), 30), [{ element: 'intro', value: 'scale', t: 0.2 }]);
+});
+
+test('a drag never takes them earlier than the element start; one already before it moves only later', () => {
+  assert.equal(clampMove(new Set([a]), -10), -6);
+  assert.equal(clampMove(new Set([a, b]), -2), 0);
+  assert.equal(clampMove(new Set([a]), 4), 4);
+  assert.equal(clampMove(new Set([c]), -1), 0);
+  assert.equal(clampMove(new Set([c]), 2), 2);
+});
+
+test('a box over the lanes picks the keyframes of every keyframe row it overlaps, between its two moments', () => {
+  // intro's row (32), its Scale and X rows (28 each), card's row (32), its Opacity row (28); 30 fps
+  const slots: LaneSlot[] = [
+    { h: 32 },
+    { h: 28, key: { element: 'intro', name: 'scale', start: 0, frames: [0, 30, 60] } },
+    { h: 28, key: { element: 'intro', name: 'x', start: 0, frames: [15] } },
+    { h: 32 },
+    { h: 28, key: { element: 'card', name: 'opacity', start: 1, frames: [0, 15] } },
+  ];
+  const ids = (s: Set<string>) => [...s].sort();
+  // over Scale and X, from 0.4 s to 1.2 s
+  assert.deepEqual(
+    ids(keysInBox(slots, 30, 40, 70, 0.4, 1.2)),
+    [keyId({ element: 'intro', name: 'scale', frame: 30 }), keyId({ element: 'intro', name: 'x', frame: 15 })].sort(),
+  );
+  // drawn up and left, down to card's Opacity: its keyframes sit at 1 s and 1.5 s on the composition's clock
+  assert.deepEqual(
+    ids(keysInBox(slots, 30, 140, 100, 1.6, 0.9)),
+    [keyId({ element: 'card', name: 'opacity', frame: 0 }), keyId({ element: 'card', name: 'opacity', frame: 15 })].sort(),
+  );
+  // over layer rows alone: none
+  assert.equal(keysInBox(slots, 30, 2, 20, 0, 9).size, 0);
+});
+
+test("pasted keyframes: the earliest at the playhead, the rest as far after, from each element's start; a gone element's left out", () => {
+  const copied = [
+    { element: 'a', name: 'x', at: 40, v: 1, ease: 'linear' },
+    { element: 'b', name: 'scale', at: 30, v: 2 },
+    { element: 'gone', name: 'x', at: 35, v: 3 },
+  ];
+  // b's is the earliest: at the playhead; a's ten frames after, its element starting five frames in
+  assert.deepEqual(pastedKeys(copied, 100, { a: 5, b: 0 }), [
+    { element: 'a', name: 'x', frame: 105, v: 1, ease: 'linear' },
+    { element: 'b', name: 'scale', frame: 100, v: 2 },
+  ]);
+});

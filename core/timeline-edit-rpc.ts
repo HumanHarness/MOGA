@@ -1,0 +1,476 @@
+// The timeline's operations (docs/decisions/timeline.md §5): their inputs as JSON Schemas, shared by the registry
+// (ops/registry/timeline-edit.ts), the CLI, MCP and the Studio's typed Hono client (core/operation-rpc.ts rpcInputs).
+// Every one takes the composition and base, the version the gesture started from (timeline.md §6): when another device
+// or an agent changed what it reads since, it is refused instead of writing over that.
+import { isGroup } from './core.ts';
+import { LABELS } from './labels.ts';
+import type { Compiled, Layer } from './types.ts';
+import { timeFields } from './timeline-rpc.ts';
+
+/** A signed amount of time: seconds (-0.5), frames ("-12f") or beats ("2b"). */
+const shift = {
+  type: ['number', 'string'],
+  pattern: '^\\s*-?\\d+(\\.\\d+)?\\s*[fbs]?\\s*$',
+  description: 'How far, later (positive) or earlier (negative): seconds (-0.5), frames ("-12f") or beats ("2b", needs meta.bpm). Snapped to a whole frame.',
+} as const;
+
+/** Keyframes named one by one: an element's value (element_params' name) and its keyframe's moment. */
+const KEYS = {
+  type: 'array',
+  minItems: 1,
+  items: {
+    type: 'object',
+    required: ['element', 'value', 't'],
+    properties: {
+      element: { type: 'string', description: 'Element id or name' },
+      value: { type: 'string', description: "The value's name, as element_params gives it" },
+      t: { type: 'number', description: "The keyframe's moment, seconds from the element's start (below 0 when its start was trimmed past it)" },
+    },
+  },
+} as const;
+
+/** A point { x, y } in pixels. */
+const point = <D extends string>(description: D) =>
+  ({ type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } }, description }) as const;
+
+export const editFields = {
+  composition: timeFields.composition,
+  base: {
+    type: 'string',
+    description:
+      'The version (a commit id, from history) the change was worked out on: if another device or an agent has changed what it reads since, it is refused and nothing is written. Leave it out to change the composition as it is now.',
+  },
+  elements: {
+    type: 'array',
+    items: { type: 'string' },
+    minItems: 1,
+    description: 'Element ids or names',
+  },
+} as const;
+
+export const timelineEditInputs = {
+  timeline_rows: {
+    type: 'object',
+    required: ['composition'],
+    properties: { composition: timeFields.composition },
+  },
+  trim_elements: {
+    type: 'object',
+    required: ['composition', 'elements', 'edge'],
+    properties: {
+      ...editFields,
+      edge: {
+        enum: ['head', 'tail'],
+        description:
+          'Which end moves. head: where it starts, and what it shows from (in, for a video, sound or nested composition) moves with it, so what was on screen stays at its time; its keyframes stay at their times too. tail: where it ends.',
+      },
+      by: shift,
+      to: {
+        ...timeFields.time,
+        description: 'Instead of by: the composition time that edge goes to (seconds, "80f" or "4b")',
+      },
+      ripple: {
+        type: 'boolean',
+        description:
+          'Track compositions only, one element: what comes after it on every track that syncs (and its own) moves by as much, so no gap opens and nothing is covered. A head trim then keeps where the element starts and moves its end.',
+      },
+    },
+  },
+  move_elements: {
+    type: 'object',
+    required: ['composition', 'elements', 'by'],
+    properties: {
+      ...editFields,
+      by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-); their keyframes go with them' },
+      track: { type: 'string', description: 'Track compositions only: the track they go to (its id)' },
+      row: {
+        type: 'string',
+        description: 'Layer compositions, one element: the element whose row it goes into (drawn above it when moved up, below it when moved down)',
+      },
+      overwrite: { type: 'boolean', description: 'Track compositions, one element: take out what it lands on (trim what it covers in part)' },
+      insert: {
+        type: 'boolean',
+        description: 'Track compositions, one element: push what is at or after where it lands later by its length, on its track and the tracks that sync',
+      },
+    },
+  },
+  delete_elements: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      ripple: {
+        type: 'boolean',
+        description:
+          'Track compositions only: what comes after each on every track that syncs (and its own) moves earlier by its length, closing the gap it leaves (Shift+Delete).',
+      },
+    },
+  },
+  split_element: {
+    type: 'object',
+    required: ['composition', 'element', 'at'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      element: { type: 'string', description: 'Element id or name' },
+      at: {
+        ...timeFields.time,
+        description: 'Where to cut, on the composition\'s clock (the playhead): strictly inside the element (seconds, "80f" or "4b")',
+      },
+    },
+  },
+  set_layers: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      off: { type: 'boolean', description: 'true: neither drawn nor heard, in the preview, renders and exports alike' },
+      solo: { type: 'boolean', description: 'true: while any element of the same list is solo, only the solo ones are drawn and heard' },
+      muted: { type: 'boolean', description: "true: its sound is not heard (a video's own, a sound's, a nested composition's)" },
+      locked: { type: 'boolean', description: 'true: the timeline operations refuse to change it; it changes no frame' },
+      label: {
+        anyOf: [{ enum: [...LABELS] }, { type: 'null' }],
+        description: "Its layer label colour on the timeline, one of the eight labels; null: its kind's own",
+      },
+    },
+  },
+  group_elements: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      elements: {
+        ...editFields.elements,
+        minItems: 1,
+        description: 'The layers (ids or names) to hold in one group layer, at the top level of a layer composition',
+      },
+      name: { type: 'string', description: 'Its name (default: 组 1, 组 2…)' },
+    },
+  },
+  ungroup_elements: {
+    type: 'object',
+    required: ['composition', 'group'],
+    properties: { composition: editFields.composition, base: editFields.base, group: { type: 'string', description: 'The group layer (id)' } },
+  },
+  set_group: {
+    type: 'object',
+    required: ['composition', 'group'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      group: { type: 'string', description: 'The group layer (id)' },
+      name: { type: 'string', description: 'Its new name' },
+      label: { anyOf: [{ enum: [...LABELS] }, { type: 'null' }], description: 'Its label colour, one of the eight labels; null: the default' },
+    },
+  },
+  set_track: {
+    type: 'object',
+    required: ['composition', 'tracks'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      tracks: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'The tracks (ids) to set, as a drag down a switch column picks them' },
+      name: { type: 'string', description: 'One track: its name ("" takes it out, so it is called by its number)' },
+      off: { type: 'boolean', description: 'true: nothing on it is drawn or heard, in the preview, renders and exports alike' },
+      solo: { type: 'boolean', description: 'true: while any track is solo, only what is on the solo tracks is drawn and heard' },
+      muted: { type: 'boolean', description: 'true: nothing on it is heard (关闭原声)' },
+      locked: { type: 'boolean', description: 'true: the timeline operations refuse to change what is on it' },
+      sync: { type: 'boolean', description: 'false: ripples and inserts leave it alone (true, the default, takes the field out)' },
+    },
+  },
+  separate_audio: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      ...editFields,
+      elements: { ...editFields.elements, description: 'Videos (ids or names) whose own sound becomes an element of its own' },
+      track: {
+        type: 'string',
+        description:
+          'Track compositions: the track the sounds go on (default: the first track below each video free over its time, else a new one right under it)',
+      },
+    },
+  },
+  slip_elements: {
+    type: 'object',
+    required: ['composition', 'elements', 'by'],
+    properties: {
+      ...editFields,
+      by: { type: 'integer', description: 'Frames to slip by: positive shows the source from later on, negative from earlier' },
+    },
+  },
+  paste_elements: {
+    type: 'object',
+    required: ['composition', 'elements'],
+    properties: {
+      composition: { ...editFields.composition, description: 'The composition the copies go into' },
+      base: editFields.base,
+      from: { type: 'string', description: 'The composition the elements are in (default: the same one, as a duplicate)' },
+      elements: { ...editFields.elements, description: 'Element ids or names to copy (top-level), keeping their times to each other' },
+      at: {
+        type: 'number',
+        minimum: 0,
+        description: 'Seconds where the earliest copy starts (default: where the last of them ends, as ⌘D duplicates)',
+      },
+      track: { type: 'string', description: 'Track compositions: the track every copy goes on (default: each its own track, when the target has it)' },
+      overwrite: {
+        type: 'boolean',
+        description: 'Track compositions: a copy that lands on others of its track takes out what it covers (trims, cuts in two)',
+      },
+      free: {
+        type: 'boolean',
+        description:
+          'Track compositions: a copy that lands on others of its track goes up to the nearest track free at its time, onto a new track on top when none is; nothing is covered (the Studio pastes so)',
+      },
+    },
+  },
+  add_elements: {
+    type: 'object',
+    required: ['composition', 'items', 'start'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      items: {
+        type: 'array',
+        minItems: 1,
+        items: {
+          type: 'object',
+          properties: {
+            kind: { enum: ['text', 'shape', 'adjustment', 'composition'], description: 'A new element of a kind (composition: an empty one, nested)' },
+            media: { type: 'string', description: 'A media id of the project: a video, picture or sound' },
+            composition: { type: 'string', description: 'A composition of the project to nest' },
+          },
+        },
+      },
+      layout: { enum: ['after', 'stack'], description: 'after (default): each where the one before ends; stack: all at start' },
+      start: { type: 'number', minimum: 0, description: 'Seconds where they start (the playhead, the drop time)' },
+      end: { type: 'number', description: 'Seconds where a new element of a kind ends (default 3 s after start)' },
+      text: { type: 'string', description: 'A new text says this (default "Text")' },
+      track: { type: 'string', description: 'Track compositions: the track they go on (default the top one); up to a free one when it is taken' },
+      row: { type: 'string', description: 'Layer compositions: the element they go just above (default on top)' },
+    },
+  },
+  transform_elements: {
+    type: 'object',
+    required: ['composition', 'elements', 'at'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      elements: editFields.elements,
+      at: { type: 'number', minimum: 0, description: 'Composition seconds: the moment changed (the playhead)' },
+      move: point('Frame pixels to move by'),
+      scale: { type: 'number', exclusiveMinimum: 0, description: 'A factor to scale by, around pivot' },
+      rotate: { type: 'number', description: 'Degrees to turn by (clockwise), around pivot' },
+      pivot: point('Frame pixels scale and rotate go around (default: each element’s own anchor)'),
+      anchor: point('One element: its anchor’s new place in its own pixels; it does not move on the frame'),
+      spaces: {
+        type: 'object',
+        additionalProperties: { type: 'array', items: { type: 'number' }, minItems: 6, maxItems: 6 },
+        description:
+          'By element: the map [a, b, c, d, e, f] from the space its x and y are in to frame pixels (a preview renderer’s box says it; a camera’s at its depth): move and pivot are worked out in it. Default: the frame’s own',
+      },
+      size: {
+        type: 'object',
+        required: ['w', 'h'],
+        properties: { w: { type: 'number' }, h: { type: 'number' } },
+        description: 'With anchor, for an element that sizes itself (a text): its size as drawn, whose centre its anchor is now',
+      },
+    },
+  },
+  add_track: {
+    type: 'object',
+    required: ['composition'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      at: {
+        type: 'integer',
+        minimum: 0,
+        description: 'Where it goes, counted from the bottom: 0 under every track, the number of tracks (the default) on top',
+      },
+      name: { type: 'string', description: 'Its name (left out: called by its number)' },
+    },
+  },
+  move_track: {
+    type: 'object',
+    required: ['composition', 'track', 'to'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      track: { type: 'string', description: 'The track (id) to move; what is on it goes with it' },
+      to: { type: 'integer', minimum: 0, description: 'Its place after the move, counted from the bottom (0: the bottom track)' },
+    },
+  },
+  delete_track: {
+    type: 'object',
+    required: ['composition', 'track'],
+    properties: {
+      composition: editFields.composition,
+      base: editFields.base,
+      track: { type: 'string', description: 'The track (id) to delete, with everything on it' },
+    },
+  },
+  move_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys', 'by'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      keys: KEYS,
+      by: { type: 'integer', description: 'Frames to move them by, signed: later (+) or earlier (-)' },
+      copy: { type: 'boolean', description: 'Copies them there instead (Alt+drag): the keyframes moved from stay too' },
+    },
+  },
+  paste_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys', 'at'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      keys: {
+        type: 'array',
+        minItems: 1,
+        items: {
+          type: 'object',
+          required: ['element', 'value', 't', 'v'],
+          properties: {
+            element: KEYS.items.properties.element,
+            value: KEYS.items.properties.value,
+            t: { type: 'number', description: "Where it was copied from, seconds on the composition's clock: the keyframes keep their distances" },
+            v: { description: 'Its value, as element_params gives a stop' },
+            ease: { description: 'The curve into it, as element_params gives a stop (left out: the default)' },
+          },
+        },
+      },
+      at: { type: 'number', description: "Where the earliest goes, seconds on the composition's clock (the playhead)" },
+      elements: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Element ids or names to paste them onto, each taking every value copied (left out: each to the element it came from)',
+      },
+    },
+  },
+  delete_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys'],
+    properties: { composition: timeFields.composition, base: editFields.base, keys: KEYS },
+  },
+  ease_keyframes: {
+    type: 'object',
+    required: ['composition', 'keys', 'ease'],
+    properties: {
+      composition: timeFields.composition,
+      base: editFields.base,
+      keys: KEYS,
+      ease: {
+        description:
+          'The ease into each of them: "linear", a cubic bezier [x1, y1, x2, y2] as in a speed curve, or a spring token such as "{md.sys.motion.spring.standard.spatial.default}"',
+        anyOf: [
+          { type: 'string', minLength: 1 },
+          { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+        ],
+      },
+    },
+  },
+} as const;
+
+/** An element's window after a timeline operation, in seconds of the composition (in: seconds of its source). */
+export type TimedElement = {
+  element: string;
+  start: number;
+  end: number;
+  in?: number;
+};
+
+/** A clip on a timeline row: its element, kind, own label colour and the composition it shows (drawn by them on a
+ * track, where any kind goes on any track), and its window in seconds. */
+/** A clip on a track: its kind and label colour, the composition it shows, whether it can be heard (its own sound) and
+ * is muted, and its window. */
+export type RowClip = {
+  element: string;
+  name?: string;
+  type: string;
+  label?: string;
+  composition?: string;
+  sound?: boolean;
+  muted?: boolean;
+  start: number;
+  end: number;
+  /** A nested composition's whole length where it would play, in seconds of this one: the part it shows is start to
+   * end, the rest is drawn paler (docs/decisions/timeline.md#clips). Not when it loops. */
+  source?: { start: number; end: number };
+};
+/** A nested composition's `source` (RowClip) when it starts at `at` s: where its own time 0 and its end fall. */
+export const sourceOf = (el: Layer, at: number, nested: Compiled['nested']): Pick<RowClip, 'source'> => {
+  const n = typeof el.props?.composition === 'string' && !el.props?.loop ? nested?.[el.props.composition] : undefined;
+  if (!n || isGroup(el)) return {};
+  const rate = Number(el.props?.rate ?? 1);
+  const start = at - Number(el.props?.in ?? 0) / rate;
+  return { source: { start, end: start + n.frames / n.meta.fps / rate } };
+};
+/** A layer's switches and colour as the timeline row header draws them (docs/decisions/timeline.md#row-header). */
+export type LayerSwitches = {
+  off?: boolean;
+  solo?: boolean;
+  muted?: boolean;
+  locked?: boolean;
+  label?: string;
+  composition?: string;
+  sound?: boolean;
+  inline?: boolean;
+  /** Its keyframes: how many of its values have them, and how many there are in all (the keyframe chip). */
+  keys?: { values: number; frames: number };
+  /** The group layer it is in (TimelineRows.groups). */
+  group?: string;
+};
+/** A row of the timeline panel, top first: a track (its number from the bottom, its switches) or, in a layer
+ * composition, one element. */
+export type TimelineRow = {
+  id: string;
+  label: string;
+  name?: string;
+  off?: boolean;
+  solo?: boolean;
+  muted?: boolean;
+  locked?: boolean;
+  sync?: boolean;
+  /** A layer composition's row: its element's kind, switches and colour. */
+  layer?: { type: string } & LayerSwitches;
+  clips: RowClip[];
+};
+/** The timeline panel's view of a composition: the version it was read at (base for the operations it sends), how it
+ * lays out, and its rows. */
+export type TimelineRows = {
+  version: string | null;
+  layout: 'tracks' | 'layers';
+  fps: number;
+  duration: number;
+  rows: TimelineRow[];
+  /** A layer composition's group layers; their members' rows name them (layer.group) and are side by side. */
+  groups?: { id: string; name: string; label?: string }[];
+};
+
+export type TimelineEditResults = {
+  timeline_rows: TimelineRows;
+  trim_elements: { elements: TimedElement[]; moved?: TimedElement[] };
+  set_layers: { elements: string[] };
+  set_track: { tracks: string[] };
+  group_elements: { group: string; elements: string[] };
+  ungroup_elements: { elements: string[] };
+  set_group: { group: string };
+  separate_audio: { elements: string[]; added: string[]; tracks?: string[] };
+  slip_elements: { elements: { element: string; in: number }[] };
+  paste_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
+  add_elements: { elements: TimedElement[]; compositions?: string[]; tracks?: string[] };
+  transform_elements: { elements: string[] };
+  add_track: { track: string; tracks: string[] };
+  move_track: { tracks: string[] };
+  delete_track: { tracks: string[]; removed: string[] };
+  split_element: { elements: TimedElement[]; added: string };
+  delete_elements: { elements: string[]; moved?: TimedElement[] };
+  move_elements: { elements: TimedElement[]; removed?: string[]; moved?: TimedElement[] };
+  move_keyframes: { keys: number };
+  paste_keyframes: { keys: number };
+  delete_keyframes: { keys: number };
+  ease_keyframes: { keys: number };
+};

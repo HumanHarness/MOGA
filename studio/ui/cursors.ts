@@ -6,6 +6,7 @@
 // - Something picked up and moved somewhere else (a panel by its header, tab or rail switch; a preview tab; the
 //   selection toolbar and a comment's card by their empty surface; a curve's point): the same hand (dragCursor).
 // - A number changed by dragging across it (a value field, a score chip): the sideways arrows (VALUE_DRAG).
+// - A clip's edge on the timeline, dragged to trim it: the same sideways arrows (TRIM).
 // - A line between two things moved sideways (the compare wipe): the column resize arrows (DIVIDER); up and down (the
 //   curve area's foot): the row resize arrows (ROW_DIVIDER).
 // - A floating surface's corner, dragged to size it (the selection toolbar): the diagonal arrows (cornerCursor).
@@ -34,6 +35,8 @@ export const scrubCursor = (held: boolean): Cursor => (held ? 'grabbing' : 'grab
 export const dragCursor = (held: boolean): Cursor => (held ? 'grabbing' : 'grab');
 /** A number dragged across to change it. */
 export const VALUE_DRAG: Cursor = 'ew-resize';
+/** A clip's head or tail on the timeline, dragged to trim it. */
+export const TRIM: Cursor = 'ew-resize';
 /** A divider dragged sideways. */
 export const DIVIDER: Cursor = 'col-resize';
 /** A divider dragged up and down. */

@@ -41,7 +41,7 @@ test('CI and the local UI check skip only known unrelated paths', () => {
     assert.equal(reachesUi(files), true);
     assert.equal(reachesCi(files), true);
   }
-  for (const file of ['bench/native-render/frame.ts', 'formal/stage/test.tla', 'test/ops.test.ts', 'docs/design.md']) {
+  for (const file of ['bench/native-render/frame.ts', 'formal/stage/test.tla', 'test/ops.test.ts', 'docs/design.md', 'examples/kinetic-type/moga.json']) {
     assert.equal(reachesUi([file]), false);
     assert.equal(reachesCi([file]), true);
     assert.equal(reachesUi([file, 'studio/app.tsx']), true);

@@ -15,7 +15,7 @@ const rows = (app: App) => ROWS.map((id) => app.layout(`id:element-row-${id}`)!)
 /** Picks an element from its row and presses a key on it (h hides, f shows it alone), then lets the pick go. */
 async function onRow(app: App, id: string, key: 'h' | 'f') {
   await app.press(`id:element-row-${id}`);
-  await app.waitFor('id:selection-toolbar', { timeout: 3000 });
+  await app.waitFor('id:pick-toolbar', { timeout: 3000 });
   await app.keyboard.press(key);
   await app.keyboard.press('escape');
   await app.wait(300);

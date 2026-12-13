@@ -3,6 +3,7 @@
 import { open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -30,6 +31,7 @@ test('mark a part of a reference video', async () => {
   await app.drag('id:inspector', { x: 300, y: 160 });
   await app.wait(800);
   await app.screenshot(out('reference-circle'));
+  await openWords(app);
   await app.press('id:toolbar-good');
   await app.type('id:toolbar-draft', '@agent 这里卡片进场的节奏可以照着做');
   // Enter: 批注, the default, kept as a note

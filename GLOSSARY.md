@@ -336,6 +336,70 @@ _Avoid_: 3D path, spline, polyline
 A nested composition marked to put its elements into the depth space of the composition it is in, so an element of that composition can pass in front of some of them and behind others. It keeps its own start and end, but has no camera, ground, transition or box of its own. A composition element naming another composition can be one too: it collapses into the outer space, standing where the element is placed (its x and y put the composition's centre there, its z sets it back).
 _Avoid_: shared group, merged precomp
 
+**Timeline** (时间线):
+The panel under the preview that shows a composition's elements against its time, in tracks or one row per element as the composition says; its edits are operations.
+_Avoid_: sequence (the old `sequence: true`, migrated to tracks), storyline
+
+**Track** (轨道):
+A row of a track composition, kept in the composition (`tracks`) with its name, mute or output, lock and sync, numbered from the bottom (track 1, 2, …, a higher one drawn on top). Any element goes on any track: a video, a picture, a sound, a composition. An element names its track by id; one element at a time on a track. Track 1 is the main track.
+_Avoid_: layer, lane, channel
+
+**Ripple** (波纹):
+An edit that moves what comes after it on the tracks it names by as much as it lengthened or shortened the film, so no gap opens or nothing is covered.
+_Avoid_: shift, push, close gap
+
+**Sync lock** (同步锁):
+A track's switch (`sync`, in the document) saying whether a ripple moves it too, for a person and an agent alike.
+_Avoid_: link, track lock (that stops edits)
+
+**Magnetic main track** (磁性主轨):
+A way of editing a track composition in the Studio where track 1 holds only shots end to end and every edit to it ripples. The document still keeps absolute times.
+_Avoid_: magnetic timeline, primary storyline
+
+**Layer composition** (图层合成) and **track composition** (轨道合成):
+The two kinds of composition the timeline shows ([decision](docs/decisions/timeline.md#kinds)): a layer composition (the default) has one row per element in element order, as After Effects; a track composition (`timeline: "tracks"`) puts elements on numbered tracks, as Premiere and CapCut.
+_Avoid_: AE mode, NLE mode
+
+**Layer** (图层):
+An element as the row of a layer composition's timeline it has to itself. Said only of that row and what is on it; the element is still an element everywhere else.
+_Avoid_: track (a track composition's row), clip
+
+**Group layer** (组图层):
+A row of a layer composition that holds adjacent layers so they are dragged together and folded away, each still a layer of the same composition keyed and trimmed on its own; it draws nothing, and ungrouping leaves every layer where it was (`layer_groups`, `layer_group`; [decision](docs/decisions/timeline.md#group-layer)).
+_Avoid_: precomp and nesting (those move the layers into a new composition), card (that moves them as one plane), folder
+
+**Timeline row header** (时间线行头):
+The part of a timeline row left of its lane: its chevron, its type icon, its name, its keyframe chip and its switches (a layer's or a track's); a keyframe row's has its value's name and number, and the keyframe toggle between its arrows. The header gap beside it sizes every row header.
+_Avoid_: sticky head, layer panel, track head
+
+**Layer row switch** (图层行开关):
+One of a layer's four switches in fixed columns of its timeline row header: visible (`off`), solo (`solo`), lock (`locked`) and sound (`muted`, only on a layer with sound). Written in the composition and kept by renders and exports, so what the preview shows is what is exported; lock refuses edits and changes no frame.
+_Avoid_: row switch (a keyframe row has none), toggle, visibility flag
+
+**Layer label colour** (图层标签颜色):
+The label of a layer of a layer composition, which inks its type icon and its bar: its `label` when set, else its kind's.
+_Avoid_: layer colour, type colour
+
+**Time ruler** (时间标尺):
+The strip of times along the top of the timeline's lanes: a press puts the playhead at the frame under the pointer, and held it scrubs. Carries the playhead's head and the work area.
+_Avoid_: timebar, scrubber, time header
+
+**Cache bar** (缓存条):
+The strip under the timeline's time ruler that shows, frame by frame, whether a frame's picture is in memory, baked to disk, being baked, made before an edit that changed it (no longer valid), or not made, so a person sees what will play smoothly.
+_Avoid_: render bar, buffer, progress bar
+
+**Timecode field** (时间码):
+The playhead's time in the timeline's panel header, in seconds or frames (`h:m:s:f`, or a frame count); pressed, it takes a time to go to.
+_Avoid_: time display, counter
+
+**Keyframe row** (关键帧行):
+A row under an open layer for one value it can animate, its keyframes as diamonds on the lane; its header has `‹` and `›` to the previous and next keyframe and the keyframe toggle between them, which adds a keyframe at the playhead or takes away the one there.
+_Avoid_: property row, sub-row, channel
+
+**Keyframe chip** (关键帧计数):
+The chip in a layer's timeline row header that counts how many of its values have keyframes; pressed, it opens only those values' keyframe rows (After Effects' U).
+_Avoid_: badge, keyframe count
+
 ### Motion and look
 
 **Working colour space**:
@@ -399,6 +463,14 @@ _Avoid_: constraint, policy
 **Feedback**:
 What a person or a model says about a moment, a stretch, an element or a whole composition, or about any other library item: a video, a picture, a sound, an asset, a rule, a skill or a code file.
 _Avoid_: note, comment, review note
+
+**Target** (指向):
+One thing a piece of feedback is about: an element, a node, some keyframes of one value, or a region of the frame. A piece of feedback has none or several, and its time follows the one it was said about.
+_Avoid_: anchor (for the thing), attachment, link
+
+**Lapsed** (已失效):
+Open feedback whose every target is gone. It is kept and listed apart, never deleted, and comes back when what it pointed at does.
+_Avoid_: orphaned, stale, dead
 
 **Verdict**:
 Whether a piece of feedback says something is good (keep doing it) or bad (never again).

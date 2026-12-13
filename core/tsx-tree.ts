@@ -2,8 +2,8 @@
 // id, attributes by name, the comment lines above each, and the file's other statements by key. Live sync diffs and
 // applies the tree as it does JSON (core/sync-patch.ts: children are an id-keyed array, attributes properties), and the
 // file on every copy is the tree printed here, in one canonical layout, so every copy holds the same bytes. Pure: the
-// room and the Hub print trees with no parser; reading a file into a tree is ops/tsx-parse.ts (oxc), to be replaced by
-// the engine's own parser.
+// room and the Hub print trees with no parser; reading a file into a tree is ops/tsx-parse.ts (the engine's own reader,
+// engine/format as Wasm, whose printer gives these same bytes).
 
 /** One element: its id (unique among its siblings), its tag, each attribute's value as canonical source text
  * (`"text"` or `{expression}`), the comment lines right above it, its children, and the comment lines after its last

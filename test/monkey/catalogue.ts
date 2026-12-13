@@ -7,7 +7,7 @@ import { cannotCollapse } from '../../core/collapse.ts';
 import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import { propsOf, type PropType } from '../../core/props.ts';
 import type { Doc, Layer } from '../../core/types.ts';
-import { DOMAIN, valuesFor } from './domain.ts';
+import { DOMAIN, KINDS, valuesFor } from './domain.ts';
 import * as fixture from './fixture.ts';
 import { ASSET } from './asset-ops.ts';
 import { CODE } from './code-ops.ts';
@@ -16,8 +16,9 @@ import { PAST } from './past-ops.ts';
 import { QUIET } from './quiet-ops.ts';
 import { BUILD } from './build-ops.ts';
 import { ELSEWHERE } from './elsewhere-ops.ts';
+import { TIMELINE } from './timeline-ops.ts';
 
-export { DOMAIN };
+export { DOMAIN, KINDS };
 
 export type Category =
   | 'property'
@@ -120,8 +121,6 @@ export const other = (r: Rand, xs: readonly unknown[], now: unknown) => {
   return pick(r, rest.length ? rest : xs);
 };
 
-/** The element kinds the monkey acts on so far. Every prop of each must be in DOMAIN. */
-export const KINDS: readonly PropType[] = ['shape', 'text', 'composition', 'video', 'image', 'adjustment', 'group', 'code', 'html', 'component'];
 // audio (add_sound) is its own kind, which no operation draws: it has no picture to change
 const OWN_KINDS: readonly string[] = ['composition', 'text', 'video', 'image', 'adjustment', 'code', 'html', 'component', 'audio'];
 export const kindOf = (e: Layer): PropType =>
@@ -141,7 +140,7 @@ export const settable = (kind: PropType) => propsOf(kind).filter((p) => valuesFo
 const keyable = (kind: PropType) => settable(kind).filter((p) => valuesFor(kind, p)!.every((v) => typeof v === 'number'));
 /** Of those, the ones this element takes: one sharing the outer space has no flat transform of its picture (a nested
  * composition keeps a resting x and y, where it stands in that space, but no track of them). */
-const own = (e: Layer, props: string[], keyed = false) => {
+export const own = (e: Layer, props: string[], keyed = false) => {
   // a line through depth (points) has its origin at x, y, z and no local box to anchor in
   const mine = e.props?.points ? props.filter((p) => p !== 'anchorX' && p !== 'anchorY') : props;
   return e.space === 'shared'
@@ -157,12 +156,12 @@ export const edit = (s: Scope, e: Layer, change: Record<string, unknown>): Step 
 export const EASES = ['linear', [0.4, 0, 0.2, 1], '{md.sys.motion.spring.standard.spatial.default}'];
 const TIMES = [0, 0.25, 0.5, 1, 1.5];
 /** A time in seconds: a number, or whole frames ("28f": use_template writes its times so). */
-const sec = (s: Scope, v: unknown) =>
+export const sec = (s: Scope, v: unknown) =>
   typeof v === 'number' ? v : typeof v === 'string' && /^\d+(\.\d+)?f$/.test(v) ? parseFloat(v) / Number(s.doc.meta!.fps) : 0;
 
 // The film's length, and where an element ends in it, in seconds.
-const length = (s: Scope) => sec(s, s.doc.meta!.duration);
-const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(s, e.end));
+export const length = (s: Scope) => sec(s, s.doc.meta!.duration);
+export const endOf = (s: Scope, e: Layer) => (e.end === undefined ? length(s) : sec(s, e.end));
 
 // ------------------------------------------------------------------ tokens
 /** Tokens the monkey sets: the project's own, and kit ones the project's value wins over. Each with its type and
@@ -200,7 +199,6 @@ const CAMERA: Record<string, readonly unknown[]> = {
 /** The camera, as edit_elements names it. */
 const CAMERA_ELEMENT = { id: '@camera' } as Layer;
 
-// ------------------------------------------------------------------ compositions
 /** The composition the oracles render; every other one is nested in it, or not shown at all. */
 export const ROOT = 'film';
 /** Every name a nested composition can have: rename and create take a free one, so the project never grows past them. */
@@ -288,7 +286,18 @@ const cards = (d: Doc, e: Layer) => {
   const list = parentOf(d, e).list;
   return list.some((x) => x.card === e.id) ? [] : siblings(d, e).filter((x) => !x.card);
 };
-const inSequence = (d: Doc, e: Layer) => !!parentOf(d, e).group?.sequence;
+export const inSequence = (d: Doc, e: Layer) => !!parentOf(d, e).group?.sequence;
+
+/** What the transform box offers to change: an element of the composition itself (not in a group), drawn at its start,
+ * whose place no motion preset or path moves. */
+const transformable = (s: Scope, e: Layer) =>
+  !s.doc.sequence &&
+  (s.doc.elements ?? []).includes(e) &&
+  !e.elements &&
+  !e.motion?.length &&
+  !(e as { path?: unknown }).path &&
+  typeof e.start !== 'string' &&
+  (endOf(s, e) - sec(s, e.start)) * Number(s.doc.meta!.fps) >= 1;
 
 export const OPERATIONS: readonly Operation[] = [
   {
@@ -299,7 +308,22 @@ export const OPERATIONS: readonly Operation[] = [
     make: (s, e, r) => {
       const kind = kindOf(e!);
       const prop = pick(r, own(e!, settable(kind)));
-      return edit(s, e!, { props: { [prop]: other(r, valuesFor(kind, prop)!, e!.props?.[prop]) } });
+      const now = e!.props?.[prop];
+      const v = other(r, valuesFor(kind, prop)!, now);
+      // where the transform box can, as it does: its place moved, scaled or turned on the frame at the element's start
+      // (transform_elements, docs/decisions/timeline.md §7.19), a keyframe there when the value has keyframes
+      if (typeof now === 'number' && typeof v === 'number' && now !== 0 && transformable(s, e!)) {
+        const change =
+          prop === 'x' || prop === 'y'
+            ? { move: { x: prop === 'x' ? v - now : 0, y: prop === 'y' ? v - now : 0 } }
+            : prop === 'scale'
+              ? { scale: v / now }
+              : prop === 'rotate'
+                ? { rotate: v - now }
+                : null;
+        if (change) return { op: 'transform_elements', input: { composition: s.name, elements: [e!.id], at: sec(s, e!.start), ...change } };
+      }
+      return edit(s, e!, { props: { [prop]: v } });
     },
   },
   {
@@ -323,46 +347,7 @@ export const OPERATIONS: readonly Operation[] = [
     enabled: (_, e) => !!e?.anim?.length,
     make: (s, e, r) => edit(s, e!, { keyframes: { [pick(r, e!.anim!).prop]: null } }),
   },
-  {
-    category: 'timing',
-    name: 'move',
-    on: KINDS,
-    enabled: (_, e) => !!e,
-    make: (s, e, r) => {
-      const shift = pick(r, [-0.5, -0.25, 0.25, 0.5]);
-      const start = Math.max(0, sec(s, e!.start) + shift);
-      const end = Math.min(length(s), endOf(s, e!) + (start - sec(s, e!.start)));
-      return edit(s, e!, { start, end: Math.max(start + 0.25, end) });
-    },
-  },
-  {
-    category: 'timing',
-    name: 'trim-start',
-    on: KINDS,
-    enabled: (_, e) => !!e,
-    // As the Studio trims (studio/features/crop-trim.tsx saveTrim): a nested composition's or a video's `in` moves by
-    // as much.
-    make: (s, e, r) => {
-      const end = endOf(s, e!);
-      const start = Math.max(0, Math.min(end - 0.25, sec(s, e!.start) + pick(r, [-0.25, 0.25, 0.5])));
-      const change: Record<string, unknown> = { start };
-      if (kindOf(e!) === 'composition' || e!.type === 'video') {
-        const rate = Number(e!.props?.rate ?? 1);
-        change.props = { in: Math.max(0, Number(e!.props?.in ?? 0) + (start - sec(s, e!.start)) * rate) };
-      }
-      return edit(s, e!, change);
-    },
-  },
-  {
-    category: 'timing',
-    name: 'trim-end',
-    on: KINDS,
-    enabled: (_, e) => !!e,
-    make: (s, e, r) => {
-      const end = endOf(s, e!);
-      return edit(s, e!, { end: Math.min(length(s), Math.max(sec(s, e!.start) + 0.25, end + pick(r, [-0.5, -0.25, 0.25]))) });
-    },
-  },
+  ...TIMELINE,
   {
     category: 'timing',
     name: 'retime',
@@ -769,28 +754,23 @@ export function nextStep(state: State, r: Rand): { operation: Operation; element
     const redo = OPERATIONS.find((o) => o.name === 'redo')!;
     return { operation: redo, step: redo.make(scope(ROOT), undefined, r) };
   }
+  // Whether an operation can act anywhere now: on a composition, or on an element of one.
+  const can = (o: Operation, s: Scope) => flat(s.doc.elements as Layer[]).filter((e) => o.on!.includes(kindOf(e)) && o.enabled(s, e));
+  const names = (o: Operation) => Object.keys(state.docs).filter((n) => (o.on ? can(o, scope(n)).length > 0 : o.enabled(scope(n))));
   for (;;) {
-    // A category first, then one of its operations: a category with many operations (media, composition) does not
-    // crowd out one with few (token), so each gets its share of a short run.
+    // A category first, then one of its operations that can act now: a category with many operations (media,
+    // composition) does not crowd out one with few (token), so each gets its share of a short run, and an operation
+    // that can act only now and then (relink, once a linked file has moved) is not drawn among many that cannot.
     const category = pick(r, CATEGORIES);
-    const operation = pick(
-      r,
-      OPERATIONS.filter((o) => o.category === category),
-    );
+    const ready = OPERATIONS.filter((o) => o.category === category && names(o).length > 0);
+    if (!ready.length) continue;
+    const operation = pick(r, ready);
     // A composition among those it can act on (with an element it can work on, then one of those elements): one that
     // a single composition or element takes (stagger, a code element's param) is not crowded out as compositions come
     // and go. An element it is never enabled for (a part of a sequence, of a few) is not drawn and refused.
-    if (!operation.on) {
-      const names = Object.keys(state.docs).filter((n) => operation.enabled(scope(n)));
-      if (!names.length) continue;
-      const s = scope(pick(r, names));
-      return { operation, step: operation.make(s, undefined, r) };
-    }
-    const can = (s: Scope) => flat(s.doc.elements as Layer[]).filter((e) => operation.on!.includes(kindOf(e)) && operation.enabled(s, e));
-    const names = Object.keys(state.docs).filter((n) => can(scope(n)).length);
-    if (!names.length) continue;
-    const s = scope(pick(r, names));
-    const element = pick(r, can(s));
+    const s = scope(pick(r, names(operation)));
+    if (!operation.on) return { operation, step: operation.make(s, undefined, r) };
+    const element = pick(r, can(operation, s));
     return { operation, element, step: operation.make(s, element, r) };
   }
 }

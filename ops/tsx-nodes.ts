@@ -5,7 +5,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import { addNode, deleteNodes, linkNodes, orderDrawn, renameNode, setDrawn, setValue, unlinkNodes, type NodeEdit, type Written } from '../core/node-edits.ts';
+import {
+  addNode,
+  deleteNodes,
+  editTop,
+  linkNodes,
+  orderDrawn,
+  renameNode,
+  setDrawn,
+  setValue,
+  unlinkNodes,
+  type NodeEdit,
+  type Written,
+} from '../core/node-edits.ts';
+import { setAttr } from '../core/tsx-attr.ts';
 import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
 import { parseTsx } from './tsx-parse.ts';
 import { writeFileAtomic } from './write-atomic.ts';
@@ -81,6 +94,12 @@ function layerOf(tree: TsxTree, id: string): { layer: TsxEl; put: (l: TsxEl) => 
   return find(tree.root, (root) => ({ ...tree, root }));
 }
 
+/** The composition the file exports, and a way to put a changed one in its place. */
+function compositionOf(tree: TsxTree): { layer: TsxEl; put: (c: TsxEl) => TsxTree } | null {
+  const i = tree.root.findIndex((e) => e.tag === 'Composition');
+  return i < 0 ? null : { layer: tree.root[i]!, put: (c) => ({ ...tree, root: tree.root.map((e, j) => (j === i ? c : e)) }) };
+}
+
 function apply(layer: TsxEl, e: NodeEdit): Written {
   switch (e.edit) {
     case 'value':
@@ -112,22 +131,42 @@ const layersIn = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer
 export function writeTsxNodes(
   dir: string,
   rel: string,
-  layerId: string,
+  layerId: string | null,
   e: NodeEdit,
 ): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
-  const found = layerOf(tree, layerId);
-  if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
-  const w = apply(found.layer, e);
+  // no layer: what is written straight in the composition, its notes and markers
+  const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId);
+  if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
+  const w = layerId === null ? editTop(found.layer, e) : apply(found.layer, e);
   if (!w.ok) throw new Error(w.why);
   const next = found.put(w.layer);
   const text = printTree(next);
   writeFileAtomic(path.join(dir, p), text);
   if (!places) return { path: p, tree: next, text, places, ...(placesWhy ? { placesWhy } : {}) };
+  if (layerId === null) return { path: p, tree: next, text, places };
   const renamed = e.edit === 'rename' ? { [layerId]: { [e.node]: e.to } } : {};
   const kept = keepPlaces(places, layersIn(next.root), renamed);
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
   return { path: p, tree: next, text, places: kept };
+}
+
+/** set_tsx_attr: one attribute of any element (core/tsx-attr.ts), written to the file printed canonically; refused,
+ * with why, and the file left as it was, when it cannot be. The graph view's places do not change: no node is added,
+ * renamed or deleted. */
+export function writeTsxAttr(
+  dir: string,
+  rel: string,
+  element: string,
+  attr: string,
+  value: string | null,
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
+  const w = setAttr(tree, element, attr, value);
+  if (!w.ok) throw new Error(w.why);
+  const text = printTree(w.tree);
+  writeFileAtomic(path.join(dir, p), text);
+  return { path: p, tree: w.tree, text, places, ...(placesWhy ? { placesWhy } : {}) };
 }
 
 /** place_nodes: boxes put where they were let go (`at`, by node id) and a frame drawn, moved with the boxes in it,

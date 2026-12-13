@@ -5,6 +5,8 @@ import { afterKills } from './frame-budget.ts';
 
 /** The ring always holds this many whole frames, whatever the budget: a 4K frame is 33 MB. */
 const FLOOR_FRAMES = 8;
+/** Reads at once: the stage server decodes them on several threads (ops/frame-decode.ts). */
+const READS = 6;
 
 export function previewFrameStore(
   local: (url: string) => string,
@@ -37,6 +39,10 @@ export function previewFrameStore(
     generation = 0;
   let wanted: string | null = null;
   let onlyRam = new Set<string>();
+  // How long one read takes, on average. Playing starts only reads that can arrive before their frame is due, as in
+  // FilmCraft's scheduler: one that cannot would only delay the reads behind it.
+  let readMs = 0;
+  let playing = false;
   function updateResidency() {
     const keys = new Set<string>();
     for (const p of parts.values()) for (const [i, id] of Object.entries(p.missing ?? {})) if (!p.files[+i] && ram.has(id)) keys.add(id);
@@ -54,16 +60,22 @@ export function previewFrameStore(
   }
   function read(part: PreviewFrames, i: number) {
     const file = part.files[i];
-    if (!file || ram.has(file) || pending.has(file) || pending.size >= 2) return;
+    if (!file || ram.has(file) || pending.has(file) || pending.size >= READS) return;
     const mine = generation;
     const size = part.width * part.height * 4;
+    const n = part.second * part.fps + i;
+    const began = performance.now();
     pending.add(file);
     void (async () => {
       const r = await fetchFile(local('/baked/rgba/' + file + '?bytes=' + size));
       if (!r.ok) throw new Error('Missing frame');
       const bytes = await r.arrayBuffer();
       if (bytes.byteLength !== size) throw new Error('Incomplete frame');
+      const took = performance.now() - began;
+      readMs = readMs ? readMs * 0.8 + took * 0.2 : took;
       if (mine !== generation) return;
+      // Too late: playing has passed it. It would push out a frame still ahead.
+      if (playing && n < playhead && used + size > cap(size)) return;
       const pixels = new ImageData(new Uint8ClampedArray(bytes), part.width, part.height);
       if (used + size > cap(size)) {
         let dropped = false;
@@ -79,7 +91,7 @@ export function previewFrameStore(
         if (dropped) residency([...onlyRam]);
       }
       ram.set(file, pixels);
-      frameOf.set(file, part.second * part.fps + i);
+      frameOf.set(file, n);
       used += size;
     })()
       .catch(() => {
@@ -116,6 +128,7 @@ export function previewFrameStore(
     },
     stop() {
       wanted = null;
+      playing = false;
     },
     frame(n: number, fps: number, play: boolean) {
       const s = Math.floor(n / fps),
@@ -123,6 +136,7 @@ export function previewFrameStore(
       const part = parts.get(s);
       const id = part?.missing?.[i];
       playhead = n;
+      playing = play;
       wanted = part?.files[i] ?? (id && ram.has(id) ? id : null);
       if (!part) return;
       if (!wanted) {
@@ -139,9 +153,10 @@ export function previewFrameStore(
         ram.set(wanted, px);
       } else read(part, i);
       if (play) {
-        // Two thirds of the ring lies ahead: the next frames on disk not yet in RAM, two reads at a time.
+        // Two thirds of the ring lies ahead: the next frames on disk not yet in RAM that a read still reaches in time.
         const reach = Math.floor((cap(part.width * part.height * 4) * 0.6) / (part.width * part.height * 4));
-        for (let m = n + 1, asked = 0; m <= n + reach && asked < 2 && pending.size < 2; m++) {
+        const late = Math.ceil((readMs * fps) / 1000);
+        for (let m = n + Math.max(1, Math.min(late, reach)), asked = 0; m <= n + reach && asked < READS && pending.size < READS; m++) {
           const ahead = parts.get(Math.floor(m / fps));
           const file = ahead?.files[m % fps];
           if (!ahead || !file) continue;

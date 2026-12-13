@@ -1,6 +1,7 @@
-// The web version reads compositions in TSX as the desktop does (docs/decisions/tsx-format.md#built): oxc's Wasm build,
-// loaded in Chromium through the alias the web build uses (web/vite.config.ts, web/src/node/oxc.ts), gives the same
-// tree as Node for every TSX file of the engine's format in the repository, and the same canonical bytes.
+// The web version reads compositions in TSX as the desktop does (docs/decisions/web.md#tsx): the engine's reader
+// (moga-format's Wasm), loaded in Chromium through the alias the web build uses (web/vite.config.ts,
+// web/src/node/format-load.ts), gives the same tree as Node for every TSX file of the engine's format in the
+// repository, and the same canonical bytes.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,7 +30,7 @@ fs.writeFileSync(path.join(tmp, 'texts.json'), JSON.stringify(texts));
 fs.writeFileSync(path.join(tmp, 'index.html'), '<!doctype html><script type="module" src="./main.ts"></script>');
 fs.writeFileSync(
   path.join(tmp, 'main.ts'),
-  `import { load } from ${JSON.stringify(path.join(repo, 'web/src/node/oxc.ts'))};
+  `import { loadFormat as load } from ${JSON.stringify(path.join(repo, 'web/src/node/format-load.ts'))};
 import { parseTsx } from ${JSON.stringify(path.join(repo, 'ops/tsx-parse.ts'))};
 import { printTree } from ${JSON.stringify(path.join(repo, 'core/tsx-tree.ts'))};
 import texts from './texts.json';
@@ -44,7 +45,7 @@ globalThis.result = out;
 await build({
   root: tmp,
   logLevel: 'error',
-  resolve: { alias: [{ find: /^oxc-parser$/, replacement: path.join(repo, 'web/src/node/oxc.ts') }] },
+  resolve: { alias: [{ find: /^\.\/format-load\.ts$/, replacement: path.join(repo, 'web/src/node/format-load.ts') }] },
   build: { outDir: path.join(tmp, 'dist'), target: 'es2022' },
 });
 const server = await preview({ root: tmp, logLevel: 'error', build: { outDir: path.join(tmp, 'dist') }, preview: { port: 0, host: '127.0.0.1' } });
