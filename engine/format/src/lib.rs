@@ -25,6 +25,8 @@ pub mod scene;
 #[cfg(feature = "compile")]
 pub mod shader;
 #[cfg(feature = "compile")]
+pub mod summary;
+#[cfg(feature = "compile")]
 pub mod time;
 
 /// A colour as the GPU blends it: sRGB-encoded channels, premultiplied by alpha (what a browser composites).
@@ -82,6 +84,16 @@ pub fn check_json(text: &str) -> String {
     }
 }
 
+/// `compile(entry, filesJson)` as JSON: the composition at `entry` compiled with the files it imports (`files`, by
+/// path), as [`summary::Summary`].
+#[cfg(feature = "compile")]
+pub fn compile_json(entry: &str, files: &str) -> Result<String, String> {
+    let files: std::collections::HashMap<String, String> = serde_json::from_str(files)
+        .map_err(|e| format!("files are an object of texts by path: {e}"))?;
+    let out = format::compile_files(entry, &|p| files.get(p).cloned());
+    serde_json::to_string(&summary::summary(&out)).map_err(|e| e.to_string())
+}
+
 #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
 mod web {
     use wasm_bindgen::prelude::*;
@@ -99,5 +111,11 @@ mod web {
     #[wasm_bindgen]
     pub fn check(text: &str) -> String {
         super::check_json(text)
+    }
+
+    #[cfg(feature = "compile")]
+    #[wasm_bindgen]
+    pub fn compile(entry: &str, files: &str) -> Result<String, JsError> {
+        super::compile_json(entry, files).map_err(|e| JsError::new(&e))
     }
 }
