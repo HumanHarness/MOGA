@@ -147,9 +147,10 @@ export function packComponent(projectDir: string, tag: string, o: PackOptions): 
   return { bytes: zipSync(entries, { level: 6, mtime: new Date(1980, 0, 2) }), manifest };
 }
 
-/** The packages recorded in moga.json, by tag. */
+/** The component packages recorded in moga.json, by tag (a source package's record is under its name, which starts
+ * with @, as a tag never does: source-packages.ts). */
 export const records = (p: Project): Record<string, PackageRecord> =>
-  ((p.config as { packages?: Record<string, PackageRecord> }).packages ?? {}) as Record<string, PackageRecord>;
+  Object.fromEntries(Object.entries((p.config as { packages?: Record<string, PackageRecord> }).packages ?? {}).filter(([k]) => !k.startsWith('@')));
 
 /** Writes one record into moga.json (undefined: removes it), keeping everything else there as it was. */
 export function setRecord(p: Project, tag: string, rec: PackageRecord | undefined): void {

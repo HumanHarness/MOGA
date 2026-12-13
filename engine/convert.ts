@@ -25,6 +25,8 @@ import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resol
 import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
+import { componentsDir } from '../ops/components.ts';
+import { folderFiles } from '../ops/packages.ts';
 import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
@@ -1090,14 +1092,32 @@ function subtitleTrack(w: Writer, l: CompiledLayer, depth: number, place: string
   w.line(depth, '</Group>');
 }
 
-/** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), if it has one. */
+/** The engine's own TSX of a project component (engine/library/<pack>/<tag>.tsx), when the component is the official
+ * one of that pack: imported from `@moga/<pack>` (moga.json records it, as a bundle's item or a package of its own),
+ * or the very files of the pack's example (examples/<pack>/components/<tag>). Another component under the same tag
+ * (someone's own `bar-chart`) is drawn as it is. */
 function libraryFile(tag: string): string | null {
+  if (tag in officialFiles) return officialFiles[tag]!;
   const root = path.resolve(import.meta.dirname, 'library');
+  let found: string | null = null;
   for (const pack of fs.readdirSync(root, { withFileTypes: true })) {
     const f = path.join(root, pack.name, `${tag}.tsx`);
-    if (pack.isDirectory() && fs.existsSync(f)) return f;
+    if (pack.isDirectory() && fs.existsSync(f) && isOfficial(pack.name, tag)) found = f;
   }
-  return null;
+  return (officialFiles[tag] = found);
+}
+const officialFiles: Record<string, string | null> = {};
+function isOfficial(pack: string, tag: string): boolean {
+  const config = project.config as { bundles?: Record<string, { items?: Record<string, string> }>; packages?: Record<string, { name?: string }> };
+  if (config.bundles?.[`@moga/${pack}`]?.items?.[`component:${tag}`] != null) return true;
+  if (config.packages?.[tag]?.name === `@moga/${pack}`) return true;
+  const mine = path.join(componentsDir(project.dir), tag);
+  const theirs = path.resolve(import.meta.dirname, '../examples', pack, 'components', tag);
+  if (!fs.existsSync(mine) || !fs.existsSync(theirs)) return false;
+  const a = folderFiles(mine),
+    b = folderFiles(theirs);
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((n) => b[n] && Buffer.compare(a[n]!, b[n]!) === 0);
 }
 
 /** A component's parameters as its file declares them (`name: { type: 'number', default: 0.2, … }`). */
@@ -1117,6 +1137,18 @@ const renamed: Record<string, Record<string, string>> = {
   'end-card': { start: 'delay' },
   'quote-card': { start: 'delay' },
   'list-reveal': { start: 'delay' },
+  'chapter-card': { start: 'delay' },
+  'arrow-note': { start: 'delay' },
+  'marker-text': { start: 'delay' },
+  'step-flow': { start: 'delay' },
+  'ring-stat': { start: 'delay', value: 'amount' },
+  'unit-grid': { start: 'delay', value: 'amount' },
+  'count-up': { start: 'delay' },
+  'bar-chart': { start: 'delay' },
+  'line-chart': { start: 'delay' },
+  'dumbbell-chart': { start: 'delay' },
+  'spot-light': { x: 'spotX', y: 'spotY', w: 'spotW', h: 'spotH' },
+  'toast-note': { time: 'stamp' },
   'stat-tile': { start: 'delay' },
   'countdown-flip': { start: 'delay' },
   'decode-text': { start: 'delay' },
@@ -1147,9 +1179,203 @@ const renamed: Record<string, Record<string, string>> = {
   'swatch-row': { names: 'showNames' },
   'ticker-band': { speed: 'pace' },
 };
+/** a screenshot a device frame shows: its path from the converted file, and its size */
+const shot = (a: (k: string) => unknown, i: 0 | 1) => {
+  const size = a('src') ? pictureSize(path.resolve(out, media(String(a('src'))))) : null;
+  return size ? String(i ? size.h : size.w) : '1';
+};
+const screens = { srcW: (a: (k: string) => unknown) => shot(a, 0), srcH: (a: (k: string) => unknown) => shot(a, 1) };
+/** A chart's rows from the stage's data ("Q1: 12, Q2: 18.5", "Render: 12 > 41"), as data-motion's parseRows reads
+ * them; null when the instance leaves its data to the default. */
+function chartRows(a: (k: string) => unknown): { label: string; value: number; from?: number }[] | null {
+  const text = a('data');
+  if (text == null) return null;
+  const num = (s: string) => {
+    const m = s.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : NaN;
+  };
+  const rows: { label: string; value: number; from?: number }[] = [];
+  for (const part of String(text)
+    .split(/\n|;|,(?!\d{3}\b)/)
+    .map((s) => s.trim())
+    .filter(Boolean)) {
+    const at = part.lastIndexOf(':');
+    const label = at >= 0 ? part.slice(0, at).trim() : '';
+    const [x, y] = (at >= 0 ? part.slice(at + 1) : part).split('>');
+    if (y !== undefined) {
+      if (Number.isFinite(num(x!)) && Number.isFinite(num(y))) rows.push({ label, value: num(y), from: num(x!) });
+    } else if (Number.isFinite(num(x!))) rows.push({ label, value: num(x!) });
+  }
+  return rows;
+}
+const placesOf = (vs: number[]) => Math.max(0, ...vs.map((v) => (String(v).split('.')[1] ?? '').length));
+/** What a chart's TSX reads from its data: the labels, the values (and where each came from), the largest, the
+ * decimals, the highlighted row and the value's text with its unit. */
+const chart = {
+  lists: {
+    items: (a: (k: string) => unknown) => chartRows(a)?.map((r) => r.label) ?? null,
+    values: (a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.value)) ?? null,
+    froms: (a: (k: string) => unknown) => chartRows(a)?.map((r) => String(r.from ?? 0)) ?? null,
+    // each change as the stage writes it: signed, in the rows' places and unit
+    chips: (a: (k: string) => unknown) => {
+      const rows = chartRows(a);
+      if (!rows) return null;
+      const places = placesOf(rows.flatMap((r) => [r.value, r.from ?? 0]));
+      const unit = String(a('unit') ?? '');
+      return rows.map((r) => {
+        const d = r.value - (r.from ?? 0);
+        return `${d >= 0 ? '+' : '\u2212'}${Math.abs(d).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places })}${unit}`;
+      });
+    },
+  },
+  implied: {
+    peak: (a: (k: string) => unknown) => chartRows(a)?.reduce((m, r) => Math.max(m, r.value, r.from ?? -Infinity), 1e-9),
+    places: (a: (k: string) => unknown) => {
+      const rows = chartRows(a);
+      return rows ? placesOf(rows.flatMap((r) => (r.from == null ? [r.value] : [r.value, r.from]))) : undefined;
+    },
+    hi: (a: (k: string) => unknown) => {
+      const rows = chartRows(a);
+      return rows ? rows.findIndex((r) => a('highlight') && r.label === a('highlight')) : undefined;
+    },
+    valueText: (a: (k: string) => unknown) => (a('unit') == null ? undefined : `{}${String(a('unit'))}`),
+  },
+};
+/** A line chart's axis from its rows, as the stage works it out: from 0 (or the lowest value, when below), up a round
+ * height in four steps (`niceMax`), and each value's tangent for the stage's monotone curve (Fritsch–Carlson, in values
+ * per step: the curve's shape does not change with its scale). */
+function lineAxis(a: (k: string) => unknown) {
+  const rows = chartRows(a);
+  if (!rows) return null;
+  const vs = rows.map((r) => r.value);
+  const lo = Math.min(0, ...vs);
+  const span = Math.max(1e-9, ...vs) - lo;
+  const raw = span / 4;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s * 4 >= span)!;
+  const tickPlaces = placesOf([step, lo]);
+  const ticks = [0, 1, 2, 3, 4].map((i) => (lo + step * i).toLocaleString('en-US', { minimumFractionDigits: tickPlaces, maximumFractionDigits: tickPlaces }));
+  const n = vs.length;
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) m.push(vs[i + 1]! - vs[i]!);
+  const tan = n > 1 ? [m[0]!] : [0];
+  for (let i = 1; i < n - 1; i++) tan.push(m[i - 1]! * m[i]! <= 0 ? 0 : (m[i - 1]! + m[i]!) / 2);
+  if (n > 1) tan.push(m[n - 2]!);
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      tan[i] = 0;
+      tan[i + 1] = 0;
+      continue;
+    }
+    const x = tan[i]! / m[i]!,
+      y = tan[i + 1]! / m[i]!,
+      r = x * x + y * y;
+    if (r > 9) {
+      tan[i] = (3 / Math.sqrt(r)) * x * m[i]!;
+      tan[i + 1] = (3 / Math.sqrt(r)) * y * m[i]!;
+    }
+  }
+  return { lo, peak: step * 4, ticks, tans: tan.map((v) => String(+v.toFixed(6))) };
+}
+/** A step flow's steps from the stage's one string ("Write: a sentence, Render: in the cloud"): each label and detail. */
+const stepsOf = (a: (k: string) => unknown) =>
+  a('steps') == null
+    ? null
+    : String(a('steps'))
+        .split(/,|\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => {
+          const at = s.indexOf(':');
+          return at < 0 ? { label: s, detail: '' } : { label: s.slice(0, at).trim(), detail: s.slice(at + 1).trim() };
+        });
+/** A parameter the stage works out from other props when it is not given: a notification's icon letter. */
+const implied: Record<string, Record<string, (a: (k: string) => unknown) => unknown>> = {
+  // white on an accent of one's own, the scheme's on-primary on its primary
+  'callout-note': { onAccent: (a) => (a('accent') ? '#fff' : '{md.sys.color.on-primary}') },
+  'step-flow': {
+    room: (a) => {
+      const steps = stepsOf(a);
+      return steps ? (steps.some((s) => s.detail) ? 1 : 0) : undefined;
+    },
+  },
+  'bar-chart': chart.implied,
+  'line-chart': {
+    ...chart.implied,
+    lo: (a: (k: string) => unknown) => lineAxis(a)?.lo,
+    peak: (a: (k: string) => unknown) => lineAxis(a)?.peak,
+    high: (a: (k: string) => unknown) => chartRows(a)?.reduce((m, r) => Math.max(m, r.value), -Infinity),
+  },
+  'dumbbell-chart': {
+    ...chart.implied,
+    peak: (a: (k: string) => unknown) => {
+      const top = chartRows(a)?.reduce((m, r) => Math.max(m, r.value, r.from ?? 0), 1e-9);
+      if (top == null) return undefined;
+      const p = 10 ** Math.floor(Math.log10(top / 4));
+      return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s * 4 >= top)! * 4;
+    },
+  },
+  'phone-frame': screens,
+  'laptop-frame': screens,
+  'browser-frame': screens,
+  'toast-note': {
+    letter: (a) => {
+      const icon = String(a('icon') ?? '');
+      // app and title as the stage has them when unset (its schema's defaults)
+      const app = String(a('app') ?? 'Studio'),
+        title = String(a('title') ?? 'Render finished');
+      return (icon && !/[./]/.test(icon) ? icon : (app || title || '•').trim().charAt(0).toUpperCase()) || '•';
+    },
+  },
+};
+/** A list the component's TSX takes otherwise than the stage, from this instance's props: a chart's rows, a step
+ * flow's steps, items the stage takes as one string ("Figma, Slack" as ["Figma", "Slack"]), a cursor's arrival times
+ * (missing ones 1.2 s apart); null leaves the TSX's default. */
+const splitList = (v: unknown, by: RegExp) =>
+  v == null ? null : (Array.isArray(v) ? v.map(String) : String(v).split(by)).map((s) => s.trim()).filter(Boolean);
+const portedLists: Record<string, Record<string, (own: (k: string) => unknown) => string[] | null>> = {
+  'bar-chart': chart.lists,
+  'line-chart': {
+    ...chart.lists,
+    ticks: (own) => lineAxis(own)?.ticks ?? null,
+    tans: (own) => lineAxis(own)?.tans ?? null,
+  },
+  'dumbbell-chart': chart.lists,
+  'hub-spokes': { items: (own) => splitList(own('items'), /,|\n/) },
+  'step-flow': {
+    items: (own) => stepsOf(own)?.map((s) => s.label) ?? null,
+    details: (own) => stepsOf(own)?.map((s) => s.detail) ?? null,
+  },
+  'marker-text': { marks: (own) => splitList(own('marks'), /,/) },
+  'cursor-click': {
+    at: (own) => {
+      const v = own('at');
+      if (v == null && own('stops') == null) return null;
+      const given = Array.isArray(v) ? v.map(Number) : [];
+      const stops = own('stops');
+      const times: number[] = [];
+      for (let i = 0; i < (Array.isArray(stops) ? stops.length : 0); i++) times.push(Number.isFinite(given[i]) ? given[i]! : i ? times[i - 1]! + 1.2 : 0.4);
+      return times.map(String);
+    },
+  },
+};
+/** A given prop the component's TSX takes as another value (an empty accent as the primary colour, a screenshot from
+ * where the converted file is); not given, the TSX's default. */
+const given = (f: (v: unknown) => string) => (v: unknown) => (v == null ? null : f(v));
+const portedValues: Record<string, Record<string, (v: unknown) => string | null>> = {
+  'callout-note': { accent: given((v) => String(v) || '{md.sys.color.primary}') },
+  'phone-frame': { src: given((v) => (v ? media(String(v)) : '')) },
+  'laptop-frame': { src: given((v) => (v ? media(String(v)) : '')) },
+  'cursor-click': { ring: given((v) => String(v) || '{md.sys.color.primary}') },
+  // an empty tab title reads New tab
+  'browser-frame': { src: given((v) => (v ? media(String(v)) : '')), title: given((v) => String(v) || 'New tab') },
+  // the stage uppercases it with CSS (text-transform)
+  'chapter-card': { kicker: given((v) => String(v).toUpperCase()) },
+};
 /** A prop the component's TSX takes as another value (given or not: the prop, else undefined): an accent named by its
  * role, as the colour token it is; null leaves the TSX's default (an empty logo-draw mark is its built-in one). */
 const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unknown) => string | null>> = {
+  ...portedValues,
   'lower-third': {
     accent: (v) => (v == null ? null : `{md.sys.color.${String(v)}}`),
   },
@@ -1192,7 +1418,8 @@ const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unk
 /** Components whose lists are beats in seconds: sorted, as the stage sorts them. */
 const beatLists = new Set(['dot-field', 'light-sweep']);
 /** A list the component's TSX takes that the stage worked out from other props: a type-writer's keystrokes. */
-const listed: Record<string, Record<string, (own: (k: string) => unknown, duration: number) => string[]>> = {
+const listed: Record<string, Record<string, (own: (k: string) => unknown, duration: number) => string[] | null>> = {
+  ...portedLists,
   'type-writer': {
     keys: (own) => keystrokes(String(own('text') ?? 'trymoga.app'), Number(own('cps')) || 14).map((s) => String(Number(s.toFixed(4)))),
   },
@@ -1687,8 +1914,10 @@ function libraryComponent(
   const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
   const names = Object.fromEntries(Object.entries(renamed[tag] ?? {}).map(([k, v]) => [v, k]));
   const attrs: string[] = [];
+  const sized = ['width', 'height'].every((b) => libraryParams(file).some((d) => d.name === b));
   const derived = industrialUi.has(tag) ? industrialColours(tag, (k) => (k === '@w' ? P(n0).w : k === '@h' ? P(n0).h : a(n0, k))) : {};
   for (const d of libraryParams(file)) {
+    if (sized && (d.name === 'width' || d.name === 'height')) continue;
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
       const derive = listed[tag]?.[d.name];
@@ -1710,7 +1939,7 @@ function libraryComponent(
       continue;
     }
     if (d.type === 'string' || d.type === 'color') {
-      const raw = a(n0, k) ?? derived[d.name];
+      const raw = a(n0, k) ?? implied[tag]?.[d.name]?.((p) => a(n0, p)) ?? derived[d.name];
       const as = valued[tag]?.[d.name];
       let v = as ? as(raw, (o) => a(n0, names[o] ?? o)) : raw == null ? null : String(raw);
       // industrial-ui's one-line texts collapse runs of spaces, as its CSS does (white-space: nowrap or pre-line)
@@ -1721,7 +1950,7 @@ function libraryComponent(
     }
     const as = numbered[tag]?.[d.name];
     const v = (n: number) => {
-      const x = a(n, k);
+      const x = a(n, k) ?? implied[tag]?.[d.name]?.((p) => a(n, p));
       // an industrial-ui clock counts frames at the film's rate
       if (x == null && d.name === 'rate' && industrialUi.has(tag)) return fps;
       // a number the converter works out for it (ticker-band's copies)
@@ -1743,6 +1972,8 @@ function libraryComponent(
   }
   const end = Number(l.end) - Number(l.start);
   if (Number.isFinite(end) && end > 0) attrs.push(`duration={${sec(end)}}`);
+  // a component laid out in its element's box (it declares `width` and `height`) is given the box, at scale 1
+  if (sized) attrs.push(`width={${num(Number(P(n0).w) || 1920)}}`, `height={${num(Number(P(n0).h) || 1080)}}`);
   if (boxed.has(tag))
     for (const [name, k] of [
       ['boxW', 'w'],
@@ -1752,7 +1983,7 @@ function libraryComponent(
       if (at) attrs.push(at);
     }
   // industrial-ui draws in pixels whatever its box (it reads the box only to anchor itself): never scaled
-  const k = boxed.has(tag) || industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
+  const k = sized || boxed.has(tag) || industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
   const Tag = w.import(tagOf(tag), path.relative(out, file));
   if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${attr_(l.id)} ${[...place, ...attrs].join(' ')} />`);
   else {

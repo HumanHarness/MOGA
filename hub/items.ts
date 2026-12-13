@@ -1,7 +1,7 @@
 // The Hub's items (DP14): what each listed package holds, one by one, so the market lists a bundle's components,
 // skills, rules, colour looks and tokens on their own and a person imports just one (hub_import items). Each version's
 // items are worked out when it is published (ops/package-format.ts itemsOf, versions.items); a component package
-// holds its one component, the whole package.
+// holds its one component, the whole package. A source package is imported whole, so its components are no items here.
 //
 //   GET /v1/items?q=&kind=&type=&use=&media=&sort=&limit=&offset=
 //                                                 in the order their packages rank (then by kind and name), each with
@@ -58,6 +58,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (? = '' OR json_extract(j.value, '$.kind') = ?)
        AND (? != '' OR ? = '1' OR p.kind != 'media')
+       AND p.kind != 'source'
        AND (? = '' OR ${TYPE_OF} = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
        AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}

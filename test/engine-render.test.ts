@@ -194,6 +194,29 @@ test('an outlined M3 shape is drawn inside its box, smaller by half its stroke o
   assert.match(morph, / strokeWidth=\{10\}/);
 });
 
+test("only a pack's own component is drawn by the engine's port of it; someone's own under the same tag stays theirs", async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-official-'));
+  fs.cpSync(path.join(import.meta.dirname, '../examples/callouts'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const convert = () => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-official-out-'));
+    const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'showcase', '--out', out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return fs.readFileSync(path.join(out, 'showcase.tsx'), 'utf8');
+  };
+  // the pack's example: its files, so its port
+  assert.match(convert(), /engine\/library\/callouts\/arrow-note\.tsx/);
+  // the same tag, changed: the project's own component, not the pack's
+  const own = path.join(dir, 'components/arrow-note/component.ts');
+  fs.appendFileSync(own, '\n// mine\n');
+  assert.doesNotMatch(convert(), /engine\/library\/callouts\/arrow-note\.tsx/);
+  // changed, yet imported from @moga/callouts as the bundle's item: the pack's
+  const config = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'));
+  config.bundles = { '@moga/callouts': { name: '@moga/callouts', version: '1.0.0', hash: 'sha256-x', items: { 'component:arrow-note': 'sha256-y' } } };
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify(config));
+  assert.match(convert(), /engine\/library\/callouts\/arrow-note\.tsx/);
+});
+
 test('a night ground keeps its fine dot grid: a shader with a tile of a 480th of the film’s width', async () => {
   const { spawnSync } = await import('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-night-'));

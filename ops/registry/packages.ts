@@ -7,6 +7,7 @@ import type { Context } from '../context.ts';
 import { rpcOperation, runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
+import { importSource } from '../source-packages.ts';
 import { LICENSES, readAny } from '../package-format.ts';
 import { previewHint } from '../component-build.ts';
 import { coverOf, itemCovers } from '../item-covers.ts';
@@ -141,7 +142,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. A bundle's component whose tag this project already gives to another (its own, or another bundle's) comes in as <tag>-<bundle> instead (renamed), every file of the bundle saying the new tag. Use it like any project component afterwards (search kind component, preview_component).",
+      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. A bundle's component whose tag this project already gives to another (its own, or another bundle's) comes in as <tag>-<bundle> instead (renamed), every file of the bundle saying the new tag. Use it like any project component afterwards (search kind component, preview_component). A source package (kind source) goes whole into packages/<name>/ instead, recorded under its name, and compositions import its components by name.",
     mutates: true,
     input: {
       type: 'object',
@@ -185,6 +186,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const fromUrl = !!fetched;
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fetched ? fetched : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
       if (readAny(bytes).manifest.kind === 'project') throw new Error('this package is a whole project: open it as a new project with open_pack');
+      if (readAny(bytes).manifest.kind === 'source') {
+        if (i.items?.length || i.as) throw new Error('a source package comes whole, under its name: items and as pick from a bundle');
+        return importSource(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined });
+      }
       if (['bundle', 'media'].includes(readAny(bytes).manifest.kind))
         return bundles.importBundle(ctx.project, bytes, {
           replace: i.replace,
@@ -212,7 +217,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project), or all of them; with no kind it lists components and bundles. offset pages on (limit at a time). sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Words also match what its items show (their descriptions). Each result: name, tag, title, description, described (a component's: what it shows), tags (what it is found by; tag narrows to one), version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, project (whole projects, which hub_import opens as a new project), source (components in the engine's format, kept whole in packages/<name>/ and imported by name), or all of them; with no kind it lists components and bundles. offset pages on (limit at a time). sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Words also match what its items show (their descriptions). Each result: name, tag, title, description, described (a component's: what it shows), tags (what it is found by; tag narrows to one), version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
     positional: ['query'],
     run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated', i.kind, i.offset ?? 0, i.tag),
   }),
@@ -237,7 +242,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on. A project package (kind project) is never merged in: it opens as a new project of its own (as: its name), every file checked first, and the answer is that project (opened: true, its id to open it by), this one unchanged.",
+      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on. A source package (kind source: components in the engine's format) is written whole into packages/<name>/ and recorded in moga.json packages under its name; compositions import its components by name (`import Card from '@moga/callouts/arrow-note.tsx'`). A project package (kind project) is never merged in: it opens as a new project of its own (as: its name), every file checked first, and the answer is that project (opened: true, its id to open it by), this one unchanged.",
     mutates: true,
     positional: ['name'],
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),

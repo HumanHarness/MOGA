@@ -9,12 +9,13 @@ const sameImport: Same<import('../core/publish-rpc.ts').ImportResult, import('..
 const sameBundle: Same<import('../core/publish-rpc.ts').BundleImport, import('../ops/bundles.ts').BundleImport> = true;
 const sameOrigin: Same<import('../core/publish-rpc.ts').PackageOrigin, import('../ops/project-package.ts').PackageOrigin> = true;
 const sameOpened: Same<import('../core/publish-rpc.ts').ProjectOpened, import('../ops/hub.ts').ProjectOpened> = true;
+const sameSource: Same<import('../core/publish-rpc.ts').SourceImport, import('../ops/source-packages.ts').SourceImport> = true;
 const sameOutdated: Same<import('../core/publish-rpc.ts').Outdated, import('../ops/hub.ts').Outdated> = true;
 const sameSkipped: Same<import('../core/publish-rpc.ts').Skipped, import('../ops/bundles.ts').Skipped> = true;
 const samePublished: Same<import('../core/publish-rpc.ts').Published, import('../ops/hub.ts').Published> = true;
 const sameImported: Same<import('../core/operation-rpc.ts').RpcResults['hub_import'], ReturnType<typeof import('../ops/hub.ts').importFetched>> = true;
 const sameContents: Same<import('../core/operation-rpc.ts').RpcResults['folder_bundle'], ReturnType<typeof import('../ops/bundles.ts').contentsOf>> = true;
-void [sameKinds, sameImport, sameBundle, sameOrigin, sameOpened, sameOutdated, sameSkipped, samePublished, sameImported, sameContents];
+void [sameSource, sameKinds, sameImport, sameBundle, sameOrigin, sameOpened, sameOutdated, sameSkipped, samePublished, sameImported, sameContents];
 
 async function publishing(base: string) {
   // @ts-expect-error the Hub takes open licences only

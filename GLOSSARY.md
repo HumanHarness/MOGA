@@ -132,6 +132,10 @@ _Avoid_: template, project bundle, public project (the older way to share a proj
 A package of pictures, video and sound only, each file with what it is (picture, video or sound; music, sound effect, footage, texture…; its length, size, loop and credit), listed on the Hub under its type and imported file by file into the project's media. Its licence is CC0, CC-BY or CC-BY-SA.
 _Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in Chinese copy is fine)
 
+**Source package**:
+A package of components written in the engine's format (`.tsx`, with what they read), kept whole in a project's `packages/<name>/`, recorded in `moga.json` `packages` under its name and imported by name from a composition (`import Card from '@moga/callouts/arrow-note.tsx'`). MOGA 1.0's official packs are source packages; their 0.x bundles stay for projects the stage still draws.
+_Avoid_: TSX pack, engine pack, library (a source package is a pinned copy, never fetched again)
+
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
 _Avoid_: asset (an element template), entry, piece
