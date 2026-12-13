@@ -53,11 +53,11 @@ takes (`industrialLists`).
 
 ## What waits
 
-- `callouts/`: all six. `arrow-note` and `marker-text` are function components whose consts work out the arrow and
-  where each mark falls (`spanOf`); their strokes are path data written from them.
+- `callouts/`: `chapter-card`, `hub-spokes`. `arrow-note`, `marker-text` and `step-flow` wait for `ops/tsx-parse.ts`
+  to read function components with consts and path templates (the engine draws them already).
 - `data-motion/`: `ring-stat`, `unit-grid`, `count-up`, `bar-chart`, `dumbbell-chart`. A chart's data is one string on
   the stage; the converter splits it into lists of labels and values and works out what the stage computes from them
-  (`chartRows` in `engine/convert.ts`). `line-chart` waits for a path drawn from expressions and the point along it.
+  (`chartRows` in `engine/convert.ts`). `line-chart` waits as `arrow-note` does.
 - `product-ui/`: `spot-light`, `toast-note`, `callout-note`, `phone-frame`, `laptop-frame`, `browser-frame`,
   `cursor-click`. `device-3d` (meshes) is not planned for 1.0.
 - `footage/`: `footage-shot`, its six shots as the stage's GLSL in `<Shader>`s. Their hashes are `fract(sin(x) * k)`
