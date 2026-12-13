@@ -385,7 +385,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 
   | 云窗 kumomado-launch (104 elements, 2760 frames at 1080p60) | baked (stage stills)  | live (CEF)            |
   | ----------------------------------------------------------- | --------------------- | --------------------- |
-  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 37.5 / 33.0 / 30.4 dB |
+  | PSNR at frames 518 / 1208 / 1898                            | 37.6 / 33.1 / 32.4 dB | 37.5 / 33.1 / 31.0 dB |
   | convert                                                     | 21.7 min (the bake)   | 3.4 s                 |
   | export (H.264, hardware)                                    | 38 s                  | 24.8 min              |
   | first export in all                                         | 22.4 min              | 24.8 min              |
@@ -393,10 +393,19 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 
   At first live gave 28.6 / 32.1 / 32.1 dB. The gap at 518 was a vertical offset: the component filled the page's
   viewport, 4 px taller than its element (the frame marker), so a centred component sat 2 px low. The host page now
-  sizes itself by `--moga-height` (#1237), and 518 and 1208 are within 0.2 dB of baked, 0 px off. At 1898 live is
-  still 2 dB behind: the typed title (`km-type`) sits about 1.25 px higher than baked. Alone at scale 1 the page and
-  its baked frame match (ink centroid 43.30 against 43.33 px), so the offset comes in the 3D frame. Drawing pages at
-  scale 1 there gives 31.0 dB, so the page's scale is part of it; the rest is not found yet. Live costs as much for the first export, and every export
+  sizes itself by `--moga-height` (#1237), and 518 and 1208 are within 0.2 dB of baked, 0 px off. At 1898 the gap is
+  the typed title (`km-type`) alone: the same page's pixels drawn as frames give 32.4 dB. Two causes are fixed:
+  - the page was drawn at 1.0086 device px per CSS px, the scale the camera gives it. Text is laid out on the device
+    pixel grid, so its lines sat up to a pixel off from the stage, which lays out at 1 and scales the picture. A page
+    is now drawn at a whole scale, the nearest (1 to 4);
+  - its texture was 91 rows for 90.78 of page, and the quad stretched all 91 over the element; it now takes the
+    page's own extent.
+
+  1898 went from 30.4 to 31.0 dB, still 1.4 dB behind baked. The rest is in the words still rising into place:
+  measured word by word, the settled words of the live page sit 0.4–0.7 px above both the stage and the same page
+  stepped from its first frame, as if a little further on, and the stage's title has 7% more ink than either. A
+  full export (every frame) gives the same 30.7 dB as drawing 1898 alone, so it is not how the page is reached in the
+  export. Not found yet. Live costs as much for the first export, and every export
   after that pays it again, where a bake is reused. So baked stays the default. kiko-promo-film draws no component as
   a page in either mode: the converter translates all of its components, so both conversions are the same file.
 
