@@ -24,6 +24,10 @@ export type TsxTree = {
   $tsx: 1;
   tops: TsxTop[];
   form: 'value' | 'fn';
+  /** a component written `export default function Name() { … }`: its name */
+  name?: string;
+  /** a component's `const` lines before its return, each as written (the engine computes them; nothing edits them) */
+  lets?: string[];
   root: TsxEl[];
   /** comment lines after the last statement */
   end?: string[];
@@ -123,10 +127,21 @@ export function printTree(t: TsxTree): string {
   const root = t.root[0];
   if (root) {
     if (out.length) out.push('');
-    out.push(t.form === 'fn' ? 'export default () => (' : 'export default (');
-    out.push(...jsComments(root.lead, '  '));
-    printEl(root, '  ', out);
-    out.push(');');
+    if (t.form === 'fn' && (t.name || t.lets?.length)) {
+      // a function with a body: its name, its `const` lines, then what it answers
+      out.push(t.name ? `export default function ${t.name}() {` : 'export default () => {');
+      for (const l of t.lets ?? []) out.push(`  ${l}`);
+      out.push('  return (');
+      out.push(...jsComments(root.lead, '    '));
+      printEl(root, '    ', out);
+      out.push('  );');
+      out.push(t.name ? '}' : '};');
+    } else {
+      out.push(t.form === 'fn' ? 'export default () => (' : 'export default (');
+      out.push(...jsComments(root.lead, '  '));
+      printEl(root, '  ', out);
+      out.push(');');
+    }
   }
   if (t.end?.length) out.push(...(out.length ? [''] : []), ...jsComments(t.end));
   return out.join('\n') + '\n';

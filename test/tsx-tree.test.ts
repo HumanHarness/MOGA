@@ -183,3 +183,25 @@ test("a list's template with a comment above it, or left two by a merge, prints 
     ['row', 'other'],
   );
 });
+
+test('a function component with const lines, a template d and a conditional colour reads back the same', () => {
+  const src = [
+    'export default function Arrow() {',
+    '  // how long it is',
+    '  const len = hypot(tx, ty);',
+    '  const head = len > 40 ? 12 : 6;',
+    '  return <Path id="p" d={`M0,0 Q${cx},${cy} ${tx},${ty}`} fill={level === "error" ? "#e53935" : accent} w={head} />;',
+    '}',
+    '',
+  ].join('\n');
+  const t = parseTsx(src);
+  assert.equal(t.name, 'Arrow');
+  assert.deepEqual(t.lets, ['// how long it is', 'const len = hypot(tx, ty);', 'const head = len > 40 ? 12 : 6;']);
+  const p = printTree(t);
+  assert.equal(printTree(parseTsx(p)), p);
+  assert.match(p, /d=\{`M0,0 Q\$\{cx\},\$\{cy\} \$\{tx\},\$\{ty\}`\}/);
+  // an arrow with a body keeps its lines too
+  const arrow = printTree(parseTsx('export default () => {\n  const a = 1;\n  return <Rect id="r" w={a} />;\n};\n'));
+  assert.equal(printTree(parseTsx(arrow)), arrow);
+  assert.match(arrow, /^export default \(\) => \{\n {2}const a = 1;\n {2}return \(/);
+});
