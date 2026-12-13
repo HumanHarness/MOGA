@@ -1,7 +1,8 @@
 // A file in the explicit form of docs/decisions/nodes.md (TB2b): every <Group> that only holds shapes becomes a <Layer>
-// with its <Draw> and <Output> written out, and every path operation that nests its inputs names them in `in`, each
-// written above it. Nothing is left for the engine to work out: what is drawn, in what order, and what each node takes
-// are all in the file. The frames are the same; test/explicit-frames.test.ts checks that against the engine.
+// with its <Draw> and <Output> written out, and every path operation, copy (<Repeat>) or layout (<Row>, <Column>) that
+// nests its inputs names them in `in`, each written above it. Nothing is left for the engine to work out: what is
+// drawn, in what order, and what each node takes are all in the file. The frames are the same;
+// test/explicit-frames.test.ts checks that against the engine.
 //
 // A <Group> stays a group when it is more than a picture of shapes: when it has its own time (`start`, `duration`,
 // `speed`, `offset`, `time`, `fps`), a mask, a clip box, or a turn in depth; when it holds anything that is not a node
@@ -10,7 +11,7 @@
 
 import type { TsxEl, TsxTree } from '../core/tsx-tree.ts';
 import { freeId } from '../core/tsx-tree.ts';
-import { isPath, refList, refOne, takesIn } from '../core/node-edits.ts';
+import { isPath, refList, refOne, takesAny, takesIn } from '../core/node-edits.ts';
 
 /** What a group keeps that a layer has no place for. */
 const GROUP_ONLY = new Set(['start', 'duration', 'speed', 'offset', 'time', 'fps', 'mask', 'clip', 'w', 'h', 'rotateX', 'rotateY', 'perspective', 'originZ']);
@@ -20,13 +21,14 @@ const SHAPES = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', 'Text']);
 /** How many inputs a path operation takes inside a layer (nodes.md, node catalogue); a nested one with more stays. */
 const ARITY: Record<string, [number, number]> = { Subtract: [2, Infinity], Morph: [2, 2] };
 
-/** Whether an element can be a node of a layer, its nested inputs included (each a Path, as a path operation takes). */
+/** Whether an element can be a node of a layer, its nested inputs included (each a Path, as a path operation takes;
+ * anything a node, as a copy or a layout takes). */
 function isNode(e: TsxEl): boolean {
   if (takesIn(e.tag)) {
     if (e.attrs.in !== undefined) return !e.children.length;
     const [least, most] = ARITY[e.tag] ?? [1, Infinity];
     const n = e.children.length;
-    return n >= least && n <= most && e.children.every((c) => isPath(c.tag) && isNode(c));
+    return n >= least && n <= most && e.children.every((c) => (takesAny(e.tag) || isPath(c.tag)) && isNode(c));
   }
   if (e.tag === 'Text') return true;
   return SHAPES.has(e.tag) && !e.children.length;
@@ -80,8 +82,9 @@ export function toLayer(g: TsxEl): TsxEl {
 
 function walk(e: TsxEl): TsxEl {
   if (becomesLayer(e)) return toLayer(e);
-  // a layer or a path operation is left as it is: nothing in it becomes a layer
-  if (e.tag === 'Layer' || takesIn(e.tag)) return e;
+  // a layer or a path operation is left as it is: nothing in it becomes a layer (a copy or a layout outside a layer
+  // may still hold groups that do)
+  if (e.tag === 'Layer' || (takesIn(e.tag) && !takesAny(e.tag))) return e;
   return e.children.length ? { ...e, children: e.children.map(walk) } : e;
 }
 

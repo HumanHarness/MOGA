@@ -339,11 +339,17 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   two moves at once both keep, never in a frame key; a deleted node's place goes with it, a renamed one keeps its
   place, and a node with no place is placed by the auto layout and keeps it once moved. Checks: `N7` under random
   node writes and moves (`test/node-places.test.ts`); two copies moving two boxes at once. As operations with TB4b.
-- **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue): `Repeat`, `Row`
-  and `Column` with `in` (their nested form converted as in TB2); `Emitter`, `Solver`, `Instances`; the stage-3 nodes
-  (`Grade`, `Blur`, `Glow`, `Shadow`, `Displace` with `map`, `Shader`) inside a layer, which reach the engine's picture
-  passes and so are cut with the engine's own work there. Each adds its table rows, its lint tests, its catalogue
-  entries and a fixture.
+- **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue):
+  - `Repeat`, `Row` and `Column` with `in` (TB6a): each takes one or more nodes of any kind, in order, written above
+    it, and draws as the form that nests them (`engine/src/format.rs` `takes_drawn`); a node one takes leaves Draw's
+    list. `core/node-edits.ts` writes them, and `engine/explicit.ts` turns their nested form into `in`. Checks: the
+    engine tests that each draws as its nested form at three times, and the arity and order lint; the `dots` layer of
+    `engine/fixture/source/layers.tsx`; every fixture and example still draws the same frames.
+  - `Emitter`, `Solver`, `Instances`.
+  - The stage-3 nodes (`Grade`, `Blur`, `Glow`, `Shadow`, `Displace` with `map`, `Shader`) inside a layer, which reach
+    the engine's picture passes and so are cut with the engine's own work there.
+
+  Each adds its table rows, its lint tests, its catalogue entries and a fixture.
 
 **The panels: as the [mock-up](https://claude.ai/artifact/QVhkEfwoKS6LxXR7eW4k23) draws them.**
 
