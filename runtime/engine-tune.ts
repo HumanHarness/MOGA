@@ -13,20 +13,35 @@ type Tune = Record<string, Record<string, unknown>>;
 const PLACE = new Set(['x', 'y', 'rotate', 'scale', 'opacity', 'z', 'blur']);
 
 const literal = (v: number) => String(Math.round(v * 1e6) / 1e6);
+const QUOTE = new Set([0x22, 0x27]);
 
-/** `source` with each tuned value written over its own, or null when one of them cannot be set this way. */
-export function tunedSource(source: string, editable: Editable[], over: Tune): string | null {
+/** The text a value is written as over a span whose first byte is `first`: a number over a number, a string over a
+ * quoted string; null for anything else. */
+function literalFor(value: unknown, prop: string, first: number | undefined): string | null {
+  if (typeof value === 'number' && Number.isFinite(value) && first !== undefined && !QUOTE.has(first))
+    return literal(prop === 'opacity' ? Math.min(1, Math.max(0, value)) : value);
+  if (typeof value === 'string' && first !== undefined && QUOTE.has(first)) return JSON.stringify(value);
+  return null;
+}
+
+/** `source` with each tuned value written over its own, or null when one of them cannot be set this way. `asWritten`:
+ * the source is a TSX composition as written, not the converter's, so any number or string the engine reports as a
+ * literal is set in place, whatever its attribute. */
+export function tunedSource(source: string, editable: Editable[], over: Tune, asWritten = false): string | null {
+  const bytes = new TextEncoder().encode(source);
   const edits: { start: number; end: number; text: string }[] = [];
   for (const [id, props] of Object.entries(over))
     for (const [prop, value] of Object.entries(props)) {
-      if (!PLACE.has(prop) || typeof value !== 'number' || !Number.isFinite(value)) return null;
-      const v = prop === 'opacity' ? Math.min(1, Math.max(0, value)) : value;
+      if (!asWritten && !PLACE.has(prop)) return null;
       const keyed = new RegExp(`^${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/${prop}/keys/\\d+/value$`);
       const spans = editable.filter((e) => e.path === `${id}/${prop}` || keyed.test(e.path));
       if (!spans.length || spans.some((e) => e.computed)) return null;
-      for (const e of spans) edits.push({ start: e.start, end: e.end, text: literal(v) });
+      for (const e of spans) {
+        const text = literalFor(value, prop, bytes[e.start]);
+        if (text === null) return null;
+        edits.push({ start: e.start, end: e.end, text });
+      }
     }
-  const bytes = new TextEncoder().encode(source);
   const parts: Uint8Array[] = [];
   let at = bytes.length;
   for (const e of edits.sort((a, b) => b.start - a.start)) {

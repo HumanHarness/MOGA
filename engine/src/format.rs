@@ -7852,6 +7852,49 @@ impl From<f64> for At {
 }
 
 impl Comp {
+    /// What attribute `attr` of element `id` is at composition time `t`, at the element's own time (a group's `start`,
+    /// `speed`, `offset`, `time` and `fps` applied on the way down), for an editor that shows values: a number as
+    /// written, keyed or worked out, or a string or a true or false as written. None when there is no such element,
+    /// or the value is of another kind (a colour over time, path data, points, a component's argument).
+    pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Option<serde_json::Value> {
+        fn find<'a>(nodes: &'a [Node], id: &str, at: At) -> Option<(&'a Node, At)> {
+            nodes.iter().find_map(|n| {
+                if n.id == id {
+                    return Some((n, at));
+                }
+                let inner = if n.kind == Kind::Group {
+                    n.group_time(at)
+                } else {
+                    at
+                };
+                find(&n.children, id, inner)
+            })
+        }
+        let at = At {
+            t,
+            fps: self.fps,
+            size: [self.width, self.height],
+            ..At::default()
+        };
+        let (n, at) = find(&self.nodes, id, at)?;
+        let number = |v: f64| serde_json::Number::from_f64(v).map(serde_json::Value::Number);
+        match n.prop(attr) {
+            Some(Param::Fixed(Value::Str(s))) => Some(serde_json::Value::String(s.clone())),
+            Some(Param::Fixed(Value::Bool(b))) => Some(serde_json::Value::Bool(*b)),
+            Some(Param::Fixed(Value::Num(_)) | Param::Keys(_) | Param::Expr(_)) => {
+                number(n.num_when(attr, at.t, at.i, at.unit, 0.0))
+            }
+            None if matches!(attr, "x" | "y" | "z")
+                && matches!(n.prop("position"), Some(Param::Path(_))) =>
+            {
+                number(n.num_when(attr, at.t, at.i, at.unit, 0.0))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Comp {
     /// When frame `n` starts, in seconds: from the exact rate, so frame 1798 of a 29.97 film is where it should be.
     pub fn time_of(&self, n: i64) -> f64 {
         self.rate.seconds(n)
@@ -10104,6 +10147,29 @@ mod tests {
             "Inter, 'PingFang SC', 'Noto Sans SC', sans-serif"
         );
         assert_eq!(family("Inter"), "\"Inter\", 'Noto Sans SC', sans-serif");
+    }
+
+    #[test]
+    fn a_value_is_read_at_the_elements_own_time() {
+        let src = r##"export default (
+  <Composition id="c" width={640} height={360} fps={30} duration={4}>
+    <Group id="g" start={1}>
+      <Rect id="r" w={100} h={50} x={[{ at: 0, value: 0 }, { at: 2, value: 200 }]} y={(t) => t * 10} fill="#fff" />
+    </Group>
+  </Composition>
+);"##;
+        let out = compile(src);
+        let comp = out.comp.expect("compiles");
+        // at 2 s the group has run 1 s: halfway along x's keys
+        assert_eq!(comp.value_at("r", "x", 2.0), Some(serde_json::json!(100.0)));
+        assert_eq!(comp.value_at("r", "y", 2.0), Some(serde_json::json!(10.0)));
+        assert_eq!(comp.value_at("r", "w", 0.0), Some(serde_json::json!(100.0)));
+        assert_eq!(
+            comp.value_at("r", "fill", 0.0),
+            Some(serde_json::json!("#fff"))
+        );
+        assert_eq!(comp.value_at("r", "rotate", 0.0), None);
+        assert_eq!(comp.value_at("nobody", "x", 0.0), None);
     }
 
     /// A composition holding one `<Layer>` whose body is `body`.
