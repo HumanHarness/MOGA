@@ -870,8 +870,16 @@ impl Compiler<'_, '_> {
         let (least, most, says) = match kind {
             Kind::Subtract => (2, usize::MAX, "two or more Paths: the first minus the rest"),
             Kind::Morph => (2, 2, "exactly two Paths: from and to"),
-            Kind::Repeat => (1, usize::MAX, "one or more nodes: what each copy draws, in order"),
-            Kind::Row | Kind::Column => (1, usize::MAX, "one or more nodes: what it lays out, in order"),
+            Kind::Repeat => (
+                1,
+                usize::MAX,
+                "one or more nodes: what each copy draws, in order",
+            ),
+            Kind::Row | Kind::Column => (
+                1,
+                usize::MAX,
+                "one or more nodes: what it lays out, in order",
+            ),
             _ => (1, usize::MAX, "one or more Paths"),
         };
         if n < least || n > most {
@@ -9150,7 +9158,10 @@ mod tests {
     #[test]
     fn a_repeat_or_a_row_named_by_ref_draws_as_the_one_that_nests_them() {
         for (open, close) in [
-            ("<Repeat id=\"copies\" count={4} gap={(t) => 40 + t * 20}", "</Repeat>"),
+            (
+                "<Repeat id=\"copies\" count={4} gap={(t) => 40 + t * 20}",
+                "</Repeat>",
+            ),
             ("<Row id=\"copies\" gap={12}", "</Row>"),
             ("<Column id=\"copies\" gap={8}", "</Column>"),
         ] {
@@ -9159,14 +9170,26 @@ mod tests {
                 &format!("      {kids}\n      {open} in={{[ref(\"dot\"), ref(\"word\")]}} />"),
                 "ref(\"copies\")",
             ));
-            assert!(refs.diagnostics.is_empty(), "{open}: {:?}", refs.diagnostics);
+            assert!(
+                refs.diagnostics.is_empty(),
+                "{open}: {:?}",
+                refs.diagnostics
+            );
             let nested = compile(&layer_drawing(
                 &format!("      {open}>\n      {kids}\n      {close}"),
                 "ref(\"copies\")",
             ));
-            assert!(nested.diagnostics.is_empty(), "{open}: {:?}", nested.diagnostics);
+            assert!(
+                nested.diagnostics.is_empty(),
+                "{open}: {:?}",
+                nested.diagnostics
+            );
             let (a, b) = (refs.comp.unwrap(), nested.comp.unwrap());
-            assert!(a.frame(0.5).items.len() >= 4, "{open}: {:?}", a.frame(0.5).items);
+            assert!(
+                a.frame(0.5).items.len() >= 4,
+                "{open}: {:?}",
+                a.frame(0.5).items
+            );
             for t in [0.0, 0.5, 1.5] {
                 assert_eq!(
                     format!("{:?}", a.frame(t).items),
@@ -9183,7 +9206,11 @@ mod tests {
             "      <Rect id=\"a\" w={4} h={4} fill=\"#000\" />\n      <Row id=\"r\" in={[]} />",
             "ref(\"r\"), ref(\"a\")",
         ));
-        assert!(codes(&none).contains(&"node-arity"), "{:?}", none.diagnostics);
+        assert!(
+            codes(&none).contains(&"node-arity"),
+            "{:?}",
+            none.diagnostics
+        );
         let text = compile(&layer_drawing(
             "      <Text id=\"w\" text=\"hi\" />\n      <Repeat id=\"r\" count={3} in={ref(\"w\")} />",
             "ref(\"r\")",
@@ -9193,7 +9220,11 @@ mod tests {
             "      <Column id=\"c\" in={ref(\"w\")} />\n      <Text id=\"w\" text=\"hi\" />",
             "ref(\"c\")",
         ));
-        assert!(codes(&order).contains(&"node-order"), "{:?}", order.diagnostics);
+        assert!(
+            codes(&order).contains(&"node-order"),
+            "{:?}",
+            order.diagnostics
+        );
     }
 
     #[test]
