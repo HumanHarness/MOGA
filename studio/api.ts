@@ -1,5 +1,6 @@
 import type { Download, FetchedMedia, PendingMedia } from '../core/library.ts';
 import type { DownloadResult } from '../core/download-rpc.ts';
+import type { Keys } from '../core/feedback-targets.ts';
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import type { FrameTime, FrameTimes, TimeStretch, VisibleFrame, VisibleStretch, TimelineOverview, TimelineReply } from '../core/timeline-rpc.ts';
 import type { Accepted, Basis, RolledBack } from '../core/change-review.ts';
@@ -202,7 +203,7 @@ import type { Ref } from '../core/chat-ref.ts';
 export type { Ref } from '../core/chat-ref.ts';
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string; keys?: Keys[] }
   | { kind: 'example'; id: string }
   /** composition '' with on: a comment on another library item (kind:name). */
   | { kind: 'note'; composition: string; on?: string; id: string };

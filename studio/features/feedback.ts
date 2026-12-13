@@ -10,6 +10,7 @@ import { batch, effect, untracked } from 'nsh';
 import { togglesOne, type Held } from '../ui/held';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { rpc, type Ref, type Region, type Timeline } from '../api';
+import type { Keys } from '../../core/feedback-targets.ts';
 import {
   active,
   asset,
@@ -625,12 +626,20 @@ scopeEffect(() => {
   pickedBefore = now;
 });
 
-/** Puts what is selected into the composer, as a moment of the video with the component and the stretch named. */
+/** Puts what is selected into the composer, as a moment of the video with the component and the stretch named, and
+ * the keyframes picked by element path and value (as feedback targets name them, docs/decisions/feedback.md §11). */
 export function quoteSelection(s: Selection | null) {
-  const t = s?.t ?? s?.from ?? playhead();
-  const to = s?.to !== undefined && s.to > t ? s.to : undefined;
+  const ks = keyStretch();
+  const t = s?.t ?? s?.from ?? ks?.from ?? playhead();
+  const to = s?.to !== undefined && s.to > t ? s.to : ks && !s && ks.to > t ? ks.to : undefined;
+  const keys = new Map<string, Keys>();
+  for (const k of pickedKeyInput()) {
+    const g = keys.get(`${k.element}\u0000${k.value}`) ?? { keys: `${composition()}/${k.element}`, value: k.value, at: [] };
+    g.at = [...new Set([...g.at!, +k.t.toFixed(3)])].sort((a, b) => a - b);
+    keys.set(`${k.element}\u0000${k.value}`, g);
+  }
   // a nested composition picked whole is the element it is about, as a note on it records
-  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? []);
+  const layers = s?.layer ? [s.layer] : s?.scope === 'scene' && s.scene ? [s.scene] : (s?.layers ?? [...new Set(pickedKeyInput().map((k) => k.element))]);
   quote({
     kind: 'moment',
     composition: composition(),
@@ -639,6 +648,7 @@ export function quoteSelection(s: Selection | null) {
     ...(s?.region ? { region: s.region } : {}),
     ...(layers.length ? { layers } : {}),
     ...(s?.scope === 'track' && s.track ? { track: s.track } : {}),
+    ...(keys.size ? { keys: [...keys.values()] } : {}),
   });
 }
 

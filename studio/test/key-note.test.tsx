@@ -43,6 +43,14 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:toolbar-send');
       // kept for the batch (its keys target: list_notes; add_note keys in test/feedback-carry.test.ts)
       await app.waitUntil(() => !app.shows('id:toolbar-draft') || app.value('id:toolbar-draft') === '', { timeout: 5000 });
+      // 引用: the keyframe goes into the chat's composer as a quote naming its value (its keys target, as the prompt's <keys>)
+      await app.keyboard.press('escape');
+      await app.drag('id:timeline-key-intro-scale-0', { x: 0, y: 0 });
+      await app.waitFor('id:pick-toolbar', { timeout: 5000 });
+      await app.press('id:pick-quote');
+      await app.waitUntil(() => app.texts().some((x) => x.startsWith('intro · scale')), { timeout: 5000 });
+      await app.wait(300);
+      await app.screenshot(out(`key-quote-${colorScheme}`));
     } finally {
       await app.keyboard.press('escape');
       await app.keyboard.press('escape');

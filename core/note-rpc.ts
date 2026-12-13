@@ -85,6 +85,41 @@ export const noteInputs = {
         },
         description: 'Keyframes it is about, as move_keyframes names them: its time then follows them (docs/decisions/feedback.md §3)',
       },
+      targets: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            element: { type: 'string', description: 'An element by its path from the composition: <composition>/<id>, <composition>/<nested>/<id>' },
+            kind: { type: 'string', description: "The element's type when said (text, video …): one of another kind at that path is not it" },
+            node: { type: 'string', description: 'A node by its path' },
+            keys: { type: 'string', description: 'Keyframes of an element, by its path' },
+            value: { type: 'string', description: "With keys: the value keyed (element_params' name)" },
+            at: {
+              type: 'array',
+              items: { type: 'number' },
+              description: "With keys: the keyframes' times on the element's own clock; none: the value as a whole",
+            },
+            region: {
+              type: 'object',
+              required: ['x', 'y', 'w', 'h'],
+              properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', minimum: 0 }, h: { type: 'number', minimum: 0 } },
+            },
+          },
+        },
+        description:
+          'What it is about, each one thing (docs/decisions/feedback.md §1, §2): an element, a node or keyframes by path, or a region. In place of element, elements, track, keys and region (which still work and become targets); list_notes answers each with whether it is gone or rebuilt.',
+      },
+      time: {
+        type: 'object',
+        properties: {
+          from: { type: 'integer', minimum: 0, description: 'The element or keys target the time follows (its index)' },
+          offset: { type: 'number', description: 'With from on an element: seconds on its own clock' },
+          length: { type: 'number', minimum: 0, description: 'With from: the stretch, in seconds' },
+          clock: { type: 'object', required: ['t'], properties: { t: { type: 'number', minimum: 0 }, to: { type: 'number', minimum: 0 } } },
+        },
+        description: "Where it sits in time, with targets: following one of them (from), or fixed on the composition's clock (clock). Default: clock at t..to.",
+      },
       region: {
         type: 'object',
         required: ['x', 'y', 'w', 'h'],

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
-import { feedbackShape, pathOf, type FeedbackShape, type Target } from '../../core/feedback-targets.ts';
+import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTime, type Target } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
 import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
@@ -226,6 +226,11 @@ export const NOTE_OPERATIONS: Operation[] = [
         anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element ? {} : { in: (on as { id: string }).id }) },
       };
       delete e.snapshot;
+      if (i.targets) {
+        const given = { targets: i.targets as Target[], time: (i.time as FeedbackTime | undefined) ?? { clock: { t, ...(to !== undefined ? { to } : {}) } } };
+        checkShape(given, i.composition);
+        Object.assign(e, given);
+      }
       Object.assign(e, withKeys(feedbackShape(e, lookIn(ctx.project, i.composition)), i.composition, i.keys, !!i.element));
       new Library(ctx.project).save(e);
       markRead(ctx.project, me, [e.id]);

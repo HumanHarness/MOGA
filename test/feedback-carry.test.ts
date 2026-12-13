@@ -159,3 +159,27 @@ test('feedback written on picked keyframes points at them and follows them', asy
   await run('move_keyframes', { composition: c, keys: [{ element: 'a', value: 'x', t: 4 }], by: 10 });
   assert.equal((await listed(c, n.id)).placed.t, 6);
 });
+
+test('an agent writes feedback with targets and time; a target that names nothing or another composition is refused', async () => {
+  const c = await comp();
+  const n = await run('add_note', {
+    composition: c,
+    t: 0,
+    text: '标题和点一起看',
+    targets: [{ element: `${c}/b`, kind: 'text' }, { keys: `${c}/a`, value: 'x', at: [4] }, { region: { x: 0, y: 0, w: 10, h: 10 } }],
+    time: { from: 1 },
+  });
+  const l = await listed(c, n.id);
+  // the time follows the keyframe at 4 s on a's clock, which starts at 1 s
+  assert.equal(l.placed.t, 5);
+  assert.deepEqual(
+    l.placed.targets.map((x: any) => Object.keys(x.target)[0]),
+    ['element', 'keys', 'region'],
+  );
+  await assert.rejects(run('add_note', { composition: c, t: 0, text: 'x', targets: [{ element: 'other/b' }] }), /not a path in/);
+  await assert.rejects(run('add_note', { composition: c, t: 0, text: 'x', targets: [{}] }), /names nothing/);
+  await assert.rejects(
+    run('add_note', { composition: c, t: 0, text: 'x', targets: [{ region: { x: 0, y: 0, w: 1, h: 1 } }], time: { from: 0 } }),
+    /time\.from/,
+  );
+});

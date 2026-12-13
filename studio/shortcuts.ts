@@ -383,7 +383,7 @@ export const ACTIONS: Action[] = [
     keys: 'shift+c',
     run: () => {
       if (!composition() || !free()) return;
-      if (selection() && !subject()) quoteSelection(selection());
+      if ((selection() || keyPicked().size) && !subject()) quoteSelection(selection());
       else quotePreviewed();
     },
   },

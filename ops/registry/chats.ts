@@ -130,6 +130,15 @@ export const CHAT_OPERATIONS: Operation[] = [
               region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
               layers: { type: 'array', items: { type: 'string' } },
               track: { type: 'string' },
+              keys: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['keys', 'value'],
+                  properties: { keys: { type: 'string' }, value: { type: 'string' }, at: { type: 'array', items: { type: 'number' } } },
+                },
+                description: "A moment's keyframes, each by its element's path and value (feedback targets): the prompt shows them as <keys>",
+              },
               id: { type: 'string' },
             },
           },
