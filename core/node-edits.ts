@@ -1,0 +1,281 @@
+// The Studio's writes to a layer's nodes (docs/decisions/nodes.md, sections 6 to 8), on the TSX tree live sync carries
+// (core/tsx-tree.ts). Nothing in a layer is implicit: `<Draw in={[ref(..)]}>` names what is drawn, in stacking order,
+// each node names the nodes it takes, each written above it, and `<Output in={ref(..)}>` names what the layer shows.
+// Every write here keeps that true and writes each wire it makes where the file shows it: a node added goes into
+// Draw's list, a node taken by another leaves it, a node no longer taken goes back. A write lint would refuse is
+// refused here, with the reason, and changes nothing. The engine reads the same rules (engine/src/format.rs `drawn`,
+// `inputs`); formal/node-lint models them. Pure: a write answers a new layer and never changes the one it was given.
+
+import type { TsxEl } from './tsx-tree.ts';
+
+/** What a node of each kind takes in `in`: its least and most inputs, all Paths. */
+const TAKES: Record<string, { least: number; most: number; says: string }> = {
+  Union: { least: 1, most: Infinity, says: 'one or more Paths' },
+  Intersect: { least: 1, most: Infinity, says: 'one or more Paths' },
+  Xor: { least: 1, most: Infinity, says: 'one or more Paths' },
+  Subtract: { least: 2, most: Infinity, says: 'two or more Paths: the first minus the rest' },
+  Morph: { least: 2, most: 2, says: 'exactly two Paths: from and to' },
+};
+/** The kinds whose output is a Path (what a path operation takes), as the engine's `is_path` has them. */
+const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES)]);
+const WIRES = new Set(['Draw', 'Output']);
+
+export const takesIn = (kind: string) => kind in TAKES;
+export const isPath = (kind: string) => PATHS.has(kind);
+
+/** The ids an `in` value names: `{ref("a")}` or `{[ref("a"), ref("b")]}`; null when it is written any other way. */
+export function refsOf(src: string | undefined): string[] | null {
+  if (src === undefined) return [];
+  const m = /^\{\s*(\[([\s\S]*)\]|ref\(\s*(?:"([^"]*)"|'([^']*)')\s*\))\s*\}$/.exec(src.trim());
+  if (!m) return null;
+  if (m[3] !== undefined || m[4] !== undefined) return [m[3] ?? m[4]!];
+  const body = m[2]!.trim();
+  if (!body) return [];
+  const out: string[] = [];
+  for (const part of body.split(',')) {
+    const r = /^\s*ref\(\s*(?:"([^"]*)"|'([^']*)')\s*\)\s*$/.exec(part);
+    if (!r) return null;
+    out.push(r[1] ?? r[2]!);
+  }
+  return out;
+}
+export const refList = (ids: string[]) => `{[${ids.map((i) => `ref("${i}")`).join(', ')}]}`;
+export const refOne = (id: string) => `{ref("${id}")}`;
+
+/** A layer read as its graph: its nodes in source order, what each takes, Draw's list, and its Draw and Output. */
+export type Graph = {
+  nodes: TsxEl[];
+  takes: Map<string, string[]>;
+  draw?: TsxEl;
+  output?: TsxEl;
+  drawn: string[];
+};
+export function graphOf(layer: TsxEl): Graph {
+  const nodes = layer.children.filter((c) => !WIRES.has(c.tag));
+  const takes = new Map<string, string[]>();
+  for (const n of nodes) if (takesIn(n.tag)) takes.set(n.id, refsOf(n.attrs.in) ?? []);
+  const draw = layer.children.find((c) => c.tag === 'Draw');
+  const output = layer.children.find((c) => c.tag === 'Output');
+  return { nodes, takes, draw, output, drawn: (draw && refsOf(draw.attrs.in)) ?? [] };
+}
+/** The nodes that take this one. */
+export const takersOf = (g: Graph, id: string) => [...g.takes].filter(([, ins]) => ins.includes(id)).map(([d]) => d);
+
+/** A node's state, shown on its box, its row and its line (nodes.md, states of a node). */
+export type NodeState = 'drawn' | 'taken' | 'unused';
+export function stateOf(g: Graph, id: string): NodeState {
+  if (takersOf(g, id).length) return 'taken';
+  return g.drawn.includes(id) ? 'drawn' : 'unused';
+}
+
+/** What a write answers: the layer after it, or why it was refused (the layer unchanged). */
+export type Written = { ok: true; layer: TsxEl } | { ok: false; why: string };
+const refuse = (why: string): Written => ({ ok: false, why });
+
+/** A layer with its Draw and Output, written once, so every write below finds them; a new `<Layer>` is made so. */
+export function newLayer(id: string, attrs: Record<string, string> = {}): TsxEl {
+  return {
+    id,
+    tag: 'Layer',
+    attrs,
+    children: [
+      { id: `${id}-draw`, tag: 'Draw', attrs: { in: refList([]) }, children: [] },
+      { id: `${id}-out`, tag: 'Output', attrs: { in: refOne(`${id}-draw`) }, children: [] },
+    ],
+  };
+}
+
+/** The layer with its nodes in this order, Draw's list as given, and Draw and Output after them. */
+function rebuild(layer: TsxEl, nodes: TsxEl[], drawn: string[]): TsxEl {
+  const g = graphOf(layer);
+  const draw = g.draw ?? { id: `${layer.id}-draw`, tag: 'Draw', attrs: {}, children: [] };
+  const output = g.output ?? { id: `${layer.id}-out`, tag: 'Output', attrs: { in: refOne(draw.id) }, children: [] };
+  return { ...layer, children: [...nodes, { ...draw, attrs: { ...draw.attrs, in: refList(drawn) } }, output] };
+}
+
+/** The nodes in an order where each is below every node it takes, as near the order given as can be. */
+function topo(nodes: TsxEl[], takes: Map<string, string[]>): TsxEl[] | null {
+  const out: TsxEl[] = [];
+  const done = new Set<string>();
+  const doing = new Set<string>();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const visit = (n: TsxEl): boolean => {
+    if (done.has(n.id)) return true;
+    if (doing.has(n.id)) return false;
+    doing.add(n.id);
+    for (const s of takes.get(n.id) ?? []) {
+      const m = byId.get(s);
+      if (m && !visit(m)) return false;
+    }
+    doing.delete(n.id);
+    done.add(n.id);
+    out.push(n);
+    return true;
+  };
+  for (const n of nodes) if (!visit(n)) return null;
+  return out;
+}
+
+/** Every node a node takes, followed through every wire. */
+export function upstream(g: Graph, id: string): Set<string> {
+  const seen = new Set<string>();
+  const walk = (x: string) => {
+    for (const s of g.takes.get(x) ?? []) {
+      if (seen.has(s)) continue;
+      seen.add(s);
+      walk(s);
+    }
+  };
+  walk(id);
+  return seen;
+}
+
+/** add_nodes: a node of `kind` written last among the nodes. A path operation takes `inputs` (the picked nodes), which
+ * leave Draw's list; the new node goes into it, at the top of the stacking. */
+export function addNode(layer: TsxEl, node: { id: string; tag: string; attrs?: Record<string, string> }, inputs: string[] = []): Written {
+  const g = graphOf(layer);
+  if (layer.children.some((c) => c.id === node.id)) return refuse(`\`${node.id}\` is taken in layer \`${layer.id}\``);
+  if (WIRES.has(node.tag)) return refuse(`a layer has one <${node.tag}>, written with it`);
+  const takes = TAKES[node.tag];
+  if (takes) {
+    if (inputs.length < takes.least || inputs.length > takes.most) return refuse(`<${node.tag}> takes ${takes.says}; ${inputs.length} picked`);
+    for (const s of inputs) {
+      const m = g.nodes.find((n) => n.id === s);
+      if (!m) return refuse(`\`${s}\` is not a node of layer \`${layer.id}\``);
+      if (!isPath(m.tag)) return refuse(`<${node.tag}> takes Paths; \`${s}\` (<${m.tag}>) is not one`);
+    }
+  } else if (inputs.length) return refuse(`<${node.tag}> takes no inputs`);
+  const el: TsxEl = { id: node.id, tag: node.tag, attrs: { ...node.attrs, ...(takes ? { in: refList(inputs) } : {}) }, children: [] };
+  const drawn = [...g.drawn.filter((d) => !inputs.includes(d)), node.id];
+  return { ok: true, layer: rebuild(layer, [...g.nodes, el], drawn) };
+}
+
+/** delete_nodes: the nodes and every reference to them. Refused when a port that takes one would be left short; a node
+ * no longer taken by anything goes back into Draw's list, so nothing is left undrawn unsaid. */
+export function deleteNodes(layer: TsxEl, ids: string[]): Written {
+  const g = graphOf(layer);
+  const gone = new Set(ids);
+  for (const id of ids) if (!g.nodes.some((n) => n.id === id)) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
+  for (const [d, ins] of g.takes) {
+    if (gone.has(d)) continue;
+    const left = ins.filter((s) => !gone.has(s)).length;
+    const k = TAKES[g.nodes.find((n) => n.id === d)!.tag]!;
+    if (left < ins.length && left < k.least) return refuse(`\`${d}\` takes ${k.says}; deleting would leave it ${left}`);
+  }
+  const nodes = g.nodes
+    .filter((n) => !gone.has(n.id))
+    .map((n) => (takesIn(n.tag) ? { ...n, attrs: { ...n.attrs, in: refList((g.takes.get(n.id) ?? []).filter((s) => !gone.has(s))) } } : n));
+  const after = graphOf({ ...layer, children: nodes });
+  const freed = [...new Set(ids.flatMap((id) => g.takes.get(id) ?? []))].filter((s) => !gone.has(s) && !takersOf(after, s).length && !g.drawn.includes(s));
+  return { ok: true, layer: rebuild(layer, nodes, [...g.drawn.filter((d) => !gone.has(d)), ...freed]) };
+}
+
+/** rename_node: the id, and every reference to it in the layer, in the same write. */
+export function renameNode(layer: TsxEl, id: string, to: string): Written {
+  const g = graphOf(layer);
+  if (!g.nodes.some((n) => n.id === id)) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
+  if (layer.children.some((c) => c.id === to)) return refuse(`\`${to}\` is taken in layer \`${layer.id}\``);
+  if (!/^[A-Za-z_][\w-]*$/.test(to)) return refuse(`\`${to}\` is not an id: a letter first, then letters, digits, - or _`);
+  const swap = (s: string) => (s === id ? to : s);
+  const nodes = g.nodes.map((n) => ({
+    ...n,
+    id: swap(n.id),
+    attrs: takesIn(n.tag) ? { ...n.attrs, in: refList((g.takes.get(n.id) ?? []).map(swap)) } : n.attrs,
+  }));
+  return { ok: true, layer: rebuild(layer, nodes, g.drawn.map(swap)) };
+}
+
+/** link_nodes: `from` into `to`'s `in`. Refused for the wrong type, a loop, or a port already full (a port that takes
+ * exactly one has its input replaced). `from` leaves Draw's list (it is drawn through `to`), and is moved above `to`,
+ * with what it takes, when written below it. */
+export function linkNodes(layer: TsxEl, from: string, to: string): Written {
+  const g = graphOf(layer);
+  const s = g.nodes.find((n) => n.id === from);
+  const d = g.nodes.find((n) => n.id === to);
+  if (!s) return refuse(`\`${from}\` is not a node of layer \`${layer.id}\``);
+  if (!d) return refuse(`\`${to}\` is not a node of layer \`${layer.id}\``);
+  const k = TAKES[d.tag];
+  if (!k) return refuse(`<${d.tag}> \`${to}\` takes no inputs`);
+  if (from === to) return refuse('a node does not take itself');
+  if (!isPath(s.tag)) return refuse(`\`${to}\` takes Paths; \`${from}\` (<${s.tag}>) is not one`);
+  if (upstream(g, from).has(to)) return refuse(`\`${from}\` already takes \`${to}\`: the wires would loop`);
+  const ins = g.takes.get(to) ?? [];
+  if (ins.includes(from)) return refuse(`\`${from}\` is already in \`${to}\``);
+  if (ins.length >= k.most) return refuse(`\`${to}\` takes ${k.says}; it has ${ins.length}`);
+  const takes = new Map(g.takes).set(to, [...ins, from]);
+  const ordered = topo(
+    g.nodes.map((n) => (n.id === to ? { ...n, attrs: { ...n.attrs, in: refList([...ins, from]) } } : n)),
+    takes,
+  );
+  if (!ordered) return refuse(`\`${from}\` already takes \`${to}\`: the wires would loop`);
+  return {
+    ok: true,
+    layer: rebuild(
+      layer,
+      ordered,
+      g.drawn.filter((x) => x !== from),
+    ),
+  };
+}
+
+/** unlink_nodes: `from` out of `to`'s `in`. Refused when that leaves the port short; `from`, no longer taken by
+ * anything, goes back into Draw's list. */
+export function unlinkNodes(layer: TsxEl, from: string, to: string): Written {
+  const g = graphOf(layer);
+  const ins = g.takes.get(to);
+  if (!ins || !ins.includes(from)) return refuse(`\`${to}\` does not take \`${from}\``);
+  const k = TAKES[g.nodes.find((n) => n.id === to)!.tag]!;
+  if (ins.length - 1 < k.least) return refuse(`\`${to}\` takes ${k.says}; cutting \`${from}\` would leave it ${ins.length - 1}`);
+  const nodes = g.nodes.map((n) => (n.id === to ? { ...n, attrs: { ...n.attrs, in: refList(ins.filter((x) => x !== from)) } } : n));
+  const still = takersOf(graphOf({ ...layer, children: nodes }), from).length > 0;
+  return { ok: true, layer: rebuild(layer, nodes, still || g.drawn.includes(from) ? g.drawn : [...g.drawn, from]) };
+}
+
+/** order_nodes on Draw's list: `id` moved to stacking place `at` (0 the bottom). */
+export function orderDrawn(layer: TsxEl, id: string, at: number): Written {
+  const g = graphOf(layer);
+  const i = g.drawn.indexOf(id);
+  if (i < 0) return refuse(`\`${id}\` is not in Draw's list`);
+  const rest = g.drawn.filter((x) => x !== id);
+  const j = Math.max(0, Math.min(rest.length, Math.round(at)));
+  return { ok: true, layer: rebuild(layer, g.nodes, [...rest.slice(0, j), id, ...rest.slice(j)]) };
+}
+
+/** A node put into Draw's list (at the top of the stacking) or taken out of it, by the person: one out of it and taken
+ * by nothing is shown as 未使用. */
+export function setDrawn(layer: TsxEl, id: string, drawn: boolean): Written {
+  const g = graphOf(layer);
+  if (!g.nodes.some((n) => n.id === id)) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
+  if (drawn === g.drawn.includes(id)) return refuse(drawn ? `\`${id}\` is already in Draw's list` : `\`${id}\` is not in Draw's list`);
+  return { ok: true, layer: rebuild(layer, g.nodes, drawn ? [...g.drawn, id] : g.drawn.filter((x) => x !== id)) };
+}
+
+/** What breaks nodes.md's invariants in a layer, each said as lint says it; `chosen` are the nodes the person took out
+ * of Draw's list (unused by choice, N5). Empty when the layer holds. */
+export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] {
+  const g = graphOf(layer);
+  const out: string[] = [];
+  const ids = new Set(g.nodes.map((n) => n.id));
+  const at = new Map(layer.children.map((c, i) => [c.id, i]));
+  if (layer.children.filter((c) => c.tag === 'Draw').length !== 1) out.push('draw-missing');
+  if (layer.children.filter((c) => c.tag === 'Output').length !== 1) out.push('output-missing');
+  if (g.draw && refsOf(g.draw.attrs.in) === null) out.push(`bad-ref: ${g.draw.id}`);
+  if (g.output && refsOf(g.output.attrs.in)?.[0] !== g.draw?.id) out.push(`node-type: ${g.output.id} shows no Draw`);
+  for (const r of g.drawn) if (!ids.has(r)) out.push(`node-missing: Draw names ${r}`); // N1
+  for (const n of g.nodes) {
+    const ins = g.takes.get(n.id);
+    if (!ins) continue;
+    const k = TAKES[n.tag]!;
+    if (ins.length < k.least || ins.length > k.most) out.push(`node-arity: ${n.id}`); // N3
+    for (const s of ins) {
+      const m = g.nodes.find((x) => x.id === s);
+      if (!m) out.push(`node-missing: ${n.id} names ${s}`); // N1
+      else if (!isPath(m.tag)) out.push(`node-type: ${n.id} takes ${s}`); // N3
+      else if (at.get(s)! > at.get(n.id)!) out.push(`node-order: ${s} below ${n.id}`); // N2
+    }
+    if (upstream(g, n.id).has(n.id)) out.push(`node-cycle: ${n.id}`); // N2
+  }
+  for (const n of g.nodes) if (stateOf(g, n.id) === 'unused' && !chosen.has(n.id)) out.push(`unused: ${n.id}`); // N5
+  if (g.draw && at.get(g.draw.id)! < Math.max(-1, ...g.nodes.map((n) => at.get(n.id)!))) out.push('node-order: Draw above a node');
+  return out;
+}

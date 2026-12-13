@@ -41,8 +41,10 @@ const MIME: Record<string, string> = {
   '.webm': 'video/webm',
   '.mkv': 'video/x-matroska',
   '.woff': 'font/woff',
+  '.wasm': 'application/wasm',
 };
-const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/'];
+// the engine's Wasm build (engine/pkg) and the packs' faces, for the preview through the engine
+const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/', '/engine/pkg/', '/engine/library/'];
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.

@@ -21,6 +21,7 @@ import { Project } from '../ops/project.ts';
 import { motionCtx, seeded } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
 import {
+  ACCENTS as iuAccents,
   alpha as iuAlpha,
   bezier as iuBezier,
   palette as iuPalette,
@@ -438,6 +439,8 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   const outType = next?.transition && next.transition.type !== 'cut' ? next.transition.type : null;
   const inType = sub.transition && sub.transition.type !== 'cut' && i > 0 ? sub.transition.type : null;
   const end = outType ? next!.start + (next!.transition!.dur || 0) : sub.end;
+  // an element that ends with the scene stays on under the next one's transition, as the stage keeps it
+  if (end > sub.end) playsOn.set(sub.id, end - sub.end);
   const z = outType === 'uncover' ? ' z={1}' : '';
   w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
   if (!inType && !outType) {
@@ -543,6 +546,9 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   w.line(depth, '</Group>');
 }
 
+/** How long a scene plays on past its end, under the next one's transition (`transitioned`), by its id. */
+const playsOn = new Map<string, number>();
+
 /** One element: its window as a group's time range when it is not the whole composition's, then the element. */
 function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   const c = w.c,
@@ -550,7 +556,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   // frames it shows on, and its own time at each
   const n0 = l.startFrame,
     n1 = Math.max(n0, Math.min(l.endFrame, g.endFrame) - 1);
-  const windowed = n0 > g.startFrame || n1 < g.endFrame - 1;
+  // a pack's instance is timed by its own duration, which would end it with the scene: one that ends with a scene
+  // that plays on under a transition is held at its end there, as the stage keeps drawing it past its end
+  const past = l.endFrame >= g.endFrame && libraryFile(String(l.props.tag ?? '')) ? (playsOn.get(g.id) ?? 0) : 0;
+  const windowed = past > 0 || n0 > g.startFrame || n1 < g.endFrame - 1;
   const t0 = windowed ? l.start : g.start;
   const at = (n: number) => layerProps(l, n / fps - l.start, c, theme);
   const cache = new Map<number, Record<string, any>>();
@@ -563,10 +572,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     };
   const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d, authoredKeys(l, k, c, theme, t0));
   if (windowed) {
-    w.line(
-      depth,
-      `<Group id=${str(l.id + '@time')} start={${sec(n0 / fps - g.start)}} duration={${sec((n1 + 1 - n0) / fps)}} offset={${sec(n0 / fps - l.start)}}>`,
-    );
+    const start = n0 / fps - g.start,
+      offset = n0 / fps - l.start;
+    const held = past > 0 ? ` time={(t) => min(t + ${sec(offset - start)}, ${sec(Number(l.end) - l.start - 1e-4)})}` : '';
+    w.line(depth, `<Group id=${str(l.id + '@time')} start={${sec(start)}} duration={${sec((n1 + 1 - n0) / fps + past)}} offset={${sec(offset)}}${held}>`);
     depth++;
   }
   const p0 = P(n0);
@@ -920,6 +929,9 @@ const renamed: Record<string, Record<string, string>> = {
   'boot-readout': { scale: 'zoom', step: 'pace' },
   'ledger-table': { scale: 'zoom' },
   'curve-plot': { step: 'pace' },
+  'terminal-card': { scale: 'zoom' },
+  'wide-title': { scale: 'zoom' },
+  'swatch-row': { names: 'showNames' },
   'ticker-band': { speed: 'pace' },
 };
 /** a screenshot a device frame shows: its path from the converted file, and its size */
@@ -1176,6 +1188,18 @@ function industrialLists(tag: string, a: (k: string) => unknown): Record<string,
       paths: r.map((c) => curvePath(c[2] ?? 'snap', sz)),
     };
   }
+  // terminal-card: its answer lines, a row's cells joined as the stage joins them
+  if (tag === 'terminal-card') return { outs: rows(String(a('output') ?? schemaDefault(tag, 'output') ?? '')).map((r) => r.join(' | ')) };
+  // swatch-row: its colours, named (an accent's name) or written, and their names
+  if (tag === 'swatch-row') {
+    const names = swatchNames(a);
+    return { labels: names, colours: names.map((n) => iuAccents[n] ?? n) };
+  }
+  // wide-title: its meta lines, `label|value` a row
+  if (tag === 'wide-title') {
+    const r = rows(String(a('meta') ?? schemaDefault(tag, 'meta') ?? ''));
+    return { metaLabels: r.map((c) => c[0] ?? ''), metaValues: r.map((c) => c[1] ?? '') };
+  }
   // record-list: its records, `tag|date|name|count` a row, and its totals, `value|unit|LABEL` a row
   if (tag === 'record-list') {
     const r = rows(String(a('rows') ?? schemaDefault(tag, 'rows') ?? ''));
@@ -1227,6 +1251,15 @@ function curvePath(curve: string, sz: number): string {
   const [x1, y1, x2, y2] = nums.length === 4 && nums.every(Number.isFinite) ? nums : (named[curve] ?? named.snap!);
   const fn = iuBezier(x1!, y1!, x2!, y2!);
   return Array.from({ length: 49 }, (_, j) => `${j ? 'L' : 'M'}${((j / 48) * sz).toFixed(1)} ${(sz - fn(j / 48) * sz).toFixed(1)}`).join('');
+}
+
+/** swatch-row's colours as the stage lists them: comma or line separated */
+function swatchNames(a: (k: string) => unknown): string[] {
+  return rows(String(a('swatches') ?? schemaDefault('swatch-row', 'swatches') ?? ''))
+    .flat()
+    .flatMap((x) => x.split(','))
+    .map((x) => x.trim())
+    .filter(Boolean);
 }
 
 /** industrial-ui texts that keep their spaces as written (CSS white-space: pre). */
@@ -1307,6 +1340,29 @@ function industrialColours(tag: string, a: (k: string) => unknown): Record<strin
       words[`tv${j}`] = String(Number(raw) || 0);
       words[`td${j}`] = String(raw.includes('.') ? Math.min(2, raw.split('.')[1]!.length) : 0);
     }
+  }
+  if (tag === 'wide-title') {
+    // the Chinese title split round the words on the accent (all of it when no mark is given)
+    const sub = String(a('sub') ?? schemaDefault(tag, 'sub') ?? '');
+    const mark = String(a('mark') ?? '') || sub;
+    const at = mark ? sub.indexOf(mark) : -1;
+    [words.subA, words.subM, words.subB] = at < 0 ? [sub, '', ''] : [sub.slice(0, at), mark, sub.slice(at + mark.length)];
+    own.hatchLine = (p) => iuAlpha(p.ink, 0.22);
+  }
+  if (tag === 'terminal-card') {
+    // the prompt and the command as one line, typed after the prompt
+    const prompt = String(a('prompt') ?? '$');
+    words.line = `${prompt} ${String(a('command') ?? schemaDefault(tag, 'command') ?? '')}`;
+    words.lead = String([...prompt].length + 1);
+  }
+  if (tag === 'swatch-row') {
+    // each chip's side and the gap between them, as the stage fits them in its box
+    const n = Math.max(1, swatchNames(a).length);
+    const W = Number(a('@w')) || 600,
+      H = Number(a('@h')) || 160;
+    const side = Math.min(H - (a('names') !== false ? 40 : 0), (W - (n - 1) * 20) / n);
+    words.side = String(side);
+    words.gap = String(n > 1 ? Math.min(28, (W - side * n) / (n - 1)) : 0);
   }
   if (tag === 'curve-plot') {
     const n = rows(String(a('curves') ?? schemaDefault(tag, 'curves') ?? '')).length;

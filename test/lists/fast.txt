@@ -67,6 +67,7 @@ test/element-revert.test.ts
 test/element-search.test.ts
 test/encode.test.ts
 test/engine-build.test.ts
+test/engine-preview.test.ts
 test/engine-render.test.ts
 test/engines.test.ts
 test/events.test.ts
@@ -175,6 +176,7 @@ test/monkey-ways.test.ts
 test/monkey.test.ts
 test/motion-components.test.ts
 test/near.test.ts
+test/node-edits.test.ts
 test/note-on.test.ts
 test/note-where.test.ts
 test/notes.test.ts
