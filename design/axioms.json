@@ -71,6 +71,7 @@
         "ops/library.ts",
         "ops/feedback.ts",
         "core/feedback-targets.ts",
+        "core/feedback-place.ts",
         "ops/composition-note-addresses.ts",
         "ops/note-on.ts",
         "ops/references.ts",

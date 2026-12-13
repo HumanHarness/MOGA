@@ -8,7 +8,9 @@ export type TargetRegion = { x: number; y: number; w: number; h: number };
 
 /** One thing a piece of feedback is about. Paths start at the home composition: `launch/hero`, `launch/badge/ring`. */
 export type Target =
-  | { element: string }
+  /** kind: what the element was when it was said (a Text, a Video): one of another kind at that path is not it. removed:
+   * an edit took it away (docs/decisions/feedback.md#rebuilt); there again of the same kind, it is rebuilt. */
+  | { element: string; kind?: string; removed?: true }
   | { node: string }
   /** Keyframes of one value of an element, by their times on the element's own clock; no `at`: the value as a whole. */
   | { keys: string; value: string; at?: number[] }
@@ -42,6 +44,8 @@ export type Look = {
   track?: (track: string) => string[];
   /** Where the element's own clock starts on the home's clock (start minus what it skips of what it plays), if it is there. */
   clockStart?: (id: string) => number | undefined;
+  /** What the element is (its type), if it is there. */
+  kind?: (id: string) => string | undefined;
 };
 
 type Old = {
@@ -70,7 +74,10 @@ export function feedbackShape(e: Old, look: Look = {}): FeedbackShape {
   if (e.targets && e.time) return { targets: e.targets, time: e.time };
   const home = e.composition ?? '';
   const ids = [...new Set([...(e.layer ? [e.layer] : []), ...(e.layers ?? []), ...(e.track ? (look.track?.(e.track) ?? []) : [])])];
-  const targets: Target[] = [...ids.map((id) => ({ element: pathOf(home, id) })), ...(e.region ? [{ region: e.region }] : [])];
+  const targets: Target[] = [
+    ...ids.map((id) => ((k) => ({ element: pathOf(home, id), ...(k ? { kind: k } : {}) }))(look.kind?.(id))),
+    ...(e.region ? [{ region: e.region }] : []),
+  ];
   const t = e.t ?? e.from ?? 0;
   const to = e.to !== undefined && e.to > t ? e.to : undefined;
   if (!ids.length) return { targets, time: { clock: { t, ...(to !== undefined ? { to: round(to) } : {}) } } };

@@ -99,6 +99,11 @@ exactly when the agent acts on it, and would need an identity the file does not 
 wrong match (a card's name reused for a video). Cost: a name reused for an unrelated element of the same kind takes
 the old feedback; the rebuilt mark says so.
 
+Enforced by (§3, §5, §6): `placeFeedback` in `core/feedback-place.ts`, `test/feedback-place.test.ts`, and
+`pnpm verify:feedback` (`formal/feedback/Feedback.tla`: any order of delete, add, rename and undo leaves the feedback
+on the element it was said about while that is there, on another only when marked rebuilt, never on another kind; each
+switch off breaks the rule it guards).
+
 ## 7. Resolved feedback is hidden, never deleted
 
 <a id="resolved-hidden"></a>
