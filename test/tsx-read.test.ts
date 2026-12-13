@@ -172,4 +172,12 @@ test("timeline_rows gives a row per element, top first, each group's children na
     ],
   );
   assert.deepEqual(r.groups, [{ id: 'card', name: 'card' }]);
+  assert.deepEqual(
+    r.rows.map((x) => x.tsx),
+    [
+      { path: 'film/card', tag: 'Group', children: ['plate'], keyed: false },
+      { path: 'film/card/plate', tag: 'Rect', children: [], keyed: true },
+      { path: 'film/ground', tag: 'Rect', children: [], keyed: false },
+    ],
+  );
 });

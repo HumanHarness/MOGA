@@ -10,6 +10,7 @@ import { findElement } from '../../core/tsx-attr.ts';
 import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
+import { valueOf } from '../../core/tsx-values.ts';
 import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
@@ -332,28 +333,45 @@ export async function tsxUsedIn(ctx: Context, rel: string): Promise<CompositionU
   return uses;
 }
 
+/** Tags written in a composition that are not drawn, so not rows of its timeline. */
+const UNDRAWN = new Set(['Note', 'Section', 'Marker']);
+
 /** `timeline_rows` for a TSX composition: one row per element, top first (the last drawn on top), each by its path of
- * ids, since ids are only unique among siblings. An element with children is a group, and its children's rows name it
- * (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose time is not written as
- * a number runs from its parent's start to its end. */
+ * ids from the composition (`film/card/plate`: ids are only unique among siblings), its tag, its children's ids in the
+ * order written and whether any of its attributes has keyframes. An element with children is a group, and its
+ * children's rows name it (layer.group) and follow it. A clip's start and end are on the composition's clock; one whose
+ * time is not written as a number runs from its parent's start to its end. */
 export async function tsxTimelineRows(ctx: Context, rel: string): Promise<TimelineRows> {
   const c = (await compiled(ctx, rel)).composition;
+  const root = parseTsx(fs.readFileSync(path.join(ctx.project.dir, rel), 'utf8')).root[0]!;
   const rows: TimelineRow[] = [];
   const groups: NonNullable<TimelineRows['groups']> = [];
-  const walk = (list: TsxElement[], parent: string | undefined, from: number, until: number) => {
-    for (const e of [...list].reverse()) {
-      const id = parent ? `${parent}/${e.id}` : e.id;
-      const start = from + (e.start ?? 0);
-      const end = e.duration !== undefined ? start + e.duration : until;
-      const clip = { element: id, type: e.kind, start, end: Math.max(start, end) };
-      rows.push({ id, label: e.id, layer: { type: e.kind, ...(parent ? { group: parent } : {}) }, clips: [clip] });
-      if (e.children?.length) {
-        groups.push({ id, name: e.id });
-        walk(e.children, id, start, clip.end);
+  const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
+  const walk = (written: TsxEl[], timed: TsxElement[], up: string[], from: number, until: number) => {
+    const drawn = written.filter((el) => !UNDRAWN.has(el.tag));
+    for (const el of [...drawn].reverse()) {
+      const e = timed.find((x) => x.id === el.id);
+      const at = [...up, el.id];
+      const id = at.slice(1).join('/');
+      const parent = up.length > 1 ? up.slice(1).join('/') : undefined;
+      const start = from + (e?.start ?? 0);
+      const end = e?.duration !== undefined ? start + e.duration : until;
+      const clip = { element: id, type: e?.kind ?? el.tag, start, end: Math.max(start, end) };
+      const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
+      rows.push({
+        id,
+        label: el.id,
+        layer: { type: clip.type, ...(parent ? { group: parent } : {}) },
+        tsx: { path: at.join('/'), tag: el.tag, children: kids.map((k) => k.id), keyed: keyed(el) },
+        clips: [clip],
+      });
+      if (kids.length) {
+        groups.push({ id, name: el.id });
+        walk(kids, e?.children ?? [], at, start, clip.end);
       }
     }
   };
-  walk(c.elements, undefined, 0, c.duration);
+  walk(root.children, c.elements, [root.id], 0, c.duration);
   return {
     version: history.head(ctx.project)?.id ?? null,
     layout: 'layers',

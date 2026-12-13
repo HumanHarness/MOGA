@@ -17,6 +17,7 @@ import {
 } from './tsx-timeline.ts';
 import { tsxSetParam, tsxSetProps } from './tsx-elements.ts';
 import { tsxEditElements } from './tsx-edit-elements.ts';
+import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
 
 type Route<N extends RpcName> = {
   /** The TSX composition the input names, or null: then the operation runs as before. Default: its `composition`. */
@@ -48,12 +49,16 @@ const ROUTES: Routes = {
   // element edits (step 4, batch 2)
   set_param: { run: tsxSetParam },
   edit_elements: { run: tsxEditElements },
+  group_elements: { run: tsxGroupElements },
+  ungroup_elements: { run: tsxUngroupElements },
 };
 
 /** Operations whose input has no schema of its own in core/operation-rpc.ts. */
 type PlainRoute = { of?: (ctx: Context, i: { composition?: string }) => string | null; run: (ctx: Context, rel: string, i: never) => unknown };
 const PLAIN: Record<string, PlainRoute> = {
   set_props: { run: tsxSetProps },
+  move_element: { run: tsxMoveElement },
+  set_keyframe: { run: tsxSetKeyframe },
 };
 
 /** The operations, each with a route above sending a TSX composition there. */

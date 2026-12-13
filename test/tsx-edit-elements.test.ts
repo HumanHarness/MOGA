@@ -29,7 +29,8 @@ function project() {
   const ctx = createContext(dir);
   const root = () => parseTsx(fs.readFileSync(file, 'utf8')).root[0]!;
   const run = (i: Record<string, unknown>) => registry.run('edit_elements', { composition: 'film', ...i }, ctx);
-  return { file, root, run };
+  const op = (name: string, i: Record<string, unknown>) => registry.run(name, { composition: 'film', ...i }, ctx);
+  return { file, root, run, op };
 }
 
 test('edit_elements writes props, keyframes and a window on the composition clock in one change', async () => {
@@ -88,4 +89,41 @@ test('edit_elements refuses what only a JSON element has, and a window that ends
   await assert.rejects(run({ elements: [{ element: 'label', start: 2, end: 1.5 }] }), /would end/);
   await assert.rejects(run({ align: { elements: ['plate'], edge: 'left' } }), /not yet/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('move_element, group_elements and ungroup_elements rearrange the tree; ungrouping carries the group time', async () => {
+  const { root, op } = project();
+  await op('move_element', { element: 'label', into: '' });
+  assert.deepEqual(
+    root().children.map((c) => c.id),
+    ['ground', 'card', 'label'],
+  );
+  await op('move_element', { element: 'label', to: 'back' });
+  assert.deepEqual(
+    root().children.map((c) => c.id),
+    ['label', 'ground', 'card'],
+  );
+  const g = (await op('group_elements', { elements: ['ground', 'label'] })) as { group: string };
+  assert.deepEqual([g.group, root().children.map((c) => c.id)], ['group', ['group', 'card']]);
+  assert.deepEqual(
+    root().children[0]!.children.map((c) => c.id),
+    ['label', 'ground'],
+  );
+  await op('ungroup_elements', { group: 'card' });
+  const ids = root().children.map((c) => c.id);
+  assert.deepEqual(ids, ['group', 'plate']);
+  const plate = root().children[1]!.attrs;
+  assert.deepEqual([plate.start, plate.duration], ['{1}', '{2}']);
+  await assert.rejects(op('ungroup_elements', { group: 'plate' }), /not a <Group>/);
+});
+
+test('set_keyframe sets the keyframe of a prop at a moment from the element start', async () => {
+  const { root, op } = project();
+  await op('set_keyframe', { element: 'plate', prop: 'x', to: 600, at: '30f' });
+  // the operation's default ease, a spring token, which the format takes
+  assert.equal(
+    root().children[1]!.children[0]!.attrs.x,
+    "{[{at: 0, value: 200}, {at: 1, value: 600, ease: '{md.sys.motion.spring.standard.spatial.default}'}, {at: 2, value: 1000}]}",
+  );
+  await assert.rejects(op('set_keyframe', { element: 'plate', prop: 'x', to: 1, at: 0, index: 0 }), /segments/);
 });

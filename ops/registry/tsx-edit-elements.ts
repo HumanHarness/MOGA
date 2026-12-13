@@ -30,7 +30,7 @@ const ONLY_JSON = ['dur', 'motion', 'into', 'space', 'card'];
 
 const round = (n: number) => +n.toFixed(4);
 
-function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
+export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
   const odd = ONLY_JSON.filter((k) => x[k] !== undefined);
   if (odd.length) throw new Error(`${odd.join(', ')}: not for a TSX composition (${x.element})`);
   const f = findElement(tree, x.element);
