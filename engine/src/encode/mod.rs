@@ -13,6 +13,7 @@
 //! - `ffmpeg`: reads the same planes back and pipes them to `ffmpeg` (libx264, libx265, prores_ks). Desktop fallback,
 //!   CI, and the baseline the hardware encoders are measured against: both get identical YUV, so only the encoders
 //!   differ.
+//! - `ffmpeg` on Linux: the same pipe to ffmpeg's NVENC or VA-API encoder ([`ffmpeg::Ffmpeg::hardware`]).
 //! - `windows`: Media Foundation's sink writer (H.264, HEVC) through the GPU's hardware MFT (NVENC, Quick Sync, AMF),
 //!   fed planes read back to memory for now.
 //! - next: MediaCodec on Android.
@@ -258,7 +259,13 @@ pub fn open(
             Err(e) if prefer == Prefer::Hardware => return Err(e),
             Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding with ffmpeg"),
         }
-        #[cfg(not(any(target_vendor = "apple", windows)))]
+        #[cfg(target_os = "linux")]
+        match ffmpeg::Ffmpeg::hardware(device, queue, s) {
+            Ok(b) => return Ok(Box::new(b)),
+            Err(e) if prefer == Prefer::Hardware => return Err(e),
+            Err(e) => eprintln!("moga-gpu: no hardware encoder ({e}); encoding in software"),
+        }
+        #[cfg(not(any(target_vendor = "apple", windows, target_os = "linux")))]
         if prefer == Prefer::Hardware {
             return Err("no hardware encoder on this platform yet".into());
         }

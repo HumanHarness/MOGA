@@ -20,6 +20,8 @@ pub mod fonts;
 pub mod format;
 pub mod gpu;
 pub mod html_page;
+#[cfg(target_os = "linux")]
+pub mod linux_gpu;
 pub mod media;
 pub mod morph;
 pub mod outside;
