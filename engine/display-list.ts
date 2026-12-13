@@ -1,4 +1,4 @@
-// A composition at one frame as the GPU engine draws it (engine/src/scene.rs): a flat list of boxes, paths, texts and
+// A composition at one frame as the GPU engine draws it (engine/format/src/scene.rs): a flat list of boxes, paths, texts and
 // pushes in paint order, every value already sampled. Time, keyframes, springs, tokens and the theme stay here, in the
 // same core the stage paints from (compile, groupsAt, layerProps, cameraProps), so the engine and the DOM stage read one
 // document the same way and differ only in how pixels are made.

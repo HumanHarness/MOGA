@@ -28,7 +28,7 @@ export function findElement(tree: TsxTree, name: string): { path: string[]; pare
 }
 
 /** The tree with the element at this path of ids swapped for what `change` makes of it. */
-function swapAt(els: TsxEl[], path: string[], change: (e: TsxEl) => TsxEl): TsxEl[] {
+export function swapAt(els: TsxEl[], path: string[], change: (e: TsxEl) => TsxEl): TsxEl[] {
   const [head, ...rest] = path;
   return els.map((e) => (e.id !== head ? e : rest.length ? { ...e, children: swapAt(e.children, rest, change) } : change(e)));
 }

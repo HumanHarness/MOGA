@@ -1,4 +1,4 @@
-// Model-checks formal/node-lint/NodeLint.tla (a layer's graph of nodes under the Studio's writes: engine/src/format.rs
+// Model-checks formal/node-lint/NodeLint.tla (a layer's graph of nodes under the Studio's writes: engine/format/src/format.rs
 // lint, docs/decisions/nodes.md sections 6 to 8) with TLC, once per config, and compares each result with what the
 // config is expected to give (EXPECT below); formal/tlc.mjs runs it.
 import path from 'node:path';
