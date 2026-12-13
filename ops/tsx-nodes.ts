@@ -80,7 +80,7 @@ export function readTsx(dir: string, rel: string): { path: string; tree: TsxTree
 }
 
 /** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */
-function layerOf(tree: TsxTree, id: string): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
+export function layerOf(tree: TsxTree, id: string): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
   const find = (els: TsxEl[], put: (els: TsxEl[]) => TsxTree): ReturnType<typeof layerOf> => {
     for (let i = 0; i < els.length; i++) {
       const e = els[i]!;
@@ -134,18 +134,32 @@ export function writeTsxNodes(
   layerId: string | null,
   e: NodeEdit,
 ): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  const renamed = layerId !== null && e.edit === 'rename' ? { [layerId]: { [e.node]: e.to } } : {};
+  return writeLayer(dir, rel, layerId, (layer) => (layerId === null ? editTop(layer, e) : apply(layer, e)), renamed);
+}
+
+/** One write of one layer (or, with no layer, of what is written straight in the composition), by `write`, which
+ * answers the layer after it or why it is refused: printed to the file, and the composition's graph.json, when it has
+ * one, following in the same write (`renamed` says which nodes are called anew, by layer). Refused: the file as it
+ * was. */
+export function writeLayer(
+  dir: string,
+  rel: string,
+  layerId: string | null,
+  write: (layer: TsxEl) => Written,
+  renamed: Record<string, Record<string, string>> = {},
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
   // no layer: what is written straight in the composition, its notes and markers
   const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId);
   if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
-  const w = layerId === null ? editTop(found.layer, e) : apply(found.layer, e);
+  const w = write(found.layer);
   if (!w.ok) throw new Error(w.why);
   const next = found.put(w.layer);
   const text = printTree(next);
   writeFileAtomic(path.join(dir, p), text);
   if (!places) return { path: p, tree: next, text, places, ...(placesWhy ? { placesWhy } : {}) };
   if (layerId === null) return { path: p, tree: next, text, places };
-  const renamed = e.edit === 'rename' ? { [layerId]: { [e.node]: e.to } } : {};
   const kept = keepPlaces(places, layersIn(next.root), renamed);
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
   return { path: p, tree: next, text, places: kept };

@@ -130,7 +130,7 @@ The engine parses each file with oxc, checks it and compiles it to its own repre
 | Where                | What may be written                                                                                                                                                                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Top level            | `import X from '<path>'` (default import only); `export const params = { … }`; `export const meta = { … }`; `export default` the element or the function                                                                                                                          |
-| Elements             | the built-in elements (`Composition`, `Group`, `Rect`, `Ellipse`, `Path`, `Text`, `Image`, `Video`, `Audio`, `Row`, `Column`, `Repeat`, `Morph`, …), `Note`, `Frame` and `Marker` ([never drawn](#notes)) and imported components; `{/* comments */}` between them                |
+| Elements             | the built-in elements (`Composition`, `Group`, `Rect`, `Ellipse`, `Path`, `Text`, `Image`, `Video`, `Audio`, `Row`, `Column`, `Repeat`, `Morph`, …), `Note`, `Section` and `Marker` ([never drawn](#notes)) and imported components; `{/* comments */}` between them              |
 | An attribute's value | a literal (number, string, boolean, array or object of literals); keyframes (`[{ at, value }]` today, `kf(…)` once built); an expression of `t` (`(t) => …`); in a component, an expression of its parameters                                                                     |
 | Inside an expression | `t`, `i` inside `<Repeat>`, parameters, numbers, `PI`, `+ - * / %`, parentheses and the listed functions (`sin`, `cos`, `abs`, `min`, `max`, `floor`, `pow`, `sqrt`, `clamp`, `mix`, `rand(i)`; `size("id")` once built). Anything more is added by a minor version of the format |
 | Strings with meaning | a token `"{md.sys.color.primary}"`; a project path `"media/clip.mp4"`; a time `"80f"` or `"4b"` where times are taken                                                                                                                                                             |
@@ -160,14 +160,20 @@ projects, SVG, Lottie. A page enters as one element, `<Html src="…" w h />`, t
 its source is opaque to the converter and to lint, its other attributes are parameters passed through to the plugin,
 and it has the transform, effects and timing of any pixel layer. Each frame the engine asks the plugin for a texture at
 `t`, the size and scale, those parameters, the colour space it wants and whether it is a preview or an export
-([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). Checking stops at the element: its id, its
-`src` as a project path, its parameters as literals or expressions of `t`. Until the plugin draws live, the engine
+([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). A parameter is an attribute `param:<name>`, and
+the page declares the ones it reads in its `application/moga+json` block ([html-pages.md](html-pages.md)). Checking
+reads the page without running it (`engine/src/html_page.rs`) where the checker reads files (`moga check`,
+`check_source`, an operation writing a file; a source compiled on its own has no page to read): a name the page does
+not declare is `html/param-unknown`, a literal not of its type or outside its range `html/param-type`, each with the
+nearest name; an expression or keyframes are checked by what they give. What is wrong in the page itself (its block,
+a network load, a real-time clock) is said against the page's file, once per page (`html/block`, `html/network`,
+`html/clock`). Until the plugin draws live, the engine
 shows the frames the outside renderer baked for it: `frames` names them with `{n}` for the frame number (five digits),
 and at the element's own time it shows frame n as a picture (`engine/src/format.rs` `Kind::Html`).
 
 <a id="notes"></a>
 
-**Notes, frames and markers are written in the file (VeReach, 2026-12-13).** What a person or an agent says about a
+**Notes, sections and markers are written in the file (VeReach, 2026-12-13).** What a person or an agent says about a
 composition, and how its graph is grouped, lives in its TSX beside what it is about, not in a side file and not only in
 feedback: a model reads and writes it as it reads the rest, and a person sees it in the graph view and the code panel.
 None of them is ever drawn, and none is a node: no wire, no place in Draw's list, no node state.
@@ -176,26 +182,53 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
   `about` is optional, `{ref("a")}` or `{[ref("a"), ref("b")]}`, naming what the note explains: the nodes of its own
   layer (written above or below it), or, straight in the composition, what the composition holds. Each note is its own
   element.
-- `<Frame id title of />`: the graph view's box around nodes (Blender's frame), in a layer around its nodes or straight
-  in the composition around its layers. `title` is a string; `of` names what it holds, as `about` does, and is kept as
+- `<Section id title of />`: the graph view's titled area around nodes (as a section in Figma and FigJam), in a layer
+  around its nodes or straight in the composition around its layers. `title` is a string; `of` names what it holds, as `about` does, and is kept as
   `{[]}` when everything it held is gone. It does not wrap its nodes in the source: they stay the layer's children.
-  (`<Group>` is not reused: it is the drawn group of elements.)
+  (`<Group>` is not reused: it is the drawn group of elements; nor `Frame`, which reads as a video's frame: VeReach,
+  2026-12-14.)
 - `<Marker id at text />`: straight in the composition only; `at` is a moment in seconds, a number from 0 (the unit of
   a keyframe's `at`), `text` optional. The play bar and the timeline read markers; a marker past the composition's end
   is warned about.
-- Where they are written: a new note or frame goes just above the first (in the file's order) of what it names, so it
+- Where they are written: a new note or section goes just above the first (in the file's order) of what it names, so it
   reads beside them in the code panel; one naming nothing goes after the layer's nodes (straight in the composition:
   last). Every later write keeps each one just above what followed it. Renaming a node renames it in every `about` and
-  `of`; deleting one takes it out of them (a note about nothing left has no `about`). Their places and a frame's size
+  `of`; deleting one takes it out of them (a note about nothing left has no `about`). Their places and a section's size
   in the graph view are kept in the composition's graph.json, by id ([graph view](graph-view.md)).
-- Checks (`engine/src/format.rs`): `note-about` and `frame-of` for a name that is not there (with the nearest),
-  `note-ref` for a note or a frame taken as an input, `marker-place` for a marker anywhere but straight in the
+- Checks (`engine/src/format.rs`): `note-about` and `section-of` for a name that is not there (with the nearest),
+  `note-ref` for a note or a section taken as an input, `marker-place` for a marker anywhere but straight in the
   composition, `missing-at` for a marker without its moment, `unknown-prop` for any other attribute. An imported
   component of the same name is that component. `write_tsx_nodes` adds, deletes, renames and changes them as it does
-  nodes (`core/node-edits.ts`; a frame's `of` and a note's `about` are written as values, and must name what is
+  nodes (`core/node-edits.ts`; a section's `of` and a note's `about` are written as values, and must name what is
   there), and, with `layer` null, the ones straight in the composition (`editTop`).
 - Later, by the same rule: other things said about the composition that are not drawn (a region, a comment thread's
   anchor) are elements of this kind, never side files.
+
+<a id="presets"></a>
+
+**A layer's graph is saved and shared as a preset (VeReach, 2026-12-13; [graph view](graph-view.md)).** A preset is
+one `<Layer>` in a file of its own, `presets/<name>.layer.tsx`, its default export, with the composition's imports it
+needs. It holds a graph and none of a placement: its nodes, effects, notes and sections, Draw and Output.
+
+- `takes={{name: 'Type'}}` on the `<Layer>` declares its ports, what it needs from the layer it is applied to; each
+  type is `Path` (a shape or a path operation), `Vector` (anything drawn), `Points` (particles) or `Pixel` (the
+  layer's picture, one at most). Inside, a port is named as a node is, `ref("name")`; a port is never also an
+  element's id. A preset that draws by itself has no `takes`.
+- Where it applies: a layer with a node of each port's type (`presetFits`; a `Pixel` port fits any layer).
+- Applying it (`apply_preset`, `core/presets.ts` `applyPreset`) is one write of the layer: each port bound (`bind`, a
+  node of the layer of the port's type; a `Pixel` port to the picture the layer shows), the preset's nodes after the
+  layer's, its Draw's list stacked on top of the layer's, its effects after the layer's taking the picture the layer
+  showed (where they took its Draw or its `Pixel` port), the layer then showing what the preset's Output shows; its
+  notes and sections beside what they were beside. A node bound to a port is taken by the preset and leaves Draw's
+  list. An id the layer already has is written free (`id-2`) and said (`renamed`). A port unbound, or bound to what
+  does not fit, or a write that would break the layer, is refused with why and nothing is written.
+- Sound (`presetBroken`, said by `list_presets`): its `takes` reads, every port is taken by something in it, and it
+  applies to a layer made to stand in for its ports with the layer holding: the same rules as any layer, checked
+  before it is shared rather than when someone applies it.
+- Saving one (`save_preset`): a layer's graph as it is; with `cut`, nodes taken out and made ports of their type
+  (each must be taken by a node, not drawn itself); with `effects`, only the layer's effects, taking the picture.
+- The engine never compiles a preset file alone: what it checks is the layer after it is applied, as it checks any
+  layer.
 
 <a id="ids"></a>
 
@@ -551,6 +584,5 @@ phone stay under one frame (16 ms) for a 50 KB file.
 - **Producing a web component** (the [motion spec](../motion-spec.md) contract) from a 1.0 component, so the shadcn
   registry and `@moga/player` keep working: the engine's Wasm drawing into a canvas inside the element is the
   likely way.
-- **How a web-content element's parameters are declared to the panels** (its name is `Html`).
 - **A keyframe's own identity**: today one attribute's keyframes are one value; two people adding different keyframes
   to one attribute at once keep the later list. Ids per keyframe would keep both, at the cost of an id on every key.

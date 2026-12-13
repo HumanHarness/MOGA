@@ -6,6 +6,7 @@ import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { LibraryRow } from '../../core/library.ts';
 import type { FrameEdit } from '../../core/node-places.ts';
+import { applyPresetTo, listPresets, savePreset } from '../tsx-presets.ts';
 import { placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxNodes } from '../tsx-nodes.ts';
 
 const VALUE = {
@@ -28,7 +29,7 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'write_tsx_nodes',
     fr: 'FR4',
     description:
-      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Frame id title of={[ref(..)]}> (the graph view's box around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Section id title of={[ref(..)]}> (the graph view's titled area around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
     mutates: true,
     input: {
       type: 'object',
@@ -38,7 +39,7 @@ export const TSX_OPERATIONS: Operation[] = [
         layer: {
           type: ['string', 'null'],
           description:
-            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its <Note>s, <Frame>s and <Marker>s (add, delete, rename, value only)',
+            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its <Note>s, <Section>s and <Marker>s (add, delete, rename, value only)',
         },
         edit: {
           type: 'object',
@@ -79,6 +80,61 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'element', 'attr'],
     run: (ctx, i) => writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+  },
+  {
+    name: 'list_presets',
+    fr: 'FR4',
+    description:
+      "The project's presets (presets/<name>.layer.tsx: one <Layer> saved to reuse and share, its takes={{name: 'Path' | 'Vector' | 'Points' | 'Pixel'}} the ports it needs from the layer it is applied to): each with its ports and what is wrong with it (empty when sound). Given a composition and a layer, also whether each fits it and which nodes each port could take. Read-only.",
+    input: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx, to say which presets fit its layer' },
+        layer: { type: 'string', description: 'The id of the <Layer> to fit' },
+      },
+    },
+    run: (ctx, i) => ({ presets: listPresets(ctx.project.dir, i.path && i.layer ? { path: i.path, layer: i.layer } : undefined) }),
+  },
+  {
+    name: 'save_preset',
+    fr: 'FR4',
+    description:
+      'Save a layer of a TSX composition as a preset, presets/<name>.layer.tsx: its nodes, effects, notes and frames (not its placement). cut: nodes taken out and made ports of their type, so the preset takes a node of the layer it is applied to in their place (each must be taken by a node, not drawn itself). effects: only its effects, taking the picture of the layer they are applied to (a Pixel port, in). Refused with why when the preset would not be sound, or when the name is taken and replace is not set.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'layer', 'name'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        layer: { type: 'string', description: 'The id of the <Layer> to save' },
+        name: { type: 'string', description: "The preset's name: its file is presets/<name>.layer.tsx" },
+        cut: { type: 'array', items: { type: 'string' }, description: 'Nodes made ports' },
+        effects: { type: 'boolean', description: 'Only its effects, taking the picture' },
+        replace: { type: 'boolean', description: 'Replace a preset of that name' },
+      },
+    },
+    positional: ['path', 'layer', 'name'],
+    run: (ctx, i) =>
+      savePreset(ctx.project.dir, i.path, i.layer, i.name, { cut: i.cut as string[] | undefined, effects: i.effects === true, replace: i.replace === true }),
+  },
+  {
+    name: 'apply_preset',
+    fr: 'FR4',
+    description:
+      "Apply a preset to a layer of a TSX composition, one write: its nodes after the layer's, its Draw's list on top of the layer's, its effects after the layer's (taking the picture the layer showed), its notes and frames along; an id the layer has is written free (id-2). bind names, for each port the preset takes, the node of the layer it takes (a Pixel port takes the layer's picture, unbound). Refused with why, and nothing written, when the preset is not sound, a port is unbound or bound to a node not of its type, or the layer would break. Answers the file's new tree and text and the ids written anew (renamed).",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'layer', 'preset'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        layer: { type: 'string', description: 'The id of the <Layer> it is applied to' },
+        preset: { type: 'string', description: 'presets/<name>.layer.tsx' },
+        bind: { type: 'object', additionalProperties: { type: 'string' }, description: 'For each port, the node of the layer it takes' },
+      },
+    },
+    positional: ['path', 'layer', 'preset'],
+    run: (ctx, i) => applyPresetTo(ctx.project.dir, i.path, i.layer, i.preset, (i.bind as Record<string, string> | undefined) ?? {}),
   },
   {
     name: 'place_nodes',

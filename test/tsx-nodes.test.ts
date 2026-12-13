@@ -62,7 +62,7 @@ test('a note in a layer and a marker in the composition are written to the file 
   // the bar renamed: the note follows it
   writeTsxNodes(dir, rel, 'badge', { edit: 'rename', node: 'bar', to: 'beam' });
   assert.match(fs.readFileSync(path.join(dir, rel), 'utf8'), /about=\{\[ref\("beam"\), ref\("ring"\)\]\}/);
-  assert.throws(() => writeTsxNodes(dir, rel, null, { edit: 'delete', nodes: ['badge'] }), /no note, frame or marker/);
+  assert.throws(() => writeTsxNodes(dir, rel, null, { edit: 'delete', nodes: ['badge'] }), /no note, section or marker/);
   writeTsxNodes(dir, rel, null, { edit: 'delete', nodes: ['drop'] });
   assert.doesNotMatch(fs.readFileSync(path.join(dir, rel), 'utf8'), /Marker/);
 });
