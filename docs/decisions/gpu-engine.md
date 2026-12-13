@@ -638,6 +638,11 @@ Before `feature/wgpu` merges into main: main is merged into it first; items 1, 2
 previews and exports in the new format, with no fallback to Chromium left); every example converts and compares frame by frame; CI is green; the
 release notes say 1.0 is a breaking version and how to migrate.
 
+When 1.0 is released, not before (decided by the owner, 2026-12-13): publish the official packs as source packages,
+each one's next version under its name (`node scripts/official-package.ts <pack> --publish` for every pack with a
+port in `engine/library/`, [hub](hub.md#source-packages)), with their covers drawn by the engine. Until then the Hub
+keeps the 0.x bundles the released MOGA imports.
+
 ## Backlog (in order; this list is the record of what is left)
 
 Done on `claude/project-thread-d9dnmv` so far: Path and Morph as path operations, camera and depth, time remap and
