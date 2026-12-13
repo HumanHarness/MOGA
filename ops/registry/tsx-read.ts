@@ -291,7 +291,7 @@ export function tsxItem(ctx: Context, kind: 'composition' | 'element', name: str
 }
 
 /** The project's TSX compositions, by path in the project. */
-function tsxFiles(dir: string): string[] {
+export function tsxFiles(dir: string): string[] {
   const root = path.join(dir, 'compositions');
   if (!fs.existsSync(root)) return [];
   return (fs.readdirSync(root, { recursive: true }) as string[])
@@ -300,7 +300,7 @@ function tsxFiles(dir: string): string[] {
     .sort();
 }
 
-const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
+export const IMPORT = /^\s*import\s+([\w$]+)\s+from\s+["']([^"']+)["']/;
 
 /** `used_in` for a TSX composition: each element of another TSX composition that places it (an element whose tag is
  * the name the file imports it by), with the element it is in and its start and end where written. */

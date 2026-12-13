@@ -20,7 +20,7 @@ import { tsxEditElements } from './tsx-edit-elements.ts';
 import { tsxAddElements } from './tsx-add.ts';
 import { tsxNestElements } from './tsx-nest.ts';
 import { tsxTransformElements } from './tsx-transform.ts';
-import { byName, tsxDeleteComposition, tsxGetComposition, tsxSetFormat } from './tsx-compositions.ts';
+import { byName, tsxDeleteComposition, tsxGetComposition, tsxRenameComposition, tsxSetFormat } from './tsx-compositions.ts';
 import { tsxPasteElements, tsxPasteKeyframes, tsxSlipElements } from './tsx-paste.ts';
 import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
 
@@ -62,6 +62,7 @@ const ROUTES: Routes = {
   get_composition: { of: byName, run: tsxGetComposition },
   set_format: { run: tsxSetFormat },
   delete_composition: { of: byName, run: tsxDeleteComposition },
+  rename: { of: (ctx, i) => (i.kind === 'composition' ? tsxOf(ctx, { composition: i.from }) : null), run: tsxRenameComposition },
   edit_elements: { run: tsxEditElements },
   group_elements: { run: tsxGroupElements },
   nest_elements: { run: tsxNestElements },

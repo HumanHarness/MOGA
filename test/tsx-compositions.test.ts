@@ -51,3 +51,20 @@ test('delete_composition removes a TSX composition, refused while another draws 
   await registry.run('undo', {}, ctx);
   assert.ok(fs.existsSync(path.join(dir, 'compositions', 'end-card.tsx')), 'undo brings it back');
 });
+
+test('rename moves a TSX composition to its new name, and what imports it follows', async () => {
+  const { dir, ctx } = project();
+  const r = await registry.run('rename', { kind: 'composition', from: 'end-card', to: 'outro' }, ctx);
+  assert.deepEqual(r, { kind: 'composition', from: 'end-card', to: 'outro', updated: ['compositions/film.tsx'] });
+  assert.ok(!fs.existsSync(path.join(dir, 'compositions', 'end-card.tsx')));
+  const outro = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'outro.tsx'), 'utf8'));
+  assert.equal(outro.root[0]!.id, 'outro');
+  const film = parseTsx(fs.readFileSync(path.join(dir, 'compositions', 'film.tsx'), 'utf8'));
+  assert.deepEqual(
+    film.tops.map((t) => t.src),
+    ['import EndCard from "./outro.tsx";'],
+  );
+  const lint = (await registry.run('lint', { composition: 'film' }, ctx)) as { errors: number };
+  assert.equal(lint.errors, 0);
+  await assert.rejects(registry.run('rename', { kind: 'composition', from: 'outro', to: 'film' }, ctx), /already/);
+});
