@@ -19,7 +19,7 @@ const CRATE = path.resolve(import.meta.dirname, '../engine/format');
 const DIST = path.join(CRATE, 'dist');
 const check = process.argv.includes('--check');
 
-const lock = fs.readFileSync(path.join(CRATE, 'Cargo.lock'), 'utf8');
+const lock = fs.readFileSync(path.join(CRATE, '../Cargo.lock'), 'utf8');
 const want = /name = "wasm-bindgen"\nversion = "([^"]+)"/.exec(lock)?.[1];
 let have = '';
 try {
@@ -28,15 +28,22 @@ try {
 if (have !== want) throw new Error(`wasm-bindgen ${want} is needed (found ${have || 'none'}): cargo install wasm-bindgen-cli --version ${want} --locked`);
 
 const cargoHome = process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo');
-execFileSync('cargo', ['build', '--lib', '--release', '--target', 'wasm32-unknown-unknown'], {
-  cwd: CRATE,
-  stdio: 'inherit',
-  env: { ...process.env, RUSTFLAGS: `--remap-path-prefix=${cargoHome}=/cargo --remap-path-prefix=${CRATE}=/moga-format` },
-});
+// read, print and check only (no `compile`, so no geometry or shader code), with the bindings; run in engine/format so
+// its rust-toolchain.toml picks the Rust, in engine/'s workspace (its lock and target, the format-wasm profile)
+const ENGINE = path.dirname(CRATE);
+execFileSync(
+  'cargo',
+  ['build', '-p', 'moga-format', '--lib', '--profile', 'format-wasm', '--target', 'wasm32-unknown-unknown', '--no-default-features', '--features', 'wasm'],
+  {
+    cwd: CRATE,
+    stdio: 'inherit',
+    env: { ...process.env, RUSTFLAGS: `--remap-path-prefix=${cargoHome}=/cargo --remap-path-prefix=${ENGINE}=/engine` },
+  },
+);
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-format-'));
 execFileSync(
   'wasm-bindgen',
-  ['--target', 'web', '--remove-name-section', '--remove-producers-section', '--out-dir', out, 'target/wasm32-unknown-unknown/release/moga_format.wasm'],
+  ['--target', 'web', '--remove-name-section', '--remove-producers-section', '--out-dir', out, '../target/wasm32-unknown-unknown/format-wasm/moga_format.wasm'],
   { cwd: CRATE, stdio: 'inherit' },
 );
 

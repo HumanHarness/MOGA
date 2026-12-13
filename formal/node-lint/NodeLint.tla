@@ -1,6 +1,6 @@
 ------------------------------- MODULE NodeLint -------------------------------
 \* A layer's graph of nodes under the Studio's writes (docs/decisions/nodes.md, sections 6 to 8; the engine's lint is
-\* engine/src/format.rs, `drawn`, `inputs`, `unresolved`). Nothing in a layer is implicit: `Draw`'s list names what is
+\* engine/format/src/format.rs, `drawn`, `inputs`, `unresolved`). Nothing in a layer is implicit: `Draw`'s list names what is
 \* drawn, and each node names the nodes it takes (`in={[ref(..)]}`), each written above it. The Studio's operations
 \* (add_nodes, delete_nodes, link_nodes, unlink_nodes, order_nodes, and taking a node out of Draw's list or putting it
 \* back) each refuse what lint would refuse, and write every wire they make in the file, so after any of them:
