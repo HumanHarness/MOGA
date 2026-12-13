@@ -4,6 +4,7 @@
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -65,6 +66,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // 2: a click on the frame picks, a box picks what it covers: the selection toolbar says what, over which stretch
     await app.waitFor(`id:guide-step-pick >> text:${TITLES.pick}`, { timeout: 20000 });
+    await openWords(app, 20000);
     await app.waitFor('id:selection-toolbar', { timeout: 20000 });
     await app.screenshot(out(`onboarding-2-demo-${colorScheme}`));
     await turn(app, 'pick');

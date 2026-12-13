@@ -17,11 +17,10 @@
 // what bake, then play waits for: on a Mac mini every second of five test films played live in time
 // (bench/live-or-bake), and baking them filled 12.6 GiB for nothing. A second not played yet plays live.
 // Where the Studio bakes (BAKES): the desktop, and the web version where the browser encodes video.
-import type { PreviewFrames } from '../../core/preview-frames.ts';
 import { untracked } from 'nsh';
 import { bakeVariant } from '../../core/bake-key.ts';
 import { bakeScaleOf, previewScaleOf } from '../../core/bake-scale.ts';
-import { BAKES, base, op } from '../api';
+import { BAKES, base, rpc } from '../api';
 import { composition, lang, mode, playhead, playing, previewRevision, timeline } from '../store';
 import { later, rushWhile } from '../background';
 import { bakeCache, bakeScale, bakeWhilePlaying, framePreview, previewMotion, previewScale, sharedThread } from './preview-quality';
@@ -144,13 +143,7 @@ export function bakeAsShown() {
       previewScale: detail,
       ...(language ? { lang: language } : {}),
     };
-    const read = () =>
-      op<{ seconds: number; baked: number[]; keys?: Record<number, string>; segments?: Record<number, string>; frameParts?: PreviewFrames[] }>(
-        'bake_status',
-        look,
-        w,
-        gone.signal,
-      );
+    const read = () => rpc('bake_status', look, w, gone.signal);
     // the stage plays a second baked only by the key worked out on the server, for this revision (runtime/baked.ts)
     const revision = untracked(previewRevision);
     const variant = bakeVariant(theme, motion, bakeScaleOf(scale), previewScaleOf(detail), group);
@@ -201,15 +194,7 @@ export function bakeAsShown() {
           const began = performance.now();
           const fresh = benchFresh(s);
           try {
-            const r = await op<{
-              baked?: number;
-              kept?: number;
-              skipped?: number;
-              pruned?: boolean;
-              keys?: Record<number, string>;
-              frameParts?: PreviewFrames[];
-              full?: boolean;
-            }>(
+            const r = await rpc(
               'bake',
               {
                 ...look,
@@ -229,7 +214,7 @@ export function bakeAsShown() {
             const remaining = r.pruned ? await read().catch(() => null) : null;
             if (!now()) return;
             signal.throwIfAborted();
-            const published = remaining ? remaining.baked.includes(s) : r.keys ? !!r.keys[s] : !r.skipped && (r.baked ?? 0) + (r.kept ?? 0) > 0;
+            const published = remaining ? remaining.baked.includes(s) : r.keys ? !!r.keys[s] : !r.skipped && r.baked + r.kept > 0;
             benchBaked(s, performance.now() - began, published ? 'baked' : 'skipped');
             queued.delete(s);
             if (published || r.full) hopeless.delete(s);
@@ -325,12 +310,7 @@ export function bakeAsShown() {
       pending = null;
       busy = true;
       try {
-        const r = await op<{ frameParts?: PreviewFrames[]; pruned?: boolean }>(
-          'bake',
-          { ...look, ...target, views: 1, keep: w.run(bakeCache) },
-          w,
-          gone.signal,
-        );
+        const r = await rpc('bake', { ...look, ...target, views: 1, keep: w.run(bakeCache) }, w, gone.signal);
         if (!now() || !r.frameParts) return;
         const remaining = r.pruned ? await read() : null;
         if (!now()) return;

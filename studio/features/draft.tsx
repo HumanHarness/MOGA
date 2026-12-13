@@ -76,7 +76,15 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
     };
   }
   const q = d.quote;
-  if (q.kind === 'moment') return { label: named(q.layers?.length === 1 ? q.layers[0]! : q.composition, span(q.t, q.to)), icon: 'scan', tone: 'neutral' };
+  if (q.kind === 'moment')
+    return {
+      label: named(
+        `${q.layers?.length === 1 ? q.layers[0]! : q.composition}${q.keys?.length ? ` · ${q.keys.map((k) => k.value).join(tr('common.list_sep'))}` : ''}`,
+        span(q.t, q.to),
+      ),
+      icon: q.keys?.length ? 'diamond' : 'scan',
+      tone: 'neutral',
+    };
   if (q.kind === 'example') {
     const e = examples.find((x) => x.id === q.id);
     if (!e) return { label: tr('quote.example', { id: q.id }), icon: 'quote', tone: 'neutral' };

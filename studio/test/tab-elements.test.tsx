@@ -6,6 +6,7 @@
 // Against a running `moga serve` on its default port: nsh test --target web test/tab-elements.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -51,6 +52,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
       // a press picks it, as a click on the preview does: the selection toolbar comes up
       await app.press('id:element-row-demo-card');
+      await openWords(app, 3000);
       await app.waitFor('id:selection-toolbar', { timeout: 3000 });
       await app.wait(500);
       await app.screenshot(out(`tab-elements-picked-${colorScheme}`));
@@ -72,6 +74,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
       // a press on a nested composition picks it, as on any element: no tab opens
       await app.press('id:element-row-demo-shot');
+      await openWords(app, 3000);
       await app.waitFor('id:selection-toolbar', { timeout: 3000 });
       expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
       await app.keyboard.press('escape');
@@ -94,6 +97,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:tab-handle-composition-list-demo');
       await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
       await app.press('id:element-row-demo-inner');
+      await openWords(app, 3000);
       await app.waitFor('id:selection-toolbar', { timeout: 3000 });
       expect(app.shows('id:tab-doc-layer:list-demo##demo-inner')).toBe(false);
       await app.press('id:element-adjust-demo-inner');

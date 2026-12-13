@@ -7,6 +7,7 @@
 // nsh test --target web test/used-in.test.tsx
 import { expect, open, test, type App } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** Opens a composition by the palette, as a person would. */
@@ -56,6 +57,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`used-in-one-${colorScheme}`));
     // a pick in badge first (C comments on the frame): going up leaves no pick behind
     await app.keyboard.press('c');
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.press('id:used-in');
     await app.waitFor('id:tab-composition-intro', { timeout: 5000 });

@@ -5,7 +5,7 @@ Decisions about how the Studio shows a composition and takes a person's picks. T
 ## 1. No timeline: elements and time are picked on the preview
 
 <a id="no-timeline"></a>
-_Accepted 2026-12-04 (#382)._
+_Accepted 2026-12-04 (#382). To be superseded by [22](#timeline) once that is accepted._
 
 The Studio has no timeline panel. Its jobs moved onto the preview:
 
@@ -393,7 +393,7 @@ The same holds for the project's design tokens (`studio/features/tokens.tsx`): a
 
 Why: the colour picker reported every pointer move (nsh's `ColorPicker` `onChange`) and the params panel wrote each one with `set_param`: a commit, a room message to every copy and a stage reload per move, with the stage a round trip behind the hand. What a person is still deciding is no change to the film; what they settle on is.
 
-One module and one table (`studio/features/held-value.ts`, `HELD`): a held value is `idle`, `holding` (drawn, nothing written), `writing` (its one write on its way) or `settling` (written, the stage still drawing it until it has loaded the write), and every move is checked against the table. A kind of value plugs in with an adapter, the one place that knows how it is drawn and written (`held-param.ts` for the params panel); a new tunable value writes an adapter and gets the rest. The rules the module keeps, model-checked with TLC (`formal/held/Held.tla`, `pnpm verify:held`, with a config per rule taken out that must fail): one write per press (`OneWritePerRelease`); from the first move on, the row and the stage never show a value older than the hand's, or one another device set after it (`NoFlashBack`: the stage keeps the tune until it has loaded the write; a write coming back forgets the row's draft only while it is still that value; holding a value again over its write and cancelling goes back to that write); one value held at a time, holding another lets the first go (`AtMostOneHeld`); and once the hand and other devices stop, the row and the stage show the document (`Settles`). Letting go at what the document has now writes nothing, even when another device set it meanwhile. Every held value goes through it: the params panel (`held-param.ts`), a keyframe dragged along the play bar or its value open over it (`held-keys.ts`) and a design token (`held-token.ts`). When the project may no longer change while a value is held (this copy became a reader: past its plan's device limit, or its organization unpaid; `live_sync_status` says `read`), every held value is let go as Escape would, writing nothing (`cancelHeld`); a write already on its way goes on, and the server takes or refuses it.
+One module and one table (`studio/features/held-value.ts`, `HELD`): a held value is `idle`, `holding` (drawn, nothing written), `writing` (its one write on its way) or `settling` (written, the stage still drawing it until it has loaded the write), and every move is checked against the table. A kind of value plugs in with an adapter, the one place that knows how it is drawn and written (`held-param.ts` for the params panel); a new tunable value writes an adapter and gets the rest. The rules the module keeps, model-checked with TLC (`formal/held/Held.tla`, `pnpm verify:held`, with a config per rule taken out that must fail): one write per press (`OneWritePerRelease`); from the first move on, the row and the stage never show a value older than the hand's, or one another device set after it (`NoFlashBack`: the stage keeps the tune until it has loaded the write; a write coming back forgets the row's draft only while it is still that value; holding a value again over its write and cancelling goes back to that write); one value held at a time, holding another lets the first go (`AtMostOneHeld`); and once the hand and other devices stop, the row and the stage show the document (`Settles`). Letting go at what the document has now writes nothing, even when another device set it meanwhile. Every held value goes through it: the params panel (`held-param.ts`), a keyframe dragged along the play bar or its value open over it (`held-keys.ts`), a design token (`held-token.ts`) and a clip's head or tail dragged on the timeline panel, a value tuned in a keyframe row's number field (`held-timing.ts`, [held edits](timeline.md#held)). When the project may no longer change while a value is held (this copy became a reader: past its plan's device limit, or its organization unpaid; `live_sync_status` says `read`), every held value is let go as Escape would, writing nothing (`cancelHeld`); a write already on its way goes on, and the server takes or refuses it.
 
 Enforced by: the design lint's `held/write` (`scripts/held-writes.ts`, `test/held-writes-lint.test.ts`). An `onChange` of a control that reports while it is held (`Slider`, `NumberField`, `ColorPicker`, `ColorArea`, `ColorSlider`, `ScrollBar`, `TextField`), a move handler (`onMove`, `onResponderMove`, `onPointerMove`, `onDragMove`, `onScrub`), and a component's prop that one of its own held handlers calls (`ColorValue`'s `onMove`, through any number of wrappers) may not reach an operation that `mutates`, through its own code, the file's functions or the Studio's exported ones. A call into the held-value module (`studio/features/held-*.ts`) is the way in and is not followed: it draws while held and writes once, as the hold ends. And `held/stage`: only those files call the stage's `tune` and `untune`, so what the stage draws and when it lets go stay with the table.
 
@@ -567,3 +567,98 @@ An element’s disclosure button opens its values and keyframes under its row: t
   where it rests; its ◇ starts its keyframes at the playhead. Editing a value or keyframe keeps the property order. Extra numeric tracks without a declared position follow the declared properties in property-name order.
 - **Selection and disclosure.** Clicking a row selects it. Its chevron opens or closes its values independently. The toolbar's 调整 operates on the selected element. Start and end use the containing composition's clock. Each endpoint can be trimmed independently. Moving the time position shifts both endpoints by the same number of frames in one edit. Duration displays their difference in frames. The containing composition's document order gives the rows their stable order while trimming. Timing has no keyframes. A sequence places its parts consecutively, so the start of an unattached part follows the preceding part. In an inline composition, clearing the selection shows the composition's camera values and keyframes when it has a camera.
 - Enforced by `studio/test/element-adjust.test.tsx`, `test/params.test.ts` and `test/shapes.test.ts`.
+
+## 22. A timeline panel: tracks for a film, one row per element for a shot
+
+<a id="timeline"></a>
+_Proposed 2026-12-11. Supersedes [1](#no-timeline) once accepted. Explored in a clickable
+[prototype](https://claude.ai/artifact/98g6NsWdBCHm88Y7UboKMj); every action, operation and check is in
+[timeline](timeline.md)._
+
+**Need.** [1](#no-timeline) named its own costs, and they are what people now hit: a trim is a number typed in the
+tab's values instead of an edge dragged against the film, the order and length of elements cannot be seen, an element
+not drawn at the playhead cannot be picked, and a stretch of time for a note is set with chips on the selection
+toolbar. Once times are on screen, keyframes are too, and they can be picked like elements.
+
+**Decision.** The timeline is a panel like the others: closed by default, opened from the rail (or the play bar), and
+moved and docked wherever a person drags it, under the preview or beside it (`studio/panels.tsx`). The play bar stays
+either way. Its panel id comes off `RETIRED`, so a layout saved before #382 that names it shows it again. How it lays a composition out is the composition's choice, saved in the document:
+
+- **Tracks** (`timeline: "tracks"`, for a film), edited as in Premiere and DaVinci Resolve. Tracks are the
+  composition's own (`tracks`: named, reordered by dragging, muted or turned off, locked, with sync), numbered from the
+  bottom (a higher one draws on top), and hold anything, as CapCut's: a video, a picture, a text, a sound, a component,
+  a composition ([timeline](timeline.md#any-track)). A video plays its own sound in its clip until it is separated
+  ([timeline](timeline.md#own-sound)). Titles are pictures on a track; there is no title or caption track, because
+  languages are already `locales/` over the same elements (a caption that must leave as a subtitle file can later be
+  marked with a role, not a track). One element at a time per track.
+- **One row per element** (the default, for a shot), as in After Effects: rows in draw order, the top row drawn on
+  top; a row opens to its keyframed values with their keyframes. Rows are not packed together; a composition with too
+  many rows is split with 预合成 (`nest_elements`).
+- **Nesting goes both ways.** A composition element in a track composition is a shot of its own; a track composition
+  nested in a shot is one element, one row. A double press opens it ([20](#only-compositions-open)).
+
+**Times are always absolute.** Every element keeps its own `start` and `end` (and `track` in a track composition);
+nothing in the document says "after the one before". An agent reads and writes one kind of time whatever the
+composition, and two edits to different elements never rewrite each other ([document model](document-model.md#tracks)).
+
+**Editing is operations.** Every gesture is an operation the CLI, MCP and the Studio share, so an agent does what a
+person does with the same call:
+
+| Gesture                                  | Operation                                                                                     |                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------ |
+| Drag an edge                             | `edit_elements` (`start`/`end`; the head also moves `in`)                                     | exists                   |
+| Drag an edge with ripple                 | `edit_elements { ripple }`                                                                    | new argument             |
+| Move, or to another track                | `edit_elements` (`start`, `end`, `track`); stops at the clip it runs into, never covers it    | `track`, `overwrite` new |
+| Slip (Alt-drag a video or a composition) | `edit_elements` (`in`)                                                                        | exists                   |
+| Split at the playhead (B)                | `split_element { element, at }`: the second half's `in` moves on, keyframes divide at the cut | new                      |
+| Delete / ripple delete                   | `delete_elements { ripple }`                                                                  | `ripple` new             |
+| Move keyframes                           | `move_keyframes`                                                                              | new                      |
+| Insert a shot and push the rest          | `insert_element { at, ripple }`                                                               | new                      |
+
+`ripple` moves the tracks whose `sync` is on; sync, like a track's name, mute or output and lock, is the track's own,
+in the document, so a person and an agent ripple the same tracks, and a track a person locked is one no agent edits. A code element or a component split in two needs a clock offset like `in` so its second half draws
+what it drew before.
+
+**The magnetic main track is a way of editing, not a kind of document.** A switch in the timeline's toolbar (and a
+key) makes track 1 magnetic, as Final Cut's primary storyline: it takes only shots (composition, video, picture) end to end, and a trim,
+delete or move on it is sent with `ripple`. What is written is still absolute times. Like hidden and shown alone
+([4](#view-only-visibility)), the switch is kept per tab on this device and never reaches the document or an agent.
+
+**On the frame.** The box around a picked element gains Figma's handles: drag to move, corners to scale, a knob to
+rotate (Shift snaps 15°). A value with keyframes gets a keyframe at the playhead (`set_param { at }`), one without
+moves where it rests (`set_props`), as After Effects does once a stopwatch is on; written when the hand lets go
+([14](#held-values)). A keyed position shows its path.
+
+**Frame cache.** Frames are cached by what they show (`core/frame-keyer.ts`), not where they sit (#929, #930; #952
+stores each frame losslessly with no encode), so a ripple, a move or a reorder finds the frames it already has and
+repaints only what changed. The timeline shows the same per-frame coverage as the play bar, under its ruler.
+
+**Phases.**
+
+1. The timeline: both layouts, the editing operations above, the magnetic main track and sync locks, handles on the frame.
+2. Feedback from the timeline: a picked element, track, stretch, keyframe or cut becomes the note's subject (`layer`,
+   `layers`, `track`, `t`/`to`, and new `keys` and `cut`), on the same selection toolbar; an agent asked about picked
+   keyframes changes only those, and the timeline shows each changed keyframe before and after to keep or reject.
+3. Effects: an effects panel beside the preview for the picked element or the whole composition, as nodes (as Caddis
+   puts a graph per layer beside its timeline); the render pipeline comes with it.
+
+**Why.** Premiere and Resolve's tracks are the editing model most people know, and one kind of track that holds
+anything (as a composition does) is less to learn than picture and sound tracks.
+Final Cut's magnetism is kept where it helps, reordering shots, without a second kind of time an agent must
+understand. After Effects' rows stay for animation inside a shot, where draw order and keyframes matter more than
+cuts. We compared one row per element everywhere (rows explode in a film), tracks everywhere (a shot's draw order and
+keyframes get lost in lanes), CapCut's track per content type (text, stickers and effects are all pictures, so their
+order becomes hard to control) and storing Final Cut's magnetic sequence in the document (an agent would need two time
+models).
+
+**Costs.** Studio UI the Studio did not have, against "the UI stays small": justified by trims and stretches a person
+must judge by eye. A track composition and a shot lay out differently, so a person learns two layouts. Overwrite on
+drop removes what it lands on (undoable). The timeline takes room from the preview on small screens, so it starts
+closed.
+
+**Names and old fields.** `track` already names, on a note and in `timeline_tracks`, every element showing the same
+asset (or the same inline element id). That grouping is renamed first (a note's `track` becomes `asset`, read from the
+old name by `migrate`; `timeline_tracks` becomes `asset_uses`), so `track` means only the timeline's row. `sequence: true`
+and `attach` (`core/sequence.ts`) are migrated to absolute times: a track composition with track 1 for the parts in order
+and the attached elements on the tracks above at the times compile already works out, and new documents
+never write them; an agent that wants a shot pushed in uses `insert_element { ripple }` instead.
