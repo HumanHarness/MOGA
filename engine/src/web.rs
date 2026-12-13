@@ -179,6 +179,16 @@ impl WebEngine {
         serde_json::to_string(&got).map_err(|e| js(&e.to_string()))
     }
 
+    /// What attribute `attr` of element `id` is at `t` seconds, at the element's own time, as JSON: a number, a
+    /// string, true or false; null when it has no such value (an editor then shows the attribute as written).
+    #[wasm_bindgen(js_name = valueAt)]
+    pub fn value_at(&self, id: &str, attr: &str, t: f64) -> Result<String, JsValue> {
+        let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;
+        Ok(comp
+            .value_at(id, attr, t)
+            .map_or_else(|| "null".into(), |v| v.to_string()))
+    }
+
     /// The elements under the frame point (x, y) at `t` seconds, front to back, as a JSON array of ids.
     pub fn hit(&mut self, t: f64, x: f64, y: f64) -> Result<String, JsValue> {
         let comp = self.comp.as_ref().ok_or_else(|| js("no source loaded"))?;

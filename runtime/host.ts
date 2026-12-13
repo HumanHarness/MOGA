@@ -38,6 +38,9 @@
 //                                                            at t and to (smallest gap; t: its box's frame) (core/near.ts)
 //   → { type: "drawn", seq, t? }                                 ← { type: "drawn", seq, drawn: [{ element, scene, box }] }: every layer
 //                                                            and nested composition drawn on the frame shown (or at t)
+//   → { type: "values", seq, t?, wants: [{ id, attr }] }       ← { type: "values", seq, values: { "<id>/<attr>": value | null } }: each
+//                                                            attribute's value at t (or the frame shown), at the element's own
+//                                                            time (the engine page only; null: not a number, string or boolean)
 //                                                          ← { type: "sound", voices, at } while playing where this frame may
 //                                                            not start sound (an iPad: the tap was in the app): the app
 //                                                            plays the voices on the clock started at `at` (Date.now(),

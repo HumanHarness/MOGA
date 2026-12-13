@@ -30,6 +30,7 @@ type Msg = {
   hidden?: string[];
   max?: number;
   tune?: Tune | null;
+  wants?: { id: string; attr: string }[];
 };
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
@@ -41,6 +42,7 @@ type Engine = {
   drawAt(t: number): unknown;
   boxes(t: number, ids: string): string;
   hit(t: number, x: number, y: number): string;
+  valueAt(id: string, attr: string, t: number): string;
   setShown(solo: string, hidden: string): void;
 };
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
@@ -288,6 +290,12 @@ async function handle(m: Msg) {
       layers: got.map((d) => d.element),
       boxes: Object.fromEntries(got.map((d) => [d.element, d.box])),
     });
+  }
+  if (m.type === 'values') {
+    const e = engine;
+    const at = typeof m.t === 'number' ? m.t : t;
+    const values = Object.fromEntries((m.wants ?? []).map(({ id, attr }) => [`${id}/${attr}`, JSON.parse(e.valueAt(id, attr, at)) as unknown]));
+    return reply({ type: 'values', seq: m.seq, values });
   }
   if (m.type === 'drawn') return reply({ type: 'drawn', seq: m.seq, drawn: drawnAt(typeof m.t === 'number' ? m.t : t) });
   if (m.type === 'near') {
