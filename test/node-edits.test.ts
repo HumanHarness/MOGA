@@ -22,6 +22,7 @@ import {
   refsOf,
   renameNode,
   setDrawn,
+  setValue,
   stateOf,
   unlinkNodes,
   type Written,
@@ -101,6 +102,31 @@ test('a union takes the picked shapes, which leave Draw; deleting it gives them 
   assert.ok(d.ok);
   assert.deepEqual(graphOf(d.layer).drawn, ['a', 'b']);
   assert.deepEqual(broken(d.layer), []);
+});
+
+test('a value is written as source and taken away with null; a wire is never a value', () => {
+  const badge = layers.find((l) => l.id === 'badge')!;
+  const w = setValue(badge, 'bar', 'radius', '{ 12 }');
+  assert.ok(w.ok);
+  assert.equal(w.layer.children.find((c) => c.id === 'bar')!.attrs.radius, '{12}');
+  assert.equal(badge.children.find((c) => c.id === 'bar')!.attrs.radius, '{30}', 'the layer given is not changed');
+  const keyed = setValue(w.layer, 'spark', 'radius', '{[{ at: 0, value: 40 }, { at: 1, value: 60 }]}');
+  assert.ok(keyed.ok);
+  const gone = setValue(keyed.layer, 'bar', 'radius', null);
+  assert.ok(gone.ok);
+  assert.equal('radius' in gone.layer.children.find((c) => c.id === 'bar')!.attrs, false);
+  assert.deepEqual(broken(gone.layer), []);
+  for (const [id, attr, src] of [
+    ['donut', 'in', '{[ref("ring")]}'],
+    ['bar', 'id', '"bar2"'],
+    ['nobody', 'w', '{1}'],
+    ['badge-draw', 'w', '{1}'],
+    ['bar', 'w h', '{1}'],
+    ['bar', 'w', '12'],
+  ] as const) {
+    const r = setValue(badge, id, attr, src);
+    assert.ok(!r.ok, `${id}.${attr} = ${src} is refused`);
+  }
 });
 
 for (let seed = 1; seed <= SEEDS; seed++) {

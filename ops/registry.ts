@@ -29,7 +29,7 @@ import { LINT_AFTER, mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
-import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
+import { FILE_OPERATIONS, takeUpload, tsxRows } from './registry/files.ts';
 import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
@@ -42,7 +42,7 @@ import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
-import { MG, Project, type Target } from './project.ts';
+import { MG, Project, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
@@ -99,7 +99,6 @@ import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
-import { Project as ProjectDir } from './project.ts';
 import { checkClaims } from '../agent/chat.ts';
 import { mayWrite, readOnlyWhy } from './live-sync.ts';
 import { checkChangeRefs } from './registry/change-refs.ts';
@@ -1859,6 +1858,7 @@ export const OPERATIONS: Operation[] = [
         });
         if (c.nested) rows.push(...inlineLibraryRows(ctx.project, c.name, folderOf('composition', c.name)));
       }
+      rows.push(...tsxRows(ctx.project.dir, (name) => folderOf('composition', name)));
       for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'asset',

@@ -1,0 +1,68 @@
+// Compositions written in TSX, read and changed by their layers' nodes (docs/decisions/nodes.md, TB7): the Studio's tab
+// column, MCP and agents read one as its tree (read_tsx) and change it one edit a write (write_tsx_nodes), which
+// core/node-edits.ts takes or refuses with why. Part of the operation registry (DP6): ops/registry.ts lists these in
+// OPERATIONS at their place.
+import type { Operation } from '../operation.ts';
+import type { NodeEdit } from '../../core/node-edits.ts';
+import type { LibraryRow } from '../../core/library.ts';
+import { readTsx, tsxCompositions, writeTsxNodes } from '../tsx-nodes.ts';
+
+const VALUE = {
+  type: ['string', 'null'],
+  description:
+    'Source text: "text" or {expression}, e.g. {120}, "#f5a524", {(t) => t * 20}, a keyframe list {[{ at: 0, value: 0 }, …]}; null takes it away (the default then)',
+};
+
+export const TSX_OPERATIONS: Operation[] = [
+  {
+    name: 'read_tsx',
+    fr: 'FR4',
+    description:
+      "A composition written in TSX (compositions/<name>.tsx) as its tree: each element by id with its tag, its attributes as source text and its children; a <Layer>'s children are its nodes, wired by in/of/map refs. With no path, the project's TSX compositions by path. Read-only.",
+    input: { type: 'object', properties: { path: { type: 'string', description: 'compositions/<name>.tsx' } } },
+    positional: ['path'],
+    run: (ctx, i) => (i.path ? readTsx(ctx.project.dir, i.path) : { compositions: tsxCompositions(ctx.project.dir) }),
+  },
+  {
+    name: 'write_tsx_nodes',
+    fr: 'FR4',
+    description:
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'layer', 'edit'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        layer: { type: 'string', description: 'The id of the <Layer> whose nodes change' },
+        edit: {
+          type: 'object',
+          required: ['edit'],
+          properties: {
+            edit: { type: 'string', enum: ['value', 'add', 'delete', 'rename', 'link', 'unlink', 'order', 'drawn'] },
+            node: { description: 'value, rename, order, drawn: the node id; add: {id, tag, attrs}' },
+            attr: { type: 'string', description: 'value: the attribute' },
+            value: VALUE,
+            inputs: { type: 'array', items: { type: 'string' }, description: 'add: the nodes it takes, in order' },
+            nodes: { type: 'array', items: { type: 'string' }, description: 'delete: the nodes' },
+            to: { type: 'string', description: 'rename: the new id; link, unlink: the node taking' },
+            from: { type: 'string', description: 'link, unlink: the node taken' },
+            at: { type: 'integer', minimum: 0, description: "order: its place in Draw's list" },
+            drawn: { type: 'boolean', description: 'drawn: in Draw or not' },
+          },
+        },
+      },
+    },
+    positional: ['path', 'layer'],
+    run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit),
+  },
+];
+
+/** The library's rows for compositions written in TSX, by their file: opened in a TSX tab, read and edited by their
+ * layers' nodes. */
+export function tsxRows(dir: string, folderOf: (name: string) => string): LibraryRow[] {
+  return tsxCompositions(dir).map((path) => {
+    const name = path.slice('compositions/'.length, -'.tsx'.length);
+    return { kind: 'composition', name, title: name, detail: '合成 · TSX', tsx: path, folder: folderOf(name), tags: [] };
+  });
+}

@@ -405,6 +405,15 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   value one row with its ◇ and its field, keyed-only and all chips, as `ElementValues` does for an element now. Every
   value of [§2](#value-kinds) has its field (number scrub, pair, colour with an off state, choice, switch, text, reference
   chips, source). Studio tests for each kind, light and dark.
+
+  Done first: what the column reads and writes. `read_tsx { path }` answers a composition in TSX as its tree
+  (`core/tsx-tree.ts`), with no path the project's by path; `write_tsx_nodes { path, layer, edit }` takes one edit of
+  a layer's nodes (value, add, delete, rename, link, unlink, order, drawn), runs it through `core/node-edits.ts` and
+  prints the file back, or refuses it with why and leaves the file as it was (`ops/tsx-nodes.ts`,
+  `ops/registry/tsx.ts`). A value is source text (`{120}`, `"#f5a524"`, a keyframe list), null taking it away;
+  `id`, `in`, `of` and `map` are wires and refused as values (`setValue`). The .tsx is the composition: the preview
+  reloads from what was written. Checks: `test/node-edits.test.ts` (values), `test/tsx-nodes.test.ts`.
+
 - **Then (TB8).** The keyframe row over the play bar takes node values: a chip per value with keyframes, its keyframes
   drawn in its colour and dragged to move them (`move_keyframes { node }`), a press taking the playhead there; changing
   a keyed value at the playhead adds a keyframe there from every view.

@@ -10,6 +10,10 @@ import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 import { mediaStates } from '../media-state.ts';
 import { liveBring, liveMedia } from '../live-sync.ts';
 import { mediaUsed } from '../media-used.ts';
+import { TSX_OPERATIONS } from './tsx.ts';
+
+/** The library's rows for compositions written in TSX (browse). */
+export { tsxRows } from './tsx.ts';
 
 /** Files sent in parts, until import_file takes them. */
 const uploads = new Map<string, { parts: Buffer[]; bytes: number; at: number }>();
@@ -90,4 +94,6 @@ export const FILE_OPERATIONS: Operation[] = [
       return { upload: i.upload, bytes: u.bytes };
     },
   }),
+  // compositions written in TSX, read and edited by their layers' nodes
+  ...TSX_OPERATIONS,
 ];
