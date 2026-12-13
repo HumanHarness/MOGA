@@ -2,6 +2,7 @@
 // marks, each with its kind, its moment (or stretch) and whether it still waits. The feedback panel lists them as rows;
 // the preview's play bar marks where each one was said.
 import type { Example, Note } from '../api';
+import type { TargetNow } from '../../core/feedback-place.ts';
 import { listedAsNote, shownNotes, timeline } from '../store';
 import { waiting } from './note-detail';
 import { isSound } from './tab-look';
@@ -21,7 +22,13 @@ export type Item = {
   at: string;
   note?: Note;
   example?: Example;
+  /** Whose colour it is drawn in: the person or agent who said it. */
+  who?: string;
+  /** What it is about now, each gone or rebuilt as the server worked out (core/feedback-place.ts). */
+  targets?: TargetNow[];
 };
+/** Who said a note, for its colour: the account, else the agent's program, else the name. */
+const whoOf = (n: Note) => n.by?.user?.id ?? (n.by?.kind === 'agent' ? `agent:${n.by.client ?? ''}` : n.author);
 /** A comment on a picture or a text: the item whole, with no clock (a video, an asset and a sound have one). */
 const untimed = (n: Note) => !!n.on && !/^(reference|asset):/.test(n.on) && !isSound(n.on);
 const whereOf = (x: { scene?: string; layer?: string; layers?: string[]; track?: string; scope?: string }) =>
@@ -39,12 +46,15 @@ export function items(): Item[] {
   const tl = timeline();
   // a picture, a sound or a text has no timeline: only its comments
   const notes: Item[] = shownNotes()
-    .filter((n) => !n.lost && listedAsNote(n))
+    // lapsed (every target gone) is listed under 已失效 in the panel, not shown on the bar
+    .filter((n) => !n.lost && !n.placed?.lapsed && listedAsNote(n))
     .map((n) => ({
       key: `note-${n.id}`,
       kind: 'comment' as const,
-      t: n.t,
-      to: n.to,
+      t: n.placed?.t ?? n.t,
+      to: n.placed ? n.placed.to : n.to,
+      who: whoOf(n),
+      ...(n.placed?.targets.length ? { targets: n.placed.targets } : {}),
       ...(untimed(n) ? { untimed: true } : {}),
       text: n.text,
       where: whereOf(n),

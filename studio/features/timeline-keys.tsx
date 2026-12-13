@@ -45,6 +45,7 @@ import {
 } from './held-picked';
 import { DRAG_PX } from './param-looks';
 import { laneCurves } from './timeline-curves';
+import { keyLit, lit } from './feedback-lit';
 
 export type KeyParam = ElementParams['params'][number];
 
@@ -317,7 +318,7 @@ function Diamond(props: { id: string; left: number; locked: boolean; top: () => 
       accessibilityLabel={on() ? tr('timeline.key_picked') : tr('timeline.key_pick')}
       testID={props.testID}
     >
-      <Icon name={keyIcon(props.shape)} size={on() ? 22 : 20} tone={on() ? 'primary' : 'muted-foreground'} />
+      <Icon name={keyIcon(props.shape)} size={on() ? 22 : 20} tone={on() || keyLit(lit(), props.id, props.fps) ? 'primary' : 'muted-foreground'} />
     </View>
   );
 }
