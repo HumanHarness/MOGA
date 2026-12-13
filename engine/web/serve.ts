@@ -31,6 +31,8 @@ export function serve(port: number, out: string, at: { sources?: string; media?:
     '/node_modules/mediabunny/': path.join(root, '..', 'node_modules', 'mediabunny'),
     // the sources' pictures and clips, as the stage serves a project's media/
     '/media/': at.media ?? path.join(at.sources ?? path.join(root, 'fixture', 'source'), 'media'),
+    // the example projects' media, which the converted fixtures (engine/fixture/projects) reach by a path up to them
+    '/examples/': path.join(root, '..', 'examples'),
     '/out/': path.resolve(out),
     '/source/': at.sources ?? path.join(root, 'fixture', 'source'),
     '/': import.meta.dirname,
