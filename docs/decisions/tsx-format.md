@@ -130,7 +130,7 @@ The engine parses each file with oxc, checks it and compiles it to its own repre
 | Where                | What may be written                                                                                                                                                                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Top level            | `import X from '<path>'` (default import only); `export const params = { … }`; `export const meta = { … }`; `export default` the element or the function                                                                                                                          |
-| Elements             | the built-in elements (`Composition`, `Group`, `Rect`, `Ellipse`, `Path`, `Text`, `Image`, `Video`, `Audio`, `Row`, `Column`, `Repeat`, `Morph`, …) and imported components; `{/* comments */}` between them                                                                      |
+| Elements             | the built-in elements (`Composition`, `Group`, `Rect`, `Ellipse`, `Path`, `Text`, `Image`, `Video`, `Audio`, `Row`, `Column`, `Repeat`, `Morph`, …), `Note` and `Marker` ([never drawn](#notes)) and imported components; `{/* comments */}` between them                         |
 | An attribute's value | a literal (number, string, boolean, array or object of literals); keyframes (`[{ at, value }]` today, `kf(…)` once built); an expression of `t` (`(t) => …`); in a component, an expression of its parameters                                                                     |
 | Inside an expression | `t`, `i` inside `<Repeat>`, parameters, numbers, `PI`, `+ - * / %`, parentheses and the listed functions (`sin`, `cos`, `abs`, `min`, `max`, `floor`, `pow`, `sqrt`, `clamp`, `mix`, `rand(i)`; `size("id")` once built). Anything more is added by a minor version of the format |
 | Strings with meaning | a token `"{md.sys.color.primary}"`; a project path `"media/clip.mp4"`; a time `"80f"` or `"4b"` where times are taken                                                                                                                                                             |
@@ -164,6 +164,29 @@ and it has the transform, effects and timing of any pixel layer. Each frame the 
 `src` as a project path, its parameters as literals or expressions of `t`. Until the plugin draws live, the engine
 shows the frames the outside renderer baked for it: `frames` names them with `{n}` for the frame number (five digits),
 and at the element's own time it shows frame n as a picture (`engine/src/format.rs` `Kind::Html`).
+
+<a id="notes"></a>
+
+**Notes and markers are written in the file (VeReach, 2026-12-13).** What a person or an agent says about a
+composition lives in its TSX, beside what it is about, not in a side file and not only in feedback: a model reads and
+writes it as it reads the rest, and a person sees it in the graph view and the code panel. Neither is ever drawn.
+
+- `<Note id text about />`: in a `<Layer>` beside its nodes, or straight in the composition. `text` is a string;
+  `about` is optional, `{ref("a")}` or `{[ref("a"), ref("b")]}`, naming what the note explains: the nodes of its own
+  layer (written above or below it), or, straight in the composition, what the composition holds. `about` is no input:
+  no wire, no place in Draw's list, no node state. Renaming a node renames it in every `about`; deleting one takes it
+  out of them (and a note about nothing left has no `about`). A note's place in the graph view is kept in the
+  composition's graph.json with the nodes' places ([graph view](graph-view.md)).
+- `<Marker id at text />`: straight in the composition only; `at` is a moment in seconds, a number from 0 (the unit of
+  a keyframe's `at`), `text` optional. The play bar and the timeline read markers; a marker past the composition's end
+  is warned about.
+- Checks (`engine/src/format.rs`): `note-about` for a name that is not there (with the nearest), `note-ref` for a note
+  taken as an input, `marker-place` for a marker anywhere but straight in the composition, `missing-at` for a marker
+  without its moment, `unknown-prop` for any other attribute. `write_tsx_nodes` adds, deletes, renames and changes them
+  as it does nodes (`core/node-edits.ts`), and with `layer` null, the notes and markers straight in the composition
+  (`editTop`).
+- Later, by the same rule: other things said about the composition that are not drawn (a region, a comment thread's
+  anchor) are elements of this kind, never side files.
 
 <a id="ids"></a>
 

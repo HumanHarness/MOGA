@@ -11,9 +11,11 @@ import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
 import {
+  aboutOf,
   addNode,
   broken,
   deleteNodes,
+  editTop,
   graphOf,
   isEffect,
   linkNodes,
@@ -131,6 +133,76 @@ test('a value is written as source and taken away with null; a wire is never a v
   }
 });
 
+test('a note is no node: never drawn, never wired, kept where it stands, and follows what it is about', () => {
+  let l = newLayer('card');
+  for (const id of ['a', 'b']) {
+    const w = addNode(l, { id, tag: 'Ellipse', attrs: { fill: '"#222"' } });
+    assert.ok(w.ok);
+    l = w.layer;
+  }
+  const n = addNode(l, { id: 'why', tag: 'Note', attrs: { text: '"the two dots"', about: '{[ref("a"), ref("b")]}' } });
+  assert.ok(n.ok);
+  const g = graphOf(n.layer);
+  assert.deepEqual(g.drawn, ['a', 'b'], 'a note is not drawn');
+  assert.deepEqual(
+    g.nodes.map((x) => x.id),
+    ['a', 'b'],
+  );
+  assert.deepEqual(broken(n.layer), []);
+  assert.deepEqual(
+    n.layer.children.map((c) => c.id),
+    ['a', 'b', 'why', 'card-draw', 'card-out'],
+    'written after the nodes',
+  );
+  // a node added after stays below the note: a note stays before what followed it
+  const c = addNode(n.layer, { id: 'c', tag: 'Rect', attrs: { fill: '"#222"' } });
+  assert.ok(c.ok);
+  assert.deepEqual(
+    c.layer.children.map((x) => x.id),
+    ['a', 'b', 'c', 'why', 'card-draw', 'card-out'],
+  );
+  const renamed = renameNode(c.layer, 'a', 'dot');
+  assert.ok(renamed.ok);
+  assert.deepEqual(aboutOf(graphOf(renamed.layer).notes[0]!), ['dot', 'b']);
+  const deleted = deleteNodes(renamed.layer, ['dot', 'b']);
+  assert.ok(deleted.ok);
+  assert.equal(graphOf(deleted.layer).notes[0]!.attrs.about, undefined, 'about nothing left: no about');
+  assert.ok(!addNode(l, { id: 'why', tag: 'Note', attrs: { about: '{ref("q")}' } }).ok, 'about what is not there: refused');
+  assert.ok(!addNode(l, { id: 'm', tag: 'Marker', attrs: { at: '{1}' } }).ok, 'a marker is not written in a layer');
+  assert.ok(!linkNodes(n.layer, 'why', 'a').ok, 'a note is never wired');
+  const gone = deleteNodes(n.layer, ['why']);
+  assert.ok(gone.ok);
+  assert.deepEqual(
+    gone.layer.children.map((x) => x.id),
+    ['a', 'b', 'card-draw', 'card-out'],
+  );
+});
+
+test('straight in the composition only notes and markers are written', () => {
+  const comp = tree.root[0]!;
+  const m = editTop(comp, { edit: 'add', node: { id: 'drop', tag: 'Marker', attrs: { at: '{1.5}', text: '"the beat"' } } });
+  assert.ok(m.ok);
+  assert.equal(m.layer.children.at(-1)!.id, 'drop');
+  const n = editTop(m.layer, { edit: 'add', node: { id: 'plan', tag: 'Note', attrs: { text: '"badge first"', about: '{ref("badge")}' } } });
+  assert.ok(n.ok);
+  assert.ok(
+    !editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Note', attrs: { about: '{ref("bar")}' } } }).ok,
+    'a node of a layer is not in the composition',
+  );
+  assert.ok(!editTop(m.layer, { edit: 'add', node: { id: 'x', tag: 'Rect' } }).ok, 'a layer is not written here');
+  assert.ok(!editTop(m.layer, { edit: 'delete', nodes: ['badge'] }).ok, 'nor deleted');
+  const moved = editTop(n.layer, { edit: 'value', node: 'drop', attr: 'at', value: '{2}' });
+  assert.ok(moved.ok);
+  assert.equal(moved.layer.children.find((c) => c.id === 'drop')!.attrs.at, '{2}');
+  assert.ok(!editTop(n.layer, { edit: 'value', node: 'drop', attr: 'about', value: '{ref("badge")}' }).ok);
+  assert.ok(!editTop(n.layer, { edit: 'link', from: 'a', to: 'b' }).ok);
+  const r = editTop(n.layer, { edit: 'rename', node: 'plan', to: 'plan-2' });
+  assert.ok(r.ok);
+  const d = editTop(r.layer, { edit: 'delete', nodes: ['plan-2', 'drop'] });
+  assert.ok(d.ok);
+  assert.equal(printTree({ ...tree, root: [d.layer] }), printTree(tree), 'added and deleted: the file as it was');
+});
+
 for (let seed = 1; seed <= SEEDS; seed++) {
   if (process.env.SEED && Number(process.env.SEED) !== seed) continue;
   test(`monkey ${seed}: every write keeps N1 N2 N3 N5; a refusal changes nothing; undo gives back the bytes`, () => {
@@ -144,10 +216,28 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     for (let i = 0; i < STEPS; i++) {
       const g = graphOf(layer);
       const ids = g.nodes.map((n) => n.id);
+      const notes = g.notes.map((n) => n.id);
       const any = () => pick(ids) ?? 'none';
-      const op = pick(['add', 'add', 'delete', 'rename', 'link', 'link', 'unlink', 'order', 'undraw', 'redraw'])!;
+      // a node, or now and then a note: deleted and renamed as nodes are
+      const anyOrNote = () => (r() < 0.25 && notes.length ? pick(notes)! : any());
+      const op = pick(['add', 'add', 'note', 'delete', 'rename', 'link', 'link', 'unlink', 'order', 'undraw', 'redraw'])!;
       let w: Written;
+      let gone: string[] = [];
+      let swap: [string, string] | null = null;
       switch (op) {
+        case 'note':
+          w = addNode(layer, {
+            id: `n${++made}`,
+            tag: 'Note',
+            attrs: {
+              text: '"why"',
+              about: `{[${ids
+                .filter(() => r() < 0.3)
+                .map((i) => `ref("${i}")`)
+                .join(', ')}]}`,
+            },
+          });
+          break;
         case 'add': {
           const tag = pick(kinds)!;
           const inputs = ['Union', 'Subtract', 'Intersect', 'Morph'].includes(tag) ? ids.filter(() => r() < 0.4) : [];
@@ -155,10 +245,12 @@ for (let seed = 1; seed <= SEEDS; seed++) {
           break;
         }
         case 'delete':
-          w = deleteNodes(layer, [...new Set([any(), ...(r() < 0.3 ? [any()] : [])])]);
+          gone = [...new Set([anyOrNote(), ...(r() < 0.3 ? [any()] : [])])];
+          w = deleteNodes(layer, gone);
           break;
         case 'rename':
-          w = renameNode(layer, any(), r() < 0.2 ? any() : `r${++made}`);
+          swap = [anyOrNote(), r() < 0.2 ? any() : `r${++made}`];
+          w = renameNode(layer, ...swap);
           break;
         case 'link':
           w = linkNodes(layer, any(), pick([...g.takes.keys()]) ?? any());
@@ -187,6 +279,12 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       // takes it into a node
       if (op === 'undraw') chosen.add(graphOf(layer).drawn.find((d) => !graphOf(w.layer).drawn.includes(d))!);
       const after = graphOf(w.layer);
+      // the notes stay in the order written, each about nodes there are, following a rename or a delete
+      const named = (id: string) => (swap && id === swap[0] ? swap[1] : id);
+      const kept = g.notes.filter((n) => !gone.includes(n.id)).map((n) => named(n.id));
+      assert.deepEqual(after.notes.map((n) => n.id).slice(0, kept.length), kept, `seed ${seed} step ${i}: ${op} keeps the notes`);
+      const keptIds = new Set(after.nodes.map((n) => n.id));
+      for (const n of after.notes) for (const a of aboutOf(n)) assert.ok(keptIds.has(a), `seed ${seed} step ${i}: ${n.id} is about ${a}, a node`);
       for (const c of chosen) if (!after.nodes.some((n) => n.id === c) || stateOf(after, c) !== 'unused') chosen.delete(c);
       if (op === 'rename') chosen.clear();
       layer = w.layer;

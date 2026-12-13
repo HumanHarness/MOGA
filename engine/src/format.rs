@@ -563,6 +563,205 @@ impl Compiler<'_, '_> {
     }
 
     /// `ref("a")`, or `[ref("a"), ref("b")]` where a list is taken: the ids named, each with where it is written.
+    /// A name an input gives that is no node of the layer: a note's (`note-ref`, a note is never a picture), else
+    /// `node-missing` with the nearest node's name.
+    fn missing(
+        &mut self,
+        r: &str,
+        said: String,
+        span: Span,
+        layer: &str,
+        param: &str,
+        ids: &[&str],
+    ) {
+        if self.notes.contains(r) {
+            self.error(
+                "note-ref",
+                &format!("`{r}` is a <Note>: a note is read by people and agents, never drawn or taken as an input"),
+                span,
+                Some(layer),
+                Some(param),
+                closest(r, ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+            );
+        } else {
+            self.error(
+                "node-missing",
+                &said,
+                span,
+                Some(layer),
+                Some(param),
+                closest(r, ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+            );
+        }
+    }
+
+    /// A `<Note>` (an `id` and its `text`, anywhere an element is) or a `<Marker>` (an `id`, a moment `at` in seconds
+    /// and an optional `text`, only straight in the composition): read by people and agents, never drawn
+    /// (tsx-format.md, notes and markers). Its attributes are checked; nothing of it reaches the picture.
+    fn note(&mut self, el: &JSXElement, marker: bool, parent: &str) {
+        let tag = if marker { "Marker" } else { "Note" };
+        let takes = if marker {
+            "`id`, `at` and `text`"
+        } else {
+            "`id`, `text` and `about`"
+        };
+        if marker && (self.layer.is_some() || self.in_component || parent != self.top) {
+            self.error(
+                "marker-place",
+                &format!("<Marker> is written straight in the composition, not inside `{parent}`"),
+                el.opening_element.name.span(),
+                Some(parent),
+                None,
+                Some("move it beside the layers, under <Composition>".into()),
+            );
+        }
+        let mut id = None;
+        let mut at = None;
+        for a in &el.opening_element.attributes {
+            let JSXAttributeItem::Attribute(a) = a else {
+                self.error(
+                    "not-literal",
+                    &format!("<{tag}> takes {takes}, written out"),
+                    a.span(),
+                    Some(parent),
+                    None,
+                    None,
+                );
+                continue;
+            };
+            let name = attr_name(a);
+            match (name.as_str(), &a.value) {
+                ("id", Some(JSXAttributeValue::StringLiteral(s)))
+                    if !s.value.as_str().unwrap_or("").is_empty() =>
+                {
+                    id = s.value.as_str().map(str::to_owned)
+                }
+                ("text", Some(JSXAttributeValue::StringLiteral(_))) => {}
+                ("about", Some(JSXAttributeValue::ExpressionContainer(c))) if !marker => {
+                    if let Some(x) = c.expression.as_expression() {
+                        let x = unparen(x);
+                        let one = !matches!(x, Expression::ArrayExpression(_));
+                        let layer = self.layer.clone();
+                        for (r, span) in self.refs(x, tag, parent, one) {
+                            self.abouts.push((layer.clone(), r, span));
+                        }
+                    }
+                }
+                ("at", Some(JSXAttributeValue::ExpressionContainer(c))) if marker => {
+                    match c.expression.as_expression().map(unparen) {
+                        Some(Expression::NumericLiteral(n)) if n.value >= 0.0 => at = Some(n.value),
+                        _ => self.error(
+                            "not-literal",
+                            "<Marker>'s `at` is a moment in seconds, a number from 0: at={1.5}",
+                            a.span,
+                            Some(parent),
+                            Some("at"),
+                            None,
+                        ),
+                    }
+                }
+                ("text", _) => self.error(
+                    "not-literal",
+                    &format!("<{tag}>'s `text` is written as a string: text=\"…\""),
+                    a.span,
+                    Some(parent),
+                    Some("text"),
+                    None,
+                ),
+                (other, _) => self.error(
+                    "unknown-prop",
+                    &format!("<{tag}> takes {takes}, not `{other}`"),
+                    a.span,
+                    Some(parent),
+                    Some(&other.to_owned()),
+                    None,
+                ),
+            }
+        }
+        if let Some(at) = at
+            && let Some((_, duration)) = self.clip.first().copied()
+            && at > duration
+        {
+            let mut d = self.diag(
+                Severity::Warning,
+                "out-of-range",
+                format!("<Marker> marks {at} s, past the composition's end at {duration} s; the play bar never reaches it"),
+                el.opening_element.span,
+            );
+            d.element = Some(parent.to_owned());
+            d.param = Some("at".into());
+            self.out.diagnostics.push(d);
+        }
+        if marker && at.is_none() {
+            self.error(
+                "missing-at",
+                "<Marker> has no `at`: the moment it marks, in seconds",
+                el.opening_element.span,
+                Some(parent),
+                None,
+                Some("add at={0}".into()),
+            );
+        }
+        match id {
+            Some(id) => {
+                self.notes.insert(id);
+            }
+            None => {
+                let mut d = self.diag(
+                    Severity::Error,
+                    "missing-id",
+                    format!("<{tag}> has no id; every element needs one, so edits and references can find it"),
+                    el.opening_element.span,
+                );
+                d.suggestion = Some(format!(
+                    "add id=\"{}\"",
+                    if marker { "marker" } else { "note" }
+                ));
+                self.out.diagnostics.push(d);
+            }
+        }
+    }
+
+    /// Each `about` a `<Note>` wrote names what is there: a node of its own layer, or, straight in the composition,
+    /// what the composition holds (`note-about`, with the nearest name).
+    fn check_abouts(&mut self, comp: &JSXElement) {
+        let top: Vec<String> = comp
+            .children
+            .iter()
+            .filter_map(|c| match c {
+                JSXChild::Element(e) => literal_id(e),
+                _ => None,
+            })
+            .collect();
+        for (layer, r, span) in std::mem::take(&mut self.abouts) {
+            let names: Vec<String> = match &layer {
+                Some(l) => self
+                    .elsewhere
+                    .iter()
+                    .filter(|(_, at)| *at == l)
+                    .map(|(n, _)| n.clone())
+                    .collect(),
+                None => top.clone(),
+            };
+            if names.contains(&r) {
+                continue;
+            }
+            let near: Vec<&str> = names.iter().map(String::as_str).collect();
+            let place = match &layer {
+                Some(l) => format!("a node of layer `{l}`"),
+                None => "in the composition".into(),
+            };
+            self.error(
+                "note-about",
+                &format!("a <Note> is about `{r}`, which is not {place}"),
+                span,
+                layer.as_deref(),
+                Some("about"),
+                closest(&r, &near).map(|c| format!("did you mean ref(\"{c}\")?")),
+            );
+        }
+    }
+
     fn refs(&mut self, x: &Expression, tag: &str, layer: &str, one: bool) -> Vec<(String, Span)> {
         let one_ref = |x: &Expression| -> Option<(String, Span)> {
             let Expression::CallExpression(c) = x else {
@@ -773,13 +972,13 @@ impl Compiler<'_, '_> {
                 }
                 None => {
                     ok = false;
-                    self.error(
-                        "node-missing",
-                        &format!("<Draw> names `{r}`, which is not a node of layer `{layer}`"),
+                    self.missing(
+                        r,
+                        format!("<Draw> names `{r}`, which is not a node of layer `{layer}`"),
                         *span,
-                        Some(layer),
-                        Some("in"),
-                        closest(r, &ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                        layer,
+                        "in",
+                        &ids,
                     );
                 }
             }
@@ -885,16 +1084,16 @@ impl Compiler<'_, '_> {
                 match nodes.iter().find(|n| n.id == *r) {
                     None => {
                         ok = false;
-                        self.error(
-                            "node-missing",
-                            &format!(
+                        self.missing(
+                            r,
+                            format!(
                                 "`{}` is moved by `{r}`, which is not a node of layer `{layer}`",
                                 e.id
                             ),
                             *span,
-                            Some(layer),
-                            Some("map"),
-                            closest(r, &ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                            layer,
+                            "map",
+                            &ids,
                         );
                     }
                     Some(_) if effects.iter().any(|f| f.id == *r) => {
@@ -1013,13 +1212,13 @@ impl Compiler<'_, '_> {
                     Some("a picture never crosses layers: use a composition or a matte".into()),
                 );
             } else {
-                self.error(
-                    "node-missing",
-                    &format!("`{by}` names `{r}`, which is not a node of layer `{layer}`"),
+                self.missing(
+                    r,
+                    format!("`{by}` names `{r}`, which is not a node of layer `{layer}`"),
                     *span,
-                    Some(layer),
-                    Some("in"),
-                    closest(r, ids).map(|c| format!("did you mean ref(\"{c}\")?")),
+                    layer,
+                    "in",
+                    ids,
                 );
             }
         }
@@ -3281,6 +3480,8 @@ const TAGS: &[&str] = &[
     "Layer",
     "Row",
     "Column",
+    "Note",
+    "Marker",
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -3501,6 +3702,9 @@ fn compile_file(
         elsewhere: HashMap::new(),
         contained: 0,
         broken: Default::default(),
+        notes: Default::default(),
+        top: String::new(),
+        abouts: vec![],
         parents: HashMap::new(),
         measures: vec![],
     };
@@ -3675,6 +3879,14 @@ struct Compiler<'s, 'r> {
     contained: usize,
     /// the layers with an error: read, so what follows them still resolves, then left out of the picture
     broken: std::collections::HashSet<String>,
+    /// the ids of the `<Note>`s and `<Marker>`s read: a reference to one says it is a note (`note-ref`)
+    notes: std::collections::HashSet<String>,
+    /// the composition's id: what a `<Marker>` is written straight in
+    top: String,
+    /// each name a `<Note>`'s `about` gives, with the layer the note is in (None: straight in the composition),
+    /// checked once the composition is read (`check_abouts`): a layer's note is about its nodes, the composition's
+    /// about what it holds
+    abouts: Vec<(Option<String>, String, Span)>,
 }
 
 /// A `<Draw>` or an `<Output>` in a layer: its id, where it is, and the nodes its `in` names.
@@ -4201,7 +4413,9 @@ impl Compiler<'_, '_> {
         };
         let scheme = Scheme::named(word("seed"), word("variant")).unwrap_or_default();
         let theme = word("theme").and_then(Theme::named).unwrap_or_default();
+        self.top = id.clone().unwrap_or_else(|| "composition".into());
         let mut nodes = self.children(e, id.as_deref().unwrap_or("composition"));
+        self.check_abouts(e);
         self.settle(&mut nodes, num("width", 1920.0));
         self.check_measures(&nodes);
         drop_broken(&mut nodes, &self.broken);
@@ -4544,6 +4758,11 @@ impl Compiler<'_, '_> {
         }
         if let Some(c) = self.components.get(&tag).cloned() {
             return self.instance(el, &tag, &c);
+        }
+        // a component imported under the name is that component; else a note or a marker, never drawn
+        if tag == "Note" || tag == "Marker" {
+            self.note(el, tag == "Marker", parent);
+            return None;
         }
         let Some(kind) = tag_kind(&tag) else {
             let mut names: Vec<&str> = TAGS.to_vec();
@@ -10423,6 +10642,99 @@ mod tests {
             "{:?}",
             wrong.diagnostics
         );
+    }
+
+    #[test]
+    fn a_note_is_read_by_people_never_drawn_and_names_what_it_is_about() {
+        let with = compile(&layer(&format!(
+            "      <Note id=\"why\" text=\"the ring and the bar make the badge\" about={{[ref(\"ring\"), ref(\"bar\")]}} />\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert!(with.diagnostics.is_empty(), "{:?}", with.diagnostics);
+        let without = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        let (a, b) = (with.comp.unwrap(), without.comp.unwrap());
+        assert_eq!(
+            format!("{:?}", a.frame(0.5).items),
+            format!("{:?}", b.frame(0.5).items)
+        );
+        // about a name that is no node of its layer: said, with the nearest
+        let typo = compile(&layer(&format!(
+            "      <Note id=\"why\" text=\"…\" about={{ref(\"rnig\")}} />\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        let d = typo
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "note-about")
+            .expect("note-about");
+        assert_eq!(d.suggestion.as_deref(), Some("did you mean ref(\"ring\")?"));
+        // a note taken as an input: said to be a note
+        let taken = compile(&layer(&format!(
+            "{SHAPES}\n      <Note id=\"why\" text=\"…\" />\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"why\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert!(
+            codes(&taken).contains(&"note-ref"),
+            "{:?}",
+            taken.diagnostics
+        );
+        assert!(
+            !codes(&taken).contains(&"node-missing"),
+            "{:?}",
+            taken.diagnostics
+        );
+        // anything else on it is not a note's
+        let odd = compile(&layer(&format!(
+            "      <Note id=\"why\" text={{1}} fill=\"#fff\" />\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert_eq!(codes(&odd), ["not-literal", "unknown-prop"]);
+        let nameless = compile(&layer(&format!(
+            "      <Note text=\"…\" />\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert_eq!(codes(&nameless), ["missing-id"]);
+    }
+
+    #[test]
+    fn a_marker_marks_a_moment_of_the_composition_and_only_straight_in_it() {
+        let comp = |body: &str| {
+            compile(&format!(
+                r##"export default (
+  <Composition id="c" width={{640}} height={{360}} fps={{30}} duration={{2}}>
+{body}
+    <Rect id="r" w={{10}} h={{10}} fill="#fff" />
+  </Composition>
+);"##
+            ))
+        };
+        let ok = comp(
+            "    <Marker id=\"drop\" at={1.5} text=\"the beat drops\" />\n    <Note id=\"plan\" text=\"the rect is a stand-in\" about={ref(\"r\")} />",
+        );
+        assert!(ok.diagnostics.is_empty(), "{:?}", ok.diagnostics);
+        assert_eq!(
+            ok.comp.unwrap().nodes.len(),
+            1,
+            "a marker and a note are never drawn"
+        );
+        assert_eq!(
+            codes(&comp("    <Marker id=\"drop\" text=\"…\" />")),
+            ["missing-at"]
+        );
+        assert_eq!(
+            codes(&comp("    <Marker id=\"drop\" at={-1} />")),
+            ["not-literal", "missing-at"]
+        );
+        let past = comp("    <Marker id=\"drop\" at={3} />");
+        assert_eq!(codes(&past), ["out-of-range"]);
+        assert_eq!(past.diagnostics[0].severity, Severity::Warning);
+        assert_eq!(
+            codes(&comp(
+                "    <Note id=\"plan\" text=\"…\" about={ref(\"q\")} />"
+            )),
+            ["note-about"]
+        );
+        let inside = compile(&layer(&format!(
+            "      <Marker id=\"drop\" at={{1}} />\n{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Output id=\"out\" in={{ref(\"draw\")}} />"
+        )));
+        assert_eq!(codes(&inside), ["marker-place"]);
     }
 
     /// A layer whose nodes are `body`, drawing `draw`.
