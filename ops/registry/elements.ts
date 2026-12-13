@@ -1,6 +1,7 @@
 // Changing the elements of a composition (FR1): edit many in one call, keyframes, motion presets, a stagger, and a
 // variant picked. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the
 // order every surface shows stays the same.
+import { tsxElementParams, tsxOf } from './tsx-read.ts';
 import { CAMERA, cameraEdit, cardsStayBeside, elementOf, listOf, mutateComposition, paramTarget } from './editing.ts';
 import { MOTION_LIST, S, type Unit, target, toFrame } from './inputs.ts';
 import { MG, type Project } from '../project.ts';
@@ -355,6 +356,8 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     description:
       'The values a person tunes on a code element (its params), a component element (its schema\'s props), a shape (its kind: "" a box or its own path, ellipse, polygon, star; sides, inner, radius, fill, stroke, strokeWidth) or an adjustment element (its grade: lut, a choice among the project\'s colour looks in media/luts, "" for none; opacity as its strength, lutMix when it has a LUT, exposure, contrast, saturation, temperature, tint, each keyframed as its own prop) or a video element (its own sound: volume, 1 = as recorded, keyframed for a duck; muted); and on every element drawn in the frame its place and look, as an After Effects layer\'s transform (anchorX and anchorY in local box pixels, default half the current width and height, null when measured at layout; x and y place that anchor in the parent unless the element follows a path; scale, rotate, opacity; also on a flat inline composition whose box is its frame; group "transform"; a value a motion preset moves is left out), and on a composition element naming another composition its timing (in, rate: group "timing", set where they rest, not keyframed): each with name, prop ("param:<name>" or "attr:<name>", the prop edit_elements sets and keyframes), label, type (number, color, boolean, text or choice), min, max, step, unit, options, group (a component prop\'s "x-moga-group": the part of the picture it changes; unset, it is in the one group of the rest), its resting value and whether it can be keyframed; a keyframed one with its stops ({ t, v, ease }, t from the element\'s start, as edit_elements\' keyframes take them). keys: the moments any of them has a stop at, in time order, with the values there. With t (seconds from the element\'s start), now: each value at that moment; stops: false leaves the stops and keys out. theme and tokens (those the stops name) let a caller work out the values between keyframes itself. graded: the adjustment elements that colour-grade it on screen (drawn after it in its group or a group it is in; id, name, lut, start, end in the composition\'s time), nearest first, so a colour value set here may show differently in the film. Also lists numeric tracks explicitly keyframed on an element (such as video X/Y), cameras by @camera or <group>@camera, and audio volume.',
     run: (ctx, i) => {
+      const tsx = tsxOf(ctx, i);
+      if (tsx) return tsxElementParams(ctx, tsx, i);
       const doc = ctx.project.get('compositions', i.composition) as Doc;
       const id = MG.elementNames(doc).get(i.element) ?? i.element;
       const c = ctx.project.compiled({ composition: i.composition });

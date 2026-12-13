@@ -116,6 +116,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { elementsAt } from './registry/elements-at.ts';
 import { placeFrame } from './registry/place.ts';
+import { tsxElementsAt, tsxItem, tsxLint, tsxOf, tsxTimeline } from './registry/tsx-read.ts';
 import { PREVIEW_COMPONENT } from './registry/preview-component.ts';
 import { PROFILE } from './registry/profile.ts';
 
@@ -924,6 +925,10 @@ export const OPERATIONS: Operation[] = [
         if (!k) throw new Error(`no skill "${i.name}"`);
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
       }
+      if (i.kind === 'composition' || i.kind === 'element') {
+        const tsx = tsxItem(ctx, i.kind, i.name);
+        if (tsx) return tsx;
+      }
       if (i.kind === 'composition') return compositionSource(ctx.project, i.name);
       if (i.kind === 'element') {
         // the element as the composition writes it, not compiled: what a person or an agent would change; a project
@@ -1045,6 +1050,8 @@ export const OPERATIONS: Operation[] = [
       'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
     positional: ['composition', 't'],
     run: async (ctx, i: FromSchema<typeof timelineInput>) => {
+      const tsx = tsxOf(ctx, i);
+      if (tsx) return tsxTimeline(ctx, tsx, i);
       const whole = i.element && i.composition ? readElement(ctx, i.composition, i.element) : undefined;
       // an element alone: where it sits half-way through its time on screen, so one call answers "where is it"
       if (i.t === undefined && i.element && i.composition && whole) {
@@ -2324,6 +2331,8 @@ export const OPERATIONS: Operation[] = [
       'Lint a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
     positional: ['composition'],
     run: async (ctx, i) => {
+      const tsx = tsxOf(ctx, i);
+      if (tsx) return tsxLint(ctx, tsx);
       needTarget(i);
       const r = await lint(ctx, i);
       return { ...r, issues: r.issues.map(byElement) };
@@ -2369,7 +2378,10 @@ export const OPERATIONS: Operation[] = [
     description:
       'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. With near, the other elements drawn nearest to the named ones, each with its gap. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     positional: ['composition', 't'],
-    run: elementsAt,
+    run: (ctx, i) => {
+      const tsx = tsxOf(ctx, i);
+      return tsx ? tsxElementsAt(ctx, tsx, i) : elementsAt(ctx, i);
+    },
   }),
   rpcOperation('still', {
     fr: 'FR4',
