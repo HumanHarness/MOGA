@@ -131,7 +131,9 @@ fn run() -> Result<(), String> {
     let mut pending = None;
     let mut list: Vec<Line> = if let Some(src) = &source {
         let t = Instant::now();
-        let compiled = format::compile_files(src, &|p| std::fs::read_to_string(p).ok());
+        let compiled = format::compile_files(&format::entry_path(src), &|p| {
+            std::fs::read_to_string(p).ok()
+        });
         compile_ms = Some(t.elapsed().as_secs_f64() * 1e3);
         if check || compiled.errors() > 0 {
             // what an agent reads: every finding with its line, column, element and parameter
