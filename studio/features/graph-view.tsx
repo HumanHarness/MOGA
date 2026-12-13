@@ -19,7 +19,8 @@ import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
-import { COMP, controls, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
+import { COMP, controls, cutLine, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
+import { crossed, cutWires, fitView, graphHere, graphTool, relayout, toggleCut, type GraphHere } from './graph-tools';
 import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
@@ -133,6 +134,15 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
         <If when={props.layer}>
           <Button size="sm" variant="text" icon="plus" label={tr('graph.add')} onPress={() => adding.set(!adding())} testID="graph-add" />
           <IconButton size="sm" icon="square-dashed" label={tr('graph.frame_add')} onPress={() => addFrame(props.layer!, props.ctl)} testID="graph-frame-add" />
+          <IconButton
+            size="sm"
+            icon="scissors"
+            selected={graphTool() === 'cut'}
+            label={tr('graph.cut_tool')}
+            onPress={toggleCut}
+            testID={`graph-cut-tool${graphTool() === 'cut' ? '-on' : ''}`}
+          />
+          <IconButton size="sm" icon="network" label={tr('graph.layout')} onPress={() => toolsFor(props.layer!, props.ctl).layout()} testID="graph-layout" />
           <If when={pick().kind === 'wire'}>
             <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => cut(props.layer!, pick())} testID="graph-unlink" />
           </If>
@@ -148,6 +158,9 @@ function Crumbs(props: { layer: TsxEl | null; ctl: ViewCtl }) {
         </If>
         <If when={!props.layer && compWire()}>
           <IconButton size="sm" icon="unlink" label={tr('graph.unlink')} onPress={() => void cutCompWire()} testID="graph-comp-unlink" />
+        </If>
+        <If when={props.layer}>
+          <IconButton size="sm" icon="maximize" label={tr('graph.fit')} onPress={() => toolsFor(props.layer!, props.ctl).fit()} testID="graph-fit" />
         </If>
         <IconButton
           size="sm"
@@ -240,6 +253,20 @@ function addFrame(layer: TsxEl, ctl: ViewCtl) {
   void placeTsx(layer.id, { at: unplaced(layer), frame: { add: { ...fr, x: Math.max(0, fr.x), y: Math.max(0, fr.y) } } });
 }
 
+/** F and L for one layer's graph: fit it into view (the node picked, when one is), and lay it out again (the group
+ * picked only, when one is). */
+function toolsFor(layer: TsxEl, ctl: ViewCtl): GraphHere {
+  const g = () => layerGraph(layer, placesFor(placesNow(), layer.id));
+  const frame = () => {
+    const k = framePicked();
+    return k?.startsWith(`${layer.id}/`) ? k.slice(layer.id.length + 1) : null;
+  };
+  return {
+    fit: () => fitView(ctl, g(), pickedNode(tsxPick()) ? [pickedNode(tsxPick())!] : undefined),
+    layout: () => relayout(layer, g(), frame() ? { frame: frame()! } : null),
+  };
+}
+
 // ---------------------------------------------------------------- a layer's graph
 
 /** The input a wire held at `at` is over: a port's row of a box (its first input when over the box elsewhere), not the
@@ -306,63 +333,76 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
         </View>
       }
     >
-      <Surface
-        ctl={props.ctl}
-        width={size().width}
-        height={size().height}
-        onPress={(at) => {
-          const w = nearestWire(curves(), at.x, at.y);
-          graphSaid.set(null);
-          framePicked.set(null);
-          pickTsx(w ? { kind: 'wire', layer: id(), from: w.wire.from, to: w.wire.to, port: w.wire.port } : { kind: 'layer', layer: id() });
-        }}
-      >
-        {/* in a view of their own, so a frame drawn after the boxes still lies under them */}
-        <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
-          <Each of={graph().frames} key={(f) => f.id}>
-            {(f) => <FrameView frame={f()} layer={props.layer} ctl={props.ctl} />}
-          </Each>
-        </View>
-        <Canvas
-          class="absolute inset-0"
-          style={{ pointerEvents: 'none' }}
-          draw={(cx) => drawWires(cx, curves(), pick(), ghostOf(link(), byId()))}
-          testID="graph-wires"
-        />
-        {/* each wire, as an empty view at its middle: its words for screen readers, its testID for tests */}
-        <Each of={curves()} key={(c) => keyOf(c.wire)}>
-          {(c) => (
-            <View
-              class="absolute"
-              style={{ left: mid(c()).x - 4, top: mid(c()).y - 4, width: 8, height: 8, pointerEvents: 'none' }}
-              accessibilityLabel={tr(c().wire.through ? 'graph.wire_through' : 'graph.wire', { from: c().wire.from, to: c().wire.to, port: c().wire.port })}
-              testID={`graph-wire-${keyOf(c().wire)}${isWire(pick(), c().wire) ? '-picked' : ''}`}
-            />
-          )}
-        </Each>
-        <Each of={graph().boxes} key={(b) => b.id}>
-          {(b) => (
-            <NodeBox
-              box={b()}
-              shown={() => placed().boxes.find((x) => x.id === b().id) ?? b()}
-              boxes={() => graph().boxes}
-              layer={props.layer}
-              ctl={props.ctl}
-              picked={pickedNode(pick()) === b().id}
-              mark={marks()?.get(b().id) ?? null}
-            />
-          )}
-        </Each>
-        <If when={link()}>
-          <View
-            class="absolute rounded-(--radius-sm) bg-inverse-surface px-(--space-2) py-(--space-1)"
-            style={{ left: link()!.at.x + 14, top: link()!.at.y + 10, maxWidth: 280, pointerEvents: 'none' }}
-            testID={`graph-link-${link()!.ask && 'edit' in link()!.ask! ? 'takes' : link()!.ask ? 'refused' : 'none'}`}
-          >
-            <Text class={`${SMALL} text-inverse-on-surface`}>{linkSaid(link()!)}</Text>
+      <View class="flex-1" onMouseEnter={() => graphHere.set(toolsFor(props.layer, props.ctl))} onMouseLeave={() => graphHere.set(null)}>
+        <Surface
+          ctl={props.ctl}
+          width={size().width}
+          height={size().height}
+          cut={{
+            on: () => graphTool() === 'cut',
+            done: (stroke) => {
+              const hit = crossed(
+                curves().map((c) => ({ wire: c.wire, points: Array.from({ length: 25 }, (_, i) => pointOn(c, i / 24)) })),
+                stroke,
+              );
+              graphSaid.set(null);
+              void cutWires(id(), hit, tsxStateSay);
+            },
+          }}
+          onPress={(at) => {
+            const w = nearestWire(curves(), at.x, at.y);
+            graphSaid.set(null);
+            framePicked.set(null);
+            pickTsx(w ? { kind: 'wire', layer: id(), from: w.wire.from, to: w.wire.to, port: w.wire.port } : { kind: 'layer', layer: id() });
+          }}
+        >
+          {/* in a view of their own, so a frame drawn after the boxes still lies under them */}
+          <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
+            <Each of={graph().frames} key={(f) => f.id}>
+              {(f) => <FrameView frame={f()} layer={props.layer} ctl={props.ctl} />}
+            </Each>
           </View>
-        </If>
-      </Surface>
+          <Canvas
+            class="absolute inset-0"
+            style={{ pointerEvents: 'none' }}
+            draw={(cx) => drawWires(cx, curves(), pick(), ghostOf(link(), byId()), cutLine())}
+            testID="graph-wires"
+          />
+          {/* each wire, as an empty view at its middle: its words for screen readers, its testID for tests */}
+          <Each of={curves()} key={(c) => keyOf(c.wire)}>
+            {(c) => (
+              <View
+                class="absolute"
+                style={{ left: mid(c()).x - 4, top: mid(c()).y - 4, width: 8, height: 8, pointerEvents: 'none' }}
+                accessibilityLabel={tr(c().wire.through ? 'graph.wire_through' : 'graph.wire', { from: c().wire.from, to: c().wire.to, port: c().wire.port })}
+                testID={`graph-wire-${keyOf(c().wire)}${isWire(pick(), c().wire) ? '-picked' : ''}`}
+              />
+            )}
+          </Each>
+          <Each of={graph().boxes} key={(b) => b.id}>
+            {(b) => (
+              <NodeBox
+                box={b()}
+                shown={() => placed().boxes.find((x) => x.id === b().id) ?? b()}
+                boxes={() => graph().boxes}
+                layer={props.layer}
+                ctl={props.ctl}
+                picked={pickedNode(pick()) === b().id}
+                mark={marks()?.get(b().id) ?? null}
+              />
+            )}
+          </Each>
+          <If when={link()}>
+            <View
+              class="absolute rounded-(--radius-sm) bg-inverse-surface px-(--space-2) py-(--space-1)"
+              style={{ left: link()!.at.x + 14, top: link()!.at.y + 10, maxWidth: 280, pointerEvents: 'none' }}
+              testID={`graph-link-${link()!.ask && 'edit' in link()!.ask! ? 'takes' : link()!.ask ? 'refused' : 'none'}`}
+            >
+              <Text class={`${SMALL} text-inverse-on-surface`}>{linkSaid(link()!)}</Text>
+            </View>
+          </If>
+        </Surface>
+      </View>
     </If>
   );
 }
@@ -603,7 +643,7 @@ function ghostOf(l: LinkDraft | null, boxes: Map<string, Box>): Ghost | null {
   return { a: portAt(from, null), b: l.at, ok: l.ask ? 'edit' in l.ask : null };
 }
 
-function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null) {
+function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick, ghost: Ghost | null, stroke: XY[] | null) {
   for (const c of curves) {
     const on = isWire(pick, c.wire) || (pick.kind === 'node' && (pick.node === c.wire.from || pick.node === c.wire.to));
     const [p0, p1, p2, p3] = controls(c);
@@ -625,6 +665,16 @@ function drawWires(cx: CanvasRenderingContext2D, curves: Curve[], pick: TsxPick,
     cx.beginPath();
     cx.moveTo(p0.x, p0.y);
     cx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+    cx.stroke();
+  }
+  // the cut tool's stroke, as it is drawn
+  if (stroke && stroke.length > 1) {
+    cx.strokeStyle = token('destructive') as string;
+    cx.lineWidth = 2;
+    cx.setLineDash([6, 4]);
+    cx.beginPath();
+    cx.moveTo(stroke[0]!.x, stroke[0]!.y);
+    for (const p of stroke.slice(1)) cx.lineTo(p.x, p.y);
     cx.stroke();
   }
   cx.setLineDash([]);

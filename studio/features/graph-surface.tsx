@@ -65,7 +65,7 @@ export function viewCtl(view: () => string): ViewCtl {
 export function drag(
   ctl: ViewCtl,
   kind: Gesture,
-  h: { start?: () => void; near: () => XY; move: (d: XY) => void; end: (moved: boolean) => void; cancel?: () => void },
+  h: { start?: (e: GestureResponderEvent) => void; near: () => XY; move: (d: XY) => void; end: (moved: boolean) => void; cancel?: () => void },
 ) {
   let p0: XY = { x: 0, y: 0 };
   let last: XY = { x: 0, y: 0 };
@@ -90,7 +90,7 @@ export function drag(
         moved = false;
         on = true;
         gestureTo(kind);
-        h.start?.();
+        h.start?.(e);
       },
       onResponderMove: (e: GestureResponderEvent) => {
         if (!on) return;
@@ -118,9 +118,20 @@ export function drag(
   };
 }
 
-/** The area the boxes sit on: scrolled by a drag on its background or the wheel, zoomed by Ctrl/⌘ + the wheel.
+/** The cut tool's stroke while it is drawn, in the content's points. */
+export const cutLine = scoped<XY[] | null>(null);
+
+/** The area the boxes sit on: scrolled by a drag on its background or the wheel, zoomed by Ctrl/⌘ + the wheel; with
+ * the cut tool (`cut.on`), a drag on the background draws a stroke instead, handed to `cut.done` as it is let go.
  * `onPress` gets the point pressed in the content's own points, when the press was on the background. */
-export function Surface(props: { ctl: ViewCtl; width: number; height: number; onPress: (at: XY) => void; children?: JSX.Element }) {
+export function Surface(props: {
+  ctl: ViewCtl;
+  width: number;
+  height: number;
+  onPress: (at: XY) => void;
+  cut?: { on: () => boolean; done: (stroke: XY[]) => void };
+  children?: JSX.Element;
+}) {
   const ctl = props.ctl;
   let from = { x: 0, y: 0 };
   const pan = drag(ctl, 'panning', {
@@ -129,21 +140,50 @@ export function Surface(props: { ctl: ViewCtl; width: number; height: number; on
     move: (d) => ctl.setPan({ x: from.x - d.x * ctl.zoom(), y: from.y - d.y * ctl.zoom() }),
     end: () => {},
   });
+  let p0: XY = { x: 0, y: 0 };
+  let stroke: XY[] = [];
+  const cutter = drag(ctl, 'cutting', {
+    start: (e) => {
+      p0 = { x: (e.locationX + ctl.pan().x) / ctl.zoom(), y: (e.locationY + ctl.pan().y) / ctl.zoom() };
+      stroke = [p0];
+      cutLine.set(stroke);
+    },
+    near: () => stroke[stroke.length - 1] ?? p0,
+    move: (d) => {
+      stroke = [...stroke, { x: p0.x + d.x, y: p0.y + d.y }];
+      cutLine.set(stroke);
+    },
+    end: (moved) => {
+      cutLine.set(null);
+      if (moved && stroke.length > 1) props.cut?.done(stroke);
+    },
+    cancel: () => cutLine.set(null),
+  });
+  /** The background's hand: the cut tool's stroke, or a pan, chosen as the hand goes down. */
+  let hand = pan;
+  const cutting = () => props.cut?.on() ?? false;
   return (
     <View
       class="flex-1 overflow-hidden"
-      style={{ cursor: dragCursor(gestureNow() === 'panning') }}
+      style={{ cursor: cutting() ? 'crosshair' : dragCursor(gestureNow() === 'panning') }}
       onLayout={(e) => ctl.setSize({ width: e.bounds.size.width, height: e.bounds.size.height })}
       onWheel={(e: WheelEvent) => {
         const k = e.deltaMode === 'lines' ? 24 : 1;
         if (e.modifiers.control || e.modifiers.platform) ctl.setZoom(ctl.zoom() * Math.exp(-(e.delta.y || e.delta.x) * k * 0.01));
         else ctl.setPan({ x: ctl.pan().x + e.delta.x * k, y: ctl.pan().y + e.delta.y * k });
       }}
-      {...pan.props}
-      onPress={(e: PressEvent) => {
-        if (!pan.moved()) props.onPress({ x: (e.position.x + ctl.pan().x) / ctl.zoom(), y: (e.position.y + ctl.pan().y) / ctl.zoom() });
+      onStartShouldSetResponder={() => gestureNow() === 'idle'}
+      onResponderGrant={(e: GestureResponderEvent) => {
+        hand = cutting() ? cutter : pan;
+        hand.props.onResponderGrant(e);
       }}
-      testID={`graph-surface${ctl.view() ? `-${ctl.view()}` : ''}`}
+      onResponderMove={(e: GestureResponderEvent) => hand.props.onResponderMove(e)}
+      onResponderRelease={() => hand.props.onResponderRelease()}
+      onResponderTerminate={() => hand.props.onResponderTerminate()}
+      onPress={(e: PressEvent) => {
+        if (!hand.moved()) props.onPress({ x: (e.position.x + ctl.pan().x) / ctl.zoom(), y: (e.position.y + ctl.pan().y) / ctl.zoom() });
+      }}
+      testID={`graph-surface${ctl.view() ? `-${ctl.view()}` : ''}${cutting() ? '-cutting' : ''}`}
     >
       <View
         class="absolute"

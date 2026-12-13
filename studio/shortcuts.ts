@@ -40,6 +40,7 @@ import { setParamsView, snapping } from './features/params';
 import { spaceOverPreview } from './features/preview-zoom';
 import { spaceOverCurve } from './features/curve-tools';
 import { columnTabs } from './features/pins';
+import { graphHere, toggleCut } from './features/graph-tools';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
@@ -263,7 +264,24 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.focus');
     },
     keys: 'f',
-    run: toggleFocus,
+    // over the graph view, F fits what is there into view (graph-tools.ts)
+    run: () => (graphHere() ? graphHere()!.fit() : toggleFocus()),
+  },
+  {
+    id: 'graph-layout',
+    get label() {
+      return tr('graph.layout');
+    },
+    keys: 'l',
+    run: () => graphHere()?.layout(),
+  },
+  {
+    id: 'graph-cut',
+    get label() {
+      return tr('graph.cut_tool');
+    },
+    keys: 'k',
+    run: () => graphHere() && toggleCut(),
   },
   {
     id: 'hide',

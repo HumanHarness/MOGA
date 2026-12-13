@@ -1,6 +1,7 @@
 // What a hand does in the graph view (docs/decisions/nodes.md TB11; formal/graph-held models it): one gesture at a time,
 // as a table. A drag on the background pans; a box's header held moves the box; an output's dot held draws a wire; a
-// frame's title or corner held moves or sizes the frame. Each gesture writes at most once, as the hand lets go, and only
+// frame's title or corner held moves or sizes the frame; with the cut tool, a drag on the background is a stroke that cuts
+// every wire it crosses. Each gesture writes at most once, as the hand lets go, and only
 // when it changed something: a box's place (place_nodes), a wire (write_tsx_nodes link, or Draw's list), a frame
 // (place_nodes frame). A wire over an input that does not take it is refused before it is let go, said beside the
 // pointer, and writes nothing. Pure: graph-view.tsx draws and sends.
@@ -8,15 +9,16 @@ import { machine } from '../../core/machine.ts';
 import { linkNodes, refsOf, setDrawn, type NodeEdit } from '../../core/node-edits.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 
-export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing';
+export type Gesture = 'idle' | 'panning' | 'moving' | 'linking' | 'framing' | 'cutting';
 
 /** Where a gesture may go: a gesture moves itself, then ends; another starts only from idle. */
 export const GESTURE = {
-  idle: ['panning', 'moving', 'linking', 'framing'],
+  idle: ['panning', 'moving', 'linking', 'framing', 'cutting'],
   panning: ['panning', 'idle'],
   moving: ['moving', 'idle'],
   linking: ['linking', 'idle'],
   framing: ['framing', 'idle'],
+  cutting: ['cutting', 'idle'],
 } as const satisfies Record<Gesture, readonly Gesture[]>;
 
 export const gestures = (log?: (msg: string) => void) => machine('graph gesture', GESTURE, log);

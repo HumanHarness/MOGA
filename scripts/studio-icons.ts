@@ -182,6 +182,9 @@ export const ICONS = [
   'trending-up',
   'flame',
   'square-dashed',
+  'scissors',
+  'maximize',
+  'network',
   'lasso',
   'tag',
   // the Marketplace's detail view and its links (studio/features/market-detail.tsx)

@@ -94,9 +94,9 @@ export const TSX_OPERATIONS: Operation[] = [
           description: 'Boxes by node id, each at its top left',
         },
         frame: {
-          type: 'object',
+          type: ['object', 'array'],
           description:
-            'One frame edit: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h, x?, y?} (x, y: its new top left, when sized from the top or the left), {rename: id, title} or {remove: id}',
+            'One frame edit, or a list of them applied in turn after at: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h, x?, y?} (x, y: its new top left, when sized from the top or the left), {rename: id, title} or {remove: id}',
         },
       },
     },
