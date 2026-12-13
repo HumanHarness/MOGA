@@ -1,5 +1,6 @@
-//! The outside renderer on macOS: an offscreen Chromium (CEF, the `cef` crate) per page, its frames handed to wgpu as
-//! IOSurfaces (CEF's shared textures), with no CPU copy of the picture.
+//! The outside renderer: an offscreen Chromium (CEF, the `cef` crate) per page. On macOS its frames reach wgpu as
+//! IOSurfaces (CEF's shared textures), with no CPU copy of the picture. On Linux CEF paints in software, headless (no
+//! display, no GPU), and each frame's pixels are uploaded into a texture.
 //!
 //! The page's clock is virtual: a shim, run in the page before its own scripts, makes requestAnimationFrame, timers,
 //! `performance.now`, `Date` and `Math.random` follow frames the engine sets (`window.__moga.goto(n, fps)`): the page
@@ -20,8 +21,9 @@
 //! paint came within [`RESEND`].
 //!
 //! CEF runs in this process: [`subprocess`] must be the first thing `main` does, since CEF starts its GPU and renderer
-//! processes as this executable again. The framework is found at `$MOGA_CEF_PATH`, `$CEF_PATH`, or the CEF_PATH the
-//! engine was built with.
+//! processes as this executable again. On macOS the framework is found at `$MOGA_CEF_PATH`, `$CEF_PATH`, or the
+//! CEF_PATH the engine was built with. On Linux libcef.so is linked, found next to the executable (cef-rs copies CEF's
+//! runtime files to the target folder; the engine's build.rs adds that folder to the rpath), and so are its resources.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -31,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use cef::rc::Rc;
 use cef::*;
+#[cfg(target_os = "macos")]
 use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType,
     MTLTextureUsage,
@@ -251,6 +254,7 @@ pub fn subprocess() -> Option<i32> {
 
 /// The framework folder: `$MOGA_CEF_PATH`, `$CEF_PATH` or the engine's build-time CEF_PATH, each a cef-rs layout
 /// holding `Chromium Embedded Framework.framework`.
+#[cfg(target_os = "macos")]
 fn framework() -> Result<PathBuf, String> {
     let root = std::env::var("MOGA_CEF_PATH")
         .ok()
@@ -265,6 +269,7 @@ fn framework() -> Result<PathBuf, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn load() -> Result<PathBuf, String> {
     let fw = framework()?;
     let lib = std::ffi::CString::new(
@@ -279,6 +284,31 @@ fn load() -> Result<PathBuf, String> {
     }
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     Ok(fw)
+}
+
+/// The folder of CEF's runtime files (libcef.so, its .pak resources, icudtl.dat, locales/): `$MOGA_CEF_PATH`,
+/// `$CEF_PATH`, the executable's folder or its parent (a test's), or the engine's build-time CEF_PATH. libcef.so itself
+/// is linked: this only names where its resources are.
+#[cfg(target_os = "linux")]
+fn load() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let near = exe.parent().map(Path::to_path_buf);
+    let roots = [
+        std::env::var("MOGA_CEF_PATH").ok().map(PathBuf::from),
+        std::env::var("CEF_PATH").ok().map(PathBuf::from),
+        near.clone(),
+        near.as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf),
+        option_env!("CEF_PATH").map(PathBuf::from),
+    ];
+    let dir = roots
+        .into_iter()
+        .flatten()
+        .find(|d| d.join("libcef.so").exists() && d.join("icudtl.dat").exists())
+        .ok_or("no CEF runtime files next to the executable: build with --features cef (engine/README.md)")?;
+    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+    Ok(dir)
 }
 
 wrap_render_process_handler! {
@@ -300,8 +330,19 @@ wrap_app! {
     impl App {
         fn on_before_command_line_processing(&self, _process_type: Option<&CefStringUtf16>, line: Option<&mut CommandLine>) {
             let Some(line) = line else { return };
-            for s in ["no-startup-window", "noerrdialogs", "use-mock-keychain", "allow-file-access-from-files", "mute-audio", "hide-crash-restore-bubble"] {
+            // disable-threaded-animation: a CSS animation runs on the page's thread, where the clock shim pauses it at the
+            // frame's time; on the compositor's thread it could still move between the pause and the paint (Linux,
+            // under load: frame 0 of the fixture drew its spinner turned 3°)
+            for s in ["no-startup-window", "noerrdialogs", "use-mock-keychain", "allow-file-access-from-files", "mute-audio", "hide-crash-restore-bubble", "disable-threaded-animation"] {
                 line.append_switch(Some(&s.into()));
+            }
+            // no display and no GPU: Chromium's headless platform, painting in software, the same pixels each run
+            #[cfg(target_os = "linux")]
+            {
+                for s in ["disable-gpu", "disable-gpu-compositing", "no-zygote"] {
+                    line.append_switch(Some(&s.into()));
+                }
+                line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&"headless".into()));
             }
         }
         fn render_process_handler(&self) -> Option<RenderProcessHandler> {
@@ -399,10 +440,97 @@ struct Origin { at: vec2i, pad: vec2i };
     }
 }
 
+/// Copies a page's picture (`src`, BGRA premultiplied, the page at `origin`) into the want's texture, and waits for the
+/// copy: the picture's memory is CEF's only until the paint callback returns.
+fn copy_in(want: &Want, src: &wgpu::Texture, origin: [i32; 2]) {
+    let blit = BLIT.with_borrow_mut(|b| {
+        b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device)))
+            .clone()
+    });
+    let origin_buf = {
+        use wgpu::util::DeviceExt;
+        want.device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+    };
+    let view = src.create_view(&Default::default());
+    let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &blit.pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: origin_buf.as_entire_binding(),
+            },
+        ],
+    });
+    let target = want.target.create_view(&Default::default());
+    let mut enc = want.device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("moga-gpu outside blit"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&blit.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    let idx = want.queue.submit([enc.finish()]);
+    let _ = want.device.poll(wgpu::PollType::Wait {
+        submission_index: Some(idx),
+        timeout: None,
+    });
+}
+
+/// The frame marker under the page: frame + 1, read from the 16 cells' centres. `green(x, y)` is a pixel's green byte
+/// in a picture of `w` × `h` with the page at `origin`.
+fn marker_in(
+    w: i32,
+    h: i32,
+    origin: [i32; 2],
+    css_h: u32,
+    scale: f32,
+    green: impl Fn(usize, usize) -> u8,
+) -> Option<u32> {
+    let y = origin[1] + ((css_h as f32 + MARKER as f32 / 2.0) * scale) as i32;
+    if y < 0 || y >= h {
+        return None;
+    }
+    let mut m = 0u32;
+    for i in 0..16 {
+        let x = origin[0] + ((4 * i + 2) as f32 * scale) as i32;
+        if x < 0 || x >= w {
+            return None;
+        }
+        m = (m << 1) | (green(x as usize, y as usize) > 127) as u32;
+    }
+    Some(m)
+}
+
 /// The IOSurface as a wgpu texture on `device` (wgpu's Metal backend), as `crate::apple_surface` wraps a pixel buffer.
 ///
 /// # Safety
 /// `surface` must be a live IOSurface of `w` × `h` BGRA pixels for as long as the texture is used.
+#[cfg(target_os = "macos")]
 unsafe fn wrap(
     device: &wgpu::Device,
     surface: &objc2_io_surface::IOSurfaceRef,
@@ -455,7 +583,8 @@ unsafe fn wrap(
     }
 }
 
-/// The frame marker under the page: frame + 1, read from the 16 cells' centres.
+/// The frame marker under the page, read from the IOSurface.
+#[cfg(target_os = "macos")]
 fn read_marker(
     surface: &objc2_io_surface::IOSurfaceRef,
     origin: [i32; 2],
@@ -463,8 +592,7 @@ fn read_marker(
     scale: f32,
 ) -> Option<u32> {
     use objc2_io_surface::IOSurfaceLockOptions;
-    let y = origin[1] + ((css_h as f32 + MARKER as f32 / 2.0) * scale) as i32;
-    // SAFETY: locked for reading around the reads, which stay inside the surface's rows
+    // SAFETY: locked for reading around the reads, which marker_in keeps inside the surface's rows
     unsafe {
         if surface.lock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut()) != 0 {
             return None;
@@ -475,23 +603,16 @@ fn read_marker(
             surface.bytes_per_row(),
         );
         let base = surface.base_address().as_ptr() as *const u8;
-        let mut m = 0u32;
-        let mut ok = y >= 0 && y < h;
-        for i in 0..16 {
-            let x = origin[0] + ((4 * i + 2) as f32 * scale) as i32;
-            ok &= x >= 0 && x < w;
-            if !ok {
-                break;
-            }
-            // BGRA: green is byte 1
-            let g = *base.add(y as usize * row + x as usize * 4 + 1);
-            m = (m << 1) | (g > 127) as u32;
-        }
+        // BGRA: green is byte 1
+        let m = marker_in(w, h, origin, css_h, scale, |x, y| {
+            *base.add(y * row + x * 4 + 1)
+        });
         surface.unlock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut());
-        ok.then_some(m)
+        m
     }
 }
 
+#[cfg(target_os = "macos")]
 wrap_render_handler! {
     struct Paints { _x: (), }
     impl RenderHandler {
@@ -520,6 +641,11 @@ wrap_render_handler! {
                 let Some(page) = pages.get_mut(&id) else { return };
                 page.paints += 1;
                 page.last_paint = Some(Instant::now());
+                // a picture of the document a reload replaced (going back in time) can still come: its marker is not
+                // the page's
+                if !page.loaded {
+                    return;
+                }
                 let vis = &info.extra.visible_rect;
                 let origin = [vis.x, vis.y];
                 let Some(marker) = read_marker(surface, origin, page.css[1], page.scale) else { return };
@@ -531,48 +657,79 @@ wrap_render_handler! {
                 let (w, h) = (info.extra.coded_size.width as u32, info.extra.coded_size.height as u32);
                 // SAFETY: the surface is live for this callback, and the texture is dropped before it returns
                 let Some(src) = (unsafe { wrap(&want.device, surface, w, h) }) else { return };
-                let blit = BLIT.with_borrow_mut(|b| b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device))).clone());
-                let origin_buf = {
-                    use wgpu::util::DeviceExt;
-                    want.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: None,
-                        contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    })
-                };
-                let view = src.create_view(&Default::default());
-                let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: None,
-                    layout: &blit.pipeline.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: origin_buf.as_entire_binding() },
-                    ],
-                });
-                let target = want.target.create_view(&Default::default());
-                let mut enc = want.device.create_command_encoder(&Default::default());
-                {
-                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("moga-gpu outside blit"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: &target,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                        })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    pass.set_pipeline(&blit.pipeline);
-                    pass.set_bind_group(0, &group, &[]);
-                    pass.draw(0..3, 0..1);
-                }
-                let idx = want.queue.submit([enc.finish()]);
-                // CEF reuses the surface once this returns: the copy must be done by then
-                let _ = want.device.poll(wgpu::PollType::Wait { submission_index: Some(idx), timeout: None });
+                // CEF reuses the surface once this returns: copy_in waits for the copy
+                copy_in(want, &src, origin);
                 drop(src);
+                page.want = None;
+                page.got = marker;
+                page.done = true;
+            });
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+wrap_render_handler! {
+    struct Paints { _x: (), }
+    impl RenderHandler {
+        fn view_rect(&self, browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            let (Some(b), Some(r)) = (browser, rect) else { return };
+            let css = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.css)).unwrap_or([100, 100]);
+            r.x = 0;
+            r.y = 0;
+            r.width = css[0] as _;
+            r.height = (css[1] + MARKER) as _;
+        }
+        fn screen_info(&self, browser: Option<&mut Browser>, info: Option<&mut ScreenInfo>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(info)) = (browser, info) else { return 0 };
+            info.device_scale_factor = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.scale)).unwrap_or(1.0);
+            1
+        }
+        fn on_paint(&self, browser: Option<&mut Browser>, kind: PaintElementType, _dirty: Option<&[Rect]>, buffer: *const u8, width: ::std::os::raw::c_int, height: ::std::os::raw::c_int) {
+            let Some(b) = browser else { return };
+            if kind != PaintElementType::default() || buffer.is_null() || width <= 0 || height <= 0 {
+                return;
+            }
+            let (w, h) = (width as u32, height as u32);
+            // SAFETY: CEF hands a w × h BGRA picture, rows packed, live for the callback
+            let pixels = unsafe { std::slice::from_raw_parts(buffer, (w * h * 4) as usize) };
+            let id = b.identifier();
+            PAGES.with_borrow_mut(|pages| {
+                let Some(page) = pages.get_mut(&id) else { return };
+                page.paints += 1;
+                page.last_paint = Some(Instant::now());
+                // a picture of the document a reload replaced (going back in time) can still come: its marker is not
+                // the page's
+                if !page.loaded {
+                    return;
+                }
+                // the picture is the whole view: the page at its top left
+                let origin = [0, 0];
+                let row = w as usize * 4;
+                let Some(marker) = marker_in(w as i32, h as i32, origin, page.css[1], page.scale, |x, y| pixels[y * row + x * 4 + 1]) else { return };
+                page.marker = marker;
+                let Some(want) = page.want.as_ref() else { return };
+                if marker < want.least.max(1) || marker > want.marker {
+                    return;
+                }
+                let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+                let src = want.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("moga-gpu outside picture"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Bgra8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+                want.queue.write_texture(
+                    src.as_image_copy(),
+                    pixels,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                    size,
+                );
+                copy_in(want, &src, origin);
                 page.want = None;
                 page.got = marker;
                 page.done = true;
@@ -664,7 +821,7 @@ impl Cef {
         if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err("CEF runs once a process".into());
         }
-        let fw = load()?;
+        let runtime = load()?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let cache = std::env::temp_dir().join(format!("moga-cef-{}", std::process::id()));
         let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
@@ -672,11 +829,21 @@ impl Cef {
             windowless_rendering_enabled: 1,
             external_message_pump: 1,
             no_sandbox: 1,
-            framework_dir_path: path(&fw),
             browser_subprocess_path: path(&exe),
-            main_bundle_path: path(exe.parent().unwrap_or(Path::new("."))),
             root_cache_path: path(&cache),
             ..Default::default()
+        };
+        #[cfg(target_os = "macos")]
+        let settings = Settings {
+            framework_dir_path: path(&runtime),
+            main_bundle_path: path(exe.parent().unwrap_or(Path::new("."))),
+            ..settings
+        };
+        #[cfg(target_os = "linux")]
+        let settings = Settings {
+            resources_dir_path: path(&runtime),
+            locales_dir_path: path(&runtime.join("locales")),
+            ..settings
         };
         let args = cef::args::Args::new();
         let mut app = MogaApp::new(());
@@ -739,7 +906,8 @@ impl Cef {
         let url = self.url(src)?;
         let info = WindowInfo {
             windowless_rendering_enabled: 1,
-            shared_texture_enabled: 1,
+            // macOS: IOSurfaces; Linux: a software picture in on_paint
+            shared_texture_enabled: cfg!(target_os = "macos") as _,
             external_begin_frame_enabled: 1,
             ..Default::default()
         };
