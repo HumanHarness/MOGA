@@ -225,3 +225,12 @@ The proposal:
     and write 10-bit HDR (BT.2020 PQ or HLG, in HEVC or ProRes), with footage converted from its own tags. It changes
     how films look, so preview and export switch together on the wgpu line.
 11. **Later, with mobile**: MediaCodec decode and encode on Android, the iOS app's use of the Apple backends.
+12. **Linux packages, once Linux is stable** (the owner's call, 2026-12-13): a person installs MOGA and configures
+    nothing. The app carries its own FFmpeg decode libraries, built in CI under the LGPL with VA-API and NVDEC (the
+    `libav` feature then links those, not the system's; the -dev packages and clang are for building only). NVIDIA
+    decodes through the driver's own libcuda and libnvcuvid, loaded at run time; Intel and AMD through VA-API, which
+    their Mesa drivers bring. With no device, an old driver or a failure, software. A driver updated but not yet
+    loaded (NVML "version mismatch") says to restart and decodes in software meanwhile. Channels, in order: an
+    AppImage on GitHub Releases behind the Studio's own updater (0008-studio-updates.md); then a signed apt
+    repository (.deb from CI, updates left to apt, the in-app updater off); then Flathub. Before any of them, export
+    must not ship GPL x264: NVENC or VA-API encode, or x264 kept out of the package.
