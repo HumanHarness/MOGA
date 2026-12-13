@@ -455,6 +455,17 @@ pub struct Media {
     svgs: HashMap<String, Result<Arc<crate::svg::Svg>, Error>>,
 }
 
+/// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
+/// goes: a decoder is never freed while the process takes down what it uses.
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Media {
+    fn drop(&mut self) {
+        for (_, opening) in self.opening.drain() {
+            let _ = opening.recv();
+        }
+    }
+}
+
 impl Media {
     pub fn new(backend: Box<dyn Backend>, root: impl Into<PathBuf>) -> Self {
         Self {
@@ -937,6 +948,61 @@ mod tests {
     }
     fn shown(m: &mut Media, k: i64, fps: f64) -> u8 {
         m.still("c.mp4", k, fps).unwrap().pixels[0]
+    }
+
+    /// A clip whose decoder takes `ms` to open and to free, and says when it has been freed.
+    struct Freed {
+        ms: u64,
+        freed: Arc<AtomicU64>,
+    }
+    struct FreedClip(Timing, u64, Arc<AtomicU64>);
+    impl Backend for Freed {
+        fn name(&self) -> &'static str {
+            "freed"
+        }
+        fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+            std::thread::sleep(std::time::Duration::from_millis(self.ms));
+            Ok(Box::new(FreedClip(
+                at(30.0, 100),
+                self.ms,
+                self.freed.clone(),
+            )))
+        }
+    }
+    impl Decoder for FreedClip {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+            std::thread::sleep(std::time::Duration::from_millis(self.1));
+            Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+        }
+    }
+    impl Drop for FreedClip {
+        fn drop(&mut self) {
+            std::thread::sleep(std::time::Duration::from_millis(self.1));
+            self.2.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn every_decoder_is_freed_before_the_media_is_gone() {
+        // a process exits once its media is dropped: a decoder freed after that frees into libraries already gone (a
+        // CUDA decoder crashed so on Linux)
+        let freed = Arc::new(AtomicU64::new(0));
+        let mut m = Media::new(
+            Box::new(Freed {
+                ms: 40,
+                freed: freed.clone(),
+            }),
+            "/",
+        )
+        .pace(Pace::Every);
+        // one clip open and decoding ahead, one still opening for a coming cut
+        m.still("a.mp4", 0, 30.0).unwrap();
+        m.preroll("b.mp4", 0, 30.0);
+        drop(m);
+        assert_eq!(freed.load(Ordering::SeqCst), 2);
     }
 
     #[test]

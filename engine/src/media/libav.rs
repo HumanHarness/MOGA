@@ -23,8 +23,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const AHEAD: usize = 48;
 /// Frames no wider than this, as the stage's stills (ops/references.ts stillsArgs).
 const WIDEST: u32 = 3840;
-/// Clips decoding on the hardware device at once; past it, in software. NVIDIA's VA-API driver hung with three 1080p
-/// sessions seeking at once on a Dell G15 (from separate processes); a film rarely shows more clips than this at once.
+/// libswscale's bicubic scaler: a `#define` before FFmpeg 8, an `enum SwsFlags` member since, the same value in both.
+const SWS_BICUBIC: c_int = 4;
+/// Clips decoding on the hardware device at once; past it, in software. A film rarely shows more clips than this at
+/// once.
 const HW_SESSIONS: usize = 6;
 
 /// How a clip may decode: on the hardware device when it can, or only in software.
@@ -59,7 +61,7 @@ unsafe impl Send for Device {}
 unsafe impl Sync for Device {}
 
 /// The process's hardware devices, best first: `MOGA_HWDEC=cuda` or `vaapi` names one; otherwise CUDA where NVIDIA's
-/// driver is loaded (its VA-API driver is a layer over the same decoder, and hung), then VA-API (Intel, AMD).
+/// driver is loaded, then VA-API on an Intel or AMD GPU ([`vaapi_node`]).
 fn devices() -> &'static [Device] {
     static DEVICES: OnceLock<Vec<Device>> = OnceLock::new();
     DEVICES.get_or_init(|| {
@@ -81,15 +83,52 @@ fn devices() -> &'static [Device] {
         let made = order
             .into_iter()
             .filter_map(|kind| {
+                let node = match kind {
+                    // libva loads the driver this names whatever node it is given
+                    AV_HWDEVICE_TYPE_VAAPI
+                        if std::env::var("LIBVA_DRIVER_NAME").is_ok_and(|d| d == "nvidia") =>
+                    {
+                        return None;
+                    }
+                    AV_HWDEVICE_TYPE_VAAPI => Some(vaapi_node(Path::new("/sys/class/drm"))?),
+                    _ => None,
+                };
                 let mut ctx = ptr::null_mut();
                 let made = unsafe {
-                    ff::av_hwdevice_ctx_create(&mut ctx, kind, ptr::null(), ptr::null_mut(), 0)
+                    ff::av_hwdevice_ctx_create(
+                        &mut ctx,
+                        kind,
+                        node.as_ref().map_or(ptr::null(), |n| n.as_ptr()),
+                        ptr::null_mut(),
+                        0,
+                    )
                 };
                 (made >= 0 && !ctx.is_null()).then_some(Device { kind, ctx })
             })
             .collect();
         unsafe { ff::av_log_set_level(level) };
         made
+    })
+}
+
+/// The render node VA-API decodes on: the first whose kernel driver is Intel's or AMD's (`drm` is /sys/class/drm).
+/// NVIDIA's VA-API driver (nvidia-vaapi-driver, a layer over NVDEC) is never used: on a Dell G15 it showed the frame
+/// before or after the one asked for after seeks, and with three clips from separate processes it hung; its GPU decodes
+/// through CUDA instead.
+fn vaapi_node(drm: &Path) -> Option<CString> {
+    let mut nodes: Vec<_> = std::fs::read_dir(drm)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("renderD"))
+        .collect();
+    nodes.sort();
+    nodes.into_iter().find_map(|n| {
+        let driver = std::fs::read_link(drm.join(&n).join("device/driver")).ok()?;
+        let driver = driver.file_name()?.to_str()?;
+        matches!(driver, "i915" | "xe" | "amdgpu" | "radeon")
+            .then(|| CString::new(format!("/dev/dri/{n}")).ok())
+            .flatten()
     })
 }
 
@@ -611,7 +650,7 @@ impl Clip {
                 w as c_int,
                 h as c_int,
                 out,
-                ff::SWS_BICUBIC as c_int,
+                SWS_BICUBIC,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null(),
@@ -720,6 +759,33 @@ impl Decoder for Clip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn va_api_decodes_on_an_intel_or_amd_gpu_and_never_through_nvidia() {
+        let drm = std::env::temp_dir().join(format!("moga-drm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&drm);
+        let gpu = |node: &str, driver: &str| {
+            let d = drm.join(node).join("device");
+            std::fs::create_dir_all(&d).unwrap();
+            std::os::unix::fs::symlink(
+                format!("../../../bus/pci/drivers/{driver}"),
+                d.join("driver"),
+            )
+            .unwrap();
+        };
+        // a laptop's NVIDIA GPU listed first, its Intel one second
+        gpu("renderD128", "nvidia");
+        std::fs::create_dir_all(drm.join("card0")).unwrap();
+        assert_eq!(vaapi_node(&drm), None);
+        gpu("renderD129", "i915");
+        assert_eq!(
+            vaapi_node(&drm).unwrap().to_str().unwrap(),
+            "/dev/dri/renderD129"
+        );
+        std::fs::remove_dir_all(&drm).unwrap();
+        // no GPU at all
+        assert_eq!(vaapi_node(&drm), None);
+    }
 
     /// The tests here one at a time: they count the hardware sessions open.
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
