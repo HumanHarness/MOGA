@@ -3,7 +3,9 @@
 // is its `start` (seconds from its parent's start, 0 when not written) and `duration` (when not written, it runs to its
 // parent's end); its keyframes' `at` count from its own start. So a move changes `start` alone and its keyframes go with
 // it; a head trim moves `start`, and its keyframes and what it holds back by as much, so what is on screen stays at its
-// time. Each edit is taken or refused with why, and a refused one changes nothing. Pure: ops/tsx-nodes.ts reads and writes the file.
+// time. A shape, a text or a picture has no time of its own: its time is a <Group id="<id>@time"> holding it alone, as
+// engine/convert.ts writes it, made when it is first moved, trimmed or cut. Each edit is taken or refused with why, and a
+// refused one changes nothing. Pure: ops/tsx-nodes.ts reads and writes the file.
 import { freeId, type TsxEl, type TsxTree } from './tsx-tree.ts';
 import { findElement, swapAt, type AttrWritten } from './tsx-attr.ts';
 import { sourceOf, valueOf, type Stop } from './tsx-values.ts';
@@ -69,13 +71,68 @@ function shiftKeys(el: TsxEl, by: number): Record<string, string> {
   return attrs;
 }
 
+/** The built-in elements with no `start` and `duration` of their own (engine/format/src/format.rs): their time is a
+ * group's. A Group, a Layer, a Camera, a Null and an imported component have their own. */
+const UNTIMED = new Set(
+  'Rect Ellipse Polygon Star Path Morph Audio Repeat Image Video Html Shader Union Intersect Subtract Xor Text Row Column Grade Blur Glow Displace Emitter Solver Instances Shadow'.split(
+    ' ',
+  ),
+);
+export const hasTime = (el: TsxEl) => !UNTIMED.has(el.tag);
+
+/** The group that holds an element alone for its time (`<id>@time`, or a copy of one cut in two), if it is in one. */
+export const isClock = (el: TsxEl) => el.tag === 'Group' && el.children.length === 1 && el.id.startsWith(`${el.children[0]!.id}@time`);
+
 /** The element's children each started `by` seconds later on its clock: when its own start moves by -`by`, what it holds
- * stays at its time. */
+ * stays at its time. One with no time of its own has its keyframes moved instead. */
 function shiftChildren(el: TsxEl, by: number): TsxEl[] {
   return el.children.map((c) => {
+    if (!hasTime(c)) {
+      const attrs = shiftKeys(c, by);
+      // a video or a sound plays from its `start` on its parent's clock, `offset` seconds into its file: moved, or
+      // when it would start before its parent does, shown from further in
+      if (c.tag === 'Video' || c.tag === 'Audio') {
+        const s = numberOf(c, 'start') ?? 0;
+        const o = numberOf(c, 'offset') ?? 0;
+        if (typeof s !== 'number' || typeof o !== 'number') return { ...c, attrs };
+        if (s + by >= -SAME) attrs.start = num(s + by);
+        else {
+          if (c.attrs.start !== undefined) attrs.start = num(0);
+          attrs.offset = num(o - (s + by));
+        }
+        if (attrs.start === '{0}' && c.attrs.start === undefined) delete attrs.start;
+      }
+      return { ...c, attrs };
+    }
     const s = numberOf(c, 'start');
     return typeof s === 'number' || s === undefined ? { ...c, attrs: { ...c.attrs, start: num((s ?? 0) + by) } } : c;
   });
+}
+
+/** The tree with each element named that has no time of its own in a clock group (the one it is in, or a new one in
+ * its place), and the names of what is timed: the clock groups' paths, and the others as given. */
+export function clocked(tree: TsxTree, names: string[]): { tree: TsxTree; names: string[] } | { why: string } {
+  const out: string[] = [];
+  for (const n of names) {
+    const f = findElement(tree, n);
+    if ('why' in f) return f;
+    if (hasTime(f.el)) {
+      out.push(n);
+      continue;
+    }
+    const parent = f.path.slice(0, -1);
+    const up = parent.length > 1 ? findElement(tree, parent.join('/')) : null;
+    if (up && !('why' in up) && isClock(up.el)) {
+      out.push(parent.join('/'));
+      continue;
+    }
+    const siblings = up && !('why' in up) ? up.el.children : tree.root[0]!.children;
+    const id = freeId(`${f.el.id}@time`, new Set(siblings.map((c) => c.id)));
+    const wrap = (list: TsxEl[]) => list.map((c) => (c.id === f.el.id ? { id, tag: 'Group', attrs: {}, children: [c] } : c));
+    tree = { ...tree, root: swapAt(tree.root, parent, (p) => ({ ...p, children: wrap(p.children) })) };
+    out.push([...parent, id].join('/'));
+  }
+  return { tree, names: out };
 }
 
 /** The ids found and their paths, or why one is not there. */
@@ -140,7 +197,11 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const parent = path.slice(0, -1);
   const siblings = parent.length ? findElement(tree, parent.join('/')) : null;
   const taken = new Set((siblings && !('why' in siblings) ? siblings.el.children : tree.root).map((c) => c.id));
-  const id = e.id ?? freeId(el.id, taken);
+  // a clock group's copy holds a copy of its element under a name of its own, so each is found by its id alone
+  const inner = isClock(el) ? el.children[0]! : null;
+  const names = new Set([...taken].map((t) => t.replace(/@time(-\d+)?$/, '')));
+  const copy = inner ? (e.id ?? freeId(inner.id, names)) : '';
+  const id = inner ? `${copy}@time` : (e.id ?? freeId(el.id, taken));
   if (taken.has(id)) return refuse(`\`${id}\` is taken`);
   const cut = e.at - w.start;
   const head: TsxEl = { ...el, attrs: { ...el.attrs, duration: num(cut) } };
@@ -150,7 +211,8 @@ function split(tree: TsxTree, e: Extract<TimeEdit, { edit: 'split' }>): AttrWrit
   const from = numberOf(el, 'in');
   if (typeof from === 'number') tailAttrs.in = num(from + cut);
   // its children keep their ids: they are told apart by their path (core/tsx-attr.ts findElement)
-  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: shiftChildren(el, -cut) };
+  const moved = shiftChildren(el, -cut);
+  const tail: TsxEl = { ...el, id, attrs: tailAttrs, children: inner ? [{ ...moved[0]!, id: copy }] : moved };
   const place = (list: TsxEl[]) => list.flatMap((c) => (c.id === el.id ? [head, tail] : [c]));
   const root = parent.length ? swapAt(tree.root, parent, (p) => ({ ...p, children: place(p.children) })) : place(tree.root);
   return { ok: true, tree: { ...tree, root } };
@@ -188,6 +250,12 @@ function keys(tree: TsxTree, e: Extract<TimeEdit, { edit: 'keys' }>): AttrWritte
 
 /** The tree with one timeline edit made, or why it cannot be. */
 export function timeEdit(tree: TsxTree, e: TimeEdit): AttrWritten {
+  if (e.edit === 'move' || e.edit === 'trim' || e.edit === 'split') {
+    const c = clocked(tree, e.edit === 'split' ? [e.element] : e.elements);
+    if ('why' in c) return refuse(c.why);
+    tree = c.tree;
+    e = e.edit === 'split' ? { ...e, element: c.names[0]! } : { ...e, elements: c.names };
+  }
   switch (e.edit) {
     case 'move':
       return move(tree, e);

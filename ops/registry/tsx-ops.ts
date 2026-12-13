@@ -17,6 +17,7 @@ import {
 } from './tsx-timeline.ts';
 import { tsxSetParam, tsxSetProps } from './tsx-elements.ts';
 import { tsxEditElements } from './tsx-edit-elements.ts';
+import { tsxAddElements } from './tsx-add.ts';
 import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
 
 type Route<N extends RpcName> = {
@@ -46,6 +47,7 @@ const ROUTES: Routes = {
   move_keyframes: { run: tsxMoveKeyframes },
   delete_keyframes: { run: tsxDeleteKeyframes },
   ease_keyframes: { run: tsxEaseKeyframes },
+  add_elements: { run: tsxAddElements },
   // element edits (step 4, batch 2)
   set_param: { run: tsxSetParam },
   edit_elements: { run: tsxEditElements },

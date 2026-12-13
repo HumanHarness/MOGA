@@ -6,7 +6,7 @@
 // the screen (ops/registry/tsx-align.ts). Part of the operation registry (DP6).
 import { findElement } from '../../core/tsx-attr.ts';
 import { editTree } from '../../core/tsx-edits.ts';
-import { windowOf } from '../../core/tsx-time.ts';
+import { clocked, windowOf } from '../../core/tsx-time.ts';
 import type { TsxTree } from '../../core/tsx-tree.ts';
 import { valueOf, type Stop } from '../../core/tsx-values.ts';
 import type { Context } from '../context.ts';
@@ -53,15 +53,20 @@ export function edit(tree: TsxTree, x: TsxEditInput): TsxTree {
     tree = ok(editTree(tree, { edit: 'attr', element: at, attr, value: attrSource(stops) }));
   }
   if (x.start !== undefined || x.end !== undefined) {
-    const w = windowOf(tree, f.path);
+    // one with no time of its own is timed by the group that holds it for that (core/tsx-time.ts clocked)
+    const c = clocked(tree, [at]);
+    if ('why' in c) throw new Error(c.why);
+    tree = c.tree;
+    const timed = c.names[0]!;
+    const w = windowOf(tree, timed.split('/'));
     if ('why' in w) throw new Error(w.why);
     const fps = fpsOf(tree);
     const start = x.start !== undefined ? seconds(x.start, fps) : w.start;
     const end = x.end !== undefined ? seconds(x.end, fps) : w.end;
     if (end <= start) throw new Error(`${x.element} would end (${end} s) before it starts (${start} s)`);
     if (start < w.parentStart) throw new Error(`${x.element} cannot start (${start} s) before its parent (${w.parentStart} s)`);
-    tree = ok(editTree(tree, { edit: 'attr', element: at, attr: 'start', value: attrSource(round(start - w.parentStart)) }));
-    tree = ok(editTree(tree, { edit: 'attr', element: at, attr: 'duration', value: attrSource(round(end - start)) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'start', value: attrSource(round(start - w.parentStart)) }));
+    tree = ok(editTree(tree, { edit: 'attr', element: timed, attr: 'duration', value: attrSource(round(end - start)) }));
   }
   if (x.order) {
     const parent = f.path.slice(0, -1);

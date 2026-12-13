@@ -1,7 +1,8 @@
 // The timeline's edits of a TSX composition (core/tsx-time.ts, ops/registry/tsx-timeline.ts): an element moved keeps
-// its keyframes with it; a head trim keeps what is on screen at its time (keyframes and a clip's `in` move back); a tail
-// trim changes its duration; a cut makes two elements that play as the one did; keyframes moved, eased and removed;
-// each refusal leaving the file as it was. Through the operations, as MCP and the Studio call them.
+// its keyframes with it; a head trim keeps what is on screen at its time (keyframes and a video's offset move back); a
+// tail trim changes its duration; a cut makes two elements that play as the one did; a shape or a video, with no time
+// of its own, timed by the group that holds it for that; keyframes moved, eased and removed; each refusal leaving the
+// file as it was. Through the operations, as MCP and the Studio call them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,9 @@ const SOURCE = `export default (
     <Group id="card" start={1} duration={2}>
       <Rect id="plate" w={200} h={100} x={[{ at: 0, value: 200 }, { at: 1, value: 600 }, { at: 2, value: 1000 }]} y={200} fill="#6b4f8a" />
     </Group>
-    <Video id="clip" src="media/a.mp4" start={0.5} duration={3} in={2} />
+    <Group id="clip@time" start={0.5} duration={3}>
+      <Video id="clip" src="media/a.mp4" offset={2} />
+    </Group>
   </Composition>
 );
 `;
@@ -52,11 +55,16 @@ test('a move changes where an element starts, and its keyframes go with it', () 
 
 test('a head trim keeps what is on screen at its time; a tail trim changes the length', () => {
   const t = ok(timeEdit(parseTsx(SOURCE), { edit: 'trim', elements: ['clip'], edge: 'head', by: 1 }));
-  assert.deepEqual(win(t, 'clip'), { start: 1.5, end: 3.5, parentStart: 0 });
-  assert.equal(el(t, 'clip').el.attrs.in, '{3}', 'the clip shows from a second further in');
+  assert.deepEqual(win(t, 'clip'), { start: 1.5, end: 3.5, parentStart: 1.5 });
+  assert.equal(el(t, 'clip').el.attrs.offset, '{3}', 'the clip shows from a second further in');
+  // plate has no time of its own: a group now holds it for that, its keyframes staying at their times
   const k = ok(timeEdit(parseTsx(SOURCE), { edit: 'trim', elements: ['film/card/plate'], edge: 'head', by: 0.5 }));
-  // plate runs to its parent's end: no duration of its own is written
-  assert.equal(el(k, 'plate').el.attrs.duration, undefined);
+  assert.deepEqual(
+    el(k, 'card').el.children.map((c) => [c.tag, c.id]),
+    [['Group', 'plate@time']],
+  );
+  assert.equal(el(k, 'plate').el.attrs.start, undefined);
+  assert.deepEqual(win(k, 'plate'), { start: 1.5, end: 3, parentStart: 1.5 });
   assert.deepEqual(stops(k, 'plate', 'x'), [
     [-0.5, 200],
     [0.5, 600],
@@ -72,16 +80,19 @@ test('a cut makes two elements that play as the one did', () => {
   const t = ok(timeEdit(parseTsx(SOURCE), { edit: 'split', element: 'clip', at: 1.5 }));
   assert.deepEqual(
     t.root[0]!.children.map((c) => c.id),
-    ['card', 'clip', 'clip-2'],
+    ['card', 'clip@time', 'clip-2@time'],
   );
-  assert.deepEqual(win(t, 'clip'), { start: 0.5, end: 1.5, parentStart: 0 });
-  assert.deepEqual(win(t, 'clip-2'), { start: 1.5, end: 3.5, parentStart: 0 });
-  assert.equal(el(t, 'clip-2').el.attrs.in, '{3}');
+  assert.deepEqual(win(t, 'clip'), { start: 0.5, end: 1.5, parentStart: 0.5 });
+  assert.deepEqual(win(t, 'clip-2'), { start: 1.5, end: 3.5, parentStart: 1.5 });
+  assert.equal(el(t, 'clip-2').el.attrs.offset, '{3}');
   const k = ok(timeEdit(parseTsx(SOURCE), { edit: 'split', element: 'card', at: 2 }));
-  // what the second half holds starts a second earlier on its clock, so it stays at its time, keyframes and all
-  assert.equal(el(k, 'film/card-2/plate').el.attrs.start, '{-1}');
-  assert.equal(win(k, 'film/card-2/plate').start, 1);
-  assert.deepEqual(stops(k, 'film/card-2/plate', 'x'), stops(parseTsx(SOURCE), 'plate', 'x'));
+  // what the second half holds has its keyframes a second earlier on its clock, so it stays at its time
+  assert.equal(el(k, 'film/card-2/plate').el.attrs.start, undefined);
+  assert.deepEqual(stops(k, 'film/card-2/plate', 'x'), [
+    [-1, 200],
+    [0, 600],
+    [1, 1000],
+  ]);
   for (const at of [0.5, 3.5, 3.49]) assert.ok(!timeEdit(parseTsx(SOURCE), { edit: 'split', element: 'clip', at }).ok, `at ${at}`);
 });
 
@@ -132,7 +143,7 @@ test('the timeline operations change a TSX composition and answer as on any othe
     [1, 600],
     [2.1, 1000],
   ]);
-  assert.equal(after.root[0]!.children.map((c) => c.id).join(), 'card,clip');
+  assert.equal(after.root[0]!.children.map((c) => c.id).join(), 'card,clip@time');
   const before = fs.readFileSync(file, 'utf8');
   await assert.rejects(run('move_elements', { elements: ['clip'], by: 30, track: 'v1' }), /track compositions/);
   await assert.rejects(run('trim_elements', { elements: ['clip'], edge: 'tail', by: -60 }), /less than a frame/);
@@ -143,6 +154,6 @@ test('the timeline operations change a TSX composition and answer as on any othe
     parseTsx(fs.readFileSync(file, 'utf8'))
       .root[0]!.children.map((c) => c.id)
       .join(),
-    'card,clip,clip-2',
+    'card,clip@time,clip-2@time',
   );
 });

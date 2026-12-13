@@ -54,8 +54,9 @@ test('edit_elements writes props, keyframes and a window on the composition cloc
   assert.equal(plate!.attrs.fill, '"#fff"');
   assert.equal(plate!.attrs.w, undefined);
   assert.equal(plate!.attrs.opacity, "{[{at: 0, value: 0, ease: 'linear'}, {at: 0.5, value: 1}]}");
-  // start from its parent's (1 s), duration to 2.5 s on the clock
-  assert.deepEqual([label!.attrs.start, label!.attrs.duration], ['{0.5}', '{1}']);
+  // a text has no time of its own: the group holding it for that starts 0.5 s into its parent's, for 1 s
+  assert.deepEqual([label!.tag, label!.id, label!.attrs.start, label!.attrs.duration], ['Group', 'label@time', '{0.5}', '{1}']);
+  assert.equal(label!.children[0]!.attrs.start, undefined);
   await run({ elements: [{ element: 'plate', keyframes: { x: null } }] });
   assert.equal(root().children[1]!.children[0]!.attrs.x, '{200}');
 });

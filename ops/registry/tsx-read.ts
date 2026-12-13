@@ -11,6 +11,7 @@ import type { Context } from '../context.ts';
 import * as history from '../history.ts';
 import { isTsxPath, printTree, type TsxEl } from '../../core/tsx-tree.ts';
 import { valueOf } from '../../core/tsx-values.ts';
+import { isClock } from '../../core/tsx-time.ts';
 import { compileTsx, tsxBoxesAt, tsxProps, type TsxProp, type TsxBox, type TsxDiagnostic, type TsxElement } from '../tsx-compile.ts';
 import { parseTsx } from '../tsx-parse.ts';
 import { geometry } from './place.ts';
@@ -349,14 +350,18 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
   const keyed = (el: TsxEl) => Object.values(el.attrs).some((src) => valueOf(src).kind === 'keys');
   const walk = (written: TsxEl[], timed: TsxElement[], up: string[], from: number, until: number) => {
     const drawn = written.filter((el) => !UNDRAWN.has(el.tag));
-    for (const el of [...drawn].reverse()) {
-      const e = timed.find((x) => x.id === el.id);
-      const at = [...up, el.id];
+    for (const clockOrEl of [...drawn].reverse()) {
+      // a clock group (core/tsx-time.ts) is its element's row: its time, the element's name, tag and path
+      const clock = isClock(clockOrEl);
+      const el = clock ? clockOrEl.children[0]! : clockOrEl;
+      const e = timed.find((x) => x.id === clockOrEl.id);
+      const at = clock ? [...up, clockOrEl.id, el.id] : [...up, el.id];
       const id = at.slice(1).join('/');
       const parent = up.length > 1 ? up.slice(1).join('/') : undefined;
+      const type = clock ? (e?.children?.[0]?.kind ?? el.tag) : (e?.kind ?? el.tag);
       const start = from + (e?.start ?? 0);
       const end = e?.duration !== undefined ? start + e.duration : until;
-      const clip = { element: id, type: e?.kind ?? el.tag, start, end: Math.max(start, end) };
+      const clip = { element: id, type, start, end: Math.max(start, end) };
       const kids = el.children.filter((k) => !UNDRAWN.has(k.tag));
       rows.push({
         id,
@@ -367,7 +372,7 @@ export async function tsxTimelineRows(ctx: Context, rel: string): Promise<Timeli
       });
       if (kids.length) {
         groups.push({ id, name: el.id });
-        walk(kids, e?.children ?? [], at, start, clip.end);
+        walk(kids, (clock ? e?.children?.[0]?.children : e?.children) ?? [], at, start, clip.end);
       }
     }
   };
