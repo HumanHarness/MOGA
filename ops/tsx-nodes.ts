@@ -188,15 +188,25 @@ export function writeTsxAttr(
  * renamed), printed back canonically; refused with why, and the file left as it was. The graph view's places follow
  * the elements that are still there. */
 export function editTsx(dir: string, rel: string, e: TsxEdit): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
-  const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
-  const w = editTree(tree, e);
+  const w = editTree(readTsx(dir, rel).tree, e);
   if (!w.ok) throw new Error(w.why);
-  const text = printTree(w.tree);
-  writeFileAtomic(path.join(dir, p), text);
-  if (!places) return { path: p, tree: w.tree, text, places, ...(placesWhy ? { placesWhy } : {}) };
-  const kept = keepPlaces(places, layersIn(w.tree.root), {});
-  if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
-  return { path: p, tree: w.tree, text, places: kept };
+  return writeTsxTree(dir, rel, w.tree);
+}
+
+/** A composition's new tree printed back canonically, and the graph view's places kept for the elements still there. */
+export function writeTsxTree(
+  dir: string,
+  rel: string,
+  tree: TsxTree,
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  const at = checked(dir, rel);
+  const { places, placesWhy } = readPlaces(dir, at);
+  const text = printTree(tree);
+  writeFileAtomic(path.join(dir, at), text);
+  if (!places) return { path: at, tree, text, places, ...(placesWhy ? { placesWhy } : {}) };
+  const kept = keepPlaces(places, layersIn(tree.root), {});
+  if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, at, kept);
+  return { path: at, tree, text, places: kept };
 }
 
 /** place_nodes: boxes put where they were let go (`at`, by node id) and a frame drawn, moved with the boxes in it,

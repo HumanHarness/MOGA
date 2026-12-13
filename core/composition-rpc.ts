@@ -2,6 +2,7 @@
 // format dialog do: the inputs the operation registry and the Studio's Hono client share for get_composition,
 // new_composition, put_composition, set_format, import_item, delete_composition, delete_asset and delete_reference, and
 // what each answers.
+import type { TsxTree } from './tsx-tree.ts';
 import { timeFields } from './timeline-rpc.ts';
 import { TAGS_INPUT } from './library-rpc.ts';
 import { FORMATS } from './formats.ts';
@@ -139,7 +140,12 @@ export type ImportedTaste = {
 export type Dropped = { removed?: string[]; examples_kept?: string[]; examples_deleted?: string[] };
 
 export type CompositionResults = {
-  get_composition: Doc | { path: string; element: Layer };
+  get_composition:
+    | Doc
+    | { path: string; element: Layer }
+    /** a TSX composition: its file as written and its tree, or one element (its path of ids, tag, attributes' source) */
+    | { path: string; text: string; tree: TsxTree }
+    | { path: string; tsx: { id: string; tag: string; attrs: Record<string, string>; children: string[] } };
   new_composition: { name: string; meta: Doc['meta'] };
   put_composition: Doc;
   set_format: { composition: string; meta: Doc['meta'] };

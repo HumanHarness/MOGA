@@ -7,7 +7,7 @@
 import { keysOf } from '../../core/params.ts';
 import type { TsxEl, TsxTree } from '../../core/tsx-tree.ts';
 import type { NodeAt, Param, Params } from '../param-data.ts';
-import { sourceOf, valueOf, type Stop } from './tsx-values.ts';
+import { sourceOf, valueOf, type Stop } from '../../core/tsx-values.ts';
 
 /** The layers of a file, wherever they are in it. */
 export function layersOf(els: TsxEl[]): TsxEl[] {
