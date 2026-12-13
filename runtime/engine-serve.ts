@@ -5,15 +5,14 @@
 // and pictures the engine asks for are opened and decoded by runtime/engine-media.ts: a drawing that waited on a frame
 // is drawn again when it comes, and `pixels` (what an export and a check read) waits until every frame it shows is
 // there. docs/decisions/web.md, sections 1, 2 and 4.
-import { mediaDriver, type Wanted } from './engine-media.ts';
+import { mediaDriver, type Answered, type Ask, type Wanted } from './engine-media.ts';
+
+export type { Answered, Ask };
 
 /** Frames a second as a fraction: 29.97 is 30000/1001. */
 export type Rate = { num: number; den: number };
 /** Frame `frame` of a film at `rate`: how every time is said to the engine. */
 export type At = { frame: number; rate: Rate };
-/** A request of the protocol, tagged by `op`. */
-export type Ask = { op: string } & Record<string, unknown>;
-export type Answered = { answer: any; bytes?: Uint8Array };
 /** What playing says: each frame it drew (with the boxes of the elements followed), and that it reached the end. */
 export type PlayEvent = { moga: 'time'; frame: number; boxes?: unknown } | { moga: 'ended'; frame: number };
 /** The composition loaded, as `meta` answers it. */

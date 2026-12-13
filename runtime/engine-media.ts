@@ -9,10 +9,13 @@
 // else, or `planes: false`, as the browser's own conversion to RGBA. One clip decodes one run of frames at a time; a newer ask replaces the
 // frames not yet started.
 import type { Input, VideoSampleSink } from 'mediabunny';
-import type { Answered, Ask } from './engine-serve.ts';
 
 /** What the engine asks for, as `draw` and `pixels` answer it. */
 export type Wanted = { src: string; frames: number[]; waited: boolean; open?: boolean };
+
+/** One request to the engine (engine/src/protocol.rs), tagged by `op`, and its answer with any bytes. */
+export type Ask = { op: string } & Record<string, unknown>;
+export type Answered = { answer: any; bytes?: Uint8Array };
 
 type Mb = typeof import('mediabunny');
 const MEDIABUNNY = '/node_modules/mediabunny/dist/bundles/mediabunny.min.mjs';
