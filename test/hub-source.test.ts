@@ -61,6 +61,11 @@ test("an official bundle's next version may be a source package under the same n
   // with no kind (a MOGA from before 1.0), a source package is not listed
   const old = (await (await fetch(`${base}/v1/packages?q=kit-port`)).json()) as { packages: unknown[] };
   assert.equal(old.packages.length, 0);
+  // imported whole, so none of its components is an item of its own, nor a shadcn item a web project installs
+  const items = (await (await fetch(`${base}/v1/items?q=kit-port`)).json()) as { items: unknown[] };
+  assert.equal(items.items.length, 0);
+  const registry = (await (await fetch(`${base}/r/registry.json`)).json()) as { items: { name: string }[] };
+  assert.ok(!JSON.stringify(registry).includes('kit-port'));
   // the older version is still the bundle it was
   const first = await fetch(`${base}/v1/packages/${encodeURIComponent('@moga/kit-port')}`).then(
     (r) => r.json() as Promise<{ versions: { version: string }[] }>,

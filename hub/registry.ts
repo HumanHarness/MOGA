@@ -308,7 +308,7 @@ export function componentsOf(bytes: Uint8Array): {
 
 const LISTED = `SELECT p.name, p.kind, p.tag, p.title, p.description, p.license, p.latest AS version, v.hash, v.items, CASE WHEN p.owner = 'moga' THEN 'MOGA' ELSE u.name END AS owner
   FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest LEFT JOIN users u ON u.id = p.owner
-  WHERE p.listed = 1 AND p.visibility = 'public' AND v.state = 'listed'`;
+  WHERE p.listed = 1 AND p.visibility = 'public' AND v.state = 'listed' AND p.kind != 'source'`;
 
 /** /r/<rest>: the package name and the component, from a path. */
 function parse(rest: string): { name: string; tag?: string } | null {
@@ -478,9 +478,11 @@ async function tokens(env: Env, rest: string): Promise<Response> {
   return new Response(m[2] === 'css' ? toCss(flat, title, extra) : toTailwind(flat, title, extra), { headers: headers(CSS) });
 }
 
-/** The components a listed version holds, from its items (a component package: its own tag). */
+/** The components a listed version holds, from its items (a component package: its own tag; a source package's are
+ * the engine's format, which no web project plays: none). */
 function componentTags(row: Row): string[] {
   if (row.kind === 'component') return [String(row.tag)];
+  if (row.kind === 'source') return [];
   try {
     return (JSON.parse(String(row.items ?? '[]')) as { kind: string; name: string }[]).filter((i) => i.kind === 'component').map((i) => i.name);
   } catch {
