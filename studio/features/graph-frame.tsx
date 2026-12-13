@@ -1,6 +1,6 @@
-// A frame a person drew around boxes in a layer's graph (graph-view.tsx; graph-view.md): kept in graph.json only, written
-// with place_nodes frame edits, each once as it is let go.
-import { signal, View } from 'nsh';
+// A group a person drew around boxes in a layer's graph (graph-view.tsx; graph-view.md "How the graph looks"): kept in
+// graph.json for now, written with place_nodes frame edits, each once as it is let go.
+import { signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
@@ -8,24 +8,53 @@ import { scoped } from '../scope';
 import { IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { TextField } from '../ui/field';
-import { Icon } from '../ui/icon';
 import { movedTo } from './graph-gesture';
 import { drag, gestureNow, type ViewCtl } from './graph-surface';
 import { unplaced } from './held-graph';
 import { placeTsx } from './tsx-open';
 
-/** A frame's title band, held to move it, and its corner, held to size it. */
-export const FRAME_HEAD = 40;
-const CORNER = 18;
+/** A group's title chip: its height on screen, whatever the zoom, and the gap under it. */
+export const FRAME_HEAD = 26;
+const CHIP_GAP = 6;
+/** A corner handle's size on screen. */
+const CORNER = 12;
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
+const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
 
 /** Frames held: drawn where the hand has them, by layer/id, until the write that puts them there has answered. */
 export const frameDrafts = scoped<Record<string, Frame & { dx: number; dy: number }>>({});
+/** The group picked (layer/id): only it shows its corner handles, its name to edit and its ×. */
+export const framePicked = scoped<string | null>(null);
 
-/** A frame a person drew: its title band held moves it with the boxes in it, its corner held sizes it, its title is
- * renamed where it is written, and × deletes it (the boxes stay). Each written once, as it is let go. */
+/** A title cut in its middle to fit `room` points on screen (`ring …spark`), so both ends still say which it is. */
+export function midEllipsis(t: string, room: number) {
+  const w = (c: string) => (c.charCodeAt(0) > 0x2e80 ? 13 : 7);
+  const all = [...t];
+  if (all.reduce((n, c) => n + w(c), 0) <= room) return t;
+  let a = 0;
+  let b = all.length;
+  let used = 13;
+  let left = '';
+  let right = '';
+  while (a < b) {
+    const c = a <= all.length - b ? all[a] : all[b - 1];
+    if (used + w(c!) > room) break;
+    used += w(c!);
+    if (a <= all.length - b) left += all[a++];
+    else right = all[--b] + right;
+  }
+  return `${left}…${right}`;
+}
+
+/** A group a person drew, as in FigJam: held by its title chip or anywhere empty inside it, it moves with the boxes in
+ * it; pressed, it is picked, and then shows a handle at each corner to size it from, its name to edit and × to delete
+ * it (the boxes stay). The chip stays the same size on screen at any zoom, so groups are found from far away. Each
+ * change is written once, as it is let go. */
 export function FrameView(props: { frame: Frame & { dx: number; dy: number }; layer: TsxEl; ctl: ViewCtl }) {
   const f = () => props.frame;
   const key = () => `${props.layer.id}/${f().id}`;
+  const picked = () => framePicked() === key();
+  const z = () => props.ctl.zoom();
   const title = signal(f().title);
   const forget = () =>
     frameDrafts.update((x) => {
@@ -37,7 +66,7 @@ export function FrameView(props: { frame: Frame & { dx: number; dy: number }; la
   let f0: Frame = f();
   const move = drag(props.ctl, 'framing', {
     start: () => (f0 = { ...f(), x: f().x - f().dx, y: f().y - f().dy }),
-    near: () => ({ x: f0.x + 60, y: f0.y + FRAME_HEAD / 2 }),
+    near: () => ({ x: f0.x + 60, y: f0.y + 20 }),
     move: (d) => {
       const to = movedTo(f0, d.x, d.y);
       frameDrafts.update((x) => ({ ...x, [key()]: { ...f0, x: to.x, y: to.y, dx: to.x - f0.x, dy: to.y - f0.y } }));
@@ -49,66 +78,105 @@ export function FrameView(props: { frame: Frame & { dx: number; dy: number }; la
     },
     cancel: forget,
   });
-  const size = drag(props.ctl, 'framing', {
-    start: () => (f0 = { ...f() }),
-    near: () => ({ x: f0.x + f0.w, y: f0.y + f0.h }),
-    move: (d) =>
-      frameDrafts.update((x) => ({ ...x, [key()]: { ...f0, w: Math.max(80, Math.round(f0.w + d.x)), h: Math.max(60, Math.round(f0.h + d.y)), dx: 0, dy: 0 } })),
-    end: (moved) => {
-      const d = frameDrafts()[key()];
-      if (moved && d && (d.w !== f0.w || d.h !== f0.h)) write({ frame: { resize: f0.id, w: d.w, h: d.h } });
-      else forget();
-    },
-    cancel: forget,
-  });
+  const size = (c: Corner) =>
+    drag(props.ctl, 'framing', {
+      start: () => (f0 = { ...f() }),
+      near: () => ({ x: f0.x + (c[1] === 'e' ? f0.w : 0), y: f0.y + (c[0] === 's' ? f0.h : 0) }),
+      move: (d) => {
+        const w = Math.max(80, Math.round(c[1] === 'e' ? f0.w + d.x : f0.w - d.x));
+        const h = Math.max(60, Math.round(c[0] === 's' ? f0.h + d.y : f0.h - d.y));
+        const x = c[1] === 'e' ? f0.x : f0.x + f0.w - w;
+        const y = c[0] === 's' ? f0.y : f0.y + f0.h - h;
+        frameDrafts.update((all) => ({ ...all, [key()]: { ...f0, x, y, w, h, dx: 0, dy: 0 } }));
+      },
+      end: (moved) => {
+        const d = frameDrafts()[key()];
+        if (moved && d && (d.w !== f0.w || d.h !== f0.h)) write({ frame: { resize: f0.id, w: d.w, h: d.h, x: d.x, y: d.y } });
+        else forget();
+      },
+      cancel: forget,
+    });
+  const sizes = Object.fromEntries(CORNERS.map((c) => [c, size(c)])) as Record<Corner, ReturnType<typeof size>>;
   const rename = () => {
     const t = title().trim();
     if (t && t !== f().title) write({ frame: { rename: f().id, title: t } });
   };
+  const pickIt = () => {
+    if (move.moved()) return;
+    framePicked.set(key());
+  };
+  /** The chip sits above the group, or inside its top when there is no room above it in the view. */
+  const chipTop = () => (f().y * z() >= FRAME_HEAD + CHIP_GAP ? -(FRAME_HEAD + CHIP_GAP) / z() : CHIP_GAP / z());
   return (
     <View
-      class="absolute rounded-(--radius-xl) bg-secondary-container/40"
-      style={{ left: f().x, top: f().y, width: f().w, height: f().h, pointerEvents: 'box-none' }}
-      testID={`graph-frame-${f().id}`}
+      {...move.props}
+      onPress={pickIt}
+      class={`absolute rounded-(--radius) ${picked() ? 'bg-secondary-container/60' : 'bg-secondary-container/40'}`}
+      style={{ left: f().x, top: f().y, width: f().w, height: f().h, cursor: dragCursor(gestureNow() === 'framing') }}
+      accessibilityLabel={tr('graph.frame_move', { title: f().title })}
+      testID={`graph-frame-${f().id}${picked() ? '-picked' : ''}`}
     >
-      <View class="flex-row items-center gap-(--space-1) pr-(--space-1)" style={{ height: FRAME_HEAD }}>
-        <View
-          {...move.props}
-          class="h-full justify-center px-(--space-2)"
-          style={{ cursor: dragCursor(gestureNow() === 'framing') }}
-          accessibilityLabel={tr('graph.frame_move', { title: f().title })}
-          testID={`graph-frame-move-${f().id}`}
-        >
-          <Icon name="grip-vertical" size={14} tone="muted-foreground" />
-        </View>
-        <View class="min-w-0 flex-1">
-          <TextField
-            bare
-            value={title()}
-            onChange={(v) => title.set(v)}
-            onSubmit={rename}
-            onBlur={rename}
-            label={tr('graph.frame_name')}
-            testID={`graph-frame-title-${f().id}`}
-          />
-        </View>
-        <IconButton
-          size="sm"
-          icon="x"
-          label={tr('graph.frame_remove', { title: f().title })}
-          onPress={() => write({ frame: { remove: f().id } })}
-          testID={`graph-frame-remove-${f().id}`}
-        />
-      </View>
       <View
-        {...size.props}
-        class="absolute rounded-(--radius-sm)"
-        style={{ right: 0, bottom: 0, width: CORNER, height: CORNER, cursor: 'nwse-resize' }}
-        accessibilityLabel={tr('graph.frame_size', { title: f().title })}
-        testID={`graph-frame-size-${f().id}`}
+        {...move.props}
+        onPress={pickIt}
+        class={`absolute flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) ${picked() ? 'bg-surface-container-highest' : 'bg-primary'}`}
+        style={{ left: 0, top: chipTop(), height: FRAME_HEAD, maxWidth: f().w * z(), scale: 1 / z(), transformOrigin: 'top left' }}
+        testID={`graph-frame-move-${f().id}`}
       >
-        <View class="absolute rounded-(--radius-full) bg-muted-foreground" style={{ right: 5, bottom: 5, width: 6, height: 6 }} />
+        <If
+          when={picked()}
+          else={
+            <Text
+              class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-semibold text-primary-foreground"
+              testID={`graph-frame-name-${f().id}`}
+            >
+              {midEllipsis(f().title, f().w * z() - 24)}
+            </Text>
+          }
+        >
+          <View style={{ width: Math.max(120, Math.min(260, f().w * z() - 48)) }}>
+            <TextField
+              bare
+              value={title()}
+              onChange={(v) => title.set(v)}
+              onSubmit={rename}
+              onBlur={rename}
+              label={tr('graph.frame_name')}
+              testID={`graph-frame-title-${f().id}`}
+            />
+          </View>
+          <IconButton
+            size="sm"
+            icon="x"
+            label={tr('graph.frame_remove', { title: f().title })}
+            onPress={() => write({ frame: { remove: f().id } })}
+            testID={`graph-frame-remove-${f().id}`}
+          />
+        </If>
       </View>
+      <If when={picked()}>
+        <Each of={CORNERS} key={(c: Corner) => c}>
+          {(c: () => Corner) => (
+            <View
+              {...sizes[c()].props}
+              class="absolute rounded-(--radius-xs) bg-primary"
+              style={{
+                left: c()[1] === 'w' ? -CORNER / 2 / z() : undefined,
+                right: c()[1] === 'e' ? -CORNER / 2 / z() : undefined,
+                top: c()[0] === 'n' ? -CORNER / 2 / z() : undefined,
+                bottom: c()[0] === 's' ? -CORNER / 2 / z() : undefined,
+                width: CORNER / z(),
+                height: CORNER / z(),
+                cursor: c() === 'nw' || c() === 'se' ? 'nwse-resize' : 'nesw-resize',
+              }}
+              accessibilityLabel={tr('graph.frame_size', { title: f().title })}
+              testID={`graph-frame-size-${c()}-${f().id}`}
+            >
+              <View class="absolute rounded-(--radius-xs) bg-background" style={{ left: 2 / z(), top: 2 / z(), right: 2 / z(), bottom: 2 / z() }} />
+            </View>
+          )}
+        </Each>
+      </If>
     </View>
   );
 }

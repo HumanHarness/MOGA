@@ -20,7 +20,7 @@ import type { Frame } from '../../core/node-places.ts';
 import type { TsxEl } from '../../core/tsx-tree.ts';
 import { scoped } from '../scope';
 import { COMP, controls, drag, gestureNow, graphSaid, Surface, viewCtl, ZOOM_MAX, ZOOM_MIN, type ViewCtl, type XY } from './graph-surface';
-import { FRAME_HEAD, FrameView, frameDrafts } from './graph-frame';
+import { FRAME_HEAD, FrameView, frameDrafts, framePicked } from './graph-frame';
 import { Button, IconButton } from '../ui/button';
 import { dragCursor } from '../ui/cursors';
 import { Icon } from '../ui/icon';
@@ -33,6 +33,7 @@ import {
   HEAD_H,
   layerGraph,
   placesFor,
+  listStep,
   portAt,
   ROW_H,
   type Box,
@@ -233,8 +234,9 @@ function addFrame(layer: TsxEl, ctl: ViewCtl) {
   );
   const b = g.boxes.find((x) => x.id === pickedNode(tsxPick()));
   const fr: Frame = b
-    ? { id, x: b.x - 16, y: b.y - FRAME_HEAD - 8, w: BOX_W + 32, h: boxHeight(b) + FRAME_HEAD + 24, title: tr('graph.frame_title') }
-    : { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24, w: 320, h: 200, title: tr('graph.frame_title') };
+    ? { id, x: b.x - 20, y: b.y - 20, w: BOX_W + 40, h: boxHeight(b) + 40, title: tr('graph.frame_title') }
+    : { id, x: ctl.pan().x / ctl.zoom() + 24, y: ctl.pan().y / ctl.zoom() + 24 + FRAME_HEAD, w: 320, h: 200, title: tr('graph.frame_title') };
+  framePicked.set(`${layer.id}/${id}`);
   void placeTsx(layer.id, { at: unplaced(layer), frame: { add: { ...fr, x: Math.max(0, fr.x), y: Math.max(0, fr.y) } } });
 }
 
@@ -247,8 +249,7 @@ function targetAt(boxes: Box[], from: string, at: XY): Target {
     if (b.id === from || at.x < b.x - DOT_HIT || at.x > b.x + BOX_W || at.y < b.y || at.y > b.y + boxHeight(b)) continue;
     for (const p of b.ports) {
       if (p.through) continue;
-      const rows = b.tag === 'Draw' && p.name === 'in' && p.refs.length ? p.refs : [undefined];
-      for (const r of rows) if (Math.abs(portAt(b, p.name, r).y - at.y) <= ROW_H / 2) return { node: b.id, port: p.name };
+      if (Math.abs(portAt(b, p.name).y - at.y) <= ROW_H / 2) return { node: b.id, port: p.name };
     }
     return { node: b.id, port: 'in' };
   }
@@ -312,6 +313,7 @@ function LayerView(props: { layer: TsxEl; ctl: ViewCtl }) {
         onPress={(at) => {
           const w = nearestWire(curves(), at.x, at.y);
           graphSaid.set(null);
+          framePicked.set(null);
           pickTsx(w ? { kind: 'wire', layer: id(), from: w.wire.from, to: w.wire.to, port: w.wire.port } : { kind: 'layer', layer: id() });
         }}
       >
@@ -392,9 +394,9 @@ function NodeBox(props: {
       ? 'bg-tertiary-container'
       : props.picked || props.mark === 'from'
         ? 'bg-primary-container'
-        : b().fixed
-          ? 'bg-surface-container-highest'
-          : 'bg-surface-container-high';
+        : b().out && !b().fixed
+          ? `bg-label-${TYPE_LABEL[b().out!]}/25`
+          : 'bg-surface-container-highest';
   const ink = () =>
     props.mark === 'takes' ? 'text-on-tertiary-container' : props.picked || props.mark === 'from' ? 'text-on-primary-container' : 'text-foreground';
   const adapter = () =>
@@ -439,7 +441,7 @@ function NodeBox(props: {
   });
   return (
     <View
-      class="absolute rounded-(--radius-lg) bg-surface-container"
+      class={`absolute rounded-(--radius-sm) bg-surface-container ${props.picked ? 'shadow-lg' : 'shadow-sm'}`}
       style={{ left: b().x, top: b().y, width: BOX_W, height: boxHeight(b()), opacity: props.mark === 'refuses' ? 0.4 : 1 }}
       testID={`graph-box-${b().id}${props.mark ? `-${props.mark}` : ''}`}
     >
@@ -448,11 +450,12 @@ function NodeBox(props: {
         onPress={() => {
           if (move.moved()) return;
           graphSaid.set(null);
+          framePicked.set(null);
           pickTsx({ kind: 'node', layer: layer(), node: b().id });
           reveal(layer(), b().id);
         }}
         accessibilityLabel={`${b().tag} ${b().id}${stateWord(b().state)}`}
-        class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) px-(--space-3) ${head()}`}
+        class={`flex-row items-center gap-(--space-2) rounded-t-(--radius-sm) px-(--space-3) ${head()}`}
         style={{ height: HEAD_H, cursor: dragCursor(gestureNow() === 'moving') }}
         testID={`graph-node-${b().id}${props.picked ? '-picked' : ''}`}
       >
@@ -476,27 +479,32 @@ function NodeBox(props: {
         />
       </If>
       <Each of={b().ports} key={(p) => p.name}>
-        {(p) => (
-          <Each of={b().tag === 'Draw' && p().name === 'in' && p().refs.length ? p().refs : [null]} key={(r) => r ?? ''}>
-            {(r) => {
-              const y = () => portAt(b(), p().name, r() ?? undefined).y - b().y;
-              return (
-                <>
-                  <PortDot type={p().type} side="in" y={y()} id={`graph-in-${b().id}-${p().name}${r() ? `-${r()}` : ''}`} />
+        {(p) => {
+          const y = () => portAt(b(), p().name).y - b().y;
+          const many = () => p().refs.length > 1;
+          return (
+            <>
+              <PortDot type={p().type} side="in" y={y()} tall={many() ? p().refs.length : 1} id={`graph-in-${b().id}-${p().name}`} />
+              <View
+                class="absolute flex-row items-center gap-(--space-2) px-(--space-3)"
+                style={{ left: 0, top: y() - ROW_H / 2, width: BOX_W, height: ROW_H, pointerEvents: 'none' }}
+              >
+                <Text class={`${SMALL} text-muted-foreground`}>{p().name}</Text>
+                <If when={many()}>
                   <View
-                    class="absolute flex-row items-center gap-(--space-2) px-(--space-3)"
-                    style={{ left: 0, top: y() - ROW_H / 2, width: BOX_W, height: ROW_H, pointerEvents: 'none' }}
+                    class="h-4 min-w-4 items-center justify-center rounded-(--radius-full) bg-surface-container-highest px-(--space-1)"
+                    testID={`graph-count-${b().id}-${p().name}`}
                   >
-                    <Text class={`${SMALL} tabular-nums text-muted-foreground`}>{b().tag === 'Draw' && r() ? `${p().refs.indexOf(r()!) + 1}` : p().name}</Text>
-                    <Text class={`flex-1 truncate text-right ${SMALL} tabular-nums ${p().through ? 'italic text-muted-foreground' : 'text-foreground'}`}>
-                      {r() ?? (p().refs.length ? p().refs.join(' · ') : tr('graph.unlinked'))}
-                    </Text>
+                    <Text class={`${SMALL} tabular-nums text-muted-foreground`}>{p().refs.length}</Text>
                   </View>
-                </>
-              );
-            }}
-          </Each>
-        )}
+                </If>
+                <Text class={`flex-1 truncate text-right ${SMALL} tabular-nums ${p().through ? 'italic text-muted-foreground' : 'text-foreground'}`}>
+                  {p().refs.length ? p().refs.join(' · ') : tr('graph.unlinked')}
+                </Text>
+              </View>
+            </>
+          );
+        }}
       </Each>
       <Each of={b().values} key={(v) => v.name}>
         {(v, i) => (
@@ -526,12 +534,26 @@ function shortSource(src: string) {
   return inner;
 }
 
-function PortDot(props: { type: PortType | null; side: 'in' | 'out'; y: number; id: string }) {
+/** A port: its colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square, Points a
+ * pill), so a type reads without colour too. A port that takes a list is as tall as the wires it takes. */
+function PortDot(props: { type: PortType | null; side: 'in' | 'out'; y: number; id: string; tall?: number }) {
   const bg = () => (props.type ? `bg-label-${TYPE_LABEL[props.type]}` : 'bg-muted-foreground');
+  const t = () => props.type;
+  const h = () => (props.tall && props.tall > 1 ? Math.min(ROW_H - 4, DOT + (props.tall - 1) * listStep(props.tall)) : t() === 'Points' ? DOT - 4 : DOT);
+  const w = () => (t() === 'Points' ? DOT + 4 : t() === 'Vector' ? DOT - 2 : DOT);
+  const round = () =>
+    t() === 'Path' || t() === 'Points' || (props.tall ?? 1) > 1 ? 'rounded-(--radius-full)' : t() === 'Pixel' ? 'rounded-(--radius-xs)' : '';
   return (
     <View
-      class={`absolute rounded-(--radius-full) ${bg()}`}
-      style={{ left: props.side === 'in' ? -DOT / 2 : BOX_W - DOT / 2, top: props.y - DOT / 2, width: DOT, height: DOT, pointerEvents: 'none' }}
+      class={`absolute ${round()} ${bg()}`}
+      style={{
+        left: (props.side === 'in' ? 0 : BOX_W) - w() / 2,
+        top: props.y - h() / 2,
+        width: w(),
+        height: h(),
+        pointerEvents: 'none',
+        transform: t() === 'Vector' && (props.tall ?? 1) <= 1 ? [{ rotate: '45deg' }] : [],
+      }}
       accessibilityLabel={props.type ?? ''}
       testID={props.id}
     />

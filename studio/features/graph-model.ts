@@ -144,24 +144,22 @@ function placeRest(g: Graph, boxes: Box[]) {
   }
 }
 
-/** Where a wire ends on its box: the output at the header's right, an input at its port's row on the left. Draw's `in`
- * has a row per node it lists, so each of its wires ends at its own. */
+/** Where a wire ends on its box: the output at the header's right, an input at its port's row on the left. A port
+ * that takes a list (Draw's `in`) is one row with a count; its wires end spread down the port in the list's order, so
+ * the stacking reads from the wires. */
 export function portAt(b: Box, port: string | null, ref?: string): { x: number; y: number } {
   if (port === null) return { x: b.x + BOX_W, y: b.y + HEAD_H / 2 };
-  let row = 0;
-  for (const p of b.ports) {
-    if (p.name === port) {
-      const i = b.tag === 'Draw' && ref !== undefined ? Math.max(0, p.refs.indexOf(ref)) : 0;
-      return { x: b.x, y: b.y + HEAD_H + (row + i) * ROW_H + ROW_H / 2 };
-    }
-    row += rowsOf(b, p);
-  }
-  return { x: b.x, y: b.y + HEAD_H / 2 };
+  const row = b.ports.findIndex((p) => p.name === port);
+  if (row < 0) return { x: b.x, y: b.y + HEAD_H / 2 };
+  const p = b.ports[row]!;
+  const i = ref === undefined ? -1 : p.refs.indexOf(ref);
+  const spread = i < 0 || p.refs.length < 2 ? 0 : (i - (p.refs.length - 1) / 2) * listStep(p.refs.length);
+  return { x: b.x, y: b.y + HEAD_H + row * ROW_H + ROW_H / 2 + spread };
 }
-/** The rows a port takes: one, or Draw's list one per node. */
-const rowsOf = (b: Box, p: Port) => (b.tag === 'Draw' && p.name === 'in' ? Math.max(1, p.refs.length) : 1);
+/** How far apart a list port's wires end: a few points, closer as the list grows, all within the row. */
+export const listStep = (n: number) => Math.min(6, (ROW_H - 8) / Math.max(1, n - 1));
 /** A box's height: its header, its ports, its values. */
-export const boxHeight = (b: Box) => HEAD_H + (b.ports.reduce((n, p) => n + rowsOf(b, p), 0) + b.values.length) * ROW_H + 6;
+export const boxHeight = (b: Box) => HEAD_H + (b.ports.length + b.values.length) * ROW_H + 6;
 
 /** The size the boxes and frames take, with room around them. */
 export function extent(boxes: { x: number; y: number; h: number }[], frames: { x: number; y: number; w: number; h: number }[] = []) {

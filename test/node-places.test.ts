@@ -138,7 +138,17 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         }
         default: {
           const fr = pick(f.layers[layer.id]!.frames);
-          if (fr) f = editFrame(f, layer.id, pick([{ resize: fr.id, w: r() * 500, h: r() * 400 }, { rename: fr.id, title: '改名' }, { remove: fr.id }])!);
+          if (fr)
+            f = editFrame(
+              f,
+              layer.id,
+              pick([
+                { resize: fr.id, w: r() * 500, h: r() * 400 },
+                { resize: fr.id, w: r() * 500, h: r() * 400, x: r() * 300, y: r() * 300 },
+                { rename: fr.id, title: '改名' },
+                { remove: fr.id },
+              ])!,
+            );
         }
       }
       if (w) {

@@ -77,7 +77,7 @@ export const TSX_OPERATIONS: Operation[] = [
         frame: {
           type: 'object',
           description:
-            'One frame edit: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h}, {rename: id, title} or {remove: id}',
+            'One frame edit: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h, x?, y?} (x, y: its new top left, when sized from the top or the left), {rename: id, title} or {remove: id}',
         },
       },
     },

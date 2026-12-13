@@ -119,11 +119,11 @@ box it is about, and laying out puts the note above them. Where a note sits is k
 ## Groups in the TSX
 
 Decided 2026-12-14 by VeReach: a group is written in the TSX too, like a note, so an agent reads and writes groups
-directly. `<Group id="badge-shape" title="徽章形状" of={[ref("ring"), ref("hole")]} />` is its own element; it does not
+directly. `<Frame id="badge-shape" title="徽章形状" of={[ref("ring"), ref("hole")]} />` (`Group` is taken: it is the engine's drawn group) is its own element; it does not
 wrap the elements it groups, so it changes neither their nesting nor what is drawn, and nothing can refer to it. A
 group in a layer groups that layer's elements; one at the composition's top groups layers. Rename and delete keep `of`
 in step. A new group is written just above the first element it groups. Where it sits and how big it is stay in
-`<name>.graph.json`, keyed by the group's id.
+`<name>.graph.json`, keyed by the frame's id.
 
 ## Presets: a layer's graph to reuse and share
 

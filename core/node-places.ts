@@ -40,7 +40,8 @@ export function inside(p: LayerPlaces, fr: Frame): string[] {
 export type FrameEdit =
   | { add: Frame }
   | { move: string; dx: number; dy: number }
-  | { resize: string; w: number; h: number }
+  /** sized from any corner: `x`, `y` move its top left too (the boxes in it stay where they are) */
+  | { resize: string; w: number; h: number; x?: number; y?: number }
   | { rename: string; title: string }
   | { remove: string };
 export function editFrame(f: GraphFile, layer: string, e: FrameEdit): GraphFile {
@@ -59,7 +60,10 @@ export function editFrame(f: GraphFile, layer: string, e: FrameEdit): GraphFile 
     const moved = { ...fr, x: fr.x + Math.round(e.dx), y: fr.y + Math.round(e.dy) };
     return withPlaces(f, layer, { nodes, frames: p.frames.map((x) => (x.id === id ? moved : x)) });
   }
-  const changed = 'resize' in e ? { ...fr, w: Math.max(80, Math.round(e.w)), h: Math.max(60, Math.round(e.h)) } : { ...fr, title: e.title };
+  const changed =
+    'resize' in e
+      ? { ...fr, x: Math.round(e.x ?? fr.x), y: Math.round(e.y ?? fr.y), w: Math.max(80, Math.round(e.w)), h: Math.max(60, Math.round(e.h)) }
+      : { ...fr, title: e.title };
   return withPlaces(f, layer, { ...p, frames: p.frames.map((x) => (x.id === id ? changed : x)) });
 }
 

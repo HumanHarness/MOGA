@@ -11,7 +11,7 @@ import path from 'node:path';
 import { parseTsx } from '../ops/tsx-parse.ts';
 import { refsOf } from '../core/node-edits.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
-import { boxHeight, BOX_W, compGraph, compLayers, layerGraph, outType, portAt } from '../studio/features/graph-model.ts';
+import { boxHeight, BOX_W, compGraph, compLayers, layerGraph, outType, portAt, ROW_H } from '../studio/features/graph-model.ts';
 import { shownPick } from '../studio/features/tsx-pick.ts';
 
 const DIR = path.join(import.meta.dirname, '../engine/fixture/source');
@@ -44,7 +44,7 @@ test('every fixture: each wire ends on two boxes of its layer, and each referenc
   assert.ok(wires > 20, `wires: ${wires}`);
 });
 
-test("Draw's list is a row per node, in stacking order, each wire ending on its own row", () => {
+test("Draw's list is one port with a count, its wires ending down the port in stacking order", () => {
   const layers = layersIn(fixtures.find((f) => f.name === 'layers.tsx')!.tree.root);
   const g = layerGraph(
     layers.find((l) => l.id === 'badge')!,
@@ -53,7 +53,8 @@ test("Draw's list is a row per node, in stacking order, each wire ending on its 
   const draw = g.boxes.find((b) => b.tag === 'Draw')!;
   assert.deepEqual(draw.ports[0]!.refs, ['donut', 'bar', 'spark']);
   const ys = ['donut', 'bar', 'spark'].map((r) => portAt(draw, 'in', r).y);
-  assert.ok(ys[0]! < ys[1]! && ys[1]! < ys[2]!, `rows ${ys}`);
+  assert.ok(ys[0]! < ys[1]! && ys[1]! < ys[2]!, `ends ${ys}`);
+  assert.ok(ys[2]! - ys[0]! < ROW_H, `one row: ${ys}`);
   assert.equal(g.boxes.find((b) => b.id === 'ring')!.out, 'Path');
 });
 

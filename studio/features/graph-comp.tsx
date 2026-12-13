@@ -221,7 +221,7 @@ function Choice(props: { from: string; to: string; at: XY }) {
             onPress={() => void pick(x().attr)}
             disabled={'why' in x().ask}
             accessibilityLabel={tr(`graph.comp_set_${x().attr}`, { from: props.from, to: props.to })}
-            class="rounded-(--radius-md) px-(--space-3) py-(--space-2) hover:bg-accent"
+            class="rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
             testID={`graph-comp-set-${x().attr}`}
           >
             <Text class={`${LABEL} ${'why' in x().ask ? 'text-muted-foreground' : 'text-foreground'}`}>
@@ -238,7 +238,7 @@ function Choice(props: { from: string; to: string; at: XY }) {
       <Press
         onPress={() => choosing.set(null)}
         accessibilityLabel={tr('graph.comp_cancel')}
-        class="rounded-(--radius-md) px-(--space-3) py-(--space-2) hover:bg-accent"
+        class="rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
         testID="graph-comp-cancel"
       >
         <Text class={`${LABEL} text-muted-foreground`}>{tr('graph.comp_cancel')}</Text>

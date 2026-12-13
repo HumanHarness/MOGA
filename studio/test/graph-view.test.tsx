@@ -65,7 +65,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`graph-comp-${colorScheme}`));
 
     // a layer's box opens its graph (here from the tab column, whose press picks in the graph as well): a box per node,
-    // Draw's stacking a row each, a wire per reference
+    // Draw's stacking one port with a count, a wire per reference
     await app.press('id:tsx-layer-badge');
     await app.waitFor('id:graph-box-donut');
     await app.screenshot(out(`graph-layer-${colorScheme}`));
@@ -76,7 +76,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.accessibility('id:graph-out-hole')?.name).toBe('Path');
     expect(app.accessibility('id:graph-out-bar')?.name).toBe('Vector');
     expect(app.accessibility('id:graph-out-badge-draw')?.name).toBe('Pixel');
-    expect(app.shows('id:graph-in-badge-draw-in-spark')).toBe(true);
+    expect(app.shows('id:graph-in-badge-draw-in')).toBe(true);
+    expect(app.shows('id:graph-count-badge-draw-in')).toBe(true);
     expect(app.accessibility('id:graph-node-hole')?.name).toContain('被使用');
     expect(app.accessibility('id:tsx-layer-badge')?.selected).toBe(true);
     await app.screenshot(out(`graph-layer-${colorScheme}`));
