@@ -48,6 +48,9 @@ fn one() -> f64 {
 fn two() -> f64 {
     2.0
 }
+fn thirty() -> f64 {
+    30.0
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -255,6 +258,21 @@ pub enum Item {
         stroke: Option<String>,
         #[serde(default = "two")]
         stroke_width: f64,
+    },
+    /// A web page drawn by an outside renderer (`crate::outside`) in a w × h box: `src` (an http(s) URL, or an .html
+    /// file relative to the project's folder) at `t` seconds into the element's own time, its clock stepping at `fps`,
+    /// `params` its `param:<name>` values at that time.
+    Outside {
+        place: Place,
+        w: f64,
+        h: f64,
+        src: String,
+        #[serde(default)]
+        t: f64,
+        #[serde(default = "thirty")]
+        fps: f64,
+        #[serde(default)]
+        params: Vec<(String, f64)>,
     },
     /// Everything up to the matching `pop` is drawn through `matrix` (a, b, c, d, e, f as in CSS `matrix()`), at
     /// `opacity`, and inside the `clip` box (w, h in the pushed space) when there is one: a camera, a group, a nested

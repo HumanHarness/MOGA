@@ -10,6 +10,11 @@ description = "Prototype: MOGA's frames drawn by its own wgpu pipelines, nativel
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[features]
+# the outside renderer (src/outside/cef.rs): an offscreen Chromium (CEF) draws <Html> pages, macOS only for now.
+# Needs CEF on disk: CEF_PATH names a cef-rs layout (see engine/README.md), and cmake + ninja to build its wrapper.
+cef = ["dep:cef"]
+
 [dependencies]
 # wgpu 29: the version nsh-gpu 0.9 draws its GPU views with, so the engine can share the Studio's device
 wgpu = "29"
@@ -53,7 +58,7 @@ objc2-metal = { version = "0.3", default-features = false, features = [
   "MTLResource",
   "MTLTypes",
 ] }
-objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-foundation", "IOSurfaceRef", "IOSurfaceTypes"] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-foundation", "IOSurfaceRef", "IOSurfaceTypes", "libc"] }
 objc2-video-toolbox = { version = "0.3", default-features = false, features = [
   "std",
   "objc2-core-media",
@@ -125,6 +130,8 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
   "objc2-core-graphics",
 ] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace"] }
+# the outside renderer's browser (feature `cef`): its version names the CEF build it binds (+158.0.7)
+cef = { version = "=158.1.1", optional = true }
 
 # video decoding through Media Foundation (Windows): the system's decoders, hardware ones included
 [target.'cfg(windows)'.dependencies]

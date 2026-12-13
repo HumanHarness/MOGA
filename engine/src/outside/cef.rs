@@ -1,0 +1,782 @@
+//! The outside renderer on macOS: an offscreen Chromium (CEF, the `cef` crate) per page, its frames handed to wgpu as
+//! IOSurfaces (CEF's shared textures), with no CPU copy of the picture.
+//!
+//! The page's clock is virtual: a shim, run in the page before its own scripts, makes requestAnimationFrame, timers,
+//! `performance.now`, `Date` and `Math.random` follow frames the engine sets (`window.__moga.goto(n, fps)`): the page
+//! steps from its frame to frame n by 1/fps, each step running what was due. Going back in time reloads the page and
+//! steps again. Frames come only when the engine sends a begin-frame (CEF's external begin frames).
+//!
+//! Each picture carries the frame it shows: 16 cells under the page (the viewport is [`MARKER`] CSS pixels taller
+//! than the element) hold frame + 1 in binary. A paint is used only when its marker is the frame asked for, so a page
+//! that is late, skips a frame or repeats one is seen: a preview keeps its texture ([`Got::Stale`]), an export is an
+//! error.
+//!
+//! Pacing, measured on an M2 Pro (docs/decisions/gpu-engine.md#browser-content): a begin-frame sent less than about
+//! 4 ms after the last paint is often dropped, so the renderer waits [`GAP`] after a paint and sends again when no
+//! paint came within [`RESEND`].
+//!
+//! CEF runs in this process: [`subprocess`] must be the first thing `main` does, since CEF starts its GPU and renderer
+//! processes as this executable again. The framework is found at `$MOGA_CEF_PATH`, `$CEF_PATH`, or the CEF_PATH the
+//! engine was built with.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc as StdRc;
+use std::time::{Duration, Instant};
+
+use cef::rc::Rc;
+use cef::*;
+use objc2_metal::{
+    MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType,
+    MTLTextureUsage,
+};
+
+use super::{Got, Mode, OutsideRenderer, Request};
+
+/// CSS pixels under the page that hold the frame marker.
+pub const MARKER: u32 = 4;
+/// The wait after a paint before the next begin-frame.
+pub const GAP: Duration = Duration::from_millis(4);
+/// How long a begin-frame may go unanswered before another is sent.
+pub const RESEND: Duration = Duration::from_millis(20);
+/// How long an export waits for one frame before it gives up.
+pub const EXPORT_LIMIT: Duration = Duration::from_secs(30);
+
+/// The virtual clock, run in each page's main frame before its scripts.
+pub const SHIM: &str = r#"(() => {
+  if (window.__moga) return;
+  const EPOCH = Date.UTC(2026, 0, 1);
+  let now = 0, frame = -1, target = -1, step = 1000 / 30, seed = 1, ready = false;
+  Math.random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const realRAF = window.requestAnimationFrame.bind(window);
+  performance.now = () => now;
+  const RealDate = Date;
+  window.Date = class extends RealDate {
+    constructor(...a) { a.length ? super(...a) : super(EPOCH + now); }
+    static now() { return EPOCH + now; }
+  };
+  let queue = [], timers = [], nextId = 1;
+  window.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
+  window.cancelAnimationFrame = () => {};
+  const timer = (repeat) => (fn, ms, ...args) => {
+    const id = nextId++;
+    timers.push({ id, due: now + Math.max(0, +ms || 0), every: repeat ? Math.max(1, +ms || 0) : 0, fn, args });
+    return id;
+  };
+  const clear = (id) => { timers = timers.filter((t) => t.id !== id); };
+  window.setTimeout = timer(false); window.setInterval = timer(true);
+  window.clearTimeout = clear; window.clearInterval = clear;
+  const runTimers = () => {
+    for (;;) {
+      const due = timers.filter((t) => t.due <= now).sort((a, b) => a.due - b.due || a.id - b.id)[0];
+      if (!due) return;
+      if (due.every) due.due += due.every; else clear(due.id);
+      if (typeof due.fn === 'function') due.fn(...due.args);
+    }
+  };
+  const advance = () => {
+    frame++;
+    if (frame > 0) {
+      now = frame * step;
+      runTimers();
+      const cbs = queue; queue = [];
+      for (const cb of cbs) cb(now);
+    }
+    for (const a of document.getAnimations()) { a.pause(); a.currentTime = now; }
+  };
+  let cells = null;
+  const mark = (v) => {
+    if (!cells) {
+      if (!document.body) return;
+      const m = document.createElement('div');
+      m.style.cssText = 'position:fixed;left:0;bottom:0;width:64px;height:4px;z-index:2147483647;display:flex;pointer-events:none';
+      cells = [];
+      for (let i = 0; i < 16; i++) {
+        const c = document.createElement('div');
+        c.style.cssText = 'width:4px;height:4px;flex:none';
+        m.appendChild(c); cells.push(c);
+      }
+      document.documentElement.appendChild(m);
+    }
+    for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
+  };
+  window.__moga = { goto(n, fps) { if (fps > 0) step = 1000 / fps; target = n; }, frame: () => frame };
+  const tick = () => {
+    if (ready) { while (frame < target) advance(); }
+    mark(ready ? frame + 1 : 0);
+    realRAF(tick);
+  };
+  realRAF(tick);
+  document.fonts.ready.then(() => { ready = true; });
+})();"#;
+
+/// Runs this process as one of CEF's own (GPU, renderer, utility) when it was started as one, and returns its exit
+/// code: `main` exits with it. `None` in the engine's own process.
+pub fn subprocess() -> Option<i32> {
+    if !std::env::args().any(|a| a.starts_with("--type=")) {
+        return None;
+    }
+    if let Err(e) = load() {
+        eprintln!("moga-gpu (cef subprocess): {e}");
+        return Some(1);
+    }
+    let args = cef::args::Args::new();
+    let mut app = MogaApp::new(());
+    Some(execute_process(
+        Some(args.as_main_args()),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    ))
+}
+
+/// The framework folder: `$MOGA_CEF_PATH`, `$CEF_PATH` or the engine's build-time CEF_PATH, each a cef-rs layout
+/// holding `Chromium Embedded Framework.framework`.
+fn framework() -> Result<PathBuf, String> {
+    let root = std::env::var("MOGA_CEF_PATH")
+        .ok()
+        .or_else(|| std::env::var("CEF_PATH").ok())
+        .or_else(|| option_env!("CEF_PATH").map(String::from))
+        .ok_or("no CEF: set CEF_PATH to its folder (engine/README.md)")?;
+    let fw = Path::new(&root).join("Chromium Embedded Framework.framework");
+    if fw.join("Chromium Embedded Framework").exists() {
+        Ok(fw)
+    } else {
+        Err(format!("no CEF framework in {root}"))
+    }
+}
+
+fn load() -> Result<PathBuf, String> {
+    let fw = framework()?;
+    let lib = std::ffi::CString::new(
+        fw.join("Chromium Embedded Framework")
+            .to_string_lossy()
+            .as_bytes(),
+    )
+    .map_err(|e| e.to_string())?;
+    // SAFETY: a NUL-terminated path that lives through the call
+    if load_library(Some(unsafe { &*lib.as_ptr() })) != 1 {
+        return Err(format!("CEF did not load from {}", fw.display()));
+    }
+    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
+    Ok(fw)
+}
+
+wrap_render_process_handler! {
+    struct ShimHandler { _x: (), }
+    impl RenderProcessHandler {
+        fn on_context_created(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+            let (Some(frame), Some(context)) = (frame, context) else { return };
+            if frame.is_main() != 1 {
+                return;
+            }
+            let (mut ret, mut exc) = (None, None);
+            context.eval(Some(&SHIM.into()), Some(&"moga:clock".into()), 1, Some(&mut ret), Some(&mut exc));
+        }
+    }
+}
+
+wrap_app! {
+    struct MogaApp { _x: (), }
+    impl App {
+        fn on_before_command_line_processing(&self, _process_type: Option<&CefStringUtf16>, line: Option<&mut CommandLine>) {
+            let Some(line) = line else { return };
+            for s in ["no-startup-window", "noerrdialogs", "use-mock-keychain", "allow-file-access-from-files", "mute-audio", "hide-crash-restore-bubble"] {
+                line.append_switch(Some(&s.into()));
+            }
+        }
+        fn render_process_handler(&self) -> Option<RenderProcessHandler> {
+            Some(ShimHandler::new(()))
+        }
+    }
+}
+
+/// A frame the engine waits for: the page's marker it must carry and where it goes.
+struct Want {
+    marker: u32,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    target: wgpu::Texture,
+}
+
+/// What the browser's callbacks know of a page, by browser id.
+#[derive(Default)]
+struct PageState {
+    css: [u32; 2],
+    scale: f32,
+    loaded: bool,
+    failed: Option<String>,
+    paints: u64,
+    last_paint: Option<Instant>,
+    /// the marker of the last paint (frame + 1; 0 before the clock runs)
+    marker: u32,
+    want: Option<Want>,
+    done: bool,
+}
+
+thread_local! {
+    static PAGES: RefCell<HashMap<i32, PageState>> = RefCell::new(HashMap::new());
+    static BLIT: RefCell<Option<StdRc<Blit>>> = const { RefCell::new(None) };
+}
+
+/// The pass that copies a page's picture (BGRA, premultiplied) into the engine's texture (RGBA, straight), pixel for
+/// pixel.
+struct Blit {
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl Blit {
+    fn new(device: &wgpu::Device) -> Self {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("moga-gpu outside blit"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+@group(0) @binding(0) var src: texture_2d<f32>;
+struct Origin { at: vec2i, pad: vec2i };
+@group(0) @binding(1) var<uniform> origin: Origin;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  let c = textureLoad(src, vec2i(p.xy) + origin.at, 0);
+  if (c.a <= 0.0) { return vec4f(0.0); }
+  return vec4f(c.rgb / c.a, c.a);
+}"#
+                .into(),
+            ),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("moga-gpu outside blit"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        Blit { pipeline }
+    }
+}
+
+/// The IOSurface as a wgpu texture on `device` (wgpu's Metal backend), as `crate::apple_surface` wraps a pixel buffer.
+///
+/// # Safety
+/// `surface` must be a live IOSurface of `w` × `h` BGRA pixels for as long as the texture is used.
+unsafe fn wrap(
+    device: &wgpu::Device,
+    surface: &objc2_io_surface::IOSurfaceRef,
+    w: u32,
+    h: u32,
+) -> Option<wgpu::Texture> {
+    unsafe {
+        let hal = device.as_hal::<wgpu::hal::api::Metal>()?;
+        let desc = MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+            MTLPixelFormat::BGRA8Unorm,
+            w as usize,
+            h as usize,
+            false,
+        );
+        desc.setUsage(MTLTextureUsage::ShaderRead);
+        desc.setStorageMode(MTLStorageMode::Shared);
+        let mtl = hal
+            .raw_device()
+            .newTextureWithDescriptor_iosurface_plane(&desc, surface, 0)?;
+        let raw = wgpu::hal::metal::Device::texture_from_raw(
+            mtl,
+            wgpu::TextureFormat::Bgra8Unorm,
+            MTLTextureType::Type2D,
+            1,
+            1,
+            wgpu::hal::CopyExtent {
+                width: w,
+                height: h,
+                depth: 1,
+            },
+        );
+        drop(hal);
+        Some(device.create_texture_from_hal::<wgpu::hal::api::Metal>(
+            raw,
+            &wgpu::TextureDescriptor {
+                label: Some("moga-gpu outside iosurface"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Bgra8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+        ))
+    }
+}
+
+/// The frame marker under the page: frame + 1, read from the 16 cells' centres.
+fn read_marker(
+    surface: &objc2_io_surface::IOSurfaceRef,
+    origin: [i32; 2],
+    css_h: u32,
+    scale: f32,
+) -> Option<u32> {
+    use objc2_io_surface::IOSurfaceLockOptions;
+    let y = origin[1] + ((css_h as f32 + MARKER as f32 / 2.0) * scale) as i32;
+    // SAFETY: locked for reading around the reads, which stay inside the surface's rows
+    unsafe {
+        if surface.lock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut()) != 0 {
+            return None;
+        }
+        let (w, h, row) = (
+            surface.width() as i32,
+            surface.height() as i32,
+            surface.bytes_per_row(),
+        );
+        let base = surface.base_address().as_ptr() as *const u8;
+        let mut m = 0u32;
+        let mut ok = y >= 0 && y < h;
+        for i in 0..16 {
+            let x = origin[0] + ((4 * i + 2) as f32 * scale) as i32;
+            ok &= x >= 0 && x < w;
+            if !ok {
+                break;
+            }
+            // BGRA: green is byte 1
+            let g = *base.add(y as usize * row + x as usize * 4 + 1);
+            m = (m << 1) | (g > 127) as u32;
+        }
+        surface.unlock(IOSurfaceLockOptions::ReadOnly, std::ptr::null_mut());
+        ok.then_some(m)
+    }
+}
+
+wrap_render_handler! {
+    struct Paints { _x: (), }
+    impl RenderHandler {
+        fn view_rect(&self, browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            let (Some(b), Some(r)) = (browser, rect) else { return };
+            let css = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.css)).unwrap_or([100, 100]);
+            r.x = 0;
+            r.y = 0;
+            r.width = css[0] as _;
+            r.height = (css[1] + MARKER) as _;
+        }
+        fn screen_info(&self, browser: Option<&mut Browser>, info: Option<&mut ScreenInfo>) -> ::std::os::raw::c_int {
+            let (Some(b), Some(info)) = (browser, info) else { return 0 };
+            info.device_scale_factor = PAGES.with_borrow(|p| p.get(&b.identifier()).map(|s| s.scale)).unwrap_or(1.0);
+            1
+        }
+        fn on_accelerated_paint(&self, browser: Option<&mut Browser>, kind: PaintElementType, _dirty: Option<&[Rect]>, info: Option<&AcceleratedPaintInfo>) {
+            let (Some(b), Some(info)) = (browser, info) else { return };
+            if kind != PaintElementType::default() || info.shared_texture_io_surface.is_null() {
+                return;
+            }
+            // SAFETY: CEF keeps the surface alive for the callback, which is as long as it is used here
+            let surface = unsafe { &*(info.shared_texture_io_surface as *const objc2_io_surface::IOSurfaceRef) };
+            let id = b.identifier();
+            PAGES.with_borrow_mut(|pages| {
+                let Some(page) = pages.get_mut(&id) else { return };
+                page.paints += 1;
+                page.last_paint = Some(Instant::now());
+                let vis = &info.extra.visible_rect;
+                let origin = [vis.x, vis.y];
+                let Some(marker) = read_marker(surface, origin, page.css[1], page.scale) else { return };
+                page.marker = marker;
+                let Some(want) = page.want.as_ref() else { return };
+                if marker != want.marker {
+                    return;
+                }
+                let (w, h) = (info.extra.coded_size.width as u32, info.extra.coded_size.height as u32);
+                // SAFETY: the surface is live for this callback, and the texture is dropped before it returns
+                let Some(src) = (unsafe { wrap(&want.device, surface, w, h) }) else { return };
+                let blit = BLIT.with_borrow_mut(|b| b.get_or_insert_with(|| StdRc::new(Blit::new(&want.device))).clone());
+                let origin_buf = {
+                    use wgpu::util::DeviceExt;
+                    want.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: None,
+                        contents: bytemuck::cast_slice(&[origin[0], origin[1], 0, 0]),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    })
+                };
+                let view = src.create_view(&Default::default());
+                let group = want.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &blit.pipeline.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                        wgpu::BindGroupEntry { binding: 1, resource: origin_buf.as_entire_binding() },
+                    ],
+                });
+                let target = want.target.create_view(&Default::default());
+                let mut enc = want.device.create_command_encoder(&Default::default());
+                {
+                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("moga-gpu outside blit"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &target,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    pass.set_pipeline(&blit.pipeline);
+                    pass.set_bind_group(0, &group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                want.queue.submit([enc.finish()]);
+                // CEF reuses the surface once this returns: the copy must be done by then
+                let _ = want.device.poll(wgpu::PollType::wait_indefinitely());
+                drop(src);
+                page.want = None;
+                page.done = true;
+            });
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct Loads { _x: (), }
+    impl LoadHandler {
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: ::std::os::raw::c_int) {
+            let (Some(b), Some(f)) = (browser, frame) else { return };
+            if f.is_main() == 1 {
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.loaded = true; });
+            }
+        }
+        fn on_load_error(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _code: Errorcode, text: Option<&CefString>, url: Option<&CefString>) {
+            let (Some(b), Some(f)) = (browser, frame) else { return };
+            if f.is_main() == 1 {
+                let why = format!("{} did not load: {}", url.map(|u| u.to_string()).unwrap_or_default(), text.map(|t| t.to_string()).unwrap_or_default());
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.failed = Some(why); });
+            }
+        }
+    }
+}
+
+wrap_client! {
+    struct PageClient { paints: RenderHandler, loads: LoadHandler, }
+    impl Client {
+        fn render_handler(&self) -> Option<RenderHandler> { Some(self.paints.clone()) }
+        fn load_handler(&self) -> Option<LoadHandler> { Some(self.loads.clone()) }
+    }
+}
+
+/// A page the renderer keeps open: its browser and the frame it shows.
+struct Page {
+    browser: Browser,
+    id: i32,
+    /// the frame its clock is at (-1 before it runs)
+    at: i64,
+}
+
+/// The CEF outside renderer: a browser per page (its source, size and scale), kept between frames.
+pub struct Cef {
+    base: PathBuf,
+    cache: PathBuf,
+    pages: HashMap<(String, [u32; 2], u32), Page>,
+}
+
+impl Cef {
+    /// Starts CEF in this process. `base` is the project's folder, which .html sources are found in. Once a process:
+    /// CEF cannot start again after it has shut down.
+    pub fn new(base: impl Into<PathBuf>) -> Result<Self, String> {
+        static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err("CEF runs once a process".into());
+        }
+        let fw = load()?;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let cache = std::env::temp_dir().join(format!("moga-cef-{}", std::process::id()));
+        let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
+        let settings = Settings {
+            windowless_rendering_enabled: 1,
+            external_message_pump: 1,
+            no_sandbox: 1,
+            framework_dir_path: path(&fw),
+            browser_subprocess_path: path(&exe),
+            main_bundle_path: path(exe.parent().unwrap_or(Path::new("."))),
+            root_cache_path: path(&cache),
+            ..Default::default()
+        };
+        let args = cef::args::Args::new();
+        let mut app = MogaApp::new(());
+        if initialize(
+            Some(args.as_main_args()),
+            Some(&settings),
+            Some(&mut app),
+            std::ptr::null_mut(),
+        ) != 1
+        {
+            return Err("CEF did not start".into());
+        }
+        Ok(Cef {
+            base: base.into(),
+            cache,
+            pages: HashMap::new(),
+        })
+    }
+
+    /// The URL of a page source: an http(s) URL as it is, a file of the project's folder (and only of it) as file://.
+    fn url(&self, src: &str) -> Result<String, String> {
+        if src.starts_with("http://") || src.starts_with("https://") {
+            return Ok(src.into());
+        }
+        let base = self
+            .base
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", self.base.display()))?;
+        let file = base
+            .join(src)
+            .canonicalize()
+            .map_err(|e| format!("{src}: {e}"))?;
+        if !file.starts_with(&base) {
+            return Err(format!("{src}: outside the project's folder"));
+        }
+        let mut url = String::from("file://");
+        for b in file.to_string_lossy().bytes() {
+            match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                    url.push(b as char)
+                }
+                _ => url.push_str(&format!("%{b:02X}")),
+            }
+        }
+        Ok(url)
+    }
+
+    fn open(
+        &mut self,
+        src: &str,
+        css: [u32; 2],
+        scale: f32,
+    ) -> Result<(String, [u32; 2], u32), String> {
+        let key = (src.to_string(), css, scale.to_bits());
+        if self.pages.contains_key(&key) {
+            return Ok(key);
+        }
+        let url = self.url(src)?;
+        let info = WindowInfo {
+            windowless_rendering_enabled: 1,
+            shared_texture_enabled: 1,
+            external_begin_frame_enabled: 1,
+            ..Default::default()
+        };
+        let settings = BrowserSettings {
+            windowless_frame_rate: 60,
+            // transparent where the page draws nothing
+            background_color: 0,
+            ..Default::default()
+        };
+        let mut client = PageClient::new(Paints::new(()), Loads::new(()));
+        // the page's size must be known before CEF first asks for it: held under a placeholder id until the
+        // browser has one
+        PAGES.with_borrow_mut(|p| {
+            p.insert(
+                0,
+                PageState {
+                    css,
+                    scale,
+                    ..Default::default()
+                },
+            )
+        });
+        let browser = browser_host_create_browser_sync(
+            Some(&info),
+            Some(&mut client),
+            Some(&url.as_str().into()),
+            Some(&settings),
+            None,
+            None,
+        )
+        .ok_or_else(|| format!("{src}: CEF made no browser"))?;
+        let id = browser.identifier();
+        PAGES.with_borrow_mut(|p| {
+            let state = p.remove(&0).unwrap_or_default();
+            p.insert(id, state);
+        });
+        if let Some(host) = browser.host() {
+            host.was_resized();
+        }
+        self.pages.insert(
+            key.clone(),
+            Page {
+                browser,
+                id,
+                at: -1,
+            },
+        );
+        Ok(key)
+    }
+
+    fn wait_loaded(id: i32, limit: Duration) -> Result<(), String> {
+        let start = Instant::now();
+        loop {
+            let (loaded, failed) = PAGES.with_borrow(|p| {
+                p.get(&id)
+                    .map(|s| (s.loaded, s.failed.clone()))
+                    .unwrap_or((false, None))
+            });
+            if let Some(why) = failed {
+                return Err(why);
+            }
+            if loaded {
+                return Ok(());
+            }
+            if start.elapsed() > limit {
+                return Err("the page did not load".into());
+            }
+            do_message_loop_work();
+        }
+    }
+
+    /// Pumps CEF for `d`.
+    fn pump(d: Duration) {
+        let start = Instant::now();
+        while start.elapsed() < d {
+            do_message_loop_work();
+        }
+    }
+}
+
+impl OutsideRenderer for Cef {
+    fn frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        request: &Request,
+        target: &wgpu::Texture,
+    ) -> Result<Got, String> {
+        let start = Instant::now();
+        let fps = if request.fps > 0.0 { request.fps } else { 30.0 };
+        let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
+        let key = self.open(request.src, request.css, request.scale)?;
+        let page = self.pages.get_mut(&key).unwrap();
+        let id = page.id;
+        // an earlier frame than the clock is at: the page starts again
+        if n < page.at {
+            PAGES.with_borrow_mut(|p| {
+                if let Some(s) = p.get_mut(&id) {
+                    s.loaded = false;
+                    s.marker = 0;
+                }
+            });
+            page.browser.reload();
+            page.at = -1;
+        }
+        Self::wait_loaded(id, Duration::from_secs(20))?;
+        let host = page.browser.host().ok_or("the page has no host")?;
+        if let Some(frame) = page.browser.main_frame() {
+            frame.execute_java_script(
+                Some(
+                    &format!("window.__moga && window.__moga.goto({n}, {fps})")
+                        .as_str()
+                        .into(),
+                ),
+                Some(&"".into()),
+                0,
+            );
+        }
+        let marker = (n + 1) as u32;
+        PAGES.with_borrow_mut(|p| {
+            if let Some(s) = p.get_mut(&id) {
+                s.done = false;
+                s.want = Some(Want {
+                    marker,
+                    device: device.clone(),
+                    queue: queue.clone(),
+                    target: target.clone(),
+                });
+            }
+        });
+        // the same frame again changes nothing in the page: a repaint is asked for
+        let again = page.at == n;
+        let result = loop {
+            let (done, last, seen) = PAGES.with_borrow(|p| {
+                p.get(&id)
+                    .map(|s| (s.done, s.last_paint, s.marker))
+                    .unwrap_or((false, None, 0))
+            });
+            if done {
+                page.at = n;
+                break Ok(Got::Fresh);
+            }
+            if seen > marker {
+                break Err(format!(
+                    "the page went past frame {n} (it shows frame {})",
+                    seen as i64 - 1
+                ));
+            }
+            match request.mode {
+                Mode::Preview { budget } if start.elapsed() > budget => break Ok(Got::Stale),
+                Mode::Export if start.elapsed() > EXPORT_LIMIT => {
+                    break Err(format!(
+                        "the page did not reach frame {n} (it shows frame {})",
+                        seen as i64 - 1
+                    ));
+                }
+                _ => {}
+            }
+            // a begin-frame too soon after the last paint is dropped
+            if let Some(last) = last {
+                let since = last.elapsed();
+                if since < GAP {
+                    Self::pump(GAP - since);
+                }
+            }
+            if again {
+                host.invalidate(PaintElementType::default());
+            }
+            let before = PAGES.with_borrow(|p| p.get(&id).map(|s| s.paints).unwrap_or(0));
+            host.send_external_begin_frame();
+            let sent = Instant::now();
+            while sent.elapsed() < RESEND {
+                do_message_loop_work();
+                let (paints, done) = PAGES
+                    .with_borrow(|p| p.get(&id).map(|s| (s.paints, s.done)).unwrap_or((0, false)));
+                if done || paints > before {
+                    break;
+                }
+            }
+        };
+        PAGES.with_borrow_mut(|p| {
+            if let Some(s) = p.get_mut(&id) {
+                s.want = None;
+            }
+        });
+        result
+    }
+}
+
+impl Drop for Cef {
+    fn drop(&mut self) {
+        for page in self.pages.values() {
+            if let Some(host) = page.browser.host() {
+                host.close_browser(1);
+            }
+        }
+        Self::pump(Duration::from_millis(100));
+        self.pages.clear();
+        PAGES.with_borrow_mut(|p| p.clear());
+        BLIT.with_borrow_mut(|b| *b = None);
+        shutdown();
+        let _ = std::fs::remove_dir_all(&self.cache);
+    }
+}

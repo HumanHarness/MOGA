@@ -65,6 +65,20 @@ node engine/web/check.ts --source stdlib.tsx --out engine/out --frames 0,45 --pl
 #   then http://localhost:5190/?source=field.tsx&play
 ```
 
+Pages (`<Html src="page.html">` or an http(s) URL, no baked `frames`): drawn by an offscreen Chromium on macOS, the
+outside renderer (`src/outside/cef.rs`, [decision](../docs/decisions/gpu-engine.md#browser-content)). It needs CEF on
+disk in the layout the `cef` crate wants (`~/code/.cache/cef/<version>/cef_macos_aarch64` on the team Mac, with its
+README), and cmake and ninja to build its wrapper:
+
+```sh
+export CEF_PATH=$HOME/code/.cache/cef/158.0.7+g8900448+chromium-158.0.8127.108/cef_macos_aarch64
+cargo build --release --features cef --manifest-path engine/Cargo.toml
+engine/target/release/moga-gpu --source engine/fixture/outside/film.tsx --outside cef --out engine/out/outside
+cargo test --release --features cef --manifest-path engine/Cargo.toml --test outside_cef -- --ignored
+```
+
+Without `--outside cef` (or the feature) such pages draw nothing, with a note.
+
 Pictures and video: `moga-gpu --media <project>` reads `image` and `video` items' files from the project's folder,
 decoded by this platform's own decoder (AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; `--media-backend ffmpeg` to
 compare). Whether a backend shows the frame a render shows, for every still, forward and seeking:
