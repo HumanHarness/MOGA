@@ -4,6 +4,7 @@
 // nsh test --target web test/preview-tap-play.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const seconds = (v: string | null) => {
   const m = /^(\d+):(\d+(?:\.\d+)?)$/.exec(v ?? '');
@@ -55,6 +56,7 @@ for (const size of SIZES)
 
       // the toolbar open first (C: what the tab shows, at the playhead): the taps leave it as it is
       await app.keyboard.press('c');
+      await openWords(app, 5000);
       await app.waitFor('id:toolbar-picked', { timeout: 5000 });
       // the toolbar's stretch (2.00 s, a frame) says what is picked
       const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';

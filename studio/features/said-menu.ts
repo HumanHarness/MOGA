@@ -2,13 +2,14 @@
 // play bar and on its row in 反馈与历史. What its row's buttons do, and going to it.
 import { t as tr } from 'nsh/i18n';
 import { quote, refresh, tell, timeline } from '../store';
-import { settleNote } from '../notes';
+import { seenRebuilt, settleNote } from '../notes';
 import { rpc } from '../api';
 import { here } from '../scope';
 import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
 import { noteFocused, seek } from './feedback';
 import type { Item } from './said';
+import { rebuiltShown } from './said-targets';
 
 /** The person has read a note (opening it), or keeps it for later (unread). */
 async function readNote(id: string, unread = false) {
@@ -23,6 +24,10 @@ export function openSaid(it: Item) {
   noteFocused.set(it.note?.id ?? it.example?.id ?? null);
   // opening it is reading it
   if (it.note?.unread) void readNote(it.note.id);
+  // opening it is seeing that what it is about was made again: the mark goes, shown on this card until it closes
+  const rebuilt = new Set((it.targets ?? []).flatMap((x, i) => (x.rebuilt ? [i] : [])));
+  rebuiltShown.set(it.note && rebuilt.size ? { id: it.note.id, at: rebuilt } : null);
+  if (it.note && rebuilt.size) void seenRebuilt(it.note.id);
 }
 
 export function saidMenu(it: Item): MenuEntries {

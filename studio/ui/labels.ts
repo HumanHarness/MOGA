@@ -77,6 +77,10 @@ export type Look = {
   boxSoft: string;
   /** the label's own colour, solid: what is drawn in it (a sound's waveform as far as it has played) */
   solid: string;
+  /** under the pointer, its container (a timeline row header's name) */
+  hover: string;
+  /** palest: the part of a nested composition a clip does not show */
+  pale: string;
 };
 export const LOOK: Record<Label, Look> = {
   blue: {
@@ -89,6 +93,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-blue/25',
     boxSoft: 'bg-label-blue/12',
     solid: 'bg-label-blue',
+    hover: 'hover:bg-label-blue-container/70',
+    pale: 'bg-label-blue-container/30',
   },
   purple: {
     ink: 'label-purple',
@@ -100,6 +106,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-purple/25',
     boxSoft: 'bg-label-purple/12',
     solid: 'bg-label-purple',
+    hover: 'hover:bg-label-purple-container/70',
+    pale: 'bg-label-purple-container/30',
   },
   pink: {
     ink: 'label-pink',
@@ -111,6 +119,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-pink/25',
     boxSoft: 'bg-label-pink/12',
     solid: 'bg-label-pink',
+    hover: 'hover:bg-label-pink-container/70',
+    pale: 'bg-label-pink-container/30',
   },
   red: {
     ink: 'label-red',
@@ -122,6 +132,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-red/25',
     boxSoft: 'bg-label-red/12',
     solid: 'bg-label-red',
+    hover: 'hover:bg-label-red-container/70',
+    pale: 'bg-label-red-container/30',
   },
   clay: {
     ink: 'label-clay',
@@ -133,6 +145,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-clay/25',
     boxSoft: 'bg-label-clay/12',
     solid: 'bg-label-clay',
+    hover: 'hover:bg-label-clay-container/70',
+    pale: 'bg-label-clay-container/30',
   },
   amber: {
     ink: 'label-amber',
@@ -144,6 +158,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-amber/25',
     boxSoft: 'bg-label-amber/12',
     solid: 'bg-label-amber',
+    hover: 'hover:bg-label-amber-container/70',
+    pale: 'bg-label-amber-container/30',
   },
   green: {
     ink: 'label-green',
@@ -155,6 +171,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-green/25',
     boxSoft: 'bg-label-green/12',
     solid: 'bg-label-green',
+    hover: 'hover:bg-label-green-container/70',
+    pale: 'bg-label-green-container/30',
   },
   teal: {
     ink: 'label-teal',
@@ -166,6 +184,8 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-teal/25',
     boxSoft: 'bg-label-teal/12',
     solid: 'bg-label-teal',
+    hover: 'hover:bg-label-teal-container/70',
+    pale: 'bg-label-teal-container/30',
   },
 };
 

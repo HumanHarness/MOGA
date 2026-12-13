@@ -5,6 +5,7 @@
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN', send: 'enter' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const RUN = Date.now().toString(36);
@@ -22,6 +23,7 @@ async function note(app: App, t: string, words: string) {
   await app.type('id:clock', t);
   await app.submit('id:clock');
   await app.keyboard.press('c');
+  await openWords(app, 5000);
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   await app.type('id:toolbar-draft', words);
   await app.press('id:toolbar-send');

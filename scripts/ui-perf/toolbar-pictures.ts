@@ -44,6 +44,8 @@ try {
   await clock.press('Enter');
   await clock.blur();
   await page.getByTestId('element-row-tile').click();
+  // the pick shows the pick toolbar; 批注 opens the words with the picked cards
+  await page.getByTestId('pick-comment').click();
   const tile = page.getByTestId('toolbar-card-picture-tile');
   await tile.waitFor();
 

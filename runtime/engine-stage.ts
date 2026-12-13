@@ -1,4 +1,6 @@
-// The stage's messages (runtime/host.ts) answered by MOGA's own engine: `load` fetches the composition as the engine's
+// The stage's messages (runtime/host.ts) answered by MOGA's own engine, run in its worker with this page's canvas handed
+// to it (runtime/engine-client.ts; on this page where a web view cannot) and spoken to in the engine protocol, where
+// every time is a frame at the composition's rate (engine/src/protocol.rs): `load` fetches the composition as the engine's
 // source (/api/engine-source) and its faces, `frame` draws one time, `play` runs the clock and answers `time` each frame
 // and `ended` at the end. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
@@ -7,6 +9,7 @@
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 import { tunedSource, type Editable } from './engine-tune.ts';
+import { frameOf, openEngine, secondsOf, type At, type EngineClient, type Meta, type Rate } from './engine-client.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -35,17 +38,14 @@ type Msg = {
 type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
 type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
-type Engine = {
-  addFont(bytes: Uint8Array, family?: string, ranges?: Uint32Array, weight?: number, italic?: boolean): void;
-  loadFiles(entry: string, files: string): string;
-  meta(): string;
-  drawAt(t: number): unknown;
-  boxes(t: number, ids: string): string;
-  hit(t: number, x: number, y: number): string;
-  valueAt(id: string, attr: string, t: number): string;
-  setShown(solo: string, hidden: string): void;
+type Face = {
+  family: string;
+  weight: number | null;
+  italic: boolean;
+  ranges: [number, number][];
+  url?: string;
+  base64?: string;
 };
-type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 
 const reply = (m: unknown) => {
@@ -56,10 +56,11 @@ const reply = (m: unknown) => {
 };
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
-let engine: Engine | null = null;
-let facesIn: ((css: string) => string) | null = null;
+let engine: Promise<EngineClient> | null = null;
+let ready: EngineClient | null = null;
 let fontsAdded = false;
 let duration = 0;
+let rate: Rate = { num: 30, den: 1 };
 let t = 0;
 let running = false;
 let loadGen = 0;
@@ -73,55 +74,95 @@ const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden
 let width = 0;
 let height = 0;
 
-/** Where the elements named are drawn at `at`, in drawing order (back to front), each as the box around its corners. */
-function boxesAt(at: number, ids: string[]): { id: string; box: Box }[] {
-  if (!engine || !ids.length) return [];
-  return (JSON.parse(engine.boxes(at, JSON.stringify(ids))) as EngineBox[])
+/** The frame that holds `seconds`, as the engine is asked for it. */
+const at = (seconds: number): At => ({ frame: frameOf(seconds, rate), rate });
+
+/** Boxes as the engine answers them, each as the box around its corners. */
+const toBoxes = (got: EngineBox[]) =>
+  got
     .filter((b) => b.visible)
     .map((b) => {
       const xs = b.quad.map((q) => q[0]),
         ys = b.quad.map((q) => q[1]);
       const x = Math.min(...xs),
         y = Math.min(...ys);
-      return { id: b.id, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } };
+      return {
+        id: b.id,
+        box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+      };
     });
+
+/** Where the elements named are drawn at `seconds`, in drawing order (back to front). */
+async function boxesAt(seconds: number, ids: string[]): Promise<{ id: string; box: Box }[]> {
+  if (!ready || !ids.length) return [];
+  return toBoxes((await ready.ask<EngineBox[]>({ op: 'boxes', at: at(seconds), ids })).answer);
 }
-const followed = () =>
-  boxesAt(
-    t,
-    follow.map((p) => p.layer),
-  ).map(({ id, box }) => ({ scene: follow.find((p) => p.layer === id)!.scene, layer: id, box }));
-/** Every pickable element drawn at `at`, with its group and box (runtime/host.ts `drawnNow`). */
-const drawnAt = (at: number) => boxesAt(at, Object.keys(owners).filter(shownHere)).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
+const withScenes = (got: { id: string; box: Box }[]) =>
+  got.flatMap(({ id, box }) => {
+    const p = follow.find((f) => f.layer === id);
+    return p ? [{ scene: p.scene, layer: id, box }] : [];
+  });
+const followed = async () =>
+  withScenes(
+    await boxesAt(
+      t,
+      follow.map((p) => p.layer),
+    ),
+  );
+/** Every pickable element drawn at `seconds`, with its group and box (runtime/host.ts `drawnNow`). */
+const drawnAt = async (seconds: number) =>
+  (await boxesAt(seconds, Object.keys(owners).filter(shownHere))).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
-async function boot(): Promise<Engine> {
-  if (engine) return engine;
-  if (!('gpu' in navigator)) throw new Error('this web view has no WebGPU: the preview stays on the DOM stage');
-  const pkg = await import('/engine/pkg/moga_gpu.js' as string);
-  await pkg.default();
-  facesIn = pkg.WebEngine.facesIn;
-  engine = (await pkg.createEngine(canvas)) as Engine;
+/** What playing in the engine says: each frame drawn, then the end. */
+function onPlay(e: { moga: 'time'; frame: number; boxes?: unknown } | { moga: 'ended'; frame: number }) {
+  if (!running) return;
+  if (e.moga === 'ended') {
+    running = false;
+    t = duration;
+    return reply({ type: 'ended' });
+  }
+  t = secondsOf(e.frame, rate);
+  const boxes = e.boxes ? withScenes(toBoxes(e.boxes as EngineBox[])) : null;
+  reply(boxes && follow.length ? { type: 'time', t, boxes } : { type: 'time', t });
+}
+
+async function boot(): Promise<EngineClient> {
+  engine ??= openEngine(canvas, onPlay, {
+    page: new URLSearchParams(location.search).has('page'),
+  }).then((e) => (ready = e));
+  engine.catch(() => (engine = null));
   return engine;
 }
 
+const draw = (e: EngineClient) => e.ask({ op: 'draw', at: at(t) });
+
 /** Every face of a stylesheet, its files fetched relative to the sheet. */
-async function addSheet(e: Engine, href: string) {
+async function addSheet(e: EngineClient, href: string) {
   const css = await (await fetch(href)).text();
-  const faces = JSON.parse(facesIn!(css)) as Face[];
+  const faces = (await e.ask<Face[]>({ op: 'faces', css })).answer;
   await Promise.all(
     faces.map(async (f) => {
       const bytes = f.base64
         ? Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))
         : new Uint8Array(await (await fetch(new URL(f.url!, new URL(href, location.href)))).arrayBuffer());
-      e.addFont(bytes, f.family, new Uint32Array(f.ranges.flat()), f.weight ?? undefined, f.italic);
+      await e.ask(
+        {
+          op: 'font',
+          family: f.family,
+          ranges: f.ranges,
+          weight: f.weight ?? undefined,
+          italic: f.italic,
+        },
+        bytes,
+      );
     }),
   );
 }
 
 /** The stage's faces (the stylesheets runtime/stage.html links) and the packs'. */
-async function addFonts(e: Engine, sheets: string[]) {
+async function addFonts(e: EngineClient, sheets: string[]) {
   if (fontsAdded) return;
   const html = await (await fetch(new URL('./stage.html', location.href))).text();
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => new URL(m[1]!, new URL('./stage.html', location.href)).href);
@@ -130,12 +171,21 @@ async function addFonts(e: Engine, sheets: string[]) {
 }
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
-let shown: { composition: string; tsx?: string; theme?: string; tune: Tune | null } | null = null;
+let shown: {
+  composition: string;
+  tsx?: string;
+  theme?: string;
+  tune: Tune | null;
+} | null = null;
 /** The source last loaded untuned, with the spans the engine can edit in it: a tune of a placing number is set there. */
-let untuned: { entry: string; files: Record<string, string>; editable: Editable[] } | null = null;
+let untuned: {
+  entry: string;
+  files: Record<string, string>;
+  editable: Editable[];
+} | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
-async function source(e: Engine, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
+async function source(e: EngineClient, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
   const s = shown!;
   const q = new URLSearchParams({
     ...(s.tsx ? { tsx: s.tsx } : { composition: s.composition, ...(s.theme ? { theme: s.theme } : {}) }),
@@ -152,36 +202,65 @@ async function source(e: Engine, gen: () => boolean): Promise<{ pickable?: Recor
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   await addFonts(e, got.sheets ?? []);
-  const editable = compile(e, got.entry, got.files);
+  const editable = await compile(e, got.entry, got.files);
   untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };
   return got;
 }
 
 /** Compiles the files into the engine; answers the spans it can edit, or throws its errors. */
-function compile(e: Engine, entry: string, files: Record<string, string>): Editable[] {
-  const checked = JSON.parse(e.loadFiles(entry, JSON.stringify(files))) as {
-    diagnostics: { severity: string; line: number; column: number; message: string }[];
-    editable?: Editable[];
-  };
+async function compile(e: EngineClient, entry: string, files: Record<string, string>): Promise<Editable[]> {
+  const checked = (
+    await e.ask<{
+      diagnostics: {
+        severity: string;
+        line: number;
+        column: number;
+        message: string;
+      }[];
+      editable?: Editable[];
+    }>({ op: 'load', entry, files })
+  ).answer;
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
   return checked.editable ?? [];
 }
 
+async function stop(e: EngineClient | null) {
+  if (!running) return;
+  running = false;
+  if (e) t = secondsOf(await e.pause(), rate);
+}
+
 async function load(m: Msg) {
   const gen = ++loadGen;
-  running = false;
   const e = await boot();
-  shown = { composition: m.composition ?? '', tsx: m.tsx, theme: m.theme, tune: m.tune ?? null };
+  await stop(e);
+  shown = {
+    composition: m.composition ?? '',
+    tsx: m.tsx,
+    theme: m.theme,
+    tune: m.tune ?? null,
+  };
   const got = await source(e, () => gen === loadGen);
   if (!got) return;
-  const meta = JSON.parse(e.meta()) as { width: number; height: number; fps: number; duration: number };
-  canvas.width = width = meta.width;
-  canvas.height = height = meta.height;
+  const meta = (await e.ask<Meta>({ op: 'meta' })).answer;
+  width = meta.width;
+  height = meta.height;
+  rate = meta.rate;
   owners = got.pickable ?? {};
   duration = meta.duration;
-  e.drawAt(t);
-  reply({ type: 'loaded', engine: true, duration, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [], seq: m.seq });
+  await draw(e);
+  const fps = rate.num / rate.den;
+  reply({
+    type: 'loaded',
+    engine: true,
+    duration,
+    fps,
+    width,
+    height,
+    componentTags: [],
+    seq: m.seq,
+  });
 }
 
 /** A tuned placing number is set in the untuned source and compiled again here (runtime/engine-tune.ts), at once; any
@@ -189,85 +268,75 @@ async function load(m: Msg) {
  * frame shown staying until it lands, and tunes that come meanwhile are taken together once it does. */
 let tuning = false;
 async function tune(over: Tune | null) {
-  if (!shown || !engine) return;
+  if (!shown || !ready) return;
+  const e = ready;
   shown = { ...shown, tune: over };
   if (tuning) return;
   const fast = untuned && (over ? tunedSource(untuned.files[untuned.entry]!, untuned.editable, over, !!shown.tsx) : untuned.files[untuned.entry]!);
   if (untuned && fast) {
-    compile(engine, untuned.entry, { ...untuned.files, [untuned.entry]: fast });
-    if (!running) engine.drawAt(t);
+    await compile(e, untuned.entry, {
+      ...untuned.files,
+      [untuned.entry]: fast,
+    });
+    if (!running) await draw(e);
     return;
   }
   tuning = true;
   try {
     for (let want = shown.tune; ; want = shown.tune) {
       const gen = loadGen;
-      const got = await source(engine, () => gen === loadGen);
+      const got = await source(e, () => gen === loadGen);
       if (!got || shown.tune === want) break;
     }
-    if (!running) engine.drawAt(t);
+    if (!running) await draw(e);
   } finally {
     tuning = false;
   }
 }
 
-function play(from: number) {
-  const e = engine;
-  if (!e) return;
-  running = true;
-  const t0 = performance.now() - from * 1000;
-  const tick = () => {
-    if (!running) return;
-    t = (performance.now() - t0) / 1000;
-    if (t >= duration) {
-      running = false;
-      t = duration;
-      e.drawAt(t);
-      return reply({ type: 'ended' });
-    }
-    e.drawAt(t);
-    reply(follow.length ? { type: 'time', t, boxes: followed() } : { type: 'time', t });
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-
 async function handle(m: Msg) {
   if (m.type === 'load') return load(m);
   if (m.type === 'frame' && typeof m.t === 'number') {
-    running = false;
+    await stop(ready);
     t = m.t;
-    engine?.drawAt(t);
-    if (follow.length) reply({ type: 'boxes', t, boxes: followed() });
+    if (ready) await draw(ready);
+    if (follow.length) reply({ type: 'boxes', t, boxes: await followed() });
     return reply({ type: 'shown', t, request: m.request });
   }
   if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
-    return reply({ type: 'boxes', t, boxes: followed() });
+    return reply({ type: 'boxes', t, boxes: await followed() });
   }
-  if (!engine) return;
+  const e = ready;
+  if (!e) return;
   if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? m.hidden : [];
-    engine.setShown(JSON.stringify(solo), JSON.stringify(hidden));
-    if (!running) engine.drawAt(t);
+    await e.ask({ op: 'shown', solo, hidden });
+    if (!running) await draw(e);
     return;
   }
   if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-    const under = (JSON.parse(engine.hit(t, m.x, m.y)) as string[]).filter((id) => id in owners && shownHere(id));
-    const found = boxesAt(t, under).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
+    const under = (await e.ask<string[]>({ op: 'hit', at: at(t), x: m.x, y: m.y })).answer.filter((id) => id in owners && shownHere(id));
+    const found = (await boxesAt(t, under)).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
     const ordered = groundsLast(
       found.map(({ id, box }) => ({ layer: id, box })),
       { w: width, h: height },
     );
-    return reply({ type: 'pick', hover: !!m.hover, seq: m.seq, scene: owners[ordered[0]?.layer ?? ''] ?? '', layers: ordered });
+    return reply({
+      type: 'pick',
+      hover: !!m.hover,
+      seq: m.seq,
+      scene: owners[ordered[0]?.layer ?? ''] ?? '',
+      layers: ordered,
+    });
   }
   if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
-    const inRegion = (at: number) =>
-      drawnAt(at).filter(({ box }) => {
+    const inRegion = async (seconds: number) =>
+      (await drawnAt(seconds)).filter(({ box }) => {
         const seen = onFrame(box, width, height);
         return !!seen && picks(seen, r, path);
       });
@@ -275,14 +344,20 @@ async function handle(m: Msg) {
       // a stretch: every frame of it
       const seen = new Set<string>();
       let first = '';
-      for (let at = m.t; at <= m.to + 1e-6; at += 1 / 30)
-        for (const d of inRegion(at)) {
+      for (let f = frameOf(m.t, rate); f <= frameOf(m.to, rate); f++)
+        for (const d of await inRegion(secondsOf(f, rate))) {
           first ||= d.scene;
           seen.add(d.element);
         }
-      return reply({ type: 'hit', seq: m.seq, scene: first, layers: [...seen], boxes: {} });
+      return reply({
+        type: 'hit',
+        seq: m.seq,
+        scene: first,
+        layers: [...seen],
+        boxes: {},
+      });
     }
-    const got = inRegion(typeof m.t === 'number' ? m.t : t);
+    const got = await inRegion(typeof m.t === 'number' ? m.t : t);
     return reply({
       type: 'hit',
       seq: m.seq,
@@ -292,15 +367,26 @@ async function handle(m: Msg) {
     });
   }
   if (m.type === 'values') {
-    const e = engine;
-    const at = typeof m.t === 'number' ? m.t : t;
-    const values = Object.fromEntries((m.wants ?? []).map(({ id, attr }) => [`${id}/${attr}`, JSON.parse(e.valueAt(id, attr, at)) as unknown]));
+    const wants = m.wants ?? [];
+    const got = (
+      await e.ask<unknown[]>({
+        op: 'values',
+        at: at(typeof m.t === 'number' ? m.t : t),
+        wants,
+      })
+    ).answer;
+    const values = Object.fromEntries(wants.map(({ id, attr }, i) => [`${id}/${attr}`, got[i] ?? null]));
     return reply({ type: 'values', seq: m.seq, values });
   }
-  if (m.type === 'drawn') return reply({ type: 'drawn', seq: m.seq, drawn: drawnAt(typeof m.t === 'number' ? m.t : t) });
+  if (m.type === 'drawn')
+    return reply({
+      type: 'drawn',
+      seq: m.seq,
+      drawn: await drawnAt(typeof m.t === 'number' ? m.t : t),
+    });
   if (m.type === 'near') {
     const times = timesOf(m);
-    const frames = times.map(drawnAt);
+    const frames = await Promise.all(times.map(drawnAt));
     const near = nearestOver(frames, m.layers ?? [], { w: width, h: height }, m.max);
     return reply({
       type: 'near',
@@ -312,10 +398,16 @@ async function handle(m: Msg) {
       })),
     });
   }
-  if (m.type === 'play' && typeof m.t === 'number') return play(m.t);
+  if (m.type === 'play' && typeof m.t === 'number') {
+    running = true;
+    return e.play(
+      frameOf(m.t, rate),
+      follow.map((p) => p.layer),
+    );
+  }
   if (m.type === 'tune') return tune(m.tune ?? null);
   if (m.type === 'pause') {
-    running = false;
+    await stop(e);
     return reply({ type: 'time', t });
   }
 }
@@ -328,6 +420,12 @@ addEventListener('message', (e) => {
   } catch {
     return;
   }
-  handle(m).catch((err) => reply({ type: 'error', message: String(err?.message ?? err), ...(m.type === 'load' ? { seq: m.seq } : {}) }));
+  handle(m).catch((err) =>
+    reply({
+      type: 'error',
+      message: String(err?.message ?? err),
+      ...(m.type === 'load' ? { seq: m.seq } : {}),
+    }),
+  );
 });
 reply({ type: 'hello', engine: true });

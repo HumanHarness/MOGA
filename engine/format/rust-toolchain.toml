@@ -1,0 +1,5 @@
+# The Rust the TSX format builds with, natively and for the web's Wasm (scripts/format-wasm.ts).
+[toolchain]
+channel = "1.100.1"
+targets = ["wasm32-unknown-unknown"]
+components = ["rustfmt", "clippy"]

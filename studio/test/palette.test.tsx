@@ -5,6 +5,7 @@
 // (node scripts/studio-seed.ts); pictures in out/studio-nsh/palette-*.png.
 import { expect, open, test, type App } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const chips = 'id:composer >> id:draft-chip';
 // the composer's words as the tests read them: a chip is one object replacement character
@@ -101,6 +102,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('enter');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
     await app.waitFor('id:tab-composition-teaser-slash', { timeout: 5000 });
+    await openWords(app, 5000);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     expect(app.texts().some((t) => t.includes('say'))).toBe(true);
     await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '{}').keys?.[0] === 'element:teaser-slash#say', { timeout: 3000 });

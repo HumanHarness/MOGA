@@ -336,6 +336,16 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
 | 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                    | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk                            |
 
+**Done:** rows 2 and 3. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
+`{ frame, rate: { num, den } }`, never seconds); the Wasm build answers it through one call, `handle(json, bytes?)`
+(`engine/src/web.rs`), drawing to an `OffscreenCanvas`, a page's canvas or nothing (headless); `moga-gpu --serve`
+answers the same messages natively on its standard input and output, length-prefixed. The engine worker is
+`runtime/engine-worker.ts` (with `runtime/engine-serve.ts`, which also keeps the play clock, and
+`runtime/engine-client.ts`, the page's side, which runs the engine on the page where a web view cannot hand a canvas
+to a worker), and the Studio's engine preview (`runtime/engine-stage.ts`) goes through it. `engine/web/check.ts` checks
+the worker path against native (82.8 and 83.2 dB on `stdlib.tsx` frames 0 and 45, SwiftShader); `--page` checks the
+page path. Row 4 (`EngineHost` natively) now only has to start `moga-gpu --serve` and speak the same messages.
+
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.

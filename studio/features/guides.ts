@@ -243,6 +243,7 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
         demo: [
           { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.5, 0.45], to: [0.5, 0.45], say: () => tr('guide.pick.say1'), film: true },
           { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.25, 0.25], to: [0.7, 0.7], say: () => tr('guide.pick.say2'), film: true },
+          { do: 'press', target: 'pick-comment', say: () => tr('guide.pick.say3') },
           { do: 'point', target: 'selection-toolbar', say: () => tr('guide.pick.say3') },
           { do: 'point', target: 'toolbar-range', say: () => tr('guide.pick.say4') },
         ],
