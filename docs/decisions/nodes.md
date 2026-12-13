@@ -329,10 +329,11 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   operation. Checks: every row of [§6](#actions) in `test/monkey/catalogue.ts`, enabled by the states of
   [§7](#states); `N6` and `N9`; the live-sync model and stress test
   ([`verify-live-sync`](../../.agents/skills/verify-live-sync/SKILL.md)) with node operations from two copies at once.
-- **Then (TB5).** graph.json: `place_nodes` writes a box's place and the frames a person draws, one file beside the
-  composition, synced, one undo step, never in a frame key; a deleted node's place goes with it; a node with no place
-  is placed by the auto layout of the [graph view](graph-view.md) and keeps it once moved. Checks: `N7`; the oracle that
-  moving a box changes no frame; the monkey's undo of a place.
+- **Then (TB5).** graph.json (`core/node-places.ts`): `place_nodes` writes a box's place and the frames a person
+  draws (moved with the boxes in them, resized, renamed, deleted), one file beside the composition, synced as JSON so
+  two moves at once both keep, never in a frame key; a deleted node's place goes with it, a renamed one keeps its
+  place, and a node with no place is placed by the auto layout and keeps it once moved. Checks: `N7` under random
+  node writes and moves (`test/node-places.test.ts`); two copies moving two boxes at once. As operations with TB4b.
 - **Then (TB6).** The rest of the catalogue, a pull request per row group of [§4](#node-catalogue): `Repeat`, `Row`
   and `Column` with `in` (their nested form converted as in TB2); `Emitter`, `Solver`, `Instances`; the stage-3 nodes
   (`Grade`, `Blur`, `Glow`, `Shadow`, `Displace` with `map`, `Shader`) inside a layer, which reach the engine's picture

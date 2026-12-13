@@ -25,6 +25,7 @@ import {
 } from '../store';
 import { directElements, layerSpan, openGroup } from './layer-focus';
 import { bakeScale, previewMotion, previewScale } from './preview-quality';
+import { refusedByEngine, stagePage } from './stage-page';
 import { drawFrame, frameReset, shown } from './frame-owed';
 import { looking, picksOf } from './feedback';
 import { othersPicks } from './presence';
@@ -457,7 +458,7 @@ scopeEffect(() => {
     set('in-app');
     return;
   }
-  fetch(`${at}/runtime/stage.html`)
+  fetch(`${at}/runtime/${stagePage()}.html`)
     .then((r) => r.text())
     .then((html) => w.run(() => set(html)))
     .catch(() => w.run(() => set('')));
@@ -513,7 +514,7 @@ export function onMessage(data: string) {
     const p = m as { done?: number; total?: number };
     if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
-    if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
+    if (m.seq === st().loadSeq && !refusedByEngine(m.message ?? '')) fail(m.seq, 'stage', m.message ?? '');
   } else if (m.type === 'time' && playing()) {
     const own = st();
     const at = performance.now();
