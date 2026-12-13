@@ -88,3 +88,30 @@ export function feedbackShape(e: Old, look: Look = {}): FeedbackShape {
 
 /** Where an element's own clock starts on its composition's clock: its start, less what it skips of what it plays. */
 export const ownClockStart = (start: number, props: { in?: unknown; rate?: unknown } | undefined) => start - Number(props?.in ?? 0) / Number(props?.rate ?? 1);
+
+/**
+ * Throws unless `s` is a shape a note on `home` can keep: each target names one thing (an element, node or keyframes by
+ * a path in `home`, or a region), and time.from is one of its element or keyframes targets.
+ */
+export function checkShape(s: FeedbackShape, home: string): void {
+  s.targets.forEach((g, k) => {
+    const named = ['element', 'node', 'keys', 'region'].filter((x) => x in g);
+    if (named.length !== 1) throw new Error(`targets[${k}] names ${named.length ? named.join(' and ') : 'nothing'}: give one of element, node, keys or region`);
+    const path = targetPath(g);
+    if (path !== undefined && !path.startsWith(`${home}/`)) throw new Error(`targets[${k}]: "${path}" is not a path in ${home} (as ${pathOf(home, 'hero')})`);
+    if ('keys' in g && typeof g.value !== 'string') throw new Error(`targets[${k}]: keys takes value, the value keyed`);
+  });
+  if ('from' in s.time) {
+    const g = s.targets[s.time.from];
+    if (!g || !('element' in g || 'keys' in g)) throw new Error(`time.from ${s.time.from} is not an element or keys target`);
+  }
+}
+
+/** A keyframes target: an element's keyframes of one value. */
+export type Keys = Extract<Target, { keys: string }>;
+
+/** Keyframes a piece of feedback or a quote is about, as the agent reads them: one tag per value, '' for none. */
+export function keysTags(targets: readonly Target[] | undefined): string {
+  const keys = (targets ?? []).filter((g): g is Keys => 'keys' in g);
+  return keys.map((g) => `\n<keys element="${g.keys}" value="${g.value}"${g.at?.length ? ` at="${g.at.join(', ')}"` : ''}/>`).join('');
+}

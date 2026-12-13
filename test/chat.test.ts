@@ -138,7 +138,16 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
     chat: chat.id,
     skill: 'mark',
     text: '这里按钮按下时形状来回变形',
-    quotes: [{ kind: 'moment', composition: 'teaser', t: 6.2, region: { x: 760, y: 620, w: 400, h: 160 }, layers: ['cta'] }],
+    quotes: [
+      {
+        kind: 'moment',
+        composition: 'teaser',
+        t: 6.2,
+        region: { x: 760, y: 620, w: 400, h: 160 },
+        layers: ['cta'],
+        keys: [{ keys: 'teaser/cta', value: 'scale', at: [0.5, 1.4] }],
+      },
+    ],
     refs: [
       { kind: 'composition', id: 'teaser', focus: true },
       { kind: 'layer', id: 'cta', scene: 'action' },
@@ -161,6 +170,8 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   );
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
+  // the keyframes quoted with the moment, by the element's path and value (docs/decisions/feedback.md §11)
+  assert.match(prompt, /<\/moment>\n<keys element="teaser\/cta" value="scale" at="0\.5, 1\.4"\/>/);
   // the composition comes as a tree of what is in it now, front to back as an editor's timeline shows it, each line
   // with when it shows on the composition's clock; then the assets and token values it uses
   assert.match(

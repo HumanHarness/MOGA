@@ -190,6 +190,12 @@ and become targets); what lists feedback answers each target with its path, whet
 the worked-out time; the prompt shows keyframes as `<keys element="…" value="…" at="…">`. An agent replies in the
 thread and resolves as a person does.
 
+Enforced by (F8): `add_note` `targets` and `time` (`core/note-rpc.ts`; `checkShape` in `core/feedback-targets.ts` refuses
+a target naming nothing, a path outside the composition, or a time.from that is not an element or keys target);
+`keysTags` gives each note's and quoted moment's keyframes to the agent; 引用 and ⇧C quote the picked keyframes
+(`quoteSelection` in `studio/features/feedback.ts`). `test/feedback-carry.test.ts`, `test/chat.test.ts`,
+`studio/test/key-note.test.tsx`.
+
 ## 12. Every piece of feedback belongs to one composition, on that composition's own clock
 
 <a id="home-composition"></a>
