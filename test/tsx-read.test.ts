@@ -174,6 +174,13 @@ test("timeline_rows gives an element held by a clock group one row, with the gro
   assert.equal(r.rows.length, 3);
 });
 
+test('timeline_rows gives the markers, and Notes and Markers are not rows', async () => {
+  const { ctx } = project(SOURCE.replace('    <Rect id="ground"', '    <Marker id="drop" at={2} text="beat drop" />\n    <Rect id="ground"'));
+  const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
+  assert.deepEqual(r.markers, [{ id: 'drop', at: 2, text: 'beat drop' }]);
+  assert.ok(!r.rows.some((x) => x.label === 'drop'));
+});
+
 test("timeline_rows gives a row per element, top first, each group's children naming it", async () => {
   const { ctx } = project();
   const r = (await registry.run('timeline_rows', { composition: 'film' }, ctx)) as TimelineRows;
