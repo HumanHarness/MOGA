@@ -5,7 +5,7 @@
 //! wide gamut, linear) comes as 16-bit RGBA with its tags on the picture, for the renderer to convert
 //! (crate::colour); anything else as 8-bit RGBA, exactly the stage's stills.
 
-use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, err, timing_of};
+use super::{Backend, Decoder, Error, Layout, Picture, Pool, Timing, YuvMatrix, err, timing_of};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -55,7 +55,7 @@ impl Backend for Ffmpeg {
         };
         let stream = probe(&[
             "-show_entries",
-            "stream=width,height,time_base,start_time,color_primaries,color_transfer:stream_side_data=rotation",
+            "stream=width,height,time_base,start_time,color_primaries,color_transfer,color_space,color_range,pix_fmt:stream_side_data=rotation",
         ])?;
         let s = &stream["streams"][0];
         let (w, h) = (
@@ -99,6 +99,21 @@ impl Backend for Ffmpeg {
             s["color_primaries"].as_str(),
             s["color_transfer"].as_str(),
         );
+        // 8-bit 4:2:0 video in limited range comes as NV12, turned into RGB on the GPU: half the bytes down the pipe, and
+        // no conversion here. Its matrix as tagged; untagged, BT.601, as ffmpeg's own conversion to RGB took it (the
+        // pictures stay what they were)
+        let matrix = match s["color_space"].as_str() {
+            Some("bt709") => Some(YuvMatrix::Bt709),
+            Some("smpte170m" | "bt470bg" | "unknown") | None => Some(YuvMatrix::Bt601),
+            _ => None,
+        };
+        let nv12 = matrix.filter(|_| {
+            colour.is_srgb()
+                && matches!(s["pix_fmt"].as_str(), Some("yuv420p" | "nv12"))
+                && s["color_range"].as_str() != Some("pc")
+                && w % 2 == 0
+                && h % 2 == 0
+        });
         let packets = probe(&["-show_entries", "packet=pts,duration"])?;
         let samples: Vec<(f64, f64)> = packets["packets"]
             .as_array()
@@ -119,6 +134,7 @@ impl Backend for Ffmpeg {
             timing: timing_of(samples),
             size: (w, h),
             colour,
+            nv12,
             run: None,
             pool: Pool::default(),
         }))
@@ -146,6 +162,8 @@ struct Clip {
     size: (u32, u32),
     /// its colour from its tags; sRGB is decoded to 8 bits as before, anything else to 16
     colour: crate::colour::Source,
+    /// decoded as NV12 in this matrix (`Layout::Nv12`), or as RGBA
+    nv12: Option<YuvMatrix>,
     run: Option<Run>,
     /// buffers of frames let go, to decode the next into (as `windows::Clip`'s)
     pool: Pool,
@@ -153,7 +171,9 @@ struct Clip {
 
 impl Clip {
     fn layout(&self) -> Layout {
-        if self.colour.is_srgb() {
+        if let Some(m) = self.nv12 {
+            Layout::Nv12(m)
+        } else if self.colour.is_srgb() {
             Layout::Rgba8
         } else {
             Layout::Rgba16
@@ -182,6 +202,7 @@ impl Clip {
             .args(["-f", "rawvideo", "-pix_fmt"])
             .arg(match self.layout() {
                 Layout::Rgba16 => "rgba64le",
+                Layout::Nv12(_) => "nv12",
                 _ => "rgba",
             })
             .arg("-")
@@ -219,7 +240,7 @@ impl Decoder for Clip {
         }
         let (w, h) = self.size;
         let layout = self.layout();
-        let mut buf = self.pool.take((w * h * layout.bytes_per_pixel()) as usize);
+        let mut buf = self.pool.take(layout.bytes(w, h));
         let run = self.run.as_mut().unwrap();
         while run.next <= index {
             if let Err(e) = run.out.read_exact(&mut buf) {
@@ -232,5 +253,22 @@ impl Decoder for Clip {
         p.colour = self.colour;
         p.pool = Some(self.pool.clone());
         Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sample project's screen recordings: VP9 in WebM, which only ffmpeg decodes on macOS and Windows.
+    #[test]
+    fn the_sample_webm_decodes() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/sample/media/app.webm");
+        let mut clip = Ffmpeg::default().open_clip(&path).unwrap();
+        for i in [0, 1, 30, 5] {
+            let p = clip.frame(i).unwrap();
+            assert_eq!((p.width, p.height), (1440, 880), "frame {i}");
+            assert_eq!(p.packed().len(), p.layout.bytes(1440, 880), "frame {i}");
+        }
     }
 }
