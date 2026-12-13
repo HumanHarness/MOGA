@@ -47,6 +47,26 @@ test('a refused edit, a missing layer and a path outside compositions leave the 
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
+test('a note in a layer and a marker in the composition are written to the file and read back the same', () => {
+  const dir = project();
+  const rel = 'compositions/layers.tsx';
+  writeTsxNodes(dir, rel, 'badge', {
+    edit: 'add',
+    node: { id: 'why', tag: 'Note', attrs: { text: '"the bar sits in the ring"', about: '{[ref("bar"), ref("ring")]}' } },
+  });
+  const w = writeTsxNodes(dir, rel, null, { edit: 'add', node: { id: 'drop', tag: 'Marker', attrs: { at: '{1.5}', text: '"the beat"' } } });
+  const file = fs.readFileSync(path.join(dir, rel), 'utf8');
+  assert.match(file, /<Note id="why" about=\{\[ref\("bar"\), ref\("ring"\)\]\} text="the bar sits in the ring" \/>/);
+  assert.match(file, /<Marker id="drop" at=\{1\.5\} text="the beat" \/>\n  <\/Composition>/);
+  assert.equal(w.text, file);
+  // the bar renamed: the note follows it
+  writeTsxNodes(dir, rel, 'badge', { edit: 'rename', node: 'bar', to: 'beam' });
+  assert.match(fs.readFileSync(path.join(dir, rel), 'utf8'), /about=\{\[ref\("beam"\), ref\("ring"\)\]\}/);
+  assert.throws(() => writeTsxNodes(dir, rel, null, { edit: 'delete', nodes: ['badge'] }), /no note, section or marker/);
+  writeTsxNodes(dir, rel, null, { edit: 'delete', nodes: ['drop'] });
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, rel), 'utf8'), /Marker/);
+});
+
 test("the graph view's places: none until placed, written to graph.json alone, kept to the nodes that exist", () => {
   const dir = project();
   const rel = 'compositions/layers.tsx';

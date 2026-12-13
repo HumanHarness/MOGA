@@ -19,6 +19,7 @@ pub use moga_format::eval;
 pub mod fonts;
 pub use moga_format::format;
 pub mod gpu;
+pub use moga_format::html_page;
 pub mod media;
 pub use moga_format::morph;
 pub mod outside;

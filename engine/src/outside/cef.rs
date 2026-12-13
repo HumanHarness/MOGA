@@ -638,6 +638,8 @@ struct Page {
     held: u32,
     /// a preview's last begin-frame: when, and the page's paints then
     begun: Option<(Instant, u64)>,
+    /// the frame it was last asked for in ([`Cef::frames`])
+    used: u64,
 }
 
 /// The CEF outside renderer: a browser per page (its source, size and scale), kept between frames.
@@ -646,7 +648,13 @@ pub struct Cef {
     cache: PathBuf,
     pages: HashMap<(String, [u32; 2], u32), Page>,
     reloads: usize,
+    /// frames drawn so far ([`OutsideRenderer::end_frame`]): a page not asked for in [`IDLE_FRAMES`] of them is closed
+    frames: u64,
 }
+
+/// How many frames a page may go unasked before its browser is closed. A film of many pages (kumomado-launch converted
+/// with live components: 104) cannot keep a browser open for each: Chromium ran out of shared images.
+const IDLE_FRAMES: u64 = 30;
 
 impl Cef {
     /// Starts CEF in this process. `base` is the project's folder, which .html sources are found in. Once a process:
@@ -686,6 +694,7 @@ impl Cef {
             cache,
             pages: HashMap::new(),
             reloads: 0,
+            frames: 0,
         })
     }
 
@@ -778,6 +787,7 @@ impl Cef {
                 at: -1,
                 held: 0,
                 begun: None,
+                used: self.frames,
             },
         );
         Ok(key)
@@ -899,6 +909,7 @@ impl OutsideRenderer for Cef {
         let n = (request.t * fps + 1e-6).floor().max(0.0) as i64;
         let key = self.open(request.src, request.css, request.scale)?;
         let page = self.pages.get_mut(&key).unwrap();
+        page.used = self.frames;
         let id = page.id;
         let preview = matches!(request.mode, Mode::Preview { .. });
         let marker = (n + 1) as u32;
@@ -1103,6 +1114,25 @@ impl OutsideRenderer for Cef {
 
     fn reloads(&self) -> usize {
         self.reloads
+    }
+
+    fn end_frame(&mut self) {
+        self.frames += 1;
+        let frames = self.frames;
+        let idle: Vec<_> = self
+            .pages
+            .iter()
+            .filter(|(_, p)| p.used + IDLE_FRAMES < frames)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in idle {
+            if let Some(page) = self.pages.remove(&key) {
+                if let Some(host) = page.browser.host() {
+                    host.close_browser(1);
+                }
+                PAGES.with_borrow_mut(|p| p.remove(&page.id));
+            }
+        }
     }
 }
 

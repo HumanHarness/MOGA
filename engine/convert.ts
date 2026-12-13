@@ -16,6 +16,7 @@
 //   stage's runtime/props.ts propsOf draws them)
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,10 +26,10 @@ import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resol
 import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
 import type { Compiled, CompiledGroup, CompiledLayer } from '../core/types.ts';
-import { componentsDir } from '../ops/components.ts';
+import { componentsDir, moduleCode } from '../ops/components.ts';
 import { folderFiles } from '../ops/packages.ts';
 import { Project } from '../ops/project.ts';
-import { motionCtx, seeded } from '../runtime/component-ctx.ts';
+import { motionCtx, seeded, typedProps } from '../runtime/component-ctx.ts';
 import { eIO, groupLook } from '../runtime/transitions.ts';
 import {
   ACCENTS as iuAccents,
@@ -45,7 +46,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' } },
+  options: { out: { type: 'string' }, theme: { type: 'string' }, tune: { type: 'string' }, 'live-components': { type: 'boolean' } },
 });
 const [dir, composition] = positionals;
 if (!dir || !composition) throw new Error('usage: node engine/convert.ts <project> <composition> [--out dir]');
@@ -107,7 +108,8 @@ const TOLERANCE: Record<string, number> = {
   typed: 0.005,
   caret: 0.01,
 };
-const tolerance = (prop: string) => TOLERANCE[prop] ?? 0.05;
+// a page parameter is read by code, not drawn: kept close to its value
+const tolerance = (prop: string) => TOLERANCE[prop] ?? (prop.startsWith('param:') ? 0.0005 : 0.05);
 const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
 /** a time in seconds, to the microsecond: a frame's start at any rate (29.97 included) is read back as that frame */
 const sec = (v: number) => String(+v.toFixed(6));
@@ -345,6 +347,7 @@ const PLACED = new Set([
  * frames are not drawn twice); the engine places, fades and films the picture as it does any other.
  */
 function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number) {
+  if (values['live-components'] && liveHtml(w, l, depth, place, n0, n1)) return;
   const raw = rawElement(w.name, l.id);
   const props = (raw?.props ?? l.props) as Record<string, any>;
   const W = Math.max(1, Math.round(Number(props.w) || 100)),
@@ -376,6 +379,128 @@ function html(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: n
     depth,
     `<Html id=${attr_(l.id)} ${place.join(' ')} w={${W}} h={${H}} src=${attr_(`components/${tag}`)} frames=${attr_(path.relative(out, path.join(into, 'f{n}.png')))} />`,
   );
+}
+
+/**
+ * A project's own component drawn live (`--live-components`): an <Html> page the outside renderer draws at export
+ * (docs/decisions/html-pages.md), no frames baked. The page is components/<tag>/index.html beside the converted film:
+ * the component's module and runtime/component-host.ts, which draws it with renderAt as the stage does. Its props are
+ * the element's `param:<name>` attributes, as the stage types them at each frame: a number or a boolean (0/1) keyed
+ * where it moves, a colour keyed or not, a string, an array or object as JSON. False (baked instead) when a prop the
+ * page cannot be given moves: a string or an array that changes, or a name that is not one.
+ */
+function liveHtml(w: Writer, l: CompiledLayer, depth: number, place: string[], n0: number, n1: number): boolean {
+  const c = w.c,
+    fps = c.meta.fps;
+  const raw = rawElement(w.name, l.id);
+  const props0 = (raw?.props ?? l.props) as Record<string, any>;
+  const W = Math.max(1, Math.round(Number(props0.w) || 100)),
+    H = Math.max(1, Math.round(Number(props0.h) || 100));
+  const tag = String(props0.tag);
+  const schemaFile = path.join(dir, 'components', tag, 'schema.json');
+  const schema = (fs.existsSync(schemaFile) ? JSON.parse(fs.readFileSync(schemaFile, 'utf8')).properties : null) ?? {};
+  const mine = { name: tag, props: schema, defaults: Object.fromEntries(Object.entries(schema).map(([k, p]) => [k, (p as { default?: unknown }).default])) };
+  // the element's own time: frame n of it is n / fps seconds in
+  const at = new Map<number, Record<string, unknown>>();
+  const P = (n: number) => at.get(n) ?? (at.set(n, typedProps(mine as never, layerProps(l, n / fps - l.start, c, theme), c.tokens, theme)), at.get(n)!);
+  const keys = new Set<string>();
+  for (let n = n0; n <= n1; n++) for (const k of Object.keys(P(n))) keys.add(k);
+  const params: string[] = [];
+  const t0 = n0 / fps;
+  for (const k of [...keys].sort()) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return false;
+    const vs: unknown[] = [];
+    for (let n = n0; n <= n1; n++) vs.push(P(n)[k]);
+    const first = vs[0];
+    const same = vs.every((v) => JSON.stringify(v) === JSON.stringify(first));
+    if (same && JSON.stringify(first) === JSON.stringify(mine.defaults[k])) continue;
+    if (first === undefined || first === null) continue;
+    const name = `param:${k}`;
+    if (vs.every((v) => typeof v === 'number' || typeof v === 'boolean')) {
+      const a = attr(name, (n) => Number(P(n)[k]), n0, n1, fps, t0);
+      if (a) params.push(a);
+    } else if (vs.every((v) => typeof v === 'string' && rgba(v))) {
+      const a = colorAttr(name, (n) => String(P(n)[k]), n0, n1, fps, t0);
+      if (a) params.push(a);
+    } else if (!same) return false;
+    else {
+      // text, or JSON: a template literal, so a `{` in it is not read as a token
+      const text = typeof first === 'string' ? first : JSON.stringify(first);
+      params.push(`${name}={\`${text.replace(/[\\`$]/g, (m) => '\\' + m)}\`}`);
+    }
+  }
+  const seed = Number(props0.seed);
+  if (seed) params.push(`param:__seed={${seed}}`);
+  hostPage(tag, c);
+  w.line(depth, `<Html id=${attr_(l.id)} ${place.join(' ')} w={${W}} h={${H}} src=${attr_(`components/${tag}/index.html`)} ${params.join(' ')} />`);
+  return true;
+}
+
+/** components/<tag>/ beside the converted film, once a conversion: the page, the component's module and the host. */
+const hosted = new Set<string>();
+function hostPage(tag: string, c: Compiled) {
+  if (hosted.has(tag)) return;
+  hosted.add(tag);
+  const into = path.join(out, 'components', tag);
+  fs.mkdirSync(into, { recursive: true });
+  fs.writeFileSync(path.join(into, 'component.js'), moduleCode(path.resolve(dir), tag));
+  fs.writeFileSync(path.join(into, 'host.js'), hostBundle());
+  const schemaFile = path.join(dir, 'components', tag, 'schema.json');
+  const props = (fs.existsSync(schemaFile) ? JSON.parse(fs.readFileSync(schemaFile, 'utf8')).properties : null) ?? {};
+  const repo = path.join(import.meta.dirname, '..');
+  const rel = (f: string) => path.relative(into, path.join(repo, f));
+  const faces = [
+    'roboto/400',
+    'roboto/500',
+    'roboto/600',
+    'roboto/700',
+    'roboto/800',
+    'noto-sans-sc/400',
+    'noto-sans-sc/500',
+    'noto-sans-sc/600',
+    'noto-sans-sc/700',
+    'noto-sans-sc/800',
+    'noto-serif/400',
+    'noto-serif/500',
+    'jetbrains-mono/400',
+    'jetbrains-mono/500',
+  ];
+  const config = { tag, props, theme, tokens: c.tokens, project: path.relative(into, path.resolve(dir)) + '/' };
+  const page = `<!doctype html>
+<!-- <${tag}> drawn live by the engine's outside renderer: written by engine/convert.ts --live-components -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+${faces.map((f) => `    <link rel="stylesheet" href="${rel(`node_modules/@fontsource/${f}.css`)}" />`).join('\n')}
+    <link rel="stylesheet" href="${rel('runtime/m3e.css')}" />
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+      #stage { position: absolute; inset: 0; color: #000; font-family: Roboto, 'Noto Sans SC', sans-serif; }
+    </style>
+    <script type="application/json" id="moga-host">${JSON.stringify(config).replace(/</g, '\\u003c')}</script>
+    <script type="module" src="host.js"></script>
+  </head>
+  <body><div id="stage"></div></body>
+</html>
+`;
+  fs.writeFileSync(path.join(into, 'index.html'), page);
+}
+
+let hostJs: string | undefined;
+/** runtime/component-host.ts bundled for a page (its component.js loaded beside it). */
+function hostBundle(): string {
+  if (hostJs) return hostJs;
+  const require = createRequire(import.meta.url);
+  const es = require('esbuild') as typeof import('esbuild');
+  const r = es.buildSync({
+    entryPoints: [path.join(import.meta.dirname, '../runtime/component-host.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    write: false,
+  });
+  return (hostJs = r.outputFiles[0]!.text);
 }
 
 /** Draws a bake composition's frames on the stage, in a project of its own beside this one, into `into`. */

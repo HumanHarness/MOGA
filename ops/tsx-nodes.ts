@@ -5,7 +5,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { printTree, type TsxEl, type TsxTree } from '../core/tsx-tree.ts';
-import { addNode, deleteNodes, linkNodes, orderDrawn, renameNode, setDrawn, setValue, unlinkNodes, type NodeEdit, type Written } from '../core/node-edits.ts';
+import {
+  addNode,
+  deleteNodes,
+  editTop,
+  linkNodes,
+  orderDrawn,
+  renameNode,
+  setDrawn,
+  setValue,
+  unlinkNodes,
+  type NodeEdit,
+  type Written,
+} from '../core/node-edits.ts';
 import { setAttr } from '../core/tsx-attr.ts';
 import { editTree, type TsxEdit } from '../core/tsx-edits.ts';
 import { editFrame, emptyFile, keepPlaces, placeNodes, type FrameEdit, type GraphFile } from '../core/node-places.ts';
@@ -69,7 +81,7 @@ export function readTsx(dir: string, rel: string): { path: string; tree: TsxTree
 }
 
 /** The layer of this id anywhere in the tree, and a way to put a changed one in its place. */
-function layerOf(tree: TsxTree, id: string): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
+export function layerOf(tree: TsxTree, id: string): { layer: TsxEl; put: (l: TsxEl) => TsxTree } | null {
   const find = (els: TsxEl[], put: (els: TsxEl[]) => TsxTree): ReturnType<typeof layerOf> => {
     for (let i = 0; i < els.length; i++) {
       const e = els[i]!;
@@ -81,6 +93,12 @@ function layerOf(tree: TsxTree, id: string): { layer: TsxEl; put: (l: TsxEl) => 
     return null;
   };
   return find(tree.root, (root) => ({ ...tree, root }));
+}
+
+/** The composition the file exports, and a way to put a changed one in its place. */
+function compositionOf(tree: TsxTree): { layer: TsxEl; put: (c: TsxEl) => TsxTree } | null {
+  const i = tree.root.findIndex((e) => e.tag === 'Composition');
+  return i < 0 ? null : { layer: tree.root[i]!, put: (c) => ({ ...tree, root: tree.root.map((e, j) => (j === i ? c : e)) }) };
 }
 
 function apply(layer: TsxEl, e: NodeEdit): Written {
@@ -114,19 +132,35 @@ const layersIn = (els: TsxEl[]): TsxEl[] => els.flatMap((e) => (e.tag === 'Layer
 export function writeTsxNodes(
   dir: string,
   rel: string,
-  layerId: string,
+  layerId: string | null,
   e: NodeEdit,
 ): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
+  const renamed = layerId !== null && e.edit === 'rename' ? { [layerId]: { [e.node]: e.to } } : {};
+  return writeLayer(dir, rel, layerId, (layer) => (layerId === null ? editTop(layer, e) : apply(layer, e)), renamed);
+}
+
+/** One write of one layer (or, with no layer, of what is written straight in the composition), by `write`, which
+ * answers the layer after it or why it is refused: printed to the file, and the composition's graph.json, when it has
+ * one, following in the same write (`renamed` says which nodes are called anew, by layer). Refused: the file as it
+ * was. */
+export function writeLayer(
+  dir: string,
+  rel: string,
+  layerId: string | null,
+  write: (layer: TsxEl) => Written,
+  renamed: Record<string, Record<string, string>> = {},
+): { path: string; tree: TsxTree; text: string; places: GraphFile | null; placesWhy?: string } {
   const { path: p, tree, places, placesWhy } = readTsx(dir, rel);
-  const found = layerOf(tree, layerId);
-  if (!found) throw new Error(`${p} has no <Layer> "${layerId}"`);
-  const w = apply(found.layer, e);
+  // no layer: what is written straight in the composition, its notes and markers
+  const found = layerId === null ? compositionOf(tree) : layerOf(tree, layerId);
+  if (!found) throw new Error(layerId === null ? `${p} has no <Composition>` : `${p} has no <Layer> "${layerId}"`);
+  const w = write(found.layer);
   if (!w.ok) throw new Error(w.why);
   const next = found.put(w.layer);
   const text = printTree(next);
   writeFileAtomic(path.join(dir, p), text);
   if (!places) return { path: p, tree: next, text, places, ...(placesWhy ? { placesWhy } : {}) };
-  const renamed = e.edit === 'rename' ? { [layerId]: { [e.node]: e.to } } : {};
+  if (layerId === null) return { path: p, tree: next, text, places };
   const kept = keepPlaces(places, layersIn(next.root), renamed);
   if (JSON.stringify(kept) !== JSON.stringify(places)) writePlaces(dir, p, kept);
   return { path: p, tree: next, text, places: kept };

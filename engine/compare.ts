@@ -4,7 +4,7 @@
 // monkey's pixel oracle counts it), and a picture of where they differ.
 //
 //   node engine/compare.ts <project> <composition> --frames 0,30,60 [--theme light] [--out engine/out/compare]
-//   node engine/compare.ts <project> <composition> --frames 0,30,60 --source <converted .tsx>
+//   node engine/compare.ts <project> <composition> --frames 0,30,60 --source <converted .tsx> [--outside cef]
 //
 // With --source the engine draws the project converted to its own format (engine/convert.ts) instead of display
 // lists: the new route end to end, from the TSX to the pixels.
@@ -23,6 +23,8 @@ const { values, positionals } = parseArgs({
     theme: { type: 'string' },
     out: { type: 'string', default: 'engine/out/compare' },
     source: { type: 'string' },
+    // with --source: draws its <Html> pages with this outside renderer (a moga-gpu built with --features cef)
+    outside: { type: 'string' },
   },
 });
 const [dir, composition] = positionals;
@@ -39,10 +41,25 @@ let timing: { adapter?: unknown; frames?: { encodeMs: number; drawReadMs: number
 if (values.source) {
   const per = ns.map((n) => {
     const r = JSON.parse(
-      execFileSync(bin, ['--source', path.resolve(values.source!), '--from', String(n), '--to', String(n), '--out', path.join(out, 'gpu'), '--json'], {
-        encoding: 'utf8',
-        maxBuffer: 1 << 28,
-      }),
+      execFileSync(
+        bin,
+        [
+          '--source',
+          path.resolve(values.source!),
+          ...(values.outside ? ['--outside', values.outside] : []),
+          '--from',
+          String(n),
+          '--to',
+          String(n),
+          '--out',
+          path.join(out, 'gpu'),
+          '--json',
+        ],
+        {
+          encoding: 'utf8',
+          maxBuffer: 1 << 28,
+        },
+      ),
     );
     return r;
   });
