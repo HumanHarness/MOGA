@@ -291,6 +291,10 @@ pub enum Item {
         /// (3 × 3, row by row) of its own units (after `matrix`), as CSS's rotateX/rotateY with perspective() draws it
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warp: Option<[f64; 9]>,
+        /// a `<Shader in={ref(..)}>`: the layer, as drawn, through this fragment shader (`crate::shader`, which reads
+        /// it as `uIn`), before its blur and its streak
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<Filter>,
     },
     /// ends a masked push's mask; its content follows
     MaskEnd,
@@ -298,6 +302,17 @@ pub enum Item {
     /// change what is behind it
     Backdrop,
     Pop,
+}
+
+/// A filter's shader at a time: its source, the seconds into its element, and each uniform it declares (by name; a
+/// colour as straight sRGB 0–1), as [`Item::Shader`] gives them.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Filter {
+    pub frag: String,
+    #[serde(default)]
+    pub time: f64,
+    #[serde(default)]
+    pub uniforms: Vec<(String, Vec<f64>)>,
 }
 
 /// A colour grade, as core/grade.ts defines it: white balance and exposure in linear light, contrast about mid grey,

@@ -950,8 +950,9 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
     }
 }
 
-/// What a layer draws once `effect` has taken the picture `content` draws: a blur or a grade an adjustment after it;
-/// a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added; each a group of its own.
+/// What a layer draws once `effect` has taken the picture `content` draws: a blur, a grade or a shader filter an
+/// adjustment after it; a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added;
+/// each a group of its own.
 fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
     let take = |k: &str| effect.props.get(k).cloned();
     let fixed = |v: Value| Param::Fixed(v);
@@ -1017,6 +1018,13 @@ fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
             // both laid under the picture: a shadow seen where it is moved out, a glow (added) around its edges
             vec![copy, picture]
         }
+        Kind::Shader => {
+            // marked a filter: an adjustment drawing what is before it through its shader, not a box of its own
+            let mut filter = effect.clone();
+            filter.props.insert(FILTER, fixed(Value::Bool(true)));
+            content.push(filter);
+            content
+        }
         _ => {
             content.push(effect.clone());
             content
@@ -1024,10 +1032,22 @@ fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
     }
 }
 
+/// The prop a `<Shader in={ref(..)}>` is marked with once it is drawn as its layer's filter.
+const FILTER: &str = "moga:filter";
+
+impl Node {
+    /// An adjustment: a `<Grade>` with no children, or a shader filter; it opens a layer for what is drawn before it in
+    /// its container and closes it where it stands.
+    fn adjusts(&self) -> bool {
+        (self.kind == Kind::Grade && self.children.is_empty())
+            || (self.kind == Kind::Shader && self.props.contains_key(FILTER))
+    }
+}
+
 /// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
 fn is_effect(kind: Kind, el: &JSXElement) -> bool {
     matches!(kind, Kind::Blur | Kind::Glow | Kind::Shadow)
-        || (kind == Kind::Grade && has_attr(el, "in"))
+        || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
 }
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
@@ -3055,14 +3075,18 @@ pub fn compile(source: &str) -> Output {
 }
 
 /// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
-/// None when there is no such file). Imports are static and relative (`import Badge from "./badge.tsx"`); a cycle is an
-/// error. A file whose default export is a component (not a `<Composition>`) compiles on its own too: its declared
-/// parameters come back in `params`.
+/// None when there is no such file). Imports are static: relative (`import Badge from "./badge.tsx"`), or of a package
+/// of the project by its name (`import Card from "@moga/motion/title-card.tsx"`, the project's copy in
+/// `packages/@moga/motion/`); a cycle is an error. A file whose default export is a component (not a `<Composition>`)
+/// compiles on its own too: its declared parameters come back in `params`.
 pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Output {
+    let (root, packages) = project_root(entry, read);
     let project = std::cell::RefCell::new(Project {
         read,
         done: HashMap::new(),
         chain: vec![],
+        root,
+        packages,
     });
     let Some(source) = read(entry) else {
         let mut out = Output::default();
@@ -3092,6 +3116,53 @@ struct Project<'r> {
     done: HashMap<String, Option<Arc<Component>>>,
     /// the files being compiled, outermost first: an import of one of them is a cycle
     chain: Vec<String>,
+    /// the project's folder (where its moga.json is; the entry's folder when none is found), "" for the current one
+    root: String,
+    /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
+    /// packages, not imported by name
+    packages: std::collections::BTreeSet<String>,
+}
+
+/// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and the
+/// package names that moga.json's `packages` holds.
+fn project_root(
+    entry: &str,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> (String, std::collections::BTreeSet<String>) {
+    let mut parts: Vec<&str> = entry.split('/').collect();
+    parts.pop();
+    let start = parts.join("/");
+    loop {
+        let dir = parts.join("/");
+        let at = if dir.is_empty() {
+            "moga.json".to_owned()
+        } else {
+            format!("{dir}/moga.json")
+        };
+        if let Some(text) = read(&at) {
+            let packages = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("packages")?.as_object().cloned())
+                .map(|m| m.keys().filter(|k| k.starts_with('@')).cloned().collect())
+                .unwrap_or_default();
+            return (dir, packages);
+        }
+        // up a folder; never past the first part of an absolute path
+        if parts.is_empty() || parts == [""] {
+            return (start, Default::default());
+        }
+        parts.pop();
+    }
+}
+
+/// A package import's name and its file inside the package: `@moga/motion/title-card.tsx` →
+/// (`@moga/motion`, `title-card.tsx`).
+fn package_spec(spec: &str) -> Option<(String, String)> {
+    let rest = spec.strip_prefix('@')?;
+    let mut it = rest.splitn(3, '/');
+    let (scope, name, file) = (it.next()?, it.next()?, it.next()?);
+    (!scope.is_empty() && !name.is_empty() && !file.is_empty())
+        .then(|| (format!("@{scope}/{name}"), file.to_owned()))
 }
 
 /// `file` names the file in diagnostics when it is not the entry.
@@ -3390,10 +3461,13 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             };
-            if !(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx") {
+            let package = package_spec(&spec).filter(|_| spec.ends_with(".tsx"));
+            if package.is_none()
+                && (!(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx"))
+            {
                 self.error(
                     "bad-import",
-                    &format!("\"{spec}\" is not a relative path to a .tsx file; imports are static and relative"),
+                    &format!("\"{spec}\" is not a relative path to a .tsx file or a file of a package (\"@moga/motion/title-card.tsx\"); imports are static"),
                     imp.source.span,
                     None,
                     None,
@@ -3401,7 +3475,33 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
-            let path = resolve(&self.path, &spec);
+            let path = match &package {
+                // the project's copy of the package: named in moga.json, or there among its files
+                Some((name, file)) => {
+                    let (root, named) = {
+                        let p = self.project.borrow();
+                        (p.root.clone(), p.packages.contains(name))
+                    };
+                    let path = if root.is_empty() {
+                        format!("packages/{name}/{file}")
+                    } else {
+                        format!("{root}/packages/{name}/{file}")
+                    };
+                    if !named && (self.project.borrow().read)(&path).is_none() {
+                        self.error(
+                            "unknown-package",
+                            &format!("\"{name}\" is not a package of this project: moga.json's packages does not name it"),
+                            imp.source.span,
+                            None,
+                            None,
+                            Some(format!("moga add {name}")),
+                        );
+                        continue;
+                    }
+                    path
+                }
+                None => resolve(&self.path, &spec),
+            };
             let chain = self.project.borrow().chain.clone();
             if let Some(at) = chain.iter().position(|p| *p == path) {
                 let mut cycle = chain[at..].to_vec();
@@ -4268,16 +4368,26 @@ impl Compiler<'_, '_> {
         };
         if kind == Kind::Shader
             && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
-            && let Err(e) = crate::shader::prepare(frag)
         {
-            self.error(
-                "bad-shader",
-                &format!("the shader does not compile: {e}"),
-                el.opening_element.span,
-                Some(&id),
-                Some("frag"),
-                Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
-            );
+            match crate::shader::prepare(frag) {
+                Err(e) => self.error(
+                    "bad-shader",
+                    &format!("the shader does not compile: {e}"),
+                    el.opening_element.span,
+                    Some(&id),
+                    Some("frag"),
+                    Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
+                ),
+                Ok(p) if p.takes_in && !has_attr(el, "in") => self.error(
+                    "bad-shader",
+                    &format!("<Shader> `{id}` reads `uIn`, a picture, but takes none"),
+                    el.opening_element.span,
+                    Some(&id),
+                    Some("frag"),
+                    Some("make it a filter of its layer: in={ref(\"draw\")}, after its <Draw>".into()),
+                ),
+                Ok(_) => {}
+            }
         }
         if props.contains_key("mask") && children.len() < 2 {
             self.error(
@@ -4432,7 +4542,10 @@ impl Compiler<'_, '_> {
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
-                            || matches!(k, Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade)
+                            || matches!(
+                                k,
+                                Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade | Kind::Shader
+                            )
                     }))
             {
                 continue;
@@ -8271,6 +8384,53 @@ impl Node {
         Some(names.map(|k| self.num(k, t, r)))
     }
 
+    /// A shader's uniforms at `t`, each by the name it declares (a vector's parts in order; a colour as sRGB 0–1).
+    fn uniforms(&self, t: At) -> Vec<(String, Vec<f64>)> {
+        let mut vectors: std::collections::BTreeMap<&str, Vec<(usize, f64)>> = Default::default();
+        for k in self.props.keys() {
+            if let Some((base, n)) = k.split_once(VECTOR_SEP) {
+                vectors
+                    .entry(base)
+                    .or_default()
+                    .push((n.parse().unwrap_or(0), self.num(k, t, 0.0)));
+            }
+        }
+        let mut out: Vec<(String, Vec<f64>)> = vectors
+            .into_iter()
+            .map(|(base, mut v)| {
+                v.sort_by_key(|p| p.0);
+                (base.to_string(), v.into_iter().map(|p| p.1).collect())
+            })
+            .collect();
+        out.extend(
+            self.props
+                .keys()
+                .filter(|k| {
+                    is_uniform(k)
+                        && !k.contains(VECTOR_SEP)
+                        && !SHADER.iter().any(|s| s.name == **k)
+                })
+                .map(|k| {
+                    let v = match self.props.get(*k) {
+                        Some(
+                            Param::Fixed(Value::Str(_)) | Param::Colors(_) | Param::ColorIf(_),
+                        )
+                        | Some(Param::Arg(_)) => self
+                            .color(k, t)
+                            .and_then(|c| crate::color(&c))
+                            .map(|[r, g, b, a]| {
+                                let k = if a > 0.0 { 1.0 / a } else { 0.0 };
+                                vec![(r * k) as f64, (g * k) as f64, (b * k) as f64, a as f64]
+                            })
+                            .unwrap_or_default(),
+                        _ => vec![self.num(k, t, 0.0)],
+                    };
+                    (k.to_string(), v)
+                }),
+        );
+        out
+    }
+
     /// An adjustment's grade at `t`.
     fn grade(&self, t: At) -> crate::scene::Grade {
         crate::scene::Grade {
@@ -8429,7 +8589,8 @@ impl Node {
                         | Kind::Blur
                         | Kind::Glow
                         | Kind::Shadow
-                ) && c.drawn(t)
+                ) && !c.adjusts()
+                    && c.drawn(t)
             })
             .map(|c| {
                 let (size, centre) = c.extent(t, cx);
@@ -8561,6 +8722,7 @@ impl Node {
                             streak: None,
                             blur,
                             warp: None,
+                            filter: None,
                         });
                     }
                     items.push(Item::Geometry {
@@ -8648,59 +8810,7 @@ impl Node {
                 frag: self.str("frag").unwrap_or_default(),
                 resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
                 time: t.t,
-                uniforms: {
-                    let mut vectors: std::collections::BTreeMap<&str, Vec<(usize, f64)>> =
-                        Default::default();
-                    for k in self.props.keys() {
-                        if let Some((base, n)) = k.split_once(VECTOR_SEP) {
-                            vectors
-                                .entry(base)
-                                .or_default()
-                                .push((n.parse().unwrap_or(0), self.num(k, t, 0.0)));
-                        }
-                    }
-                    let mut out: Vec<(String, Vec<f64>)> = vectors
-                        .into_iter()
-                        .map(|(base, mut v)| {
-                            v.sort_by_key(|p| p.0);
-                            (base.to_string(), v.into_iter().map(|p| p.1).collect())
-                        })
-                        .collect();
-                    out.extend(
-                        self.props
-                            .keys()
-                            .filter(|k| {
-                                is_uniform(k)
-                                    && !k.contains(VECTOR_SEP)
-                                    && !SHADER.iter().any(|s| s.name == **k)
-                            })
-                            .map(|k| {
-                                let v = match self.props.get(*k) {
-                                    Some(
-                                        Param::Fixed(Value::Str(_))
-                                        | Param::Colors(_)
-                                        | Param::ColorIf(_),
-                                    )
-                                    | Some(Param::Arg(_)) => self
-                                        .color(k, t)
-                                        .and_then(|c| crate::color(&c))
-                                        .map(|[r, g, b, a]| {
-                                            let k = if a > 0.0 { 1.0 / a } else { 0.0 };
-                                            vec![
-                                                (r * k) as f64,
-                                                (g * k) as f64,
-                                                (b * k) as f64,
-                                                a as f64,
-                                            ]
-                                        })
-                                        .unwrap_or_default(),
-                                    _ => vec![self.num(k, t, 0.0)],
-                                };
-                                (k.to_string(), v)
-                            }),
-                    );
-                    out
-                },
+                uniforms: self.uniforms(t),
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
@@ -8732,6 +8842,7 @@ impl Node {
                     streak: None,
                     blur: 0.0,
                     warp: None,
+                    filter: None,
                 });
                 let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
                 if fill.is_some() || stroke.is_some() {
@@ -8834,6 +8945,7 @@ impl Node {
                     streak: None,
                     blur: 0.0,
                     warp,
+                    filter: None,
                 });
                 let inner = At {
                     t: inner_t,
@@ -8862,6 +8974,7 @@ impl Node {
                     streak: None,
                     blur: 0.0,
                     warp: None,
+                    filter: None,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -8937,6 +9050,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             streak: None,
             blur: 0.0,
             warp: None,
+            filter: None,
         });
     }
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
@@ -8984,28 +9098,34 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     }
     // each adjustment grades what is drawn before it: a layer for each opens before the first element, the last
     // adjustment's outermost, and closes, graded, where it stands
+    // (a grade that holds shapes is a backdrop filter, laid where it stands; the others open a layer here)
     let grades: Vec<&Node> = order
         .iter()
         .map(|(_, c, _)| *c)
-        .filter(|c| c.kind == Kind::Grade)
-        .collect();
-    // a grade that holds shapes is a backdrop filter, laid where it stands; the others open a layer here
-    let grades: Vec<&Node> = grades
-        .into_iter()
-        .filter(|g| g.children.is_empty())
+        .filter(|c| c.adjusts())
         .collect();
     for g in grades.iter().rev() {
+        let filter = g.kind == Kind::Shader;
         items.push(Item::Push {
             matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             opacity: 1.0,
             clip: None,
             corners: None,
-            grade: Some(g.grade(inner)),
+            grade: (!filter).then(|| g.grade(inner)),
             blend: Default::default(),
             mask: None,
             streak: None,
-            blur: g.num("blur", inner, 0.0).max(0.0),
+            blur: if filter {
+                0.0
+            } else {
+                g.num("blur", inner, 0.0).max(0.0)
+            },
             warp: None,
+            filter: filter.then(|| crate::scene::Filter {
+                frag: g.str("frag").unwrap_or_default(),
+                time: inner.t,
+                uniforms: g.uniforms(inner),
+            }),
         });
     }
     for (n, ch, piece) in order {
@@ -9023,6 +9143,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 streak: None,
                 blur: ch.num("blur", inner, 0.0).max(0.0),
                 warp: None,
+                filter: None,
             });
             for c in &ch.children {
                 c.paint(inner, cx, items);
@@ -9032,7 +9153,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             items.push(Item::Pop);
             continue;
         }
-        if ch.kind == Kind::Grade {
+        if ch.adjusts() {
             items.push(Item::Pop);
             continue;
         }
@@ -9052,6 +9173,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 streak,
                 blur,
                 warp: None,
+                filter: None,
             });
         }
         // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
@@ -9077,6 +9199,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 streak: None,
                 blur: 0.0,
                 warp: None,
+                filter: None,
             });
         }
         if piece.is_some() {
@@ -9122,6 +9245,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         streak: None,
                         blur: 0.0,
                         warp: Some(warp),
+                        filter: None,
                     });
                     let flat = At {
                         cam: None,
@@ -9305,15 +9429,30 @@ fn is_uniform(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// The stage's font families, as display-list.ts names them.
+/// The stage's font families, as display-list.ts names them; any other is one family, or a stack when it lists several.
 fn family(font: &str) -> String {
     match font {
         "sans" => "Roboto, 'Noto Sans SC', sans-serif".into(),
         "serif" => "'Noto Serif', 'Noto Sans SC', serif".into(),
         "mono" => "'JetBrains Mono', 'Noto Sans SC', monospace".into(),
         "flex" => "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif".into(),
+        // a CSS font stack (a component's own `font`), read as one
+        other if other.contains(',') => {
+            format!("{}, 'Noto Sans SC', sans-serif", apple_system(other))
+        }
         other => format!("\"{other}\", 'Noto Sans SC', sans-serif"),
     }
+}
+
+/// A stack without `-apple-system` and `BlinkMacSystemFont`: the stage's Chromium matches neither (on a Mac too it
+/// falls through them to the next family), and the system UI face is not one the engine can name.
+fn apple_system(stack: &str) -> String {
+    stack
+        .split(',')
+        .map(str::trim)
+        .filter(|f| !matches!(*f, "-apple-system" | "BlinkMacSystemFont"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
@@ -9322,6 +9461,15 @@ pub use crate::eval::keys::sample;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_stack_is_read_as_one_without_apple_system() {
+        assert_eq!(
+            family("Inter, -apple-system, 'PingFang SC'"),
+            "Inter, 'PingFang SC', 'Noto Sans SC', sans-serif"
+        );
+        assert_eq!(family("Inter"), "\"Inter\", 'Noto Sans SC', sans-serif");
+    }
 
     /// A composition holding one `<Layer>` whose body is `body`.
     fn layer(body: &str) -> String {
@@ -9532,6 +9680,110 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_shader_with_in_draws_the_layer_through_its_shader_and_one_without_may_not_read_uin() {
+        const FRAG: &str = "uniform sampler2D uIn; uniform float uAmount; void main() { vec4 c = texture2D(uIn, gl_FragCoord.xy / uRes); gl_FragColor = vec4(c.rgb * uAmount, c.a); }";
+        let c = compile(&layer_through(
+            &format!(
+                "      <Shader id=\"tint\" in={{ref(\"draw\")}} uAmount={{(t) => 0.5 + t}} frag=\"{FRAG}\" />"
+            ),
+            "tint",
+        ));
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.25).items;
+        // one layer through the filter, around the shapes, and no box of its own
+        let Some(Item::Push {
+            filter: Some(f),
+            grade: None,
+            ..
+        }) = items.get(1)
+        else {
+            panic!("{items:?}")
+        };
+        assert_eq!(f.frag, FRAG);
+        assert_eq!(f.uniforms, [("uAmount".to_string(), vec![0.75])]);
+        assert!(matches!(items.last(), Some(Item::Pop)), "{items:?}");
+        assert!(!items.iter().any(|i| matches!(i, Item::Shader { .. })));
+
+        let loose = compile(&group_of(&format!(
+            "      <Shader id=\"tint\" w={{100}} h={{100}} frag=\"{FRAG}\" />"
+        )));
+        assert!(
+            loose
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "bad-shader" && d.message.contains("uIn")),
+            "{:?}",
+            loose.diagnostics
+        );
+    }
+
+    #[test]
+    fn a_package_is_imported_by_its_name_from_the_projects_copy() {
+        let main = |spec: &str| {
+            format!(
+                r##"import Card from "{spec}";
+export default (
+  <Composition id="t" width={{400}} height={{400}} fps={{10}} duration={{2}}>
+    <Card id="card" />
+  </Composition>
+);"##
+            )
+        };
+        let card = r##"import Plate from "./plate.tsx";
+export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
+        let plate = r##"export default () => (<Rect id="r" w={100} h={40} fill="#6b4f8a" />);"##;
+        let named = r#"{ "format": "1.0", "packages": { "bar-chart": { "name": "bar-chart", "version": "0.3.0", "hash": "x" }, "@moga/motion": { "name": "@moga/motion", "version": "2.0.0", "hash": "sha256-x" } } }"#;
+        let run = |moga: Option<&str>, spec: &str, copied: bool| {
+            let mut files: HashMap<String, String> = HashMap::new();
+            files.insert("film/main.tsx".into(), main(spec));
+            if let Some(m) = moga {
+                files.insert("film/moga.json".into(), m.into());
+            }
+            if copied {
+                files.insert("film/packages/@moga/motion/card.tsx".into(), card.into());
+                files.insert("film/packages/@moga/motion/plate.tsx".into(), plate.into());
+            }
+            compile_files("film/main.tsx", &|p: &str| files.get(p).cloned())
+        };
+        // the import's own error (an element of the component it did not get follows it)
+        let codes = |o: &Output| {
+            o.diagnostics
+                .iter()
+                .map(|d| d.code)
+                .take(1)
+                .collect::<Vec<_>>()
+        };
+        // named in moga.json, its files in packages/@moga/motion/, importing each other relatively
+        let ok = run(Some(named), "@moga/motion/card.tsx", true);
+        assert_eq!(ok.errors(), 0, "{:#?}", ok.diagnostics);
+        assert!(format!("{:?}", ok.comp.unwrap().nodes).contains("card/p/r"));
+        // there among the project's files, though moga.json does not name it
+        assert_eq!(run(Some("{}"), "@moga/motion/card.tsx", true).errors(), 0);
+        // neither: what adds it
+        let unknown = run(
+            Some(r#"{ "packages": { "bar-chart": {} } }"#),
+            "@moga/motion/card.tsx",
+            false,
+        );
+        assert_eq!(codes(&unknown), ["unknown-package"]);
+        assert_eq!(
+            unknown.diagnostics[0].suggestion.as_deref(),
+            Some("moga add @moga/motion")
+        );
+        // named, but its copy is not there
+        assert_eq!(
+            codes(&run(Some(named), "@moga/motion/card.tsx", false)),
+            ["missing-file"]
+        );
+        // a package spec that names no file in it, or a bare module
+        assert_eq!(
+            codes(&run(Some(named), "@moga/motion", true)),
+            ["bad-import"]
+        );
+        assert_eq!(codes(&run(Some(named), "react", true)), ["bad-import"]);
     }
 
     /// A group `card` holding `body`, as the layer fixtures place it.

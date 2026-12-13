@@ -111,6 +111,8 @@ struct Open {
     area: [f32; 4],
     /// turned in depth: from the flat layer's frame px to where it is seen
     warp: Option<[f64; 9]>,
+    /// drawn through this filter (an index into the frame's filters) before its blur
+    filter: Option<usize>,
 }
 
 const EMPTY: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -165,6 +167,16 @@ enum Kind {
     Picture(u64),
     /// one direction of a Gaussian blur, read from the texture at this depth
     Blur(usize),
+    /// a filter's shader over the layer at the depth it reads ([`FilterJob`]), drawn once in its bounds
+    Filter(usize),
+}
+
+/// A filter drawn this frame: its pipeline (by key), the layer it reads, the bounds it draws in (frame px), its block.
+struct FilterJob {
+    key: u64,
+    from: usize,
+    bounds: [f32; 4],
+    block: Vec<u8>,
 }
 
 /// A picture's texture on the GPU, kept while frames draw it.
@@ -225,7 +237,8 @@ pub struct Renderer {
     /// textures in its format.
     pub output: Output,
     /// working textures by depth (0 the frame, then a layer for each open push), kept at the frame's size
-    stack: Vec<(wgpu::Texture, wgpu::BindGroup)>,
+    /// (each with a bind group as a layer reads it, and one as a filter samples it)
+    stack: Vec<(wgpu::Texture, wgpu::BindGroup, wgpu::BindGroup)>,
     stack_size: (u32, u32),
     /// the view uniform and the boxes, paths, segments and layers, kept between frames
     buffers: [Option<wgpu::Buffer>; 5],
@@ -596,6 +609,9 @@ impl Renderer {
         }];
         // what each open layer is laid over its parent with
         let mut open: Vec<Open> = vec![];
+        // the frame's filters, as their pushes come, and each drawn
+        let mut filters: Vec<&crate::FilterOp> = vec![];
+        let mut filter_jobs: Vec<FilterJob> = vec![];
         let add = |passes: &mut Vec<Pass>, kind: Kind, index: u32| {
             let draws = &mut passes.last_mut().unwrap().draws;
             match draws.last_mut() {
@@ -742,7 +758,12 @@ impl Renderer {
                     streak,
                     blur,
                     warp,
+                    filter,
                 } => {
+                    let filter = filter.as_ref().map(|f| {
+                        filters.push(f);
+                        filters.len() - 1
+                    });
                     let l = match clip {
                         Some((m, [cw, ch], radii)) => {
                             let k = m.as_coeffs();
@@ -824,6 +845,7 @@ impl Renderer {
                     }
                     open.push(Open {
                         warp: *warp,
+                        filter,
                         layer: l,
                         blur: *blur,
                         area: EMPTY,
@@ -918,6 +940,47 @@ impl Renderer {
                         l.bounds = clamp_bounds(inflate(seen, 1.0, 1.0), full);
                     }
                     let shows = kind.is_some() && !is_empty(o.area) && !is_empty(l.bounds);
+                    if let (true, Some(f)) = (shows, o.filter.map(|i| filters[i])) {
+                        // through its shader into the free texture one deeper, in the bounds of what was drawn (its
+                        // uRes), then back: before the blur, and the streak laid down after it
+                        let region = meet(clamp_bounds(o.area, full), o.layer.bounds);
+                        if !is_empty(region) {
+                            let mut values = f.uniforms.clone();
+                            values.push((
+                                crate::shader::BOX.into(),
+                                vec![region[0] as f64, region[1] as f64, w as f64, h as f64],
+                            ));
+                            filter_jobs.push(FilterJob {
+                                key: self.shader_pipe(&f.shader, WORK),
+                                from: depth,
+                                bounds: region,
+                                block: f.shader.block(
+                                    [region[2] - region[0], region[3] - region[1]],
+                                    f.time,
+                                    &values,
+                                ),
+                            });
+                            passes.push(Pass {
+                                depth: depth + 1,
+                                clear: Some([0.0; 4]),
+                                draws: vec![(Kind::Filter(filter_jobs.len() - 1), 0..1)],
+                            });
+                            passes.push(Pass {
+                                depth,
+                                clear: Some([0.0; 4]),
+                                draws: vec![(
+                                    Kind::Layer(depth + 1, 0),
+                                    layers.len() as u32..layers.len() as u32 + 1,
+                                )],
+                            });
+                            layers.push(LayerData {
+                                inv: [1.0, 0.0, 0.0, 1.0],
+                                inv_t: [0.0, 0.0, 1.0, 1.0],
+                                bounds: region,
+                                ..bytemuck::Zeroable::zeroed()
+                            });
+                        }
+                    }
                     if shows && o.blur > 0.0 {
                         // separable: across into the free texture one deeper, then down back into its own
                         let region = clamp_bounds(inflate(o.area, reach, reach), full);
@@ -1012,11 +1075,32 @@ impl Renderer {
             }));
         }
         let group = self.group.as_ref().unwrap();
+        // each filter's block, bound as its shader reads it
+        let filter_groups: Vec<wgpu::BindGroup> = filter_jobs
+            .iter()
+            .map(|j| {
+                let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("moga-gpu filter uniforms"),
+                    size: j.block.len() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.queue.write_buffer(&buffer, 0, &j.block);
+                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &self.shader_group,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                })
+            })
+            .collect();
 
         let views: Vec<wgpu::TextureView> = self
             .stack
             .iter()
-            .map(|(t, _)| t.create_view(&Default::default()))
+            .map(|(t, ..)| t.create_view(&Default::default()))
             .collect();
         let mut enc = self
             .device
@@ -1071,6 +1155,16 @@ impl Renderer {
                     Kind::Blur(d) => {
                         rp.set_pipeline(&self.blur);
                         rp.set_bind_group(1, &self.stack[*d].1, &[]);
+                    }
+                    Kind::Filter(i) => {
+                        let j = &filter_jobs[*i];
+                        let [x0, y0, x1, y1] = j.bounds;
+                        rp.set_pipeline(&self.shader_pipes[&j.key]);
+                        rp.set_bind_group(0, &filter_groups[*i], &[]);
+                        rp.set_bind_group(1, &self.stack[j.from].2, &[]);
+                        rp.set_viewport(x0, y0, x1 - x0, y1 - y0, 0.0, 1.0);
+                        rp.draw(0..3, 0..1);
+                        continue;
                     }
                 }
                 rp.draw(0..6, range.clone());
@@ -1181,7 +1275,7 @@ impl Renderer {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    // what the shader writes, as a WebGL canvas holds it: sRGB-encoded, straight
+                    // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded and unpremultiplied: a picture
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1214,57 +1308,9 @@ impl Renderer {
                     },
                 );
             }
+            let key = self.shader_pipe(&job.shader, wgpu::TextureFormat::Rgba8Unorm);
             let t = self.textures.get_mut(&id).unwrap();
             t.used = frame;
-            let key = {
-                use std::hash::{Hash, Hasher};
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                job.shader.wgsl.hash(&mut h);
-                h.finish()
-            };
-            if !self.shader_pipes.contains_key(&key) {
-                let module = self
-                    .device
-                    .create_shader_module(wgpu::ShaderModuleDescriptor {
-                        label: Some("moga-gpu <Shader>"),
-                        source: wgpu::ShaderSource::Wgsl(job.shader.wgsl.as_str().into()),
-                    });
-                let layout = self
-                    .device
-                    .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: None,
-                        bind_group_layouts: &[Some(&self.shader_group)],
-                        immediate_size: 0,
-                    });
-                let pipe = self
-                    .device
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                        label: Some("moga-gpu <Shader>"),
-                        layout: Some(&layout),
-                        vertex: wgpu::VertexState {
-                            module: &self.shader_vs,
-                            entry_point: Some("main"),
-                            buffers: &[],
-                            compilation_options: Default::default(),
-                        },
-                        fragment: Some(wgpu::FragmentState {
-                            module: &module,
-                            entry_point: Some("main"),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format: wgpu::TextureFormat::Rgba8Unorm,
-                                blend: None,
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                            compilation_options: Default::default(),
-                        }),
-                        primitive: wgpu::PrimitiveState::default(),
-                        depth_stencil: None,
-                        multisample: wgpu::MultisampleState::default(),
-                        multiview_mask: None,
-                        cache: None,
-                    });
-                self.shader_pipes.insert(key, pipe);
-            }
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("moga-gpu shader uniforms"),
                 size: job.block.len() as u64,
@@ -1305,6 +1351,67 @@ impl Renderer {
         }
         self.queue.submit([enc.finish()]);
         drop(keep);
+    }
+
+    /// The pipeline drawing `shader` into a texture of `format`, made the first time; its key in `shader_pipes`. A
+    /// filter's reads its picture through a second bind group (a texture and a sampler).
+    fn shader_pipe(
+        &mut self,
+        shader: &crate::shader::Prepared,
+        format: wgpu::TextureFormat,
+    ) -> u64 {
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (&shader.wgsl, format).hash(&mut h);
+            h.finish()
+        };
+        if self.shader_pipes.contains_key(&key) {
+            return key;
+        }
+        let module = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("moga-gpu <Shader>"),
+                source: wgpu::ShaderSource::Wgsl(shader.wgsl.as_str().into()),
+            });
+        let groups = [Some(&self.shader_group), Some(&self.group2)];
+        let layout = self
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &groups[..if shader.takes_in { 2 } else { 1 }],
+                immediate_size: 0,
+            });
+        let pipe = self
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("moga-gpu <Shader>"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader_vs,
+                    entry_point: Some("main"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+        self.shader_pipes.insert(key, pipe);
+        key
     }
 
     /// A texture on the picture's own decoded buffer, when it is on one this device can sample: nothing copied.
@@ -1444,7 +1551,23 @@ impl Renderer {
                     ),
                 }],
             });
-            self.stack.push((t, g));
+            let sampled = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.group2,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(
+                            &t.create_view(&Default::default()),
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
+            self.stack.push((t, g, sampled));
         }
     }
 }

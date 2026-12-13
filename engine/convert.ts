@@ -301,6 +301,10 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     fps = c.meta.fps;
   const n0 = g.startFrame,
     n1 = Math.max(n0, g.endFrame - 1);
+  // a scene filmed in depth films a container of its own: the ground its parent paints beside it stays still and under
+  // it (a fixed ground would be drawn in front of everything a camera in depth films)
+  const shot = g.parent !== null && deep(w, g);
+  if (shot) w.line(depth++, `<Group id=${attr_(`${g.id}-shot`)}>`);
   if (g.camera) {
     const cam = g.camera;
     const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
@@ -366,10 +370,21 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
         const rest = a.filter((x) => !x?.startsWith('focusDistance='));
         w.lines[at] = '  '.repeat(depth) + `<Camera id="camera" ${[...rest, `focusDistance={${live.keys}}`].join(' ')} />`;
       }
+      if (shot) w.line(depth - 1, '</Group>');
       return;
     }
   }
   children(w, g, depth);
+  if (shot) w.line(depth - 1, '</Group>');
+}
+
+/** Whether a group's camera films in depth (a lens on any of its frames) rather than flat. */
+function deep(w: Writer, g: CompiledGroup) {
+  if (!g.camera) return false;
+  const fps = w.c.meta.fps;
+  for (let n = g.startFrame; n <= Math.max(g.startFrame, g.endFrame - 1); n++)
+    if (Number(cameraProps(g.camera, n / fps - g.start, n / fps, w.c, theme).lens) > 0) return true;
+  return false;
 }
 
 /**
@@ -416,8 +431,9 @@ function liveFocus(c: Compiled, cam: CompiledLayer, g: CompiledGroup, n0: number
 /** What a group holds, painted in order: its ground, then its scenes and elements. */
 function children(w: Writer, g: CompiledGroup, depth: number) {
   const c = w.c;
-  // a group that names a ground paints it over the whole frame, under what it holds and not moved by its camera
-  const ground = g.parent !== null && g.background ? resolve(g.background, c.tokens, theme) : undefined;
+  // a group that names a ground paints it over the whole frame, under what it holds and not moved by a flat camera (its
+  // parent paints the ground of one in depth)
+  const ground = g.parent !== null && g.background && !deep(w, g) ? resolve(g.background, c.tokens, theme) : undefined;
   if (typeof ground === 'string' && ground !== 'transparent')
     w.line(
       depth,
@@ -432,7 +448,8 @@ function children(w: Writer, g: CompiledGroup, depth: number) {
       // a scene's own ground, as core paints it under its elements
       const bg = sub.background === undefined ? undefined : resolve(sub.background, c.tokens, theme);
       let ground: string | null = null;
-      if (sub.camera && bg !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background behind a camera' });
+      // under a flat camera the scene paints its own, fixed (children)
+      if (typeof bg === 'string' && sub.camera && !deep(w, sub)) ground = null;
       else if (typeof bg === 'string' && bg !== 'transparent')
         ground = `<Rect id=${attr_(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(bg)} />`;
       else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
@@ -2377,6 +2394,9 @@ function expressiveShape(
   m3eShape(w, l, depth, place, (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
 }
 
+/** The pill-headline component's own font (`font: <weight> <size>/1 …`), as it writes it. */
+const PILL_FONT = "Inter, 'SF Pro Display', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif";
+
 /**
  * A <pill-headline> from basics: a Row of its words (each rising in as `reveal` counts up and lifting away as `hide`
  * does, as its component.js draws them), parted by the pill: a Row with the accent behind it and the dots popping in
@@ -2412,7 +2432,8 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
       if (!t.length || t === '​') continue;
       if (/^\s+$/.test(t)) pad += t;
       else {
-        out.push(pad + t);
+        // the component keeps its spaces (white-space: pre); a word's own leading space would be dropped as a line's
+        out.push(pad.replace(/\s/g, '\u00a0') + t);
         pad = '';
       }
     }
@@ -2430,7 +2451,7 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
     ].filter(Boolean);
     w.line(
       depth + 1,
-      `<Text id=${attr_(`w${k}`)} text=${attr_(word)} font="Inter" size={${num(fs)}} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${attr_(ink)} ${at.join(' ')} />`,
+      `<Text id=${attr_(`w${k}`)} text=${attr_(word)} font=${attr_(PILL_FONT)} size={${num(fs)}} lineHeight={1} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${attr_(ink)} ${at.join(' ')} />`,
     );
   };
   // the pill's margin either side, kept even when it is closed
@@ -2528,7 +2549,9 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
 /**
  * A <night-ground> from basics: near-black green with two green glows in opposite corners that breathe a little. Each
  * glow is its radial gradient on a box twice the ground's size centred on its corner, so breathing is a scale about
- * the corner; its 6%-white dot grid (a dot every W/480 px) is left out.
+ * the corner. Over them its fine dot grid: a 6%-white dot in the middle of every W/480 px tile (W the film's width, 3 px
+ * at least), solid to a quarter of the tile and gone by 0.3 of it, drawn by a <Shader> as the stage's tiled
+ * radial-gradient draws it.
  */
 function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
   const fps = w.c.meta.fps;
@@ -2537,7 +2560,6 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
     H = Number(P(n0).h) || 1080;
   const g = (n: number) => Math.max(0, Number(a(n, 'glow') ?? 1));
   const b = (n: number) => 1 + 0.04 * Math.sin((n / fps - t0) * 1.3);
-  w.missing.push({ id: l.id, why: 'night-ground dot grid' });
   w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Rect id="ground" w={${num(W)}} h={${num(H)}} fill="#010d06" />`);
   for (const [id, cx, cy, rx, ry, alpha] of [
@@ -2553,6 +2575,20 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
       `<Rect id=${attr_(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${attr_(fill)} />`,
     );
   }
+  // the tiles start at the ground's top left; the shader's y runs up from its foot
+  const tile = Math.max(3, (Number(w.c.meta.width) || 1920) / 480);
+  const frag = [
+    'precision highp float;',
+    'uniform vec2 uRes;',
+    'uniform float uS;',
+    'void main() {',
+    '  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);',
+    '  float d = length(mod(p, uS) - 0.5 * uS);',
+    '  float a = 0.06 * (1.0 - clamp((d - 0.25 * uS) / (0.05 * uS), 0.0, 1.0));',
+    '  gl_FragColor = vec4(vec3(a), a);',
+    '}',
+  ].join('\n');
+  w.line(depth + 1, `<Shader id="grid" w={${num(W)}} h={${num(H)}} resolution={1} uS={${num(tile)}} frag={\`\n${frag}\n\`} />`);
   w.line(depth, '</Group>');
 }
 
