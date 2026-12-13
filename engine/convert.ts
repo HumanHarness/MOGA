@@ -299,6 +299,10 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     fps = c.meta.fps;
   const n0 = g.startFrame,
     n1 = Math.max(n0, g.endFrame - 1);
+  // a scene filmed in depth films a container of its own: the ground its parent paints beside it stays still and under
+  // it (a fixed ground would be drawn in front of everything a camera in depth films)
+  const shot = g.parent !== null && deep(w, g);
+  if (shot) w.line(depth++, `<Group id=${attr_(`${g.id}-shot`)}>`);
   if (g.camera) {
     const cam = g.camera;
     const p = (n: number) => cameraProps(cam, n / fps - g.start, n / fps, c, theme);
@@ -364,10 +368,21 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
         const rest = a.filter((x) => !x?.startsWith('focusDistance='));
         w.lines[at] = '  '.repeat(depth) + `<Camera id="camera" ${[...rest, `focusDistance={${live.keys}}`].join(' ')} />`;
       }
+      if (shot) w.line(depth - 1, '</Group>');
       return;
     }
   }
   children(w, g, depth);
+  if (shot) w.line(depth - 1, '</Group>');
+}
+
+/** Whether a group's camera films in depth (a lens on any of its frames) rather than flat. */
+function deep(w: Writer, g: CompiledGroup) {
+  if (!g.camera) return false;
+  const fps = w.c.meta.fps;
+  for (let n = g.startFrame; n <= Math.max(g.startFrame, g.endFrame - 1); n++)
+    if (Number(cameraProps(g.camera, n / fps - g.start, n / fps, w.c, theme).lens) > 0) return true;
+  return false;
 }
 
 /**
@@ -414,8 +429,9 @@ function liveFocus(c: Compiled, cam: CompiledLayer, g: CompiledGroup, n0: number
 /** What a group holds, painted in order: its ground, then its scenes and elements. */
 function children(w: Writer, g: CompiledGroup, depth: number) {
   const c = w.c;
-  // a group that names a ground paints it over the whole frame, under what it holds and not moved by its camera
-  const ground = g.parent !== null && g.background ? resolve(g.background, c.tokens, theme) : undefined;
+  // a group that names a ground paints it over the whole frame, under what it holds and not moved by a flat camera (its
+  // parent paints the ground of one in depth)
+  const ground = g.parent !== null && g.background && !deep(w, g) ? resolve(g.background, c.tokens, theme) : undefined;
   if (typeof ground === 'string' && ground !== 'transparent')
     w.line(
       depth,
@@ -430,7 +446,8 @@ function children(w: Writer, g: CompiledGroup, depth: number) {
       // a scene's own ground, as core paints it under its elements
       const bg = sub.background === undefined ? undefined : resolve(sub.background, c.tokens, theme);
       let ground: string | null = null;
-      if (sub.camera && bg !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background behind a camera' });
+      // under a flat camera the scene paints its own, fixed (children)
+      if (typeof bg === 'string' && sub.camera && !deep(w, sub)) ground = null;
       else if (typeof bg === 'string' && bg !== 'transparent')
         ground = `<Rect id=${attr_(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(bg)} />`;
       else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
