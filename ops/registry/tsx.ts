@@ -28,14 +28,18 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'write_tsx_nodes',
     fr: 'FR4',
     description:
-      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Frame id title of={[ref(..)]}> (the graph view's box around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
     mutates: true,
     input: {
       type: 'object',
       required: ['path', 'layer', 'edit'],
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
-        layer: { type: 'string', description: 'The id of the <Layer> whose nodes change' },
+        layer: {
+          type: ['string', 'null'],
+          description:
+            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its <Note>s, <Frame>s and <Marker>s (add, delete, rename, value only)',
+        },
         edit: {
           type: 'object',
           required: ['edit'],

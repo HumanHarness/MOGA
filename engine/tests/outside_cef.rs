@@ -215,3 +215,21 @@ fn a_page_that_is_not_exact_or_fails_is_named() {
         "{said}"
     );
 }
+
+#[test]
+#[ignore = "needs CEF and a Mac"]
+fn a_page_with_seek_goes_back_in_time_without_a_reload() {
+    // --unexact draws every frame again in reverse order: each an earlier frame than the one before
+    let (ok, said) = run("seek.tsx", &["--unexact"]);
+    assert!(ok, "{said}");
+    assert!(
+        said.contains("pages loaded again to go back in time: 0"),
+        "{said}"
+    );
+    let (ok, said) = run("film.tsx", &["--unexact"]);
+    assert!(ok, "{said}");
+    assert!(
+        !said.contains("pages loaded again to go back in time: 0"),
+        "a page without seek must load again: {said}"
+    );
+}

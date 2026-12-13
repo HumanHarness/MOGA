@@ -130,7 +130,7 @@ The engine parses each file with oxc, checks it and compiles it to its own repre
 | Where                | What may be written                                                                                                                                                                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Top level            | `import X from '<path>'` (default import only); `export const params = { … }`; `export const meta = { … }`; `export default` the element or the function                                                                                                                          |
-| Elements             | the built-in elements (`Composition`, `Group`, `Rect`, `Ellipse`, `Path`, `Text`, `Image`, `Video`, `Audio`, `Row`, `Column`, `Repeat`, `Morph`, …) and imported components; `{/* comments */}` between them                                                                      |
+| Elements             | the built-in elements (`Composition`, `Group`, `Rect`, `Ellipse`, `Path`, `Text`, `Image`, `Video`, `Audio`, `Row`, `Column`, `Repeat`, `Morph`, …), `Note`, `Frame` and `Marker` ([never drawn](#notes)) and imported components; `{/* comments */}` between them                |
 | An attribute's value | a literal (number, string, boolean, array or object of literals); keyframes (`[{ at, value }]` today, `kf(…)` once built); an expression of `t` (`(t) => …`); in a component, an expression of its parameters                                                                     |
 | Inside an expression | `t`, `i` inside `<Repeat>`, parameters, numbers, `PI`, `+ - * / %`, parentheses and the listed functions (`sin`, `cos`, `abs`, `min`, `max`, `floor`, `pow`, `sqrt`, `clamp`, `mix`, `rand(i)`; `size("id")` once built). Anything more is added by a minor version of the format |
 | Strings with meaning | a token `"{md.sys.color.primary}"`; a project path `"media/clip.mp4"`; a time `"80f"` or `"4b"` where times are taken                                                                                                                                                             |
@@ -164,6 +164,38 @@ and it has the transform, effects and timing of any pixel layer. Each frame the 
 `src` as a project path, its parameters as literals or expressions of `t`. Until the plugin draws live, the engine
 shows the frames the outside renderer baked for it: `frames` names them with `{n}` for the frame number (five digits),
 and at the element's own time it shows frame n as a picture (`engine/src/format.rs` `Kind::Html`).
+
+<a id="notes"></a>
+
+**Notes, frames and markers are written in the file (VeReach, 2026-12-13).** What a person or an agent says about a
+composition, and how its graph is grouped, lives in its TSX beside what it is about, not in a side file and not only in
+feedback: a model reads and writes it as it reads the rest, and a person sees it in the graph view and the code panel.
+None of them is ever drawn, and none is a node: no wire, no place in Draw's list, no node state.
+
+- `<Note id text about />`: in a `<Layer>` beside its nodes, or straight in the composition. `text` is a string;
+  `about` is optional, `{ref("a")}` or `{[ref("a"), ref("b")]}`, naming what the note explains: the nodes of its own
+  layer (written above or below it), or, straight in the composition, what the composition holds. Each note is its own
+  element.
+- `<Frame id title of />`: the graph view's box around nodes (Blender's frame), in a layer around its nodes or straight
+  in the composition around its layers. `title` is a string; `of` names what it holds, as `about` does, and is kept as
+  `{[]}` when everything it held is gone. It does not wrap its nodes in the source: they stay the layer's children.
+  (`<Group>` is not reused: it is the drawn group of elements.)
+- `<Marker id at text />`: straight in the composition only; `at` is a moment in seconds, a number from 0 (the unit of
+  a keyframe's `at`), `text` optional. The play bar and the timeline read markers; a marker past the composition's end
+  is warned about.
+- Where they are written: a new note or frame goes just above the first (in the file's order) of what it names, so it
+  reads beside them in the code panel; one naming nothing goes after the layer's nodes (straight in the composition:
+  last). Every later write keeps each one just above what followed it. Renaming a node renames it in every `about` and
+  `of`; deleting one takes it out of them (a note about nothing left has no `about`). Their places and a frame's size
+  in the graph view are kept in the composition's graph.json, by id ([graph view](graph-view.md)).
+- Checks (`engine/src/format.rs`): `note-about` and `frame-of` for a name that is not there (with the nearest),
+  `note-ref` for a note or a frame taken as an input, `marker-place` for a marker anywhere but straight in the
+  composition, `missing-at` for a marker without its moment, `unknown-prop` for any other attribute. An imported
+  component of the same name is that component. `write_tsx_nodes` adds, deletes, renames and changes them as it does
+  nodes (`core/node-edits.ts`; a frame's `of` and a note's `about` are written as values, and must name what is
+  there), and, with `layer` null, the ones straight in the composition (`editTop`).
+- Later, by the same rule: other things said about the composition that are not drawn (a region, a comment thread's
+  anchor) are elements of this kind, never side files.
 
 <a id="ids"></a>
 
@@ -412,14 +444,15 @@ of layout or of anything that compiles the same keeps every cached frame.
 
 - `core/tsx-tree.ts`: the tree's types and the canonical printer (width 120; attributes id first, then by name, until
   the engine declares an order per element). Pure: the room and every copy can load it.
-- `ops/tsx-parse.ts`: reads a file into its tree with oxc (`oxc-parser`, the parser the engine itself uses in Rust).
-  A stand-in until the engine exposes `tree(text)` and `print(tree)` to TypeScript; the tree is the contract between
-  them, and the round-trip test over every TSX file of the engine's format is what the engine's printer must pass too.
-  The web version loads oxc's Wasm build (1.8 MB, 0.6 MB gzipped) when a project's sync starts, and the sync waits
-  for it (`web/src/node/oxc.ts`, `TsxFiles.ready`); `test/web-tsx-parse.test.ts` checks in Chromium that it reads every
-  file to the tree Node reads. That build reserves 256 MB of Wasm memory: loaded in every tab it slowed each frame of
-  the heavy poster from 145 to 234 ms (`pnpm ui:heavy`), and a phone may refuse it; the engine's own Wasm parser
-  replaces it there first.
+- `ops/tsx-parse.ts`: reads a file into its tree with the engine's own reader, the `moga-format` crate
+  (`engine/format`) as Wasm, committed in `engine/format/dist/` and checked against the crate by CI's format job.
+  Node, the CLI bundle and the web version run the same module; `printTsx` is the engine's printer, byte for byte
+  `printTree`. `test/format-wasm.test.ts` checks it gives the tree and the errors oxc's ESTree read gave in TypeScript
+  (`test/oxc-tsx-oracle.ts`) on every TSX file in the repo and on 600 broken ones. The web version loads it (926 KB,
+  340 KB gzipped) when a project's sync starts, and the sync waits for it (`web/src/node/format-load.ts`,
+  `TsxFiles.ready`); `test/web-tsx-parse.test.ts` checks in Chromium that it reads every file to the tree Node reads.
+  It replaced oxc's own Wasm build, which reserved 256 MB of Wasm memory and slowed each frame of the heavy poster
+  from 145 to 234 ms (`pnpm ui:heavy`).
 - `core/sync-patch.ts`: `add`, `movedAdds` and `relabel`; a TSX file's value is its tree where a parser is set
   (`parseFile`), its text where none is (the room).
 - `ops/live-tsx.ts`: held files, putting them back on top, canonical bytes, the moves a held file keeps;
@@ -500,8 +533,8 @@ phone stay under one frame (16 ms) for a 50 KB file.
 
 1. _Built_: the TSX row in `ops/sync-kinds.ts`; `ops/live-copy.ts` converts at the edge; a file that does not parse
    is held and put back on top; the same id added twice goes in beside ([what is built](#built), [checked](#checked)).
-2. The engine exposes `tree(text)`, `print(tree)` and their diagnostics to TypeScript (native and Wasm), passing
-   `test/tsx-tree.test.ts`; `ops/tsx-parse.ts` then calls it instead of oxc in TypeScript.
+2. _Built_: the engine exposes `tree(text)`, `print(tree)` and `check(text)` to TypeScript as Wasm
+   (`engine/format`), passing `test/tsx-tree.test.ts`; `ops/tsx-parse.ts` calls it instead of oxc in TypeScript.
 3. `components/**/*.tsx` joins the row once components are in the format.
 4. The Hub prints trees for its views and the remote MCP engine.
 5. `@moga/format` types, `moga check`, `moga init`, the errors page, and the import gate on every way in.
