@@ -439,6 +439,8 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   const outType = next?.transition && next.transition.type !== 'cut' ? next.transition.type : null;
   const inType = sub.transition && sub.transition.type !== 'cut' && i > 0 ? sub.transition.type : null;
   const end = outType ? next!.start + (next!.transition!.dur || 0) : sub.end;
+  // an element that ends with the scene stays on under the next one's transition, as the stage keeps it
+  if (end > sub.end) playsOn.set(sub.id, end - sub.end);
   const z = outType === 'uncover' ? ' z={1}' : '';
   w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
   if (!inType && !outType) {
@@ -544,6 +546,9 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   w.line(depth, '</Group>');
 }
 
+/** How long a scene plays on past its end, under the next one's transition (`transitioned`), by its id. */
+const playsOn = new Map<string, number>();
+
 /** One element: its window as a group's time range when it is not the whole composition's, then the element. */
 function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   const c = w.c,
@@ -551,7 +556,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
   // frames it shows on, and its own time at each
   const n0 = l.startFrame,
     n1 = Math.max(n0, Math.min(l.endFrame, g.endFrame) - 1);
-  const windowed = n0 > g.startFrame || n1 < g.endFrame - 1;
+  // a pack's instance is timed by its own duration, which would end it with the scene: one that ends with a scene
+  // that plays on under a transition is held at its end there, as the stage keeps drawing it past its end
+  const past = l.endFrame >= g.endFrame && libraryFile(String(l.props.tag ?? '')) ? (playsOn.get(g.id) ?? 0) : 0;
+  const windowed = past > 0 || n0 > g.startFrame || n1 < g.endFrame - 1;
   const t0 = windowed ? l.start : g.start;
   const at = (n: number) => layerProps(l, n / fps - l.start, c, theme);
   const cache = new Map<number, Record<string, any>>();
@@ -564,10 +572,10 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     };
   const A = (k: string, name = k, d = 0, f: Track = N(k, d)) => attr(name, f, n0, n1, fps, t0, d, authoredKeys(l, k, c, theme, t0));
   if (windowed) {
-    w.line(
-      depth,
-      `<Group id=${str(l.id + '@time')} start={${sec(n0 / fps - g.start)}} duration={${sec((n1 + 1 - n0) / fps)}} offset={${sec(n0 / fps - l.start)}}>`,
-    );
+    const start = n0 / fps - g.start,
+      offset = n0 / fps - l.start;
+    const held = past > 0 ? ` time={(t) => min(t + ${sec(offset - start)}, ${sec(Number(l.end) - l.start - 1e-4)})}` : '';
+    w.line(depth, `<Group id=${str(l.id + '@time')} start={${sec(start)}} duration={${sec((n1 + 1 - n0) / fps + past)}} offset={${sec(offset)}}${held}>`);
     depth++;
   }
   const p0 = P(n0);
