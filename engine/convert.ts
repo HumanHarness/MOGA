@@ -949,6 +949,7 @@ const renamed: Record<string, Record<string, string>> = {
   'kinetic-line': { start: 'delay' },
   'stagger-list': { start: 'delay' },
   'nav-pill': { start: 'delay' },
+  'claim-slam': { start: 'delay' },
   'keyword-captions': { position: 'place' },
   // industrial-ui's own size (a group's `scale` would scale it about its centre, not its corner)
   'section-head': { scale: 'zoom' },
@@ -1010,6 +1011,14 @@ const beatLists = new Set(['dot-field', 'light-sweep']);
 const listed: Record<string, Record<string, (own: (k: string) => unknown, duration: number) => string[]>> = {
   'type-writer': {
     keys: (own) => keystrokes(String(own('text') ?? 'trymoga.app'), Number(own('cps')) || 14).map((s) => String(Number(s.toFixed(4)))),
+  },
+  // the claim's phrases, split after . ! ? or at | as the stage splits them
+  'claim-slam': {
+    phrases: (own) =>
+      String(own('text') ?? 'Faster. Simpler. Yours.')
+        .split(/(?<=[.!?。！？])\s*|\s*\|\s*/)
+        .map((p) => p.trim())
+        .filter(Boolean),
   },
   // the stage's { at, to } steps as "at,to", in time order
   'nav-pill': {

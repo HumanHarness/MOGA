@@ -59,53 +59,57 @@ export default () => (
       radius={56}
       fill="{md.sys.color.primary}"
     />
-    {tabs.map((item, i) => (
-      <Text
-        id="label"
-        text={item}
-        font="flex"
-        size={40}
-        weight={600}
-        lineHeight={1}
-        x={(t) => -(32 + tabs.length * 260) / 2 + 16 + i * 260 + 130}
-        color="{md.sys.color.on-surface-variant}"
-        opacity={(t) => {
-          const L = sum(steps, (st, j) => (num(st, 0) <= t ? 1 : 0)) - 1;
-          const at = sum(steps, (st, j) => (j === L ? num(st, 0) : 0));
-          const to = sum(steps, (st, j) => (j === L ? num(st, 1) : 0));
-          const from = sum(steps, (st, j) => (j === L - 1 ? num(st, 1) : 0));
-          const lead = ease('{md.sys.motion.spring.expressive.spatial.fast}', t - at, 1);
-          const trail = ease('{md.sys.motion.spring.expressive.spatial.slow}', t - at, 1);
-          const left = L < 0 ? 0 : from + (to - from) * (to > from ? trail : lead);
-          const right = L < 0 ? 1 : from + 1 + (to - from) * (to > from ? lead : trail);
-          const cover = clamp(min(right, i + 1) - max(left, i), 0, 1);
-          return 1 - cover;
-        }}
-      />
-    ))}
-    {tabs.map((item, i) => (
-      <Text
-        id="label-on"
-        text={item}
-        font="flex"
-        size={40}
-        weight={600}
-        lineHeight={1}
-        x={(t) => -(32 + tabs.length * 260) / 2 + 16 + i * 260 + 130}
-        color="{md.sys.color.on-primary}"
-        opacity={(t) => {
-          const L = sum(steps, (st, j) => (num(st, 0) <= t ? 1 : 0)) - 1;
-          const at = sum(steps, (st, j) => (j === L ? num(st, 0) : 0));
-          const to = sum(steps, (st, j) => (j === L ? num(st, 1) : 0));
-          const from = sum(steps, (st, j) => (j === L - 1 ? num(st, 1) : 0));
-          const lead = ease('{md.sys.motion.spring.expressive.spatial.fast}', t - at, 1);
-          const trail = ease('{md.sys.motion.spring.expressive.spatial.slow}', t - at, 1);
-          const left = L < 0 ? 0 : from + (to - from) * (to > from ? trail : lead);
-          const right = L < 0 ? 1 : from + 1 + (to - from) * (to > from ? lead : trail);
-          const cover = clamp(min(right, i + 1) - max(left, i), 0, 1);
-          return cover;
-        }}
-      />
-    ))}
+    <Group id="labels">
+      {tabs.map((item, i) => (
+        <Text
+          id="label"
+          text={item}
+          font="flex"
+          size={40}
+          weight={600}
+          lineHeight={1}
+          x={(t) => -(32 + tabs.length * 260) / 2 + 16 + i * 260 + 130}
+          color="{md.sys.color.on-surface-variant}"
+          opacity={(t) => {
+            const L = sum(steps, (st, j) => (num(st, 0) <= t ? 1 : 0)) - 1;
+            const at = sum(steps, (st, j) => (j === L ? num(st, 0) : 0));
+            const to = sum(steps, (st, j) => (j === L ? num(st, 1) : 0));
+            const from = sum(steps, (st, j) => (j === L - 1 ? num(st, 1) : 0));
+            const lead = ease('{md.sys.motion.spring.expressive.spatial.fast}', t - at, 1);
+            const trail = ease('{md.sys.motion.spring.expressive.spatial.slow}', t - at, 1);
+            const left = L < 0 ? 0 : from + (to - from) * (to > from ? trail : lead);
+            const right = L < 0 ? 1 : from + 1 + (to - from) * (to > from ? lead : trail);
+            const cover = clamp(min(right, i + 1) - max(left, i), 0, 1);
+            return 1 - cover;
+          }}
+        />
+      ))}
+    </Group>
+    <Group id="labels-on">
+      {tabs.map((item, i) => (
+        <Text
+          id="label-on"
+          text={item}
+          font="flex"
+          size={40}
+          weight={600}
+          lineHeight={1}
+          x={(t) => -(32 + tabs.length * 260) / 2 + 16 + i * 260 + 130}
+          color="{md.sys.color.on-primary}"
+          opacity={(t) => {
+            const L = sum(steps, (st, j) => (num(st, 0) <= t ? 1 : 0)) - 1;
+            const at = sum(steps, (st, j) => (j === L ? num(st, 0) : 0));
+            const to = sum(steps, (st, j) => (j === L ? num(st, 1) : 0));
+            const from = sum(steps, (st, j) => (j === L - 1 ? num(st, 1) : 0));
+            const lead = ease('{md.sys.motion.spring.expressive.spatial.fast}', t - at, 1);
+            const trail = ease('{md.sys.motion.spring.expressive.spatial.slow}', t - at, 1);
+            const left = L < 0 ? 0 : from + (to - from) * (to > from ? trail : lead);
+            const right = L < 0 ? 1 : from + 1 + (to - from) * (to > from ? lead : trail);
+            const cover = clamp(min(right, i + 1) - max(left, i), 0, 1);
+            return cover;
+          }}
+        />
+      ))}
+    </Group>
   </Group>
 );
