@@ -14,7 +14,10 @@ export default () => (
       w={1920}
       h={1080}
       resolution={1}
-      when={(t) => shot === 'glass-blobs' || (shot !== 'chrome-rings' && shot !== 'leaf-shadows' && shot !== 'water-caustics' && shot !== 'paper-light' && shot !== 'bokeh-night')}
+      when={(t) =>
+        shot === 'glass-blobs' ||
+        (shot !== 'chrome-rings' && shot !== 'leaf-shadows' && shot !== 'water-caustics' && shot !== 'paper-light' && shot !== 'bokeh-night')
+      }
       uA={(t) => ((t - floor(t / max(1, loop)) * max(1, loop)) / max(1, loop)) * 2 * PI}
       frag={`
 precision highp float;

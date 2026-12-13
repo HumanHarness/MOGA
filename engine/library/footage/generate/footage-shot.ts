@@ -1,5 +1,6 @@
 // Writes ../footage-shot.tsx from the stage's component (examples/footage/components/footage-shot): its shaders are
 // copied as they are, so edit them there and run this again (node engine/library/footage/generate/footage-shot.ts).
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 const repo = path.resolve(import.meta.dirname, '../../../..');
@@ -52,3 +53,5 @@ out.push(`  </Group>
 );
 `);
 fs.writeFileSync(path.join(repo, 'engine/library/footage/footage-shot.tsx'), out.join('\n'));
+// laid out as every file of the repository is
+execFileSync('npx', ['oxfmt', path.join(repo, 'engine/library/footage/footage-shot.tsx')], { cwd: repo, stdio: 'inherit' });
