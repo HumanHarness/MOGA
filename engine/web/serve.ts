@@ -4,6 +4,7 @@
 //   node engine/web/serve.ts [--out engine/out] [--port 5190]
 import fs from 'node:fs';
 import http from 'node:http';
+import { sourceFiles } from '../../ops/engine-preview.ts';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { stripTypeScriptTypes } from 'node:module';
@@ -36,6 +37,12 @@ export function serve(port: number, out: string, at: { sources?: string; media?:
   };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x').pathname;
+    // a source and every file it imports (the library's components), as the engine's `load` takes them
+    if (url.startsWith('/files/')) {
+      const file = path.join(dirs['/source/']!, decodeURIComponent(url.slice('/files/'.length)));
+      if (!fs.existsSync(file)) return void res.writeHead(404).end();
+      return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(sourceFiles(file)));
+    }
     const prefix = Object.keys(dirs).find((p) => url.startsWith(p))!;
     const dir = fs.realpathSync(dirs[prefix]!);
     const file = path.join(dir, url.slice(prefix.length) || 'index.html');

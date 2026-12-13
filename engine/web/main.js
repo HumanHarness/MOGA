@@ -47,12 +47,8 @@ try {
   };
   if (params.has('source')) {
     const name = params.get('source');
-    const text = await (await fetch('/source/' + name)).text();
-    const { answer: checked } = await engine.ask({
-      op: 'load',
-      entry: name,
-      files: { [name]: text },
-    });
+    const { entry, files } = await (await fetch('/files/' + name)).json();
+    const { answer: checked } = await engine.ask({ op: 'load', entry, files });
     const errors = checked.diagnostics.filter((d) => d.severity === 'error');
     if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
     const { answer: meta } = await engine.ask({ op: 'meta' });
