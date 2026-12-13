@@ -16,7 +16,8 @@ import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { SPRING } from '../ui/motion';
 import { spot } from '../ui/spot';
 import { RichEditor } from 'nsh/base';
-import { launching, selection, timeline } from '../store';
+import { Demonstrate } from './demonstration';
+import { composition, launching, selection, timeline } from '../store';
 import {
   canSubmit,
   draft,
@@ -222,6 +223,9 @@ export function SelectionToolbar() {
                     <TimeChips id="toolbar-range" />
                   </If>
                 </View>
+                <If when={composition() && writing() === 'note'}>
+                  <Demonstrate />
+                </If>
                 <If when={!subject() && pickedTracks().length}>
                   <IconButton
                     // what a press does, as play shows pause while it plays: hide (eye crossed out), or show again

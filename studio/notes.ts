@@ -1,6 +1,6 @@
 // Comments as the Studio writes and answers them, on whatever the tab in front shows: its composition, or the library
 // item it is on (noteOn: an asset, a reference video, a picture or sound, a rule, skill or code file). Split from store.ts.
-import { rpc, type Region } from './api';
+import { rpc, type Note, type Region } from './api';
 import { composition, extras, noteAt, noteOn, refer, refresh, type Rating } from './store';
 import { here } from './scope';
 
@@ -14,6 +14,7 @@ export async function addNote(
     layers?: string[];
     track?: string;
     region?: Region;
+    demonstration?: Note['demonstration'];
     untimed?: boolean;
     /** Keyframes it is about (their element, value and time from the element's start). */
     keys?: { element: string; value: string; t: number }[];
@@ -34,6 +35,7 @@ export async function addNote(
           ...(at.layers?.length ? { elements: at.layers } : {}),
           ...(at.track ? { track: at.track } : {}),
           ...(at.region ? { region: at.region } : {}),
+          ...(at.demonstration ? { demonstration: at.demonstration } : {}),
           ...(at.keys?.length ? { keys: at.keys } : {}),
           text,
           ...extras(rating),

@@ -23,6 +23,7 @@ export function asNote(e: Example, look?: Look): Note & { mark?: boolean } {
     t,
     ...(e.to !== undefined && e.to > t ? { to: e.to } : {}),
     text: e.note,
+    ...(e.demonstration ? { demonstration: e.demonstration } : {}),
     author: e.author,
     ...(e.on ? { on: e.on } : {}),
     ...(e.by ? { by: e.by } : {}),

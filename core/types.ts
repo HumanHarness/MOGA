@@ -284,6 +284,8 @@ export type Scene = {
  * `mark` says the record is a good or bad mark, which keeps a snapshot of what was judged.
  */
 export type Note = {
+  /** Shown on a separate pad. Times are seconds from first contact. Coordinates are fractions of its width and height. */
+  demonstration?: { kind: 'path' | 'rhythm'; samples: { t: number; x?: number; y?: number }[] };
   id: string;
   t: number;
   to?: number;

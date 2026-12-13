@@ -48,6 +48,7 @@ function noteOnItem(ctx: Context, item: string, i: RpcInput<'add_note'>): Note {
     ...(t !== undefined ? { t } : {}),
     ...(to !== undefined ? { from: t, to } : {}),
     note: i.text,
+    ...(i.demonstration ? { demonstration: i.demonstration } : {}),
     author: i.author || (me.kind === 'agent' ? 'agent' : 'human'),
     by: me,
     status: 'open',
@@ -177,6 +178,13 @@ export const NOTE_OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => {
       oneSubject(i);
+      if (i.demonstration) {
+        const { kind, samples } = i.demonstration;
+        if (samples[0]?.t !== 0 || samples.some((s, j) => j > 0 && s.t <= samples[j - 1]!.t))
+          throw new Error('demonstration times must start at zero and increase');
+        if (samples.some(({ x, y }) => (kind === 'path' ? x === undefined || y === undefined : x !== undefined || y !== undefined)))
+          throw new Error('demonstration paths require both x and y, rhythms take only t');
+      }
       if (i.on) return noteOnItem(ctx, i.on, i);
       if (!i.composition || i.t === undefined) throw new Error('a note on a composition takes t: the moment it is about');
       const c = ctx.project.compiled({ composition: i.composition });
@@ -202,6 +210,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         t,
         ...(to !== undefined ? { from: t, to } : {}),
         note: i.text,
+        ...(i.demonstration ? { demonstration: i.demonstration } : {}),
         author: i.author || (me.kind === 'agent' ? 'agent' : 'human'),
         by: me,
         status: 'open',

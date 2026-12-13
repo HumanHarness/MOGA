@@ -1,6 +1,6 @@
 import type { FeedbackTime, Target } from './feedback-targets.ts';
 import type { Label } from './labels.ts';
-import type { Attempt, NoteReply, Who } from './types.ts';
+import type { Attempt, Note, NoteReply, Who } from './types.ts';
 
 /**
  * The licences a package may carry (SPDX ids): open ones only, so anything on the Hub is free to install, copy and
@@ -215,6 +215,7 @@ export type Example = {
   from?: number;
   to?: number;
   region?: Region;
+  demonstration?: Note['demonstration'];
   /** A layer judged over part of its time: from/to on the element's own clock (0 is where it starts). */
   local?: { from: number; to: number };
   /** Layers inside the region when it was drawn. */

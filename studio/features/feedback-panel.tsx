@@ -10,6 +10,7 @@ import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { Chip } from '../ui/chip';
 import { ListRow } from '../ui/list';
+import { Demonstrate } from './demonstration';
 import { IconButton } from '../ui/button';
 import { LOOK } from '../ui/labels';
 import type { Tone } from '../ui/icon';
@@ -126,7 +127,16 @@ function FeedbackPane() {
               dim={it.resolved || it.lapsed}
               fill="highest"
               onPress={() => openSaid(it)}
-              trailing={<Settle it={it} />}
+              trailing={
+                it.note?.demonstration ? (
+                  <View class="flex-row items-center">
+                    <Demonstrate saved={it.note.demonstration} id={it.note.id} />
+                    <Settle it={it} />
+                  </View>
+                ) : (
+                  <Settle it={it} />
+                )
+              }
               testID={`feedback-row-${it.key}`}
               pressID={`feedback-open-${it.key}`}
             />

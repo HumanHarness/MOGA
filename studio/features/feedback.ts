@@ -494,9 +494,17 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
 // ---- saying something about it
 export const writing = scoped<'note' | 'good' | 'bad' | null>(null);
 export const draft = scoped('');
+export type Demonstration = NonNullable<RpcInput<'add_note'>['demonstration']>;
+export const attached = scoped<{ target: string; value: Demonstration } | null>(null);
+export const draftTarget = () => JSON.stringify([composition(), selection(), subject(), span(), wordKeys()]);
+export const demonstration = () => {
+  const a = attached();
+  return a && a.target === draftTarget() ? a.value : undefined;
+};
 const reset = () => {
   writing.set(null);
   draft.set('');
+  attached.set(null);
   // the toolbar's words are an editor of their own (chips and all): emptied with the draft
   sayInput?.clear?.();
 };
@@ -594,6 +602,7 @@ export async function submit(mode: SayMode | boolean = 'quote', mentions: string
             t: keyed ? keyed.from : span().from,
             ...(keyed ? (keyed.to > keyed.from ? { to: keyed.to } : {}) : span().to > span().from ? { to: span().to } : {}),
             ...(keys.length ? { keys } : {}),
+            ...(demonstration() ? { demonstration: demonstration() } : {}),
             ...(about?.untimed || (item && timeless()) ? { untimed: true } : {}),
             scene: about ? about.scene : s.scene,
             // a nested composition picked whole: the note is on it, not on the film

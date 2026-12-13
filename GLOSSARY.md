@@ -464,6 +464,9 @@ _Avoid_: constraint, policy
 What a person or a model says about a moment, a stretch, an element or a whole composition, or about any other library item: a video, a picture, a sound, an asset, a rule, a skill or a code file.
 _Avoid_: note, comment, review note
 
+**Demonstration** (示范):
+A motion drawn on a pad or a rhythm tapped out, attached to feedback. Its timing starts at the first point or tap. Playing it leaves the composition unchanged.
+
 **Target** (指向):
 One thing a piece of feedback is about: an element, a node, some keyframes of one value, or a region of the frame. A piece of feedback has none or several, and its time follows the one it was said about.
 _Avoid_: anchor (for the thing), attachment, link

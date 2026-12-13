@@ -3,6 +3,7 @@
 ## Sub-features
 
 - `add-note`: a comment at a moment or over a stretch (`t`, `to`), optionally on an element.
+- In a composition, open feedback on a pick and choose Demonstrate. Draw a path or tap a rhythm, play it, then attach it. Cancel a second attempt and check the first survives. Send with the usual button. Replay from the feedback panel and check `list_notes` for the same `demonstration` and target. See `studio/test/demonstration.test.tsx`.
 - `trail`: every note as a thread, what each fix changed, the verdicts, and the values accepted fixes set.
 - `resolve-note` (agent says what it changed), `review-note` (the person's verdict), `reply-note`, `set-note-status`.
 - Good / bad marks (`mark-example`, `rate-example`, dimensions and phrases) and `answer-finding` for a judge's findings.

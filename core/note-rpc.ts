@@ -74,6 +74,31 @@ export const noteInputs = {
       t: { type: 'number', minimum: 0, description: 'Time in seconds (required with composition; with on, leave out for the whole item)' },
       to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
       text: { type: 'string', minLength: 1, description: 'What the note says' },
+      demonstration: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'samples'],
+        description:
+          'An illustration only. For path give both x and y from 0 to 1 in a pad with origin at top left. For rhythm omit both. Seconds start at 0 and strictly increase.',
+        properties: {
+          kind: { enum: ['path', 'rhythm'] },
+          samples: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 256,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['t'],
+              properties: {
+                t: { type: 'number', minimum: 0, maximum: 10 },
+                x: { type: 'number', minimum: 0, maximum: 1 },
+                y: { type: 'number', minimum: 0, maximum: 1 },
+              },
+            },
+          },
+        },
+      },
       element: { type: 'string', description: 'The element (or nested composition) the note is about' },
       elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
       track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
