@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { groundOf } from '../core/ground.ts';
 import { duration, flattenTokens, groupsAt, isRef, layerProps, nestedTime, resolve, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import { cameraProps, FOCUS_REF, focusRefs, zAt } from '../core/depth.ts';
 import { drawsPath, pathOf } from '../core/shapes.ts';
@@ -245,7 +246,10 @@ function convert(name: string, c: Compiled): string {
   written.set(name, tagOf(name));
   const w = new Writer(c);
   const g0 = c.groups.find((g) => g.parent === null)!;
-  const bg = engineToken(c.meta.background, c) ?? resolve(c.meta.background, c.tokens, theme);
+  // the film itself paints the surface when it names no ground, as it always did (core/ground.ts); one inside it paints
+  // only what it names
+  const ground = name === composition ? groundOf(c.meta.background) : c.meta.background;
+  const bg = engineToken(ground, c) ?? resolve(ground, c.tokens, theme);
   const fps = c.meta.fps;
   w.line(
     1,
