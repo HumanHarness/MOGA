@@ -950,8 +950,9 @@ fn made(id: String, kind: Kind, props: Props, children: Vec<Node>) -> Node {
     }
 }
 
-/// What a layer draws once `effect` has taken the picture `content` draws: a blur or a grade an adjustment after it;
-/// a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added; each a group of its own.
+/// What a layer draws once `effect` has taken the picture `content` draws: a blur, a grade or a shader filter an
+/// adjustment after it; a shadow a blurred copy of its shape under it, moved; a glow a blurred copy under it, added;
+/// each a group of its own.
 fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
     let take = |k: &str| effect.props.get(k).cloned();
     let fixed = |v: Value| Param::Fixed(v);
@@ -1017,6 +1018,13 @@ fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
             // both laid under the picture: a shadow seen where it is moved out, a glow (added) around its edges
             vec![copy, picture]
         }
+        Kind::Shader => {
+            // marked a filter: an adjustment drawing what is before it through its shader, not a box of its own
+            let mut filter = effect.clone();
+            filter.props.insert(FILTER, fixed(Value::Bool(true)));
+            content.push(filter);
+            content
+        }
         _ => {
             content.push(effect.clone());
             content
@@ -1024,10 +1032,22 @@ fn through(effect: &Node, mut content: Vec<Node>) -> Vec<Node> {
     }
 }
 
+/// The prop a `<Shader in={ref(..)}>` is marked with once it is drawn as its layer's filter.
+const FILTER: &str = "moga:filter";
+
+impl Node {
+    /// An adjustment: a `<Grade>` with no children, or a shader filter; it opens a layer for what is drawn before it in
+    /// its container and closes it where it stands.
+    fn adjusts(&self) -> bool {
+        (self.kind == Kind::Grade && self.children.is_empty())
+            || (self.kind == Kind::Shader && self.props.contains_key(FILTER))
+    }
+}
+
 /// Whether this element is an effect of a layer: it takes a picture (`in={ref("draw")}`) and gives one.
 fn is_effect(kind: Kind, el: &JSXElement) -> bool {
     matches!(kind, Kind::Blur | Kind::Glow | Kind::Shadow)
-        || (kind == Kind::Grade && has_attr(el, "in"))
+        || (matches!(kind, Kind::Grade | Kind::Shader) && has_attr(el, "in"))
 }
 
 /// Whether a node of this kind takes what is drawn (a copy or a layout of it), not Paths.
@@ -4268,16 +4288,26 @@ impl Compiler<'_, '_> {
         };
         if kind == Kind::Shader
             && let Some(Param::Fixed(Value::Str(frag))) = props.get("frag")
-            && let Err(e) = crate::shader::prepare(frag)
         {
-            self.error(
-                "bad-shader",
-                &format!("the shader does not compile: {e}"),
-                el.opening_element.span,
-                Some(&id),
-                Some("frag"),
-                Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
-            );
+            match crate::shader::prepare(frag) {
+                Err(e) => self.error(
+                    "bad-shader",
+                    &format!("the shader does not compile: {e}"),
+                    el.opening_element.span,
+                    Some(&id),
+                    Some("frag"),
+                    Some("a fragment shader as WebGL writes it: `uniform float uSpeed;` and `void main() { gl_FragColor = …; }`, with `uRes` and `uT` given".into()),
+                ),
+                Ok(p) if p.takes_in && !has_attr(el, "in") => self.error(
+                    "bad-shader",
+                    &format!("<Shader> `{id}` reads `uIn`, a picture, but takes none"),
+                    el.opening_element.span,
+                    Some(&id),
+                    Some("frag"),
+                    Some("make it a filter of its layer: in={ref(\"draw\")}, after its <Draw>".into()),
+                ),
+                Ok(_) => {}
+            }
         }
         if props.contains_key("mask") && children.len() < 2 {
             self.error(
@@ -4432,7 +4462,10 @@ impl Compiler<'_, '_> {
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
-                            || matches!(k, Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade)
+                            || matches!(
+                                k,
+                                Kind::Blur | Kind::Glow | Kind::Shadow | Kind::Grade | Kind::Shader
+                            )
                     }))
             {
                 continue;
@@ -8271,6 +8304,53 @@ impl Node {
         Some(names.map(|k| self.num(k, t, r)))
     }
 
+    /// A shader's uniforms at `t`, each by the name it declares (a vector's parts in order; a colour as sRGB 0–1).
+    fn uniforms(&self, t: At) -> Vec<(String, Vec<f64>)> {
+        let mut vectors: std::collections::BTreeMap<&str, Vec<(usize, f64)>> = Default::default();
+        for k in self.props.keys() {
+            if let Some((base, n)) = k.split_once(VECTOR_SEP) {
+                vectors
+                    .entry(base)
+                    .or_default()
+                    .push((n.parse().unwrap_or(0), self.num(k, t, 0.0)));
+            }
+        }
+        let mut out: Vec<(String, Vec<f64>)> = vectors
+            .into_iter()
+            .map(|(base, mut v)| {
+                v.sort_by_key(|p| p.0);
+                (base.to_string(), v.into_iter().map(|p| p.1).collect())
+            })
+            .collect();
+        out.extend(
+            self.props
+                .keys()
+                .filter(|k| {
+                    is_uniform(k)
+                        && !k.contains(VECTOR_SEP)
+                        && !SHADER.iter().any(|s| s.name == **k)
+                })
+                .map(|k| {
+                    let v = match self.props.get(*k) {
+                        Some(
+                            Param::Fixed(Value::Str(_)) | Param::Colors(_) | Param::ColorIf(_),
+                        )
+                        | Some(Param::Arg(_)) => self
+                            .color(k, t)
+                            .and_then(|c| crate::color(&c))
+                            .map(|[r, g, b, a]| {
+                                let k = if a > 0.0 { 1.0 / a } else { 0.0 };
+                                vec![(r * k) as f64, (g * k) as f64, (b * k) as f64, a as f64]
+                            })
+                            .unwrap_or_default(),
+                        _ => vec![self.num(k, t, 0.0)],
+                    };
+                    (k.to_string(), v)
+                }),
+        );
+        out
+    }
+
     /// An adjustment's grade at `t`.
     fn grade(&self, t: At) -> crate::scene::Grade {
         crate::scene::Grade {
@@ -8429,7 +8509,8 @@ impl Node {
                         | Kind::Blur
                         | Kind::Glow
                         | Kind::Shadow
-                ) && c.drawn(t)
+                ) && !c.adjusts()
+                    && c.drawn(t)
             })
             .map(|c| {
                 let (size, centre) = c.extent(t, cx);
@@ -8561,6 +8642,7 @@ impl Node {
                             streak: None,
                             blur,
                             warp: None,
+                            filter: None,
                         });
                     }
                     items.push(Item::Geometry {
@@ -8648,59 +8730,7 @@ impl Node {
                 frag: self.str("frag").unwrap_or_default(),
                 resolution: self.num("resolution", t, 1.0).clamp(0.05, 1.0),
                 time: t.t,
-                uniforms: {
-                    let mut vectors: std::collections::BTreeMap<&str, Vec<(usize, f64)>> =
-                        Default::default();
-                    for k in self.props.keys() {
-                        if let Some((base, n)) = k.split_once(VECTOR_SEP) {
-                            vectors
-                                .entry(base)
-                                .or_default()
-                                .push((n.parse().unwrap_or(0), self.num(k, t, 0.0)));
-                        }
-                    }
-                    let mut out: Vec<(String, Vec<f64>)> = vectors
-                        .into_iter()
-                        .map(|(base, mut v)| {
-                            v.sort_by_key(|p| p.0);
-                            (base.to_string(), v.into_iter().map(|p| p.1).collect())
-                        })
-                        .collect();
-                    out.extend(
-                        self.props
-                            .keys()
-                            .filter(|k| {
-                                is_uniform(k)
-                                    && !k.contains(VECTOR_SEP)
-                                    && !SHADER.iter().any(|s| s.name == **k)
-                            })
-                            .map(|k| {
-                                let v = match self.props.get(*k) {
-                                    Some(
-                                        Param::Fixed(Value::Str(_))
-                                        | Param::Colors(_)
-                                        | Param::ColorIf(_),
-                                    )
-                                    | Some(Param::Arg(_)) => self
-                                        .color(k, t)
-                                        .and_then(|c| crate::color(&c))
-                                        .map(|[r, g, b, a]| {
-                                            let k = if a > 0.0 { 1.0 / a } else { 0.0 };
-                                            vec![
-                                                (r * k) as f64,
-                                                (g * k) as f64,
-                                                (b * k) as f64,
-                                                a as f64,
-                                            ]
-                                        })
-                                        .unwrap_or_default(),
-                                    _ => vec![self.num(k, t, 0.0)],
-                                };
-                                (k.to_string(), v)
-                            }),
-                    );
-                    out
-                },
+                uniforms: self.uniforms(t),
             }),
             Kind::Row | Kind::Column => {
                 let (slots, [w, h]) = self.laid(t, cx);
@@ -8732,6 +8762,7 @@ impl Node {
                     streak: None,
                     blur: 0.0,
                     warp: None,
+                    filter: None,
                 });
                 let (fill, stroke) = (self.color("fill", t), self.color("stroke", t));
                 if fill.is_some() || stroke.is_some() {
@@ -8834,6 +8865,7 @@ impl Node {
                     streak: None,
                     blur: 0.0,
                     warp,
+                    filter: None,
                 });
                 let inner = At {
                     t: inner_t,
@@ -8862,6 +8894,7 @@ impl Node {
                     streak: None,
                     blur: 0.0,
                     warp: None,
+                    filter: None,
                 });
                 let count = self.num("count", t, 1.0).round().clamp(0.0, 100_000.0) as usize;
                 let cols =
@@ -8937,6 +8970,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             streak: None,
             blur: 0.0,
             warp: None,
+            filter: None,
         });
     }
     // depth orders what has it (nearer over farther), the rest keep their order; under a perspective camera an
@@ -8984,28 +9018,34 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
     }
     // each adjustment grades what is drawn before it: a layer for each opens before the first element, the last
     // adjustment's outermost, and closes, graded, where it stands
+    // (a grade that holds shapes is a backdrop filter, laid where it stands; the others open a layer here)
     let grades: Vec<&Node> = order
         .iter()
         .map(|(_, c, _)| *c)
-        .filter(|c| c.kind == Kind::Grade)
-        .collect();
-    // a grade that holds shapes is a backdrop filter, laid where it stands; the others open a layer here
-    let grades: Vec<&Node> = grades
-        .into_iter()
-        .filter(|g| g.children.is_empty())
+        .filter(|c| c.adjusts())
         .collect();
     for g in grades.iter().rev() {
+        let filter = g.kind == Kind::Shader;
         items.push(Item::Push {
             matrix: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             opacity: 1.0,
             clip: None,
             corners: None,
-            grade: Some(g.grade(inner)),
+            grade: (!filter).then(|| g.grade(inner)),
             blend: Default::default(),
             mask: None,
             streak: None,
-            blur: g.num("blur", inner, 0.0).max(0.0),
+            blur: if filter {
+                0.0
+            } else {
+                g.num("blur", inner, 0.0).max(0.0)
+            },
             warp: None,
+            filter: filter.then(|| crate::scene::Filter {
+                frag: g.str("frag").unwrap_or_default(),
+                time: inner.t,
+                uniforms: g.uniforms(inner),
+            }),
         });
     }
     for (n, ch, piece) in order {
@@ -9023,6 +9063,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 streak: None,
                 blur: ch.num("blur", inner, 0.0).max(0.0),
                 warp: None,
+                filter: None,
             });
             for c in &ch.children {
                 c.paint(inner, cx, items);
@@ -9032,7 +9073,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
             items.push(Item::Pop);
             continue;
         }
-        if ch.kind == Kind::Grade {
+        if ch.adjusts() {
             items.push(Item::Pop);
             continue;
         }
@@ -9052,6 +9093,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 streak,
                 blur,
                 warp: None,
+                filter: None,
             });
         }
         // a fixed element is drawn where it is on the frame: the flat camera's move undone for it
@@ -9077,6 +9119,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                 streak: None,
                 blur: 0.0,
                 warp: None,
+                filter: None,
             });
         }
         if piece.is_some() {
@@ -9122,6 +9165,7 @@ fn contents(children: &[Node], mut inner: At, masked: bool, cx: &Cx, items: &mut
                         streak: None,
                         blur: 0.0,
                         warp: Some(warp),
+                        filter: None,
                     });
                     let flat = At {
                         cam: None,
@@ -9532,6 +9576,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_shader_with_in_draws_the_layer_through_its_shader_and_one_without_may_not_read_uin() {
+        const FRAG: &str = "uniform sampler2D uIn; uniform float uAmount; void main() { vec4 c = texture2D(uIn, gl_FragCoord.xy / uRes); gl_FragColor = vec4(c.rgb * uAmount, c.a); }";
+        let c = compile(&layer_through(
+            &format!(
+                "      <Shader id=\"tint\" in={{ref(\"draw\")}} uAmount={{(t) => 0.5 + t}} frag=\"{FRAG}\" />"
+            ),
+            "tint",
+        ));
+        assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
+        let items = c.comp.unwrap().frame(0.25).items;
+        // one layer through the filter, around the shapes, and no box of its own
+        let Some(Item::Push {
+            filter: Some(f),
+            grade: None,
+            ..
+        }) = items.get(1)
+        else {
+            panic!("{items:?}")
+        };
+        assert_eq!(f.frag, FRAG);
+        assert_eq!(f.uniforms, [("uAmount".to_string(), vec![0.75])]);
+        assert!(matches!(items.last(), Some(Item::Pop)), "{items:?}");
+        assert!(!items.iter().any(|i| matches!(i, Item::Shader { .. })));
+
+        let loose = compile(&group_of(&format!(
+            "      <Shader id=\"tint\" w={{100}} h={{100}} frag=\"{FRAG}\" />"
+        )));
+        assert!(
+            loose
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "bad-shader" && d.message.contains("uIn")),
+            "{:?}",
+            loose.diagnostics
+        );
     }
 
     /// A group `card` holding `body`, as the layer fixtures place it.
