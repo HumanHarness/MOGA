@@ -93,6 +93,7 @@ test/follow-plan.test.ts
 test/footage-cache.test.ts
 test/footage-codec.test.ts
 test/footage.test.ts
+test/format-wasm.test.ts
 test/format.test.ts
 test/frame-budget.test.ts
 test/frame-diff.test.ts

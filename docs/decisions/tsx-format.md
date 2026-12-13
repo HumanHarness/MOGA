@@ -412,14 +412,15 @@ of layout or of anything that compiles the same keeps every cached frame.
 
 - `core/tsx-tree.ts`: the tree's types and the canonical printer (width 120; attributes id first, then by name, until
   the engine declares an order per element). Pure: the room and every copy can load it.
-- `ops/tsx-parse.ts`: reads a file into its tree with oxc (`oxc-parser`, the parser the engine itself uses in Rust).
-  A stand-in until the engine exposes `tree(text)` and `print(tree)` to TypeScript; the tree is the contract between
-  them, and the round-trip test over every TSX file of the engine's format is what the engine's printer must pass too.
-  The web version loads oxc's Wasm build (1.8 MB, 0.6 MB gzipped) when a project's sync starts, and the sync waits
-  for it (`web/src/node/oxc.ts`, `TsxFiles.ready`); `test/web-tsx-parse.test.ts` checks in Chromium that it reads every
-  file to the tree Node reads. That build reserves 256 MB of Wasm memory: loaded in every tab it slowed each frame of
-  the heavy poster from 145 to 234 ms (`pnpm ui:heavy`), and a phone may refuse it; the engine's own Wasm parser
-  replaces it there first.
+- `ops/tsx-parse.ts`: reads a file into its tree with the engine's own reader, the `moga-format` crate
+  (`engine/format`) as Wasm, committed in `engine/format/dist/` and checked against the crate by CI's format job.
+  Node, the CLI bundle and the web version run the same module; `printTsx` is the engine's printer, byte for byte
+  `printTree`. `test/format-wasm.test.ts` checks it gives the tree and the errors oxc's ESTree read gave in TypeScript
+  (`test/oxc-tsx-oracle.ts`) on every TSX file in the repo and on 600 broken ones. The web version loads it (926 KB,
+  340 KB gzipped) when a project's sync starts, and the sync waits for it (`web/src/node/format-load.ts`,
+  `TsxFiles.ready`); `test/web-tsx-parse.test.ts` checks in Chromium that it reads every file to the tree Node reads.
+  It replaced oxc's own Wasm build, which reserved 256 MB of Wasm memory and slowed each frame of the heavy poster
+  from 145 to 234 ms (`pnpm ui:heavy`).
 - `core/sync-patch.ts`: `add`, `movedAdds` and `relabel`; a TSX file's value is its tree where a parser is set
   (`parseFile`), its text where none is (the room).
 - `ops/live-tsx.ts`: held files, putting them back on top, canonical bytes, the moves a held file keeps;
@@ -500,8 +501,8 @@ phone stay under one frame (16 ms) for a 50 KB file.
 
 1. _Built_: the TSX row in `ops/sync-kinds.ts`; `ops/live-copy.ts` converts at the edge; a file that does not parse
    is held and put back on top; the same id added twice goes in beside ([what is built](#built), [checked](#checked)).
-2. The engine exposes `tree(text)`, `print(tree)` and their diagnostics to TypeScript (native and Wasm), passing
-   `test/tsx-tree.test.ts`; `ops/tsx-parse.ts` then calls it instead of oxc in TypeScript.
+2. _Built_: the engine exposes `tree(text)`, `print(tree)` and `check(text)` to TypeScript as Wasm
+   (`engine/format`), passing `test/tsx-tree.test.ts`; `ops/tsx-parse.ts` calls it instead of oxc in TypeScript.
 3. `components/**/*.tsx` joins the row once components are in the format.
 4. The Hub prints trees for its views and the remote MCP engine.
 5. `@moga/format` types, `moga check`, `moga init`, the errors page, and the import gate on every way in.

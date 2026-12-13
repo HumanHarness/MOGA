@@ -1,15 +1,15 @@
-// The engine's reading of the TSX format (engine/format as Wasm, ops/tsx-wasm.ts) answers what the oxc stand-in
-// (ops/tsx-parse.ts) and core/tsx-tree.ts answer: the same tree for every TSX file in the repo and for the same files
-// broken in many small ways, the same error (code, message, place) where one is not the format, and the same bytes
-// printed. Needs the Wasm built (node scripts/format-wasm.ts): run by `pnpm test:format`, as CI's format job does.
+// The engine's reading of the TSX format (engine/format as Wasm, ops/tsx-parse.ts) answers what oxc's ESTree read in
+// TypeScript answered before it (test/oxc-tsx-oracle.ts), and prints what core/tsx-tree.ts prints: the same tree for
+// every TSX file in the repo and for the same files broken in many small ways, the same error (code, message, place)
+// where one is not the format, and the same bytes printed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseTsx, TsxError } from '../ops/tsx-parse.ts';
+import { checkTsx as checkOf, parseTsx as treeOf, printTsx as printOf, TsxError } from '../ops/tsx-parse.ts';
 import { printTree, type TsxTree } from '../core/tsx-tree.ts';
-import { checkOf, loadFormat, printOf, treeOf } from '../ops/tsx-wasm.ts';
+import { oxcParseTsx as parseTsx } from './oxc-tsx-oracle.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const files = execFileSync('git', ['ls-files', '*.tsx'], { cwd: REPO, encoding: 'utf8' })
@@ -35,14 +35,12 @@ function same(text: string, where: string) {
   } else assert.deepEqual(checkOf(text), [want.error], `${where}: checked`);
 }
 
-test('every TSX file in the repo reads to the same tree and prints to the same bytes', async () => {
-  await loadFormat();
+test('every TSX file in the repo reads to the same tree and prints to the same bytes', () => {
   assert.ok(files.length > 100, `${files.length} files`);
   for (const f of files) same(fs.readFileSync(path.join(REPO, f), 'utf8'), f);
 });
 
-test('the same files broken in small ways give the same tree or the same error', async () => {
-  await loadFormat();
+test('the same files broken in small ways give the same tree or the same error', () => {
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   const bits = [
@@ -79,8 +77,7 @@ test('the same files broken in small ways give the same tree or the same error',
   }
 });
 
-test("a copy's own keys ($born) are ignored by print, and a tree that is not one is refused", async () => {
-  await loadFormat();
+test("a copy's own keys ($born) are ignored by print, and a tree that is not one is refused", () => {
   const tree = parseTsx(fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8'));
   assert.equal(printOf({ ...tree, $born: 3 } as TsxTree), printTree(tree));
   assert.throws(() => printOf({ nope: 1 } as unknown as TsxTree), /not a TSX tree/);
