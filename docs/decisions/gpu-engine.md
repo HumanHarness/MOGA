@@ -673,7 +673,16 @@ release notes say 1.0 is a breaking version and how to migrate.
 When 1.0 is released, not before (decided by the owner, 2026-12-13): publish the official packs as source packages,
 each one's next version under its name (`node scripts/official-package.ts <pack> --publish` for every pack with a
 port in `engine/library/`, [hub](hub.md#source-packages)), with their covers drawn by the engine. Until then the Hub
-keeps the 0.x bundles the released MOGA imports.
+keeps the 0.x bundles the released MOGA imports. Shipped with them, so a source package plays wherever its 0.x
+bundle did (decided by the owner, 2026-12-13):
+
+- **The Marketplace's live preview** (trymoga.app/market and the Studio's): the engine's Wasm build on WebGPU in the
+  preview, the Hub serving a source package's `.tsx` files as they are (no esbuild build, `hub/worker.ts` stage); where
+  a browser has no WebGPU, the covers or a short clip the engine rendered. HTML material keeps its web view.
+- **The npm packages**: `moga-studio` (CLI and MCP) carries the engine and the official `engine/library/` so a TSX
+  project renders offline; `@moga/player` plays a source package's components through the engine's Wasm build in a web
+  page, React, Remotion and HyperFrames, as it plays 0.x components today; the shadcn items (`/r/`, `motioncn`) install a
+  source package's `.tsx` with that player.
 
 ## Backlog (in order; this list is the record of what is left)
 
