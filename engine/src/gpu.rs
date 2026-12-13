@@ -1349,6 +1349,7 @@ impl Renderer {
                 css: job.css,
                 scale: job.scale,
                 params: &job.params,
+                duration: job.duration,
                 mode: self.outside_mode,
             };
             if let Err(e) = outside.frame(&self.device, &self.queue, &request, &t.texture) {

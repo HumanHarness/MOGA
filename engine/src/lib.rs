@@ -99,7 +99,9 @@ pub struct OutsideJob {
     pub css: [u32; 2],
     pub scale: f32,
     pub size: [u32; 2],
-    pub params: Vec<(String, f64)>,
+    pub params: Vec<(String, outside::ParamValue)>,
+    /// the element's own length in seconds
+    pub duration: f64,
 }
 
 /// A `<Shader>` drawn this frame: its shader, the texture size it draws at, its uniform block.
@@ -441,6 +443,51 @@ impl Painter {
                 m.preroll(&src, first, fps);
             }
         }
+    }
+
+    /// Makes ready the clips a player shows from `t` until `t + ahead`, before its clock starts: each opened now, the
+    /// frames at `t` and the first frames of each cut in the window decoded, waiting until `until` at most. Without
+    /// it the first frame waits on opening its clip and a cut in the first half second on a seek (on Linux, where
+    /// ffmpeg opens a clip in a process of its own, 190 to 360 ms each). Whether everything came in time.
+    pub fn cue(
+        &mut self,
+        t: f64,
+        ahead: f64,
+        until: std::time::Instant,
+        mut sample: impl FnMut(&mut Painter, f64) -> Frame,
+    ) -> bool {
+        if self.media.is_none() {
+            return true;
+        }
+        let videos = |f: &Frame| -> Vec<(String, i64, f64)> {
+            f.items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Video {
+                        src, still, fps, ..
+                    } => Some((src.clone(), *still, *fps)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let here = videos(&sample(self, t));
+        let soon_frame = sample(self, t + ahead);
+        let soon = videos(&soon_frame);
+        let m = self.media.as_mut().unwrap();
+        for (src, ..) in here.iter().chain(&soon) {
+            let _ = m.open(src);
+        }
+        // the cuts in the window, then the frames at t (a clip on screen at t plays on from there)
+        self.preroll_from(t, t + ahead, &soon_frame, &mut sample);
+        let m = self.media.as_mut().unwrap();
+        for (src, still, fps) in &here {
+            m.preroll(src, *still, *fps);
+        }
+        let mut all = true;
+        for (src, ..) in here.iter().chain(&soon) {
+            all &= m.settle(src, until);
+        }
+        all
     }
 
     pub fn paint(&mut self, frame: &Frame) -> (Prims, Tally) {
@@ -865,6 +912,7 @@ impl Painter {
                     t,
                     fps,
                     params,
+                    duration,
                 } => {
                     tally.items += 1;
                     if place.opacity <= 0.0 || *w < 1.0 || *h < 1.0 {
@@ -894,6 +942,7 @@ impl Painter {
                         scale,
                         size,
                         params: params.clone(),
+                        duration: *duration,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         transform,

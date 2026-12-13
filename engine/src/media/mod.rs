@@ -39,6 +39,13 @@ pub mod baked;
     not(target_os = "android")
 ))]
 pub mod ffmpeg;
+#[cfg(all(
+    feature = "libav",
+    not(target_arch = "wasm32"),
+    not(target_os = "ios"),
+    not(target_os = "android")
+))]
+pub mod libav;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(windows)]
@@ -284,8 +291,9 @@ pub fn decode_picture(bytes: &[u8]) -> Result<Picture, Error> {
     Ok(Picture::new(w, h, Layout::Rgba8, rgba.into_raw(), 0))
 }
 
-/// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; on Android and the web
-/// pictures only, until their video backends are written (the web's frames are handed in by the page).
+/// This platform's own decoders: AVFoundation on macOS and iOS, Media Foundation on Windows; on Linux the FFmpeg libraries
+/// in process when built with `libav`, else the ffmpeg process; on Android and the web pictures only, until their video
+/// backends are written (the web's frames are handed in by the page).
 pub fn native() -> Box<dyn Backend> {
     #[cfg(target_vendor = "apple")]
     return Box::new(apple::AvFoundation);
@@ -297,14 +305,19 @@ pub fn native() -> Box<dyn Backend> {
         not(target_os = "android"),
         not(windows)
     ))]
-    return Box::new(ffmpeg::Ffmpeg::default());
+    {
+        #[cfg(feature = "libav")]
+        return Box::new(libav::Libav::default());
+        #[cfg(not(feature = "libav"))]
+        return Box::new(ffmpeg::Ffmpeg::default());
+    }
     #[cfg(target_os = "android")]
     return Box::new(android::MediaCodec);
     #[cfg(target_arch = "wasm32")]
     return Box::new(web::WebCodecs);
 }
 
-/// A backend by name (`native`, `ffmpeg`, `avfoundation`), for comparing them on one machine.
+/// A backend by name (`native`, `ffmpeg`, `libav`, `avfoundation`), for comparing them on one machine.
 pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
     match name {
         "native" => Ok(native()),
@@ -314,6 +327,13 @@ pub fn backend(name: &str) -> Result<Box<dyn Backend>, Error> {
             not(target_os = "android")
         ))]
         "ffmpeg" => Ok(Box::new(ffmpeg::Ffmpeg::default())),
+        #[cfg(all(
+            feature = "libav",
+            not(target_arch = "wasm32"),
+            not(target_os = "ios"),
+            not(target_os = "android")
+        ))]
+        "libav" => Ok(Box::new(libav::Libav::default())),
         #[cfg(target_vendor = "apple")]
         "avfoundation" => Ok(Box::new(apple::AvFoundation)),
         #[cfg(windows)]
@@ -433,6 +453,17 @@ pub struct Media {
     /// colour look-up tables (.cube), read once; a host may hand one in ([`Media::insert_lut`])
     luts: HashMap<String, Result<Arc<Cube>, Error>>,
     svgs: HashMap<String, Result<Arc<crate::svg::Svg>, Error>>,
+}
+
+/// Clips still opening are waited for, so their decode threads are joined (their readers dropped) before the media
+/// goes: a decoder is never freed while the process takes down what it uses.
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Media {
+    fn drop(&mut self) {
+        for (_, opening) in self.opening.drain() {
+            let _ = opening.recv();
+        }
+    }
 }
 
 impl Media {
@@ -582,6 +613,28 @@ impl Media {
                 r.ask(std::iter::empty());
             }
             r.pin(frames);
+        }
+    }
+
+    /// Opens a clip now, on this thread, if it is not open: a player cueing the playhead before its clock starts, so
+    /// what [`Media::preroll`] asks for is pinned at once and not on a later call.
+    pub fn open(&mut self, src: &str) -> Result<(), Error> {
+        if self.given.keys().any(|(s, _)| s == src) {
+            return Ok(());
+        }
+        self.clip(src).map(|_| ())
+    }
+
+    /// Waits until the frames [`Media::preroll`] pinned for `src` have been decoded, or until `until`. Whether they
+    /// all came; a clip not read ahead has nothing to wait for.
+    pub fn settle(&mut self, src: &str, until: std::time::Instant) -> bool {
+        match self.clips.get_mut(src) {
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(Ok(Clip {
+                decoder: Source::Ahead(r),
+                ..
+            })) => r.settle(until),
+            _ => true,
         }
     }
 
@@ -897,6 +950,61 @@ mod tests {
         m.still("c.mp4", k, fps).unwrap().pixels[0]
     }
 
+    /// A clip whose decoder takes `ms` to open and to free, and says when it has been freed.
+    struct Freed {
+        ms: u64,
+        freed: Arc<AtomicU64>,
+    }
+    struct FreedClip(Timing, u64, Arc<AtomicU64>);
+    impl Backend for Freed {
+        fn name(&self) -> &'static str {
+            "freed"
+        }
+        fn open_clip(&self, _: &Path) -> Result<Box<dyn Decoder>, Error> {
+            std::thread::sleep(std::time::Duration::from_millis(self.ms));
+            Ok(Box::new(FreedClip(
+                at(30.0, 100),
+                self.ms,
+                self.freed.clone(),
+            )))
+        }
+    }
+    impl Decoder for FreedClip {
+        fn timing(&self) -> &Timing {
+            &self.0
+        }
+        fn frame(&mut self, i: usize) -> Result<Picture, Error> {
+            std::thread::sleep(std::time::Duration::from_millis(self.1));
+            Ok(Picture::new(1, 1, Layout::Rgba8, vec![i as u8; 4], 0))
+        }
+    }
+    impl Drop for FreedClip {
+        fn drop(&mut self) {
+            std::thread::sleep(std::time::Duration::from_millis(self.1));
+            self.2.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn every_decoder_is_freed_before_the_media_is_gone() {
+        // a process exits once its media is dropped: a decoder freed after that frees into libraries already gone (a
+        // CUDA decoder crashed so on Linux)
+        let freed = Arc::new(AtomicU64::new(0));
+        let mut m = Media::new(
+            Box::new(Freed {
+                ms: 40,
+                freed: freed.clone(),
+            }),
+            "/",
+        )
+        .pace(Pace::Every);
+        // one clip open and decoding ahead, one still opening for a coming cut
+        m.still("a.mp4", 0, 30.0).unwrap();
+        m.preroll("b.mp4", 0, 30.0);
+        drop(m);
+        assert_eq!(freed.load(Ordering::SeqCst), 2);
+    }
+
     #[test]
     fn an_export_decodes_ahead_and_still_gets_every_frame_once() {
         let (mut m, decoded) = counted(40, 2, Pace::Every);
@@ -1030,6 +1138,35 @@ mod tests {
         p.preroll_from(0.8, 1.3, &soon, |_, t| film(t));
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(decoded.lock().unwrap()[..4], [299, 300, 301, 302]);
+    }
+
+    #[test]
+    fn a_cued_playhead_waits_on_nothing_at_its_first_frame_or_a_cut_soon_after() {
+        let (m, decoded) = counted(400, 40, Pace::Live);
+        let mut p = crate::Painter::new(false);
+        p.media = Some(m);
+        // play from 0.8 s: d.mp4 at its frame 24, and the cut to c.mp4 at 1 s within the half second cued
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        assert!(p.cue(0.8, 0.5, until, |_, t| film(t)));
+        let d = decoded.lock().unwrap().clone();
+        assert!(
+            d.contains(&24) && [299, 300, 301, 302].iter().all(|k| d.contains(k)),
+            "{d:?}"
+        );
+        let m = p.media.as_mut().unwrap();
+        m.next_frame();
+        let t = std::time::Instant::now();
+        assert_eq!(m.still("d.mp4", 24, 30.0).unwrap().pixels[0], 24);
+        for k in 0..6 {
+            m.next_frame();
+            m.still("d.mp4", 25 + k, 30.0).unwrap();
+        }
+        m.next_frame();
+        assert_eq!(
+            m.still("c.mp4", 300, 30.0).unwrap().pixels[0],
+            (300 % 256) as u8
+        );
+        assert!(t.elapsed().as_millis() < 30, "waited {:?}", t.elapsed());
     }
 
     #[test]

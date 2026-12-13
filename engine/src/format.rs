@@ -1641,6 +1641,25 @@ fn intern(s: &str) -> &'static str {
     n
 }
 
+/// A premultiplied sRGB colour as a page reads it: straight alpha, each channel 0–255.
+fn straight(c: crate::Rgba) -> [u8; 4] {
+    let a = c[3].clamp(0.0, 1.0);
+    let un = |v: f32| {
+        (if a > 0.0 {
+            (v / a).clamp(0.0, 1.0)
+        } else {
+            0.0
+        } * 255.0)
+            .round() as u8
+    };
+    [un(c[0]), un(c[1]), un(c[2]), (a * 255.0).round() as u8]
+}
+
+/// Text a page parameter writes as a colour (a token, `transparent`, or a CSS colour), not as a string.
+fn looks_like_colour(s: &str) -> bool {
+    s.trim() == "transparent" || s.contains('{') || crate::color(s).is_some()
+}
+
 /// A value computed from `t` (seconds). Plain arithmetic and a few pure functions, so a frame still depends on `t` alone.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -4540,7 +4559,7 @@ impl Compiler<'_, '_> {
             );
             return None;
         };
-        let (id, props) = self.attrs(el, Some(kind), &[]);
+        let (id, mut props) = self.attrs(el, Some(kind), &[]);
         let id = id.unwrap_or_default();
         if is_effect(kind, el) {
             self.effect_in(el, &tag, &id);
@@ -4713,6 +4732,11 @@ impl Compiler<'_, '_> {
                 Some("mask"),
                 Some("put the mask shape first, then what it reveals".into()),
             );
+        }
+        // a page reads its own length (`moga.duration`): the clip it is in
+        if kind == Kind::Html && !props.contains_key("duration") {
+            let clip = self.clip.last().copied().unwrap_or((0.0, 0.0));
+            props.insert("duration", Param::Fixed(Value::Num(clip.1)));
         }
         Some(Node {
             id,
@@ -5041,11 +5065,87 @@ impl Compiler<'_, '_> {
                     range: None,
                 }
             });
+            // a page's parameter (`param:<name>`, docs/decisions/html-pages.md): a colour when written as one, a
+            // string when written as other text, else a number
+            let page_param = (kind == Some(Kind::Html)
+                && name.strip_prefix("param:").is_some_and(|n| {
+                    n.chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+                        && n.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+                }))
+            .then(|| {
+                let text = |t: &str| {
+                    if crate::color(t).is_some() || t.trim() == "transparent" || t.contains('{') {
+                        Type::Color
+                    } else {
+                        Type::String
+                    }
+                };
+                let ty =
+                    match &a.value {
+                        Some(JSXAttributeValue::StringLiteral(l)) => {
+                            text(l.value.as_str().unwrap_or(""))
+                        }
+                        Some(JSXAttributeValue::ExpressionContainer(c)) => {
+                            match c.expression.as_expression().map(unparen) {
+                                Some(Expression::StringLiteral(l)) => {
+                                    text(l.value.as_str().unwrap_or(""))
+                                }
+                                Some(Expression::TemplateLiteral(_)) => Type::String,
+                                Some(Expression::ArrayExpression(arr))
+                                    if arr.elements.iter().any(|e| {
+                                        e.as_expression().is_some_and(|x| match unparen(x) {
+                                            Expression::ObjectExpression(o) => {
+                                                o.properties.iter().any(|p| {
+                                                    p.as_property().is_some_and(|p| {
+                                                        key_name(&p.key) == "value"
+                                                            && matches!(
+                                                                unparen(&p.value),
+                                                                Expression::StringLiteral(_)
+                                                            )
+                                                    })
+                                                })
+                                            }
+                                            _ => false,
+                                        })
+                                    }) =>
+                                {
+                                    Type::Color
+                                }
+                                Some(Expression::Identifier(i))
+                                    if self.scope.iter().any(|d| {
+                                        d.name == i.name.as_str() && d.ty == Type::Color
+                                    }) =>
+                                {
+                                    Type::Color
+                                }
+                                Some(Expression::Identifier(i))
+                                    if self.scope.iter().any(|d| {
+                                        d.name == i.name.as_str() && d.ty == Type::String
+                                    }) =>
+                                {
+                                    Type::String
+                                }
+                                _ => Type::Number,
+                            }
+                        }
+                        _ => Type::Number,
+                    };
+                Spec {
+                    name: intern(&name),
+                    ty,
+                    keys: ty != Type::String,
+                    range: None,
+                }
+            });
             let Some(spec) = specs
                 .iter()
                 .copied()
                 .find(|s| s.name == name)
                 .or(uniform.as_ref())
+                .or(page_param.as_ref())
             else {
                 let names: Vec<&str> = specs.iter().map(|s| s.name).collect();
                 let suggestion = (name == "focus" && names.contains(&"focusDistance"))
@@ -8612,6 +8712,38 @@ impl Node {
         }
     }
 
+    /// A page's `param:<name>` values at `t`, by name (docs/decisions/html-pages.md, section 2): numbers, colours
+    /// resolved to sRGB in the theme shown, strings.
+    fn page_params(&self, t: At) -> Vec<(String, crate::outside::ParamValue)> {
+        use crate::outside::ParamValue;
+        let mut out: Vec<_> = self
+            .props
+            .iter()
+            .filter_map(|(k, p)| {
+                let name = k.strip_prefix("param:")?;
+                let v = match p {
+                    Param::Fixed(Value::Str(s)) => {
+                        match self.color_of(Some(p), t).and_then(|c| crate::color(&c)) {
+                            Some(c) => ParamValue::Color(straight(c)),
+                            None if looks_like_colour(s) => ParamValue::Color([0, 0, 0, 0]),
+                            None => ParamValue::String(s.clone()),
+                        }
+                    }
+                    Param::Colors(_) | Param::ColorIf(_) => ParamValue::Color(
+                        self.color_of(Some(p), t)
+                            .and_then(|c| crate::color(&c))
+                            .map(straight)
+                            .unwrap_or([0, 0, 0, 0]),
+                    ),
+                    _ => ParamValue::Number(self.num(k, t, 0.0)),
+                };
+                Some((name.to_owned(), v))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
     fn bool(&self, k: &str) -> bool {
         matches!(self.prop(k), Some(Param::Fixed(Value::Bool(true))))
     }
@@ -9311,7 +9443,8 @@ impl Node {
                         src,
                         t: t.t,
                         fps: t.fps,
-                        params: vec![],
+                        params: self.page_params(t),
+                        duration: self.num("duration", t, 0.0),
                     });
                 } else if let Some(frames) = self.str("frames") {
                     let n = (t.t * t.fps + 1e-6).floor().max(0.0) as i64;
@@ -12782,6 +12915,84 @@ export default (
                 ("https://example.com/".into(), 0.5, 10.0, 300.0, 150.0),
             ]
         );
+    }
+
+    #[test]
+    fn a_page_reads_its_parameters_at_the_elements_own_time() {
+        use crate::outside::ParamValue;
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Group id="g" start={1} duration={2}>
+      <Html id="page" x={200} y={200} w={300} h={150} src="pages/knot.html"
+        param:speed={(t) => 1 + t * 0.5}
+        param:size={[{ at: 0, value: 10 }, { at: 2, value: 30 }]}
+        param:color={[{ at: 0, value: "#ff0000" }, { at: 1, value: "#0000ff" }]}
+        param:ink="#6750a480"
+        param:accent="{md.sys.color.primary}"
+        param:label="Hello" />
+    </Group>
+  </Composition>
+);"##,
+        );
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let page = |at: f64| {
+            comp.frame(at)
+                .items
+                .into_iter()
+                .find_map(|i| match i {
+                    Item::Outside {
+                        params, duration, ..
+                    } => Some((params, duration)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let (params, duration) = page(2.0);
+        assert_eq!(duration, 2.0, "its clip's length");
+        let get = |k: &str| {
+            params
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        };
+        // one second into the element's own time
+        assert_eq!(get("speed"), ParamValue::Number(1.5));
+        assert_eq!(get("size"), ParamValue::Number(20.0));
+        assert_eq!(get("color"), ParamValue::Color([0, 0, 255, 255]));
+        assert_eq!(get("ink"), ParamValue::Color([0x67, 0x50, 0xa4, 0x80]));
+        assert!(
+            matches!(get("accent"), ParamValue::Color([_, _, _, 255])),
+            "{:?}",
+            get("accent")
+        );
+        assert_ne!(get("accent"), ParamValue::Color([0, 0, 0, 255]));
+        assert_eq!(get("label"), ParamValue::String("Hello".into()));
+        assert_eq!(params.len(), 6);
+        let (early, _) = page(1.5);
+        let early_color = early.iter().find(|(n, _)| n == "color").unwrap().1.clone();
+        assert_eq!(early_color, ParamValue::Color([128, 0, 128, 255]));
+    }
+
+    #[test]
+    fn a_param_attribute_is_only_a_pages() {
+        let out = compile(
+            r##"export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={3}>
+    <Rect id="r" x={0} y={0} w={10} h={10} param:speed={2} />
+    <Html id="page" x={200} y={200} w={300} h={150} src="p.html" param:bad-name={1} />
+  </Composition>
+);"##,
+        );
+        let bad: Vec<_> = out
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "unknown-prop")
+            .map(|d| d.message.clone())
+            .collect();
+        assert_eq!(bad.len(), 2, "{bad:?}");
     }
 
     #[test]

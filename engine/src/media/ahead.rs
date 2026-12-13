@@ -95,12 +95,18 @@ pub(super) struct Reader {
     pub read_ms: f64,
     /// how many frames decode at once
     pub workers: usize,
+    /// the decode threads, joined when the reader goes: a clip's decoder is freed before anything it uses (a shared
+    /// hardware device, the libraries themselves as the process exits)
+    threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for Reader {
     fn drop(&mut self) {
         self.wanted.queue.lock().unwrap().stop = true;
         self.wanted.more.notify_all();
+        for t in self.threads.drain(..) {
+            let _ = t.join();
+        }
     }
 }
 
@@ -110,8 +116,9 @@ impl Reader {
         read: Receiver<Read>,
         timing: Timing,
         backend: Option<&'static str>,
-        workers: usize,
+        threads: Vec<std::thread::JoinHandle<()>>,
     ) -> Self {
+        let workers = threads.len();
         Self {
             wanted,
             read,
@@ -125,6 +132,7 @@ impl Reader {
             base: Vec::new(),
             read_ms: 0.0,
             workers,
+            threads,
         }
     }
 
@@ -134,7 +142,7 @@ impl Reader {
         let (put, read) = channel::<Read>();
         let (opened, open) = channel::<Result<(Timing, Option<&'static str>), Error>>();
         let w = wanted.clone();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("moga-decode".into())
             .spawn(move || match backend.open_clip(&path) {
                 Ok(d) => {
@@ -149,22 +157,29 @@ impl Reader {
         let (timing, backend) = open
             .recv()
             .map_err(|_| err("the decode thread ended before opening the clip"))??;
-        Ok(Self::new(wanted, read, timing, backend, 1))
+        Ok(Self::new(wanted, read, timing, backend, vec![thread]))
     }
 
     /// Frames that decode on their own: `frames.workers()` workers, each with a decoder of its own.
     pub fn frames(frames: Arc<dyn Frames>) -> Result<Self, Error> {
         let wanted = Arc::new(Wanted::default());
         let (put, read) = channel::<Read>();
-        let n = frames.workers().max(1);
-        for k in 0..n {
-            let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
-            std::thread::Builder::new()
-                .name(format!("moga-decode-{k}"))
-                .spawn(move || work(f.decoder(), &w, &put))
-                .map_err(|e| err(format!("decode thread: {e}")))?;
-        }
-        Ok(Self::new(wanted, read, frames.timing().clone(), None, n))
+        let threads = (0..frames.workers().max(1))
+            .map(|k| {
+                let (f, w, put) = (frames.clone(), wanted.clone(), put.clone());
+                std::thread::Builder::new()
+                    .name(format!("moga-decode-{k}"))
+                    .spawn(move || work(f.decoder(), &w, &put))
+                    .map_err(|e| err(format!("decode thread: {e}")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self::new(
+            wanted,
+            read,
+            frames.timing().clone(),
+            None,
+            threads,
+        ))
     }
 
     pub fn timing(&self) -> &Timing {
@@ -241,6 +256,29 @@ impl Reader {
     fn shown(&mut self, index: usize) {
         if self.pinned.contains(&index) {
             self.pinned.clear();
+        }
+    }
+
+    /// Waits until the frames pinned for a coming cut have come back (or failed), or until `until`: a player cueing
+    /// the playhead before its clock starts. Whether they all came.
+    pub fn settle(&mut self, until: Instant) -> bool {
+        loop {
+            self.drain();
+            if self
+                .pinned
+                .iter()
+                .all(|i| self.ready.contains_key(i) || self.failed.contains_key(i))
+            {
+                return true;
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            match self.read.recv_timeout(left) {
+                Ok(r) => self.take(r),
+                Err(_) => return false,
+            }
         }
     }
 

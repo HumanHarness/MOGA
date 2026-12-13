@@ -223,6 +223,36 @@ Space: a 4K frame is 1.3–2.7 MB here, so a minute of 4K at 60 fps is 5–10 GB
 draws (the canvas's device pixels), which is exact for what is shown; export never reads baked frames. The bake
 budget is a share of `storage.estimate()`'s quota, and the oldest baked stretches go first.
 
+## 7a. Html elements on the web: HTML-in-Canvas, or a clear refusal
+
+<a id="html-in-canvas"></a>
+_Accepted by VeReach on 2026-12-13._
+
+The desktop draws an `<Html>` page through an outside renderer, an offscreen Chromium with a virtual clock
+(gpu-engine.md, [Browser content](gpu-engine.md#browser-content); [html-pages.md](html-pages.md)). A browser cannot
+copy an arbitrary page into a texture, and there is no CEF on the web. **There is no cloud bake either:** the Hub does
+not run browsers to draw pages for web users, because it costs too much to run.
+
+- **Where the browser has HTML-in-Canvas** (WICG, `drawElementImage`, and on WebGPU `drawElementImageToTexture`;
+  Chrome and Edge), the web draws the page itself. The page's thread holds a canvas with `layoutsubtree` and the
+  page under it, with the same clock shim the CEF renderer injects (`engine/src/outside/cef.rs`: rAF, timers,
+  `performance.now`, `Date`, seeded `Math.random`, animations and videos set to `t`) and the same `window.moga`
+  params and `onFrame` (html-pages.md). For each frame the page is stepped to `t`, drawn, and handed to the engine
+  worker as an `ImageBitmap` (transferred, no copy), which the engine draws as it draws any picture. Whether a page
+  can sit under the canvas as an iframe or has to be inlined is settled by the prototype (row 20).
+- **Where it does not** (Firefox and Safari today), a composition with an `<Html>` page the engine would have to draw
+  live is not drawn. The preview and export say, in place of the frame:
+  > 你的工程用到了 HTML 图层，当前浏览器无法渲染。请换用较新版本的 Chrome 或 Edge，或使用 MOGA 桌面端。
+  >
+  > This project uses an HTML layer, which this browser cannot draw. Use a recent Chrome or Edge, or the MOGA
+  > desktop app.
+  > The check is a feature test, not the browser's name: `drawElementImage` on `CanvasRenderingContext2D.prototype`.
+  > An `<Html>` element with baked frames (`frames`, an old project's own component baked on the desktop) is a run of
+  > pictures and draws everywhere.
+- **Exact frames.** The page steps by the same virtual clock as on the desktop, so the web shows the same frame of
+  the page. The pixels can differ from the desktop's export, since the browser's Chromium and GPU are not CEF's. An
+  export made on the web draws its pages the same way as its preview.
+
 ## 8. Fonts and colour
 
 <a id="fonts"></a>
@@ -304,8 +334,9 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 17  | `web/src/stage-*.ts`, `chromium.ts`, `export.ts`, `export-frames.ts`, `inline.ts`, `sheet.ts`                                                                                                   | the stage iframe, snapdom capture and its media bridge                | deleted once the preview, stills and export are the engine's                 | 3 d _(1.0)_                       |
 | 18  | Studio preview (`studio/features/preview-stage.ts`, `stage-view.tsx`)                                                                                                                           | draws the stage page                                                  | an engine view: NSH device natively, the worker's canvas on the web          | 3–4 wk _(1.0)_                    |
 | 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
+| 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                    | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk                            |
 
-The web's own part (rows 1–3, 5–11, 13–16, 19, without the shared 1.0 items) is about 14 weeks of one person's work.
+The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
 through the worker.
 
