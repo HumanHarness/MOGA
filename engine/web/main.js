@@ -1,57 +1,76 @@
-// The engine in a browser tab: the Wasm build (engine/pkg, from wasm-bindgen) draws, over WebGPU, with the stage's
-// faces (/out/fonts/faces.json), either a source in the engine's format (engine/fixture/source, compiled and sampled
-// in Wasm as natively) or the display lists engine/frames.ts wrote (/out/frames.jsonl).
-//   ?source=field.tsx&play      plays the source in real time and reports frames per second
-//   ?source=field.tsx&t=1.5     reads that time's pixels back (add &show to draw it on the canvas instead)
-//   ?frame=60       reads that frame's pixels back from the GPU (what engine/web/check.ts compares)
+// The engine in a browser tab: the Wasm build (engine/pkg, from wasm-bindgen) in the engine worker
+// (runtime/engine-worker.ts, drawing into this page's canvas handed to it as an OffscreenCanvas), spoken to in the
+// engine protocol (engine/src/protocol.rs), with the stage's faces (/out/fonts/faces.json). It draws either a source in
+// the engine's format (engine/fixture/source, compiled and sampled in Wasm as natively) or the display lists
+// engine/frames.ts wrote (/out/frames.jsonl).
+//   ?source=field.tsx&play           plays the source in real time and reports frames per second
+//   ?source=field.tsx&frame=45       reads that frame's pixels back (add &show to draw it on the canvas instead)
+//   ?frame=60       reads that frame of the display lists back from the GPU (what engine/web/check.ts compares)
 //   ?frame=60&show  draws it on the canvas
 //   ?play      plays every frame in a loop and reports frames per second
-import init, { createEngine } from '/pkg/moga_gpu.js';
+//   &page      runs the engine on this page instead of in its worker
+import { openEngine } from '/runtime/engine-client.ts';
 
 const status = document.getElementById('status');
 const say = (s) => (status.textContent = s);
 const params = new URLSearchParams(location.search);
 
 try {
-  await init();
-  if (!navigator.gpu) throw new Error('this browser has no WebGPU');
-  const engine = await createEngine(document.getElementById('stage'));
+  let played = null;
+  const engine = await openEngine(document.getElementById('stage'), (e) => played?.(e), { page: params.has('page') });
   const faces = await (await fetch('/out/fonts/faces.json')).json();
   for (const f of faces) {
     const bytes = new Uint8Array(await (await fetch('/out/fonts/' + f.file.split('/').pop())).arrayBuffer());
-    engine.addFont(bytes, f.family, new Uint32Array(f.ranges.flat()), f.weight, f.italic);
+    await engine.ask(
+      {
+        op: 'font',
+        family: f.family,
+        ranges: f.ranges,
+        weight: f.weight ?? undefined,
+        italic: !!f.italic,
+      },
+      bytes,
+    );
   }
-  const report = (shown, spent, t0) => {
+  const report = (shown, t0, extra) => {
     const s = (performance.now() - t0) / 1000;
-    if (shown % 30 === 0) say(`${(shown / s).toFixed(1)} frames/s shown, ${(spent / shown).toFixed(2)} ms of script per frame`);
-    window.moga = { shown, seconds: s, scriptMs: spent / shown };
+    if (shown % 30 === 0) say(`${(shown / s).toFixed(1)} frames/s shown`);
+    window.moga = { shown, seconds: s, where: engine.where, ...extra };
   };
-  const read = async (px, extra) => {
+  const read = async ({ bytes }, extra) => {
     let bin = '';
-    for (let i = 0; i < px.length; i += 0x8000) bin += String.fromCharCode(...px.subarray(i, i + 0x8000));
-    window.moga = { ...extra, pixels: btoa(bin) };
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    window.moga = { ...extra, where: engine.where, pixels: btoa(bin) };
   };
   if (params.has('source')) {
-    const text = await (await fetch('/source/' + params.get('source'))).text();
-    const checked = JSON.parse(engine.load(text));
+    const name = params.get('source');
+    const text = await (await fetch('/source/' + name)).text();
+    const { answer: checked } = await engine.ask({
+      op: 'load',
+      entry: name,
+      files: { [name]: text },
+    });
     const errors = checked.diagnostics.filter((d) => d.severity === 'error');
     if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
+    const { answer: meta } = await engine.ask({ op: 'meta' });
     if (params.has('play')) {
-      let shown = 0,
-        spent = 0;
+      // the engine's own clock, in its worker: each frame it drew is said here
+      let shown = 0;
       const t0 = performance.now();
-      const tick = () => {
-        const a = performance.now();
-        engine.drawAt((a - t0) / 1000);
-        spent += performance.now() - a;
-        report(++shown, spent, t0);
-        requestAnimationFrame(tick);
+      played = (e) => {
+        if (e.moga === 'ended') return engine.play(0, []);
+        report(++shown, t0, { frame: e.frame });
       };
-      requestAnimationFrame(tick);
+      engine.play(0, []);
     } else {
-      const t = Number(params.get('t') ?? 0);
-      if (params.has('show')) window.moga = { drawn: t, ...JSON.parse(engine.drawAt(t)) };
-      else await read(await engine.pixelsAt(t), { drawn: t });
+      const at = { frame: Number(params.get('frame') ?? 0), rate: meta.rate };
+      if (params.has('show'))
+        window.moga = {
+          drawn: at.frame,
+          where: engine.where,
+          ...(await engine.ask({ op: 'draw', at })).answer,
+        };
+      else await read(await engine.ask({ op: 'pixels', at }), { drawn: at.frame });
       say('');
     }
     throw null;
@@ -60,14 +79,14 @@ try {
   const byN = new Map(frames.map((l) => [JSON.parse(l).n, l]));
   if (params.has('play')) {
     let i = 0,
-      shown = 0,
-      spent = 0;
+      shown = 0;
     const t0 = performance.now();
-    const tick = () => {
-      const a = performance.now();
-      engine.draw(frames[i++ % frames.length]);
-      spent += performance.now() - a;
-      report(++shown, spent, t0);
+    const tick = async () => {
+      await engine.ask({
+        op: 'drawList',
+        frame: JSON.parse(frames[i++ % frames.length]),
+      });
+      report(++shown, t0);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -76,11 +95,14 @@ try {
     const line = byN.get(n);
     if (!line) throw new Error(`no frame ${n} in frames.jsonl`);
     if (params.has('show')) {
-      window.moga = { drawn: n, ...JSON.parse(engine.draw(line)) };
+      window.moga = {
+        drawn: n,
+        ...(await engine.ask({ op: 'drawList', frame: JSON.parse(line) })).answer,
+      };
     } else {
       // the frame's pixels read back from the GPU, for engine/web/check.ts (a headless Chromium draws WebGPU but does
       // not composite its canvas, and loses the device once a frame is presented there)
-      await read(await engine.pixels(line), { drawn: n });
+      await read(await engine.ask({ op: 'pixelsList', frame: JSON.parse(line) }), { drawn: n });
     }
     say('');
   }

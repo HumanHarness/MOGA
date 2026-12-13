@@ -3,9 +3,10 @@
 // many frames a second the tab showed.
 //
 //   node engine/web/check.ts --out <dir that engine/compare.ts or frames.ts + moga-gpu wrote> --frames 0,60 [--play 5]
-//   node engine/web/check.ts --source stdlib.tsx --out <dir> --frames 0,45 [--fps 30] [--play 5]
+//   node engine/web/check.ts --source stdlib.tsx --out <dir> --frames 0,45 [--play 5] [--page]
 //     a source in engine/fixture/source, compiled and sampled in Wasm, against <dir>/gpu from
 //     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the page still needs <dir>/fonts
+//   The engine runs in its worker (runtime/engine-worker.ts), drawing to an OffscreenCanvas; --page runs it on the page.
 //
 // Headless Chromium on a machine with no GPU draws WebGPU with SwiftShader (on the CPU): pixels are meaningful there,
 // speed is not.
@@ -24,7 +25,7 @@ const { values } = parseArgs({
     port: { type: 'string', default: '5190' },
     headed: { type: 'boolean' },
     source: { type: 'string' },
-    fps: { type: 'string', default: '30' },
+    page: { type: 'boolean' },
   },
 });
 const out = path.resolve(values.out!);
@@ -43,7 +44,7 @@ try {
   page.on('pageerror', (e) => logs.push(String(e)));
   const rows = [];
   for (const n of (values.frames ?? '0').split(',').map(Number)) {
-    const query = values.source ? `source=${values.source}&t=${n / Number(values.fps)}` : `frame=${n}`;
+    const query = (values.source ? `source=${values.source}&frame=${n}` : `frame=${n}`) + (values.page ? '&page' : '');
     await page.goto(`http://localhost:${values.port}/?${query}`);
     await page.waitForFunction(() => (window as any).moga, null, {
       timeout: 120_000,

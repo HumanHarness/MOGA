@@ -1,10 +1,12 @@
-// Serves the web build of the engine: this folder, the Wasm package (engine/pkg), the frames engine/frames.ts wrote
-// and the sources in engine/fixture/source.
+// Serves the web build of the engine: this folder, the Wasm package (engine/pkg, also at /engine/pkg/ as the stage
+// server serves it), the engine worker and its client (runtime/engine-*.ts, types stripped), the frames
+// engine/frames.ts wrote and the sources in engine/fixture/source.
 //   node engine/web/serve.ts [--out engine/out] [--port 5190]
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { stripTypeScriptTypes } from 'node:module';
 
 const root = path.join(import.meta.dirname, '..');
 const TYPES: Record<string, string> = {
@@ -13,11 +15,14 @@ const TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
   '.json': 'application/json',
   '.tsx': 'text/plain; charset=utf-8',
+  '.ts': 'text/javascript',
 };
 
 export function serve(port: number, out: string): Promise<http.Server> {
   const dirs: Record<string, string> = {
     '/pkg/': path.join(root, 'pkg'),
+    '/engine/pkg/': path.join(root, 'pkg'),
+    '/runtime/': path.join(root, '..', 'runtime'),
     '/out/': path.resolve(out),
     '/source/': path.join(root, 'fixture', 'source'),
     '/': import.meta.dirname,
@@ -33,7 +38,8 @@ export function serve(port: number, out: string): Promise<http.Server> {
     res.writeHead(200, {
       'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream',
     });
-    fs.createReadStream(file).pipe(res);
+    if (file.endsWith('.ts')) res.end(stripTypeScriptTypes(fs.readFileSync(file, 'utf8')));
+    else fs.createReadStream(file).pipe(res);
   });
   return new Promise((ok) => server.listen(port, () => ok(server)));
 }
