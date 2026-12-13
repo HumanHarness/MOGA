@@ -93,8 +93,14 @@ Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7e
 - The canvas follows the system's light or dark theme.
 - Handling: K or ctrl+right-drag cuts every wire the stroke crosses; right-click an output to wire it to a box and
   then one of its inputs; a wire dropped on empty space offers boxes that take it; drag on empty space box-selects
-  (shift adds, ctrl/⌘ toggles); space-drag pans; F fits; L lays out the picked boxes or all; ctrl/⌘+G groups the
+  (shift adds, ctrl/⌘ toggles); space-drag pans; F fits; ctrl/⌘+G groups the
   picked boxes; N adds a note.
+
+- Laying out (L) never moves a box into or out of a group. With nothing picked, each group's boxes are laid out
+  inside it first, then each group is one block laid out with the boxes outside groups. With a group picked, only its
+  inside is laid out; with boxes picked, only those. Notes follow the boxes they are about.
+- The source is one switch away: the preview panel switches between the picture and the composition's TSX. Picking a
+  layer, a box or a group highlights its lines, and picking a line picks what it writes.
 
 ## Notes in the graph
 
@@ -102,9 +108,10 @@ A note is a `Note` element in the TSX ([TSX format](tsx-format.md)), not side da
 project, so an agent writes notes as it writes elements, and a person sees them in the graph. A note is not drawn and
 nothing can refer to it.
 
-A note says which boxes it explains with `about={[ref("draw"), ref("glow")]}` (or one `ref`). `about` is not a data
+Each note is its own element. A note says which boxes it explains with `about={[ref("draw"), ref("glow")]}` (or one `ref`). `about` is not a data
 input: nothing reads it to draw. A note in a layer can be about that layer's elements; a note at the composition's top
-can be about its layers. Rename and delete keep `about` in step. The graph draws a dashed line from the note to each
+can be about its layers. Rename and delete keep `about` in step. A new note with `about` is written into the TSX just before the first element
+it is about, so it reads next to them in the source. The graph draws a dashed line from the note to each
 box it is about, and laying out puts the note above them. Where a note sits is kept with the boxes' places in
 `<name>.graph.json`.
 
