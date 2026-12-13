@@ -217,3 +217,37 @@ test('a night ground keeps its fine dot grid: a shader with a tile of a 480th of
   assert.match(grid, / uS=\{4\}/);
   assert.doesNotMatch(r.stdout + r.stderr, /dot grid/);
 });
+
+test('a scene filmed in depth keeps its ground still and under what it films; a flat camera’s scene paints it fixed', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const convert = (camera: Record<string, number>) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-deep-'));
+    fs.mkdirSync(path.join(dir, 'compositions'));
+    fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+    const card = { id: 'card', type: 'shape', props: { x: 100, y: 50, w: 40, h: 40, fill: '#0f0' } };
+    const scene = { id: 's', type: 'composition', start: 0, end: 1, background: '#f00', camera: { props: camera }, elements: [card] };
+    fs.writeFileSync(
+      path.join(dir, 'compositions', 'f.json'),
+      JSON.stringify({
+        version: 2,
+        meta: { width: 200, height: 100, fps: 30 },
+        elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [scene] }],
+      }),
+    );
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-deep-out-'));
+    const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return { tsx: fs.readFileSync(path.join(out, 'f.tsx'), 'utf8'), report: fs.readFileSync(path.join(out, 'convert.json'), 'utf8') };
+  };
+  const deep = convert({ x: 100, y: 50, lens: 1000 });
+  const lines = deep.tsx.split('\n');
+  const ground = lines.findIndex((l) => l.includes('id="s-ground"'));
+  const shot = lines.findIndex((l) => l.includes('<Group id="s-shot"'));
+  assert.ok(ground >= 0 && shot > ground, deep.tsx);
+  assert.ok(!lines[ground]!.includes(' fixed'), deep.tsx);
+  assert.equal(lines.filter((l) => l.includes('-ground"')).length, 1, deep.tsx);
+  const flat = convert({ x: 100, y: 50, zoom: 2 });
+  assert.match(flat.tsx, /<Rect id="s-ground" fixed /);
+  assert.doesNotMatch(flat.tsx, /s-shot/);
+  for (const r of [deep.report, flat.report]) assert.doesNotMatch(r, /camera/);
+});
