@@ -29,9 +29,10 @@ export const isPoints = (kind: string) => POINTS.has(kind);
 const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any && !TAKES[k]!.points)]);
 const WIRES = new Set(['Draw', 'Output']);
 /** Whether a layer's child is an effect: it takes the picture Draw or another effect makes (`<Blur>`, `<Glow>`,
- * `<Shadow>`, `<Displace>`, a `<Grade>` or a `<Shader>` with `in`), and is written between Draw and Output. */
+ * `<Shadow>`, `<Displace>`; a `<Grade>`, a `<Shader>` or a shader file's instance, `<Vignette>`, with `in`), and is
+ * written between Draw and Output. Any other tag with `in` is a path operation or a layout. */
 export const isEffect = (e: TsxEl) =>
-  ['Blur', 'Glow', 'Shadow', 'Displace'].includes(e.tag) || ((e.tag === 'Grade' || e.tag === 'Shader') && e.attrs.in !== undefined);
+  ['Blur', 'Glow', 'Shadow', 'Displace'].includes(e.tag) || (e.attrs.in !== undefined && !(e.tag in TAKES) && !WIRES.has(e.tag));
 
 export const takesIn = (kind: string) => kind in TAKES;
 /** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
