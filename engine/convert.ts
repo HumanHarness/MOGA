@@ -2201,7 +2201,8 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
       if (!t.length || t === '​') continue;
       if (/^\s+$/.test(t)) pad += t;
       else {
-        out.push(pad + t);
+        // the component keeps its spaces (white-space: pre); a word's own leading space would be dropped as a line's
+        out.push(pad.replace(/\s/g, '\u00a0') + t);
         pad = '';
       }
     }
