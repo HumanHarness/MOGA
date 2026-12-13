@@ -232,8 +232,40 @@ and existing components are rewritten into it, by AI, in bulk.
     type, the old one keyframed): the usual way keyframes would be lost by accident.
 - **Effects as shader nodes.** What CSS filters and WebGL code layers do today becomes WGSL passes the engine runs
   between layers, nodes in the same graph.
-- **WebKit later, as a plugin.** Once the engine is stable, an `html` element (a frozen website, a three.js page) can
-  be drawn by an offscreen WebView baked into a texture and fed into the render graph. Nothing else waits for it.
+- **Web content through a plugin.** See [Web content: the Chromium plugin](#web-content-the-chromium-plugin).
+
+## Web content: the Chromium plugin (accepted 2026-12-13, not built)
+
+<a id="web-content-the-chromium-plugin"></a>
+
+HTML, CSS and JavaScript a person writes enter the engine through a plugin, not through translation.
+
+- **Translation is for closed formats only.** `engine/convert.ts` can be complete because an old MOGA project uses a
+  closed set of elements and styles. SVG and Lottie are closed too. Arbitrary HTML/CSS/JS is not: translating it would
+  draw a subset and break what you see is what you get. It is never translated.
+- **One plugin interface.** Each frame the engine hands a plugin the time `t`, the size and scale, its parameter values,
+  the colour space it wants and a mode. The plugin returns one texture and its colour space.
+  - **Preview mode** has a deadline. A plugin that misses it returns its last frame, marked stale.
+  - **Export mode** has none. The engine waits for frame `t`, exact.
+  - A plugin either draws into a texture the engine gives it, or returns a shared GPU handle the engine reads.
+- **In the engine the texture is an ordinary layer**: it can be moved, graded, motion-blurred and placed in 3D. It is
+  read as tagged footage: unpremultiplied in its own space, then turned into linear light and blended as every layer
+  is ([colour](colour.md#blending)). Inside the layer, Chromium's own blending stays as Chromium drew it.
+- **Chromium is the first plugin.** A Chromium runs offscreen, as OBS's browser source does.
+  - Preview: each frame goes over a shared GPU texture without a copy (IOSurface on macOS, a D3D shared handle on
+    Windows).
+  - Export: the same page at the same `t`, waited for, optionally cached as lossless frames by content hash.
+- **Preview and export show the same pixels** because MOGA drives the page's clock, as `moga still` does today.
+  `requestAnimationFrame`, `performance.now` and `Date` return `t`; CSS and Web Animations are set to `t`; videos seek
+  to `t`; GSAP-style timelines seek. A preview may show a frame late or at a lower resolution, never a different
+  frame.
+- **What cannot be exact is said out loud.** Real timers that drive motion, unseeded `Math.random`, live network loads
+  and simulations that only step forward are reported when the page is added, with a guide to writing frame-exact
+  pages (a GSAP timeline or CSS animations).
+- **The web version** cannot copy arbitrary DOM into a texture. A `canvas` or a video is copied with
+  `copyExternalImageToTexture`; other HTML is baked first until Chrome's HTML-in-Canvas ships.
+- **First experiments, on the Mac:** an offscreen Chromium's IOSurface into wgpu (latency, time a frame), and one GSAP
+  page shown live and exported frame by frame, compared pixel for pixel.
 
 ## The minimal core
 
