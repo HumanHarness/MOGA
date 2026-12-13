@@ -5,6 +5,9 @@ Each official component the engine draws itself is a TSX component here, `<pack>
 Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`examples/motion/components`); `callouts/`,
 `data-motion/`, `product-ui/` and `footage/` port `@moga/callouts`, `@moga/data-motion`, `@moga/product-ui` and
 `@moga/footage` as far as the format allows (what waits for what is listed under What waits).
+`industrial-ui/` is `@moga/industrial-ui` (`examples/industrial-ui/components`), written by the scripts in its
+`generate/` (`node engine/library/industrial-ui/generate/<name>.ts`): its parts repeat (digits, bars, two layouts of the
+same words), so edit the generator, not the `.tsx`. It brings its own face, Saira, in `fonts.css`.
 
 ## Porting a component
 
@@ -41,10 +44,17 @@ element draws is a `list` parameter (`items: { type: 'list', default: ['a', 'b']
 adds up a value over them, its `size('row')` reading copy j (`list-reveal`'s times and pill). A colour that differs by theme is
 written `light-dark(a, b)`.
 
+A pack whose colours come from string props (industrial-ui's `accent`, `paper`, `theme`) gets them from the converter
+as colour parameters, worked out with the pack's own palette (`industrialColours` in `engine/convert.ts`), since a TSX
+colour cannot yet be chosen by a string parameter. The converter also hands such a pack what its stage component reads
+from `ctx`: its box (`boxW`, `boxH`, for a component anchored at a corner, never scaled by it), the film's frame rate
+(`rate`) and a picture's own size (`imageW`, `imageH`), and turns a prop written as one string into the list the TSX
+takes (`industrialLists`).
+
 ## What waits
 
-- `callouts/`: `chapter-card`, `hub-spokes`. `marker-text` waits for a text's marked runs to be measured, `arrow-note`
-  for a path drawn from expressions; `step-flow` for a text that reads another list's item (its steps' notes).
+- `callouts/`: all six. `arrow-note` and `marker-text` are function components whose consts work out the arrow and
+  where each mark falls (`spanOf`); their strokes are path data written from them.
 - `data-motion/`: `ring-stat`, `unit-grid`, `count-up`, `bar-chart`, `dumbbell-chart`. A chart's data is one string on
   the stage; the converter splits it into lists of labels and values and works out what the stage computes from them
   (`chartRows` in `engine/convert.ts`). `line-chart` waits for a path drawn from expressions and the point along it.
