@@ -6,6 +6,7 @@
 // the elements named, or leaves those hidden out.
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
+import { tunedSource, type Editable } from './engine-tune.ts';
 
 type Pick = { scene: string; layer: string };
 type Msg = {
@@ -126,6 +127,8 @@ async function addFonts(e: Engine, sheets: string[]) {
 
 /** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
 let shown: { composition: string; theme?: string; tune: Tune | null } | null = null;
+/** The source last loaded untuned, with the spans the engine can edit in it: a tune of a placing number is set there. */
+let untuned: { entry: string; files: Record<string, string>; editable: Editable[] } | null = null;
 
 /** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
 async function source(e: Engine, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
@@ -142,12 +145,20 @@ async function source(e: Engine, gen: () => boolean): Promise<{ pickable?: Recor
   if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   await addFonts(e, got.sheets ?? []);
-  const checked = JSON.parse(e.loadFiles(got.entry, JSON.stringify(got.files))) as {
+  const editable = compile(e, got.entry, got.files);
+  untuned = s.tune ? null : { entry: got.entry, files: got.files, editable };
+  return got;
+}
+
+/** Compiles the files into the engine; answers the spans it can edit, or throws its errors. */
+function compile(e: Engine, entry: string, files: Record<string, string>): Editable[] {
+  const checked = JSON.parse(e.loadFiles(entry, JSON.stringify(files))) as {
     diagnostics: { severity: string; line: number; column: number; message: string }[];
+    editable?: Editable[];
   };
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
-  return got;
+  return checked.editable ?? [];
 }
 
 async function load(m: Msg) {
@@ -166,13 +177,20 @@ async function load(m: Msg) {
   reply({ type: 'loaded', engine: true, duration, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [], seq: m.seq });
 }
 
-/** A tuned value is converted with the composition and loaded again (about a second: the converter runs each time),
- * the frame shown staying until it lands; tunes that come meanwhile are taken together once it does. */
+/** A tuned placing number is set in the untuned source and compiled again here (runtime/engine-tune.ts), at once; any
+ * other tune is converted with the composition and loaded again (about a second: the converter runs each time), the
+ * frame shown staying until it lands, and tunes that come meanwhile are taken together once it does. */
 let tuning = false;
 async function tune(over: Tune | null) {
   if (!shown || !engine) return;
   shown = { ...shown, tune: over };
   if (tuning) return;
+  const fast = untuned && (over ? tunedSource(untuned.files[untuned.entry]!, untuned.editable, over) : untuned.files[untuned.entry]!);
+  if (untuned && fast) {
+    compile(engine, untuned.entry, { ...untuned.files, [untuned.entry]: fast });
+    if (!running) engine.drawAt(t);
+    return;
+  }
   tuning = true;
   try {
     for (let want = shown.tune; ; want = shown.tune) {

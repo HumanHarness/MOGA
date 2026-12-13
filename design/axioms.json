@@ -248,6 +248,7 @@
         "runtime/host.ts",
         "runtime/engine-stage.ts",
         "runtime/engine-stage.html",
+        "runtime/engine-tune.ts",
         "runtime/host-view.ts",
         "runtime/pick-box.ts",
         "runtime/reference.ts",
