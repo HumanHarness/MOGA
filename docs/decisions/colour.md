@@ -105,8 +105,21 @@ What changes against the stage (A/B before text compensation, `ab-field-stars.pn
 **Translucent dark layers come out lighter (confirmed 2026-12-13).** Porting the motion components showed a case the
 A/B missed. A translucent dark layer over a light ground is lighter in linear light: the subtitle plate (74% black) is
 130 instead of the stage's 62, and moga-promo's 22% scrim dims the page to 224 instead of 195. Blending stays linear
-all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity, and
-an imported project shows these layers lighter than it did.
+all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity; an
+imported project has it raised for it as it is converted (below).
+
+<a id="stage-look"></a>
+**A project made for the stage keeps its look (2026-12-13).** Blending stays linear, but `engine/convert.ts` raises
+the opacity of a dark translucent shape or text, and the alpha of a dark translucent fill, as it converts a stage
+project (`engine/stage-look.ts`), so that blended in linear light it lands where the stage's sRGB blend put it. The
+opacity is worked out over white (for black, `1 − lin(1 − a)`: a 22 % scrim becomes 43 %), by the colour's luminance,
+and mixed with the written one by how dark the colour is (the same lightness range as text below), so light layers
+keep theirs. Over other grounds a black layer lands within 2 levels of 255 of the stage over an 80 % grey and 4 over a
+60 % one, where it was off by tens. A group's opacity mixes what it holds and is left as written; an opacity that is a
+function of time is too. Projects written for the engine never pass through the converter, so they blend as written.
+Measured against the stage's own stills (`moga-promo`, every 600th frame, lavapipe): frame 1500, the dialog's scrim,
+20.9 dB → 35.0 dB (pixels more than 8 levels apart 62 % → 2.5 %); frame 4500, the translucent pill, 36.1 → 36.7 dB; the
+eight other frames unchanged. A card's two soft shadows: 39.5 → 49.3 dB.
 
 **Text keeps its weight.** Anti-aliased glyph edges blended in linear light make dark text on light thinner and light
 text on dark bolder: in the A/B, 14 px dark text kept 82 % of its ink and light text grew to 118 %. So a glyph's edge
