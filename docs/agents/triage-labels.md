@@ -13,3 +13,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 Edit the "Label in our tracker" column if the tracker's vocabulary changes.
+
+## Status labels
+
+Triage labels say whether an issue is ready and for whom. `status:claimed`, `status:blocked` and `status:in-review` say who is on it now; an open issue carries at most one, a closed one none. See [the issue workflow](../ax/issue-workflow.md).
