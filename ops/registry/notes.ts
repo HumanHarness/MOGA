@@ -8,7 +8,7 @@ import { noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
 import { checkShape, feedbackShape, pathOf, type FeedbackShape, type FeedbackTime, type Target } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
-import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements, worldIn } from '../feedback.ts';
+import { asNote, atOpening, fixOf, judgedVersion, lookIn, onFeedback, readerKind, recallFeedback, statusOf, trackElements, worldIn } from '../feedback.ts';
 import * as history from '../history.ts';
 import { feedbackState, inbox, listNotes, markRead, reply, waitFeedback, whoOf, withIds } from '../inbox.ts';
 import { Library, type Example } from '../library.ts';
@@ -221,6 +221,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         Object.assign(e, given);
       }
       Object.assign(e, withKeys(feedbackShape(e, lookIn(ctx.project, i.composition)), i.composition, i.keys, !!i.element));
+      atOpening(ctx.project, e, me);
       new Library(ctx.project).save(e);
       markRead(ctx.project, me, [e.id]);
       return asNote(e);
@@ -336,6 +337,42 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
       });
     },
   }),
+  rpcOperation('judge_feedback', {
+    fr: 'FR1',
+    description:
+      'Record what a person liked or chose about one saved version of a composition in a feedback reply. Give a verdict, a selection, or both. Keeps the feedback open or resolved as it was. Does not change the composition, accept a fix, or write a taste rule. Read with recall_feedback.',
+    mutates: true,
+    run: (ctx, i) => {
+      const me = whoOf(ctx);
+      if (me.kind !== 'person' || ctx.by) throw new Error('only a person can judge feedback');
+      if (!i.verdict && !i.selection) throw new Error('give a verdict or selection');
+      if (!i.text.trim()) throw new Error('say why you chose or judged this version');
+      if (!i.composition) throw new Error('give a composition');
+      const composition = i.composition;
+      return onNote(ctx, i, i.id, (note) => {
+        const shape = feedbackShape(note, lookIn(ctx.project, composition));
+        const version = judgedVersion(ctx.project, composition, i.version, shape.targets);
+        const judgement = { composition, version, ...shape, ...(i.verdict ? { verdict: i.verdict } : {}), ...(i.selection ? { selection: i.selection } : {}) };
+        note.thread = [...withIds(note.thread), { ...reply(me, i.text), judgement }];
+      });
+    },
+  }),
+  {
+    name: 'recall_feedback',
+    fr: 'FR1',
+    description:
+      'Recall what a person liked or chose on composition feedback (id from list_notes), independent of accepting a fix. Compare the opening, judged and current elements. Defaults to the latest explicit verdict, then the latest selection. Pass a reply id from judgements to revisit another. For full composition context use history with the returned version as commit and path.',
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string', minLength: 1, description: 'Feedback id' },
+        reply: { type: 'string', minLength: 1, description: 'A judgement id, including the feedback id for an opening verdict' },
+      },
+    },
+    positional: ['id'],
+    run: (ctx, i) => recallFeedback(ctx.project, readerKind(whoOf(ctx)), i.id, i.reply),
+  },
   rpcOperation('review_note', {
     fr: 'FR7',
     description:

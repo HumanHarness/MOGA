@@ -259,6 +259,31 @@ nothing is written; "carried" means the operation rewrites the targets in its ow
 | `undo`, `redo`                                                             | the feedback's rewrite is part of the change, so it goes back and forth with it                                                                                                                    |
 | An edit of the source outside MOGA                                         | nothing carried: renamed or removed things are gone, moved keyframes fall back to their value                                                                                                      |
 
+## 14. Recall the version a person judged
+
+A verdict, choosing a version and settling feedback answer different questions. A person can like a version and keep it
+for later, then use a different one. Neither action accepts a fix. The existing Studio verdict on a composition
+(`mark_example`) and `add_note` keep the opening version, targets and time beside the feedback. Renaming the home or
+moving a target carries the live feedback while leaving those details intact.
+
+`judge_feedback` records a person's words as a reply. Its `judgement` names the full commit id the person saw, the home,
+targets and time, and a verdict (`good` or `bad`), a selection (`use`, `keep` for later or `pass` this time), or both.
+The caller supplies the version so a later edit cannot silently change the subject. A reply's existing `commit` field
+is reserved for a fix. The person can reopen feedback or change their mind without erasing earlier replies. No reply
+changes the composition, creates an example, or writes a rule.
+
+`recall_feedback` reads one visible thread by id. It uses the recorded side of the writer, never the free-text author
+name. It returns all explicit judgements and compares opening, judged and current source values for direct elements.
+A missing element has a null slot. For whole compositions, regions or nested paths, use `history` with the saved commit
+and path. A reader missing the version gets `unavailable` and the person's words. An older example with only a snapshot
+can still be read with `get_example`. There is no second copy of project history.
+
+This covers composition feedback on the files currently tracked by `history`. For TSX, use the tracked source from
+#1223 and the target lookup from #1231 once both exist. Resolve those paths in the saved source and in the working
+composition separately. Never substitute the live TSX for a missing version.
+
+Checked by `test/feedback-recall.test.ts`.
+
 ## Migration
 
 A record with `layer`, `layers` or `track` gets one element target per element (a track: each element on it), anchored

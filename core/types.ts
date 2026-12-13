@@ -420,6 +420,15 @@ export type NoteReply = {
   text: string;
   at: string;
   commit?: string;
+  /** A person's judgement of a version. Separate from commit, which identifies a fix, and from accepting it. */
+  judgement?: {
+    composition: string;
+    version: string;
+    targets: Target[];
+    time: FeedbackTime;
+    verdict?: 'good' | 'bad';
+    selection?: 'use' | 'keep' | 'pass';
+  };
   /** What it did to the note, when it did more than speak: resolved (fixed, or closed), opened again, a fix accepted. */
   status?: 'resolved' | 'open' | 'accepted';
 };

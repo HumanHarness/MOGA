@@ -66,8 +66,8 @@ import {
   summarize,
   type Codebase,
 } from './codebases.ts';
-import { notesOf, placeNotes } from './feedback.ts';
-import { notesFor, notesOnFor, unreadOn, withUnread } from './inbox.ts';
+import { atOpening, notesOf, placeNotes } from './feedback.ts';
+import { notesFor, notesOnFor, unreadOn, whoOf, withUnread } from './inbox.ts';
 import {
   componentFiles,
   componentsDir,
@@ -150,9 +150,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
 const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ...Object.keys(LISTS)])];
 
-// Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
-// A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
-/** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
 async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
@@ -202,6 +199,7 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
 }
 
+/** Whether two files hold the same bytes, read a megabyte at a time. */
 function sameBytes(a: string, b: string) {
   if (fs.statSync(a).size !== fs.statSync(b).size) return false;
   const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
@@ -218,6 +216,7 @@ function sameBytes(a: string, b: string) {
     fs.closeSync(fb);
   }
 }
+// Only opening verdicts feed taste. A judgement in a reply is about its saved version.
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at an element with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
@@ -1114,6 +1113,7 @@ export const OPERATIONS: Operation[] = [
         ...(element !== undefined ? { layer: element } : {}),
         ...(elements !== undefined ? { layers: elements } : {}),
       });
+      atOpening(ctx.project, e, whoOf(ctx));
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
         e.still = rel(ctx, await referenceStill(ctx, e.reference!, t, lib.stillPath(e.id), { region: e.region }));

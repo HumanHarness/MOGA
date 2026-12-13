@@ -82,6 +82,7 @@ test/feedback-events.test.ts
 test/feedback-export.test.ts
 test/feedback-filter.test.ts
 test/feedback-place.test.ts
+test/feedback-recall.test.ts
 test/feedback-share.test.ts
 test/feedback-targets.test.ts
 test/ffmpeg-run.test.ts

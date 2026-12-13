@@ -33,6 +33,14 @@ Proof: the note written over HTTP comes back through the CLI `trail` and MCP `li
 
 Inbox: a person writes over HTTP while an agent works over MCP (client name `claude-code`); the agent's next `edit_elements` answers `inbox: 1`, its `inbox` shows the new message with `who` and `awaiting`, and the person's `inbox { peek: true }` shows the agent's reply. `test/inbox.test.ts` drives it, and the reads land in `library/reads.json`. Studio: a tick with news is larger and in the primary colour; opening it reads it; its right-click menu marks it read or unread; each reply in the card names its writer and device (`claude-code · MacBook-Pro`, `我 · iPad`).
 
+## Recalling the judged version
+
+1. On a fresh copy of tobs, call HTTP `add_note` with `{"composition":"teaser","t":9.2,"element":"logo","text":"Spacing"}`. Save the id.
+2. Set the logo's `y` to 520 with `set_props`, get the full commit id from `history {limit:1}`, then change it again to 560.
+3. Call HTTP `judge_feedback` with the feedback id, composition, saved version, text, verdict `good` and selection `keep`. The feedback stays open. This action belongs to the person.
+4. Read `recall_feedback <id>` over CLI and `recall_feedback {id}` over MCP. Check `elements[0].props.y` in `before`, `judged` and `current` for 480, 520 and 560. Check the judgement in `library/examples/<id>.json`.
+5. Also try the existing Studio thumbs action (`mark_example`) on the composition. A later edit leaves the original judgement readable. Only JSON compositions have both saved versions and feedback targets on this branch.
+
 ## Gotchas
 
 - Notes are anchored to a version (`anchor.version`); after an edit the trail says whether kept values still hold.

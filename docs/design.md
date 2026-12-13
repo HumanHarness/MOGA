@@ -31,8 +31,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.6 Style packages (STYLE.md: values and prose, identified by a hash) that a project's TASTE.md extends and adjusts; read only, never failing.
   - **FR1.7** Say which motion each element uses, by name.
     DP1.7 Motion presets from the style: named steps with a role, used by layers and expanded into keyframes that remember their preset.
-  - **FR1.8** Keep every judgement a person makes about a video, good or bad, with exactly what was judged.
-    DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element.
+  - **FR1.8** Keep what a person liked and what they chose independently, with exactly what they judged.
+    DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element. Feedback replies can name the judged version and its targets independently of accepting a fix.
   - **FR1.9** Let a person keep or take back each part of a change on its own, after seeing it before and after.
     DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage.
   - **FR1.10** Find a picture, clip, sound or part by what it shows, without looking at it again.

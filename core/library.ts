@@ -255,6 +255,8 @@ export type Example = {
   thread?: NoteReply[];
   review?: 'waiting' | 'accepted' | 'rejected';
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
+  /** The opening version and targets stay fixed when the live feedback moves with an edit. */
+  opening?: { composition: string; version: string; targets: Target[]; time: FeedbackTime };
   anchor?: { offset: number; version: string; in?: string };
   attempts?: Attempt[];
   /** A person's note kept for the batch they hand an agent at once (hand_feedback): agents see none of it until then. */

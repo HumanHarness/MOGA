@@ -34,6 +34,18 @@ const threadInputs = {
     required: ['id'],
     properties: { ...subject, id: { type: 'string', description: 'Note id' } },
   },
+  judge_feedback: {
+    type: 'object',
+    required: ['composition', 'id', 'version', 'text'],
+    properties: {
+      composition: timeFields.composition,
+      id: { type: 'string', minLength: 1, description: 'Feedback id' },
+      version: { type: 'string', minLength: 1, description: 'Full commit id the person saw, from history' },
+      text: { type: 'string', minLength: 1, description: 'Why, in the person’s own words' },
+      verdict: { enum: ['good', 'bad'], description: 'Only when the person liked or disliked this version' },
+      selection: { enum: ['use', 'keep', 'pass'], description: 'Use this version, keep it for later or pass on it this time' },
+    },
+  },
   review_note: {
     type: 'object',
     required: ['id', 'verdict'],

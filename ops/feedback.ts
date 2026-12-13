@@ -5,7 +5,7 @@ import { isMark, Library, trackOf, type Example } from './library.ts';
 import { docLayers, findElement, groupOf, layerLive, layersOf, migrate, timedOf } from '../core/core.ts';
 import * as history from './history.ts';
 import type { Project } from './project.ts';
-import type { Note, Who } from '../core/types.ts';
+import type { Doc, Note, NoteReply, Who } from '../core/types.ts';
 import { feedbackShape, ownClockStart, type Look } from '../core/feedback-targets.ts';
 export { keysTags, type Keys } from '../core/feedback-targets.ts';
 import { placeFeedback, type ElementNow, type World } from '../core/feedback-place.ts';
@@ -288,4 +288,93 @@ export function placeNotes(p: Project, composition: string, c: ReturnType<Projec
     const changed = changedSince(from).filter((p) => (!under || p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
     return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
   });
+}
+
+/** Capture the opening against the same history as the rest of the project. A reply keeps its own version.
+ * Agent-generated comparisons (pick_variant) must not count as an explicit human verdict. */
+export function atOpening(p: Project, e: Example & { tags?: string[] }, by: Who) {
+  if (!e.composition) return;
+  e.by = by;
+  // mark_example passes through extra input. A caller may not supply another person's replies or version.
+  delete e.thread;
+  delete e.opening;
+  if (by.kind !== 'person' || e.tags?.includes('variant')) return;
+  const version = isMark(e) ? history.checkpoint(p) : (e.about ?? e.anchor?.version);
+  if (version) e.opening = { composition: e.composition, version, ...feedbackShape(e, lookIn(p, e.composition)) };
+}
+
+type Judgement = NonNullable<NoteReply['judgement']>;
+type Decision = Judgement & Pick<NoteReply, 'id' | 'text' | 'by' | 'at'>;
+
+/** A direct element can be read in the composition itself. A deeper path or node needs the version's context
+ * (show), never a best guess from a matching leaf name. Keep a slot for each missing element. */
+function evidence(doc: Doc, composition: string, targets: Judgement['targets']) {
+  const elements = targets.flatMap((target) => {
+    const path = 'element' in target ? target.element : 'keys' in target ? target.keys : undefined;
+    if (!path) return [];
+    const [home, id, ...deeper] = path.split('/');
+    if (home !== composition || !id || deeper.length) return [];
+    const el = findElement(doc, id)?.el;
+    return [el?.id === id ? el : null];
+  });
+  return { elements };
+}
+
+function saved(p: Project, composition: string, version: string, targets: Judgement['targets']) {
+  const path = `compositions/${composition}.json`;
+  const commit = history.get(p, version);
+  if (commit.id !== version) throw new Error('give the full commit id from history');
+  if (!commit.tree[path]) throw new Error(`no saved feedback source for ${composition} at ${version}. Choose a version with a tracked JSON composition.`);
+  const doc = history.show(p, version, path) as Doc;
+  return { version, path, state: 'available', ...evidence(doc, composition, targets) };
+}
+
+/** Require an exact, readable version. A later edit may already have changed the working composition. */
+export function judgedVersion(p: Project, composition: string, version: string, targets: Judgement['targets']) {
+  const then = saved(p, composition, version, targets);
+  if (then.elements.includes(null)) throw new Error('a target is missing from the judged version');
+  return then.version;
+}
+
+export function recallFeedback(p: Project, reader: NoteReader, id: string, reply?: string) {
+  const e = new Library(p).example(id);
+  if (hiddenFrom(e, reader)) throw new Error(`example ${id} not found`);
+  if (!e.composition) throw new Error('recall_feedback needs feedback on a composition');
+  const composition = e.composition;
+  const shape = feedbackShape(e);
+  const judgements: Decision[] = [];
+  const version = e.about ?? e.anchor?.version;
+  const original = e.opening ?? (version ? { composition, version, ...shape } : undefined);
+  if (original && e.verdict && e.by?.kind === 'person') judgements.push({ id, by: e.by, at: e.createdAt, text: e.note, ...original, verdict: e.verdict });
+  for (const r of e.thread ?? []) {
+    if (r.judgement && r.by?.kind === 'person') judgements.push({ id: r.id, by: r.by, at: r.at, text: r.text, ...r.judgement });
+  }
+  const chosen = reply ? judgements.find((j) => j.id === reply) : (judgements.findLast((j) => j.verdict) ?? judgements.at(-1));
+  if (reply && !chosen) throw new Error(`no judgement ${reply} on feedback ${id}`);
+  const prior = (home: string, version: string, targets: Judgement['targets']) => {
+    try {
+      return saved(p, home, version, targets);
+    } catch {
+      // History can be absent on another device. Never fall back to a newer value.
+      return { version, state: 'unavailable' };
+    }
+  };
+  const current = () => {
+    if (!p.list('compositions').includes(composition)) return { state: 'missing' };
+    try {
+      return { state: 'available', ...evidence(p.get('compositions', composition), composition, shape.targets) };
+    } catch {
+      return { state: 'unavailable' };
+    }
+  };
+  return {
+    id,
+    composition,
+    status: statusOf(e),
+    ...(e.review ? { review: e.review } : {}),
+    judgements,
+    ...(original ? { before: prior(original.composition, original.version, original.targets) } : {}),
+    ...(chosen ? { judged: { id: chosen.id, ...prior(chosen.composition, chosen.version, chosen.targets) } } : {}),
+    current: current(),
+  };
 }

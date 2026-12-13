@@ -207,8 +207,8 @@
         },
         {
           "id": "FR1.8",
-          "fr": "Keep every judgement a person makes about a video, good or bad, with exactly what was judged.",
-          "dp": "DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element."
+          "fr": "Keep what a person liked and what they chose independently, with exactly what they judged.",
+          "dp": "DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element. Feedback replies can name the judged version and its targets independently of accepting a fix."
         },
         {
           "id": "FR1.9",
