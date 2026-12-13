@@ -10,6 +10,7 @@ import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { Chip } from '../ui/chip';
 import { ListRow } from '../ui/list';
+import { IconButton } from '../ui/button';
 import { LOOK } from '../ui/labels';
 import type { Tone } from '../ui/icon';
 import { fmt, selection, timeline } from '../store';
@@ -19,6 +20,7 @@ import { keyPicked } from './key-picked';
 import { labelOf } from './presence';
 import { items, type Item } from './said';
 import { openSaid } from './said-menu';
+import { settleNote } from '../notes';
 import { lit, litOf } from './feedback-lit';
 import { FILTERS, inFilter, listed, type Filter, type Pick } from './feedback-filter';
 import { KIND } from './playbar-ticks';
@@ -55,6 +57,24 @@ function supporting(it: Item): string {
   const state = it.resolved ? tr('feedback.state_resolved') : it.lapsed ? tr('feedback.state_lapsed') : '';
   const replies = (it.note?.thread?.length ?? 0) > 0 ? tr('feedback.replies', { n: it.note!.thread!.length }) : '';
   return [it.whoName ?? '', when, about, state, replies].filter(Boolean).join(' · ');
+}
+
+/** A row's one-press settle: resolve what is open or lapsed, open again what is resolved
+ * (docs/decisions/feedback.md#resolved-hidden, #gone-and-lapsed). */
+function Settle(props: { it: Item }) {
+  const id = () => props.it.note?.id ?? props.it.example?.id;
+  const again = () => !!props.it.resolved;
+  return (
+    <If when={id()}>
+      <IconButton
+        icon={again() ? 'rotate-ccw-clock' : 'check'}
+        label={tr(again() ? 'comments.reopen' : 'comments.resolve')}
+        size="sm"
+        onPress={() => void settleNote(id()!, again() ? 'open' : 'resolved')}
+        testID={again() ? 'feedback-reopen' : 'feedback-resolve'}
+      />
+    </If>
+  );
 }
 
 /** A row's badge: a comment in its author's colour, a mark in its verdict's. */
@@ -106,6 +126,7 @@ function FeedbackPane() {
               dim={it.resolved || it.lapsed}
               fill="highest"
               onPress={() => openSaid(it)}
+              trailing={<Settle it={it} />}
               testID={`feedback-row-${it.key}`}
               pressID={`feedback-open-${it.key}`}
             />

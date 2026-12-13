@@ -82,6 +82,12 @@ test('made again at its path, of the same kind, it is rebuilt; of another kind i
   await run('delete_elements', { composition: d, elements: ['a'] });
   await readd(d, { id: 'a', type: 'text', start: 2, end: 6, props: { text: 'a' } });
   assert.equal((await listed(d, other)).placed.lapsed, true);
+  // a person opened it: the mark goes, and only on what is there again
+  await run('seen_rebuilt', { composition: c, id });
+  assert.deepEqual(stored(id).targets, [{ element: `${c}/a`, kind: 'shape' }]);
+  assert.equal((await listed(c, id)).placed.targets[0].rebuilt, undefined);
+  await run('seen_rebuilt', { composition: d, id: other });
+  assert.deepEqual(stored(other).targets, [{ element: `${d}/a`, kind: 'shape', removed: true }], 'of another kind it stays as it was');
 });
 
 test('moved keyframes carry their feedback; undo moves it back', async () => {
