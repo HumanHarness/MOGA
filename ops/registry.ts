@@ -2036,7 +2036,7 @@ export const OPERATIONS: Operation[] = [
         exchange.usedElsewhere(ctx.project, scope === 'here' ? exchange.otherProjects(ctx.project) : others).map((x) => [`${x.kind}:${x.name}`, x.usedBy]),
       );
       for (const r of rows) {
-        if (r.inline || (r.kind !== 'composition' && r.kind !== 'asset')) continue;
+        if (r.inline || r.tsx || (r.kind !== 'composition' && r.kind !== 'asset')) continue;
         const x = r.kind === 'composition' ? ctx.project.get('compositions', r.name).meta?.from : ctx.project.get('assets', r.name).from;
         if (x) r.from = x;
         const u = shared.get(`${r.kind}:${r.name}`);
