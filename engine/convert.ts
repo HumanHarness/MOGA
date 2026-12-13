@@ -9,6 +9,8 @@
 // as linear keys, as few as keep it within that tolerance. What the engine does not draw yet is listed, element by
 // element, in convert.json.
 //
+// A group of shapes is written as a <Layer> with its <Draw> and <Output>, every wire written out (engine/explicit.ts).
+//
 //   node engine/convert.ts <project> <composition> [--out dir] [--theme light] [--tune '{"<element>":{"<prop>":value}}']
 //   (--tune: values the Studio tuned and has not written, drawn in place of the element's own at every time, as the
 //   stage's runtime/props.ts propsOf draws them)
@@ -32,6 +34,9 @@ import {
   type Palette as IuPalette,
 } from '../examples/industrial-ui/components/hud-chrome/kit.ts';
 import { authoredKeys, sampleKeys, writeKeys, type Key } from './convert-keys.ts';
+import { explicitLayers } from './explicit.ts';
+import { printTree } from '../core/tsx-tree.ts';
+import { parseTsx } from '../ops/tsx-parse.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -239,6 +244,21 @@ class Writer {
 
 const written = new Map<string, string>();
 
+/** The file with each group of shapes written as a layer with its Draw and Output (engine/explicit.ts), printed as
+ * live sync prints it. A file the tree cannot read (two siblings with one id) is written as it is; lint says why. */
+function explicit(text: string): string {
+  // the form before this one, which test/explicit-frames.test.ts draws to compare
+  if (process.env.MOGA_CONVERT_GROUPS) return text;
+  let tree;
+  try {
+    tree = parseTsx(text);
+  } catch {
+    return text;
+  }
+  const after = explicitLayers(tree);
+  return JSON.stringify(after) === JSON.stringify(tree) ? text : printTree(after);
+}
+
 /** One composition as a file; its nested compositions first. Answers the component name it is imported by. */
 function convert(name: string, c: Compiled): string {
   const file = `${name}.tsx`;
@@ -266,7 +286,7 @@ function convert(name: string, c: Compiled): string {
     ');',
     '',
   ];
-  fs.writeFileSync(path.join(out, file), head.join('\n'));
+  fs.writeFileSync(path.join(out, file), explicit(head.join('\n')));
   report.push(...w.missing.map((m) => ({ composition: name, ...m })));
   return tagOf(name);
 }
