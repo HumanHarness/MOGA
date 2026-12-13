@@ -4,10 +4,10 @@
 //! variables and through `moga.onFrame`, a promise from `onFrame`, `window.seek`, a video at the page's time, the
 //! same in either order (`--unexact`); and a page that is not exact, or whose `onFrame` throws, is named.
 //!
-//! Needs CEF (CEF_PATH) and a Mac, so it is ignored by default (CI has neither):
+//! Needs CEF (CEF_PATH), on macOS or Linux, so it is ignored by default; CI's `cef` job runs it on Linux:
 //!
 //!     CEF_PATH=… cargo test --release --features cef --test outside_cef -- --ignored --nocapture
-#![cfg(all(feature = "cef", target_os = "macos"))]
+#![cfg(all(feature = "cef", any(target_os = "macos", target_os = "linux")))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -49,7 +49,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
-#[ignore = "needs CEF and a Mac"]
+#[ignore = "needs CEF"]
 fn a_page_gives_the_same_frames_every_run() {
     let (a, b, c) = (scratch("a"), scratch("b"), scratch("c"));
     let first = export(&a, 1);
@@ -121,7 +121,7 @@ fn near(got: [u8; 3], want: [u8; 3], name: &str) {
 }
 
 #[test]
-#[ignore = "needs CEF and a Mac"]
+#[ignore = "needs CEF"]
 fn the_page_contract_draws_each_frame_exactly() {
     let (a, b) = (scratch("pages-a"), scratch("pages-b"));
     let first = export_of("pages.tsx", &a, 1);
@@ -200,7 +200,7 @@ fn the_page_contract_draws_each_frame_exactly() {
 }
 
 #[test]
-#[ignore = "needs CEF and a Mac"]
+#[ignore = "needs CEF"]
 fn a_page_that_is_not_exact_or_fails_is_named() {
     let (ok, said) = run("unexact.tsx", &["--unexact"]);
     assert!(!ok, "unexact.html passed --unexact");
@@ -217,7 +217,7 @@ fn a_page_that_is_not_exact_or_fails_is_named() {
 }
 
 #[test]
-#[ignore = "needs CEF and a Mac"]
+#[ignore = "needs CEF"]
 fn a_page_with_seek_goes_back_in_time_without_a_reload() {
     // --unexact draws every frame again in reverse order: each an earlier frame than the one before
     let (ok, said) = run("seek.tsx", &["--unexact"]);
@@ -235,7 +235,7 @@ fn a_page_with_seek_goes_back_in_time_without_a_reload() {
 }
 
 #[test]
-#[ignore = "needs CEF and a Mac"]
+#[ignore = "needs CEF"]
 fn a_page_sized_by_moga_height_fills_its_element_exactly() {
     // the viewport is 4 px taller than the element (the frame marker under it); --moga-height is the element's own
     let out = scratch("size");

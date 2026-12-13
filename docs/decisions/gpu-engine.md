@@ -234,7 +234,7 @@ and existing components are rewritten into it, by AI, in bulk.
   between layers, nodes in the same graph.
 - **Browser content through an outside renderer.** See [Browser content](#browser-content).
 
-## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS built)
+## Browser content: an outside renderer (accepted 2026-12-13; baked export built, live export on macOS and Linux built)
 
 <a id="web-content-the-chromium-plugin"></a>
 <a id="browser-content"></a>
@@ -264,7 +264,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 - **Chromium is the first outside renderer.** One offscreen Chromium serves both preview and export, as OBS's browser
   source does, driven by the engine's time.
   - Preview: each frame comes back as a GPU texture with no CPU copy: IOSurface on macOS, a shared D3D handle on
-    Windows.
+    Windows. Linux paints in software, headless, and each frame's pixels are uploaded.
   - Export: the same page at the same `t`, waited for. It may be kept as lossless baked frames (MOG2) by content hash.
 - **Preview and export show the same pixels** because MOGA takes the page to `t`, using ADR 0010's seek, adapter and
   clock:
@@ -333,7 +333,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
   - **The fixture** (`engine/fixture/outside`, 1280×720) has a rAF particle loop, an inline tween timeline, a CSS
     animation, timers and text from `performance.now` and `Date`. Two exports of 0–2 s at 30 fps are byte-identical,
     60 of 60, and frames reached by skipping ahead (`--step 7`) are those of a full run. The check is
-    `engine/tests/outside_cef.rs`, ignored by default since CI has no CEF. moga-gpu draws and reads back about 15 ms a
+    `engine/tests/outside_cef.rs`, ignored by default and run by CI's `cef` job on Linux. moga-gpu draws and reads back about 15 ms a
     frame, the page included.
   - **Not yet:**
     - the live preview in the Studio (moga-play has it: below);
@@ -344,7 +344,7 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
       size, so a page that must fill it exactly sizes itself by them (`fixture/outside/size.tsx`). Making the
       viewport itself the element's size with DevTools' `Emulation.setDeviceMetricsOverride` stops CEF painting
       the marker below it (#1236);
-    - Windows (shared D3D textures) and Linux;
+    - Windows (shared D3D textures, #1232);
     - old projects' components hosted live instead of baked.
 - **Built third: the live preview in moga-play** (`moga-play --outside cef`). Each frame the player asks every page
   for its frame with no wait (`Mode::Preview`), lets them draw together for half the frame interval
@@ -372,6 +372,14 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
     A plain page keeps up at 30 fps and nearly at 60. A page that waits (an `onFrame` promise that draws an
     `ImageBitmap`, or a video seeked and waited for at each frame) takes 2 to 3 begin-frames a frame, about 50 ms. So
     it shows every second or third frame at 30 fps, and falls behind at 60.
+- **Built: Linux** (#1234). CEF paints in software (`on_paint`) on Chromium's headless platform, with no display or
+  GPU, and each frame's pixels are uploaded into a texture, then go through the same pass as an IOSurface. The fixtures
+  export the same bytes twice. CI's `cef` job builds `--features cef` (the code macOS shares) and runs `outside_cef`.
+  Two fixes came from it, and both platforms take them:
+  - a paint that comes after a reload (going back in time) and before the new document loads is of the old document,
+    and is not taken;
+  - CSS animations run on the page's thread (`--disable-threaded-animation`). On the compositor's, one could still move
+    between the shim's pause and the paint: under load, frame 0 of the fixture drew its spinner turned 3°.
 - **Tried: old projects' own components drawn live instead of baked** (`engine/convert.ts --live-components`; the
   default stays baked). The converter writes `components/<tag>/index.html` beside the film. The page holds the
   component's module and `runtime/component-host.ts`, which calls `renderAt(t, props, ctx)` as the stage does. Each
