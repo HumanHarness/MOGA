@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import type { RpcInput } from '../../core/operation-rpc.ts';
 import { noteOnField as ON } from '../../core/note-rpc.ts';
 import type { Note } from '../../core/types.ts';
-import { feedbackShape } from '../../core/feedback-targets.ts';
+import { feedbackShape, pathOf, type FeedbackShape, type Target } from '../../core/feedback-targets.ts';
 import type { Context } from '../context.ts';
 import { asNote, fixOf, lookIn, onFeedback, readerKind, statusOf, trackElements } from '../feedback.ts';
 import * as history from '../history.ts';
@@ -226,7 +226,7 @@ export const NOTE_OPERATIONS: Operation[] = [
         anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element ? {} : { in: (on as { id: string }).id }) },
       };
       delete e.snapshot;
-      Object.assign(e, feedbackShape(e, lookIn(ctx.project, i.composition)));
+      Object.assign(e, withKeys(feedbackShape(e, lookIn(ctx.project, i.composition)), i.composition, i.keys, !!i.element));
       new Library(ctx.project).save(e);
       markRead(ctx.project, me, [e.id]);
       return asNote(e);
@@ -349,3 +349,18 @@ export const NOTE_THREAD_OPERATIONS: Operation[] = [
     run: (ctx, i) => trail(ctx.project, i.composition, readerKind(whoOf(ctx))),
   },
 ];
+
+/** Picked keyframes as targets, one per element and value, first: the time follows them unless an element was named. */
+function withKeys(s: FeedbackShape, home: string, keys: { element: string; value: string; t: number }[] | undefined, element: boolean): FeedbackShape {
+  if (!keys?.length) return s;
+  const by = new Map<string, Extract<Target, { keys: string }>>();
+  for (const k of keys) {
+    const id = `${k.element}\u0000${k.value}`;
+    const g = by.get(id) ?? { keys: pathOf(home, k.element), value: k.value, at: [] };
+    g.at!.push(+k.t.toFixed(3));
+    by.set(id, g);
+  }
+  const ks = [...by.values()].map((g) => ({ ...g, at: [...new Set(g.at)].sort((a, b) => a - b) }));
+  const time = 'from' in s.time && element ? { ...s.time, from: s.time.from + ks.length } : { from: 0 };
+  return { targets: [...ks, ...s.targets], time };
+}

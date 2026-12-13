@@ -13,10 +13,10 @@ import type { Adapter } from './held-value';
 import { held } from './held-param';
 import { changedSince } from './held-timing';
 import { keyId, keyOf, keysInput, pastedKeys, pickedAfter, type CopiedKey } from './key-pick';
+import { keyPicked } from './key-picked';
 import { keyParams, rows } from './timeline-rows';
 
-/** The keyframes picked, by key-pick.ts's ids. */
-export const keyPicked = scoped<ReadonlySet<string>>(new Set());
+export { keyPicked } from './key-picked';
 /** How many frames over the picked keyframes are drawn while they are held or being written (0: where they are). */
 export const keyShift = scoped(0);
 /** A box being drawn over the lanes to pick the keyframes inside it, in points from the lanes' top-left (null: none). */
