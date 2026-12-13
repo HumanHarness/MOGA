@@ -23,6 +23,9 @@ const TAKES: Record<string, { least: number; most: number; says: string; any?: t
 /** The kinds whose output is a Path (what a path operation takes), as the engine's `is_path` has them. */
 const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any)]);
 const WIRES = new Set(['Draw', 'Output']);
+/** Whether a layer's child is an effect: it takes the picture Draw or another effect makes (`<Blur>`, a `<Grade>`
+ * with `in`), and is written between Draw and Output. */
+export const isEffect = (e: TsxEl) => e.tag === 'Blur' || (e.tag === 'Grade' && e.attrs.in !== undefined);
 
 export const takesIn = (kind: string) => kind in TAKES;
 /** Whether a node of this kind takes any node (a copy, a layout), not only Paths. */
@@ -54,15 +57,18 @@ export type Graph = {
   takes: Map<string, string[]>;
   draw?: TsxEl;
   output?: TsxEl;
+  /** the effects, in the order written */
+  effects: TsxEl[];
   drawn: string[];
 };
 export function graphOf(layer: TsxEl): Graph {
-  const nodes = layer.children.filter((c) => !WIRES.has(c.tag));
+  const nodes = layer.children.filter((c) => !WIRES.has(c.tag) && !isEffect(c));
   const takes = new Map<string, string[]>();
   for (const n of nodes) if (takesIn(n.tag)) takes.set(n.id, refsOf(n.attrs.in) ?? []);
   const draw = layer.children.find((c) => c.tag === 'Draw');
   const output = layer.children.find((c) => c.tag === 'Output');
-  return { nodes, takes, draw, output, drawn: (draw && refsOf(draw.attrs.in)) ?? [] };
+  const effects = layer.children.filter(isEffect);
+  return { nodes, takes, draw, output, effects, drawn: (draw && refsOf(draw.attrs.in)) ?? [] };
 }
 /** The nodes that take this one. */
 export const takersOf = (g: Graph, id: string) => [...g.takes].filter(([, ins]) => ins.includes(id)).map(([d]) => d);
@@ -96,7 +102,7 @@ function rebuild(layer: TsxEl, nodes: TsxEl[], drawn: string[]): TsxEl {
   const g = graphOf(layer);
   const draw = g.draw ?? { id: `${layer.id}-draw`, tag: 'Draw', attrs: {}, children: [] };
   const output = g.output ?? { id: `${layer.id}-out`, tag: 'Output', attrs: { in: refOne(draw.id) }, children: [] };
-  return { ...layer, children: [...nodes, { ...draw, attrs: { ...draw.attrs, in: refList(drawn) } }, output] };
+  return { ...layer, children: [...nodes, { ...draw, attrs: { ...draw.attrs, in: refList(drawn) } }, ...g.effects, output] };
 }
 
 /** The nodes in an order where each is below every node it takes, as near the order given as can be. */
@@ -266,7 +272,28 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
   if (layer.children.filter((c) => c.tag === 'Draw').length !== 1) out.push('draw-missing');
   if (layer.children.filter((c) => c.tag === 'Output').length !== 1) out.push('output-missing');
   if (g.draw && refsOf(g.draw.attrs.in) === null) out.push(`bad-ref: ${g.draw.id}`);
-  if (g.output && refsOf(g.output.attrs.in)?.[0] !== g.draw?.id) out.push(`node-type: ${g.output.id} shows no Draw`);
+  // Output shows Draw, or the last of a chain of effects from Draw, each written above what takes it
+  if (g.output) {
+    let r = refsOf(g.output.attrs.in)?.[0];
+    let by = g.output.id;
+    const seen = new Set<string>();
+    for (;;) {
+      if (g.draw && r === g.draw.id) {
+        if (at.get(r)! > at.get(by)!) out.push(`node-order: ${r} below ${by}`);
+        break;
+      }
+      const e = g.effects.find((x) => x.id === r);
+      if (!e || seen.has(e.id)) {
+        out.push(`node-type: ${by} takes no picture`);
+        break;
+      }
+      if (at.get(e.id)! > at.get(by)!) out.push(`node-order: ${e.id} below ${by}`);
+      seen.add(e.id);
+      by = e.id;
+      r = refsOf(e.attrs.in)?.[0];
+    }
+    for (const e of g.effects) if (!seen.has(e.id) && !chosen.has(e.id)) out.push(`unused: ${e.id}`);
+  }
   for (const r of g.drawn) if (!ids.has(r)) out.push(`node-missing: Draw names ${r}`); // N1
   for (const n of g.nodes) {
     const ins = g.takes.get(n.id);
