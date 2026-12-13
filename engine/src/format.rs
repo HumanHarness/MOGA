@@ -9305,15 +9305,34 @@ fn is_uniform(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// The stage's font families, as display-list.ts names them.
+/// The stage's font families, as display-list.ts names them; any other is one family, or a stack when it lists several.
 fn family(font: &str) -> String {
     match font {
         "sans" => "Roboto, 'Noto Sans SC', sans-serif".into(),
         "serif" => "'Noto Serif', 'Noto Sans SC', serif".into(),
         "mono" => "'JetBrains Mono', 'Noto Sans SC', monospace".into(),
         "flex" => "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif".into(),
+        // a CSS font stack (a component's own `font`), read as one
+        other if other.contains(',') => {
+            format!("{}, 'Noto Sans SC', sans-serif", apple_system(other))
+        }
         other => format!("\"{other}\", 'Noto Sans SC', sans-serif"),
     }
+}
+
+/// A stack's `-apple-system` (and `BlinkMacSystemFont`), as Chromium reads them: the system's own UI face on a Mac,
+/// nothing anywhere else (where `system-ui` would pick whatever the system has, a CJK face included).
+fn apple_system(stack: &str) -> String {
+    stack
+        .split(',')
+        .filter_map(|f| match f.trim() {
+            "-apple-system" | "BlinkMacSystemFont" => {
+                cfg!(target_os = "macos").then(|| "system-ui".to_owned())
+            }
+            f => Some(f.to_owned()),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A keyframed value at `t`: held before the first key and after the last, each segment eased into its key.
@@ -9322,6 +9341,20 @@ pub use crate::eval::keys::sample;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_stack_is_read_as_one_with_apple_system_only_on_a_mac() {
+        let mac = if cfg!(target_os = "macos") {
+            "system-ui, "
+        } else {
+            ""
+        };
+        assert_eq!(
+            family("Inter, -apple-system, 'PingFang SC'"),
+            format!("Inter, {mac}'PingFang SC', 'Noto Sans SC', sans-serif")
+        );
+        assert_eq!(family("Inter"), "\"Inter\", 'Noto Sans SC', sans-serif");
+    }
 
     /// A composition holding one `<Layer>` whose body is `body`.
     fn layer(body: &str) -> String {
