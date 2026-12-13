@@ -29,6 +29,7 @@ pub mod svg;
 pub mod time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
+pub mod yuv;
 
 use std::collections::HashMap;
 use std::sync::Arc;

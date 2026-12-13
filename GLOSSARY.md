@@ -72,6 +72,10 @@ _Avoid_: picture layer, bitmap
 An element drawn by code: one of the project's components, a sandboxed page, or a captured piece of a website.
 _Avoid_: component layer, html layer, kit component, effect
 
+**Outside renderer** (外部渲染器):
+Something other than the engine that draws a code element's frames: given a time, a size, parameter values and a mode (preview or export), it returns the frame as a texture. Chromium is the first ([decision](docs/decisions/gpu-engine.md#browser-content)).
+_Avoid_: plugin, web layer, browser source
+
 **Layer** (图层):
 A child of a composition: one thing in its stack (a video, picture, text, sound, camera, null, adjustment, imported composition, or a generic `<Layer>` of shapes, generators and effects), later ones drawn over earlier ones; what changes it is written inside it as nodes ([decision](docs/decisions/tsx-expressions.md#layers-and-nodes)). In the JSON documents of MOGA 0.x the word for it is element.
 _Avoid_: track, clip (for the layer itself)

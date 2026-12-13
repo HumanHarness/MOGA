@@ -107,6 +107,8 @@ const num = (v: number) => String(+v.toFixed(Math.abs(v) < 10 ? 4 : 2));
 /** a time in seconds, to the microsecond: a frame's start at any rate (29.97 included) is read back as that frame */
 const sec = (v: number) => String(+v.toFixed(6));
 const str = (s: string) => JSON.stringify(s);
+/** a string as a JSX attribute's value: quoted, or in braces when it needs an escape (a JSX string reads none) */
+const attr_ = (s: string) => (JSON.stringify(s).includes('\\') ? `{${JSON.stringify(s)}}` : JSON.stringify(s));
 const tagOf = (name: string) => name.replace(/(^|[-_ ])(\w)/g, (_, _d, c: string) => c.toUpperCase()).replace(/\W/g, '');
 
 type Track = (n: number) => number;
@@ -198,14 +200,14 @@ function colorAttr(
   if (token) {
     let same = true;
     for (let n = n0; n <= n1 && same; n++) same = f(n) === token.value;
-    if (same) return `${name}=${str(token.ref)}`;
+    if (same) return `${name}=${attr_(token.ref)}`;
   }
   const vs: (string | undefined)[] = [];
   for (let n = n0; n <= n1; n++) vs.push(f(n));
   const first = vs[0];
-  if (vs.every((v) => v === first)) return first && first !== 'none' && first !== 'transparent' ? `${name}=${JSON.stringify(first)}` : null;
+  if (vs.every((v) => v === first)) return first && first !== 'none' && first !== 'transparent' ? `${name}=${attr_(first)}` : null;
   const cs = vs.map((v) => rgba(v ?? 'transparent'));
-  if (cs.some((c) => !c)) return first ? `${name}=${JSON.stringify(first)}` : null;
+  if (cs.some((c) => !c)) return first ? `${name}=${attr_(first)}` : null;
   const ts = vs.map((_, i) => (n0 + i) / fps - t0);
   // keys where any channel needs one
   const keep = new Set<number>([0, vs.length - 1]);
@@ -273,7 +275,7 @@ function convert(name: string, c: Compiled): string {
   const fps = c.meta.fps;
   w.line(
     1,
-    `<Composition id=${str(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${str(bg)}` : ''}${look}>`,
+    `<Composition id=${attr_(name)} width={${c.meta.width}} height={${c.meta.height}} fps={${fps}} duration={${sec(c.frames / fps)}}${typeof bg === 'string' ? ` background=${attr_(bg)}` : ''}${look}>`,
   );
   group(w, g0, 2);
   w.line(1, '</Composition>');
@@ -357,7 +359,7 @@ function group(w: Writer, g: CompiledGroup, depth: number) {
     if (live) {
       children(w, g, depth);
       // every element it reads is written once under the camera's container, where the engine's depthOf finds it
-      const beside = live.ids.every((id) => w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${str(id)}`)).length === 1);
+      const beside = live.ids.every((id) => w.lines.slice(at + 1).filter((l) => l.trimStart().startsWith('<') && l.includes(` id=${attr_(id)}`)).length === 1);
       if (beside) {
         const rest = a.filter((x) => !x?.startsWith('focusDistance='));
         w.lines[at] = '  '.repeat(depth) + `<Camera id="camera" ${[...rest, `focusDistance={${live.keys}}`].join(' ')} />`;
@@ -417,7 +419,7 @@ function children(w: Writer, g: CompiledGroup, depth: number) {
   if (typeof ground === 'string' && ground !== 'transparent')
     w.line(
       depth,
-      `<Rect id=${str(`${g.id}-ground`)} fixed x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(ground)} />`,
+      `<Rect id=${attr_(`${g.id}-ground`)} fixed x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(ground)} />`,
     );
   const layers = new Map(g.layers.map((l) => [l.id, l]));
   const groups = new Map(c.groups.map((x) => [x.id, x]));
@@ -430,7 +432,7 @@ function children(w: Writer, g: CompiledGroup, depth: number) {
       let ground: string | null = null;
       if (sub.camera && bg !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background behind a camera' });
       else if (typeof bg === 'string' && bg !== 'transparent')
-        ground = `<Rect id=${str(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${str(bg)} />`;
+        ground = `<Rect id=${attr_(`${sub.id}-ground`)} x={${num(c.meta.width / 2)}} y={${num(c.meta.height / 2)}} w={${c.meta.width}} h={${c.meta.height}} fill=${attr_(bg)} />`;
       else if (sub.background !== undefined && bg !== 'transparent') w.missing.push({ id: sub.id, why: 'background' });
       transitioned(w, g, sub, depth, ground);
     } else if (ch.layer) layer(w, layers.get(ch.layer)!, g, depth);
@@ -490,7 +492,7 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   // an element that ends with the scene stays on under the next one's transition, as the stage keeps it
   if (end > sub.end) playsOn.set(sub.id, end - sub.end);
   const z = outType === 'uncover' ? ' z={1}' : '';
-  w.line(depth, `<Group id=${str(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
+  w.line(depth, `<Group id=${attr_(sub.id)} start={${num(sub.start - g.start)}} duration={${num(end - sub.start)}}${z}>`);
   if (!inType && !outType) {
     if (ground) w.line(depth + 1, ground);
     group(w, sub, depth + 1);
@@ -543,7 +545,7 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
   let d = depth + 1;
   const masked = inType === 'iris' || inType === 'split' || inType === 'clock' || inType === 'wipe';
   if (masked) {
-    w.line(d, `<Group id=${str(`${sub.id}-shown`)} mask="alpha">`);
+    w.line(d, `<Group id=${attr_(`${sub.id}-shown`)} mask="alpha">`);
     const k = (n: number) => eIO(at(n).pin);
     const R = Math.hypot(W, H) / 2 + 2;
     if (inType === 'iris')
@@ -553,7 +555,7 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
       // a ring as wide as its radius, swept from 12 o'clock: a wedge of the frame
       const r = R / 2;
       const ring = `M ${num(W / 2)} ${num(H / 2 - r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 + r)} A ${num(r)} ${num(r)} 0 1 1 ${num(W / 2)} ${num(H / 2 - r)}`;
-      w.line(d + 1, `<Path id="hand" d=${str(ring)} stroke="#000" strokeWidth={${num(R)}} ${A('trimEnd', k, 1)} />`);
+      w.line(d + 1, `<Path id="hand" d=${attr_(ring)} stroke="#000" strokeWidth={${num(R)}} ${A('trimEnd', k, 1)} />`);
     }
     if (inType === 'wipe') {
       // the edge at x (−10 % to 100 % of the width), solid to its left and fading over the next tenth
@@ -576,17 +578,17 @@ function transitioned(w: Writer, g: CompiledGroup, sub: CompiledGroup, depth: nu
     A('blur', (n) => at(n).blur, 0),
   ].filter(Boolean);
   const slides = ['slide', 'cover', 'uncover'].some((t) => t === inType || t === outType);
-  w.line(d, `<Group id=${str(`${sub.id}-look`)} ${look.join(' ')}>`);
-  if (slides) w.line(++d, `<Group id=${str(`${sub.id}-slide`)} ${A('x', (n) => at(n).slide)} motionBlur={180}>`);
-  w.line(d + 1, `<Group id=${str(`${sub.id}-frame`)} x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  w.line(d, `<Group id=${attr_(`${sub.id}-look`)} ${look.join(' ')}>`);
+  if (slides) w.line(++d, `<Group id=${attr_(`${sub.id}-slide`)} ${A('x', (n) => at(n).slide)} motionBlur={180}>`);
+  w.line(d + 1, `<Group id=${attr_(`${sub.id}-frame`)} x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
   if (ground) w.line(d + 2, ground);
   const world = [A('x', (n) => at(n).drift, 0), A('blur', (n) => at(n).world, 0)].filter(Boolean);
-  w.line(d + 2, `<Group id=${str(`${sub.id}-world`)} ${world.join(' ')}>`);
+  w.line(d + 2, `<Group id=${attr_(`${sub.id}-world`)} ${world.join(' ')}>`);
   group(w, sub, d + 3);
   w.line(d + 2, '</Group>');
   const veil = A('opacity', (n) => Math.max(0, at(n).glow), 1);
   if ([...Array(n1 - n0 + 1).keys()].some((j) => at(n0 + j).glow > 0.001))
-    w.line(d + 2, `<Rect id=${str(`${sub.id}-burn`)} x={${num(W / 2)}} y={${num(H / 2)}} w={${W}} h={${H}} fill="#fff" ${veil ?? ''} />`);
+    w.line(d + 2, `<Rect id=${attr_(`${sub.id}-burn`)} x={${num(W / 2)}} y={${num(H / 2)}} w={${W}} h={${H}} fill="#fff" ${veil ?? ''} />`);
   w.line(d + 1, '</Group>');
   if (slides) w.line(d--, '</Group>');
   w.line(d, '</Group>');
@@ -623,12 +625,12 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     const start = n0 / fps - g.start,
       offset = n0 / fps - l.start;
     const held = past > 0 ? ` time={(t) => min(t + ${sec(offset - start)}, ${sec(Number(l.end) - l.start - 1e-4)})}` : '';
-    w.line(depth, `<Group id=${str(l.id + '@time')} start={${sec(start)}} duration={${sec((n1 + 1 - n0) / fps + past)}} offset={${sec(offset)}}${held}>`);
+    w.line(depth, `<Group id=${attr_(l.id + '@time')} start={${sec(start)}} duration={${sec((n1 + 1 - n0) / fps + past)}} offset={${sec(offset)}}${held}>`);
     depth++;
   }
   // an idle element bobs, as the stage's paintLayer bobs it: 6 px, 0.3 times a second, phased by its id's length
   if (l.idle) {
-    w.line(depth, `<Group id=${str(l.id + '@idle')} y={(t) => sin((t + ${sec(t0 - l.start)}) * ${sec(Math.PI * 2 * 0.3)} + ${l.id.length}) * 6}>`);
+    w.line(depth, `<Group id=${attr_(l.id + '@idle')} y={(t) => sin((t + ${sec(t0 - l.start)}) * ${sec(Math.PI * 2 * 0.3)} + ${l.id.length}) * 6}>`);
     depth++;
   }
   const p0 = P(n0);
@@ -665,7 +667,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       attr('h', C('clipH', 1e5), n0, n1, fps, t0),
       attr('radius', C('clipR', 0), n0, n1, fps, t0, 0),
     ].filter(Boolean);
-    w.line(depth, `<Group id=${str(l.id + '@clip')} mask="alpha">`);
+    w.line(depth, `<Group id=${attr_(l.id + '@clip')} mask="alpha">`);
     w.line(depth + 1, `<Rect id="box" ${box.join(' ')} fill="#fff" />`);
     depth++;
   }
@@ -702,7 +704,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         w.line(depth, `<Group id=${id} ${place.join(' ')}>`);
         w.line(
           depth + 1,
-          `<Path id="path" x={${num(-wd / 2)}} y={${num(-ht / 2)}} d=${str(pathOf(p0, wd, ht))}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 8, N('strokeWidth', 8)) ?? 'strokeWidth={8}'}` : ''} ${draw.join(' ')} />`,
+          `<Path id="path" x={${num(-wd / 2)}} y={${num(-ht / 2)}} d=${attr_(pathOf(p0, wd, ht))}${fill}${stroke ? `${stroke} ${A('strokeWidth', 'strokeWidth', 8, N('strokeWidth', 8)) ?? 'strokeWidth={8}'}` : ''} ${draw.join(' ')} />`,
         );
         w.line(depth, '</Group>');
       } else {
@@ -776,7 +778,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       if (p0.split && !l.typing && !p0.caret && p0.typed === undefined) {
         if (l.props.staggerFrom || l.props.staggerEase) why('stagger from or eased (drawn in order)');
         const each = Number(resolve(l.props.stagger, c.tokens, theme)) || 1 / 30;
-        units.push(`split=${str(/word/.test(String(p0.split)) ? 'words' : 'chars')}`, `stagger={${num(each)}}`);
+        units.push(`split=${attr_(/word/.test(String(p0.split)) ? 'words' : 'chars')}`, `stagger={${num(each)}}`);
         for (const [k, name, d] of [
           ['char:opacity', 'unitOpacity', 1],
           ['char:y', 'unitY', 0],
@@ -796,16 +798,17 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         `weight={${Number(p0.fontWeight) || 700}}`,
         colorAttr('color', (n) => String(resolve(P(n).color, c.tokens, theme) ?? P(n).color ?? '#000'), n0, n1, fps, t0, layerToken(l, 'color', c)) ??
           'color="transparent"',
-        `align=${str(String(p0.align || 'center'))}`,
+        `align=${attr_(String(p0.align || 'center'))}`,
         p0.w ? `w={${num(Number(p0.w))}}` : '',
         p0.wrap ? 'wrap' : '',
         // keyed tracking (a tracking-in) moves; unset it is the stage's -0.01em
         A('letterSpacing', 'letterSpacing', -0.01),
-        p0.font ? `font=${str(String(p0.font))}` : '',
+        p0.font ? `font=${attr_(String(p0.font))}` : '',
         ...units,
         ...typing,
       ].filter(Boolean);
-      w.line(depth, `<Text id=${id} text=${str(String(p0.text ?? ''))} ${[...place, ...a].join(' ')} />`);
+      // the stage's `.layer.text` shows a line break as a space (`white-space: nowrap` or `normal`); in the format one breaks the line
+      w.line(depth, `<Text id=${id} text=${attr_(String(p0.text ?? '').replace(/[ \t]*[\r\n]+[ \t]*/g, ' '))} ${[...place, ...a].join(' ')} />`);
       break;
     }
     case 'image':
@@ -814,8 +817,8 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         A('w', 'w', 0, (n) => Math.max(0, N('w')(n))),
         A('h', 'h', 0, (n) => Math.max(0, N('h')(n))),
         A('radius'),
-        `src=${str(media(String(p0.src ?? '')))}`,
-        p0.fit ? `fit=${str(String(p0.fit))}` : '',
+        `src=${attr_(media(String(p0.src ?? '')))}`,
+        p0.fit ? `fit=${attr_(String(p0.fit))}` : '',
       ];
       if (l.type === 'video')
         a.push(`start={${sec(Number(p0.start) || 0)}}`, `offset={${sec(Number(p0.in) || 0)}}`, `speed={${num(p0.rate === undefined ? 1 : Number(p0.rate))}}`);
@@ -825,7 +828,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
     case 'audio':
       w.line(
         depth,
-        `<Audio id=${id} src=${str(media(String(p0.src ?? '')))}${p0.volume !== undefined ? ` volume={${num(Number(p0.volume))}}` : ''}${p0.fadeOut ? ` fadeOut={${num(Number(p0.fadeOut))}}` : ''} />`,
+        `<Audio id=${id} src=${attr_(media(String(p0.src ?? '')))}${p0.volume !== undefined ? ` volume={${num(Number(p0.volume))}}` : ''}${p0.fadeOut ? ` fadeOut={${num(Number(p0.fadeOut))}}` : ''} />`,
       );
       break;
     case 'composition': {
@@ -895,7 +898,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
         A('temperature'),
         A('tint'),
         A('lutMix', 'lutMix', 1, (n) => (P(n).lutMix === undefined ? 1 : Number(P(n).lutMix))),
-        p0.lut ? `lut=${str(media(String(p0.lut)))}` : '',
+        p0.lut ? `lut=${attr_(media(String(p0.lut)))}` : '',
       ].filter(Boolean);
       if (p0.curve) why('adjustment curve');
       w.line(depth, `<Grade id=${id} ${g.join(' ')} />`);
@@ -944,17 +947,17 @@ function subtitleTrack(w: Writer, l: CompiledLayer, depth: number, place: string
   const lift = attr('lift', (n) => Number(a(n, 'lift')) || 0, n0, n1, fps, t0, 0);
   // the element's own time at the parent's t (its frames: on and off on whole frames)
   const local = sec(l.start - t0);
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   for (const [i, s] of spans.entries()) {
     const attrs = [
-      `text=${str(lines[i]!)}`,
+      `text=${attr_(lines[i]!)}`,
       size !== 40 ? `size={${num(size)}}` : '',
       a(n0, 'position') === 'top' ? 'edge="top"' : '',
       lift ?? '',
       k !== 1 ? `scale={${num(k)}}` : '',
       `when={(t) => { const f = floor((t - ${local}) * ${fps} + 0.5) / ${fps}; return f >= ${sec(s.at)} && f < ${sec(s.to)}; }}`,
     ].filter(Boolean);
-    w.line(depth + 1, `<${Tag} id=${str(`line-${i + 1}`)} ${attrs.join(' ')} />`);
+    w.line(depth + 1, `<${Tag} id=${attr_(`line-${i + 1}`)} ${attrs.join(' ')} />`);
   }
   w.line(depth, '</Group>');
 }
@@ -1585,7 +1588,7 @@ function libraryComponent(
       // industrial-ui's one-line texts collapse runs of spaces, as its CSS does (white-space: nowrap or pre-line)
       if (v != null && industrialUi.has(tag) && d.type === 'string' && !preformatted.has(`${tag}.${d.name}`)) v = v.replace(/[ \t]+/g, ' ');
       // a JSX attribute string takes no escapes: one with a line break is written as an expression
-      if (v != null && v !== d.default) attrs.push(/[\n"\\]/.test(v) ? `${d.name}={${str(v)}}` : `${d.name}=${str(v)}`);
+      if (v != null && v !== d.default) attrs.push(/[\n"\\]/.test(v) ? `${d.name}={${str(v)}}` : `${d.name}=${attr_(v)}`);
       continue;
     }
     const as = numbered[tag]?.[d.name];
@@ -1623,9 +1626,9 @@ function libraryComponent(
   // industrial-ui draws in pixels whatever its box (it reads the box only to anchor itself): never scaled
   const k = boxed.has(tag) || industrialUi.has(tag) ? 1 : (Number(P(n0).h) || 1080) / 1080;
   const Tag = w.import(tagOf(tag), path.relative(out, file));
-  if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${str(l.id)} ${[...place, ...attrs].join(' ')} />`);
+  if (Math.abs(k - 1) < 1e-9) w.line(depth, `<${Tag} id=${attr_(l.id)} ${[...place, ...attrs].join(' ')} />`);
   else {
-    w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+    w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
     w.line(depth + 1, `<${Tag} id="c" scale={${num(k)}} ${attrs.join(' ')} />`);
     w.line(depth, '</Group>');
   }
@@ -1729,7 +1732,7 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
   const radius = attr('radius', (n) => m3e.buttonCorner(size, shape, sel(n), toggle, press(n)), n0, n1, fps, t0, 0);
   const fill = colorAttr('fill', face, n0, n1, fps, t0);
   const border = off.border === 'transparent' && on.border === 'transparent' ? null : colorAttr('stroke', ends('border'), n0, n1, fps, t0);
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Rect id="face" w={${wd}} h={${S.h}} ${[radius, fill, border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')} />`);
   const name = String(a(n0, 'icon') ?? '');
   const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
@@ -1741,7 +1744,7 @@ function iconButton(w: Writer, l: CompiledLayer, depth: number, place: string[],
     (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
       const d = iconPath(tag, at);
       if (!d) return why(`m3e-icon-button icon <${tag}>`);
-      w.line(depth + 2, `<Path id=${str(`p${i}`)} x={-12} y={-12} d=${str(d)} ${fg} strokeWidth={${sw}} />`);
+      w.line(depth + 2, `<Path id=${attr_(`p${i}`)} x={-12} y={-12} d=${attr_(d)} ${fg} strokeWidth={${sw}} />`);
     });
     w.line(depth + 1, '</Group>');
   }
@@ -1753,11 +1756,11 @@ function iconPaths(w: Writer, depth: number, id: string, name: string, x: number
   const { ICONS, ALIASES } = iconButtonKit!;
   const nodes = ICONS[name] ?? ICONS[ALIASES[name] ?? ''];
   if (!nodes) return why(`icon "${name}" not found`);
-  w.line(depth, `<Group id=${str(id)} x={${num(x)}} y={${num(y)}} scale={${num(size / 24)}}>`);
+  w.line(depth, `<Group id=${attr_(id)} x={${num(x)}} y={${num(y)}} scale={${num(size / 24)}}>`);
   (nodes as [string, Record<string, string>][]).forEach(([tag, at], i) => {
     const d = iconPath(tag, at);
     if (!d) return why(`icon <${tag}>`);
-    w.line(depth + 1, `<Path id=${str(`p${i}`)} d=${str(d)} ${stroke} strokeWidth={${size >= 32 ? 2.25 : 2}} />`);
+    w.line(depth + 1, `<Path id=${attr_(`p${i}`)} d=${attr_(d)} ${stroke} strokeWidth={${size >= 32 ? 2.25 : 2}} />`);
   });
   w.line(depth, '</Group>');
 }
@@ -1790,13 +1793,13 @@ function textField(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
   const between = (x: string, y: string) => (n: number) => mixRgba(role(x), role(y), f(n));
   const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d);
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
   const d = depth + 2;
   if (filled) {
     w.line(
       d,
-      `<Rect id="field" x={${num(W / 2)}} y={28} w={${num(W)}} h={56} radiusTopLeft={4} radiusTopRight={4} fill=${str(mixRgba(role('surface-container-highest'), role('surface-container-highest'), 0))} />`,
+      `<Rect id="field" x={${num(W / 2)}} y={28} w={${num(W)}} h={56} radiusTopLeft={4} radiusTopRight={4} fill=${attr_(mixRgba(role('surface-container-highest'), role('surface-container-highest'), 0))} />`,
     );
     const lw = (n: number) => lerp(1, 2, f(n));
     w.line(
@@ -1811,33 +1814,33 @@ function textField(w: Writer, l: CompiledLayer, depth: number, place: string[], 
       `<Rect id="field" x={${num(W / 2)}} y={28} ${T('w', (n) => W - sw(n))} ${T('h', (n) => 56 - sw(n))} radius={4} ${colorAttr('stroke', between('outline', 'primary'), n0, n1, fps, t0)} ${T('strokeWidth', sw)} />`,
     );
   }
-  if (icon) iconPaths(w, d, 'icon', icon, 12, 16, 24, `stroke=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))}`, why);
+  if (icon) iconPaths(w, d, 'icon', icon, 12, 16, 24, `stroke=${attr_(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))}`, why);
   // the label: body-large, or body-small once mostly up (its line 24 or 16 px), at a size between
   const lh = (n: number) => (up(n) > 0.5 ? 16 : 24);
   const top = (n: number) => (filled ? lerp(16, 8, up(n)) : lerp(16, -9, up(n)));
   if (!filled)
     w.line(
       d,
-      `<Rect id="label-plate" x={(t) => ${num(left)} + size("label").w / 2} w={(t) => size("label").w + 8} ${T('y', (n) => top(n) + lh(n) / 2)} ${T('h', lh)} ${T('opacity', (n) => (up(n) > 0 ? 1 : 0), 1) ?? ''} fill=${str(mixRgba(role('surface'), role('surface'), 0))} />`,
+      `<Rect id="label-plate" x={(t) => ${num(left)} + size("label").w / 2} w={(t) => size("label").w + 8} ${T('y', (n) => top(n) + lh(n) / 2)} ${T('h', lh)} ${T('opacity', (n) => (up(n) > 0 ? 1 : 0), 1) ?? ''} fill=${attr_(mixRgba(role('surface'), role('surface'), 0))} />`,
     );
   w.line(
     d,
-    `<Text id="label" text=${str(label)} font="flex" weight={400} ${T('size', (n) => lerp(16, 12, up(n)))} ${colorAttr('color', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} x={(t) => ${num(left)} + size("label").w / 2} ${T('y', (n) => top(n) + lh(n) / 2)} />`,
+    `<Text id="label" text=${attr_(label)} font="flex" weight={400} ${T('size', (n) => lerp(16, 12, up(n)))} ${colorAttr('color', between('on-surface-variant', 'primary'), n0, n1, fps, t0)} x={(t) => ${num(left)} + size("label").w / 2} ${T('y', (n) => top(n) + lh(n) / 2)} />`,
   );
   const vy = (filled ? 24 : 16) + 12;
   w.line(
     d,
-    `<Text id="value" text=${str(value)} font="flex" weight={400} size={16} lineHeight={1.5} color=${str(mixRgba(role('on-surface'), role('on-surface'), 0))} ${T('typed', shown, -1) ?? ''} x={(t) => ${num(left)} + size("value").w / 2} y={${vy}} />`,
+    `<Text id="value" text=${attr_(value)} font="flex" weight={400} size={16} lineHeight={1.5} color=${attr_(mixRgba(role('on-surface'), role('on-surface'), 0))} ${T('typed', shown, -1) ?? ''} x={(t) => ${num(left)} + size("value").w / 2} y={${vy}} />`,
   );
   const caret = (n: number) => (f(n) > 0.5 && Math.floor((Number(a(n, 'phase')) || 0) * 2) % 2 === 0 ? 1 : 0);
   w.line(
     d,
-    `<Rect id="caret" w={2} h={20} x={(t) => ${num(left + 2)} + size("value").w} y={${vy}} fill=${str(mixRgba(role('primary'), role('primary'), 0))} ${T('opacity', caret, 1) ?? ''} />`,
+    `<Rect id="caret" w={2} h={20} x={(t) => ${num(left + 2)} + size("value").w} y={${vy}} fill=${attr_(mixRgba(role('primary'), role('primary'), 0))} ${T('opacity', caret, 1) ?? ''} />`,
   );
   if (supporting)
     w.line(
       d,
-      `<Text id="supporting" text=${str(supporting)} font="flex" weight={400} size={12} lineHeight={${num(16 / 12)}} color=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => 16 + size("supporting").w / 2} y={68} />`,
+      `<Text id="supporting" text=${attr_(supporting)} font="flex" weight={400} size={12} lineHeight={${num(16 / 12)}} color=${attr_(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => 16 + size("supporting").w / 2} y={68} />`,
     );
   w.line(depth + 1, '</Group>');
   w.line(depth, '</Group>');
@@ -1883,17 +1886,27 @@ function chip(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n
   const out = colorAttr('stroke', (n) => mixRgba(role('outline-variant'), clear(role('outline-variant')), k(n)), n0, n1, fps, t0);
   w.line(
     depth,
-    `<Row id=${str(l.id)} ${place.join(' ')} h={32} align="center" radius={8} ${colorAttr('fill', face, n0, n1, fps, t0) ?? ''} ${elevated ? '' : `${out ?? ''} strokeWidth={1}`} ${T('paddingLeft', (n) => (lw(n) > 0 ? 8 : 16))} paddingRight={${kind === 'input' ? 8 : 16}}>`,
+    `<Row id=${attr_(l.id)} ${place.join(' ')} h={32} align="center" radius={8} ${colorAttr('fill', face, n0, n1, fps, t0) ?? ''} ${elevated ? '' : `${out ?? ''} strokeWidth={1}`} ${T('paddingLeft', (n) => (lw(n) > 0 ? 8 : 16))} paddingRight={${kind === 'input' ? 8 : 16}}>`,
   );
   if (lead) {
     w.line(depth + 1, `<Group id="lead" ${T('w', lw)} h={18} clip>`);
-    iconPaths(w, depth + 2, 'lead-icon', lead, 0, 0, 18, kind === 'assist' ? `stroke=${str(mixRgba(role('primary'), role('primary'), 0))}` : (fgA ?? ''), why);
+    iconPaths(
+      w,
+      depth + 2,
+      'lead-icon',
+      lead,
+      0,
+      0,
+      18,
+      kind === 'assist' ? `stroke=${attr_(mixRgba(role('primary'), role('primary'), 0))}` : (fgA ?? ''),
+      why,
+    );
     w.line(depth + 1, '</Group>');
   }
   w.line(depth + 1, `<Rect id="gap" ${T('w', gap)} h={0} />`);
   w.line(
     depth + 1,
-    `<Text id="label" text=${str(label)} font="flex" weight={500} size={14} lineHeight={${num(20 / 14)}} ${colorAttr('color', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0) ?? ''} />`,
+    `<Text id="label" text=${attr_(label)} font="flex" weight={500} size={14} lineHeight={${num(20 / 14)}} ${colorAttr('color', (n) => mixRgba(fg(n), fg(n), 0), n0, n1, fps, t0) ?? ''} />`,
   );
   if (kind === 'input') {
     w.line(depth + 1, `<Rect id="close-gap" ${T('w', gap)} h={0} />`);
@@ -1933,7 +1946,7 @@ function m3eList(w: Writer, l: CompiledLayer, depth: number, place: string[], P:
     return { icon, head, sub, h: sub ? 72 : 56 };
   });
   const H = rows.reduce((s, r) => s + r.h, 0) + gap * Math.max(0, rows.length - 1);
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
   const d = depth + 2;
   let y = 0;
@@ -1948,14 +1961,14 @@ function m3eList(w: Writer, l: CompiledLayer, depth: number, place: string[], P:
     const bg = (n: number) => mixRgba(role(segmented ? 'surface-container' : 'surface'), role('secondary-container'), s(n));
     w.line(
       d,
-      `<Rect id=${str(`row${i}`)} x={${num(W / 2)}} y={${num(y + r.h / 2)}} w={${num(W)}} h={${r.h}} ${T('radiusTopLeft', corner(top))} ${T('radiusTopRight', corner(top))} ${T('radiusBottomLeft', corner(bottom))} ${T('radiusBottomRight', corner(bottom))} ${colorAttr('fill', bg, n0, n1, fps, t0) ?? ''} />`,
+      `<Rect id=${attr_(`row${i}`)} x={${num(W / 2)}} y={${num(y + r.h / 2)}} w={${num(W)}} h={${r.h}} ${T('radiusTopLeft', corner(top))} ${T('radiusTopRight', corner(top))} ${T('radiusBottomLeft', corner(bottom))} ${T('radiusBottomRight', corner(bottom))} ${colorAttr('fill', bg, n0, n1, fps, t0) ?? ''} />`,
     );
     const mid = y + r.h / 2;
     let left = 16;
     if (r.icon) {
       w.line(
         d,
-        `<Rect id=${str(`tile${i}`)} x={${num(16 + 20)}} y={${num(mid)}} w={40} h={40} ${T('radius', (n) => lerp(20, 12, s(n)))} ${colorAttr('fill', (n) => mixRgba(role('primary-container'), role('primary'), s(n)), n0, n1, fps, t0) ?? ''} />`,
+        `<Rect id=${attr_(`tile${i}`)} x={${num(16 + 20)}} y={${num(mid)}} w={40} h={40} ${T('radius', (n) => lerp(20, 12, s(n)))} ${colorAttr('fill', (n) => mixRgba(role('primary-container'), role('primary'), s(n)), n0, n1, fps, t0) ?? ''} />`,
       );
       iconPaths(
         w,
@@ -1975,12 +1988,12 @@ function m3eList(w: Writer, l: CompiledLayer, depth: number, place: string[], P:
     const colTop = mid - colH / 2;
     w.line(
       d,
-      `<Text id=${str(`head${i}`)} text=${str(r.head)} font="flex" weight={400} size={16} lineHeight={1.5} color=${str(mixRgba(role('on-surface'), role('on-surface'), 0))} x={(t) => ${num(left)} + size(${str(`head${i}`)}).w / 2} y={${num(colTop + 8 + 12)}} />`,
+      `<Text id=${attr_(`head${i}`)} text=${attr_(r.head)} font="flex" weight={400} size={16} lineHeight={1.5} color=${attr_(mixRgba(role('on-surface'), role('on-surface'), 0))} x={(t) => ${num(left)} + size(${str(`head${i}`)}).w / 2} y={${num(colTop + 8 + 12)}} />`,
     );
     if (r.sub)
       w.line(
         d,
-        `<Text id=${str(`sub${i}`)} text=${str(r.sub)} font="flex" weight={400} size={14} lineHeight={${num(20 / 14)}} color=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => ${num(left)} + size(${str(`sub${i}`)}).w / 2} y={${num(colTop + 8 + 24 + 10)}} />`,
+        `<Text id=${attr_(`sub${i}`)} text=${attr_(r.sub)} font="flex" weight={400} size={14} lineHeight={${num(20 / 14)}} color=${attr_(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => ${num(left)} + size(${str(`sub${i}`)}).w / 2} y={${num(colTop + 8 + 24 + 10)}} />`,
       );
     y += r.h + gap;
   });
@@ -2026,7 +2039,7 @@ function shapeBeat(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   };
   // the column: 360 + 56 + 67.2 high, centred in the box
   const H = 360 + 56 + 56 * 1.2;
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   m3eShape(w, { ...l, id: 'shape' }, depth + 1, [`y={${num(-H / 2 + 180)}}`], (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
   const chars = [...caption];
   const color = String(resolve('{md.sys.color.on-surface}', c.tokens, theme));
@@ -2035,7 +2048,7 @@ function shapeBeat(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   for (let k = 1; k <= chars.length; k++)
     w.line(
       depth + 1,
-      `<Text id=${str(`caption${k}`)} text=${str(chars.slice(0, k).join('').trimEnd())} font="flex" weight={500} size={56} lineHeight={1.2} color=${str(color)} y={${num(H / 2 - 33.6)}} when={(t) => t >= ${num(at(k))}${k < chars.length ? ` && t < ${num(at(k + 1))}` : ''}} />`,
+      `<Text id=${attr_(`caption${k}`)} text=${attr_(chars.slice(0, k).join('').trimEnd())} font="flex" weight={500} size={56} lineHeight={1.2} color=${attr_(color)} y={${num(H / 2 - 33.6)}} when={(t) => t >= ${num(at(k))}${k < chars.length ? ` && t < ${num(at(k + 1))}` : ''}} />`,
     );
   w.line(depth, '</Group>');
 }
@@ -2086,7 +2099,7 @@ function button(w: Writer, l: CompiledLayer, depth: number, place: string[], P: 
   const [px, weight, line] = TYPE_ROLES[S.type] ?? TYPE_ROLES['label-large']!;
   w.line(
     depth,
-    `<Row id=${str(l.id)} ${place.join(' ')} h={${S.h}} paddingX={${S.pad}} gap={${S.gap}} align="center" ${[radius, colorAttr('fill', face, n0, n1, fps, t0), border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')}>`,
+    `<Row id=${attr_(l.id)} ${place.join(' ')} h={${S.h}} paddingX={${S.pad}} gap={${S.gap}} align="center" ${[radius, colorAttr('fill', face, n0, n1, fps, t0), border, border ? `strokeWidth={${S.outline}}` : ''].filter(Boolean).join(' ')}>`,
   );
   if (icon) {
     w.line(depth + 1, `<Group id="icon" w={${S.icon}} h={${S.icon}}>`);
@@ -2096,7 +2109,7 @@ function button(w: Writer, l: CompiledLayer, depth: number, place: string[], P: 
   if (label)
     w.line(
       depth + 1,
-      `<Text id="label" text=${str(label)} font="flex" weight={${weight}} size={${px}} lineHeight={${num(line / px)}} ${colorAttr('color', solid('fg'), n0, n1, fps, t0) ?? ''} />`,
+      `<Text id="label" text=${attr_(label)} font="flex" weight={${weight}} size={${px}} lineHeight={${num(line / px)}} ${colorAttr('color', solid('fg'), n0, n1, fps, t0) ?? ''} />`,
     );
   w.line(depth, '</Row>');
 }
@@ -2186,12 +2199,12 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
     ].filter(Boolean);
     w.line(
       depth + 1,
-      `<Text id=${str(`w${k}`)} text=${str(word)} font="Inter" size={${num(fs)}} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${str(ink)} ${at.join(' ')} />`,
+      `<Text id=${attr_(`w${k}`)} text=${attr_(word)} font="Inter" size={${num(fs)}} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${attr_(ink)} ${at.join(' ')} />`,
     );
   };
   // the pill's margin either side, kept even when it is closed
   const margin = attr('w', (n) => fs * (0.1 + 0.16 * clamp(open(n))), n0, n1, fps, t0);
-  w.line(depth, `<Row id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Row id=${attr_(l.id)} ${place.join(' ')}>`);
   for (const word of words(a(n0, 'before'))) text(word);
   w.line(depth + 1, `<Rect id="m0" ${margin} h={0} />`);
   const accent = color(a(n0, 'accent'), '#0f9d63');
@@ -2200,13 +2213,13 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
   const shows = accent !== 'transparent' || colors.length > 1;
   w.line(
     depth + 1,
-    `<Row id=${str(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${str(accent)}` : ''}>`,
+    `<Row id=${attr_(`${l.id}-pill`)} ${pillW} h={${num(fs * 1.12)}} radius={${num(fs * 0.56)}} gap={${num(gap)}} justify="center" clip${accent !== 'transparent' ? ` fill=${attr_(accent)}` : ''}>`,
   );
   if (shows)
     colors.forEach((col, j) => {
       const s = (n: number) => clamp(k(n) - j);
       const sc = attr('scale', (n) => (s(n) < 1 ? s(n) * (1 + 0.35 * Math.sin(s(n) * Math.PI)) : 1), n0, n1, fps, t0, 1);
-      w.line(depth + 2, `<Ellipse id=${str(`d${j}`)} w={${num(dot)}} h={${num(dot)}} fill=${str(col)} ${sc ?? ''} />`);
+      w.line(depth + 2, `<Ellipse id=${attr_(`d${j}`)} w={${num(dot)}} h={${num(dot)}} fill=${attr_(col)} ${sc ?? ''} />`);
     });
   w.line(depth + 1, '</Row>');
   w.line(depth + 1, `<Rect id="m1" ${margin} h={0} />`);
@@ -2248,11 +2261,11 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
   ].filter(Boolean);
   w.line(
     depth,
-    `<Row id=${str(l.id)} ${place.join(' ')} w={${num(Number(box.w) || 0)}} h={${num(Number(box.h) || 0)}} justify=${str(right ? 'end' : 'start')}>`,
+    `<Row id=${attr_(l.id)} ${place.join(' ')} w={${num(Number(box.w) || 0)}} h={${num(Number(box.h) || 0)}} justify=${attr_(right ? 'end' : 'start')}>`,
   );
   w.line(
     depth + 1,
-    `<Row id="bubble" h={${num(h)}} radius={${num(h / 2)}} paddingX={${num(fs * 0.62)}} gap={${num(fs * 0.22)}} fill=${str(bg)} clip ${look.join(' ')}>`,
+    `<Row id="bubble" h={${num(h)}} radius={${num(h / 2)}} paddingX={${num(fs * 0.62)}} gap={${num(fs * 0.22)}} fill=${attr_(bg)} clip ${look.join(' ')}>`,
   );
   if (a(n0, 'typing')) {
     for (let i = 0; i < 3; i++) {
@@ -2262,7 +2275,7 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
         attr('h', (n) => fs * 0.28 * k(n), n0, n1, fps, t0),
         attr('opacity', (n) => 0.35 + 0.65 * Math.max(0, Math.sin((n / fps - t0) * 6 - i * 0.9)), n0, n1, fps, t0, 1),
       ];
-      w.line(depth + 2, `<Ellipse id=${str(`dot${i}`)} ${at.join(' ')} fill=${str(ink)} />`);
+      w.line(depth + 2, `<Ellipse id=${attr_(`dot${i}`)} ${at.join(' ')} fill=${attr_(ink)} />`);
     }
   } else {
     const all = Array.from(String(a(n0, 'text') ?? ''));
@@ -2274,7 +2287,7 @@ function chatBubble(w: Writer, l: CompiledLayer, depth: number, place: string[],
     const typed = attr('typed', shown, n0, n1, fps, t0, all.length);
     w.line(
       depth + 2,
-      `<Text id="words" text=${str(all.join(''))} font="Inter" size={${num(fs)}} weight={${tone === 'green' ? 500 : 400}} letterSpacing={-0.01} color=${str(ink)}${typed ? ` ${typed}` : ''} />`,
+      `<Text id="words" text=${attr_(all.join(''))} font="Inter" size={${num(fs)}} weight={${tone === 'green' ? 500 : 400}} letterSpacing={-0.01} color=${attr_(ink)}${typed ? ` ${typed}` : ''} />`,
     );
   }
   w.line(depth + 1, '</Row>');
@@ -2294,7 +2307,7 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
   const g = (n: number) => Math.max(0, Number(a(n, 'glow') ?? 1));
   const b = (n: number) => 1 + 0.04 * Math.sin((n / fps - t0) * 1.3);
   w.missing.push({ id: l.id, why: 'night-ground dot grid' });
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   w.line(depth + 1, `<Rect id="ground" w={${num(W)}} h={${num(H)}} fill="#010d06" />`);
   for (const [id, cx, cy, rx, ry, alpha] of [
     ['glow-a', -W / 2, H / 2, 0.4, 0.55, 0.8],
@@ -2306,7 +2319,7 @@ function nightGround(w: Writer, l: CompiledLayer, depth: number, place: string[]
     const fill = `radial-gradient(${num((rx * 100) / 2)}% ${num((ry * 100) / 2)}% at 50% 50%, rgba(11, 90, 56, ${alpha}), transparent 70%)`;
     w.line(
       depth + 1,
-      `<Rect id=${str(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${str(fill)} />`,
+      `<Rect id=${attr_(id)} x={${num(cx)}} y={${num(cy)}} w={${num(2 * W)}} h={${num(2 * H)}} ${at.filter(Boolean).join(' ')} fill=${attr_(fill)} />`,
     );
   }
   w.line(depth, '</Group>');
@@ -2334,13 +2347,16 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   const look = [attr('scale', v, n0, n1, fps, t0, 1), attr('opacity', (n) => clamp(v(n) * 2), n0, n1, fps, t0, 1), 'originX={0} originY={0}'].filter(Boolean);
   w.line(
     depth,
-    `<Column id=${str(l.id)} ${place.join(' ')} w={${num(W)}} h={${num(H)}} radius={${num(Math.min(W * 0.032, H * 0.05))}} fill="#0f9d63" clip ${look.join(' ')}>`,
+    `<Column id=${attr_(l.id)} ${place.join(' ')} w={${num(W)}} h={${num(H)}} radius={${num(Math.min(W * 0.032, H * 0.05))}} fill="#0f9d63" clip ${look.join(' ')}>`,
   );
   w.line(depth + 1, `<Group id="top" w={${num(W)}} h={${num(top)}}>`);
   const video = a(n0, 'video');
   if (video) {
     const play = W * 0.13;
-    w.line(depth + 2, `<Image id="still" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} src=${str(media(String(video)))} fit="cover" />`);
+    w.line(
+      depth + 2,
+      `<Image id="still" x={${num(W / 2)}} y={${num(top / 2)}} w={${num(W)}} h={${num(top)}} src=${attr_(media(String(video)))} fit="cover" />`,
+    );
     w.line(depth + 2, `<Group id="play" x={${num(W / 2)}} y={${num(top / 2)}}>`);
     w.line(depth + 3, `<Ellipse id="disc" w={${num(play)}} h={${num(play)}} fill="rgba(0, 0, 0, 0.55)" />`);
     w.line(
@@ -2372,13 +2388,16 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     w.line(depth + 3, `<Column id="bands" w={${num(bw)}} h={${num(inner[1]!)}} gap={${num(gap)}} align="start">`);
     colors.forEach((col, i) => {
       const bwAt = attr('w', (n) => clamp(f(n) - i) * bw, n0, n1, fps, t0);
-      w.line(depth + 4, `<Rect id=${str(`b${i}`)} ${bwAt} h={${num(bh)}} radius={6} fill=${str(String(col))} stroke="rgba(0, 0, 0, 0.08)" strokeWidth={1} />`);
+      w.line(
+        depth + 4,
+        `<Rect id=${attr_(`b${i}`)} ${bwAt} h={${num(bh)}} radius={6} fill=${attr_(String(col))} stroke="rgba(0, 0, 0, 0.08)" strokeWidth={1} />`,
+      );
     });
     w.line(depth + 3, '</Column>');
     w.line(depth + 3, `<Column id="spec" align="start">`);
     w.line(depth + 4, `<Text id="aa" text="Aa" font="Inter" size={${num(W * 0.13)}} weight={600} letterSpacing={-0.04} color="#1c1c22" />`);
     const face = String(a(n0, 'font') ?? '');
-    if (face) w.line(depth + 4, `<Text id="face" y={${num(W * 0.02)}} text=${str(face)} font="Inter" size={${num(W * 0.032)}} color="#8e8e93" />`);
+    if (face) w.line(depth + 4, `<Text id="face" y={${num(W * 0.02)}} text=${attr_(face)} font="Inter" size={${num(W * 0.032)}} color="#8e8e93" />`);
     w.line(depth + 3, '</Column>');
     w.line(depth + 2, '</Row>');
   }
@@ -2386,8 +2405,8 @@ function tasteCard(w: Writer, l: CompiledLayer, depth: number, place: string[], 
   const mark = W * 0.055;
   w.line(depth + 1, `<Row id="foot" w={${num(W)}} h={${num(foot)}} paddingX={${num(W * 0.05)}} justify="between">`);
   w.line(depth + 2, `<Column id="words" gap={${num(W * 0.008)}} align="start">`);
-  w.line(depth + 3, `<Text id="title" text=${str(String(a(n0, 'title') ?? ''))} font="Inter" size={${num(title)}} weight={500} color="#fff" />`);
-  w.line(depth + 3, `<Text id="sub" text=${str(String(a(n0, 'sub') ?? ''))} font="Inter" size={${num(sub)}} color="#fff" opacity={0.8} />`);
+  w.line(depth + 3, `<Text id="title" text=${attr_(String(a(n0, 'title') ?? ''))} font="Inter" size={${num(title)}} weight={500} color="#fff" />`);
+  w.line(depth + 3, `<Text id="sub" text=${attr_(String(a(n0, 'sub') ?? ''))} font="Inter" size={${num(sub)}} color="#fff" opacity={0.8} />`);
   w.line(depth + 2, '</Column>');
   w.line(depth + 2, `<Group id="link" w={${num(mark)}} h={${num(mark)}}>`);
   w.line(
@@ -2424,21 +2443,21 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     u = W / 1620,
     H = (Number(P(n0).h) || 1000) / u;
   const L = (d: number, line: string) => w.line(depth + d, line);
-  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num((-H * u) / 2)}} scale={${num(u)}}>`);
   // the window: its shadow, then the page clipped to its corners, then its hairline
   L(2, `<Rect id="shadow" x={810} y={${num(H / 2 + 30)}} w={1620} h={${num(H)}} radius={22} fill="rgba(20, 24, 40, 0.16)" blur={40} />`);
   L(2, `<Row id="window" x={810} y={${num(H / 2)}} w={1620} h={${num(H)}} radius={22} fill="#fff" clip>`);
   L(3, `<Group id="page" w={1620} h={${num(H)}}>`);
   // the bar: traffic lights, the link in its field, a line under it
-  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => L(4, `<Ellipse id=${str(`light${i}`)} x={${33 + 23 * i}} y={32} w={14} h={14} fill=${str(c)} />`));
+  ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => L(4, `<Ellipse id=${attr_(`light${i}`)} x={${33 + 23 * i}} y={32} w={14} h={14} fill=${attr_(c)} />`));
   L(4, `<Rect id="bar-line" x={810} y={64.5} w={1620} h={1} fill="#eceef2" />`);
   L(4, `<Row id="url" x={810} y={32} h={38} paddingX={18} gap={8} radius={12} fill="#f1f2f5">`);
   L(5, `<Group id="lock" w={18} h={18}>`);
   L(6, `<Path id="lock-body" scale={0.75} d="M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z" stroke="#8e8e93" strokeWidth={2.2} />`);
   L(6, `<Path id="lock-arc" scale={0.75} d="M8 11V8a4 4 0 0 1 8 0v3" stroke="#8e8e93" strokeWidth={2.2} />`);
   L(5, '</Group>');
-  L(5, `<Text id="link" text=${str(s('url'))} font="Inter" size={19} color="#5b6170" />`);
+  L(5, `<Text id="link" text=${attr_(s('url'))} font="Inter" size={19} color="#5b6170" />`);
   L(4, '</Row>');
   // the film's still, 16:9, and the mark dragged out on it from its top left
   const SX = 24,
@@ -2447,7 +2466,7 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     SH = (SW * 9) / 16;
   L(4, `<Rect id="stage" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} fill="#f7f8fd" />`);
   if (s('still'))
-    L(4, `<Image id="still" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} src=${str(media(s('still')))} fit="cover" />`);
+    L(4, `<Image id="still" x={${SX + SW / 2}} y={${num(SY + SH / 2)}} w={${SW}} h={${num(SH)}} radius={14} src=${attr_(media(s('still')))} fit="cover" />`);
   const num0 = (k: string, d: number) => Number(a(n0, k) ?? d);
   const left = SX + num0('boxX', 0.43) * SW,
     top = SY + num0('boxY', 0.45) * SH;
@@ -2456,10 +2475,10 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     bh = (n: number) => num0('boxH', 0.21) * SH * m(n);
   L(
     4,
-    `<Rect id="mark" ${A('x', (n) => left + bw(n) / 2)} ${A('y', (n) => top + bh(n) / 2)} ${A('w', bw)} ${A('h', bh)} radius={10} fill="rgba(255, 90, 54, 0.08)" stroke=${str(MARK)} strokeWidth={3.5} ${A('opacity', (n) => (m(n) > 0 ? 1 : 0), 1)} />`,
+    `<Rect id="mark" ${A('x', (n) => left + bw(n) / 2)} ${A('y', (n) => top + bh(n) / 2)} ${A('w', bw)} ${A('h', bh)} radius={10} fill="rgba(255, 90, 54, 0.08)" stroke=${attr_(MARK)} strokeWidth={3.5} ${A('opacity', (n) => (m(n) > 0 ? 1 : 0), 1)} />`,
   );
   const pin = (d: number, id: string, size: number, font: number, more = '') => {
-    L(d, `<Row id=${str(id)} w={${size}} h={${size}} radius={${size / 2}} fill=${str(MARK)} justify="center"${more}>`);
+    L(d, `<Row id=${attr_(id)} w={${size}} h={${size}} radius={${size / 2}} fill=${attr_(MARK)} justify="center"${more}>`);
     L(d + 1, `<Text id="n" text="1" font="Inter" size={${font}} weight={700} color="#fff" />`);
     L(d, '</Row>');
   };
@@ -2475,7 +2494,7 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
   L(6, `<Rect id="rail" x={${num(track / 2)}} y={3} w={${num(track)}} h={6} radius={3} fill="#e6e8ee" />`);
   L(6, `<Rect id="played" x={${num(track * 0.065)}} y={3} w={${num(track * 0.13)}} h={6} radius={3} fill="#1b1d1f" />`);
   L(5, '</Group>');
-  L(5, `<Text id="time" text=${str(time)} font="Inter" size={17} color="#8e8e93" />`);
+  L(5, `<Text id="time" text=${attr_(time)} font="Inter" size={17} color="#8e8e93" />`);
   L(4, '</Row>');
   // the conversation's side: its ground and line, Kiko's name over the thread
   const SIDE = 1620 - 1064,
@@ -2493,22 +2512,22 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
   L(7, `<Path id="arms" d="M27 49 L16 47 M73 49 L84 47" stroke="#3ddc84" strokeWidth={3.6} />`);
   L(6, '</Group>');
   L(5, '</Group>');
-  L(5, `<Text id="who" text=${str(s('who'))} font="Inter" size={20} weight={600} color="#1b1d1f" />`);
+  L(5, `<Text id="who" text=${attr_(s('who'))} font="Inter" size={20} weight={600} color="#1b1d1f" />`);
   L(4, '</Row>');
   // the thread, from 150 down to the composer
   const INNER = SIDE - 52;
   const words = (id: string, text: string, color: string) => {
     const wide = guessWidth(text, 22) > 420 - 36;
-    return `<Text id=${str(id)} text=${str(text)} font="Inter" size={22} color=${str(color)}${wide ? ' w={384} wrap align="left"' : ''} />`;
+    return `<Text id=${attr_(id)} text=${attr_(text)} font="Inter" size={22} color=${attr_(color)}${wide ? ' w={384} wrap align="left"' : ''} />`;
   };
   const sent = (n: number) => clamp(Number(a(n, 'sent')) || 0);
   const chip = (d: number, id: string, mine: boolean, more = '') => {
     L(
       d,
-      `<Row id=${str(id)} h={36} radius={18} paddingLeft={4} paddingRight={12} gap={6} fill=${str(mine ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 90, 54, 0.12)')}${more}>`,
+      `<Row id=${attr_(id)} h={36} radius={18} paddingLeft={4} paddingRight={12} gap={6} fill=${attr_(mine ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 90, 54, 0.12)')}${more}>`,
     );
     pin(d + 1, 'pin', 30, 19);
-    L(d + 1, `<Text id="label" text=${str(s('chip'))} font="Inter" size={18} weight={600} color=${str(mine ? '#fff' : MARK)} />`);
+    L(d + 1, `<Text id="label" text=${attr_(s('chip'))} font="Inter" size={18} weight={600} color=${attr_(mine ? '#fff' : MARK)} />`);
     L(d, '</Row>');
   };
   L(4, `<Column id="thread" x={${CX}} y={${150 + (500 - 16 - 150) / 2}} w={${SIDE}} h={${500 - 16 - 150}} paddingX={26} gap={16} align="start">`);
@@ -2571,9 +2590,9 @@ function webPreview(w: Writer, l: CompiledLayer, depth: number, place: string[],
     ['placeholder', s('placeholder'), '#a0a4ad', (n: number) => (ty(n) > 0 ? 0 : 1)],
     ['typing', note.join(''), '#1b1d1f', (n: number) => (ty(n) > 0 ? 1 : 0)],
   ] as const) {
-    L(7, `<Row id=${str(id)} x={${num(room / 2)}} y={15} w={${num(room)}} h={30} clip ${A('opacity', shown, 1)}>`);
+    L(7, `<Row id=${attr_(id)} x={${num(room / 2)}} y={15} w={${num(room)}} h={30} clip ${A('opacity', shown, 1)}>`);
     const typed = id === 'typing' ? ` ${A('typed', (n) => Math.round(note.length * ty(n)), note.length)}` : '';
-    L(8, `<Text id="words" text=${str(text)} font="Inter" size={21} color=${str(color)}${typed} />`);
+    L(8, `<Text id="words" text=${attr_(text)} font="Inter" size={21} color=${attr_(color)}${typed} />`);
     L(7, '</Row>');
   }
   L(6, '</Group>');
@@ -2644,7 +2663,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   const SHOTS = 6;
   const found = (n: number, i: number) => back((prog(n) * SHOTS - i - 0.7) / 0.3);
 
-  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="laid" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
   // the bezel, lit along its top edge
   const top = `radiusBottomLeft={0} radiusBottomRight={0}`;
@@ -2702,7 +2721,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     const scan = (n: number) => clamp(d(n) / 0.75);
     L(
       4,
-      `<Row id=${str(`shot${i}`)} x={${num(x + cw / 2)}} y={${num(y + chh / 2)}} w={${num(cw)}} h={${num(chh)}} radius={${num(cw * 0.08)}} fill="#f7f8fd" clip>`,
+      `<Row id=${attr_(`shot${i}`)} x={${num(x + cw / 2)}} y={${num(y + chh / 2)}} w={${num(cw)}} h={${num(chh)}} radius={${num(cw * 0.08)}} fill="#f7f8fd" clip>`,
     );
     L(5, `<Group id="picture" w={${num(cw)}} h={${num(chh)}}>`);
     if (i === 5) {
@@ -2722,7 +2741,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
             : `radius={${num(r < 1 ? Math.min(bw, bh) * r : r)}}`;
       L(
         6,
-        `<Rect id=${str(`s${j}`)} x={${num(sx * cw + bw / 2)}} y={${num(sy * chh + bh / 2)}} w={${num(bw)}} h={${num(bh)}} ${radius} fill=${str(fill)}${ring ? ` stroke=${str(ring)} strokeWidth={1}` : ''} />`,
+        `<Rect id=${attr_(`s${j}`)} x={${num(sx * cw + bw / 2)}} y={${num(sy * chh + bh / 2)}} w={${num(bw)}} h={${num(bh)}} ${radius} fill=${attr_(fill)}${ring ? ` stroke=${attr_(ring)} strokeWidth={1}` : ''} />`,
       );
     });
     // the part not yet scanned, dimmed; the sweep and its glow
@@ -2733,7 +2752,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
       6,
       `<Rect id="glow" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw + 8)}} h={11} fill="rgba(61, 220, 132, 0.7)" blur={7} ${A('opacity', sweep, 1)} />`,
     );
-    L(6, `<Rect id="sweep" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw)}} h={3} fill=${str(GREEN)} ${A('opacity', sweep, 1)} />`);
+    L(6, `<Rect id="sweep" x={${num(cw / 2)}} ${A('y', (n) => scan(n) * chh)} w={${num(cw)}} h={3} fill=${attr_(GREEN)} ${A('opacity', sweep, 1)} />`);
     // corner brackets: the outline of a rounded box, shown only near its corners
     const on = (n: number) => (d(n) > 0 && d(n) < 0.95 ? Math.min(1, d(n) / 0.08, (0.95 - d(n)) / 0.15) : 0);
     const bx = cw * 0.86,
@@ -2749,10 +2768,10 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
         kh = by * 0.3;
       const ox = -bx / 2 + qx! * (bx - kw),
         oy = -by / 2 + qy! * (by - kh);
-      L(7, `<Group id=${str(`corner${k}`)} x={${num(ox)}} y={${num(oy)}} w={${num(kw)}} h={${num(kh)}} clip>`);
+      L(7, `<Group id=${attr_(`corner${k}`)} x={${num(ox)}} y={${num(oy)}} w={${num(kw)}} h={${num(kh)}} clip>`);
       L(
         8,
-        `<Rect id="edge" x={${num(bx / 2 - qx! * (bx - kw))}} y={${num(by / 2 - qy! * (by - kh))}} w={${num(bx)}} h={${num(by)}} radius={10} stroke=${str(GREEN)} strokeWidth={3} />`,
+        `<Rect id="edge" x={${num(bx / 2 - qx! * (bx - kw))}} y={${num(by / 2 - qy! * (by - kh))}} w={${num(bx)}} h={${num(by)}} radius={10} stroke=${attr_(GREEN)} strokeWidth={3} />`,
       );
       L(7, '</Group>');
     });
@@ -2769,16 +2788,19 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
       const v = (n: number) => back((d(n) - 0.7 - j * 0.12) / 0.3);
       L(
         7,
-        `<Row id=${str(kind)} h={${num(fs * 2)}} radius={${num(fs)}} paddingLeft={${num(fs * (j ? 0.75 : 0.5))}} paddingRight={${num(fs * 0.75)}} gap={${num(fs * 0.45)}} fill="rgba(255, 255, 255, 0.94)" originX={0} ${A('scale', (n) => Math.max(0, v(n)), 1)} ${A('opacity', (n) => clamp(v(n) * 2), 1)}>`,
+        `<Row id=${attr_(kind)} h={${num(fs * 2)}} radius={${num(fs)}} paddingLeft={${num(fs * (j ? 0.75 : 0.5))}} paddingRight={${num(fs * 0.75)}} gap={${num(fs * 0.45)}} fill="rgba(255, 255, 255, 0.94)" originX={0} ${A('scale', (n) => Math.max(0, v(n)), 1)} ${A('opacity', (n) => clamp(v(n) * 2), 1)}>`,
       );
       if (kind === 'palette') {
         L(8, `<Row id="dots" gap={${num(-fs * 0.3)}}>`);
         PAL[i]!.forEach((c, k) =>
-          L(9, `<Ellipse id=${str(`dot${k}`)} w={${num(fs * 0.95)}} h={${num(fs * 0.95)}} fill=${str(c)} stroke="rgba(27, 29, 31, 0.35)" strokeWidth={1} />`),
+          L(
+            9,
+            `<Ellipse id=${attr_(`dot${k}`)} w={${num(fs * 0.95)}} h={${num(fs * 0.95)}} fill=${attr_(c)} stroke="rgba(27, 29, 31, 0.35)" strokeWidth={1} />`,
+          ),
         );
         L(8, '</Row>');
-        L(8, `<Text id="label" text=${str(s('paletteLabel'))} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
-      } else L(8, `<Text id="token" text=${str(tokens[i]!)} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+        L(8, `<Text id="label" text=${attr_(s('paletteLabel'))} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
+      } else L(8, `<Text id="token" text=${attr_(tokens[i]!)} font="Inter" size={${num(fs)}} weight={600} color="#1b1d1f" />`);
       L(7, '</Row>');
     });
     L(6, '</Column>');
@@ -2809,7 +2831,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   L(7, `<Group id="box" ${A('scale', (n) => kd(n) / 100)}>`);
   L(
     8,
-    `<Path id="spin" x={50} y={50} d=${str(circlePath(0, 0, 48 * 1.24))} stroke=${str(GREEN)} strokeWidth={${num(3.2 * 1.24)}} trimEnd={0.22} ${A('rotate', (n) => tl(n) * 300)} ${A('opacity', busy, 1)} />`,
+    `<Path id="spin" x={50} y={50} d=${attr_(circlePath(0, 0, 48 * 1.24))} stroke=${attr_(GREEN)} strokeWidth={${num(3.2 * 1.24)}} trimEnd={0.22} ${A('rotate', (n) => tl(n) * 300)} ${A('opacity', busy, 1)} />`,
   );
   L(8, `<Group id="film" ${A('opacity', (n) => 1 - kv(n), 1)}>`);
   L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill="#8e8e93" />`);
@@ -2831,7 +2853,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     [0, 42],
     [1, 58],
   ] as const)
-    L(11, `<Rect id=${str(`eye${k}`)} x={${ex}} y={59.5} w={7} ${A('h', (n) => 15 * blink(n), 15)} radius={3.5} fill="#fff" />`);
+    L(11, `<Rect id=${attr_(`eye${k}`)} x={${ex}} y={59.5} w={7} ${A('h', (n) => 15 * blink(n), 15)} radius={3.5} fill="#fff" />`);
   L(10, '</Group>');
   const glint = (n: number) => 3.2 + busy(n) * 1.2 * (0.5 + 0.5 * Math.sin(tl(n) * 9));
   for (const [k, gx2] of [
@@ -2840,9 +2862,9 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
   ] as const)
     L(
       10,
-      `<Rect id=${str(`lens${k}`)} x={${gx2}} y={59} ${A('w', (n) => 21 + glint(n))} ${A('h', (n) => 23 + glint(n))} radius={7.6} stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`,
+      `<Rect id=${attr_(`lens${k}`)} x={${gx2}} y={59} ${A('w', (n) => 21 + glint(n))} ${A('h', (n) => 23 + glint(n))} radius={7.6} stroke=${attr_(GREEN)} ${A('strokeWidth', glint)} />`,
     );
-  L(10, `<Path id="arms" d="M29 54 L21 52.5 M71 54 L79 52.5" stroke=${str(GREEN)} ${A('strokeWidth', glint)} />`);
+  L(10, `<Path id="arms" d="M29 54 L21 52.5 M71 54 L79 52.5" stroke=${attr_(GREEN)} ${A('strokeWidth', glint)} />`);
   L(9, '</Group>');
   L(8, '</Group>');
   L(7, '</Group>');
@@ -2856,10 +2878,10 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     ['call', 'callSub', 'callLabel', (n: number) => (call(n) > 0.5 ? 1 : 0)],
     ['work', 'sub', 'label', (n: number) => (call(n) > 0.5 ? 0 : 1)],
   ] as const) {
-    L(7, `<Row id=${str(id)} x={${num(label / 2)}} ${A('y', (n) => lineH(n) / 2)} w={${num(label)}} ${A('opacity', when, 1)}>`);
+    L(7, `<Row id=${attr_(id)} x={${num(label / 2)}} ${A('y', (n) => lineH(n) / 2)} w={${num(label)}} ${A('opacity', when, 1)}>`);
     L(8, `<Column id="lines" align="start">`);
-    L(9, `<Text id="small" text=${str(s(sub))} font="Inter" ${A('size', (n) => Math.max(20, fsI(n) * 0.8))} weight={400} color="#8e8e93" />`);
-    L(9, `<Text id="big" text=${str(s(main))} font="Inter" ${A('size', fsI)} weight={400} color="#fff" />`);
+    L(9, `<Text id="small" text=${attr_(s(sub))} font="Inter" ${A('size', (n) => Math.max(20, fsI(n) * 0.8))} weight={400} color="#8e8e93" />`);
+    L(9, `<Text id="big" text=${attr_(s(main))} font="Inter" ${A('size', fsI)} weight={400} color="#fff" />`);
     L(8, '</Column>');
     L(7, '</Row>');
   }
@@ -2872,17 +2894,17 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     const dd = (n: number) => ih(n) * 0.2 * Math.max(0, found(n, i));
     L(
       7,
-      `<Ellipse id=${str(`c${i}`)} ${A('w', dd)} ${A('h', dd)} ${i ? A('x', (n) => -ih(n) * 0.2 * 0.22 * clamp(found(n, i)) * i, 0) : ''} fill=${str(PAL[i]![0]!)} stroke="rgba(255, 255, 255, 0.35)" strokeWidth={1} ${A('opacity', (n) => clamp(found(n, i) * 3), 1)} />`,
+      `<Ellipse id=${attr_(`c${i}`)} ${A('w', dd)} ${A('h', dd)} ${i ? A('x', (n) => -ih(n) * 0.2 * 0.22 * clamp(found(n, i)) * i, 0) : ''} fill=${attr_(PAL[i]![0]!)} stroke="rgba(255, 255, 255, 0.35)" strokeWidth={1} ${A('opacity', (n) => clamp(found(n, i) * 3), 1)} />`,
     );
   }
   L(6, '</Row>');
   const rd = (n: number) => (call(n) >= 1 ? 0 : ih(n) * 0.55);
   L(6, `<Group id="ring" ${A('w', rd)} ${A('h', rd)} ${A('opacity', (n) => show(n) * (1 - call(n)), 1)}>`);
   L(7, `<Group id="box" ${A('scale', (n) => rd(n) / 100)}>`);
-  L(8, `<Path id="track" d=${str(circlePath(50, 50, 46))} stroke="rgba(255, 255, 255, 0.16)" strokeWidth={8} />`);
+  L(8, `<Path id="track" d=${attr_(circlePath(50, 50, 46))} stroke="rgba(255, 255, 255, 0.16)" strokeWidth={8} />`);
   L(
     8,
-    `<Path id="done" d=${str(circlePath(50, 50, 46))} stroke=${str(GREEN)} strokeWidth={8} ${A('trimEnd', prog, 1)} ${A('opacity', (n) => (prog(n) > 0 ? 1 : 0), 1)} />`,
+    `<Path id="done" d=${attr_(circlePath(50, 50, 46))} stroke=${attr_(GREEN)} strokeWidth={8} ${A('trimEnd', prog, 1)} ${A('opacity', (n) => (prog(n) > 0 ? 1 : 0), 1)} />`,
   );
   L(7, '</Group>');
   const pct = a(n0, 'percent') !== false;
@@ -2893,7 +2915,7 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     );
   L(
     7,
-    `<Text id="tick" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="✓" font="Inter" ${A('size', (n) => ih(n) * 0.24)} weight={600} color=${str(GREEN)} ${A('opacity', (n) => (prog(n) >= 1 ? 1 : 0), 1)} />`,
+    `<Text id="tick" ${A('x', (n) => rd(n) / 2)} ${A('y', (n) => rd(n) / 2)} text="✓" font="Inter" ${A('size', (n) => ih(n) * 0.24)} weight={600} color=${attr_(GREEN)} ${A('opacity', (n) => (prog(n) >= 1 ? 1 : 0), 1)} />`,
   );
   L(6, '</Group>');
   const bd = (n: number) => (call(n) > 0 ? ih(n) * 0.55 : 0);
@@ -2902,10 +2924,10 @@ function studioWindow(w: Writer, l: CompiledLayer, depth: number, place: string[
     ['dismiss', '#ff3b30', 'M36 36 L64 64 M64 36 L36 64'],
     ['accept', '#34c759', 'M32 51 L45 64 L69 38'],
   ] as const) {
-    L(7, `<Group id=${str(id)} ${A('w', bd)} ${A('h', bd)}>`);
+    L(7, `<Group id=${attr_(id)} ${A('w', bd)} ${A('h', bd)}>`);
     L(8, `<Group id="box" ${A('scale', (n) => bd(n) / 100)}>`);
-    L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill=${str(bg)} />`);
-    L(9, `<Path id="mark" d=${str(d)} stroke="#fff" strokeWidth={9} />`);
+    L(9, `<Ellipse id="disc" x={50} y={50} w={100} h={100} fill=${attr_(bg)} />`);
+    L(9, `<Path id="mark" d=${attr_(d)} stroke="#fff" strokeWidth={9} />`);
     L(8, '</Group>');
     L(7, '</Group>');
   }
@@ -3128,7 +3150,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     const T = turns(m);
     L(
       d,
-      `<Group id=${str(id)} ${A('x', (n) => centre(n)[0])} ${A('y', (n) => centre(n)[1])} ${A('rotate', (n) => T(n).r1, 0)} ${A('scaleX', (n) => T(n).s1, 1)} ${A('scaleY', (n) => T(n).s2, 1)}${opacity ? ` ${A('opacity', opacity, 1)}` : ''}>`,
+      `<Group id=${attr_(id)} ${A('x', (n) => centre(n)[0])} ${A('y', (n) => centre(n)[1])} ${A('rotate', (n) => T(n).r1, 0)} ${A('scaleX', (n) => T(n).s1, 1)} ${A('scaleY', (n) => T(n).s2, 1)}${opacity ? ` ${A('opacity', opacity, 1)}` : ''}>`,
     );
     L(d + 1, shape(A('rotate', (n) => T(n).r2, 0)));
     L(d, '</Group>');
@@ -3154,7 +3176,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
         '1',
       )} * ${num(100 / W)}}`
     : '';
-  L(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  L(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   L(1, `<Group id="box" x={${num(-W / 2)}} y={${num(-H / 2)}} scaleX={${num(W / 100)}} scaleY={${num(H / 100)}}>`);
   L(2, `<Group id="slot" ${slotAttr}>`);
   // the disc behind it
@@ -3185,7 +3207,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
     }
     L(
       d,
-      `<Rect id=${str(id)} ${A('x', (n) => (p(n)[0] + q(n)[0]) / 2)} ${A('y', (n) => (p(n)[1] + q(n)[1]) / 2)} ${A('w', (n) => Math.hypot(q(n)[0] - p(n)[0], q(n)[1] - p(n)[1]) + width(n))} ${A('h', width)} ${A('radius', (n) => width(n) / 2)} ${A('rotate', (n) => ang.get(n)!, 0)} fill=${str(color)} ${A('opacity', opacity, 1)} />`,
+      `<Rect id=${attr_(id)} ${A('x', (n) => (p(n)[0] + q(n)[0]) / 2)} ${A('y', (n) => (p(n)[1] + q(n)[1]) / 2)} ${A('w', (n) => Math.hypot(q(n)[0] - p(n)[0], q(n)[1] - p(n)[1]) + width(n))} ${A('h', width)} ${A('radius', (n) => width(n) / 2)} ${A('rotate', (n) => ang.get(n)!, 0)} fill=${attr_(color)} ${A('opacity', opacity, 1)} />`,
     );
   };
   const arm = (side: number) => {
@@ -3288,7 +3310,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
         (n) => at(n).proj(c).slice(0, 2) as [number, number],
         (n) => at(n).linear(c, [ca, 0, -sa], [0, 1, 0]).m,
         (rot) =>
-          `<Rect id="frame" ${A('w', (n) => 2 * 12.4 * g(n) + sw(n))} ${A('h', (n) => 2 * 12.2 * g(n) + sw(n))} ${A('radius', (n) => 12.2 * g(n) * 0.62)} stroke=${str(color)} ${A('strokeWidth', sw)} ${rot} />`,
+          `<Rect id="frame" ${A('w', (n) => 2 * 12.4 * g(n) + sw(n))} ${A('h', (n) => 2 * 12.2 * g(n) + sw(n))} ${A('radius', (n) => 12.2 * g(n) * 0.62)} stroke=${attr_(color)} ${A('strokeWidth', sw)} ${rot} />`,
         vis,
       );
     });
@@ -3303,7 +3325,7 @@ function kikoAgent(w: Writer, l: CompiledLayer, depth: number, place: string[], 
       (n) => at(n).proj(bc).slice(0, 2) as [number, number],
       (n) => at(n).linear(bc, [1, 0, 0], [0, 1, 0]).m,
       (rot) =>
-        `<Path id="arch" d=${str(`M${num(b0x)} ${num(by0)} Q0 ${num(bcy)} ${num(-b0x)} ${num(by0)}`)} stroke=${str(color)} strokeWidth={${num(2.8 * 0.85)}} ${rot} />`,
+        `<Path id="arch" d=${attr_(`M${num(b0x)} ${num(by0)} Q0 ${num(bcy)} ${num(-b0x)} ${num(by0)}`)} stroke=${attr_(color)} strokeWidth={${num(2.8 * 0.85)}} ${rot} />`,
       vis,
     );
   }
@@ -3410,7 +3432,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
   // CSS brightness() multiplies display values; in linear light that is a gain of b^2.2, in stops
   const stops = (b: number) => 2.2 * Math.log2(Math.max(1e-6, b));
   const line = (d: number, s: string) => w.line(depth + d, s);
-  line(0, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  line(0, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   if (tag === 'wipe-panels') {
     const n = Math.round(clamp(p.panels || 3, 1, 4));
     const turn = ({ left: 180, right: 0, up: -90, down: 90 } as Record<string, number>)[p.direction] ?? 0;
@@ -3430,7 +3452,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
       const shown = A('opacity', (nn) => (Math.abs(at(nn, i)) >= 101 ? 0 : 1), 1);
       line(
         2,
-        `<Rect id=${str(`band-${i}`)} ${some([xs, shown]).join(' ')} w={${num(W * 2.2)}} h={${num(H * 2.2)}} fill=${str(role(colours[(n - 1 - i) % colours.length]))}${blurOf} />`,
+        `<Rect id=${attr_(`band-${i}`)} ${some([xs, shown]).join(' ')} w={${num(W * 2.2)}} h={${num(H * 2.2)}} fill=${attr_(role(colours[(n - 1 - i) % colours.length]))}${blurOf} />`,
       );
     }
     line(1, '</Group>');
@@ -3459,7 +3481,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     };
     // a solid backing, shown only while every tile is full, so no hairline seams show at the cut
     const back = A('opacity', (nn) => (Math.min(...S(nn)) >= 0.999 ? 1 : 0), 1);
-    line(1, `<Rect id="back" w={${num(W)}} h={${num(H)}} fill=${str(mixRgba(main, main, 0))} ${back ?? ''} />`);
+    line(1, `<Rect id="back" w={${num(W)}} h={${num(H)}} fill=${attr_(mixRgba(main, main, 0))} ${back ?? ''} />`);
     for (let r = 0; r < rows; r++)
       for (let col = 0; col < cols; col++) {
         const i = r * cols + col;
@@ -3472,7 +3494,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
         ]);
         line(
           1,
-          `<Rect id=${str(`tile-${i}`)} x={${num((col + 0.5) * cw - W / 2)}} y={${num((r + 0.5) * ch - H / 2)}} w={${num(cw)}} h={${num(ch)}} ${look.join(' ')} />`,
+          `<Rect id=${attr_(`tile-${i}`)} x={${num((col + 0.5) * cw - W / 2)}} y={${num((r + 0.5) * ch - H / 2)}} w={${num(cw)}} h={${num(ch)}} ${look.join(' ')} />`,
         );
       }
   } else if (tag === 'shape-reveal') {
@@ -3498,7 +3520,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     // a shape at radius 100 and the circle it rounds into, point for point (the shape's own 144 angles)
     const outline = (shape: string, k: number) => mod.shapePath(shape, k, 0, 0, 100, 0);
     const morph = (shape: string, progress: string | null) =>
-      `<Morph id="shape" ${progress ?? ''}><Path id="from" d=${str(outline(shape, 0))} /><Path id="to" d=${str(outline(shape, 1))} /></Morph>`;
+      `<Morph id="shape" ${progress ?? ''}><Path id="from" d=${attr_(outline(shape, 0))} /><Path id="to" d=${attr_(outline(shape, 1))} /></Morph>`;
     for (const i of [1, 0] as const) {
       const at = (nn: number) => pose(T(nn), i, nn);
       const blur = A('blur', (nn) => {
@@ -3512,7 +3534,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
       const fill = str(role(colours[i]));
       const turnA = A('rotate', (nn) => deg(at(nn).turn));
       const sizeA = A('scale', (nn) => (far * at(nn).g) / 100, 1);
-      line(1, `<Group id=${str(`layer-${i}`)} ${blur ?? ''}>`);
+      line(1, `<Group id=${attr_(`layer-${i}`)} ${blur ?? ''}>`);
       // on the way in, the shape grows from the point, rounding toward a circle as it fills
       const coverShown = A('opacity', (nn) => (!at(nn).hole && at(nn).g > 0 ? 1 : 0), 1);
       line(2, `<Group id="cover" x={${num(cx - W / 2)}} y={${num(cy - H / 2)}} ${some([turnA, sizeA, coverShown]).join(' ')}>`);
@@ -3567,17 +3589,23 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     };
     // the drops joined (the stage's smooth union also bridges drops closer than ~96 px; here they only overlap),
     // less the new shot's blooms
-    line(1, `<Subtract id="ink" fill=${str(role(main))}>`);
+    line(1, `<Subtract id="ink" fill=${attr_(role(main))}>`);
     line(2, '<Union id="drops">');
     line(3, `<Rect id="whole" ${some([A('w', (nn) => (R(nn).full ? W + 4 : 0)), A('h', (nn) => (R(nn).full ? H + 4 : 0))]).join(' ')} />`);
     drops.forEach((d, i) => {
       const size = A('w', (nn) => 2 * R(nn).ri[i]!);
-      line(3, `<Ellipse id=${str(`drop-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`);
+      line(
+        3,
+        `<Ellipse id=${attr_(`drop-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`,
+      );
     });
     line(2, '</Union>');
     drops.forEach((d, i) => {
       const size = A('w', (nn) => 2 * R(nn).ro[i]!);
-      line(2, `<Ellipse id=${str(`bloom-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`);
+      line(
+        2,
+        `<Ellipse id=${attr_(`bloom-${i}`)} x={${num(d.x * W - W / 2)}} y={${num(d.y * H - H / 2)}} ${size ?? ''} ${(size ?? '').replace(/^w=/, 'h=')} />`,
+      );
     });
     line(1, '</Subtract>');
   } else if (tag === 'light-sweep') {
@@ -3626,11 +3654,11 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
     };
     const core = `linear-gradient(90deg, rgba(0, 0, 0, 0), ${tint('primary', 0.22)} 30%, ${tint('surface-bright', 0.92)} 50%, ${tint('primary', 0.22)} 70%, rgba(0, 0, 0, 0))`;
     line(1, `<Group id="rig" rotate={${num(angle)}}>`);
-    line(2, `<Rect id="core" ${band} h={${num(2 * H)}} fill=${str(core)} ${A('opacity', (nn) => st(nn).opacity, 1) ?? ''}${blurOf} />`);
+    line(2, `<Rect id="core" ${band} h={${num(2 * H)}} fill=${attr_(core)} ${A('opacity', (nn) => st(nn).opacity, 1) ?? ''}${blurOf} />`);
     line(1, '</Group>');
     // the flash: the whole frame washes to the lightest surface around the cut, fading fast either side
     const wash = A('opacity', (nn) => st(nn).flash, 1);
-    if (wash !== 'opacity={0}') line(1, `<Rect id="wash" w={${num(W)}} h={${num(H)}} fill=${str(role('surface-bright'))} ${wash ?? ''} />`);
+    if (wash !== 'opacity={0}') line(1, `<Rect id="wash" w={${num(W)}} h={${num(H)}} fill=${attr_(role('surface-bright'))} ${wash ?? ''} />`);
   } else if (tag === 'whip-blur') {
     const strength = clamp(p.strength ?? 1, 0, 2);
     const vertical = p.direction === 'up' || p.direction === 'down';
@@ -3672,7 +3700,7 @@ function transition(w: Writer, l: CompiledLayer, depth: number, place: string[],
       const at = vertical ? some([`x={${num(across)}}`, A('y', pos)]) : some([A('x', pos), `y={${num(across)}}`]);
       line(
         1,
-        `<Rect id=${str(`streak-${i}`)} ${at.join(' ')} w={${num(vertical ? thick : len)}} h={${num(vertical ? len : thick)}} radius={${num(thick / 2)}} fill=${str(fill)} ${opacity ?? ''} />`,
+        `<Rect id=${attr_(`streak-${i}`)} ${at.join(' ')} w={${num(vertical ? thick : len)}} h={${num(vertical ? len : thick)}} radius={${num(thick / 2)}} fill=${attr_(fill)} ${opacity ?? ''} />`,
       );
     }
   }
@@ -3707,14 +3735,14 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
     const k = Math.max(0, Math.min(1, a(n, 'fillOpacity') ?? 1));
     return k > 0 ? withAlpha(s, k) : null;
   };
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   for (const [r0, r1] of runs) {
     const [from, to] = pair(r0).split('>') as [string, string];
     const T = (n: number) => n / fps - t0;
     const windowed = runs.length > 1;
     const d = depth + 1 + (windowed ? 1 : 0);
     if (windowed)
-      w.line(depth + 1, `<Group id=${str(`${from}-${to}@${r0}`)} start={${num(T(r0))}} duration={${num((r1 + 1 - r0) / fps)}} offset={${num(T(r0))}}>`);
+      w.line(depth + 1, `<Group id=${attr_(`${from}-${to}@${r0}`)} start={${num(T(r0))}} duration={${num((r1 + 1 - r0) / fps)}} offset={${num(T(r0))}}>`);
     const fill = colorAttr('fill', (n) => colour(n) ?? 'transparent', r0, r1, fps, t0);
     const swAt = (n: number) => Math.max(0, Number(a(n, 'strokeWidth')) || 0);
     let sw = 0;
@@ -3727,7 +3755,7 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
     const A = w.import(tagOf(from), `${library}/${from}.tsx`),
       B = w.import(tagOf(to), `${library}/${to}.tsx`);
     const morph = (d: number, id: string, more: (string | null)[]) => {
-      w.line(d, `<Morph id=${str(id)} ${[progress, turn, ...more].filter(Boolean).join(' ')}>`);
+      w.line(d, `<Morph id=${attr_(id)} ${[progress, turn, ...more].filter(Boolean).join(' ')}>`);
       w.line(d + 1, `<${A} id="from" />`);
       w.line(d + 1, `<${B} id="to" />`);
       w.line(d, '</Morph>');
@@ -3775,7 +3803,7 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
         ['a', -1],
         ['b', 1],
       ] as const) {
-        w.line(d + 1, `<Intersect id=${str(id)} ${attr(along, gap(k), r0, r1, fps, t0, 0) ?? ''}>`);
+        w.line(d + 1, `<Intersect id=${attr_(id)} ${attr(along, gap(k), r0, r1, fps, t0, 0) ?? ''}>`);
         morph(d + 2, 'half', [r]);
         w.line(d + 2, `<Rect id="side" ${along}={${k * 1e4}} ${across}={0} ${wa}={2e4} ${ha}={2e4} />`);
         w.line(d + 1, '</Intersect>');
@@ -3834,18 +3862,18 @@ function loader(w: Writer, l: CompiledLayer, depth: number, place: string[], P: 
   const contained = !!a(n0, 'contained');
   const inner = contained ? size * 0.79 * 0.8 : size * 0.79;
   const colour = String(resolve(contained ? '{md.sys.color.on-primary-container}' : a(n0, 'color'), c.tokens, theme) ?? a(n0, 'color') ?? '#000');
-  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth, `<Group id=${attr_(l.id)} ${place.join(' ')}>`);
   if (contained)
     w.line(
       depth + 1,
-      `<Ellipse id="container" w={${num(size)}} h={${num(size)}} fill=${str(String(resolve('{md.sys.color.primary-container}', c.tokens, theme)))} />`,
+      `<Ellipse id="container" w={${num(size)}} h={${num(size)}} fill=${attr_(String(resolve('{md.sys.color.primary-container}', c.tokens, theme)))} />`,
     );
   const progress = attr('progress', (n) => loaderAt(phase(n)).pos, n0, n1, fps, t0, 0);
   const turn = attr('rotate', (n) => loaderAt(phase(n)).turn, n0, n1, fps, t0, 0);
-  w.line(depth + 1, `<Morph id="shape" scale={${num(inner / 100)}} ${[progress, turn].filter(Boolean).join(' ')} fill=${str(colour)}>`);
+  w.line(depth + 1, `<Morph id="shape" scale={${num(inner / 100)}} ${[progress, turn].filter(Boolean).join(' ')} fill=${attr_(colour)}>`);
   for (let k = 0; k <= Math.floor(most) + 1; k++) {
     const name = shapes[k % shapes.length]!;
-    w.line(depth + 2, `<${w.import(tagOf(name), `${library}/${name}.tsx`)} id=${str(`s${k}`)} />`);
+    w.line(depth + 2, `<${w.import(tagOf(name), `${library}/${name}.tsx`)} id=${attr_(`s${k}`)} />`);
   }
   w.line(depth + 1, '</Morph>');
   w.line(depth, '</Group>');

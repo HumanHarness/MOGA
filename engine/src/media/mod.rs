@@ -67,13 +67,34 @@ pub enum Layout {
     Bgra8,
     /// 16 bits a channel, little-endian (ffmpeg's rgba64le): footage of more than 8 bits, HDR or wide gamut
     Rgba16,
+    /// 8-bit Y′CbCr 4:2:0, limited range, in this matrix: Y′ rows (width bytes each), then Cb and Cr interleaved at half
+    /// width and height (rounded up). A video decoder's own output, turned into RGB on the GPU (`crate::yuv`).
+    Nv12(YuvMatrix),
+}
+
+/// The matrix a Y′CbCr picture was made with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YuvMatrix {
+    Bt709 = 0,
+    /// standard definition's
+    Bt601 = 1,
 }
 
 impl Layout {
+    /// Bytes a pixel of an RGB layout; NV12's are 1.5 (see [`Layout::bytes`]).
     pub fn bytes_per_pixel(self) -> u32 {
         match self {
             Self::Rgba16 => 8,
+            Self::Nv12(_) => 1,
             _ => 4,
+        }
+    }
+
+    /// Bytes a picture of `w` × `h` takes.
+    pub fn bytes(self, w: u32, h: u32) -> usize {
+        match self {
+            Self::Nv12(_) => (w * h + w.div_ceil(2) * 2 * h.div_ceil(2)) as usize,
+            _ => (w * h * self.bytes_per_pixel()) as usize,
         }
     }
 }
