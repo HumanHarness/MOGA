@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- A page whose moga.onFrame throws at 0.5 s: the export fails and names the page. -->
+<html>
+  <body style="margin: 0; background: #000">
+    <script>
+      moga.onFrame((t) => {
+        if (t >= 0.5) throw new Error('no picture at ' + t.toFixed(2));
+      });
+    </script>
+  </body>
+</html>

@@ -79,6 +79,12 @@ cargo test --release --features cef --manifest-path engine/Cargo.toml --test out
 
 Without `--outside cef` (or the feature) such pages draw nothing, with a note.
 
+What a page may rely on is [html-pages.md](../docs/decisions/html-pages.md): each `param:<name>` attribute reaches it
+at the element's own time as `--name` on `:root` and in `window.moga.params`; `moga.onFrame(cb)` draws the frame asked
+for (a promise is waited for in an export); a page with `window.seek` is seeked instead of stepped; `<video>` and
+`<audio>` are seeked to `t`. `--unexact` draws every frame again in reverse order and fails on one that differs,
+naming its pages (`html/unexact`). `engine/fixture/outside/pages.tsx` shows each; `outside_cef` checks them.
+
 Pictures and video: `moga-gpu --media <project>` reads `image` and `video` items' files from the project's folder,
 decoded by this platform's own decoder (AVFoundation on macOS and iOS, Media Foundation on Windows, ffmpeg on Linux; `--media-backend ffmpeg` to
 compare). Whether a backend shows the frame a render shows, for every still, forward and seeking:

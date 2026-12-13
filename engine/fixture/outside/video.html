@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- A video at the page's time (html-pages.md, section 1): the renderer pauses it, seeks it to t and waits for
+     `seeked` before the frame is taken. clip.webm is 2 s of ffmpeg's testsrc at 30 fps, every frame a keyframe. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+        overflow: hidden;
+      }
+      video {
+        width: 320px;
+        height: 180px;
+        image-rendering: pixelated;
+      }
+    </style>
+  </head>
+  <body>
+    <video src="clip.webm" muted playsinline autoplay></video>
+  </body>
+</html>

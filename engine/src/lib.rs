@@ -98,7 +98,9 @@ pub struct OutsideJob {
     pub css: [u32; 2],
     pub scale: f32,
     pub size: [u32; 2],
-    pub params: Vec<(String, f64)>,
+    pub params: Vec<(String, outside::ParamValue)>,
+    /// the element's own length in seconds
+    pub duration: f64,
 }
 
 /// A `<Shader>` drawn this frame: its shader, the texture size it draws at, its uniform block.
@@ -864,6 +866,7 @@ impl Painter {
                     t,
                     fps,
                     params,
+                    duration,
                 } => {
                     tally.items += 1;
                     if place.opacity <= 0.0 || *w < 1.0 || *h < 1.0 {
@@ -893,6 +896,7 @@ impl Painter {
                         scale,
                         size,
                         params: params.clone(),
+                        duration: *duration,
                     });
                     out.ops.push(Op::Picture(PicturePrim {
                         transform,

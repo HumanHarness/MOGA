@@ -1,6 +1,8 @@
 //! The CEF outside renderer gives the same frames every run: the fixture page (engine/fixture/outside), 0–2 s at
 //! 30 fps, exported twice, is the same bytes frame for frame, and frames reached by skipping ahead (`--step 7`) are
-//! the ones a full run draws.
+//! the ones a full run draws. The page contract (docs/decisions/html-pages.md) on pages.tsx: parameters as CSS
+//! variables and through `moga.onFrame`, a promise from `onFrame`, `window.seek`, a video at the page's time, the
+//! same in either order (`--unexact`); and a page that is not exact, or whose `onFrame` throws, is named.
 //!
 //! Needs CEF (CEF_PATH) and a Mac, so it is ignored by default (CI has neither):
 //!
@@ -11,7 +13,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn export(out: &Path, step: u32) -> Vec<(String, Vec<u8>)> {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture/outside/film.tsx");
+    export_of("film.tsx", out, step)
+}
+
+fn export_of(film: &str, out: &Path, step: u32) -> Vec<(String, Vec<u8>)> {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixture/outside")
+        .join(film);
     let status = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
         .arg("--source")
         .arg(&fixture)
@@ -19,7 +27,7 @@ fn export(out: &Path, step: u32) -> Vec<(String, Vec<u8>)> {
         .arg(out)
         .status()
         .expect("moga-gpu runs");
-    assert!(status.success(), "moga-gpu --outside cef failed");
+    assert!(status.success(), "moga-gpu --outside cef failed on {film}");
     let mut frames: Vec<_> = std::fs::read_dir(out)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -68,4 +76,142 @@ fn a_page_gives_the_same_frames_every_run() {
     for d in [a, b, c] {
         let _ = std::fs::remove_dir_all(d);
     }
+}
+
+/// moga-gpu on a fixture film with these arguments: whether it succeeded, and what it printed on stderr.
+fn run(film: &str, args: &[&str]) -> (bool, String) {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixture/outside")
+        .join(film);
+    let out = Command::new(env!("CARGO_BIN_EXE_moga-gpu"))
+        .arg("--source")
+        .arg(&fixture)
+        .args(["--outside", "cef"])
+        .args(args)
+        .output()
+        .expect("moga-gpu runs");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// A frame's pixels (RGBA) and width.
+fn pixels(png_bytes: &[u8]) -> (Vec<u8>, usize) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png_bytes))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgba);
+    buf.truncate(info.buffer_size());
+    (buf, info.width as usize)
+}
+
+fn at(frame: &(Vec<u8>, usize), x: usize, y: usize) -> [u8; 3] {
+    let i = (y * frame.1 + x) * 4;
+    [frame.0[i], frame.0[i + 1], frame.0[i + 2]]
+}
+
+fn near(got: [u8; 3], want: [u8; 3], name: &str) {
+    assert!(
+        got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 3),
+        "{name}: {got:?}, expected {want:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs CEF and a Mac"]
+fn the_page_contract_draws_each_frame_exactly() {
+    let (a, b) = (scratch("pages-a"), scratch("pages-b"));
+    let first = export_of("pages.tsx", &a, 1);
+    let second = export_of("pages.tsx", &b, 1);
+    assert_eq!(first.len(), 60);
+    let differ: Vec<_> = first
+        .iter()
+        .zip(&second)
+        .filter(|(x, y)| x != y)
+        .map(|(x, _)| x.0.clone())
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "frames that differ between two runs: {differ:?}"
+    );
+    let frame = |n: usize| pixels(&first[n].1);
+    let (f0, f30, f59) = (frame(0), frame(30), frame(59));
+
+    // parameters: CSS alone (the left half follows var(--color), keyed red to blue) and moga.onFrame (a bar `size`
+    // px wide, 40 + 60 t, in moga.params.color)
+    near(at(&f0, 80, 120), [255, 0, 0], "var(--color) at 0 s");
+    assert!(
+        at(&f59, 80, 120)[2] > 240 && at(&f59, 80, 120)[0] < 15,
+        "var(--color) at 1.97 s: {:?}",
+        at(&f59, 80, 120)
+    );
+    near(at(&f0, 190, 90), [255, 0, 0], "onFrame's bar at 0 s");
+    near(
+        at(&f0, 210, 90),
+        [0, 0, 0],
+        "past onFrame's bar at 0 s (40 px)",
+    );
+    assert!(
+        at(&f59, 310, 90)[2] > 240,
+        "onFrame's bar at 1.97 s (158 px): {:?}",
+        at(&f59, 310, 90)
+    );
+
+    // a promise from onFrame: the frame waits for its ImageBitmap (its colour steps with the frame)
+    near(
+        at(&f0, 330, 10),
+        [0, 200, 255],
+        "onFrame's promise at frame 0",
+    );
+    near(
+        at(&f30, 330, 10),
+        [120, 200, 135],
+        "onFrame's promise at frame 30",
+    );
+
+    // seek: the yellow bar is 150 t px wide, and the page's own requestAnimationFrame loop is never stepped
+    near(at(&f30, 140, 230), [255, 204, 0], "seek(1.0)'s bar");
+    near(
+        at(&f30, 160, 230),
+        [0, 0, 0],
+        "past seek(1.0)'s bar (150 px)",
+    );
+    near(at(&f30, 2, 300), [0, 0, 0], "a rAF loop with seek");
+
+    // the video at the page's time: clip.webm's grey is its frame number × 4 (limited range), frames 5 on above black
+    for (n, (name, png)) in first.iter().enumerate().skip(5) {
+        let v = at(&pixels(png), 480, 270)[0] as f64;
+        let shown = (v * 219.0 / 255.0 + 16.0) / 4.0;
+        assert!(
+            (shown - n as f64).abs() < 0.3,
+            "{name}: the video shows frame {shown:.2}"
+        );
+    }
+
+    // and the same in either order
+    let (ok, said) = run("pages.tsx", &["--unexact"]);
+    assert!(ok, "pages.tsx is not exact:\n{said}");
+    for d in [a, b] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+#[ignore = "needs CEF and a Mac"]
+fn a_page_that_is_not_exact_or_fails_is_named() {
+    let (ok, said) = run("unexact.tsx", &["--unexact"]);
+    assert!(!ok, "unexact.html passed --unexact");
+    assert!(
+        said.contains("html/unexact: frame") && said.contains("unexact.html"),
+        "{said}"
+    );
+    let (ok, said) = run("throws.tsx", &[]);
+    assert!(!ok, "a page whose onFrame throws exported");
+    assert!(
+        said.contains("throws.html") && said.contains("moga.onFrame failed: Error: no picture"),
+        "{said}"
+    );
 }

@@ -43,13 +43,24 @@ pub const RESEND: Duration = Duration::from_millis(20);
 /// How long an export waits for one frame before it gives up.
 pub const EXPORT_LIMIT: Duration = Duration::from_secs(30);
 
-/// The virtual clock, run in each page's main frame before its scripts.
+/// A marker a page shows when its `seek` or a `moga.onFrame` callback threw, or a promise of one was rejected.
+pub const FAILED: u32 = 0xffff;
+/// A marker a page shows when a frame's promises (`moga.onFrame`, a video seeking) did not settle in time.
+pub const LATE: u32 = 0xfffe;
+/// How long an export waits for a frame's promises before the page shows [`LATE`].
+pub const PROMISE_LIMIT: Duration = Duration::from_secs(20);
+
+/// The virtual clock and `window.moga`, run in each page's main frame before its scripts
+/// (docs/decisions/html-pages.md, sections 1 and 3).
 pub const SHIM: &str = r#"(() => {
   if (window.__moga) return;
   const EPOCH = Date.UTC(2026, 0, 1);
+  const FAILED = 0xffff, LATE = 0xfffe;
   let now = 0, frame = -1, target = -1, step = 1000 / 30, seed = 1, ready = false;
+  let shown = 0, waiting = 0, state = null, dirty = false;
   Math.random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const realRAF = window.requestAnimationFrame.bind(window);
+  const realTimeout = window.setTimeout.bind(window);
   performance.now = () => now;
   const RealDate = Date;
   window.Date = class extends RealDate {
@@ -75,6 +86,18 @@ pub const SHIM: &str = r#"(() => {
       if (typeof due.fn === 'function') due.fn(...due.args);
     }
   };
+  // media follow the page's time only: nothing plays on its own (the renderer seeks each element every frame)
+  HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+  const still = (m) => { if (m instanceof HTMLMediaElement) { m.autoplay = false; if (!m.paused) m.pause(); } };
+  document.addEventListener('play', (e) => still(e.target), true);
+  new MutationObserver((rs) => {
+    for (const r of rs) for (const n of r.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      still(n);
+      if (n.querySelectorAll) for (const m of n.querySelectorAll('video, audio')) still(m);
+    }
+  }).observe(document, { childList: true, subtree: true });
+  const settle = () => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = now; } };
   const advance = () => {
     frame++;
     if (frame > 0) {
@@ -83,28 +106,112 @@ pub const SHIM: &str = r#"(() => {
       const cbs = queue; queue = [];
       for (const cb of cbs) cb(now);
     }
-    for (const a of document.getAnimations()) { a.pause(); a.currentTime = now; }
+    settle();
   };
+  // what the page reads: its parameters, its time and a hook called once the frame is set
+  const handlers = [];
+  const moga = {
+    params: {}, t: 0, frame: 0, fps: 30, duration: 0, mode: 'export',
+    onFrame(cb) { if (typeof cb === 'function') handlers.push(cb); },
+  };
+  Object.defineProperty(window, 'moga', { value: moga, writable: false, configurable: false, enumerable: true });
+  const fail = (what, e) => { console.error('moga: ' + what + ' failed: ' + (e && e.stack || e)); shown = FAILED; };
+  const apply = (s) => {
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(s.css || {})) root.style.setProperty('--' + k, v);
+    moga.params = s.params || {};
+    moga.fps = 1000 / step;
+    moga.duration = +s.duration || 0;
+    moga.mode = s.mode === 'preview' ? 'preview' : 'export';
+  };
+  // each media element at the page's time: paused there, and loaded
+  const media = () => {
+    const t = now / 1000, out = [];
+    for (const m of document.querySelectorAll('video, audio')) {
+      if (!m.paused) m.pause();
+      if (m.readyState >= 1 && Math.abs(m.currentTime - t) < 0.0005 && !m.seeking) {
+        if (m.readyState < 2) out.push(new Promise((r) => m.addEventListener('loadeddata', r, { once: true })));
+        continue;
+      }
+      out.push(new Promise((r, no) => {
+        const go = () => {
+          // a video's new picture reaches the page a little after `seeked`: wait for it to be presented (or, when the
+          // seek stays on the picture already shown and none comes, a moment)
+          let seeked = false, shown = m.tagName !== 'VIDEO' || !m.requestVideoFrameCallback;
+          const fin = () => { if (seeked && shown) r(); };
+          // a picture presented before the seek is done (one the page played to as it loaded) is not the one asked for
+          const presented = (_, md) => {
+            if (seeked && md.mediaTime <= t + 0.001) { shown = true; fin(); } else if (!shown) m.requestVideoFrameCallback(presented);
+          };
+          if (!shown) m.requestVideoFrameCallback(presented);
+          m.addEventListener('seeked', () => {
+            seeked = true;
+            if (!shown) realTimeout(() => { shown = true; fin(); }, 300);
+            fin();
+          }, { once: true });
+          m.addEventListener('error', () => no(new Error((m.currentSrc || 'a media element') + ' did not load')), { once: true });
+          m.currentTime = Math.min(t, Number.isFinite(m.duration) ? m.duration : t);
+        };
+        if (m.readyState >= 1) go(); else m.addEventListener('loadedmetadata', go, { once: true });
+      }));
+    }
+    return out;
+  };
+  // the frame asked for: the clock to it (stepped, or `seek` when the page has one), then its parameters and media,
+  // then onFrame; the marker shows it only once everything it waits for has settled
+  const reach = () => {
+    if (state) { apply(state); }
+    if (frame !== target) {
+      if (typeof window.seek === 'function') {
+        frame = target; now = frame * step; settle();
+        try { window.seek(now / 1000); } catch (e) { fail('seek', e); return; }
+      } else {
+        while (frame < target) advance();
+      }
+    }
+    moga.t = now / 1000; moga.frame = frame;
+    const waits = media();
+    for (const cb of handlers) {
+      try {
+        const r = cb(moga.t, moga.params);
+        if (r && typeof r.then === 'function') waits.push(r);
+      } catch (e) { fail('moga.onFrame', e); return; }
+    }
+    if (!waits.length) { shown = frame + 1; return; }
+    const mine = ++waiting, at = frame;
+    shown = 0;
+    if (state && state.limit > 0) realTimeout(() => { if (waiting === mine) { waiting = 0; console.error('moga: frame ' + at + ': moga.onFrame or a video did not settle in ' + state.limit + ' ms'); shown = LATE; } }, state.limit);
+    Promise.all(waits).then(() => { if (waiting === mine) { waiting = 0; shown = at + 1; } },
+      (e) => { if (waiting === mine) { waiting = 0; fail('moga.onFrame', e); } });
+  };
+  // the marker lives in a closed shadow root under an element of its own, so the page's CSS cannot reach its cells
   let cells = null;
   const mark = (v) => {
     if (!cells) {
       if (!document.body) return;
-      const m = document.createElement('div');
-      m.style.cssText = 'position:fixed;left:0;bottom:0;width:64px;height:4px;z-index:2147483647;display:flex;pointer-events:none';
+      const host = document.createElement('moga-frame');
+      host.style.cssText = 'all:initial!important;position:fixed!important;left:0!important;bottom:0!important;width:64px!important;height:4px!important;z-index:2147483647!important;display:block!important;pointer-events:none!important;margin:0!important;padding:0!important;transform:none!important;opacity:1!important;filter:none!important';
+      const root = host.attachShadow({ mode: 'closed' });
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;width:64px;height:4px';
       cells = [];
       for (let i = 0; i < 16; i++) {
         const c = document.createElement('div');
         c.style.cssText = 'width:4px;height:4px;flex:none';
-        m.appendChild(c); cells.push(c);
+        row.appendChild(c); cells.push(c);
       }
-      document.documentElement.appendChild(m);
+      root.appendChild(row);
+      document.documentElement.appendChild(host);
     }
     for (let i = 0; i < 16; i++) cells[i].style.background = (v >> (15 - i)) & 1 ? '#fff' : '#000';
   };
-  window.__moga = { goto(n, fps) { if (fps > 0) step = 1000 / fps; target = n; }, frame: () => frame };
+  window.__moga = {
+    goto(n, fps, s) { if (fps > 0) step = 1000 / fps; target = n; state = s || null; dirty = true; if (shown === FAILED || shown === LATE) shown = 0; },
+    frame: () => frame,
+  };
   const tick = () => {
-    if (ready) { while (frame < target) advance(); }
-    mark(ready ? frame + 1 : 0);
+    if (ready && dirty && !waiting) { dirty = false; reach(); }
+    mark(ready ? shown : 0);
     realRAF(tick);
   };
   realRAF(tick);
@@ -212,6 +319,8 @@ struct PageState {
     marker: u32,
     want: Option<Want>,
     done: bool,
+    /// the last `moga:` message the page logged (why a frame failed)
+    said: Option<String>,
 }
 
 thread_local! {
@@ -471,11 +580,27 @@ wrap_load_handler! {
     }
 }
 
+wrap_display_handler! {
+    struct Says { _x: (), }
+    impl DisplayHandler {
+        fn on_console_message(&self, browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+            let (Some(b), Some(m)) = (browser, message) else { return 0 };
+            let m = m.to_string();
+            if let Some(m) = m.strip_prefix("moga: ") {
+                let m = m.lines().take(3).collect::<Vec<_>>().join(" | ");
+                PAGES.with_borrow_mut(|p| if let Some(s) = p.get_mut(&b.identifier()) { s.said = Some(m); });
+            }
+            0
+        }
+    }
+}
+
 wrap_client! {
-    struct PageClient { paints: RenderHandler, loads: LoadHandler, }
+    struct PageClient { paints: RenderHandler, loads: LoadHandler, says: DisplayHandler, }
     impl Client {
         fn render_handler(&self) -> Option<RenderHandler> { Some(self.paints.clone()) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(self.loads.clone()) }
+        fn display_handler(&self) -> Option<DisplayHandler> { Some(self.says.clone()) }
     }
 }
 
@@ -585,7 +710,7 @@ impl Cef {
             background_color: 0,
             ..Default::default()
         };
-        let mut client = PageClient::new(Paints::new(()), Loads::new(()));
+        let mut client = PageClient::new(Paints::new(()), Loads::new(()), Says::new(()));
         // the page's size must be known before CEF first asks for it: held under a placeholder id until the
         // browser has one
         PAGES.with_borrow_mut(|p| {
@@ -683,10 +808,19 @@ impl OutsideRenderer for Cef {
         }
         Self::wait_loaded(id, Duration::from_secs(20))?;
         let host = page.browser.host().ok_or("the page has no host")?;
+        // the frame, and what the page reads at it (html-pages.md, section 3)
+        let state = serde_json::json!({
+            "t": request.t,
+            "duration": request.duration,
+            "mode": if matches!(request.mode, Mode::Preview { .. }) { "preview" } else { "export" },
+            "params": request.params.iter().map(|(k, v)| (k.clone(), v.js())).collect::<serde_json::Map<_, _>>(),
+            "css": request.params.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.css()))).collect::<serde_json::Map<_, _>>(),
+            "limit": if request.mode == Mode::Export { PROMISE_LIMIT.as_millis() as u64 } else { 0 },
+        });
         if let Some(frame) = page.browser.main_frame() {
             frame.execute_java_script(
                 Some(
-                    &format!("window.__moga && window.__moga.goto({n}, {fps})")
+                    &format!("window.__moga && window.__moga.goto({n}, {fps}, {state})")
                         .as_str()
                         .into(),
                 ),
@@ -717,6 +851,23 @@ impl OutsideRenderer for Cef {
             if done {
                 page.at = n;
                 break Ok(Got::Fresh);
+            }
+            if seen == FAILED || seen == LATE {
+                let said = PAGES.with_borrow(|p| p.get(&id).and_then(|s| s.said.clone()));
+                let why = said.unwrap_or_else(|| {
+                    if seen == LATE {
+                        format!(
+                            "moga.onFrame or a video did not settle in {} s",
+                            PROMISE_LIMIT.as_secs()
+                        )
+                    } else {
+                        "its seek or moga.onFrame failed".into()
+                    }
+                });
+                if let Mode::Preview { .. } = request.mode {
+                    break Ok(Got::Stale);
+                }
+                break Err(format!("frame {n}: {why}"));
             }
             if seen > marker {
                 break Err(format!(

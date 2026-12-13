@@ -28,7 +28,8 @@
 //!
 //! `--outside cef` draws `<Html>` pages (an http(s) URL or an .html file of the project) with an offscreen Chromium
 //! (engine/src/outside/cef.rs; built with `--features cef`, macOS only); a frame a page cannot give exactly fails the
-//! run. Without it such pages draw nothing.
+//! run. Without it such pages draw nothing. `--unexact` then draws every frame again in reverse order and fails on any
+//! that differs (html/unexact, docs/decisions/html-pages.md), naming its pages.
 //!
 //! Pictures and video frames are read from `--media <dir>` (the project's folder; default the working folder), decoded by
 //! this platform's own decoders (engine/src/media: AVFoundation on macOS, ffmpeg elsewhere) or by
@@ -84,6 +85,8 @@ fn run() -> Result<(), String> {
     let mut export = Export::default();
     let (mut media_root, mut media_backend) = (None::<String>, None::<String>);
     let mut outside = None::<String>;
+    // html/unexact: draw the frames again in reverse order and fail on any that differs
+    let mut unexact = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => frames = args.next(),
@@ -107,6 +110,7 @@ fn run() -> Result<(), String> {
             "--media" => media_root = args.next(),
             "--media-backend" => media_backend = args.next(),
             "--outside" => outside = args.next(),
+            "--unexact" => unexact = true,
             _ => return Err(format!("unknown argument {a}")),
         }
     }
@@ -297,6 +301,7 @@ fn run() -> Result<(), String> {
 
     // one pass with every frame read back (and written when --out is given), timed step by step
     let mut rows = vec![];
+    let mut hashes = vec![];
     for line in &list {
         let a = Instant::now();
         let (prims, tally) = painter.paint(&line.frame);
@@ -307,6 +312,9 @@ fn run() -> Result<(), String> {
         gpu.draw(&prims, &view);
         let pixels = read_back(&gpu, &target, w, h)?;
         let c = Instant::now();
+        if unexact {
+            hashes.push(digest(&pixels));
+        }
         if let Some(dir) = &out {
             write_png(&format!("{dir}/{:05}.png", line.n), w, h, &pixels, colour)?;
         }
@@ -319,6 +327,9 @@ fn run() -> Result<(), String> {
     }
 
     outside_done(&mut gpu)?;
+    if unexact {
+        unexact_check(&mut painter, &mut gpu, &target, &view, &list, &hashes, w, h)?;
+    }
 
     // throughput: draw every frame again, waiting for the GPU once per frame but reading nothing back
     let mut thr = None;
@@ -607,6 +618,67 @@ impl Export {
         }
         Ok(())
     }
+}
+
+fn digest(pixels: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    pixels.hash(&mut h);
+    h.finish()
+}
+
+/// html/unexact (docs/decisions/html-pages.md, section 5): every frame drawn again in reverse order, each page going
+/// back in its time, and compared with the frame drawn in order. A frame that differs names the pages it shows.
+#[allow(clippy::too_many_arguments)]
+fn unexact_check(
+    painter: &mut Painter,
+    gpu: &mut Renderer,
+    target: &wgpu::Texture,
+    view: &wgpu::TextureView,
+    list: &[Line],
+    first: &[u64],
+    w: u32,
+    h: u32,
+) -> Result<(), String> {
+    let mut differ = vec![];
+    for (line, before) in list.iter().zip(first).rev() {
+        let (prims, _) = painter.paint(&line.frame);
+        gpu.draw(&prims, view);
+        if digest(&read_back(gpu, target, w, h)?) != *before {
+            differ.push(line);
+        }
+    }
+    outside_done(gpu)?;
+    if differ.is_empty() {
+        eprintln!(
+            "moga-gpu: html/unexact: {} frames the same in either order",
+            list.len()
+        );
+        return Ok(());
+    }
+    let mut lines = vec![];
+    for line in differ.iter().rev() {
+        let mut pages: Vec<&str> = line
+            .frame
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                moga_gpu::scene::Item::Outside { src, .. } => Some(src.as_str()),
+                _ => None,
+            })
+            .collect();
+        pages.dedup();
+        lines.push(format!(
+            "html/unexact: frame {} differs when drawn in another order (pages: {})",
+            line.n,
+            if pages.is_empty() {
+                "none".into()
+            } else {
+                pages.join(", ")
+            }
+        ));
+    }
+    Err(lines.join("\n"))
 }
 
 /// Prints the renderer's notes, and fails when a page could not give a frame.
