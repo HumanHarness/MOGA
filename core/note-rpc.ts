@@ -72,6 +72,19 @@ export const noteInputs = {
       element: { type: 'string', description: 'The element (or nested composition) the note is about' },
       elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
       track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
+      keys: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['element', 'value', 't'],
+          properties: {
+            element: { type: 'string' },
+            value: { type: 'string', description: "The value keyed (element_params' name)" },
+            t: { type: 'number', minimum: 0, description: "The keyframe's time, seconds from the element's start" },
+          },
+        },
+        description: 'Keyframes it is about, as move_keyframes names them: its time then follows them (docs/decisions/feedback.md §3)',
+      },
       region: {
         type: 'object',
         required: ['x', 'y', 'w', 'h'],

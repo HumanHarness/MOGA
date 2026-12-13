@@ -6,7 +6,18 @@ import { here } from './scope';
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
 export async function addNote(
-  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string; region?: Region; untimed?: boolean },
+  at: {
+    t: number;
+    to?: number;
+    scene?: string;
+    layer?: string;
+    layers?: string[];
+    track?: string;
+    region?: Region;
+    untimed?: boolean;
+    /** Keyframes it is about (their element, value and time from the element's start). */
+    keys?: { element: string; value: string; t: number }[];
+  },
   text: string,
   rating: Rating = {},
 ) {
@@ -23,6 +34,7 @@ export async function addNote(
           ...(at.layers?.length ? { elements: at.layers } : {}),
           ...(at.track ? { track: at.track } : {}),
           ...(at.region ? { region: at.region } : {}),
+          ...(at.keys?.length ? { keys: at.keys } : {}),
           text,
           ...extras(rating),
         }

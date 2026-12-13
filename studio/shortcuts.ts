@@ -32,7 +32,7 @@ import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 import { deletePicked } from './features/delete-elements';
 import { deleteFocusedKey } from './features/key-edit';
-import { deletePickedKeys, pasteKeys } from './features/held-picked';
+import { deletePickedKeys, keyPicked, pasteKeys } from './features/held-picked';
 import { splitPicked, trimToPlayhead } from './features/timeline-split';
 import { copyPicked, duplicatePicked, pasteElements } from './features/timeline-paste';
 import { groupPicked, ungroupPicked } from './features/timeline-group';
@@ -245,7 +245,7 @@ export const ACTIONS: Action[] = [
     keys: 'c',
     run: () => {
       if ((!composition() && !noteOn()) || !free()) return;
-      if (selection() && !subject()) sayAboutIt();
+      if ((selection() || keyPicked().size) && !subject()) sayAboutIt();
       else commentOnPreviewed();
     },
   },
@@ -407,7 +407,7 @@ export const ACTIONS: Action[] = [
     run: () => {
       // the words opened on a pick close first, leaving the pick
       if (subject()) subject.set(null);
-      else if (!writing() || !selection()) selection.set(null);
+      else if (!writing() || !(selection() || keyPicked().size)) selection.set(null);
       writing.set(null);
     },
   },

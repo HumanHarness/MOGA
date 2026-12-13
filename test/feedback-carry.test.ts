@@ -149,3 +149,13 @@ test('the home renamed: paths start at its new name; undo takes them back', asyn
   assert.equal(stored(id).composition, c);
   assert.deepEqual(stored(id).targets, [{ element: `${c}/b`, kind: 'text' }]);
 });
+
+test('feedback written on picked keyframes points at them and follows them', async () => {
+  const c = await comp();
+  const n = await run('add_note', { composition: c, t: 5, text: '这一下太急', keys: [{ element: 'a', value: 'x', t: 4 }] });
+  assert.deepEqual(stored(n.id).targets, [{ keys: `${c}/a`, value: 'x', at: [4] }]);
+  assert.deepEqual(stored(n.id).time, { from: 0 });
+  assert.equal((await listed(c, n.id)).placed.t, 5);
+  await run('move_keyframes', { composition: c, keys: [{ element: 'a', value: 'x', t: 4 }], by: 10 });
+  assert.equal((await listed(c, n.id)).placed.t, 6);
+});

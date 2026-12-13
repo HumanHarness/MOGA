@@ -9,12 +9,15 @@ import { TOUCH } from '../ui/touch';
 import { launching, selection } from '../store';
 import { isFocused, pickedHidden, pickedTracks, quoteSelection, sayAboutIt, subject, toggleFocus, toggleHide, writing } from './feedback';
 import { CropToggle } from './crop-trim';
+import { keyPicked } from './key-picked';
 import { AdjustToggle } from './adjust';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
 
-/** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). */
+/** Where the hand last let go, in the window's points (not a signal: a press on the toolbar itself must not move it). The
+ * words open by it too (selection-toolbar.tsx). */
 let lastUp: { x: number; y: number } | null = null;
+export const handNow = () => lastUp;
 /** The window's root hears every press let go, before the view under it does (so before the pick it makes). */
 export const noteHand = (p: { x: number; y: number }) => {
   if (Number.isFinite(p.x) && Number.isFinite(p.y)) lastUp = p;
@@ -28,9 +31,9 @@ const SIZE = TOUCH ? 'lg' : 'sm';
 export function PickToolbar() {
   const area = signal({ w: 0, h: 0 });
   // where the hand let go when what is picked last changed: worked out again only when the pick changes
-  const hand = computed(() => (selection(), lastUp));
+  const hand = computed(() => (selection(), keyPicked(), lastUp));
   const size = signal({ w: 0, h: 0 });
-  const shown = () => !!selection() && !writing() && !subject() && !launching() && !settingsOpen() && !comparing();
+  const shown = () => (!!selection() || keyPicked().size > 0) && !writing() && !subject() && !launching() && !settingsOpen() && !comparing();
   const place = () => {
     const a = area();
     const s = size();

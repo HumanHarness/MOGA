@@ -149,7 +149,9 @@ on every pick got in the way of editing.
 Enforced by: `PickToolbar` in `studio/features/pick-toolbar.tsx` (placed where the hand let go when the pick changed,
 so a press on the toolbar itself never moves it); the words (`studio/features/selection-toolbar.tsx`) show only once
 批注 or C opens them; Esc closes the words and keeps the pick. `studio/test/pick-toolbar.test.tsx`; other Studio tests
-open the words with `openWords` (`studio/test/words.ts`).
+open the words with `openWords` (`studio/test/words.ts`). The words open over the hand until the person moves them (`handNow`); keyframes picked when
+they open are kept as their targets (`add_note { keys }`, a keys target first so the time follows them).
+`studio/test/key-note.test.tsx`, and `add_note` with keys in `test/feedback-carry.test.ts`.
 
 ## 10. The feedback bar, its cards and the panel
 

@@ -42,6 +42,8 @@ import { mentionEditor } from './say-mentions';
 import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { CropToggle } from './crop-trim';
+import { keyPicked } from './key-picked';
+import { handNow } from './pick-toolbar';
 import { AdjustToggle } from './adjust';
 import { compositionIcon, compositionLabel, elementLook } from './labels';
 import { DEFAULT_LABEL, LOOK, type Label } from '../ui/labels';
@@ -55,6 +57,10 @@ import { t as tr } from 'nsh/i18n';
 
 /** Above the snack bar, at the bottom of the window. */
 const BOTTOM = 88;
+/** Between the hand and the words opened over it. */
+const GAP = 16;
+/** Something is picked: on the preview or the timeline, or keyframes. */
+const picked = () => !!selection() || keyPicked().size > 0;
 /** The field's own padding either side and a little room: past this the words would wrap. */
 const FIELD_PAD = 32;
 /** The island's own colour, so it stands apart from the panels with no line round it. */
@@ -98,10 +104,15 @@ function levelLook(l: { key: string; label: string; element?: string; on?: strin
 export function SelectionToolbar() {
   const size = signal({ w: 0, h: 0 });
   // kept inside the window however it is moved or the window resized; in the middle above the snack bar until moved
+  // until it is moved, the words open over the hand that opened them (the pick toolbar is under it), else at the bottom
+  const opened = computed(() => (writing(), selection(), handNow()));
   const float = floating({
     key: 'moga.toolbar-at',
     size,
-    start: (area, size) => ({ x: (area.w - size.w) / 2, b: BOTTOM }),
+    start: (area, size) => {
+      const h = opened();
+      return h ? { x: h.x - size.w / 2, b: area.h - h.y + GAP } : { x: (area.w - size.w) / 2, b: BOTTOM };
+    },
   });
   const { place } = float;
   // its size, by its corners (toolbar-size.tsx); the height goes to rows of cards
@@ -143,7 +154,7 @@ export function SelectionToolbar() {
     wide.set(w);
   });
   return (
-    <If when={((selection() && writing()) || subject()) && !launching() && !settingsOpen() && !comparing()}>
+    <If when={((picked() && writing()) || subject()) && !launching() && !settingsOpen() && !comparing()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={float.onArea}>
         <View
           {...lift.props}
