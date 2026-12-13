@@ -116,6 +116,15 @@ its `Draw`. Later writes leave a note where it is, beside the element after it. 
 box it is about, and laying out puts the note above them. Where a note sits is kept with the boxes' places in
 `<name>.graph.json`.
 
+## Groups in the TSX
+
+Decided 2026-12-14 by VeReach: a group is written in the TSX too, like a note, so an agent reads and writes groups
+directly. `<Group id="badge-shape" title="徽章形状" of={[ref("ring"), ref("hole")]} />` is its own element; it does not
+wrap the elements it groups, so it changes neither their nesting nor what is drawn, and nothing can refer to it. A
+group in a layer groups that layer's elements; one at the composition's top groups layers. Rename and delete keep `of`
+in step. A new group is written just above the first element it groups. Where it sits and how big it is stay in
+`<name>.graph.json`, keyed by the group's id.
+
 ## Presets: a layer's graph to reuse and share
 
 A preset is one `Layer` saved as its own file, `presets/<name>.layer.tsx`, so it can be imported into another
