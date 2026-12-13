@@ -941,6 +941,45 @@ pub enum Param {
     Arg(usize),
     /// colour keyframes: (time, premultiplied sRGB), blended in a straight line between them
     Colors(Vec<(f64, KeyColor)>),
+    /// path data with numbers worked out in it: `` d={`M${ax},${ay} Q${cx},${cy} ${bx},${by}`} ``
+    PathOf(Arc<PathOf>),
+    /// `side === "right" ? "#e53935" : accent`: one of two colours (each may be another choice), by a number not 0
+    ColorIf(Arc<(Program, Param, Param)>),
+}
+
+/// A template of path data: the text between the numbers, and each number's expression (one fewer).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PathOf {
+    parts: Vec<String>,
+    values: Vec<Program>,
+}
+
+impl PathOf {
+    fn map(&self, f: impl Fn(&Program) -> Program) -> Param {
+        Param::PathOf(Arc::new(PathOf {
+            parts: self.parts.clone(),
+            values: self.values.iter().map(f).collect(),
+        }))
+    }
+
+    fn still(&self) -> bool {
+        self.values
+            .iter()
+            .all(|p| !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u)
+    }
+
+    /// The path data at `at`, each number to a thousandth.
+    fn text(&self, at: &At) -> String {
+        let mut out = String::new();
+        for (n, part) in self.parts.iter().enumerate() {
+            out.push_str(part);
+            if let Some(p) = self.values.get(n) {
+                let v = p.run_unit(at.t, at.i, at.unit);
+                out.push_str(&fmt_num((v * 1000.0).round() / 1000.0));
+            }
+        }
+        out
+    }
 }
 
 /// A colour keyframe's value: premultiplied sRGB, or a colour token, read in the scheme and theme it is shown in.
@@ -984,7 +1023,26 @@ fn shown(css: &str) -> String {
         Some((light, _)) => light,
         None => css,
     };
+    if crate::paint::Gradient::is_gradient(css) {
+        return with_tokens(css, |name| {
+            tokens::resolve(name, scheme, theme).unwrap_or_else(|| "transparent".into())
+        });
+    }
     tokens::resolve(css, scheme, theme).unwrap_or_else(|| css.to_owned())
+}
+
+/// The text with each colour token in it (`{md.sys.color.primary}`) put as `f` gives it: a gradient's stops.
+fn with_tokens(css: &str, mut f: impl FnMut(&str) -> String) -> String {
+    let mut out = String::new();
+    let mut rest = css;
+    while let Some(a) = rest.find('{') {
+        let Some(b) = rest[a..].find('}') else { break };
+        out.push_str(&rest[..a]);
+        out.push_str(&f(&rest[a..a + b + 1]));
+        rest = &rest[a + b + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A parameter a component declares (`export const params = { size: { type: "number", default: 80, … } }`), as a
@@ -1069,6 +1127,20 @@ pub enum Expr {
     /// `num(values[j])`: a number from a list parameter's item (by the list's index and the item's), worked out when
     /// an instance fills the list in and the index is known
     TextAt(TextFn, usize, Box<Expr>),
+    /// `spanOf("line", "word").x` (y, w, h): a run of a text, its box on the line it starts on from the text box's
+    /// top left (a browser's `offsetLeft` … of an inline span); 0 when the text has no such run
+    Span(Arc<str>, SpanText, usize),
+}
+
+/// Which run of a text `spanOf` reads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SpanText {
+    /// each looked for after the one before; the last is the run
+    Found(Arc<[String]>),
+    /// a string parameter, by its index, until an instance fills it in
+    Arg(usize),
+    /// item i of a list parameter (by its index), each item before it looked for first
+    Item(usize, Box<Expr>),
 }
 
 /// Where a component's own `duration` and `start` are among an instance's values: its last two, after its parameters
@@ -1199,6 +1271,60 @@ fn laid_of(id: &str, field: usize) -> f64 {
     }
     MEASURING.set(depth);
     LAID.with(|m| m.borrow().get(id).map_or(0.0, |v| v[field]))
+}
+
+/// `spanOf`: of the text `id` (before \u{1} in `key`), the box of the last of the runs after it (each looked for
+/// after the one before), field x, y, w or h.
+fn span_of(key: &str, field: usize) -> f64 {
+    let (id, runs) = key.split_once('\u{1}').unwrap_or((key, ""));
+    let cx = CX.get();
+    let depth = MEASURING.get();
+    if cx.is_null() || depth > 16 {
+        return 0.0;
+    }
+    // SAFETY: as in `laid_of`
+    let cx = unsafe { &*(cx as *const Cx) };
+    fn find<'a>(n: &'a Node, id: &str) -> Option<&'a Node> {
+        if n.id == id {
+            return Some(n);
+        }
+        n.children.iter().find_map(|c| find(c, id))
+    }
+    let scopes: Vec<(*const Node, usize, At)> = SCOPE.with(|s| s.borrow().clone());
+    for &(ptr, len, at) in scopes.iter().rev() {
+        // SAFETY: as in `measure_of`
+        let siblings = unsafe { std::slice::from_raw_parts(ptr, len) };
+        let at = At {
+            dx: 0.0,
+            dy: 0.0,
+            cam: None,
+            cam_prev: None,
+            ..at
+        };
+        let Some((n, at)) = holder(siblings, id, at) else {
+            continue;
+        };
+        let Some(n) = find(n, id).filter(|n| n.kind == Kind::Text) else {
+            return 0.0;
+        };
+        MEASURING.set(depth + 1);
+        let item = n.text_item(n.place(at), at);
+        MEASURING.set(depth);
+        let Item::Text { text, .. } = &item else {
+            return 0.0;
+        };
+        let mut from = 0;
+        let mut run = None;
+        for w in list_items(runs).into_iter().filter(|w| !w.is_empty()) {
+            let Some(i) = text.get(from..).and_then(|rest| rest.find(w)) else {
+                return 0.0;
+            };
+            run = Some([from + i, from + i + w.len()]);
+            from += i + w.len();
+        }
+        return run.map_or(0.0, |r| cx.span_box(&item, r)[field]);
+    }
+    0.0
 }
 
 /// The element among `nodes` that is `id` or lays it out (the row or column it is directly in), at its own time.
@@ -1447,6 +1573,13 @@ pub enum Func {
     Hash,
     /// `seeded(seed, n)`: draw n (from 0) of mulberry32 seeded with `seed`, as the packs' `rng(seed)` gives in turn
     Seeded,
+    /// `atan2(y, x)`, `hypot(x, y)`, `round`, `ceil`, `tan`, `sign`: for a shape worked out from its parameters
+    Atan2,
+    Hypot,
+    Round,
+    Ceil,
+    Tan,
+    Sign,
 }
 
 /// name, function, how many arguments
@@ -1465,6 +1598,12 @@ const FUNCS: &[(&str, Func, usize)] = &[
     ("noise", Func::Noise, 2),
     ("hash", Func::Hash, 2),
     ("seeded", Func::Seeded, 2),
+    ("atan2", Func::Atan2, 2),
+    ("hypot", Func::Hypot, 2),
+    ("round", Func::Round, 1),
+    ("ceil", Func::Ceil, 1),
+    ("tan", Func::Tan, 1),
+    ("sign", Func::Sign, 1),
 ];
 
 /// An expression compiled to a stack program, as Blender's simple expressions are: no script runs, a frame evaluates
@@ -1512,6 +1651,8 @@ enum Inst {
     Loop(usize, Loop, bool, usize),
     /// pops a progress: an ease from the program's table of eases at it
     Ease(usize),
+    /// a run of a text's box (`Expr::Span`): its id and runs from the table of names, and which of x, y, w, h
+    Span(usize, usize),
 }
 
 impl Program {
@@ -1545,6 +1686,14 @@ impl Program {
                     code.push(Inst::Measure(tb.names.len(), *f));
                     tb.names.push(id.clone());
                 }
+                Expr::Span(id, SpanText::Found(runs), f) => {
+                    code.push(Inst::Span(tb.names.len(), *f));
+                    tb.names.push(Arc::from(format!(
+                        "{id}\u{1}{}",
+                        runs.join(&LIST_SEP.to_string())
+                    )));
+                }
+                Expr::Span(..) => code.push(Inst::Num(0.0)),
                 Expr::Num(n) => code.push(Inst::Num(*n)),
                 Expr::T => code.push(Inst::T),
                 Expr::I => code.push(Inst::I),
@@ -1593,7 +1742,11 @@ impl Program {
             uses_arg: e.has(&|x| {
                 matches!(
                     x,
-                    Expr::Arg(_) | Expr::Text(..) | Expr::Sum(..) | Expr::TextAt(..)
+                    Expr::Arg(_)
+                        | Expr::Text(..)
+                        | Expr::Sum(..)
+                        | Expr::TextAt(..)
+                        | Expr::Span(_, SpanText::Arg(_) | SpanText::Item(..), _)
                 )
             }),
             expr: written,
@@ -1608,6 +1761,7 @@ impl Program {
                         Inst::Keys(_)
                             | Inst::Size(..)
                             | Inst::Measure(..)
+                            | Inst::Span(..)
                             | Inst::KeysAt(_)
                             | Inst::Loop(..)
                     )
@@ -1635,6 +1789,7 @@ impl Program {
                 Inst::Keys(k) => st.push(sample_keys(&self.keys[k], t)),
                 Inst::Size(k, f) => st.push(laid_of(&self.names[k], f)),
                 Inst::Measure(k, f) => st.push(measure_of(&self.names[k], f)),
+                Inst::Span(k, f) => st.push(span_of(&self.names[k], f)),
                 Inst::KeysAt(k) => {
                     let at = st.pop().unwrap_or(0.0);
                     st.push(value_at(&self.keys[k], at));
@@ -1732,6 +1887,21 @@ fn call(f: Func, a: &[f64]) -> f64 {
         Func::Min => a[0].min(a[1]),
         Func::Max => a[0].max(a[1]),
         Func::Floor => a[0].floor(),
+        Func::Atan2 => a[0].atan2(a[1]),
+        Func::Hypot => a[0].hypot(a[1]),
+        // as JavaScript's Math.round: halves go up
+        Func::Round => (a[0] + 0.5).floor(),
+        Func::Ceil => a[0].ceil(),
+        Func::Tan => a[0].tan(),
+        Func::Sign => {
+            if a[0] > 0.0 {
+                1.0
+            } else if a[0] < 0.0 {
+                -1.0
+            } else {
+                0.0
+            }
+        }
         Func::Pow => a[0].powf(a[1]),
         Func::Sqrt => a[0].sqrt(),
         Func::Clamp => a[0].clamp(a[1].min(a[2]), a[2].max(a[1])),
@@ -1796,7 +1966,8 @@ impl Expr {
                 Expr::KeysAt(_, a)
                 | Expr::Ease(_, a)
                 | Expr::Sum(_, _, a)
-                | Expr::TextAt(_, _, a) => a.has(f),
+                | Expr::TextAt(_, _, a)
+                | Expr::Span(_, SpanText::Item(_, a), _) => a.has(f),
                 _ => false,
             }
     }
@@ -1853,6 +2024,27 @@ impl Expr {
             // the instance's own element: its id under the instance's
             Expr::Size(id, f) => Expr::Size(Arc::from(format!("{prefix}/{id}")), *f),
             Expr::Measure(id, f) => Expr::Measure(Arc::from(format!("{prefix}/{id}")), *f),
+            Expr::Span(id, run, f) => {
+                let run = match run {
+                    SpanText::Arg(k) => {
+                        SpanText::Found(Arc::from([texts.get(*k).cloned().unwrap_or_default()]))
+                    }
+                    SpanText::Item(k, at) => {
+                        let list = list_items(texts.get(*k).map_or("", String::as_str));
+                        match at.fill(args, texts, prefix).fold() {
+                            Expr::Num(n) if n >= 0.0 && (n as usize) < list.len() => {
+                                SpanText::Found(
+                                    list[..=n as usize].iter().map(|s| s.to_string()).collect(),
+                                )
+                            }
+                            Expr::Num(_) => SpanText::Found(Arc::from([])),
+                            at => SpanText::Item(*k, Box::new(at)),
+                        }
+                    }
+                    found => found.clone(),
+                };
+                Expr::Span(Arc::from(format!("{prefix}/{id}")), run, *f)
+            }
             e => e.clone(),
         }
     }
@@ -1864,6 +2056,18 @@ impl Expr {
         match self {
             Expr::Size(id, f) if own(id) => Expr::Size(Arc::from(format!("{id}-{n}")), *f),
             Expr::Measure(id, f) if own(id) => Expr::Measure(Arc::from(format!("{id}-{n}")), *f),
+            Expr::Span(id, run, f) => Expr::Span(
+                if own(id) {
+                    Arc::from(format!("{id}-{n}"))
+                } else {
+                    id.clone()
+                },
+                match run {
+                    SpanText::Item(k, a) => SpanText::Item(*k, go(a)),
+                    run => run.clone(),
+                },
+                *f,
+            ),
             Expr::Neg(a) => Expr::Neg(go(a)),
             Expr::Bin(op, a, b) => Expr::Bin(*op, go(a), go(b)),
             Expr::Call(f, xs) => Expr::Call(*f, xs.iter().map(|a| a.copy_ids(own, n)).collect()),
@@ -1917,6 +2121,11 @@ impl Expr {
             Expr::Keys(k) => sample_keys(k, t),
             Expr::Size(id, f) => laid_of(id, *f),
             Expr::Measure(id, f) => measure_of(id, *f),
+            Expr::Span(id, SpanText::Found(runs), f) => span_of(
+                &format!("{id}\u{1}{}", runs.join(&LIST_SEP.to_string())),
+                *f,
+            ),
+            Expr::Span(..) => 0.0,
             Expr::KeysAt(k, a) => value_at(k, a.eval(t)),
             Expr::Loop(k, how, true, n) => loop_out(k, *how, *n, t),
             Expr::Loop(k, how, false, n) => loop_in(k, *how, *n, t),
@@ -1996,6 +2205,9 @@ struct Spec {
     keys: bool,
     range: Option<(f64, f64)>,
 }
+
+/// What a component's own `const` is lowered as: a number, which may change over time
+const COMPONENT_CONST: Spec = p("const", Type::Number, true, None);
 
 const fn p(name: &'static str, ty: Type, keys: bool, range: Option<(f64, f64)>) -> Spec {
     Spec {
@@ -2637,7 +2849,8 @@ fn compile_file(
                         _ => None,
                     })
                 });
-                c.component(params, body, f.span);
+                let consts = f.body.as_ref().map_or(&[][..], |b| &b.statements[..]);
+                c.component(params, consts, body, f.span);
             }
             Some(d) => match d.as_expression().map(unparen) {
                 Some(Expression::JSXElement(e)) => {
@@ -2655,7 +2868,11 @@ fn compile_file(
                             })
                         })
                     });
-                    c.component(params, body, f.span);
+                    let consts = f
+                        .body
+                        .as_function_body()
+                        .map_or(&[][..], |b| &b.statements[..]);
+                    c.component(params, consts, body, f.span);
                 }
                 Some(other) => c.error(
                     "not-composition",
@@ -2912,10 +3129,34 @@ impl Compiler<'_, '_> {
     }
 
     /// A component file: `export const params = {…}` and `export default (props) => (<Group …>…</Group>)`.
-    fn component(&mut self, params: Option<&Expression>, body: Option<&Expression>, span: Span) {
+    fn component(
+        &mut self,
+        params: Option<&Expression>,
+        consts: &[Statement],
+        body: Option<&Expression>,
+        span: Span,
+    ) {
         self.in_component = true;
         if let Some(p) = params {
             self.scope = self.params(p);
+        }
+        // `const mid = (ax + bx) / 2;` before the return: a number worked out from the parameters, for any value
+        // below to name
+        for st in consts {
+            let Statement::VariableDeclaration(v) = st else {
+                continue;
+            };
+            if v.kind != VariableDeclarationKind::Const {
+                continue;
+            }
+            for d in &v.declarations {
+                let (BindingPattern::BindingIdentifier(name), Some(init)) = (&d.id, &d.init) else {
+                    continue;
+                };
+                if let Some(e) = self.lower(unparen(init), &COMPONENT_CONST, "component") {
+                    self.locals.push((name.name.to_string(), e));
+                }
+            }
         }
         let Some(Expression::JSXElement(root)) = body else {
             self.error(
@@ -4048,7 +4289,16 @@ impl Compiler<'_, '_> {
                 None
             }
             Type::Color if spec.name == "fill" && crate::paint::Gradient::is_gradient(v) => {
-                match crate::paint::Gradient::parse(v) {
+                // a stop may be a colour token: checked, and read as a colour where it stands
+                let mut ok = true;
+                let plain = with_tokens(v, |name| {
+                    ok &= self.color_token(name, span, spec, el).is_some();
+                    "#000".into()
+                });
+                if !ok {
+                    return None;
+                }
+                match crate::paint::Gradient::parse(&plain) {
                     Ok(_) => Some(Param::Fixed(Value::Str(v.to_owned()))),
                     Err(e) => {
                         self.error("bad-gradient", &format!("`{v}`: {e}"), span, Some(el), Some(spec.name), Some("as CSS writes one: linear-gradient(135deg, #b0bff4, #4e5f99 80%) or radial-gradient(circle at 30% 20%, white, transparent 70%)".into()));
@@ -4235,6 +4485,77 @@ impl Compiler<'_, '_> {
         match x {
             Expression::StringLiteral(s) => {
                 self.string(s.value.as_str().unwrap_or(""), s.span, spec, el, path)
+            }
+            // a colour picked over time: `t => (t < 1 ? "#fff" : accent)`
+            Expression::ArrowFunctionExpression(f)
+                if spec.ty == Type::Color
+                    && f.params.items.len() == 1
+                    && matches!(&f.params.items[0].pattern, BindingPattern::BindingIdentifier(b) if b.name == "t")
+                    && matches!(
+                        f.body.as_expression().map(unparen),
+                        Some(Expression::ConditionalExpression(_))
+                    ) =>
+            {
+                self.expr(unparen(f.body.as_expression()?), spec, el, path)
+            }
+            // one of two colours, by a condition
+            Expression::ConditionalExpression(c) if spec.ty == Type::Color => {
+                let test = Program::new(&self.lower(unparen(&c.test), spec, el)?);
+                let before = self.out.editable.len();
+                let a = self.expr(unparen(&c.consequent), spec, el, path);
+                let b = self.expr(unparen(&c.alternate), spec, el, path);
+                self.out.editable.truncate(before);
+                let (a, b) = (a?, b?);
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: c.span.start,
+                    end: c.span.end,
+                    computed: true,
+                });
+                Some(Param::ColorIf(Arc::new((test, a, b))))
+            }
+            // path data with numbers worked out in it
+            Expression::TemplateLiteral(tl)
+                if spec.ty == Type::PathData && !tl.expressions.is_empty() =>
+            {
+                let parts: Vec<String> = tl
+                    .quasis
+                    .iter()
+                    .map(|q| {
+                        q.value
+                            .cooked
+                            .as_ref()
+                            .and_then(|c| c.as_str())
+                            .map_or_else(|| q.value.raw.to_string(), str::to_owned)
+                    })
+                    .collect();
+                let mut values = vec![];
+                for e in &tl.expressions {
+                    values.push(Program::new(&self.lower(unparen(e), spec, el)?));
+                }
+                // the text around the numbers must read as path data with any numbers in their places
+                let probe: String = parts.join("0");
+                if let Err(e) = BezPath::from_svg(&probe) {
+                    self.error(
+                        "bad-path",
+                        &format!(
+                            "`{}` is not SVG path data with numbers put in it: {e}",
+                            spec.name
+                        ),
+                        tl.span,
+                        Some(el),
+                        Some(spec.name),
+                        Some("d={`M ${ax} ${ay} Q ${cx} ${cy} ${bx} ${by}`}".into()),
+                    );
+                    return None;
+                }
+                self.out.editable.push(Editable {
+                    path: path.into(),
+                    start: tl.span.start,
+                    end: tl.span.end,
+                    computed: true,
+                });
+                Some(Param::PathOf(Arc::new(PathOf { parts, values })))
             }
             // a long string over lines, as a shader's source: a template with nothing put in it
             Expression::TemplateLiteral(tl)
@@ -4893,6 +5214,55 @@ impl Compiler<'_, '_> {
                     );
                 };
                 Some(Expr::Measure(id, f))
+            }
+            // spanOf("line", "word").x: a run of a text's box (x, y, w, h)
+            Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "spanOf")) =>
+            {
+                let Expression::CallExpression(c) = &m.object else {
+                    unreachable!()
+                };
+                let shape = "`spanOf` takes a text's id and a run of it: `spanOf(\"line\", \"word\").x`, `spanOf(\"line\", word)` (a string parameter) or `spanOf(\"line\", marks, i)` (item i of a list, each item before it looked for first)";
+                let args: Vec<&Expression> = c
+                    .arguments
+                    .iter()
+                    .filter_map(|a| a.as_expression().map(unparen))
+                    .collect();
+                let param = |c: &Self, x: &Expression, ty: Type| match x {
+                    Expression::Identifier(o) => c
+                        .scope
+                        .iter()
+                        .position(|d| d.name == o.name.as_str() && d.ty == ty),
+                    _ => None,
+                };
+                let (id, run) = match args[..] {
+                    [Expression::StringLiteral(id), Expression::StringLiteral(w)] => (
+                        id,
+                        SpanText::Found(Arc::from([w.value.as_str().unwrap_or("").to_owned()])),
+                    ),
+                    [Expression::StringLiteral(id), w]
+                        if param(self, w, Type::String).is_some() =>
+                    {
+                        (id, SpanText::Arg(param(self, w, Type::String).unwrap()))
+                    }
+                    [Expression::StringLiteral(id), list, i]
+                        if param(self, list, Type::List).is_some() =>
+                    {
+                        let k = param(self, list, Type::List).unwrap();
+                        (id, SpanText::Item(k, Box::new(self.lower(i, spec, el)?)))
+                    }
+                    _ => return bad(self, shape, c.span, None),
+                };
+                let Some(f) = ["x", "y", "w", "h"]
+                    .iter()
+                    .position(|k| *k == m.property.name.as_str())
+                else {
+                    return bad(self, "`spanOf(…)` has x, y, w and h", m.property.span, None);
+                };
+                Some(Expr::Span(
+                    Arc::from(id.value.as_str().unwrap_or("")),
+                    run,
+                    f,
+                ))
             }
             // size("id").w: an element's laid-out size (w, h) or where its row lays it (x, y)
             Expression::StaticMemberExpression(m) if matches!(&m.object, Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(f) if f.name == "size")) =>
@@ -6204,9 +6574,16 @@ impl Comp {
         any(&self.nodes)
     }
 
-    pub fn frame_with(&self, t: f64, measure: &mut dyn FnMut(&Item) -> [f64; 2]) -> Frame {
+    pub fn frame_with(
+        &self,
+        t: f64,
+        measure: &mut dyn FnMut(&Item, Option<[usize; 2]>) -> [f64; 4],
+    ) -> Frame {
         let cell = std::cell::RefCell::new(measure);
-        self.sampled(t, Some(&|item: &Item| (cell.borrow_mut())(item)))
+        self.sampled(
+            t,
+            Some(&|item: &Item, run: Option<[usize; 2]>| (cell.borrow_mut())(item, run)),
+        )
     }
 
     /// Where the elements named are drawn at `t` (core/preview-boxes.ts `boxes`); one not drawn is left out.
@@ -6272,7 +6649,9 @@ impl Comp {
 }
 
 /// How a text's laid-out size is measured.
-pub type Measure<'a> = dyn Fn(&Item) -> [f64; 2] + 'a;
+/// With a run of its text (bytes from, to): that run's box on the line it starts on, [x, y, w, h] from the text box's
+/// top left; without, [w, h, 0, 0].
+pub type Measure<'a> = dyn Fn(&Item, Option<[usize; 2]>) -> [f64; 4] + 'a;
 
 /// What sampling a frame reads besides time: the path cache, and how a text is measured.
 struct Cx<'a> {
@@ -6285,7 +6664,8 @@ impl Cx<'_> {
     /// character an em wide, any other 0.55 em; lines 1.15 em).
     fn text_size(&self, item: &Item) -> [f64; 2] {
         if let Some(m) = self.measure {
-            return m(item);
+            let [w, h, ..] = m(item, None);
+            return [w, h];
         }
         let Item::Text { text, size, w, .. } = item else {
             return [0.0, 0.0];
@@ -6301,6 +6681,30 @@ impl Cx<'_> {
             .fold(0.0, f64::max)
             * size;
         [w.unwrap_or(width), lines.count() as f64 * size * 1.15]
+    }
+
+    /// A run of a text's box ([`Measure`]): by the painter, otherwise estimated as `text_size` does, on one line.
+    fn span_box(&self, item: &Item, run: [usize; 2]) -> [f64; 4] {
+        if let Some(m) = self.measure {
+            return m(item, Some(run));
+        }
+        let Item::Text { text, size, .. } = item else {
+            return [0.0; 4];
+        };
+        let em = |s: &str| {
+            s.chars()
+                .map(|c| if (c as u32) >= 0x2e80 { 1.0 } else { 0.55 })
+                .sum::<f64>()
+                * size
+        };
+        let line_start = text[..run[0]].rfind('\n').map_or(0, |i| i + 1);
+        let row = text[..run[0]].matches('\n').count() as f64;
+        [
+            em(&text[line_start..run[0]]),
+            row * size * 1.15,
+            em(&text[run[0]..run[1]]),
+            size * 1.15,
+        ]
     }
 }
 
@@ -6549,35 +6953,64 @@ impl Node {
             props: self
                 .props
                 .iter()
-                .map(|(k, v)| {
-                    let v = match v {
-                        Param::Expr(p)
-                            if p.uses_arg
-                                || p.expr
-                                    .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..))) =>
-                        {
-                            Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
-                        }
-                        Param::Arg(i) => {
-                            let v = texts.get(*i).cloned().unwrap_or_default();
-                            let path = specs(Some(self.kind))
-                                .iter()
-                                .any(|s| s.name == *k && s.ty == Type::PathData);
-                            match path.then(|| BezPath::from_svg(&v)) {
-                                Some(Ok(p)) => Param::Fixed(Value::Path(Arc::new(p), path_key(&v))),
-                                Some(Err(_)) => Param::Fixed(Value::Path(
-                                    Arc::new(BezPath::new()),
-                                    path_key(""),
-                                )),
-                                None => Param::Fixed(Value::Str(v)),
-                            }
-                        }
-                        v => v.clone(),
-                    };
-                    (*k, v)
-                })
+                .map(|(k, v)| (*k, self.filled_param(k, v, prefix, nums, texts)))
                 .collect(),
             children: Node::filled_all(&self.children, prefix, nums, texts),
+        }
+    }
+
+    /// One of its values in an instance: each parameter it names given the instance's value.
+    fn filled_param(
+        &self,
+        k: &str,
+        v: &Param,
+        prefix: &str,
+        nums: &[Expr],
+        texts: &[String],
+    ) -> Param {
+        match v {
+            Param::Expr(p)
+                if p.uses_arg
+                    || p.expr.has(&|x| {
+                        matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..))
+                    }) =>
+            {
+                Param::Expr(Program::new(&p.expr.fill(nums, texts, prefix)))
+            }
+            Param::PathOf(f) => f.map(|p| Program::new(&p.expr.fill(nums, texts, prefix))),
+            Param::Arg(i) => {
+                let v = texts.get(*i).cloned().unwrap_or_default();
+                let path = specs(Some(self.kind))
+                    .iter()
+                    .any(|s| s.name == k && s.ty == Type::PathData);
+                match path.then(|| BezPath::from_svg(&v)) {
+                    Some(Ok(p)) => Param::Fixed(Value::Path(Arc::new(p), path_key(&v))),
+                    Some(Err(_)) => {
+                        Param::Fixed(Value::Path(Arc::new(BezPath::new()), path_key("")))
+                    }
+                    None => Param::Fixed(Value::Str(v)),
+                }
+            }
+            Param::ColorIf(c) => {
+                let (test, a, b) = &**c;
+                let test = Program::new(&test.expr.fill(nums, texts, prefix));
+                let a = self.filled_param(k, a, prefix, nums, texts);
+                let b = self.filled_param(k, b, prefix, nums, texts);
+                // known in the instance: the colour it picks
+                if !test.uses_t
+                    && !test.uses_i
+                    && !test.uses_arg
+                    && !test.uses_u
+                    && !test
+                        .expr
+                        .has(&|x| matches!(x, Expr::Size(..) | Expr::Measure(..) | Expr::Span(..)))
+                {
+                    if test.run(0.0, 0.0) != 0.0 { a } else { b }
+                } else {
+                    Param::ColorIf(Arc::new((test, a, b)))
+                }
+            }
+            v => v.clone(),
         }
     }
 
@@ -6627,6 +7060,9 @@ impl Node {
                     let v = match v {
                         Param::Expr(p) => {
                             Param::Expr(Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
+                        }
+                        Param::PathOf(f) => {
+                            f.map(|p| Program::new(&p.expr.copy_ids(&|id| own.contains(id), n)))
                         }
                         v => v.clone(),
                     };
@@ -7103,7 +7539,16 @@ impl Node {
 
     /// a colour at `t`: as written, or between two colour keys
     fn color(&self, k: &str, t: At) -> Option<String> {
-        match self.prop(k) {
+        self.color_of(self.prop(k), t)
+    }
+
+    fn color_of(&self, p: Option<&Param>, t: At) -> Option<String> {
+        match p {
+            Some(Param::ColorIf(c)) => {
+                let (test, a, b) = &**c;
+                let pick = test.run_unit(t.t, t.i, t.unit) != 0.0;
+                self.color_of(Some(if pick { a } else { b }), t)
+            }
             Some(Param::Colors(keys)) => {
                 let i = keys.iter().rposition(|(at, _)| *at <= t.t);
                 let c = match i {
@@ -7246,6 +7691,8 @@ impl Node {
             match p {
                 Param::Fixed(_) | Param::Colors(_) => true,
                 Param::Expr(p) => !p.uses_t && !p.uses_i && !p.uses_arg && !p.uses_u,
+                Param::PathOf(f) => f.still(),
+                Param::ColorIf(_) => true,
                 Param::Keys(_) | Param::Path(_) | Param::Arg(_) => false,
             }
         }
@@ -7264,6 +7711,14 @@ impl Node {
         let base = match self.kind {
             Kind::Path => match self.prop("d") {
                 Some(Param::Fixed(Value::Path(p, k))) => (p.clone(), *k),
+                Some(Param::PathOf(f)) => {
+                    let d = f.text(&t);
+                    let k = path_key(&d);
+                    (
+                        paths.get(k, || BezPath::from_svg(&d).unwrap_or_default()),
+                        k,
+                    )
+                }
                 // a line through points, flat: their x and y
                 _ if self.points().is_some() => {
                     let pts = self.points().unwrap();
@@ -10061,6 +10516,178 @@ export default (
             other => panic!("path data, not {other:?}"),
         };
         assert_eq!((width(0), width(1)), (10.0, 40.0));
+    }
+
+    #[test]
+    fn a_colour_is_picked_by_a_condition_and_a_gradient_takes_colour_tokens() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "badge.tsx",
+                r##"export const params = { level: { type: "string", default: "ok" }, accent: { type: "color", default: "#00ff00" } };
+export default () => (
+  <Group id="g">
+    <Rect id="r" w={10} h={10} fill={level === "error" ? "#ff0000" : level === "warn" ? "{md.sys.color.primary}" : accent} />
+    <Rect id="blink" w={10} h={10} fill={(t) => (t < 0.5 ? 1 : 0) ? "#ffffff" : accent} />
+  </Group>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Badge from "./badge.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Badge id="a" />
+    <Badge id="b" level="error" />
+    <Badge id="c" level="warn" accent="#0000ff" />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let fill = |i: usize, n: usize| {
+            comp.nodes[i].children[0].children[n]
+                .props
+                .get("fill")
+                .cloned()
+        };
+        let str_of = |p: Option<Param>| match p {
+            Some(Param::Fixed(Value::Str(s))) => s,
+            other => panic!("a colour picked in the instance, not {other:?}"),
+        };
+        assert_eq!(str_of(fill(0, 0)), "#00ff00");
+        assert_eq!(str_of(fill(1, 0)), "#ff0000");
+        assert_eq!(str_of(fill(2, 0)), "{md.sys.color.primary}");
+        let g = compile_files("g.tsx", &|_| {
+            Some(r##"export default (<Composition id="t" width={10} height={10} fps={10} duration={1}><Rect id="r" w={10} h={10} fill="linear-gradient(90deg, {md.sys.color.primary}, transparent 80%)" /></Composition>);"##.into())
+        });
+        assert_eq!(g.errors(), 0, "{:#?}", g.diagnostics);
+        let shown = g.comp.unwrap().nodes[0]
+            .color("fill", At::from(0.0))
+            .unwrap();
+        assert!(
+            shown.starts_with("linear-gradient(90deg, #") && !shown.contains('{'),
+            "{shown}"
+        );
+        assert!(crate::paint::Gradient::parse(&shown).is_ok());
+        let bad = compile_files("g.tsx", &|_| {
+            Some(r##"export default (<Composition id="t" width={10} height={10} fps={10} duration={1}><Rect id="r" w={10} h={10} fill="linear-gradient({md.sys.color.nope}, white)" /></Composition>);"##.into())
+        });
+        assert!(bad.errors() > 0);
+        // over time: picked as each frame is drawn
+        let blink = &comp.nodes[2].children[0].children[1];
+        assert!(matches!(blink.props.get("fill"), Some(Param::ColorIf(_))));
+        assert_eq!(
+            blink.color("fill", At::from(0.2)).as_deref(),
+            Some("#ffffff")
+        );
+        assert_eq!(
+            blink.color("fill", At::from(0.8)).as_deref(),
+            Some("#0000ff")
+        );
+    }
+
+    #[test]
+    fn span_of_reads_a_run_of_a_texts_box() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "marker.tsx",
+                r##"export const params = { text: { type: "string", default: "" }, marks: { type: "list", default: [] } };
+export default () => (
+  <Group id="g">
+    <Text id="line" text={text} size={20} />
+    {marks.map((m, i) => (
+      <Rect id="hl" x={(t) => spanOf("line", marks, i).x} y={(t) => spanOf("line", marks, i).y} w={(t) => spanOf("line", m).w} h={(t) => spanOf("line", marks, i).h} fill="#000" />
+    ))}
+  </Group>
+);"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Marker from "./marker.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Marker id="a" text={"ab ab\ncd"} marks={["ab", "ab", "cd", "zz"]} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let boxes: Vec<[f64; 4]> = comp
+            .frame(0.0)
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Box { place, w, h, .. } => Some([place.x, place.y, *w, *h]),
+                _ => None,
+            })
+            .collect();
+        // estimated without a painter: 0.55em a letter, lines 1.15em; the second "ab" after the first, "cd" on line 2,
+        // and nothing for a run the text does not have
+        let r = |v: f64| (v * 1000.0).round() / 1000.0;
+        let got: Vec<[f64; 4]> = boxes.iter().map(|b| b.map(r)).collect();
+        assert_eq!(
+            got,
+            [
+                [0.0, 0.0, 22.0, 23.0],
+                [33.0, 0.0, 22.0, 23.0],
+                [0.0, 23.0, 22.0, 23.0],
+                [0.0, 0.0, 0.0, 0.0],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_is_worked_out_from_parameters_and_the_components_consts() {
+        let files: HashMap<&str, &str> = HashMap::from([
+            (
+                "arrow.tsx",
+                r##"export const params = { tx: { type: "number", default: 100 }, ty: { type: "number", default: 0 }, bend: { type: "number", default: 0 } };
+export default function Arrow() {
+  const len = hypot(tx, ty);
+  const cx = tx / 2 - (ty / len) * bend * len * 0.35;
+  const cy = ty / 2 + (tx / len) * bend * len * 0.35;
+  return <Path id="p" d={`M0,0 Q${cx},${cy} ${tx},${ty}`} stroke="#000" />;
+}"##,
+            ),
+            (
+                "main.tsx",
+                r##"import Arrow from "./arrow.tsx";
+export default (
+  <Composition id="t" width={400} height={400} fps={10} duration={1}>
+    <Arrow id="a" />
+    <Arrow id="b" tx={0} ty={300} bend={0.5} />
+  </Composition>
+);"##,
+            ),
+        ]);
+        let read = |p: &str| files.get(p).map(|s| s.to_string());
+        let out = compile_files("main.tsx", &read);
+        assert_eq!(out.errors(), 0, "{:#?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        let d = |i: usize| match comp.nodes[i].children[0].props.get("d") {
+            Some(Param::PathOf(f)) => f.text(&At::from(0.0)),
+            other => panic!("path data worked out, not {other:?}"),
+        };
+        assert_eq!(d(0), "M0,0 Q50,0 100,0");
+        // bent left of its way down by 0.35 of half its length
+        assert_eq!(d(1), "M0,0 Q-52.5,150 0,300");
+        assert!((call(Func::Atan2, &[1.0, 0.0]) - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        assert_eq!(call(Func::Round, &[-2.5]), -2.0);
+
+        let bad = compile_files("bad.tsx", &|_| {
+            Some(r##"export default (<Composition id="t" width={10} height={10} fps={10} duration={1}><Path id="p" d={`M0,0 W${1} 2`} /></Composition>);"##.into())
+        });
+        assert!(
+            bad.diagnostics.iter().any(|d| d.code == "bad-path"),
+            "{:#?}",
+            bad.diagnostics
+        );
     }
 
     #[test]
