@@ -18,6 +18,7 @@ import {
 import { tsxSetParam, tsxSetProps } from './tsx-elements.ts';
 import { tsxEditElements } from './tsx-edit-elements.ts';
 import { tsxAddElements } from './tsx-add.ts';
+import { tsxNestElements } from './tsx-nest.ts';
 import { tsxGroupElements, tsxMoveElement, tsxSetKeyframe, tsxUngroupElements } from './tsx-arrange.ts';
 
 type Route<N extends RpcName> = {
@@ -52,6 +53,7 @@ const ROUTES: Routes = {
   set_param: { run: tsxSetParam },
   edit_elements: { run: tsxEditElements },
   group_elements: { run: tsxGroupElements },
+  nest_elements: { run: tsxNestElements },
   ungroup_elements: { run: tsxUngroupElements },
 };
 
