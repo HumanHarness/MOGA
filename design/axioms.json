@@ -55,6 +55,7 @@
         "core/props.ts",
         "core/params.ts",
         "core/shapes.ts",
+        "core/sample-points.ts",
         "core/sampler.ts",
         "core/fit-keys.ts",
         "core/grade.ts",
@@ -173,7 +174,7 @@
         {
           "id": "FR1.1",
           "fr": "Place elements on a timeline and change them over time.",
-          "dp": "DP1.1 Scenes, layers and keyframe segments."
+          "dp": "DP1.1 Scenes, layers and keyframe segments. A shape outline or a mesh supplies repeatable positions for elements and their keyframes."
         },
         {
           "id": "FR1.2",

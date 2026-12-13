@@ -20,6 +20,7 @@ import {
   withoutStop,
   type Stop,
 } from '../../core/params.ts';
+import { samplePoints } from '../../core/sample-points.ts';
 import { mixValue } from '../../core/core.ts';
 import { runScript } from '../script.ts';
 import { fitParam } from './fit-param.ts';
@@ -532,6 +533,36 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         }
       });
     },
+  },
+  {
+    name: 'sample_points',
+    fr: 'FR1',
+    description:
+      'Scatter repeatable positions for element keyframes on a shape outline by length or on a mesh by area. Returns points [{index, part, x, y, z}]. Match index across two calls to move the same elements. Part is the zero-based segment or triangle in source order. No project changes.',
+    input: {
+      type: 'object',
+      required: ['kind', 'source', 'count'],
+      properties: {
+        kind: { type: 'string', enum: ['path', 'obj'], description: 'Sample a shape outline or triangle faces.' },
+        source: {
+          type: 'string',
+          maxLength: 1048576,
+          description:
+            'Inline text. path: one M, explicit L segments and optional final Z, space-separated coordinates. obj: v x y z and triangular faces. Materials, normals and UVs ignored.',
+        },
+        count: { type: 'integer', minimum: 1, maximum: 10000, description: 'Points in this call. Use offset for a small page.' },
+        offset: { type: 'integer', minimum: 0, maximum: 2147483647, default: 0, description: 'First point index.' },
+        seed: { type: 'integer', minimum: 0, maximum: 4294967295, default: 0, description: 'Keep this and the source fixed to revisit the same positions.' },
+        matrix: {
+          type: 'array',
+          minItems: 12,
+          maxItems: 12,
+          items: { type: 'number' },
+          description: 'Row-major 3 × 4 affine transform after sampling. Defaults to identity.',
+        },
+      },
+    },
+    run: (_ctx, i) => ({ points: samplePoints(i.kind, i.source, i.count, i.seed, i.offset, i.matrix) }),
   },
   {
     name: 'stagger_layers',

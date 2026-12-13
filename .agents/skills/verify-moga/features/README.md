@@ -15,6 +15,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Kinetic type: headline effects, typewriter, decode, word swap, keyword captions (@moga/kinetic-type) | CLI, HTTP, MCP | no | [kinetic-type.md](kinetic-type.md) |
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
 | Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
+| Sampling element positions on a shape outline or a mesh | CLI, HTTP, MCP | no | [sample-points.md](sample-points.md) |
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
 | Project packages: a whole project in the market (kind project), published, found and opened as a new project | CLI, HTTP, MCP | no | [project-packages.md](project-packages.md) |

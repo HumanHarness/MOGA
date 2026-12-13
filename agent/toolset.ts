@@ -142,6 +142,7 @@ export const AREAS: [string, string[]][] = [
       'ungroup_elements',
       'set_group',
       'paste_elements',
+      'sample_points',
       'add_elements',
       'transform_elements',
       'slip_elements',
