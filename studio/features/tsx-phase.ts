@@ -1,0 +1,129 @@
+// A composition in TSX open in a tab, as one explicit state machine (docs/decisions/nodes.md TB7; formal/tsx-open models
+// it): what the tab column shows of the file (reading, ready, writing, failed) and why, and every edit of a layer's nodes
+// sent in order, each ending written or refused with why, never dropped. One request is in flight at a time (a read or
+// an edit): a read asked for meanwhile is owed and sent after it, so a file from before a write is never taken after it;
+// each request carries its number, and an answer to one no longer in flight (a closed tab's) is dropped. `revision` goes up only when the file's text changed, after it
+// was written: the preview reloads on it (studio/features/tsx-open.ts gives it as tsxOpen). Pure: `step` answers the next
+// state and what to send; tsx-open.ts sends it.
+import type { NodeEdit } from '../../core/node-edits.ts';
+import type { TsxTree } from '../../core/tsx-tree.ts';
+
+/** One edit of one layer's nodes, as write_tsx_nodes takes it. */
+export type LayerEdit = { layer: string; edit: NodeEdit };
+
+export type TsxState = {
+  /** The file, compositions/….tsx, or null with no TSX tab in front. */
+  path: string | null;
+  /** closed: no file; reading: asked, no answer yet; ready: the tree is the file's; failed: the file could not be read
+   * (why). Writing is ready with an edit in flight. */
+  phase: 'closed' | 'reading' | 'ready' | 'failed';
+  tree: TsxTree | null;
+  text: string | null;
+  /** Goes up by one each time the text taken changes. */
+  revision: number;
+  /** Why the file could not be read (phase failed). */
+  why: string | null;
+  /** The one request sent and not answered yet: a read, or an edit. Only one is ever in flight, so answers come back in
+   * the order they were asked and an older file never replaces a newer one. */
+  flight: { n: number; read: true } | (LayerEdit & { n: number; read?: false }) | null;
+  /** Edits made while a request was in flight, sent after it in order. */
+  queue: LayerEdit[];
+  /** The file may have changed while a request was in flight: read it once that is answered. */
+  owed: boolean;
+  /** Why the last edit was refused, until the next edit is made. */
+  refused: string | null;
+  /** The number of the last request sent. */
+  asked: number;
+};
+
+export type TsxEvent =
+  | { type: 'open'; path: string }
+  | { type: 'close' }
+  /** The file may have changed (live sync, an agent, the history): read it again. */
+  | { type: 'reread' }
+  | { type: 'read'; n: number; tree: TsxTree; text: string }
+  | { type: 'unread'; n: number; why: string }
+  | { type: 'edit'; edit: LayerEdit }
+  | { type: 'written'; n: number; tree: TsxTree; text: string }
+  | { type: 'refused'; n: number; why: string };
+
+/** What to send: a read of the file, or an edit, each with its number. */
+export type TsxSend = { type: 'read'; n: number; path: string } | { type: 'write'; n: number; path: string; edit: LayerEdit };
+
+export const CLOSED: TsxState = {
+  path: null,
+  phase: 'closed',
+  tree: null,
+  text: null,
+  revision: 0,
+  why: null,
+  flight: null,
+  queue: [],
+  owed: false,
+  refused: null,
+  asked: 0,
+};
+
+/** What the tab column says the file is doing. */
+export const shownPhase = (s: TsxState): 'closed' | 'reading' | 'ready' | 'writing' | 'failed' =>
+  s.phase === 'ready' && (s.queue.length || (s.flight && !s.flight.read)) ? 'writing' : s.phase;
+
+/** The text and tree taken from an answer: the revision goes up when the text is not the one held. */
+const took = (s: TsxState, tree: TsxTree, text: string): TsxState => ({
+  ...s,
+  tree,
+  text,
+  phase: 'ready',
+  why: null,
+  revision: text === s.text ? s.revision : s.revision + 1,
+});
+
+/** With nothing in flight: the next edit of the queue sent, else the read owed, else nothing. */
+function send(s: TsxState): [TsxState, TsxSend[]] {
+  if (s.flight || !s.path) return [s, []];
+  const n = s.asked + 1;
+  const [e, ...rest] = s.queue;
+  if (e && s.phase === 'ready') return [{ ...s, flight: { ...e, n }, queue: rest, asked: n }, [{ type: 'write', n, path: s.path, edit: e }]];
+  if (s.owed || s.phase === 'reading') return [{ ...s, flight: { n, read: true }, owed: false, asked: n }, [{ type: 'read', n, path: s.path }]];
+  return [s, []];
+}
+
+export function step(s: TsxState, e: TsxEvent): [TsxState, TsxSend[]] {
+  switch (e.type) {
+    case 'open':
+      if (s.path === e.path) return [s, []];
+      // another file: nothing of the one before is kept but the count, so its late answer is dropped
+      return send({ ...CLOSED, path: e.path, phase: 'reading', asked: s.asked });
+    case 'close':
+      return [{ ...CLOSED, asked: s.asked }, []];
+    case 'reread':
+      if (!s.path) return [s, []];
+      return send({ ...s, owed: true });
+    case 'read':
+    case 'unread': {
+      if (!s.flight?.read || e.n !== s.flight.n) return [s, []];
+      const answered = { ...s, flight: null };
+      return send(
+        e.type === 'read'
+          ? took(answered, e.tree, e.text)
+          : {
+              ...answered,
+              phase: 'failed',
+              why: e.why,
+              // edits still to send cannot be: refused, with why
+              queue: [],
+              refused: s.queue.length ? e.why : s.refused,
+            },
+      );
+    }
+    case 'edit':
+      if (s.phase !== 'ready') return [{ ...s, refused: s.phase === 'failed' ? (s.why ?? 'the file could not be read') : 'the file is not read yet' }, []];
+      return send({ ...s, refused: null, queue: [...s.queue, e.edit] });
+    case 'written':
+    case 'refused': {
+      if (!s.flight || s.flight.read || e.n !== s.flight.n) return [s, []];
+      const answered = { ...s, flight: null };
+      return send(e.type === 'written' ? took(answered, e.tree, e.text) : { ...answered, refused: e.why });
+    }
+  }
+}

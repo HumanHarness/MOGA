@@ -414,6 +414,21 @@ edits ship as functions over the TSX tree with their monkey, and the panels foll
   `id`, `in`, `of` and `map` are wires and refused as values (`setValue`). The .tsx is the composition: the preview
   reloads from what was written. Checks: `test/node-edits.test.ts` (values), `test/tsx-nodes.test.ts`.
 
+  Then the tab: the library lists each composition in TSX (`browse`, a row with its `tsx` file), opened in a `tsx` tab.
+  What the tab does with its file is one state machine, `studio/features/tsx-phase.ts`: reading, ready, writing or
+  failed (with why), said in the column at all times; one request in flight at a time, a read asked for meanwhile (the
+  project changed) owed until it is answered, edits made meanwhile sent in order, each written or refused with why
+  (shown until the next edit). `tsxOpen` (`studio/store.ts`) gives the preview the file, its tree and its revision,
+  which goes up only when the text changed, after it was written. The column lists the layers, a layer's nodes with
+  what each is (drawn, used, unused) and a node's values by kind (`studio/features/tsx-values.ts`): a number with its
+  ◇ (keyframes started at the playhead) or, keyed, its ◆ (a keyframe set there) and its value at the playhead, a
+  colour, a switch, a text, a wire's nodes, and anything else as its source. A number or a colour is held under the
+  hand (`held-tsx.ts`, the held-value module): tuned on the stage, written once as it is let go. Checks:
+  `test/tsx-open.test.ts` (a monkey: answers late and out of order, the file changed by others, tabs switched),
+  `formal/tsx-open` (TLC; sending a read while a write is in flight puts the file from before the write back),
+  `test/tsx-values.test.ts` (every value of the fixtures read and written back the same). `studio/test/tsx-nodes.test.tsx` (the column, light and dark, and a ◇ written).
+  Still to come here: a row for each value the node's kind has but the file does not write (from the catalogue).
+
 - **Then (TB8).** The keyframe row over the play bar takes node values: a chip per value with keyframes, its keyframes
   drawn in its colour and dragged to move them (`move_keyframes { node }`), a press taking the playhead there; changing
   a keyed value at the playhead adds a keyframe there from every view.

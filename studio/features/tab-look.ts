@@ -15,6 +15,7 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   media: 'image',
   doc: 'file-code',
   market: 'store',
+  tsx: DEFAULT_ICON,
 };
 /** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
 const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', tokens: 'swatch-book' };
@@ -70,7 +71,9 @@ export const tabTitle = (t: Pick<Tab, 'kind' | 'name' | 'compare' | 'market'>) =
           ? t.name.slice(t.name.lastIndexOf('/') + 1)
           : t.kind === 'doc'
             ? docTitle(t.name)
-            : t.name;
+            : t.kind === 'tsx'
+              ? t.name.slice(t.name.lastIndexOf('/') + 1).replace(/\.tsx$/, '')
+              : t.name;
 
 /** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */
 export const docTitle = (item: string) => {
