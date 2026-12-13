@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Record a take · MOGA</title>
+  <style>
+    body {
+      color-scheme: dark;
+      margin: 7vh auto;
+      width: min(90vw, 720px);
+      font: 16px/1.6 system-ui;
+      color: #f4f1ff;
+      background: #15131b;
+    }
+    h1 {
+      font-weight: 540;
+      letter-spacing: -0.04em;
+      margin: 0;
+    }
+    canvas {
+      margin-block: 1rem;
+      display: block;
+      width: 100%;
+      background: #252231;
+      border-radius: 24px;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    button {
+      font: inherit;
+      border: 0;
+      background: #383348;
+      color: inherit;
+      padding: 0.6em 1.2em;
+      border-radius: 24px;
+    }
+    button:enabled {
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    #save:enabled {
+      background: #d4c6ff;
+      color: #22193c;
+    }
+    output {
+      display: block;
+      color: #d4c6ff;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+  <main>
+    <h1>Record a take</h1>
+    <p>Draw to record time, position, presses and pressure on this pad. Lift and press again to include a pause. Nothing leaves this page.</p>
+    <output id="status">Ready for the first press</output>
+    <canvas width="1440" height="800" aria-label="Draw with a pointer or pen"></canvas>
+    <button id="save" disabled>Save take</button>
+    <button id="clear" disabled>Discard</button>
+    <p>Save the input for <code>performance_keys</code>. Change <code>channel</code> in the file to reuse your timing for another value.</p>
+  </main>
+  <script>
+    const pad = document.querySelector('canvas');
+    const ctx = pad.getContext('2d');
+    const state = document.querySelector('output');
+    const save = document.querySelector('#save');
+    const clear = document.querySelector('#clear');
+    const unit = (x) => Math.max(0, Math.min(x, 1));
+    const points = [];
+    let start, active;
+    function sample(e, kind) {
+      const box = pad.getBoundingClientRect();
+      const interrupted = kind === 'up' && e.type !== 'pointerup';
+      const x = interrupted ? points.at(-1).x : unit((e.clientX - box.left) / box.width);
+      const y = interrupted ? points.at(-1).y : unit((e.clientY - box.top) / box.height);
+      const ms = Math.max(points.at(-1)?.ms ?? 0, e.timeStamp - start);
+      points.push({ ms, kind, x, y, pressure: e.pressure });
+      ctx.beginPath();
+      ctx.arc(x * pad.width, y * pad.height, kind === 'down' ? 18 : 4 + e.pressure * 12, 0, 2 * Math.PI);
+      ctx.fillStyle = kind === 'move' ? '#cab5ff' : '#76f0cd';
+      ctx.fill();
+      state.textContent = (kind === 'up' ? 'Released' : 'Recording') + ' · ' + (ms / 1000).toFixed(3) + ' s · ' + points.length + ' events';
+    }
+    pad.onpointerdown = (e) => {
+      if (e.button !== 0 || active !== undefined || points.length >= 65535) return;
+      active = e.pointerId;
+      start ??= e.timeStamp;
+      pad.setPointerCapture(active);
+      save.disabled = clear.disabled = true;
+      sample(e, 'down');
+    };
+    pad.onpointermove = (e) => {
+      if (active === e.pointerId && points.length < 65535) sample(e, 'move');
+    };
+    pad.onpointerup =
+      pad.onpointercancel =
+      pad.onlostpointercapture =
+        (e) => {
+          if (active !== e.pointerId) return;
+          sample(e, 'up');
+          active = undefined;
+          save.disabled = clear.disabled = false;
+          if (points.length >= 65535) state.textContent += ' · Input limit reached';
+        };
+    clear.onclick = () => {
+      points.length = 0;
+      start = undefined;
+      ctx.clearRect(0, 0, pad.width, pad.height);
+      save.disabled = clear.disabled = true;
+      state.textContent = 'Ready for the first press';
+    };
+    save.onclick = () => {
+      const take = { from: 0, to: Math.max(1, points.at(-1).ms), points };
+      const file = new Blob([JSON.stringify({ channel: 'x', takes: [take] })], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.download = 'take.json';
+      link.href = URL.createObjectURL(file);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    };
+  </script>
+</html>
