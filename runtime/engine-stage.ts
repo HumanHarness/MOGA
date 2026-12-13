@@ -26,7 +26,9 @@ type Msg = {
   layer?: string;
   hidden?: string[];
   max?: number;
+  tune?: Tune | null;
 };
+type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
 type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
 type Engine = {
@@ -122,11 +124,13 @@ async function addFonts(e: Engine, sheets: string[]) {
   fontsAdded = true;
 }
 
-async function load(m: Msg) {
-  const gen = ++loadGen;
-  running = false;
-  const e = await boot();
-  const q = new URLSearchParams({ composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) });
+/** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
+let shown: { composition: string; theme?: string; tune: Tune | null } | null = null;
+
+/** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
+async function source(e: Engine, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
+  const s = shown!;
+  const q = new URLSearchParams({ composition: s.composition, ...(s.theme ? { theme: s.theme } : {}), ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}) });
   const got = (await (await fetch(`/api/engine-source?${q}`)).json()) as {
     entry?: string;
     files?: Record<string, string>;
@@ -135,7 +139,7 @@ async function load(m: Msg) {
     error?: string;
     pickable?: Record<string, string>;
   };
-  if (gen !== loadGen) return;
+  if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   await addFonts(e, got.sheets ?? []);
   const checked = JSON.parse(e.loadFiles(got.entry, JSON.stringify(got.files))) as {
@@ -143,6 +147,16 @@ async function load(m: Msg) {
   };
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
+  return got;
+}
+
+async function load(m: Msg) {
+  const gen = ++loadGen;
+  running = false;
+  const e = await boot();
+  shown = { composition: m.composition ?? '', theme: m.theme, tune: m.tune ?? null };
+  const got = await source(e, () => gen === loadGen);
+  if (!got) return;
   const meta = JSON.parse(e.meta()) as { width: number; height: number; fps: number; duration: number };
   canvas.width = width = meta.width;
   canvas.height = height = meta.height;
@@ -150,6 +164,26 @@ async function load(m: Msg) {
   duration = meta.duration;
   e.drawAt(t);
   reply({ type: 'loaded', engine: true, duration, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [], seq: m.seq });
+}
+
+/** A tuned value is converted with the composition and loaded again (about a second: the converter runs each time),
+ * the frame shown staying until it lands; tunes that come meanwhile are taken together once it does. */
+let tuning = false;
+async function tune(over: Tune | null) {
+  if (!shown || !engine) return;
+  shown = { ...shown, tune: over };
+  if (tuning) return;
+  tuning = true;
+  try {
+    for (let want = shown.tune; ; want = shown.tune) {
+      const gen = loadGen;
+      const got = await source(engine, () => gen === loadGen);
+      if (!got || shown.tune === want) break;
+    }
+    if (!running) engine.drawAt(t);
+  } finally {
+    tuning = false;
+  }
 }
 
 function play(from: number) {
@@ -248,6 +282,7 @@ async function handle(m: Msg) {
     });
   }
   if (m.type === 'play' && typeof m.t === 'number') return play(m.t);
+  if (m.type === 'tune') return tune(m.tune ?? null);
   if (m.type === 'pause') {
     running = false;
     return reply({ type: 'time', t });
