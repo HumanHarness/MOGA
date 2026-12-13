@@ -208,7 +208,11 @@ The proposal:
    hardware device for the process shared by every clip, CUDA where NVIDIA's driver is loaded and VA-API elsewhere
    (`MOGA_HWDEC=cuda|vaapi|off`), at most six clips on it at once. Frames are copied back as NV12 (what WeftCut ships; FilmCraft reads VA-API pictures back too, and neither imports them
    into the GPU yet): VA-API on Intel and AMD, NVDEC on NVIDIA, for 8-bit H.264 and HEVC (Main 10 where the GPU has
-   it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264. Lessons from
+   it); AV1, VP9, H.264 High 10 and 4:2:2 stay in software. Encode tries NVENC, then VA-API, then libx264 (`encode/ffmpeg.rs`, still one ffmpeg process an export, which costs
+   nothing measurable): on the G15 a film of cuts exports at 129 fps with NVENC against 121 with libx264, on about one
+   core instead of five and a half, and HEVC at 126 against libx265's 38. NVENC's cq is fitted to x264's and x265's
+   CRF by VMAF (cq = 5.86 + 0.954·CRF for H.264, 1.73 + 1.029·CRF for HEVC), with its own rate ceiling lifted (left
+   unset it capped HEVC at about 10 Mbps, 7 dB under x265 at CRF 18). VA-API encode is not yet measured (#1211). Lessons from
    both: a decoder that fails mid-clip hands over to software (FilmCraft's `HybridDecoder`); a probe can promise more
    than the driver does, so a failed open retries in software; VA-API copy-back needs libva 2.21 or later; render-node
    numbers change between boots, so enumerate them; a test passes only when it confirms the hardware lane really

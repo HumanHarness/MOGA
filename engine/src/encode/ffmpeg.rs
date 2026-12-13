@@ -59,11 +59,24 @@ fn encoder(codec: Codec, hw: Option<&Hardware>) -> &'static str {
     }
 }
 
-/// NVENC's constant quality (`-cq`, 0 to 51) for an x264 CRF: the one whose VMAF equals libx264's at that CRF.
-/// TODO(measure): fitted on the Dell G15.
-pub fn nvenc_cq_for_crf(crf: f32) -> f32 {
-    crf.clamp(0.0, 51.0)
+/// NVENC's constant quality (`-cq`, 0 to 51) for a CRF: the one whose VMAF equals libx264's (H.264) or libx265's (HEVC)
+/// at that CRF. Fitted on a Dell G15 (RTX 3060) against a lossless export of a 10 s 1080p film of cuts, CRF 14 to 30:
+/// H.264 within 0.81 of the matched cq, at 81 to 85 % of x264's bytes; HEVC within 0.42, at 89 to 104 % of x265's. A
+/// clean vector film (engine/fixture/source/film.tsx) matched 6 to 7 higher: its VMAF barely moves, so footage's fit
+/// is kept, the side that spends more.
+pub fn nvenc_cq_for_crf(codec: Codec, crf: f32) -> f32 {
+    let cq = match codec {
+        Codec::Hevc => 1.726 + 1.0286 * crf,
+        _ => 5.863 + 0.9542 * crf,
+    };
+    cq.clamp(0.0, 51.0)
 }
+
+/// NVENC's ceiling on a constant-quality stream's rate, kbps. Left unset, NVENC caps it itself (about 16.5 Mbps for
+/// H.264 and 10 for HEVC at 1080p30 on the G15), and every cq under 22 (H.264) or 26 (HEVC) gave the same file: HEVC at
+/// CRF 18 came out 7 dB under x265. Set this high, the cq alone decides.
+const NVENC_MAXRATE: &str = "250M";
+const NVENC_BUFSIZE: &str = "500M";
 
 /// VA-API's constant QP for an x264 CRF. Not yet measured on an Intel or AMD GPU: QP equal to CRF lands near it on
 /// x264's own scale.
@@ -239,13 +252,16 @@ impl Ffmpeg {
         };
         match (s.rate, crf, &hardware) {
             _ if s.codec == Codec::ProRes => {}
-            (Rate::Quality(_), Some(q), Some(Hardware::Nvenc)) => {
-                args.extend(["-rc", "vbr", "-b:v", "0", "-cq"].map(String::from));
-                args.push(format!("{q}"));
-            }
-            (Rate::Crf(_), Some(c), Some(Hardware::Nvenc)) => {
-                args.extend(["-rc", "vbr", "-b:v", "0", "-cq"].map(String::from));
-                args.push(format!("{}", nvenc_cq_for_crf(c).round()));
+            (rate, Some(c), Some(Hardware::Nvenc)) => {
+                let cq = match rate {
+                    Rate::Crf(_) => nvenc_cq_for_crf(s.codec, c).round(),
+                    _ => c,
+                };
+                args.extend(
+                    ["-rc", "vbr", "-b:v", "0", "-maxrate", NVENC_MAXRATE].map(String::from),
+                );
+                args.extend(["-bufsize", NVENC_BUFSIZE, "-cq"].map(String::from));
+                args.push(format!("{cq}"));
             }
             (Rate::Quality(_), Some(q), Some(Hardware::Vaapi(_))) => {
                 args.extend(["-rc_mode", "CQP", "-qp"].map(String::from));
