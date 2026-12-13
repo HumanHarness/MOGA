@@ -279,8 +279,10 @@ HTML, CSS and JavaScript that a person or an agent writes are not translated. Th
 - **What cannot be exact is said out loud.** Real timers that drive motion, unseeded random numbers, network loads
   while playing, and simulations that only step forward are flagged on import and by lint, each with how to write it
   exactly.
-- **The web version** cannot copy arbitrary DOM into a texture. A `canvas` or a video is copied with
-  `copyExternalImageToTexture`; other HTML is baked first until Chrome's HTML-in-Canvas ships.
+- **The web version** has no outside renderer and no cloud bake (VeReach, 2026-12-13). Where the browser has
+  HTML-in-Canvas (Chrome, Edge) it draws the page itself, with the same virtual clock; elsewhere a composition with a
+  live `<Html>` page is not drawn, and the user is told to use a recent Chrome or Edge or the desktop app.
+  [web.md section 7a](web.md#html-in-canvas).
 - **Rejected:**
   - baking only, with no live preview (kept as the export cache instead);
   - translating pages (lossy);
