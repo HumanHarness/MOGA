@@ -6,6 +6,9 @@ Expressive's shapes; `motion/` is the reference port of `@moga/motion` (`example
 `industrial-ui/` is `@moga/industrial-ui` (`examples/industrial-ui/components`), written by the scripts in its
 `generate/` (`node engine/library/industrial-ui/generate/<name>.ts`): its parts repeat (digits, bars, two layouts of the
 same words), so edit the generator, not the `.tsx`. It brings its own face, Saira, in `fonts.css`.
+`shaders/` holds the shader presets: each file a filter of a layer (a component whose one element is a `<Shader>`
+reading `uIn`), imported where it is used and placed after the layer's `<Draw>` with `in={ref('draw')}`; an agent
+writes its own the same way. `engine/fixture/source/shaders.tsx` shows each.
 `footage/` is `@moga/footage`'s `footage-shot`, written by `footage/generate/footage-shot.ts` from the stage's own
 shaders (one `<Shader>` a shot): edit the shaders in `examples/footage/components/footage-shot` and run it again.
 

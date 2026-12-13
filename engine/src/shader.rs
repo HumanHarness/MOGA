@@ -93,8 +93,43 @@ impl Prepared {
     }
 }
 
+/// Why a shader does not compile, and the line of its own source (from 1) the compiler stopped at, when it can tell.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShaderError {
+    pub message: String,
+    pub line: Option<usize>,
+}
+
+impl std::fmt::Display for ShaderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.line {
+            Some(l) => write!(f, "line {l}: {}", self.message),
+            None => f.write_str(&self.message),
+        }
+    }
+}
+
 /// GLSL as WebGL writes it, ready for wgpu; or why it is not.
 pub fn prepare(frag: &str) -> Result<Prepared, String> {
+    check(frag).map_err(|e| e.to_string())
+}
+
+/// As [`prepare`], with the line of `frag` an error is on: the wrapped source's line found again in `frag` by its
+/// text (the lifted `uniform`s and the wrapper never hold an error of the author's).
+pub fn check(frag: &str) -> Result<Prepared, ShaderError> {
+    prepare_inner(frag).map_err(|(message, at)| {
+        let line = at.and_then(|text| {
+            let text = text.trim();
+            (!text.is_empty())
+                .then(|| frag.lines().position(|l| l.trim() == text).map(|i| i + 1))
+                .flatten()
+        });
+        ShaderError { message, line }
+    })
+}
+
+/// The work of [`check`]: an error with the text of the wrapped source's line it points at, when it points at one.
+fn prepare_inner(frag: &str) -> Result<Prepared, (String, Option<String>)> {
     let mut uniforms: Vec<(String, String, usize)> = vec![
         ("vec2".into(), "uRes".into(), 1),
         ("float".into(), "uT".into(), 1),
@@ -108,9 +143,12 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
         }
         if let Some(decl) = s.strip_prefix("uniform ") {
             let decl = decl.trim_end_matches(';').trim();
-            let (ty, rest) = decl
-                .split_once(char::is_whitespace)
-                .ok_or_else(|| format!("`uniform {decl}` names no uniform"))?;
+            let (ty, rest) = decl.split_once(char::is_whitespace).ok_or_else(|| {
+                (
+                    format!("`uniform {decl}` names no uniform"),
+                    Some(s.to_owned()),
+                )
+            })?;
             for name in rest.split(',') {
                 let name = name.trim();
                 let (name, count) = match name.split_once('[') {
@@ -119,22 +157,33 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
                         c.trim_end_matches(']')
                             .trim()
                             .parse::<usize>()
-                            .map_err(|_| format!("`{name}`: an array's length is a number"))?,
+                            .map_err(|_| {
+                                (
+                                    format!("`{name}`: an array's length is a number"),
+                                    Some(s.to_owned()),
+                                )
+                            })?,
                     ),
                     None => (name, 1),
                 };
                 if ty == "sampler2D" {
                     if name != "uIn" {
-                        return Err(format!(
-                            "uniform `{name}` is a sampler2D; a shader takes one picture, `uniform sampler2D uIn;`, given by in={{ref(\"draw\")}}"
+                        return Err((
+                            format!(
+                                "uniform `{name}` is a sampler2D; a shader takes one picture, `uniform sampler2D uIn;`, given by in={{ref(\"draw\")}}"
+                            ),
+                            Some(s.to_owned()),
                         ));
                     }
                     takes_in = true;
                     continue;
                 }
                 if !matches!(ty, "float" | "vec2" | "vec3" | "vec4" | "int") {
-                    return Err(format!(
-                        "uniform `{name}` is a {ty}; a shader takes float, vec2, vec3, vec4 and int uniforms"
+                    return Err((
+                        format!(
+                            "uniform `{name}` is a {ty}; a shader takes float, vec2, vec3, vec4 and int uniforms"
+                        ),
+                        Some(s.to_owned()),
                     ));
                 }
                 if name == "uRes" || name == "uT" {
@@ -250,11 +299,17 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
             &src,
         )
         .map_err(|e| {
-            e.emit_to_string(&src)
+            let message = e
+                .emit_to_string(&src)
                 .lines()
                 .find(|l| l.starts_with("error"))
                 .unwrap_or("the shader does not compile")
-                .to_owned()
+                .to_owned();
+            let at = e
+                .errors
+                .first()
+                .map(|x| source_line(&src, x.meta.location(&src).line_number));
+            (message, at)
         })?;
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
@@ -262,21 +317,32 @@ pub fn prepare(frag: &str) -> Result<Prepared, String> {
     )
     .validate(&module)
     .map_err(|e| {
-        e.emit_to_string(&src)
+        let message = e
+            .emit_to_string(&src)
             .lines()
             .next()
             .unwrap_or("the shader is not valid")
-            .to_owned()
+            .to_owned();
+        let at = e.location(&src).map(|l| source_line(&src, l.line_number));
+        (message, at)
     })?;
     let wgsl =
         naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| (e.to_string(), None))?;
     Ok(Prepared {
         wgsl,
         uniforms: layout,
         size,
         takes_in,
     })
+}
+
+/// The text of line `n` (from 1) of `src`.
+fn source_line(src: &str, n: u32) -> String {
+    src.lines()
+        .nth(n.saturating_sub(1) as usize)
+        .unwrap_or("")
+        .to_owned()
 }
 
 /// The source in top-level statements (a declaration up to its `;`, a function up to its closing brace, a
