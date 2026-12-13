@@ -3,6 +3,7 @@
 // nsh test --target web test/shots.test.tsx
 import { open, test } from 'nsh/test';
 import { pickFilter, pickOnFrame, SEEDED, quiet } from './place';
+import { openWords } from './words';
 import { said } from './said';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -37,6 +38,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await pickOnFrame(app, SEEDED.cta);
     await app.wait(1100);
     await app.screenshot(out(`pick-${colorScheme}`));
+    await openWords(app);
     await app.press('id:toolbar-range-add-end');
     await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
     await app.drag('id:toolbar-range-to', { x: -60 });
@@ -109,7 +111,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.drag('id:inspector', { x: 300, y: 160 });
     await app.wait(800);
     await app.screenshot(out(`reference-${colorScheme}`));
-    await app.press('id:toolbar-close');
+    await app.press('id:pick-close');
 
     // settings
     await app.press('id:rail-settings');

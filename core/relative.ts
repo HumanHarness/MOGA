@@ -16,10 +16,13 @@ export function restOf(props: Props, prop: string, defaults: Record<string, numb
   return props[prop] ?? attrs?.[prop.slice(5)] ?? defaults.map((d) => d[prop]).find((v) => v !== undefined);
 }
 
-/** A hand-keyed segment with its "+N" / "-N" from and to made absolute; num reads a resting value (a token) as a number. */
+/** A hand-keyed segment with its "+N" / "-N" from and to made absolute; num reads a resting value (a token) as a number.
+ * Its fields come in name order: copies of a live-synced project can hold one keyframe's fields in another order (one
+ * wrote it whole, the other took its fields one by one), and the frame keys hash what is compiled (core/bake-key.ts). */
 export function relativeSegment<S extends Segment>(seg: S, props: Props, num: (v: unknown) => number, defaults: Record<string, number>[]): S {
   const rest = () => num(restOf(props, seg.prop, defaults));
-  return { ...seg, to: relativeValue(seg.to, rest), ...(seg.from !== undefined ? { from: relativeValue(seg.from, rest) } : {}) };
+  const out = { ...seg, to: relativeValue(seg.to, rest), ...(seg.from !== undefined ? { from: relativeValue(seg.from, rest) } : {}) };
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) as S;
 }
 
 /** An "attr:<prop>" keyed with no resting value of its own rests where the component does: its attrs, else its schema's

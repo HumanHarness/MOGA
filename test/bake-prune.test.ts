@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pruneBakeFrames } from '../ops/bake-frames.ts';
+import { frameRank, pruneBakeFrames } from '../ops/bake-frames.ts';
 import { prune } from '../ops/bake-store.ts';
 import { bakeSegmentKeyer } from '../core/bake-key.ts';
 import { createContext } from '../ops/context.ts';
@@ -119,4 +119,25 @@ test('bake_status restores each preview size from completed files and rechecks e
   assert.deepEqual(JSON.parse(fs.readFileSync(index, 'utf8')).segments, [half(0), half(1)].sort());
   fs.writeFileSync(file, JSON.stringify(film(120)));
   assert.deepEqual(await registry.run('bake_status', { ...target, scale: 0.5 }, createContext(dir)), { seconds: 2, baked: [0] });
+});
+
+test('past the budget, frames of a second that plays live in time go before any nearer the playhead', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-frame-live-'));
+  // Six frames of 10 bytes at 2 fps: seconds 0, 1 and 2. The playhead is at frame 0; second 0 plays live in time.
+  const rank = frameRank(0, 2, new Set([0]));
+  const names = 'abcdef'.split('');
+  for (const s of names) fs.writeFileSync(path.join(dir, s.repeat(64) + '.rgba.z'), Buffer.alloc(10));
+  const order = { rank: (f: string) => rank(names.indexOf(f[0]!)), limit: 2 };
+  assert.ok(rank(0) > rank(5), 'a live frame at the playhead ranks past the farthest');
+  // 40 bytes allowed, so down to 32: the two frames of second 0 go, then the farthest, f.
+  pruneBakeFrames(dir, 40, true, order);
+  assert.deepEqual(
+    fs
+      .readdirSync(dir)
+      .map((f) => f[0])
+      .sort()
+      .join(''),
+    'cde',
+  );
+  fs.rmSync(dir, { recursive: true });
 });

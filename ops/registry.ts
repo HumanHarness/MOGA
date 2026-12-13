@@ -42,7 +42,7 @@ import { coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
-import { MG, Project, Project as ProjectDir, type Target } from './project.ts';
+import { MG, Project as ProjectDir, type Target } from './project.ts';
 import { timelineTracks } from './registry/timeline-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
@@ -66,7 +66,7 @@ import {
   summarize,
   type Codebase,
 } from './codebases.ts';
-import { notesOf } from './feedback.ts';
+import { notesOf, placeNotes } from './feedback.ts';
 import { notesFor, notesOnFor, unreadOn, withUnread } from './inbox.ts';
 import {
   componentFiles,
@@ -88,6 +88,7 @@ import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, s
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
+import { carried } from './feedback-carry.ts';
 import * as elementHistory from './element-history.ts';
 import { reminder } from './trail.ts';
 import * as review from './review.ts';
@@ -391,46 +392,6 @@ function readElement(ctx: Context, name: string, id: string) {
   return { path: f.path, element: f.el };
 }
 
-/**
- * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
- * and is stale when what it is about changed after it was said (changed: how many fields).
- */
-function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
-  const file = `compositions/${composition}.json`;
-  const since = new Map<string, string[]>();
-  const changedSince = (v: string) => {
-    if (!since.has(v))
-      try {
-        since.set(
-          v,
-          history.diff(ctx.project, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((p) => !p.startsWith('/notes'))),
-        );
-      } catch {
-        since.set(v, []);
-      }
-    return since.get(v)!;
-  };
-  return notes.map((n) => {
-    if (!n.anchor) return n;
-    // about an element: on its clock; else on the clock of the composition it was said in ("" the top one)
-    const id = n.layer ?? n.anchor.in;
-    if (id === undefined) return n;
-    // (a version 1 scene that is now the composition itself has no nested composition of its own: the top one's clock)
-    const whole = id === '' || id === 'main' || (!n.layer && !MG.groupOf(c, id));
-    const s = whole ? c.groups[0] : MG.timedOf(c, id);
-    const at = whole ? { key: '' } : MG.findElement(c.doc, id);
-    if (!s || !at) return { ...n, lost: true };
-    const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
-    const to = n.to !== undefined ? +Math.min(t + (n.to - n.t), s.end).toFixed(3) : undefined;
-    const under = at.key;
-    // moving it in the cut is not a change to what the note is about
-    const moved = new Set([`${under}/start`, `${under}/end`]);
-    // counted from the last fix made for it: the fix itself is the answer, not a sign the note is out of date
-    const from = [...(n.thread || [])].reverse().find((r) => r.commit)?.commit ?? n.anchor.version;
-    const changed = changedSince(from).filter((p) => (!under || p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
-    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
-  });
-}
 /** What remove deletes, by kind: the operation that does it and the field it names the thing in. */
 const REMOVE = {
   composition: ['delete_composition', 'name'],
@@ -1129,7 +1090,7 @@ export const OPERATIONS: Operation[] = [
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
         notes: i.composition
-          ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx, i.composition, c, notesFor(ctx, i.composition)))
+          ? withUnread(unreadOn(ctx, i.composition), placeNotes(ctx.project, i.composition, c, notesFor(ctx, i.composition)))
           : notesOnFor(ctx, `asset:${i.asset}`),
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
@@ -3272,7 +3233,9 @@ export const registry = {
     const { i, who, comp, before } = locked ? await history.exclusive(ctx.project, read) : await read();
     // one change at a time across processes: each conversation's operations run in its own
     const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
-    const change = () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)));
+    // the feedback about what it changes is carried with it (ops/feedback-carry.ts)
+    const change = () =>
+      carried(ctx.project, name, i, () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared))));
     // the composition as the change left it is read in the same lock, before another process writes it again
     const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
     let [result, now] = locked

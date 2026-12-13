@@ -184,4 +184,6 @@ for (const s of steps) {
   }
 }
 fs.rmSync(scratch, { recursive: true, force: true });
-console.log(`\ncheck: passed in ${((Date.now() - t0) / 1000).toFixed(1)}s${files ? ` (${files.length} files changed since main)` : ''}\n${done.join('\n')}`);
+console.log(
+  `\ncheck: passed in ${((Date.now() - t0) / 1000).toFixed(1)}s${files ? ` (${files.length} files changed since the branch this grew from, scripts/changes.ts localBase)` : ''}\n${done.join('\n')}`,
+);

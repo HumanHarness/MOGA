@@ -9,6 +9,7 @@
     "examples/**/media/**",
     "examples/**/*.min.js",
     "packages/player/dist/**",
+    "engine/format/dist/**",
     "packages/cli/dist/**",
     "packages/player/motion-tokens.json",
     "out/**",

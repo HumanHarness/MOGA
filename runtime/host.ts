@@ -12,6 +12,8 @@
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
+//                                                            ← { type: "pace", second, frames, skipped, p95Ms, fps } as
+//                                                            each second of film played live is left (frame-pace.ts)
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "volume", volume }                             how loud its sounds are heard, 0–1 (0: muted), at once;
 //                                                            the app's listening volume, never in a render
@@ -22,10 +24,11 @@
 //                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover?, seq? }                  ← { type: "pick", hover, seq?, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
-//   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box }] } now and
+//   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box, frame? }] } now and
 //                                                            after every frame drawn; while playing, each "time" carries
 //                                                            the boxes too: where each followed layer is drawn (composition
 //                                                            pixels), a layer not on screen left out; [] stops following
+//                                                            (frame: an element's turned box, core/preview-boxes.ts)
 //   → { type: "tune", tune: { <element>: { <prop>: value } } | null }
 //                                                            values tuned and not yet written, drawn in place of the
 //                                                            document's own on the frame shown; kept over later loads
@@ -60,12 +63,16 @@ import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 import { drawnBox, visible } from './pick-box.ts';
 import type { HandedKeys } from './baked.ts';
+import { boxFrame } from './box-frame.ts';
+import type { PreviewBox } from '../core/preview-boxes.ts';
 import { fitView, paintedView } from './host-view.ts';
+import { backToFront } from './paint-order.ts';
 import type { Doc } from '../core/types.ts';
 import type { PreviewCamera } from './protocol.ts';
 import { setMotionLevel } from './depth.ts';
 import { reachedServer, served } from './footage.ts';
 import { answered, askVia } from './app-fetch.ts';
+import { pacer } from './frame-pace.ts';
 
 type Msg = {
   group?: string;
@@ -233,51 +240,6 @@ let tuned: Record<string, Record<string, unknown>> | null = null;
 let loadGen = 0,
   loading = -1;
 let referenceLoad: AbortController | undefined;
-/** Whether an element makes a stacking context of its own: its children are painted in it, as a block, at its z-index. */
-function stacks(e: HTMLElement, cs: CSSStyleDeclaration) {
-  return (
-    (cs.position !== 'static' && cs.zIndex !== 'auto') ||
-    Number(cs.opacity) < 1 ||
-    cs.transform !== 'none' ||
-    cs.filter !== 'none' ||
-    cs.clipPath !== 'none' ||
-    cs.mixBlendMode !== 'normal' ||
-    cs.isolation === 'isolate' ||
-    e.id === 'stage'
-  );
-}
-/** From the stage down to `e`: each element that orders `e` among its neighbours (its stacking contexts, then `e`). */
-function stackPath(e: HTMLElement) {
-  const out: HTMLElement[] = [e];
-  for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (stacks(n, getComputedStyle(n))) out.unshift(n);
-  return out;
-}
-const zOf = (e: HTMLElement) => parseInt(getComputedStyle(e).zIndex) || 0;
-/**
- * Which of two elements the stage paints over the other, as the browser stacks them: below the stacking context they
- * share, the one whose context (or itself) has the higher z-index (in a depth space, the nearer: runtime/depth.ts),
- * else the one later in the page. Negative: `a` is behind.
- */
-function paintOrder(a: HTMLElement, b: HTMLElement) {
-  const pa = stackPath(a),
-    pb = stackPath(b);
-  let i = 0;
-  while (i < pa.length - 1 && i < pb.length - 1 && pa[i] === pb[i]) i++;
-  const x = pa[i]!,
-    y = pb[i]!;
-  if (x !== y) {
-    const d = zOf(x) - zOf(y);
-    if (d) return d;
-  }
-  if (a.contains(b)) return -1;
-  if (b.contains(a)) return 1;
-  return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
-}
-/** Elements with something attached, back to front, so what is drawn over them for each (a box, its name) stacks as they do. */
-function backToFront<T>(items: T[], el: (x: T) => HTMLElement) {
-  return items.sort((p, q) => paintOrder(el(p), el(q)));
-}
-
 /** What a card names an element by besides its name (the selection toolbar's): the words a text draws, and the size
  * of the picture an image shows. */
 function aboutOf(l: HTMLElement): { text?: string; size?: [number, number] } {
@@ -412,6 +374,8 @@ function sendBoxes() {
 /** The boxes last sent, and whether the stage is playing (each "time" carries them then). */
 let sent = '';
 let running = false;
+/** Counts the frames painted live while playing, and those skipped, second by second (frame-pace.ts), sent as "pace". */
+let pace: ReturnType<typeof pacer> | null = null;
 /** When play was asked for, and when the playing clock last drew a frame (ms; the heartbeat below). */
 let playAskedAt = 0,
   drewAt = 0;
@@ -443,7 +407,7 @@ let follow: { scene: string; layer: string }[] = [];
 function followed() {
   if (video) return [];
   const view = paintedView();
-  const out: { scene: string; layer: string; box: Box; el: HTMLElement }[] = [];
+  const out: { scene: string; layer: string; box: Box; el: HTMLElement; frame?: PreviewBox }[] = [];
   const groupBoxes = follow.length ? groupTargets(view) : [];
   for (const p of follow) {
     // element ids are unique in a composition; p.scene (its group) is kept for the caller
@@ -456,10 +420,12 @@ function followed() {
     if (l?.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     if (!l || !visible(l)) continue;
     const box = drawnBox(l, view, selectable);
-    if (box) out.push({ ...p, box, el: l });
+    // the turned box the transform box is drawn from (an element's, not a group's)
+    const frame = box && l.dataset.layer ? boxFrame(l, p.layer, view, true) : null;
+    if (box) out.push({ ...p, box, el: l, ...(frame ? { frame } : {}) });
   }
   // back to front: the outline of an element in front, and its name, are drawn over those behind it
-  return backToFront(out, (o) => o.el).map((o) => ({ scene: o.scene, layer: o.layer, box: o.box }));
+  return backToFront(out, (o) => o.el).map((o) => ({ scene: o.scene, layer: o.layer, box: o.box, ...(o.frame ? { frame: o.frame } : {}) }));
 }
 function drawSoon() {
   if (drawing) return;
@@ -612,6 +578,7 @@ async function handle(m: Msg) {
     frameRequest = m.request;
     t = m.t;
     running = false;
+    pace?.stop();
     window.MOGA.pause();
     drawSoon();
   } else if (m.type === 'play' && typeof m.t === 'number') {
@@ -620,13 +587,18 @@ async function handle(m: Msg) {
     t = m.t;
     running = true;
     playAskedAt = performance.now();
-    window.MOGA.play(t, (at) => {
+    pace?.stop();
+    const fps = window.MOGA.compiled.meta.fps;
+    const timed = (pace = pacer(fps, (p) => reply({ type: 'pace', ...p, fps })));
+    window.MOGA.play(t, (at, live) => {
       if (at === null) {
         running = false;
+        timed.stop();
         return reply({ type: 'ended' });
       }
       t = at;
       drewAt = performance.now();
+      timed.frame(at, live ?? true, drewAt);
       diag.tally.frames++;
       // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
       if (solo.length || hidden.length) applySolo();
@@ -640,6 +612,7 @@ async function handle(m: Msg) {
     });
   } else if (m.type === 'pause') {
     running = false;
+    pace?.stop();
     t = window.MOGA.pause();
     reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) {

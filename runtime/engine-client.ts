@@ -1,0 +1,93 @@
+// The page's side of the engine (docs/decisions/web.md, sections 1 and 2): opens the engine worker
+// (runtime/engine-worker.ts) with the page's canvas handed over as an OffscreenCanvas, and speaks the engine protocol
+// (engine/src/protocol.rs) to it. Where a web view cannot hand a canvas to a worker, the same engine runs on the page
+// (runtime/engine-serve.ts), behind the same calls.
+import { serveEngine, type Answered, type Ask, type EngineServer, type PlayEvent } from './engine-serve.ts';
+
+export type { At, Meta, Rate } from './engine-serve.ts';
+
+export type EngineClient = {
+  /** One request of the protocol; an answer `{ error }` is thrown. */
+  ask<T = unknown>(req: Ask, bytes?: Uint8Array): Promise<{ answer: T; bytes?: Uint8Array }>;
+  play(from: number, follow: string[]): void;
+  /** Stops playing; answers the frame last drawn. */
+  pause(): Promise<number>;
+  /** Where the engine runs: in its worker, or on this page. */
+  where: 'worker' | 'page';
+};
+
+const failed = (a: Answered) => {
+  const err = (a.answer as { error?: unknown } | null)?.error;
+  if (typeof err === 'string') throw new Error(err);
+  return a;
+};
+
+/** Opens the engine drawing into `canvas`; `onPlay` hears what playing draws. Throws where there is no WebGPU. */
+export async function openEngine(canvas: HTMLCanvasElement, onPlay: (e: PlayEvent) => void, opts: { page?: boolean } = {}): Promise<EngineClient> {
+  if (!opts.page && typeof Worker === 'function' && 'transferControlToOffscreen' in canvas) {
+    const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    const offscreen = canvas.transferControlToOffscreen();
+    const waiting = new Map<number, (a: Answered) => void>();
+    let paused: ((frame: number) => void) | null = null;
+    let next = 0;
+    const opened = new Promise<void>((resolve, reject) => {
+      worker.onerror = (e) => reject(new Error(e.message || 'the engine worker did not start'));
+      worker.onmessage = (e: MessageEvent) => {
+        const m = e.data as {
+          moga?: string;
+          id?: number;
+          error?: string;
+          frame?: number;
+        } & Answered;
+        if (m.moga === 'opened') return resolve();
+        if (m.moga === 'failed') return reject(new Error(m.error));
+        if (m.moga === 'paused') return paused?.(m.frame!);
+        if (m.moga === 'time' || m.moga === 'ended') return onPlay(m as unknown as PlayEvent);
+        if (typeof m.id === 'number') {
+          waiting.get(m.id)?.(m);
+          waiting.delete(m.id);
+        }
+      };
+    });
+    worker.postMessage({ moga: 'open', canvas: offscreen }, [offscreen]);
+    try {
+      await opened;
+    } catch (err) {
+      worker.terminate();
+      throw err;
+    }
+    return {
+      where: 'worker',
+      ask: (req, bytes) =>
+        new Promise<Answered>((resolve) => {
+          const id = next++;
+          waiting.set(id, resolve);
+          worker.postMessage({ id, ask: req, bytes }, bytes ? [bytes.buffer as ArrayBuffer] : []);
+        }).then(failed) as Promise<{ answer: never; bytes?: Uint8Array }>,
+      play: (from, follow) => worker.postMessage({ moga: 'play', from, follow }),
+      pause: () =>
+        new Promise<number>((resolve) => {
+          paused = resolve;
+          worker.postMessage({ moga: 'pause' });
+        }),
+    };
+  }
+  const s: EngineServer = await serveEngine(canvas, onPlay);
+  return {
+    where: 'page',
+    ask: (req, bytes) =>
+      s.ask(req, bytes).then(failed) as Promise<{
+        answer: never;
+        bytes?: Uint8Array;
+      }>,
+    play: s.play,
+    pause: async () => s.pause(),
+  };
+}
+
+/** The frame whose span holds `t` seconds, at `rate` (a hair of slack, so a time written as a frame's lands on it). */
+export const frameOf = (t: number, rate: { num: number; den: number }) => Math.max(0, Math.floor((t * rate.num) / rate.den + 1e-6));
+/** When frame `frame` starts, in seconds. */
+export const secondsOf = (frame: number, rate: { num: number; den: number }) => (frame * rate.den) / rate.num;

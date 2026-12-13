@@ -298,7 +298,8 @@ export class Project {
     return fs.existsSync(d)
       ? fs
           .readdirSync(d)
-          .filter((f) => f.endsWith('.json'))
+          // a TSX composition's graph view places (<name>.graph.json, core/node-places.ts) are not a composition
+          .filter((f) => f.endsWith('.json') && !f.endsWith('.graph.json'))
           .map((f) => f.slice(0, -5))
           .sort()
       : [];
@@ -350,10 +351,10 @@ export class Project {
     });
   }
   put<T>(kind: Kind, name: string, value: T): T {
-    // written with media ids, as a read would rewrite it: a path left for the next read to name is a change made after
-    // the operation's commit, recorded as one made outside MOGA, and undo would take back only that rewrite
-    const named = mediaIds(this.dir, value, this.config.references ?? []);
-    const v = kind === 'compositions' && named && typeof named === 'object' && 'notes' in named ? (this.absorbNotes(name, named as Doc) as T) : named;
+    const given = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
+    // named by id as it is written, as get does on read: a file written with a path and named by id on the next read
+    // would be a change outside MOGA, which empties what there is to redo after an undo brings such a path back
+    const v = mediaIds(this.dir, given, this.config.references ?? []);
     if (kind === 'compositions' && this.config.compositionFiles) {
       const doc = MG.migrate(v as Doc);
       if (doc.elements?.some(MG.isGroup)) return putCompositionFiles(this, name, doc) as T;

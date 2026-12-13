@@ -258,6 +258,13 @@ pub struct Renderer {
     pub outside_mode: crate::outside::Mode,
     /// what went wrong drawing pages, in order (an export fails on any); a page with no renderer is noted once
     pub outside_errors: Vec<String>,
+    /// pages' frames asked for so far: drawn at the time asked for, and kept from before (a late preview frame)
+    pub outside_fresh: usize,
+    pub outside_stale: usize,
+    /// and an earlier frame than asked, newer than the one before (a late preview page moving on)
+    pub outside_behind: usize,
+    /// what each page of the last frame drawn gave, in the frame's order
+    pub outside_got: Vec<(String, crate::outside::Got)>,
     pub notes: Vec<String>,
 }
 
@@ -498,6 +505,10 @@ impl Renderer {
             outside: None,
             outside_mode: crate::outside::Mode::Export,
             outside_errors: vec![],
+            outside_fresh: 0,
+            outside_stale: 0,
+            outside_behind: 0,
+            outside_got: vec![],
             notes: vec![],
         }
     }
@@ -1264,7 +1275,21 @@ impl Renderer {
             );
         }
         self.draw_shaders(prims);
-        self.draw_outside(prims);
+        self.outside_got.clear();
+        // a preview asks every page first, lets them draw together for its budget, then takes what each gave
+        match self.outside_mode {
+            crate::outside::Mode::Preview { budget } if !prims.outside.is_empty() => {
+                let ask = crate::outside::Mode::Preview {
+                    budget: std::time::Duration::ZERO,
+                };
+                self.draw_outside(prims, ask, false);
+                if let Some(o) = self.outside.as_mut() {
+                    o.pump(budget);
+                }
+                self.draw_outside(prims, ask, true);
+            }
+            mode => self.draw_outside(prims, mode, true),
+        }
         let spare = &mut self.spare;
         self.textures.retain(|_, t| {
             let keep = t.used + 2 > frame;
@@ -1280,7 +1305,7 @@ impl Renderer {
 
     /// Asks the outside renderer for each `<Html>` page of the frame, into its texture (kept from the frame before when
     /// the same size, so a late preview frame shows the one before). With no renderer the texture stays transparent.
-    fn draw_outside(&mut self, prims: &Prims) {
+    fn draw_outside(&mut self, prims: &Prims, mode: crate::outside::Mode, count: bool) {
         let frame = self.frame;
         for job in &prims.outside {
             let id = outside_id(job);
@@ -1350,11 +1375,22 @@ impl Renderer {
                 scale: job.scale,
                 params: &job.params,
                 duration: job.duration,
-                mode: self.outside_mode,
+                mode,
             };
-            if let Err(e) = outside.frame(&self.device, &self.queue, &request, &t.texture) {
-                self.outside_errors
-                    .push(format!("html {} at {:.3} s: {e}", job.src, job.t));
+            let got = outside.frame(&self.device, &self.queue, &request, &t.texture);
+            if !count && got.is_ok() {
+                continue;
+            }
+            if let Ok(g) = &got {
+                self.outside_got.push((job.src.clone(), *g));
+            }
+            match got {
+                Ok(crate::outside::Got::Fresh) => self.outside_fresh += 1,
+                Ok(crate::outside::Got::Stale) => self.outside_stale += 1,
+                Ok(crate::outside::Got::Behind) => self.outside_behind += 1,
+                Err(e) => self
+                    .outside_errors
+                    .push(format!("html {} at {:.3} s: {e}", job.src, job.t)),
             }
         }
     }

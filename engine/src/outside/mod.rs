@@ -29,6 +29,9 @@ pub enum Got {
     Fresh,
     /// an earlier frame (a preview whose page was late): the texture is as it was
     Stale,
+    /// a frame earlier than the one asked for, newer than the texture held (a preview whose page is late but moving
+    /// on): the texture has it
+    Behind,
 }
 
 /// One frame asked of a page.
@@ -126,6 +129,17 @@ pub trait OutsideRenderer {
         request: &Request,
         target: &wgpu::Texture,
     ) -> Result<Got, String>;
+
+    /// Lets the pages a preview asked for draw, together, for up to `budget`: until each has given its frame or the
+    /// time is spent. A preview asks each page with no budget of its own, pumps, then asks again for what it got.
+    fn pump(&mut self, budget: Duration) {
+        let _ = budget;
+    }
+
+    /// How many times a page was loaded again to go back in time (a page with `window.seek` is seeked instead).
+    fn reloads(&self) -> usize {
+        0
+    }
 }
 
 #[cfg(test)]

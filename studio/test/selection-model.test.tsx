@@ -5,6 +5,7 @@
 // Against a running `moga serve` on its default port: nsh test --target web test/selection-model.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const SERVER = process.env.MOGA_SERVER ?? 'http://127.0.0.1:8790';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -102,6 +103,7 @@ for (const size of SIZES)
         await app.wait(300);
         await at(app, 0.1);
         await app.press('id:element-row-demo-title');
+        await openWords(app, 3000);
         await app.waitFor('id:selection-toolbar', { timeout: 3000 });
         await app.drag('id:inspector', { x: 0, y: 0 });
         await app.waitUntil(() => !app.shows('id:selection-toolbar'), { timeout: 3000 });

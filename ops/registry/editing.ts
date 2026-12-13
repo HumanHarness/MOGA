@@ -5,6 +5,7 @@ import { idOf } from '../media-ids.ts';
 import { MG, Project } from '../project.ts';
 import type { Context } from '../context.ts';
 import { paramLayerOf } from '../../core/compiled-layers.ts';
+import { tidyGroups } from '../../core/group-layers.ts';
 import { PLACEMENT_PROPS } from '../../core/placement.ts';
 import type { Compiled, Doc, Layer, LayerType } from '../../core/types.ts';
 import { propType, unknownProp } from '../../core/props.ts';
@@ -182,6 +183,8 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
   const was = MG.migrate(structuredClone(draft));
   const edited = fn(draft) || draft;
   shapeCheck(edited);
+  // a copy pasted away from its group, a layer moved out of one: the group layers stay whole (I9)
+  tidyGroups(edited);
   const next = MG.migrate(edited);
   next.version = MG.DOC_VERSION;
   newPropsCheck(ctx, was, next);
@@ -214,6 +217,9 @@ export function paramTarget(c: Compiled, id: string, doc: Doc) {
   if (layer) return layer;
   if (c.groups.some((g) => g.id === id && g.shared))
     throw new Error(`"${id}" shares the parent depth space; edit its elements or use flat space to transform its picture`);
+  // a composition nested inline that the layer row switches leave out is not compiled, nor is anything in it
+  if (MG.findElement(doc, id))
+    throw new Error(`"${id}" is inside a composition the layer switches leave out (off, or not solo while another is): turn it on to edit it`);
   throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
 }
 

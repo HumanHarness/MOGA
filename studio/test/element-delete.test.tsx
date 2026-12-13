@@ -7,6 +7,7 @@
 // Against a running `moga serve` on its default port: nsh test --target web test/element-delete.test.tsx
 import { expect, open, test } from 'nsh/test';
 
+import { openWords } from './words';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -51,6 +52,7 @@ for (const size of SIZES)
         // a shape does not open: only a composition does (docs/decisions/studio.md#only-compositions-open)
         expect(app.shows('id:menu-open')).toBe(false);
         expect(app.shows('id:menu-copy-id')).toBe(true);
+        await openWords(app);
         expect(app.shows('id:selection-toolbar')).toBe(true);
         await app.wait(300);
         await shot('row-menu');
@@ -74,6 +76,7 @@ for (const size of SIZES)
 
         // Delete takes what is picked out; ⌘Z brings it back
         await app.press('id:element-row-demo-swatch');
+        await openWords(app, 3000);
         await app.waitFor('id:selection-toolbar', { timeout: 3000 });
         await app.wait(400);
         await app.keyboard.press('Backspace');

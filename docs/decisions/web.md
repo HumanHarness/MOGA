@@ -330,11 +330,21 @@ gpu-engine.md's 1.0 list for the desktop; the web adds the part written here.
 | 13  | `media::decode_picture` (`image`, no ICC)                                                                                                                                                       | phone pictures in Display P3 drawn as sRGB                            | colour transform on decode (candidate `qcms`, A/B)                           | 3 d                               |
 | 14  | `Painter::new(true)` (device fonts at draw time)                                                                                                                                                | draws differently on the web and other computers                      | project fonts; "add to project" on the desktop; shipped emoji face           | 1 wk                              |
 | 15  | `ops/media-info.ts`, `references.ts`, `thumb.ts`, `placeholder.ts`, `registry/look.ts`, `registry/new-project.ts`, `registry/clip-timeline.ts`, `library-sort.ts`, `proxy.ts` (ffmpeg, ffprobe) | each spawns ffmpeg or ffprobe; the web stubs them                     | probe and stills through mediabunny or the engine; proxies through WebCodecs | 2 wk                              |
-| 16  | `web/src/node/oxc.ts`, `ops/tsx-parse.ts` (oxc's own builds)                                                                                                                                    | two parsers and printers, the engine's and oxc's                      | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk                            |
+| 16  | _Done_: `ops/tsx-parse.ts` reads with `moga-format`'s Wasm (oxc's builds gone)                                                                                                                  | two parsers and printers, the engine's and oxc's                      | `moga-format` crate and its Wasm (section 3)                                 | 1.5 wk                            |
 | 17  | `web/src/stage-*.ts`, `chromium.ts`, `export.ts`, `export-frames.ts`, `inline.ts`, `sheet.ts`                                                                                                   | the stage iframe, snapdom capture and its media bridge                | deleted once the preview, stills and export are the engine's                 | 3 d _(1.0)_                       |
 | 18  | Studio preview (`studio/features/preview-stage.ts`, `stage-view.tsx`)                                                                                                                           | draws the stage page                                                  | an engine view: NSH device natively, the worker's canvas on the web          | 3–4 wk _(1.0)_                    |
 | 19  | the page's start                                                                                                                                                                                | nothing checks for WebGPU                                             | a check before the Studio loads, and the page naming working browsers        | 1 d                               |
 | 20  | `<Html>` on the web (section 7a)                                                                                                                                                                | no outside renderer in the browser                                    | HTML-in-Canvas on the page's thread, the CEF clock shim; refusal elsewhere   | 1.5 wk                            |
+
+**Done:** rows 2 and 3. The engine protocol is `engine/src/protocol.rs` (`Request`, `Session`: every time is
+`{ frame, rate: { num, den } }`, never seconds); the Wasm build answers it through one call, `handle(json, bytes?)`
+(`engine/src/web.rs`), drawing to an `OffscreenCanvas`, a page's canvas or nothing (headless); `moga-gpu --serve`
+answers the same messages natively on its standard input and output, length-prefixed. The engine worker is
+`runtime/engine-worker.ts` (with `runtime/engine-serve.ts`, which also keeps the play clock, and
+`runtime/engine-client.ts`, the page's side, which runs the engine on the page where a web view cannot hand a canvas
+to a worker), and the Studio's engine preview (`runtime/engine-stage.ts`) goes through it. `engine/web/check.ts` checks
+the worker path against native (82.8 and 83.2 dB on `stdlib.tsx` frames 0 and 45, SwiftShader); `--page` checks the
+page path. Row 4 (`EngineHost` natively) now only has to start `moga-gpu --serve` and speak the same messages.
 
 The web's own part (rows 1–3, 5–11, 13–16, 19, 20, without the shared 1.0 items) is about 15.5 weeks of one person's work.
 Rows 5, 8, 9 and 16 can run beside each other; rows 2 and 3 come first, since every other row speaks the protocol
@@ -345,7 +355,10 @@ through the worker.
 Each is measured on the poster, moga-promo and extract taste, on the Mac mini (Chrome, Safari) and BEAR-PC (Chrome),
 and written into the section it decides:
 
-1. `moga-format` as Wasm in Node against `oxc-parser`'s native binding: time and memory (section 3).
+1. _Done_: `moga-format` as Wasm in Node against `oxc-parser`'s native binding (section 3). Parse plus print of the
+   143 TSX files in the repo that are the format: 103 ms against 503 ms; the largest (495 KB): 17 ms against 81 ms;
+   resident memory 304 MB against 358 MB (Linux, Node 26). The Wasm is faster because oxc's binding hands TypeScript
+   an ESTree to walk, and moga-format hands back the finished tree.
 2. Our YUV to RGB from planes against the browser's conversion: PSNR across browsers, time per frame (section 4).
 3. Baked frames: the table in section 7 in Chrome and Safari, then frames shown per second at 4K and 1080p.
 4. `VideoEncoder` quantizer or bitrate against VMAF, as VideoToolbox was fitted (section 5).

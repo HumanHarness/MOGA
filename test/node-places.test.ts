@@ -12,7 +12,7 @@ import { parseTsx } from '../ops/tsx-parse.ts';
 import type { TsxEl } from '../core/tsx-tree.ts';
 import { applyAll, diff } from '../core/sync-patch.ts';
 import { addNode, deleteNodes, graphOf, linkNodes, renameNode, unlinkNodes, type Written } from '../core/node-edits.ts';
-import { editFrame, emptyFile, inside, keepPlaces, placeNodes, strayPlaces, type GraphFile } from '../core/node-places.ts';
+import { autoPlace, editFrame, emptyFile, inside, keepPlaces, placeNodes, strayPlaces, type GraphFile } from '../core/node-places.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const tree = parseTsx(fs.readFileSync(path.join(REPO, 'engine/fixture/source/layers.tsx'), 'utf8'));
@@ -36,6 +36,27 @@ test('every node of a new file gets a place, Draw and Output after the nodes the
   const badge = f.layers.badge!.nodes;
   assert.ok(badge['badge-draw']!.x > badge.spark!.x);
   assert.ok(badge['badge-out']!.x > badge['badge-draw']!.x);
+});
+
+test('boxes placed by their heights never overlap in a column; without heights, a row of 120', () => {
+  const layer = LAYERS[0]!;
+  const g = graphOf(layer);
+  const tall = (id: string) => 100 + id.length * 10;
+  const at = autoPlace(g, layer, {}, tall);
+  const byCol = new Map<number, string[]>();
+  for (const [id, xy] of Object.entries(at)) byCol.set(xy.x, [...(byCol.get(xy.x) ?? []), id]);
+  for (const ids of byCol.values()) {
+    const sorted = ids.sort((a, b) => at[a]!.y - at[b]!.y);
+    for (let i = 1; i < sorted.length; i++) assert.equal(at[sorted[i]!]!.y, at[sorted[i - 1]!]!.y + tall(sorted[i - 1]!) + 24);
+  }
+  const plain = autoPlace(g, layer, {});
+  for (const ids of byCol.values()) {
+    const sorted = ids.sort((a, b) => plain[a]!.y - plain[b]!.y);
+    for (let i = 1; i < sorted.length; i++) assert.equal(plain[sorted[i]!]!.y - plain[sorted[i - 1]!]!.y, 120);
+  }
+  // keepPlaces passes the heights on, by layer
+  const kept = keepPlaces(emptyFile(), [layer], {}, (l, id) => (assert.equal(l, layer.id), tall(id)));
+  assert.deepEqual(kept.layers[layer.id]!.nodes, at);
 });
 
 test('a frame moved takes the boxes in it, and only those', () => {

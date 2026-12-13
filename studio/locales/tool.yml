@@ -452,6 +452,16 @@ tool.read_tsx:
   de: 'TSX-Komposition lesen'
   fr: 'Lire la composition TSX'
   pt: 'Ler composição TSX'
+tool.set_tsx_attr:
+  en: 'Set element attribute'
+  zh: '设置元素属性'
+  zh-Hant: '設定元素屬性'
+  ja: '要素の属性を設定'
+  ko: '요소 속성 설정'
+  es: 'Definir atributo del elemento'
+  de: 'Elementattribut festlegen'
+  fr: "Définir l'attribut de l'élément"
+  pt: 'Definir atributo do elemento'
 tool.write_tsx_nodes:
   en: 'Edit layer nodes'
   zh: '修改图层节点'
@@ -462,6 +472,16 @@ tool.write_tsx_nodes:
   de: 'Ebenenknoten bearbeiten'
   fr: 'Modifier les nœuds du calque'
   pt: 'Editar nós da camada'
+tool.place_nodes:
+  en: 'Place nodes in the graph'
+  zh: '摆放图表中的节点'
+  zh-Hant: '擺放圖表中的節點'
+  ja: 'グラフのノードを配置'
+  ko: '그래프에 노드 배치'
+  es: 'Colocar nodos en el grafo'
+  de: 'Knoten im Graphen platzieren'
+  fr: 'Placer les nœuds du graphe'
+  pt: 'Posicionar nós no grafo'
 tool.get_asset:
   en: 'Read asset'
   zh: '读取素材'

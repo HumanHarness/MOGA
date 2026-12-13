@@ -2,6 +2,7 @@
 import { expect, open, test } from 'nsh/test';
 import { quiet } from './place';
 
+import { openWords } from './words';
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
@@ -48,6 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('label:播放', { timeout: 3000 });
     // C comments on the frame
     await app.keyboard.press('c');
+    await openWords(app, 3000);
     await app.waitFor('id:selection-toolbar', { timeout: 3000 });
     await app.press('id:toolbar-close');
     await app.wait(300);

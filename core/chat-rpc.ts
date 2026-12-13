@@ -3,6 +3,7 @@
 // operation registry and the Studio's Hono client share for lint, list_agent_models, list_engines, list_skills,
 // list_chats, get_chat, new_chat, rename_chat, delete_chat and stop_chat, and the Studio's view of what each answers.
 import type { Ref } from './chat-ref.ts';
+import type { Keys } from './feedback-targets.ts';
 import type { Region } from './frame-rpc.ts';
 import { renderFields } from './render-rpc.ts';
 import { timeFields } from './timeline-rpc.ts';
@@ -69,7 +70,7 @@ export type Lint = {
 };
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[]; track?: string; keys?: Keys[] }
   | { kind: 'example'; id: string }
   /** composition '' with on: a comment on another library item (kind:name). */
   | { kind: 'note'; composition: string; on?: string; id: string };

@@ -58,17 +58,23 @@ test('a process that cannot start fails its requests instead of throwing', async
   await assert.rejects(rpc.request('x', {}), /Fake could not start/);
 });
 
-// a fake `codex` on PATH: `app-server` runs the script given in FAKE_CODEX
+// A fake `codex`: a shell script that runs `script` with this node. Not `#!<node>` on the script itself: a node whose
+// path has a space in it (or is too long for a #! line) cannot be named there, the exec fails, and the PATH search
+// goes on to the person's real codex, which answers.
+const sh = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 function fakeCodex(script: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-codex-'));
+  const js = path.join(dir, 'codex.cjs');
+  fs.writeFileSync(js, script);
   const bin = path.join(dir, 'codex');
-  fs.writeFileSync(bin, `#!${process.execPath}\n${script}`);
+  fs.writeFileSync(bin, `#!/bin/sh\nexec ${sh(process.execPath)} ${sh(js)} "$@"\n`);
   fs.chmodSync(bin, 0o755);
   return dir;
 }
+// Only the fake and the system's own folders on PATH, so no real `codex` the person installed can answer instead.
 const onPath = async <T>(dir: string, run: () => Promise<T>) => {
   const was = process.env.PATH;
-  process.env.PATH = `${dir}${path.delimiter}${was}`;
+  process.env.PATH = [dir, '/usr/bin', '/bin'].join(path.delimiter);
   try {
     return await run();
   } finally {

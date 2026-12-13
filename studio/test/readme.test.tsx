@@ -11,6 +11,7 @@ import { closePanel, pickFilter, compareSetting, pickOnFrame, openVersion, SEEDE
 import manifest from '../nsh.json';
 import { said } from './said';
 
+import { openWords } from './words';
 const LANGS = {
   en: {
     server: 'http://127.0.0.1:8791',
@@ -292,6 +293,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         // the frame does
         await app.waitFor('id:element-row-action', { timeout: 10000 });
         await app.press('id:element-row-action');
+        await openWords(app, 5000);
         await app.waitFor('id:selection-toolbar', { timeout: 5000 });
         await shot(app, 'elements', lang, scheme, 1500);
         await app.keyboard.press('escape');

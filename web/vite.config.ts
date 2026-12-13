@@ -428,7 +428,8 @@ export default defineConfig({
         find: /^(node:)?(child_process|http|os|module|readline)$/,
         replacement: node('unavailable.ts'),
       },
-      { find: /^oxc-parser$/, replacement: node('oxc.ts') },
+      // the TSX reader's Wasm, loaded when a project's sync starts (ops/tsx-parse.ts imports it as ./format-load.ts)
+      { find: /^\.\/format-load\.ts$/, replacement: node('format-load.ts') },
       { find: /^node:path$/, replacement: 'path-browserify' },
       { find: /^node:events$/, replacement: 'events' },
       { find: /^node:url$/, replacement: 'url' },

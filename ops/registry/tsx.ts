@@ -5,7 +5,8 @@
 import type { Operation } from '../operation.ts';
 import type { NodeEdit } from '../../core/node-edits.ts';
 import type { LibraryRow } from '../../core/library.ts';
-import { readTsx, tsxCompositions, writeTsxNodes } from '../tsx-nodes.ts';
+import type { FrameEdit } from '../../core/node-places.ts';
+import { placeTsxNodes, readTsx, tsxCompositions, writeTsxAttr, writeTsxNodes } from '../tsx-nodes.ts';
 
 const VALUE = {
   type: ['string', 'null'],
@@ -27,14 +28,18 @@ export const TSX_OPERATIONS: Operation[] = [
     name: 'write_tsx_nodes',
     fr: 'FR4',
     description:
-      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
+      "Change one layer's nodes in a composition written in TSX, one edit a call, printed back to the file: value (a node's or an effect's attr, as source text; null takes it away; in, of, map and id are wires, not values), add (a node, with the ids it takes), delete, rename (every ref to it too), link and unlink (a wire from one node to another), order (where a node stands in Draw's list), drawn (put in or take out of Draw). A <Note id text about={[ref(..)]}> (read by people and agents, never drawn) and a <Frame id title of={[ref(..)]}> (the graph view's box around nodes) are added, deleted, renamed or changed like a node, written just above the first node they name, and follow the nodes they name when those are renamed or deleted; a <Marker id at text> (a moment, in seconds) is written straight in the composition, with layer null. An edit that would break the layer (an unused node, a wire to a later node, a kind taking the wrong input) is refused with why, and the file is left as it was. Answers the file's new tree and text.",
     mutates: true,
     input: {
       type: 'object',
       required: ['path', 'layer', 'edit'],
       properties: {
         path: { type: 'string', description: 'compositions/<name>.tsx' },
-        layer: { type: 'string', description: 'The id of the <Layer> whose nodes change' },
+        layer: {
+          type: ['string', 'null'],
+          description:
+            'The id of the <Layer> whose nodes change; null for what is written straight in the composition, its <Note>s, <Frame>s and <Marker>s (add, delete, rename, value only)',
+        },
         edit: {
           type: 'object',
           required: ['edit'],
@@ -55,6 +60,56 @@ export const TSX_OPERATIONS: Operation[] = [
     },
     positional: ['path', 'layer'],
     run: (ctx, i) => writeTsxNodes(ctx.project.dir, i.path, i.layer, i.edit as NodeEdit),
+  },
+  {
+    name: 'set_tsx_attr',
+    fr: 'FR4',
+    description:
+      'Set or take away one attribute of any element in a composition written in TSX, printed back to the file: what the parameter panel writes. element: its id, or where ids repeat, the ids from the root down joined with / (layers/badge/bar). value: source text, null takes the attribute away. Refused with why, and the file left as it was: no such element or more than one, id (rename it), a layer node\'s in, of or map (link or unlink), a value neither "text" nor {expression}. Answers the file\'s new tree and text, like read_tsx.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'element', 'attr', 'value'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        element: { type: 'string', description: 'The element: its id, or its path of ids from the root joined with /' },
+        attr: { type: 'string', description: 'The attribute' },
+        value: VALUE,
+      },
+    },
+    positional: ['path', 'element', 'attr'],
+    run: (ctx, i) => writeTsxAttr(ctx.project.dir, i.path, i.element, i.attr, i.value as string | null),
+  },
+  {
+    name: 'place_nodes',
+    fr: 'FR4',
+    description:
+      "Where the graph view draws a TSX composition's nodes, in compositions/<name>.graph.json only (no frame of the picture changes): boxes put at x, y (at, by node id; only the layer's own nodes), and a frame drawn around boxes, moved with the boxes in it, resized, renamed or deleted (frame). Answers the composition's new places.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['path', 'layer'],
+      properties: {
+        path: { type: 'string', description: 'compositions/<name>.tsx' },
+        layer: { type: 'string', description: 'The id of the <Layer> whose boxes move' },
+        at: {
+          type: 'object',
+          additionalProperties: { type: 'object', required: ['x', 'y'], properties: { x: { type: 'number' }, y: { type: 'number' } } },
+          description: 'Boxes by node id, each at its top left',
+        },
+        frame: {
+          type: 'object',
+          description:
+            'One frame edit: {add: {id, x, y, w, h, title}}, {move: id, dx, dy} (the boxes in it move too), {resize: id, w, h}, {rename: id, title} or {remove: id}',
+        },
+      },
+    },
+    positional: ['path', 'layer'],
+    run: (ctx, i) =>
+      placeTsxNodes(ctx.project.dir, i.path, i.layer, {
+        at: i.at as Record<string, { x: number; y: number }> | undefined,
+        frame: i.frame as FrameEdit | undefined,
+      }),
   },
 ];
 

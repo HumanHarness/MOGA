@@ -1,0 +1,502 @@
+{
+  "branch": "claude/live-or-bake-wgpu-bench",
+  "commit": "23113b9",
+  "runs": [
+    {
+      "what": "rust-decode-only",
+      "film": "4k-three-clips@0.5",
+      "round": 1,
+      "load": "{ 4.23 3.49 3.26 }",
+      "result": {
+        "decodeMs": {
+          "median": 7.006,
+          "p95": 8.105792000000001
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 1.6998339999999998,
+            "p95": 1.8172920000000001
+          },
+          "unfilter": {
+            "median": 0.183792,
+            "p95": 0.20416600000000001
+          },
+          "zstd": {
+            "median": 5.051334,
+            "p95": 6.456917000000001
+          }
+        },
+        "frames": 300,
+        "readMs": {
+          "median": 0.298667,
+          "p95": 0.435833
+        }
+      }
+    },
+    {
+      "what": "node-decode",
+      "film": "4k-three-clips@0.5",
+      "round": 1,
+      "load": "{ 4.23 3.49 3.26 }",
+      "result": {
+        "dir": "/Users/doodlebear/code/moga-live-or-bake-bench/out/bench/live-or-bake/baked-inputs/4k-three-clips@0.5",
+        "frame": [1920, 1080],
+        "frames": 300,
+        "filtered": 300,
+        "meanFileBytes": 3854259,
+        "node": "v26.15.0",
+        "readFrameMs": {
+          "median": 10.97,
+          "p95": 18.52
+        },
+        "readMs": {
+          "median": 0.59,
+          "p95": 0.73
+        },
+        "checksumMs": {
+          "median": 1.54,
+          "p95": 1.65
+        },
+        "zstdMs": {
+          "median": 5.17,
+          "p95": 6.51
+        },
+        "unfilterMs": {
+          "median": 2.49,
+          "p95": 2.76
+        },
+        "decodeMs": {
+          "median": 9.3,
+          "p95": 10.59
+        }
+      }
+    },
+    {
+      "what": "rust-decode-only",
+      "film": "4k-three-clips@1",
+      "round": 1,
+      "load": "{ 3.81 3.42 3.24 }",
+      "result": {
+        "decodeMs": {
+          "median": 31.735083999999997,
+          "p95": 34.352542
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.3093330000000005,
+            "p95": 6.697500000000001
+          },
+          "unfilter": {
+            "median": 0.773417,
+            "p95": 0.916
+          },
+          "zstd": {
+            "median": 24.524917,
+            "p95": 28.3145
+          }
+        },
+        "frames": 300,
+        "readMs": {
+          "median": 2.002167,
+          "p95": 2.194292
+        }
+      }
+    },
+    {
+      "what": "node-decode",
+      "film": "4k-three-clips@1",
+      "round": 1,
+      "load": "{ 3.38 3.34 3.22 }",
+      "result": {
+        "dir": "/Users/doodlebear/code/moga-live-or-bake-bench/out/bench/live-or-bake/baked-inputs/4k-three-clips@1",
+        "frame": [3840, 2160],
+        "frames": 300,
+        "filtered": 300,
+        "meanFileBytes": 14210143,
+        "node": "v26.15.0",
+        "readFrameMs": {
+          "median": 45,
+          "p95": 57.16
+        },
+        "readMs": {
+          "median": 2.04,
+          "p95": 2.22
+        },
+        "checksumMs": {
+          "median": 5.62,
+          "p95": 6.01
+        },
+        "zstdMs": {
+          "median": 24.53,
+          "p95": 28.7
+        },
+        "unfilterMs": {
+          "median": 11.42,
+          "p95": 12.31
+        },
+        "decodeMs": {
+          "median": 41.8,
+          "p95": 45.01
+        }
+      }
+    },
+    {
+      "what": "rust-decode-only",
+      "film": "4k-three-clips@0.5",
+      "round": 2,
+      "load": "{ 2.56 3.15 3.15 }",
+      "result": {
+        "decodeMs": {
+          "median": 6.984833,
+          "p95": 7.996708999999999
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 1.701625,
+            "p95": 1.799958
+          },
+          "unfilter": {
+            "median": 0.182917,
+            "p95": 0.190916
+          },
+          "zstd": {
+            "median": 5.027667,
+            "p95": 6.393249999999999
+          }
+        },
+        "frames": 300,
+        "readMs": {
+          "median": 0.298375,
+          "p95": 0.391708
+        }
+      }
+    },
+    {
+      "what": "node-decode",
+      "film": "4k-three-clips@0.5",
+      "round": 2,
+      "load": "{ 2.44 3.11 3.14 }",
+      "result": {
+        "dir": "/Users/doodlebear/code/moga-live-or-bake-bench/out/bench/live-or-bake/baked-inputs/4k-three-clips@0.5",
+        "frame": [1920, 1080],
+        "frames": 300,
+        "filtered": 300,
+        "meanFileBytes": 3854259,
+        "node": "v26.15.0",
+        "readFrameMs": {
+          "median": 11.02,
+          "p95": 18.61
+        },
+        "readMs": {
+          "median": 0.6,
+          "p95": 0.73
+        },
+        "checksumMs": {
+          "median": 1.54,
+          "p95": 1.65
+        },
+        "zstdMs": {
+          "median": 5.17,
+          "p95": 6.58
+        },
+        "unfilterMs": {
+          "median": 2.48,
+          "p95": 2.6
+        },
+        "decodeMs": {
+          "median": 9.27,
+          "p95": 10.49
+        }
+      }
+    },
+    {
+      "what": "rust-decode-only",
+      "film": "4k-three-clips@1",
+      "round": 2,
+      "load": "{ 2.32 3.08 3.12 }",
+      "result": {
+        "decodeMs": {
+          "median": 31.671999999999997,
+          "p95": 34.483083
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.301584,
+            "p95": 6.699084
+          },
+          "unfilter": {
+            "median": 0.77125,
+            "p95": 0.838083
+          },
+          "zstd": {
+            "median": 24.397958,
+            "p95": 28.345208
+          }
+        },
+        "frames": 300,
+        "readMs": {
+          "median": 1.992625,
+          "p95": 2.1844170000000003
+        }
+      }
+    },
+    {
+      "what": "node-decode",
+      "film": "4k-three-clips@1",
+      "round": 2,
+      "load": "{ 2.35 3.06 3.12 }",
+      "result": {
+        "dir": "/Users/doodlebear/code/moga-live-or-bake-bench/out/bench/live-or-bake/baked-inputs/4k-three-clips@1",
+        "frame": [3840, 2160],
+        "frames": 300,
+        "filtered": 300,
+        "meanFileBytes": 14210143,
+        "node": "v26.15.0",
+        "readFrameMs": {
+          "median": 45.05,
+          "p95": 57.64
+        },
+        "readMs": {
+          "median": 2.04,
+          "p95": 2.22
+        },
+        "checksumMs": {
+          "median": 5.63,
+          "p95": 6
+        },
+        "zstdMs": {
+          "median": 24.54,
+          "p95": 28.32
+        },
+        "unfilterMs": {
+          "median": 11.51,
+          "p95": 12.09
+        },
+        "decodeMs": {
+          "median": 41.73,
+          "p95": 44.73
+        }
+      }
+    },
+    {
+      "what": "window-fps60",
+      "film": "4k-three-clips@1",
+      "round": 1,
+      "load": "{ 2.07 2.92 3.06 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 89.48025,
+          "median": 16.666666,
+          "p95": 16.6705
+        },
+        "decodeMs": {
+          "max": 62.244125,
+          "median": 35.918791999999996,
+          "p95": 42.202042
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.670167,
+            "p95": 8.395417
+          },
+          "unfilter": {
+            "median": 0.9964999999999999,
+            "p95": 1.807708
+          },
+          "zstd": {
+            "median": 28.439791,
+            "p95": 32.876917
+          }
+        },
+        "due": 600,
+        "fps": 60,
+        "frame": [3840, 2160],
+        "gpuMs": {
+          "max": 7.5327079999999995,
+          "median": 2.3847080000000003,
+          "p95": 2.4246250000000003
+        },
+        "missed": 8,
+        "readMs": {
+          "max": 6.829375000000001,
+          "median": 1.20725,
+          "p95": 2.61525
+        },
+        "shown": 592,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 6.600333,
+          "median": 3.819875,
+          "p95": 4.210291
+        }
+      }
+    },
+    {
+      "what": "window-fps60",
+      "film": "4k-three-clips@1",
+      "round": 2,
+      "load": "{ 2.57 3.01 3.09 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 83.335833,
+          "median": 16.666584,
+          "p95": 16.670292
+        },
+        "decodeMs": {
+          "max": 62.479292,
+          "median": 35.914792,
+          "p95": 40.514958
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.6610000000000005,
+            "p95": 8.170042
+          },
+          "unfilter": {
+            "median": 0.9915830000000001,
+            "p95": 1.760916
+          },
+          "zstd": {
+            "median": 28.344250000000002,
+            "p95": 32.457874999999994
+          }
+        },
+        "due": 600,
+        "fps": 60,
+        "frame": [3840, 2160],
+        "gpuMs": {
+          "max": 7.490917,
+          "median": 2.3825000000000003,
+          "p95": 2.4202500000000002
+        },
+        "missed": 7,
+        "readMs": {
+          "max": 6.673292,
+          "median": 1.2068750000000001,
+          "p95": 2.287708
+        },
+        "shown": 593,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 5.123084,
+          "median": 3.801292,
+          "p95": 4.15425
+        }
+      }
+    },
+    {
+      "what": "window-fps120",
+      "film": "4k-three-clips@1",
+      "round": 1,
+      "load": "{ 2.79 3.04 3.10 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 76.850791,
+          "median": 8.333375,
+          "p95": 8.415375
+        },
+        "decodeMs": {
+          "max": 69.157917,
+          "median": 37.288083,
+          "p95": 45.782125
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.807084,
+            "p95": 9.147542
+          },
+          "unfilter": {
+            "median": 1.0774160000000002,
+            "p95": 1.9328329999999998
+          },
+          "zstd": {
+            "median": 29.707834,
+            "p95": 35.46325
+          }
+        },
+        "due": 600,
+        "fps": 120,
+        "frame": [3840, 2160],
+        "gpuMs": {
+          "max": 13.687291,
+          "median": 2.382167,
+          "p95": 2.441958
+        },
+        "missed": 31,
+        "readMs": {
+          "max": 8.182125000000001,
+          "median": 1.340875,
+          "p95": 2.9700830000000003
+        },
+        "shown": 569,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 4.739333,
+          "median": 4.012917000000001,
+          "p95": 4.369292000000001
+        }
+      }
+    },
+    {
+      "what": "window-fps120",
+      "film": "4k-three-clips@1",
+      "round": 2,
+      "load": "{ 3.13 3.11 3.12 }",
+      "result": {
+        "adapter": "Apple M2 Pro (Metal, AutoNoVsync)",
+        "betweenShownMs": {
+          "max": 70.372625,
+          "median": 8.333292,
+          "p95": 8.35225
+        },
+        "decodeMs": {
+          "max": 64.53437500000001,
+          "median": 37.599041,
+          "p95": 43.169875000000005
+        },
+        "decodeSteps": {
+          "checksum": {
+            "median": 6.815207999999999,
+            "p95": 8.660124999999999
+          },
+          "unfilter": {
+            "median": 1.089083,
+            "p95": 1.694708
+          },
+          "zstd": {
+            "median": 29.918708,
+            "p95": 33.706832999999996
+          }
+        },
+        "due": 600,
+        "fps": 120,
+        "frame": [3840, 2160],
+        "gpuMs": {
+          "max": 12.166834,
+          "median": 2.38225,
+          "p95": 2.430167
+        },
+        "missed": 32,
+        "readMs": {
+          "max": 10.570166,
+          "median": 1.356416,
+          "p95": 2.740542
+        },
+        "shown": 568,
+        "threads": 8,
+        "unreadable": 0,
+        "uploadMs": {
+          "max": 4.9163749999999995,
+          "median": 4.006875,
+          "p95": 4.338833999999999
+        }
+      }
+    }
+  ]
+}
