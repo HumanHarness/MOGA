@@ -147,6 +147,8 @@ function rebuild(layer: TsxEl, nodes: TsxEl[], drawn: string[], notes = graphOf(
 
 /** The ids a note's `about` names (`{ref("a")}` or `{[ref("a"), ref("b")]}`), none when it has none. */
 export const aboutOf = (n: TsxEl) => refsOf(n.attrs[namesAttr(n.tag)]) ?? [];
+/** What a note or a frame in a layer may name: its nodes and its effects. */
+const namable = (g: Graph) => new Set([...g.nodes, ...g.effects].map((n) => n.id));
 const namesAny = (n: TsxEl) => n.attrs[namesAttr(n.tag)] !== undefined;
 /** A note with `about` naming these, or without `about` when it names none. */
 function about(n: TsxEl, ids: string[]): TsxEl {
@@ -172,7 +174,7 @@ function namesWhy(n: TsxEl, names: Set<string>, what: string): string | null {
 function addNote(layer: TsxEl, note: { id: string; tag: string; attrs?: Record<string, string> }): Written {
   if (note.tag === 'Marker') return refuse('a <Marker> marks a moment of the composition: it is written straight in it, not in a layer');
   const g = graphOf(layer);
-  const names = new Set(g.nodes.map((n) => n.id));
+  const names = namable(g);
   const el: TsxEl = { id: note.id, tag: note.tag, attrs: { ...note.attrs }, children: [] };
   const why = namesWhy(el, names, `the nodes of layer \`${layer.id}\``);
   if (why) return refuse(why);
@@ -280,8 +282,8 @@ export function setValue(
   id: string,
   attr: string,
   src: string | null,
-  /** what a note's `about` or a section's `of` may name: the layer's nodes, or what the composition holds (`editTop`) */
-  scope = { names: () => new Set(graphOf(layer).nodes.map((x) => x.id)), what: `the nodes of layer \`${layer.id}\`` },
+  /** what a note's `about` or a section's `of` may name: the layer's nodes and effects, or what the composition holds (`editTop`) */
+  scope = { names: () => namable(graphOf(layer)), what: `the nodes of layer \`${layer.id}\`` },
 ): Written {
   const at = layer.children.findIndex((c) => c.id === id && !WIRES.has(c.tag));
   if (at < 0) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
@@ -451,7 +453,7 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
   for (const n of g.nodes) if (stateOf(g, n.id) === 'unused' && !chosen.has(n.id)) out.push(`unused: ${n.id}`); // N5
   for (const n of g.notes) {
     if (n.tag === 'Marker') out.push(`marker-place: ${n.id}`);
-    for (const r of aboutOf(n)) if (!ids.has(r)) out.push(`${n.tag === 'Section' ? 'section-of' : 'note-about'}: ${n.id} names ${r}`);
+    for (const r of aboutOf(n)) if (!namable(g).has(r)) out.push(`${n.tag === 'Section' ? 'section-of' : 'note-about'}: ${n.id} names ${r}`);
   }
   if (g.draw && at.get(g.draw.id)! < Math.max(-1, ...g.nodes.map((n) => at.get(n.id)!))) out.push('node-order: Draw above a node');
   return out;

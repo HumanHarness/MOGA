@@ -198,6 +198,32 @@ None of them is ever drawn, and none is a node: no wire, no place in Draw's list
 - Later, by the same rule: other things said about the composition that are not drawn (a region, a comment thread's
   anchor) are elements of this kind, never side files.
 
+<a id="presets"></a>
+
+**A layer's graph is saved and shared as a preset (VeReach, 2026-12-13; [graph view](graph-view.md)).** A preset is
+one `<Layer>` in a file of its own, `presets/<name>.layer.tsx`, its default export, with the composition's imports it
+needs. It holds a graph and none of a placement: its nodes, effects, notes and sections, Draw and Output.
+
+- `takes={{name: 'Type'}}` on the `<Layer>` declares its ports, what it needs from the layer it is applied to; each
+  type is `Path` (a shape or a path operation), `Vector` (anything drawn), `Points` (particles) or `Pixel` (the
+  layer's picture, one at most). Inside, a port is named as a node is, `ref("name")`; a port is never also an
+  element's id. A preset that draws by itself has no `takes`.
+- Where it applies: a layer with a node of each port's type (`presetFits`; a `Pixel` port fits any layer).
+- Applying it (`apply_preset`, `core/presets.ts` `applyPreset`) is one write of the layer: each port bound (`bind`, a
+  node of the layer of the port's type; a `Pixel` port to the picture the layer shows), the preset's nodes after the
+  layer's, its Draw's list stacked on top of the layer's, its effects after the layer's taking the picture the layer
+  showed (where they took its Draw or its `Pixel` port), the layer then showing what the preset's Output shows; its
+  notes and sections beside what they were beside. A node bound to a port is taken by the preset and leaves Draw's
+  list. An id the layer already has is written free (`id-2`) and said (`renamed`). A port unbound, or bound to what
+  does not fit, or a write that would break the layer, is refused with why and nothing is written.
+- Sound (`presetBroken`, said by `list_presets`): its `takes` reads, every port is taken by something in it, and it
+  applies to a layer made to stand in for its ports with the layer holding: the same rules as any layer, checked
+  before it is shared rather than when someone applies it.
+- Saving one (`save_preset`): a layer's graph as it is; with `cut`, nodes taken out and made ports of their type
+  (each must be taken by a node, not drawn itself); with `effects`, only the layer's effects, taking the picture.
+- The engine never compiles a preset file alone: what it checks is the layer after it is applied, as it checks any
+  layer.
+
 <a id="ids"></a>
 
 ## Identity: every element and parameter has an id

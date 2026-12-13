@@ -10702,6 +10702,14 @@ mod tests {
     }
 
     #[test]
+    fn a_note_may_be_about_an_effect_of_its_layer() {
+        let out = compile(&layer(&format!(
+            "{SHAPES}\n      <Draw id=\"draw\" in={{[ref(\"ring\"), ref(\"bar\")]}} />\n      <Note id=\"why\" text=\"soft\" about={{ref(\"soft\")}} />\n      <Blur id=\"soft\" in={{ref(\"draw\")}} radius={{4}} />\n      <Output id=\"out\" in={{ref(\"soft\")}} />"
+        )));
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+    }
+
+    #[test]
     fn a_section_holds_nodes_in_the_graph_view_and_is_never_drawn() {
         let body = |frame: &str| {
             layer(&format!(
