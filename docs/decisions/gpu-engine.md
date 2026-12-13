@@ -232,8 +232,63 @@ and existing components are rewritten into it, by AI, in bulk.
     type, the old one keyframed): the usual way keyframes would be lost by accident.
 - **Effects as shader nodes.** What CSS filters and WebGL code layers do today becomes WGSL passes the engine runs
   between layers, nodes in the same graph.
-- **WebKit later, as a plugin.** Once the engine is stable, an `html` element (a frozen website, a three.js page) can
-  be drawn by an offscreen WebView baked into a texture and fed into the render graph. Nothing else waits for it.
+- **Browser content through an outside renderer.** See [Browser content](#browser-content).
+
+## Browser content: an outside renderer (accepted 2026-12-13, not built)
+
+<a id="web-content-the-chromium-plugin"></a>
+<a id="browser-content"></a>
+
+HTML, CSS and JavaScript that a person or an agent writes are not translated. They stay a code element
+([ADR 0010](0010-code-layers.md)), and Chromium draws it as an outside renderer.
+
+- **Translation is for closed formats only.** `engine/convert.ts` can be complete because a MOGA 0.x project uses a
+  closed set of elements and styles. SVG and Lottie are closed too. Arbitrary HTML/CSS/JS, three.js, canvas, GSAP and
+  captured websites are not: no subset keeps every page's look.
+- **The outside-renderer interface.** Each frame the engine hands the renderer:
+  - the time `t`;
+  - the size and scale;
+  - its parameter values;
+  - the colour space it wants;
+  - a mode.
+
+  The renderer returns one frame, its colour space, and whether it is the frame asked for. It either draws into a
+  texture the engine gives it, or returns a shared GPU handle.
+  - **Preview mode** has a deadline. A renderer that misses it returns its last frame, marked stale.
+  - **Export mode** has none. The engine waits for frame `t`, exact.
+
+- **The frame is a pixel layer**, like a picture or a video: it can be moved, graded, motion-blurred and placed in
+  depth. It is read as tagged footage (sRGB or P3). Premultiplied alpha is undone in the page's own space, then the
+  frame is decoded to linear light and blended like every layer ([colour](colour.md#blending)). What the page blended
+  inside itself keeps the browser's look.
+- **Chromium is the first outside renderer.** One offscreen Chromium serves both preview and export, as OBS's browser
+  source does, driven by the engine's time.
+  - Preview: each frame comes back as a GPU texture with no CPU copy: IOSurface on macOS, a shared D3D handle on
+    Windows.
+  - Export: the same page at the same `t`, waited for. It may be kept as lossless baked frames (MOG2) by content hash.
+- **Preview and export show the same pixels** because MOGA takes the page to `t`, using ADR 0010's seek, adapter and
+  clock:
+  - `requestAnimationFrame`, timers, `performance.now` and `Date` are virtual;
+  - `Math.random` is seeded;
+  - CSS and Web Animations are set to `t`, and videos seek to `t`;
+  - GSAP, Lottie and three.js timelines seek;
+  - Chromium's BeginFrame control decides when each frame is drawn.
+
+  A preview may show a frame late or at a lower resolution, never a different frame.
+
+- **What cannot be exact is said out loud.** Real timers that drive motion, unseeded random numbers, network loads
+  while playing, and simulations that only step forward are flagged on import and by lint, each with how to write it
+  exactly.
+- **The web version** cannot copy arbitrary DOM into a texture. A `canvas` or a video is copied with
+  `copyExternalImageToTexture`; other HTML is baked first until Chrome's HTML-in-Canvas ships.
+- **Rejected:**
+  - baking only, with no live preview (kept as the export cache instead);
+  - translating pages (lossy);
+  - replaying Chromium's or Skia's paint operations as vectors (incomplete).
+- **Not decided:** its place in the 1.0 list.
+- **First experiments, on the Mac:**
+  - an offscreen Chromium's IOSurface into wgpu: latency and time a frame;
+  - one GSAP page shown live and exported frame by frame, compared pixel for pixel.
 
 ## The minimal core
 

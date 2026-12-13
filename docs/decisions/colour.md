@@ -102,6 +102,12 @@ What changes against the stage (A/B before text compensation, `ab-field-stars.pn
   brighter.
 - Blurred dark text on a light ground: 3.3 on average, 56 at most; the blur spreads as light does.
 
+**Translucent dark layers come out lighter (confirmed 2026-12-13).** Porting the motion components showed a case the
+A/B missed. A translucent dark layer over a light ground is lighter in linear light: the subtitle plate (74% black) is
+130 instead of the stage's 62, and moga-promo's 22% scrim dims the page to 224 instead of 195. Blending stays linear
+all the same, as in After Effects' linear mode and other desktop compositors. An author raises such an opacity, and
+an imported project shows these layers lighter than it did.
+
 **Text keeps its weight.** Anti-aliased glyph edges blended in linear light make dark text on light thinner and light
 text on dark bolder: in the A/B, 14 px dark text kept 82 % of its ink and light text grew to 118 %. So a glyph's edge
 coverage `c` is remapped (`text_coverage` in `shaders.wgsl`) to what the browser's sRGB blend would give:
