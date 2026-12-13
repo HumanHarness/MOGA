@@ -80,14 +80,16 @@ Beside the composition, in `compositions/<name>.graph.json`:
 
 Decided 2026-12-14 by VeReach from the [prototype](https://claude.ai/artifact/7eE8P9Cf2aB8umfa4da8EM):
 
-- Boxes have a 12 corner radius and a coloured header, as in Blender.
+- Boxes have an 8 corner radius and a coloured header, as in Blender.
 - An input that takes several wires is one port with a count beside it, not one port per wire.
 - A port's colour and its shape both say its type (Path a circle, Vector a diamond, Pixel a square), so the type
   reads without colour too.
-- A group is a full-width title bar over its area. A long title is cut in the middle (`ring …spark`), and the title
-  keeps its size on screen as the graph zooms out, so groups can be found from far away.
-- A group is picked and dragged as a whole, as in FigJam: by its bar or by any empty part of its area. A press on a
-  box or wire inside it goes to that box or wire.
+- A group's title is a chip above its area, on its own background colour so it reads well; the area itself has no
+  coloured header. A long title is cut in the middle (`ring …spark`), and the chip keeps its size on screen as the
+  graph zooms out, so groups can be found from far away.
+- A group is picked and dragged as a whole, as in FigJam: by its title chip or by any empty part of its area. A press on a
+  box or wire inside it goes to that box or wire. Only a picked group shows its four corner handles, and each one
+  resizes it.
 - The canvas follows the system's light or dark theme.
 - Handling: K or ctrl+right-drag cuts every wire the stroke crosses; right-click an output to wire it to a box and
   then one of its inputs; a wire dropped on empty space offers boxes that take it; drag on empty space box-selects
