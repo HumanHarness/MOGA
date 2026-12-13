@@ -254,6 +254,9 @@ pub const REFERENCE_WHITE: f64 = 203.0;
 /// The display HLG is shown on: its nominal peak, cd/m², and the system gamma that goes with it (BT.2100).
 pub const HLG_PEAK: f64 = 1000.0;
 pub const HLG_GAMMA: f64 = 1.2;
+/// The peak HDR footage is assumed to reach when it is tone mapped into SDR, cd/m²: HDR10's usual mastering display
+/// (the one MOGA's own PQ films say they were mastered on) and HLG's display.
+pub const HDR_PEAK: f64 = 1000.0;
 
 pub type Mat3 = [[f64; 3]; 3];
 
@@ -359,7 +362,12 @@ pub fn hlg_oetf(e: f64) -> f64 {
 
 /// An encoded RGB value in `source` to the working space (linear, BT.709 primaries, 1.0 at reference white).
 pub fn to_working(rgb: [f64; 3], source: Source) -> [f64; 3] {
-    let lin = match source.transfer {
+    mul_vec(source.primaries.to_working(), light(rgb, source.transfer))
+}
+
+/// An encoded RGB value as linear display light on its own primaries, 1.0 at reference white.
+fn light(rgb: [f64; 3], transfer: Transfer) -> [f64; 3] {
+    match transfer {
         Transfer::Srgb => rgb.map(srgb_decode),
         Transfer::Linear => rgb,
         Transfer::Pq => rgb.map(|v| pq_eotf(v) / REFERENCE_WHITE),
@@ -371,8 +379,45 @@ pub fn to_working(rgb: [f64; 3], source: Source) -> [f64; 3] {
             let k = HLG_PEAK * y.max(0.0).powf(HLG_GAMMA - 1.0) / REFERENCE_WHITE;
             e.map(|v| v * k)
         }
+    }
+}
+
+/// HDR footage's display light (its own primaries, 1.0 at reference white) brought within an SDR output's range:
+/// BT.2390's EETF (BT.2408 annex 5), a Hermite roll-off in PQ from HDR_PEAK down to reference white, applied to the
+/// brightest channel with the others scaled by as much, so a colour keeps its hue and no channel clips first. Below the
+/// knee (`1.5 · maxLum − 0.5` in PQ, 88 cd/m²) nothing changes. The shaders' `tone_map` is the same.
+pub fn tone_map(l: [f64; 3]) -> [f64; 3] {
+    let m = l[0].max(l[1]).max(l[2]) * REFERENCE_WHITE;
+    if m <= 0.0 {
+        return l;
+    }
+    let top = pq_inverse_eotf(HDR_PEAK);
+    let e1 = pq_inverse_eotf(m.min(HDR_PEAK)) / top;
+    let max_lum = pq_inverse_eotf(REFERENCE_WHITE) / top;
+    let ks = 1.5 * max_lum - 0.5;
+    let e2 = if e1 <= ks {
+        e1
+    } else {
+        let t = (e1 - ks) / (1.0 - ks);
+        let (t2, t3) = (t * t, t * t * t);
+        (2.0 * t3 - 3.0 * t2 + 1.0) * ks
+            + (t3 - 2.0 * t2 + t) * (1.0 - ks)
+            + (-2.0 * t3 + 3.0 * t2) * max_lum
     };
-    mul_vec(source.primaries.to_working(), lin)
+    let k = pq_eotf(e2 * top) / m;
+    l.map(|v| v * k)
+}
+
+/// An encoded RGB value in `source` to the working space as a frame in `out` draws it: HDR footage in an SDR output
+/// (sRGB's curve: sRGB, Display P3) is tone mapped (`tone_map`) on its way in, as the shaders' source_to_working does.
+pub fn to_working_in(rgb: [f64; 3], source: Source, out: Output) -> [f64; 3] {
+    let l = light(rgb, source.transfer);
+    let l = if source.is_hdr() && out.transfer() == Transfer::Srgb {
+        tone_map(l)
+    } else {
+        l
+    };
+    mul_vec(source.primaries.to_working(), l)
 }
 
 /// A working-space value to `out`'s encoded RGB: what the present pass writes (straight, not premultiplied).
@@ -413,7 +458,7 @@ pub fn wgsl() -> String {
     s += &wgsl_mat("P3_TO_WORKING", Primaries::DisplayP3.to_working());
     s += &wgsl_mat("BT2020_TO_WORKING", Primaries::Bt2020.to_working());
     s += &format!(
-        "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\n"
+        "const REFERENCE_WHITE: f32 = {REFERENCE_WHITE:.1};\nconst HLG_PEAK: f32 = {HLG_PEAK:.1};\nconst HLG_GAMMA: f32 = {HLG_GAMMA:.2};\nconst HDR_PEAK: f32 = {HDR_PEAK:.1};\n"
     );
     s += &format!(
         "const BT2020_KR: f32 = {:.4};\nconst BT2020_KB: f32 = {:.4};\n",
@@ -545,5 +590,71 @@ mod tests {
             assert_eq!(s.transfer, out.transfer(), "{out:?}");
         }
         assert!(Source::from_ffmpeg(None, None).is_srgb());
+    }
+
+    #[test]
+    fn tone_map_keeps_what_is_under_the_knee_and_rolls_the_peak_onto_reference_white() {
+        // BT.2390: below KS = 1.5·maxLum − 0.5 (in PQ, normalised to the source's peak) the EETF is the identity
+        let top = pq_inverse_eotf(HDR_PEAK);
+        let ks = 1.5 * pq_inverse_eotf(REFERENCE_WHITE) / top - 0.5;
+        let knee = pq_eotf(ks * top);
+        assert!(close(knee, 87.8, 0.5), "knee at {knee} cd/m²");
+        for nits in [0.0, 1.0, 20.0, 60.0, knee - 0.01] {
+            let l = nits / REFERENCE_WHITE;
+            assert!(close(tone_map([l; 3])[0], l, 1e-12), "{nits}");
+        }
+        // the source's peak, and anything over it, lands on reference white
+        for nits in [HDR_PEAK, 4000.0, 10000.0] {
+            let out = tone_map([nits / REFERENCE_WHITE; 3]);
+            assert!(close(out[0], 1.0, 1e-9), "{nits}: {out:?}");
+        }
+        // continuous and rising through the knee, never past white
+        let mut last = 0.0;
+        for i in 0..=2000 {
+            let nits = i as f64 * 0.5 + 50.0;
+            let v = tone_map([nits / REFERENCE_WHITE; 3])[0];
+            assert!(
+                v >= last - 1e-12 && v <= 1.0 + 1e-12,
+                "{nits}: {v} after {last}"
+            );
+            last = v;
+        }
+        // reference white itself comes down to about 150 cd/m²
+        let w = tone_map([1.0; 3])[0] * REFERENCE_WHITE;
+        assert!(w > 140.0 && w < 160.0, "{w}");
+    }
+
+    #[test]
+    fn tone_map_keeps_a_colour_s_hue() {
+        let c = [5.0, 1.0, 0.25];
+        let out = tone_map(c);
+        assert!(close(out[0], 1.0, 1e-9), "{out:?}");
+        assert!(
+            close(out[1] / out[0], 0.2, 1e-12) && close(out[2] / out[0], 0.05, 1e-12),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn only_hdr_footage_in_an_sdr_output_is_tone_mapped() {
+        let pq = Source {
+            primaries: Primaries::Bt2020,
+            transfer: Transfer::Pq,
+        };
+        let hdr = [pq_inverse_eotf(1000.0); 3];
+        assert!(close(to_working_in(hdr, pq, Output::Srgb)[0], 1.0, 1e-6));
+        assert!(close(
+            to_working_in(hdr, pq, Output::DisplayP3)[0],
+            1.0,
+            1e-6
+        ));
+        for out in [Output::Pq, Output::Hlg, Output::ExtendedLinear] {
+            assert_eq!(to_working_in(hdr, pq, out), to_working(hdr, pq), "{out:?}");
+        }
+        let srgb = Source::SRGB;
+        assert_eq!(
+            to_working_in([0.5; 3], srgb, Output::Srgb),
+            to_working([0.5; 3], srgb)
+        );
     }
 }

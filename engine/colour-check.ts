@@ -170,17 +170,79 @@ for (const [file, space, codec, matrix, tags] of videos) {
   check(`${file} decoded against the engine's frame`, db >= 40, `${db.toFixed(2)} dB`);
 }
 
-// 3. the videos as footage, drawn into an sRGB frame, against the original
-for (const [file] of videos) {
+// 3. the videos as footage, drawn back in their own space, against the frame they were made from: SDR and P3 into an
+// sRGB frame, HDR into a frame of its own kind, since an SDR frame tone maps HDR footage (colour.rs tone_map, checked
+// by its tests and by 4)
+for (const [file, space] of videos) {
+  const hdr = space === 'pq' || space === 'hlg';
   const tsx = path.join(out, `clip-${file.replace('.', '-')}.tsx`);
   fs.writeFileSync(
     tsx,
     `export default (\n  <Composition id="clip" width={1920} height={1080} fps={30} duration={2} background="#000000">\n    <Video id="v" src="media/${file}" x={960} y={540} w={1920} h={1080} />\n  </Composition>\n);\n`,
   );
   const dir = path.join(out, `clip-${file.replace('.', '-')}`);
-  run(gpu, ['--source', tsx, '--media', out, '--media-backend', 'ffmpeg', '--from', String(FRAME), '--to', String(FRAME), '--out', dir]);
-  const db = psnr(rgb(path.join(dir, `${String(FRAME).padStart(5, '0')}.png`)), ref);
-  check(`${file} as footage in an sRGB frame`, db >= 35, `${db.toFixed(2)} dB against the original`);
+  const colour = hdr ? ['--colour', space] : [];
+  run(gpu, ['--source', tsx, '--media', out, '--media-backend', 'ffmpeg', ...colour, '--from', String(FRAME), '--to', String(FRAME), '--out', dir]);
+  const db = psnr(rgb(path.join(dir, `${String(FRAME).padStart(5, '0')}.png`)), hdr ? rgb(png(space)) : ref);
+  check(`${file} as footage in ${hdr ? `a ${space}` : 'an sRGB'} frame`, db >= 35, `${db.toFixed(2)} dB against the original`);
+}
+
+// 4. HDR footage in an SDR frame is tone mapped, not clipped: the PQ film drawn into an sRGB frame lands on the sRGB
+// frame put through BT.2390's EETF here (colour.rs tone_map, the same formula), its light surfaces brought down from
+// reference white and its darks as they were
+{
+  const M1 = 0.1593017578125,
+    M2 = 78.84375,
+    C1 = 0.8359375,
+    C2 = 18.8515625,
+    C3 = 18.6875;
+  const pqInv = (n: number) => {
+    const y = Math.min(Math.max(n / 10000, 0), 1) ** M1;
+    return ((C1 + C2 * y) / (1 + C3 * y)) ** M2;
+  };
+  const pqEotf = (v: number) => {
+    const p = Math.max(v, 0) ** (1 / M2);
+    return 10000 * (Math.max(p - C1, 0) / (C2 - C3 * p)) ** (1 / M1);
+  };
+  const WHITE = 203,
+    PEAK = 1000;
+  const top = pqInv(PEAK),
+    maxLum = pqInv(WHITE) / top,
+    ks = 1.5 * maxLum - 0.5;
+  const toneMap = (m: number) => {
+    const e1 = pqInv(Math.min(m, PEAK)) / top;
+    if (e1 <= ks) return 1;
+    const t = (e1 - ks) / (1 - ks);
+    const e2 = (2 * t ** 3 - 3 * t ** 2 + 1) * ks + (t ** 3 - 2 * t ** 2 + t) * (1 - ks) + (-2 * t ** 3 + 3 * t ** 2) * maxLum;
+    return pqEotf(e2 * top) / m;
+  };
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const enc = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  const want = new Float64Array(ref.length);
+  for (let i = 0; i < ref.length; i += 3) {
+    const l = [lin(ref[i]!), lin(ref[i + 1]!), lin(ref[i + 2]!)];
+    const m = Math.max(...l) * WHITE;
+    // the film's colours are inside BT.709, so the brightest channel is the same in BT.2020's terms within a level
+    const k = m > 0 ? toneMap(m) : 1;
+    for (let c = 0; c < 3; c++) want[i + c] = enc(Math.min(1, l[c]! * k));
+  }
+  const dir = path.join(out, 'clip-pq-mp4-sdr');
+  run(gpu, [
+    '--source',
+    path.join(out, 'clip-pq-mp4.tsx'),
+    '--media',
+    out,
+    '--media-backend',
+    'ffmpeg',
+    '--from',
+    String(FRAME),
+    '--to',
+    String(FRAME),
+    '--out',
+    dir,
+  ]);
+  const db = psnr(rgb(path.join(dir, `${String(FRAME).padStart(5, '0')}.png`)), want);
+  check('pq.mp4 in an sRGB frame, tone mapped', db >= 35, `${db.toFixed(2)} dB against the EETF of the original`);
 }
 
 if (failed) {
