@@ -1,0 +1,164 @@
+# Web pages as a picture source: what a page needs, and how its parameters are keyed
+
+Date: 2026-12-13 · Status: accepted (VeReach, 2026-12-13); the clock and the viewport are built
+(`engine/src/outside/`), parameters into the page, `moga.onFrame`, video seeking and the page lint are not
+
+A person or an agent writes an ordinary web page (HTML, CSS, JavaScript, three.js, canvas, GSAP) and uses it as one
+layer of a composition, with some of its values keyframed on the timeline like any other attribute. How the page is
+drawn is [gpu-engine.md, Browser content](gpu-engine.md#browser-content): an outside renderer (Chromium first) at
+time `t`, the same pixels in preview and export, never translated. Where the element sits in the format is
+[tsx-format.md, web content](tsx-format.md#web-content). This document decides the contract between the two: what
+the page may assume, what it may declare, and what MOGA sets in it each frame.
+
+The rule throughout: **a page that knows nothing about MOGA works**, and everything MOGA offers is optional and
+plain web (a JSON block, CSS custom properties, one global object). No library and no build step are required.
+
+## 1. A plain page needs nothing
+
+The outside renderer takes the page to frame `t` before each picture. A shim runs before the page's own scripts:
+
+- `requestAnimationFrame`, `setTimeout`/`setInterval`, `performance.now` and `Date` follow the engine's frame;
+- `Math.random` is seeded (the same sequence every run);
+- every animation in `document.getAnimations()` (CSS animations and transitions, Web Animations) is paused and set to
+  `t`;
+- `<video>` and `<audio>` elements seek to `t` _(not built yet)_;
+- GSAP and other rAF-driven timelines follow through the virtual `requestAnimationFrame` (they step forward from 0;
+  going back reloads the page and steps again).
+
+So an agent writes the page as it would for a browser, and the frame at `t` is the same in a preview, an export, and
+any order of frames. A page that also defines `window.seek(t)` (ADR 0010's `seek` drive) is called with `t` each frame
+instead of being stepped (the clock shim stays, so `requestAnimationFrame` and `Date` still read `t`), which makes
+jumping to any frame cheap; that is an optimisation, never required.
+
+The viewport is the element's `w × h` in CSS px, `devicePixelRatio` is its scale, and the background is transparent
+unless the page paints one. The frame is read as sRGB footage (P3 if the page draws P3) and blended in linear light
+like every layer ([colour](colour.md#blending)); what the page blends inside itself keeps the browser's look.
+
+## 2. Parameters: one declaration in the page, keys on the element
+
+A page declares what may be keyed in one JSON block, read without running the page (by lint, the Studio's panels and
+MCP):
+
+```html
+<script type="application/moga+json">
+  {
+    "params": {
+      "color": { "type": "color", "default": "#6750a4", "group": "Look" },
+      "speed": { "type": "number", "default": 1, "min": 0, "max": 4 },
+      "label": { "type": "string", "default": "Hello" }
+    }
+  }
+</script>
+```
+
+- **The shape is the TSX `params` shape** ([tsx-format.md](tsx-format.md)): `type` is `number`, `color` or
+  `string`; `default` is required; `min`, `max`, `group` and a person-facing `label` are optional. One block per page;
+  a second one is an error. A page with no block has no parameters, and still works (section 1).
+- **Names** are JavaScript identifiers (`speed`, `ringCount`); they are used as written in CSS and JS.
+- **On the element**, a parameter is an attribute `param:<name>`, keyed like any attribute: a literal, a token, a list
+  of keyframes or an expression of `t`. The prefix keeps a page's names apart from the element's own attributes (`x`,
+  `opacity`, `src`, `start` …), so a page never has to know them.
+
+  ```tsx
+  <Html id="knot" src="pages/knot.html" w={800} h={800} param:color="{md.sys.color.primary}" param:speed={(t) => 1 + t * 0.5} />
+  ```
+
+- **Lint** (`html/param-unknown`: an attribute names a parameter the page does not declare, error;
+  `html/param-type`: its value is not of the declared type, error). An undeclared parameter is not passed. A declared
+  one the element leaves out takes its `default`.
+
+## 3. What MOGA sets in the page each frame
+
+Before stepping to frame `t`, the renderer sets every declared parameter to its value at `t` in two places:
+
+- **CSS custom properties on the root**: `--color`, `--speed`, `--label` on `document.documentElement`. A number is
+  written unitless (`1.5`; use `calc(var(--speed) * 1s)` or `calc(var(--size) * 1px)`), a colour as resolved sRGB
+  (`rgb(103 80 164 / 1)`: tokens are resolved in the theme shown), a string as a quoted CSS string (usable in
+  `content:`). So CSS alone can follow keyframes, without a line of JavaScript.
+- **`window.moga`**, one object, the same every frame:
+  - `moga.params`: the values (a number, a colour as a `#rrggbb` or `#rrggbbaa` string, a string);
+  - `moga.t` (seconds from the element's start), `moga.frame`, `moga.fps`, `moga.duration`;
+  - `moga.mode`: `"preview"` or `"export"`;
+  - `moga.onFrame(callback)`: `callback(t, params)` runs after the clock and the parameters are set and before the
+    picture is taken. It may return a promise. A preview whose promise has not settled within the frame's budget keeps
+    the frame before on screen, marked stale. An export waits for it, up to a time limit that fails the export and
+    names the page. This is how a canvas or three.js page draws exactly the
+    frame asked for instead of running its own loop.
+
+`window.moga` exists from the first line of the page's own scripts (the shim defines it), so a page can read
+`moga.params` while it sets itself up.
+
+## 4. Loading and assets
+
+- `src` is a project path (`pages/knot.html`, or a folder with an `index.html`). The page loads files relative to it,
+  inside the project. Fonts and images the page uses are loaded before its first frame is taken.
+- A network load is allowed in a preview and flagged (`html/network`, warning: the render depends on that server);
+  copy the file into the project instead.
+
+## 5. Being exact, said out loud
+
+Lint reads the page's source and flags, each with how to write it exactly:
+
+- `html/clock` (review): a real-time source drives motion (`Date.now()` read before the shim, a worker's timer, a
+  WebSocket, `fetch` while playing);
+- `html/network` (warning), as above;
+- `html/unexact` (error, by rendering): an optional check renders the same `t` twice, in different orders, and
+  compares the pictures. A page that differs is not exact; the check names the frame.
+
+## 6. For agents
+
+A template page and a skill teach the contract in a few lines: write a normal page; declare what should be keyed in
+the JSON block; read it from `var(--name)` in CSS or from `moga.params` in JS; for a canvas or three.js scene, draw in
+`moga.onFrame` instead of a `requestAnimationFrame` loop; do not use the network. The template:
+
+```html
+<!doctype html>
+<script type="application/moga+json">
+  { "params": { "color": { "type": "color", "default": "#6750a4" }, "spin": { "type": "number", "default": 1 } } }
+</script>
+<style>
+  html,
+  body {
+    margin: 0;
+    background: transparent;
+  }
+  .dot {
+    width: 200px;
+    height: 200px;
+    border-radius: 50%;
+    background: var(--color);
+    animation: spin calc(2s / var(--spin)) linear infinite;
+  }
+  @keyframes spin {
+    to {
+      rotate: 1turn;
+    }
+  }
+</style>
+<div class="dot"></div>
+```
+
+## 7. Old projects
+
+A 0.x code layer (ADR 0010, `props.html`) converts to an `Html` element whose `src` is that page written into the
+project. Its `drive` needs nothing: `seek` pages keep `window.seek`, `adapter` and `clock` pages are stepped. Old
+code layers had no declared parameters, so none are added.
+
+## Rejected
+
+- **Requiring a library or our own animation API** (GSAP, a `moga.timeline`): the point is that any page works.
+- **Plain attributes for parameters** (`color=…` on `Html`): a page's names would clash with the element's own
+  attributes, and the page's author cannot know that list.
+- **Declaring parameters in the TSX file** instead of the page: the page is the unit an agent writes, copies and
+  reuses; its parameters belong with it.
+- **Discovering parameters by running the page** (reading a global it sets): lint and the panels must read them
+  without a browser.
+
+## Who does what
+
+- Engine (the wgpu thread): parameters into the page (`Request.params` widens from numbers to a value enum for colours
+  and strings), `window.moga` and `moga.onFrame`, `window.seek`, video seeking, the `html/unexact` check.
+- Format (the TSX format thread): `param:<name>` attributes on `Html` and their checking against the page's block in
+  [tsx-format.md](tsx-format.md#web-content); the open item there on how a web-content element's parameters reach the
+  panels is answered by section 2.
+- Lint, the template and the skill: not assigned yet.
