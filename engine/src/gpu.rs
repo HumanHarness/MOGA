@@ -1181,7 +1181,7 @@ impl Renderer {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    // what the shader writes, as a WebGL canvas holds it: sRGB-encoded, straight
+                    // what the shader writes (premultiplied, as a WebGL canvas holds it), sRGB-encoded and unpremultiplied: a picture
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::RENDER_ATTACHMENT,
