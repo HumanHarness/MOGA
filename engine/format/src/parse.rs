@@ -60,10 +60,20 @@ fn lines_of(c: &Comment) -> Vec<String> {
         .collect()
 }
 
+/// Where one element of the tree is written, in bytes: the whole element and each attribute (`id` too), in the order
+/// the tree's elements come, depth first ([`marks`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    pub start: u32,
+    pub end: u32,
+    pub attrs: Vec<(String, u32, u32)>,
+}
+
 struct Reader<'s> {
     text: &'s str,
     comments: Vec<Comment>,
     ci: usize,
+    marks: Vec<Mark>,
 }
 
 type R<T> = Result<T, TsxError>;
@@ -117,6 +127,12 @@ impl Reader<'_> {
                 ));
             }
         };
+        let mark = self.marks.len();
+        self.marks.push(Mark {
+            start: n.span.start,
+            end: n.span.end,
+            attrs: vec![],
+        });
         let mut id: Option<String> = None;
         let mut attrs = Map::new();
         let mut between = vec![];
@@ -133,6 +149,9 @@ impl Reader<'_> {
                 JSXAttributeName::Identifier(i) => i.name.to_string(),
                 other => self.src(other.span()).to_string(),
             };
+            self.marks[mark]
+                .attrs
+                .push((name.clone(), a.span.start, a.span.end));
             if name == "id" {
                 let lit = match &a.value {
                     Some(JSXAttributeValue::StringLiteral(s)) => {
@@ -187,6 +206,11 @@ impl Reader<'_> {
                         // and the function's parameters
                         let mut lead = std::mem::take(&mut pending);
                         lead.extend(self.before(x.span.start));
+                        self.marks.push(Mark {
+                            start: x.span.start,
+                            end: x.span.end,
+                            attrs: vec![],
+                        });
                         let inner = match body {
                             Expression::JSXFragment(f) => {
                                 let mut v = vec![];
@@ -317,6 +341,16 @@ fn mapped<'b, 'a>(x: &'b Expression<'a>) -> Option<(String, String, &'b Expressi
 
 /// A file read into its tree, or why it is not the format.
 pub fn parse(text: &str) -> Result<Tree, TsxError> {
+    read(text).map(|(t, _)| t)
+}
+
+/// A file read into its tree with where each element is written: one [`Mark`] for each element, in the order a walk
+/// of the tree depth first meets them (the root's first, then its children's, each before its own children).
+pub fn marks(text: &str) -> Result<(Tree, Vec<Mark>), TsxError> {
+    read(text)
+}
+
+fn read(text: &str) -> Result<(Tree, Vec<Mark>), TsxError> {
     let alloc = Allocator::default();
     let parsed = oxc_parser::Parser::new(&alloc, text, SourceType::tsx()).parse();
     let comments: Vec<Comment> = parsed
@@ -334,6 +368,7 @@ pub fn parse(text: &str) -> Result<Tree, TsxError> {
         text,
         comments,
         ci: 0,
+        marks: vec![],
     };
     if let Some(e) = parsed
         .diagnostics
@@ -475,13 +510,16 @@ pub fn parse(text: &str) -> Result<Tree, TsxError> {
     }
     let mut end = trailing;
     end.extend(r.before(u32::MAX));
-    Ok(Tree {
-        tsx: 1,
-        tops,
-        form: form.into(),
-        name,
-        lets: some(lets),
-        root: root.into_iter().collect(),
-        end: some(end),
-    })
+    Ok((
+        Tree {
+            tsx: 1,
+            tops,
+            form: form.into(),
+            name,
+            lets: some(lets),
+            root: root.into_iter().collect(),
+            end: some(end),
+        },
+        r.marks,
+    ))
 }
