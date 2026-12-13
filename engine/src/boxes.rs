@@ -253,6 +253,62 @@ pub fn hit(
     out
 }
 
+/// `frame` as the Studio's solo and hide show it (runtime/host.ts `applySolo`): what an element named in `hidden` drew
+/// is left out, and with `solo` named, only what those elements drew is drawn, inside the groups, cameras and masks
+/// that place them. An adjustment element (a graded push) left out grades nothing, as an ungraded one on the stage.
+pub fn shown(frame: Frame, marks: &[Mark], solo: &[&str], hidden: &[&str]) -> Frame {
+    if solo.is_empty() && hidden.is_empty() {
+        return frame;
+    }
+    let n = frame.items.len();
+    let mut keep = vec![true; n];
+    let mut soloed = vec![solo.is_empty(); n];
+    for m in marks.iter().filter(|m| solo.contains(&m.id.as_str())) {
+        soloed[m.start..m.end].iter_mut().for_each(|s| *s = true);
+    }
+    for m in marks {
+        let graded = matches!(
+            frame.items.get(m.start),
+            Some(Item::Push { grade: Some(_), .. })
+        );
+        if hidden.contains(&m.id.as_str()) || (graded && !soloed[m.start]) {
+            keep[m.start..m.end].iter_mut().for_each(|k| *k = false);
+        }
+    }
+    if !solo.is_empty() {
+        // each open push, and whether its mask is still being drawn (a mask stays whole: it is not an element shown)
+        let mut masking: Vec<bool> = vec![];
+        for (k, item) in frame.items.iter().enumerate() {
+            match item {
+                Item::Push { mask, .. } => masking.push(mask.is_some()),
+                Item::MaskEnd => {
+                    if let Some(top) = masking.last_mut() {
+                        *top = false;
+                    }
+                }
+                Item::Pop => {
+                    masking.pop();
+                }
+                Item::Backdrop => {}
+                _ => {
+                    if !soloed[k] && !masking.iter().any(|&m| m) {
+                        keep[k] = false;
+                    }
+                }
+            }
+        }
+    }
+    let mut kept = keep.into_iter();
+    Frame {
+        items: frame
+            .items
+            .into_iter()
+            .filter(|_| kept.next().unwrap_or(true))
+            .collect(),
+        ..frame
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::format::compile;
@@ -303,5 +359,35 @@ mod tests {
         assert_eq!(comp.hit(0.0, 300.0, 100.0, None), ["dot"]);
         assert_eq!(comp.hit(0.0, 282.0, 82.0, None), ["back"]);
         assert!(comp.hit(0.0, 500.0, 100.0, None).is_empty());
+    }
+
+    #[test]
+    fn solo_draws_only_the_elements_named_and_hide_leaves_one_out() {
+        let comp = compile(SRC).comp.unwrap();
+        let (frame, marks) = comp.marked(0.0, None);
+        let all = frame.items.len();
+        let count = |f: &crate::scene::Frame| {
+            f.items
+                .iter()
+                .filter(|i| !matches!(i, crate::scene::Item::Push { .. } | crate::scene::Item::Pop))
+                .count()
+        };
+        let drawn = count(&frame);
+        let (f, _) = comp.marked(0.0, None);
+        let hidden = super::shown(f, &marks, &[], &["dot"]);
+        assert_eq!(count(&hidden), drawn - 1);
+        let (f, _) = comp.marked(0.0, None);
+        let solo = super::shown(f, &marks, &["face"], &[]);
+        // the card's push and pop stay around the face: it is placed as before
+        assert_eq!(count(&solo), 1);
+        let pushes = |f: &crate::scene::Frame| {
+            f.items
+                .iter()
+                .filter(|i| matches!(i, crate::scene::Item::Push { .. }))
+                .count()
+        };
+        assert_eq!(pushes(&solo), pushes(&frame));
+        let (f, _) = comp.marked(0.0, None);
+        assert_eq!(super::shown(f, &marks, &[], &[]).items.len(), all);
     }
 }

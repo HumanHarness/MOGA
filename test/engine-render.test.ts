@@ -80,3 +80,28 @@ test("a scene's own background is drawn, and a transition between scenes is draw
   assert.match(faded.tsx, /<Group\s+id="b-look"[^>]*\sopacity=\{\[/);
   assert.match(faded.tsx, /<Layer id="b-world">/);
 });
+
+test('a value tuned in the Studio is converted in place of the element’s own, its motion gone', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tune-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const text = { id: 'hi', type: 'text', props: { text: 'hi', x: 50, y: 50, color: '#fff' }, anim: [{ prop: 'x', from: 0, to: 50, dur: 1 }] };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 100, height: 100, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 2, elements: [text] }],
+    }),
+  );
+  const tsx = (...more: string[]) => {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-tuned-'));
+    const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out, ...more], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  };
+  const line = (s: string) => s.split('\n').find((l) => l.includes('<Text id="hi"'))!;
+  assert.doesNotMatch(line(tsx()), / x=\{20\}/);
+  assert.match(line(tsx('--tune', JSON.stringify({ hi: { x: 20 } }))), / x=\{20\}/);
+});

@@ -2,7 +2,8 @@
 // source (/api/engine-source) and its faces, `frame` draws one time, `play` runs the clock and answers `time` each frame
 // and `ended` at the end. What the engine cannot draw exactly comes back as an `error` naming why, so the Studio keeps
 // the DOM stage for it. Picking and following answer from the engine's own boxes (`boxes`, `hit`): `follow`, `pick`,
-// `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts).
+// `hit` (a marquee or lasso), `drawn` and `near`, each in the DOM stage's words (runtime/host.ts); `solo` draws only
+// the elements named, or leaves those hidden out.
 import { onFrame, picks, type Box, type Outline } from './region.ts';
 import { groundsLast, nearestOver } from '../core/near.ts';
 
@@ -22,8 +23,12 @@ type Msg = {
   region?: Box;
   path?: Outline;
   layers?: string[];
+  layer?: string;
+  hidden?: string[];
   max?: number;
+  tune?: Tune | null;
 };
+type Tune = Record<string, Record<string, unknown>>;
 /** core/preview-boxes.ts `PreviewBox`, as the engine answers it: the local box's corners in frame pixels. */
 type EngineBox = { id: string; quad: [number, number][]; visible: boolean };
 type Engine = {
@@ -33,6 +38,7 @@ type Engine = {
   drawAt(t: number): unknown;
   boxes(t: number, ids: string): string;
   hit(t: number, x: number, y: number): string;
+  setShown(solo: string, hidden: string): void;
 };
 type Face = { family: string; weight: number | null; italic: boolean; ranges: [number, number][]; url?: string; base64?: string };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
@@ -55,6 +61,10 @@ let loadGen = 0;
 /** Each element the Studio can pick, by id, with the group (scene) it is in (ops/engine-preview.ts `pickable`). */
 let owners: Record<string, string> = {};
 let follow: Pick[] = [];
+/** The Studio's solo and hide (runtime/host.ts `soloedOut`): what it leaves out is neither drawn nor picked. */
+let solo: string[] = [];
+let hidden: string[] = [];
+const shownHere = (id: string) => (!solo.length || solo.includes(id)) && !hidden.includes(id);
 let width = 0;
 let height = 0;
 
@@ -77,7 +87,7 @@ const followed = () =>
     follow.map((p) => p.layer),
   ).map(({ id, box }) => ({ scene: follow.find((p) => p.layer === id)!.scene, layer: id, box }));
 /** Every pickable element drawn at `at`, with its group and box (runtime/host.ts `drawnNow`). */
-const drawnAt = (at: number) => boxesAt(at, Object.keys(owners)).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
+const drawnAt = (at: number) => boxesAt(at, Object.keys(owners).filter(shownHere)).map(({ id, box }) => ({ element: id, scene: owners[id]!, box }));
 /** The message's own time (`t`, or `t` to `to`, a note's stretch), else the frame shown. */
 const timesOf = (m: Msg) => (typeof m.t !== 'number' ? [t] : typeof m.to === 'number' && m.to > m.t ? [m.t, m.to] : [m.t]);
 
@@ -114,11 +124,13 @@ async function addFonts(e: Engine, sheets: string[]) {
   fontsAdded = true;
 }
 
-async function load(m: Msg) {
-  const gen = ++loadGen;
-  running = false;
-  const e = await boot();
-  const q = new URLSearchParams({ composition: m.composition ?? '', ...(m.theme ? { theme: m.theme } : {}) });
+/** What is loaded: the composition and theme, and the values tuned and not yet written (the load's, then each `tune`). */
+let shown: { composition: string; theme?: string; tune: Tune | null } | null = null;
+
+/** The engine's source for what `shown` names, loaded into the engine; false when a newer load or tune replaced it. */
+async function source(e: Engine, gen: () => boolean): Promise<{ pickable?: Record<string, string> } | false> {
+  const s = shown!;
+  const q = new URLSearchParams({ composition: s.composition, ...(s.theme ? { theme: s.theme } : {}), ...(s.tune ? { tune: JSON.stringify(s.tune) } : {}) });
   const got = (await (await fetch(`/api/engine-source?${q}`)).json()) as {
     entry?: string;
     files?: Record<string, string>;
@@ -127,7 +139,7 @@ async function load(m: Msg) {
     error?: string;
     pickable?: Record<string, string>;
   };
-  if (gen !== loadGen) return;
+  if (!gen()) return false;
   if (!got.entry || !got.files) throw new Error(got.skipped ?? got.error ?? 'no engine source');
   await addFonts(e, got.sheets ?? []);
   const checked = JSON.parse(e.loadFiles(got.entry, JSON.stringify(got.files))) as {
@@ -135,6 +147,16 @@ async function load(m: Msg) {
   };
   const errors = checked.diagnostics.filter((d) => d.severity === 'error');
   if (errors.length) throw new Error(errors.map((d) => `${d.line}:${d.column} ${d.message}`).join('\n'));
+  return got;
+}
+
+async function load(m: Msg) {
+  const gen = ++loadGen;
+  running = false;
+  const e = await boot();
+  shown = { composition: m.composition ?? '', theme: m.theme, tune: m.tune ?? null };
+  const got = await source(e, () => gen === loadGen);
+  if (!got) return;
   const meta = JSON.parse(e.meta()) as { width: number; height: number; fps: number; duration: number };
   canvas.width = width = meta.width;
   canvas.height = height = meta.height;
@@ -142,6 +164,26 @@ async function load(m: Msg) {
   duration = meta.duration;
   e.drawAt(t);
   reply({ type: 'loaded', engine: true, duration, fps: meta.fps, width: meta.width, height: meta.height, componentTags: [], seq: m.seq });
+}
+
+/** A tuned value is converted with the composition and loaded again (about a second: the converter runs each time),
+ * the frame shown staying until it lands; tunes that come meanwhile are taken together once it does. */
+let tuning = false;
+async function tune(over: Tune | null) {
+  if (!shown || !engine) return;
+  shown = { ...shown, tune: over };
+  if (tuning) return;
+  tuning = true;
+  try {
+    for (let want = shown.tune; ; want = shown.tune) {
+      const gen = loadGen;
+      const got = await source(engine, () => gen === loadGen);
+      if (!got || shown.tune === want) break;
+    }
+    if (!running) engine.drawAt(t);
+  } finally {
+    tuning = false;
+  }
 }
 
 function play(from: number) {
@@ -179,9 +221,16 @@ async function handle(m: Msg) {
     return reply({ type: 'boxes', t, boxes: followed() });
   }
   if (!engine) return;
+  if (m.type === 'solo') {
+    solo = Array.isArray(m.layers) ? m.layers : m.layer ? [m.layer] : [];
+    hidden = Array.isArray(m.hidden) ? m.hidden : [];
+    engine.setShown(JSON.stringify(solo), JSON.stringify(hidden));
+    if (!running) engine.drawAt(t);
+    return;
+  }
   if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the element under the point and the groups holding it, innermost first, as far as the Studio can pick them
-    const under = (JSON.parse(engine.hit(t, m.x, m.y)) as string[]).filter((id) => id in owners);
+    const under = (JSON.parse(engine.hit(t, m.x, m.y)) as string[]).filter((id) => id in owners && shownHere(id));
     const found = boxesAt(t, under).sort((a, b) => under.indexOf(a.id) - under.indexOf(b.id));
     const ordered = groundsLast(
       found.map(({ id, box }) => ({ layer: id, box })),
@@ -233,6 +282,7 @@ async function handle(m: Msg) {
     });
   }
   if (m.type === 'play' && typeof m.t === 'number') return play(m.t);
+  if (m.type === 'tune') return tune(m.tune ?? null);
   if (m.type === 'pause') {
     running = false;
     return reply({ type: 'time', t });
