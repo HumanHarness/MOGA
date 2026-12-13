@@ -20,7 +20,6 @@ export const noteHand = (p: { x: number; y: number }) => {
   if (Number.isFinite(p.x) && Number.isFinite(p.y)) lastUp = p;
 };
 
-
 /** Room between the hand and the toolbar, and between it and the window's edge. */
 const GAP = 16;
 const EDGE = 8;
