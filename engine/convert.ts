@@ -3734,15 +3734,28 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
     };
     let square = true;
     for (let n = r0; n <= r1 && square; n++) square = Math.abs(size(n) - sizeH(n)) <= 0.5;
-    const paint = (k: number) => [fill, stroke, stroke ? (attr('strokeWidth', (n) => swAt(n) / Math.max(1e-6, k), r0, r1, fps, t0) ?? '') : '', draw];
-    if (square) morph(d, 'shape', [attr('scale', (n) => size(n) / 100, r0, r1, fps, t0, 1), ...paint(size(r0) / 100)]);
+    // an outline sits inside the box, as the stage draws it: the shape smaller by half its stroke on every side
+    const inW = (n: number) => Math.max(0, size(n) - swAt(n)),
+      inH = (n: number) => Math.max(0, sizeH(n) - swAt(n));
+    // the stroke's width in the shape's own space, where the scale `k` at frame n draws it
+    const paint = (k: (n: number) => number) => [
+      fill,
+      stroke,
+      stroke ? (attr('strokeWidth', (n) => swAt(n) / Math.max(1e-6, k(n)), r0, r1, fps, t0) ?? '') : '',
+      draw,
+    ];
+    if (square) morph(d, 'shape', [attr('scale', (n) => inW(n) / 100, r0, r1, fps, t0, 1), ...paint((n) => inW(n) / 100)]);
     else if (a(r0, 'stretch') !== 'ends') {
       // stretched as a whole: the turned outline scaled to w × h
       w.line(
         d,
-        `<Group id="size" ${[attr('scaleX', (n) => size(n) / 100, r0, r1, fps, t0, 1), attr('scaleY', (n) => sizeH(n) / 100, r0, r1, fps, t0, 1)].filter(Boolean).join(' ')}>`,
+        `<Group id="size" ${[attr('scaleX', (n) => inW(n) / 100, r0, r1, fps, t0, 1), attr('scaleY', (n) => inH(n) / 100, r0, r1, fps, t0, 1)].filter(Boolean).join(' ')}>`,
       );
-      morph(d + 1, 'shape', paint(Math.sqrt((size(r0) * sizeH(r0)) / 1e4)));
+      morph(
+        d + 1,
+        'shape',
+        paint((n) => Math.sqrt((inW(n) * inH(n)) / 1e4)),
+      );
       w.line(d, '</Group>');
     } else {
       // stretch "ends": the outline at the short side, its two halves pushed apart along the long side and the gap
@@ -3750,9 +3763,14 @@ function m3eShape(w: Writer, l: CompiledLayer, depth: number, place: string[], P
       const wide = !way(r0);
       const [along, across, sAlong] = wide ? ['x', 'y', 'scaleX'] : ['y', 'x', 'scaleY'];
       const [wa, ha] = wide ? ['w', 'h'] : ['h', 'w'];
-      const r = attr('scale', (n) => Math.min(size(n), sizeH(n)) / 100, r0, r1, fps, t0, 1);
+      const r = attr('scale', (n) => Math.min(inW(n), inH(n)) / 100, r0, r1, fps, t0, 1);
       const gap = (k: number) => (n: number) => (k * Math.max(0, Math.abs(size(n) - sizeH(n)))) / 2;
-      w.line(d, `<Union id="shape" ${paint(1).filter(Boolean).join(' ')}>`);
+      w.line(
+        d,
+        `<Union id="shape" ${paint(() => 1)
+          .filter(Boolean)
+          .join(' ')}>`,
+      );
       for (const [id, k] of [
         ['a', -1],
         ['b', 1],
