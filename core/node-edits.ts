@@ -29,12 +29,12 @@ export const isPoints = (kind: string) => POINTS.has(kind);
 const PATHS = new Set(['Rect', 'Ellipse', 'Polygon', 'Star', 'Path', ...Object.keys(TAKES).filter((k) => !TAKES[k]!.any && !TAKES[k]!.points)]);
 const WIRES = new Set(['Draw', 'Output']);
 /** What a file holds for people and agents to read, never drawn (tsx-format.md, notes and markers): a `<Note>` (in a
- * layer or straight in the composition, about the nodes or layers its `about` names), a `<Frame>` (the graph view's
- * box around the nodes or layers its `of` names, with a `title`) and a `<Marker>` (straight in
+ * layer or straight in the composition, about the nodes or layers its `about` names), a `<Section>` (the graph view's
+ * area around the nodes or layers its `of` names, with a `title`) and a `<Marker>` (straight in
  * the composition, a moment `at` in seconds). Neither is a node: no wire, no Draw, no state. */
-export const NOTES = new Set(['Note', 'Frame', 'Marker']);
-/** The attribute naming what a note is about (`about`), or what a frame holds (`of`). */
-export const namesAttr = (tag: string) => (tag === 'Frame' ? 'of' : 'about');
+export const NOTES = new Set(['Note', 'Section', 'Marker']);
+/** The attribute naming what a note is about (`about`), or what a section holds (`of`). */
+export const namesAttr = (tag: string) => (tag === 'Section' ? 'of' : 'about');
 export const isNote = (e: TsxEl) => NOTES.has(e.tag);
 /** Whether a layer's child is an effect: it takes the picture Draw or another effect makes (`<Blur>`, `<Glow>`,
  * `<Shadow>`, `<Displace>`; a `<Grade>`, a `<Shader>` or a shader file's instance, `<Vignette>`, with `in`), and is
@@ -147,19 +147,21 @@ function rebuild(layer: TsxEl, nodes: TsxEl[], drawn: string[], notes = graphOf(
 
 /** The ids a note's `about` names (`{ref("a")}` or `{[ref("a"), ref("b")]}`), none when it has none. */
 export const aboutOf = (n: TsxEl) => refsOf(n.attrs[namesAttr(n.tag)]) ?? [];
+/** What a note or a frame in a layer may name: its nodes and its effects. */
+const namable = (g: Graph) => new Set([...g.nodes, ...g.effects].map((n) => n.id));
 const namesAny = (n: TsxEl) => n.attrs[namesAttr(n.tag)] !== undefined;
 /** A note with `about` naming these, or without `about` when it names none. */
 function about(n: TsxEl, ids: string[]): TsxEl {
   const attrs = { ...n.attrs };
   const k = namesAttr(n.tag);
-  // a frame holding nothing is kept, empty; a note about nothing has no `about`
-  if (n.tag === 'Frame') attrs[k] = refList(ids);
+  // a section holding nothing is kept, empty; a note about nothing has no `about`
+  if (n.tag === 'Section') attrs[k] = refList(ids);
   else if (ids.length) attrs[k] = ids.length === 1 ? refOne(ids[0]!) : refList(ids);
   else delete attrs[k];
   return { ...n, attrs };
 }
 
-/** Why a note's `about` or a frame's `of` cannot be taken: written other than as refs, or naming what `names` lacks. */
+/** Why a note's `about` or a section's `of` cannot be taken: written other than as refs, or naming what `names` lacks. */
 function namesWhy(n: TsxEl, names: Set<string>, what: string): string | null {
   const k = namesAttr(n.tag);
   if (n.tag === 'Marker') return n.attrs.about !== undefined || n.attrs.of !== undefined ? 'a <Marker> marks a moment: it takes `id`, `at` and `text`' : null;
@@ -172,7 +174,7 @@ function namesWhy(n: TsxEl, names: Set<string>, what: string): string | null {
 function addNote(layer: TsxEl, note: { id: string; tag: string; attrs?: Record<string, string> }): Written {
   if (note.tag === 'Marker') return refuse('a <Marker> marks a moment of the composition: it is written straight in it, not in a layer');
   const g = graphOf(layer);
-  const names = new Set(g.nodes.map((n) => n.id));
+  const names = namable(g);
   const el: TsxEl = { id: note.id, tag: note.tag, attrs: { ...note.attrs }, children: [] };
   const why = namesWhy(el, names, `the nodes of layer \`${layer.id}\``);
   if (why) return refuse(why);
@@ -280,14 +282,14 @@ export function setValue(
   id: string,
   attr: string,
   src: string | null,
-  /** what a note's `about` or a frame's `of` may name: the layer's nodes, or what the composition holds (`editTop`) */
-  scope = { names: () => new Set(graphOf(layer).nodes.map((x) => x.id)), what: `the nodes of layer \`${layer.id}\`` },
+  /** what a note's `about` or a section's `of` may name: the layer's nodes and effects, or what the composition holds (`editTop`) */
+  scope = { names: () => namable(graphOf(layer)), what: `the nodes of layer \`${layer.id}\`` },
 ): Written {
   const at = layer.children.findIndex((c) => c.id === id && !WIRES.has(c.tag));
   if (at < 0) return refuse(`\`${id}\` is not a node of layer \`${layer.id}\``);
-  // a frame's `of` is what it holds, not a wire: written as a value, as a note's `about` is
+  // a section's `of` is what it holds, not a wire: written as a value, as a note's `about` is
   const own = layer.children[at]!;
-  if (WIRING.has(attr) && !(own.tag === 'Frame' && attr === 'of')) return refuse(`\`${attr}\` is a wire: link or unlink the nodes`);
+  if (WIRING.has(attr) && !(own.tag === 'Section' && attr === 'of')) return refuse(`\`${attr}\` is a wire: link or unlink the nodes`);
   // a name, or a namespaced one (`param:speed`, an Html page's parameter: docs/decisions/html-pages.md)
   if (!/^(?:[A-Za-z_]\w*:)?[A-Za-z_][\w-]*$/.test(attr)) return refuse(`\`${attr}\` is not a value's name`);
   const n = layer.children[at]!;
@@ -451,7 +453,7 @@ export function broken(layer: TsxEl, chosen: Set<string> = new Set()): string[] 
   for (const n of g.nodes) if (stateOf(g, n.id) === 'unused' && !chosen.has(n.id)) out.push(`unused: ${n.id}`); // N5
   for (const n of g.notes) {
     if (n.tag === 'Marker') out.push(`marker-place: ${n.id}`);
-    for (const r of aboutOf(n)) if (!ids.has(r)) out.push(`${n.tag === 'Frame' ? 'frame-of' : 'note-about'}: ${n.id} names ${r}`);
+    for (const r of aboutOf(n)) if (!namable(g).has(r)) out.push(`${n.tag === 'Section' ? 'section-of' : 'note-about'}: ${n.id} names ${r}`);
   }
   if (g.draw && at.get(g.draw.id)! < Math.max(-1, ...g.nodes.map((n) => at.get(n.id)!))) out.push('node-order: Draw above a node');
   return out;
@@ -468,7 +470,7 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
   const put = (children: TsxEl[]): Written => ({ ok: true, layer: { ...comp, children } });
   switch (e.edit) {
     case 'add': {
-      if (!NOTES.has(e.node.tag)) return refuse(`straight in the composition this writes a <Note>, a <Frame> or a <Marker>, not <${e.node.tag}>`);
+      if (!NOTES.has(e.node.tag)) return refuse(`straight in the composition this writes a <Note>, a <Section> or a <Marker>, not <${e.node.tag}>`);
       if (comp.children.some((c) => c.id === e.node.id)) return refuse(`\`${e.node.id}\` is taken in the composition`);
       if (e.inputs?.length) return refuse(`a <${e.node.tag}> takes no inputs`);
       const el: TsxEl = { id: e.node.id, tag: e.node.tag, attrs: { ...e.node.attrs }, children: [] };
@@ -482,18 +484,18 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
       return put(children);
     }
     case 'delete': {
-      for (const id of e.nodes) if (!mine(id)) return refuse(`\`${id}\` is no note, frame or marker of the composition`);
+      for (const id of e.nodes) if (!mine(id)) return refuse(`\`${id}\` is no note, section or marker of the composition`);
       return put(comp.children.filter((c) => !e.nodes.includes(c.id)));
     }
     case 'rename': {
-      if (!mine(e.node)) return refuse(`\`${e.node}\` is no note, frame or marker of the composition`);
+      if (!mine(e.node)) return refuse(`\`${e.node}\` is no note, section or marker of the composition`);
       if (comp.children.some((c) => c.id === e.to)) return refuse(`\`${e.to}\` is taken in the composition`);
       if (!/^[A-Za-z_][\w-]*$/.test(e.to)) return refuse(`\`${e.to}\` is not an id: a letter first, then letters, digits, - or _`);
       return put(comp.children.map((c) => (c.id === e.node ? { ...c, id: e.to } : c)));
     }
     case 'value': {
       const n = mine(e.node);
-      if (!n) return refuse(`\`${e.node}\` is no note, frame or marker of the composition`);
+      if (!n) return refuse(`\`${e.node}\` is no note, section or marker of the composition`);
       const w = setValue({ ...comp, children: [n] }, n.id, e.attr, e.value, { names: () => names, what: 'what the composition holds' });
       if (!w.ok) return w;
       const after = w.layer.children[0]!;
@@ -501,6 +503,6 @@ export function editTop(comp: TsxEl, e: NodeEdit): Written {
       return why ? refuse(why) : put(comp.children.map((c) => (c === n ? after : c)));
     }
     default:
-      return refuse(`straight in the composition only notes, frames and markers are written: add, delete, rename or value, not ${e.edit}`);
+      return refuse(`straight in the composition only notes, sections and markers are written: add, delete, rename or value, not ${e.edit}`);
   }
 }
