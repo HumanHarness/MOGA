@@ -33,3 +33,15 @@ export function enginePreview(dir: string, composition: string, compiled: Compil
   const made = engineSource({ dir, target, compiled, theme });
   return 'skipped' in made ? made : sourceFiles(made.file);
 }
+
+/** The packs' stylesheets of faces (engine/library/<pack>/fonts.css), as the stage server serves them, beside the
+ * stage's own (which the page reads from runtime/stage.html). */
+export function packSheets(): string[] {
+  const library = path.resolve(import.meta.dirname, '../engine/library');
+  if (!fs.existsSync(library)) return [];
+  return fs
+    .readdirSync(library)
+    .sort()
+    .filter((d) => fs.existsSync(path.join(library, d, 'fonts.css')))
+    .map((d) => `/engine/library/${d}/fonts.css`);
+}
