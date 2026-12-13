@@ -147,7 +147,7 @@ jobs:
       CEF_PATH: ${{ github.workspace }}/.cache/cef
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers libfontconfig1-dev
       - uses: actions/cache@v6
         with:
           path: .cache/cef
