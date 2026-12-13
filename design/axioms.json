@@ -245,6 +245,8 @@
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/engine-stage.ts",
+        "runtime/engine-stage.html",
         "runtime/host-view.ts",
         "runtime/pick-box.ts",
         "runtime/reference.ts",
@@ -290,6 +292,7 @@
       "modules": [
         "ops/render.ts",
         "ops/engine-render.ts",
+        "ops/engine-preview.ts",
         "ops/frame-keys.ts",
         "ops/render-jobs.ts",
         "ops/render-outputs.ts",

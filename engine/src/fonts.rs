@@ -171,6 +171,41 @@ fn parse(css: &str, dir: &Path) -> Vec<Face> {
     faces
 }
 
+/// A face a stylesheet declares, as a page that fetches its own files reads it (the engine's preview in a web view):
+/// its `url(…)` as written (relative to the stylesheet), or its bytes when inlined as base64.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CssFace {
+    pub family: String,
+    pub weight: Option<f32>,
+    pub italic: bool,
+    pub ranges: Vec<(u32, u32)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base64: Option<String>,
+}
+
+/// Every `@font-face` in a stylesheet (WOFF2 files and inlined faces), in order.
+pub fn faces_in(css: &str) -> Vec<CssFace> {
+    parse(css, Path::new(""))
+        .into_iter()
+        .map(|f| {
+            let (url, base64) = match f.source {
+                Source::File(p) => (Some(p.to_string_lossy().replace('\\', "/")), None),
+                Source::Data(d) => (None, Some(d)),
+            };
+            CssFace {
+                family: f.family,
+                weight: f.weight,
+                italic: f.italic,
+                ranges: f.ranges,
+                url,
+                base64,
+            }
+        })
+        .collect()
+}
+
 /// CSS unicode-range (`U+0-FF, U+131, U+4??`) as inclusive code point ranges.
 pub fn unicode_ranges(css: &str) -> Vec<(u32, u32)> {
     css.split(',')
@@ -199,6 +234,25 @@ pub fn unicode_ranges(css: &str) -> Vec<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_reads_a_stylesheets_faces_with_their_urls_as_written() {
+        let css = r#"@font-face { font-family: 'Google Sans Flex'; src: url("files/gsf.woff2") format('woff2'); font-weight: 100 900; unicode-range: U+0-FF; }
+@font-face { font-family: Mono; src: url(mono.ttf); }
+@font-face { font-family: "Inline"; font-style: italic; font-weight: 700; src: url(data:font/woff2;base64,AAAA); }"#;
+        let faces = super::faces_in(css);
+        assert_eq!(faces.len(), 2, "{faces:?}");
+        assert_eq!(faces[0].url.as_deref(), Some("files/gsf.woff2"));
+        assert_eq!(
+            (faces[0].weight, faces[0].ranges.clone()),
+            (None, vec![(0, 0xff)])
+        );
+        assert_eq!(
+            (faces[1].family.as_str(), faces[1].base64.as_deref()),
+            ("Inline", Some("AAAA"))
+        );
+        assert_eq!((faces[1].weight, faces[1].italic), (Some(700.0), true));
+    }
+
     #[test]
     fn reads_unicode_ranges() {
         assert_eq!(

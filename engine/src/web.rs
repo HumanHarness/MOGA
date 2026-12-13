@@ -108,6 +108,12 @@ impl WebEngine {
         self.painter.add_font(bytes, face).map(|_| ()).map_err(js)
     }
 
+    /// The faces a stylesheet declares, as JSON (`fonts::CssFace`): each file's url as written, relative to the sheet.
+    #[wasm_bindgen(js_name = facesIn)]
+    pub fn faces_in(css: &str) -> String {
+        serde_json::to_string(&crate::fonts::faces_in(css)).unwrap_or_default()
+    }
+
     /// Compiles a source in the engine's format and keeps it for [`WebEngine::draw_at`]. Answers its diagnostics and
     /// editable values as JSON, as `moga-gpu --check` prints them; with errors nothing is kept.
     pub fn load(&mut self, source: &str) -> String {
@@ -125,6 +131,21 @@ impl WebEngine {
         let mut out = format::compile_files(entry, &|p| files.get(p).cloned());
         self.comp = out.comp.take();
         Ok(serde_json::to_string(&out).unwrap_or_default())
+    }
+
+    /// The loaded composition's size, frame rate and length, as JSON (`{ width, height, fps, duration }`); null when
+    /// nothing is loaded.
+    pub fn meta(&self) -> String {
+        match &self.comp {
+            Some(c) => serde_json::json!({
+                "width": c.width,
+                "height": c.height,
+                "fps": c.fps,
+                "duration": c.duration,
+            })
+            .to_string(),
+            None => "null".into(),
+        }
     }
 
     /// Draws the loaded source at `t` seconds and shows it. Answers the items and glyphs it drew.
