@@ -816,6 +816,7 @@ function layer(w: Writer, l: CompiledLayer, g: CompiledGroup, depth: number) {
       else if (p0.tag === 'm3e-icon-button') iconButton(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-text-field') textField(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-chip') chip(w, l, depth, place, P, n0, n1, t0);
+      else if (p0.tag === 'm3e-list') m3eList(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'm3e-button') button(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'expressive-shape') expressiveShape(w, l, depth, place, P, n0, n1, t0);
       else if (p0.tag === 'pill-headline') pillHeadline(w, l, depth, place, P, n0, n1, t0);
@@ -1849,6 +1850,90 @@ function chip(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n
     w.line(depth + 1, '</Group>');
   }
   w.line(depth, '</Row>');
+}
+
+/**
+ * An <m3e-list> from basics, as its component.ts lays it out: a column of rows `width` wide (2 apart when segmented),
+ * each "icon|headline|supporting": 72 high with a supporting line, else 56, its corners 20 at the list's ends and 4
+ * between, all turning 28 and the row secondary-container as its `selected` goes to 1, its icon tile from
+ * primary-container to primary.
+ */
+function m3eList(w: Writer, l: CompiledLayer, depth: number, place: string[], P: (n: number) => Record<string, any>, n0: number, n1: number, t0: number) {
+  const c = w.c,
+    fps = c.meta.fps;
+  const why = (s: string) => w.missing.push({ id: l.id, why: s });
+  if (!iconButtonKit) return why('component <m3e-list> (its kit is not in the project)');
+  const a = (n: number, k: string) => P(n)['attr:' + k] ?? (P(n).attrs as Record<string, unknown> | undefined)?.[k];
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  const lerp = (x: number, y: number, k: number) => x + (y - x) * k;
+  const items = (
+    Array.isArray(a(n0, 'items'))
+      ? (a(n0, 'items') as unknown[])
+      : ['bot|托布|总管 · 在线', 'compass|架构师|正在评审 PR', 'flask-conical|测试工程师|跑完 128 个用例']
+  ).map(String);
+  const W = Number(a(n0, 'width')) || 320;
+  const segmented = a(n0, 'segmented') !== false;
+  const gap = segmented ? 2 : 0;
+  const role = (r: string) => roleColor(c, `var(--md-sys-color-${r})`);
+  const T = (name: string, fn: (n: number) => number, d?: number) => attr(name, fn, n0, n1, fps, t0, d) ?? '';
+  const rows = items.map((item) => {
+    const [icon = '', head = '', sub = ''] = item.split('|');
+    return { icon, head, sub, h: sub ? 72 : 56 };
+  });
+  const H = rows.reduce((s, r) => s + r.h, 0) + gap * Math.max(0, rows.length - 1);
+  w.line(depth, `<Group id=${str(l.id)} ${place.join(' ')}>`);
+  w.line(depth + 1, `<Group id="face" x={${num(-W / 2)}} y={${num(-H / 2)}}>`);
+  const d = depth + 2;
+  let y = 0;
+  rows.forEach((r, i) => {
+    const s = (n: number) => {
+      const sel = a(n, 'selected');
+      return clamp(Number(Array.isArray(sel) ? sel[i] : 0) || 0);
+    };
+    const top = i === 0 ? 20 : 4,
+      bottom = i === rows.length - 1 ? 20 : 4;
+    const corner = (x: number) => (n: number) => (segmented ? lerp(x, 28, s(n)) : 0);
+    const bg = (n: number) => mixRgba(role(segmented ? 'surface-container' : 'surface'), role('secondary-container'), s(n));
+    w.line(
+      d,
+      `<Rect id=${str(`row${i}`)} x={${num(W / 2)}} y={${num(y + r.h / 2)}} w={${num(W)}} h={${r.h}} ${T('radiusTopLeft', corner(top))} ${T('radiusTopRight', corner(top))} ${T('radiusBottomLeft', corner(bottom))} ${T('radiusBottomRight', corner(bottom))} ${colorAttr('fill', bg, n0, n1, fps, t0) ?? ''} />`,
+    );
+    const mid = y + r.h / 2;
+    let left = 16;
+    if (r.icon) {
+      w.line(
+        d,
+        `<Rect id=${str(`tile${i}`)} x={${num(16 + 20)}} y={${num(mid)}} w={40} h={40} ${T('radius', (n) => lerp(20, 12, s(n)))} ${colorAttr('fill', (n) => mixRgba(role('primary-container'), role('primary'), s(n)), n0, n1, fps, t0) ?? ''} />`,
+      );
+      iconPaths(
+        w,
+        d,
+        `icon${i}`,
+        r.icon,
+        16 + 10,
+        mid - 10,
+        20,
+        colorAttr('stroke', (n) => mixRgba(role('on-primary-container'), role('on-primary'), s(n)), n0, n1, fps, t0) ?? '',
+        why,
+      );
+      left += 40 + 16;
+    }
+    // the text column, centred in the row: 8 above and below, a body-large line and a body-medium one
+    const colH = 8 + 24 + (r.sub ? 20 : 0) + 8;
+    const colTop = mid - colH / 2;
+    w.line(
+      d,
+      `<Text id=${str(`head${i}`)} text=${str(r.head)} font="flex" weight={400} size={16} lineHeight={1.5} color=${str(mixRgba(role('on-surface'), role('on-surface'), 0))} x={(t) => ${num(left)} + size(${str(`head${i}`)}).w / 2} y={${num(colTop + 8 + 12)}} />`,
+    );
+    if (r.sub)
+      w.line(
+        d,
+        `<Text id=${str(`sub${i}`)} text=${str(r.sub)} font="flex" weight={400} size={14} lineHeight={${num(20 / 14)}} color=${str(mixRgba(role('on-surface-variant'), role('on-surface-variant'), 0))} x={(t) => ${num(left)} + size(${str(`sub${i}`)}).w / 2} y={${num(colTop + 8 + 24 + 10)}} />`,
+      );
+    y += r.h + gap;
+  });
+  w.line(depth + 1, '</Group>');
+  w.line(depth, '</Group>');
 }
 
 /** M3's type roles a button's label takes: size, weight and line. */
