@@ -74,6 +74,9 @@ pub trait OutsideRenderer {
         let _ = budget;
     }
 
+    /// A frame's pages have all been asked for: a renderer may let go of pages not asked for in a while.
+    fn end_frame(&mut self) {}
+
     /// How many times a page was loaded again to go back in time (a page with `window.seek` is seeked instead).
     fn reloads(&self) -> usize {
         0
