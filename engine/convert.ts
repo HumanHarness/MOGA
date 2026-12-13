@@ -2163,6 +2163,9 @@ function expressiveShape(
   m3eShape(w, l, depth, place, (n) => ({ ...P(n), attrs: as(n) }), n0, n1, t0);
 }
 
+/** The pill-headline component's own font (`font: <weight> <size>/1 …`), as it writes it. */
+const PILL_FONT = "Inter, 'SF Pro Display', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif";
+
 /**
  * A <pill-headline> from basics: a Row of its words (each rising in as `reveal` counts up and lifting away as `hide`
  * does, as its component.js draws them), parted by the pill: a Row with the accent behind it and the dots popping in
@@ -2216,7 +2219,7 @@ function pillHeadline(w: Writer, l: CompiledLayer, depth: number, place: string[
     ].filter(Boolean);
     w.line(
       depth + 1,
-      `<Text id=${attr_(`w${k}`)} text=${attr_(word)} font="Inter" size={${num(fs)}} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${attr_(ink)} ${at.join(' ')} />`,
+      `<Text id=${attr_(`w${k}`)} text=${attr_(word)} font=${attr_(PILL_FONT)} size={${num(fs)}} lineHeight={1} weight={${weight}} letterSpacing={${num(Number(tracking))}} color=${attr_(ink)} ${at.join(' ')} />`,
     );
   };
   // the pill's margin either side, kept even when it is closed

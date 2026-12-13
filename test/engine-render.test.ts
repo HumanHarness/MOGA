@@ -251,3 +251,33 @@ test('a scene filmed in depth keeps its ground still and under what it films; a 
   assert.doesNotMatch(flat.tsx, /s-shot/);
   for (const r of [deep.report, flat.report]) assert.doesNotMatch(r, /camera/);
 });
+
+test('a pill headline’s words keep the component’s own font stack and its line height of 1', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pill-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const pill = {
+    id: 'line',
+    type: 'component',
+    props: { tag: 'pill-headline', x: 400, y: 100, w: 800, h: 200, attrs: { before: '它自己的', after: '品味', fontSize: 96 } },
+  };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 800, height: 200, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [pill] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pill-out-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const word = fs
+    .readFileSync(path.join(out, 'f.tsx'), 'utf8')
+    .split('\n')
+    .find((l) => l.includes('<Text id="w0"'));
+  assert.ok(word);
+  assert.ok(word.includes(`font="Inter, 'SF Pro Display', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', sans-serif"`), word);
+  assert.match(word, / lineHeight=\{1\}/);
+});
