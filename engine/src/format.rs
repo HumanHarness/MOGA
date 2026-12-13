@@ -3075,14 +3075,18 @@ pub fn compile(source: &str) -> Output {
 }
 
 /// Compiles the file at `entry` and every component it imports, reading each through `read` (a path in, its text out,
-/// None when there is no such file). Imports are static and relative (`import Badge from "./badge.tsx"`); a cycle is an
-/// error. A file whose default export is a component (not a `<Composition>`) compiles on its own too: its declared
-/// parameters come back in `params`.
+/// None when there is no such file). Imports are static: relative (`import Badge from "./badge.tsx"`), or of a package
+/// of the project by its name (`import Card from "@moga/motion/title-card.tsx"`, the project's copy in
+/// `packages/@moga/motion/`); a cycle is an error. A file whose default export is a component (not a `<Composition>`)
+/// compiles on its own too: its declared parameters come back in `params`.
 pub fn compile_files(entry: &str, read: &dyn Fn(&str) -> Option<String>) -> Output {
+    let (root, packages) = project_root(entry, read);
     let project = std::cell::RefCell::new(Project {
         read,
         done: HashMap::new(),
         chain: vec![],
+        root,
+        packages,
     });
     let Some(source) = read(entry) else {
         let mut out = Output::default();
@@ -3112,6 +3116,53 @@ struct Project<'r> {
     done: HashMap<String, Option<Arc<Component>>>,
     /// the files being compiled, outermost first: an import of one of them is a cycle
     chain: Vec<String>,
+    /// the project's folder (where its moga.json is; the entry's folder when none is found), "" for the current one
+    root: String,
+    /// the packages its moga.json names by package name (`@moga/motion`); keys that are a component's tag are 0.x
+    /// packages, not imported by name
+    packages: std::collections::BTreeSet<String>,
+}
+
+/// The project an entry file is in: the nearest folder up from it with a moga.json (read through `read`), and the
+/// package names that moga.json's `packages` holds.
+fn project_root(
+    entry: &str,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> (String, std::collections::BTreeSet<String>) {
+    let mut parts: Vec<&str> = entry.split('/').collect();
+    parts.pop();
+    let start = parts.join("/");
+    loop {
+        let dir = parts.join("/");
+        let at = if dir.is_empty() {
+            "moga.json".to_owned()
+        } else {
+            format!("{dir}/moga.json")
+        };
+        if let Some(text) = read(&at) {
+            let packages = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("packages")?.as_object().cloned())
+                .map(|m| m.keys().filter(|k| k.starts_with('@')).cloned().collect())
+                .unwrap_or_default();
+            return (dir, packages);
+        }
+        // up a folder; never past the first part of an absolute path
+        if parts.is_empty() || parts == [""] {
+            return (start, Default::default());
+        }
+        parts.pop();
+    }
+}
+
+/// A package import's name and its file inside the package: `@moga/motion/title-card.tsx` →
+/// (`@moga/motion`, `title-card.tsx`).
+fn package_spec(spec: &str) -> Option<(String, String)> {
+    let rest = spec.strip_prefix('@')?;
+    let mut it = rest.splitn(3, '/');
+    let (scope, name, file) = (it.next()?, it.next()?, it.next()?);
+    (!scope.is_empty() && !name.is_empty() && !file.is_empty())
+        .then(|| (format!("@{scope}/{name}"), file.to_owned()))
 }
 
 /// `file` names the file in diagnostics when it is not the entry.
@@ -3410,10 +3461,13 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             };
-            if !(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx") {
+            let package = package_spec(&spec).filter(|_| spec.ends_with(".tsx"));
+            if package.is_none()
+                && (!(spec.starts_with("./") || spec.starts_with("../")) || !spec.ends_with(".tsx"))
+            {
                 self.error(
                     "bad-import",
-                    &format!("\"{spec}\" is not a relative path to a .tsx file; imports are static and relative"),
+                    &format!("\"{spec}\" is not a relative path to a .tsx file or a file of a package (\"@moga/motion/title-card.tsx\"); imports are static"),
                     imp.source.span,
                     None,
                     None,
@@ -3421,7 +3475,33 @@ impl Compiler<'_, '_> {
                 );
                 continue;
             }
-            let path = resolve(&self.path, &spec);
+            let path = match &package {
+                // the project's copy of the package: named in moga.json, or there among its files
+                Some((name, file)) => {
+                    let (root, named) = {
+                        let p = self.project.borrow();
+                        (p.root.clone(), p.packages.contains(name))
+                    };
+                    let path = if root.is_empty() {
+                        format!("packages/{name}/{file}")
+                    } else {
+                        format!("{root}/packages/{name}/{file}")
+                    };
+                    if !named && (self.project.borrow().read)(&path).is_none() {
+                        self.error(
+                            "unknown-package",
+                            &format!("\"{name}\" is not a package of this project: moga.json's packages does not name it"),
+                            imp.source.span,
+                            None,
+                            None,
+                            Some(format!("moga add {name}")),
+                        );
+                        continue;
+                    }
+                    path
+                }
+                None => resolve(&self.path, &spec),
+            };
             let chain = self.project.borrow().chain.clone();
             if let Some(at) = chain.iter().position(|p| *p == path) {
                 let mut cycle = chain[at..].to_vec();
@@ -9638,6 +9718,72 @@ mod tests {
             "{:?}",
             loose.diagnostics
         );
+    }
+
+    #[test]
+    fn a_package_is_imported_by_its_name_from_the_projects_copy() {
+        let main = |spec: &str| {
+            format!(
+                r##"import Card from "{spec}";
+export default (
+  <Composition id="t" width={{400}} height={{400}} fps={{10}} duration={{2}}>
+    <Card id="card" />
+  </Composition>
+);"##
+            )
+        };
+        let card = r##"import Plate from "./plate.tsx";
+export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
+        let plate = r##"export default () => (<Rect id="r" w={100} h={40} fill="#6b4f8a" />);"##;
+        let named = r#"{ "format": "1.0", "packages": { "bar-chart": { "name": "bar-chart", "version": "0.3.0", "hash": "x" }, "@moga/motion": { "name": "@moga/motion", "version": "2.0.0", "hash": "sha256-x" } } }"#;
+        let run = |moga: Option<&str>, spec: &str, copied: bool| {
+            let mut files: HashMap<String, String> = HashMap::new();
+            files.insert("film/main.tsx".into(), main(spec));
+            if let Some(m) = moga {
+                files.insert("film/moga.json".into(), m.into());
+            }
+            if copied {
+                files.insert("film/packages/@moga/motion/card.tsx".into(), card.into());
+                files.insert("film/packages/@moga/motion/plate.tsx".into(), plate.into());
+            }
+            compile_files("film/main.tsx", &|p: &str| files.get(p).cloned())
+        };
+        // the import's own error (an element of the component it did not get follows it)
+        let codes = |o: &Output| {
+            o.diagnostics
+                .iter()
+                .map(|d| d.code)
+                .take(1)
+                .collect::<Vec<_>>()
+        };
+        // named in moga.json, its files in packages/@moga/motion/, importing each other relatively
+        let ok = run(Some(named), "@moga/motion/card.tsx", true);
+        assert_eq!(ok.errors(), 0, "{:#?}", ok.diagnostics);
+        assert!(format!("{:?}", ok.comp.unwrap().nodes).contains("card/p/r"));
+        // there among the project's files, though moga.json does not name it
+        assert_eq!(run(Some("{}"), "@moga/motion/card.tsx", true).errors(), 0);
+        // neither: what adds it
+        let unknown = run(
+            Some(r#"{ "packages": { "bar-chart": {} } }"#),
+            "@moga/motion/card.tsx",
+            false,
+        );
+        assert_eq!(codes(&unknown), ["unknown-package"]);
+        assert_eq!(
+            unknown.diagnostics[0].suggestion.as_deref(),
+            Some("moga add @moga/motion")
+        );
+        // named, but its copy is not there
+        assert_eq!(
+            codes(&run(Some(named), "@moga/motion/card.tsx", false)),
+            ["missing-file"]
+        );
+        // a package spec that names no file in it, or a bare module
+        assert_eq!(
+            codes(&run(Some(named), "@moga/motion", true)),
+            ["bad-import"]
+        );
+        assert_eq!(codes(&run(Some(named), "react", true)), ["bad-import"]);
     }
 
     /// A group `card` holding `body`, as the layer fixtures place it.
