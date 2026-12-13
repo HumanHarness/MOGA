@@ -164,9 +164,13 @@ preview and choose the page:
    path, as `engine.loadFiles` reads them) and for its faces (the stage's and the packs' `fonts.css`, parsed in Wasm
    from the stylesheets the page fetches, so the web version needs nothing native). It answers `hello`, `loaded`,
    `time` and `ended`, and draws on `frame` and `play`.
-2. **The Studio's choice** (Settings, beta): the DOM stage or the engine; a web view without WebGPU is told so and
-   keeps the DOM stage. A composition the converter cannot draw exactly says why and keeps the DOM stage, as an
-   engine export does (`ops/engine-render.ts`).
+2. **The Studio's choice** (Settings › General, "Preview with the MOGA engine (beta)", off by default, kept on the
+   device as `moga.engine-preview`; built): with it on, an open composition is shown by the engine page
+   (`stagePage` in `preview-stage.ts`). The page's `error` for a load (no WebGPU in the web view, a composition the
+   converter cannot draw exactly, as an engine export says in `ops/engine-render.ts`) is no failure: that composition
+   goes back to the DOM stage until another opens, and the reason is logged (`stage.engine-refused`). Assets,
+   references, the web version and the phone app keep the DOM stage: there the app hands the stage its document, which
+   the engine page does not take yet.
 3. **Picking and following**: `boxes` and `hit` from the engine (`engine.boxes`, `engine.hit`), so selection, the
    outline and the on-canvas handles work over the engine's pixels.
 4. **Editing live**: `tune` sets a value on the compiled composition without compiling it again (the parameter's

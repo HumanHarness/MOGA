@@ -16,6 +16,7 @@ import { openPhonePreview } from './phone-mode';
 import { Outlines, showing, StageSkeleton, still } from './preview';
 import { fileWaiting, MediaStage } from './preview-media';
 import { attachStage, onMessage, pickAt, ready, stageHtml, stageSrc } from './preview-stage';
+import { stagePage } from './stage-page';
 import { docTitle } from './tabs';
 
 /** How far a finger moves before a press is a swipe through time, not a tap. */
@@ -95,7 +96,7 @@ export function PhoneStage(props: { picking: boolean; small?: boolean }) {
               ref={bind(attachStage)}
               src={stageSrc() || undefined}
               html={stageSrc() ? undefined : stageHtml()}
-              baseUrl={`${base()}/runtime/stage.html`}
+              baseUrl={`${base()}/runtime/${stagePage()}.html`}
               scrollable={false}
               onMessage={bind((e) => onMessage(e.data))}
               class="absolute inset-0"
