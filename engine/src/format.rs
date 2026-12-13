@@ -1017,6 +1017,31 @@ impl PathOf {
     }
 }
 
+/// A text's white space as CSS `white-space: pre-line` shows it: each run of spaces and tabs is one space, a line
+/// break stays a line break, and the spaces at either end of a line go.
+pub(crate) fn collapse_spaces(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for ch in text.chars() {
+        match ch {
+            ' ' | '\t' | '\x0c' => space = true,
+            '\r' => {}
+            '\n' => {
+                out.push('\n');
+                space = false;
+            }
+            _ => {
+                if space && !out.is_empty() && !out.ends_with('\n') {
+                    out.push(' ');
+                }
+                out.push(ch);
+                space = false;
+            }
+        }
+    }
+    out
+}
+
 /// A colour keyframe's value: premultiplied sRGB, or a colour token, read in the scheme and theme it is shown in.
 #[derive(Debug, Clone, PartialEq)]
 pub enum KeyColor {
@@ -7982,7 +8007,7 @@ impl Node {
 
     /// A text's words at `t`: its `value` (rounded to `digits` places) written where it says `{}`, as a counter.
     fn text(&self, t: At) -> String {
-        let text = self.str("text").unwrap_or_default();
+        let text = collapse_spaces(&self.str("text").unwrap_or_default());
         let text = if self.bool("upper") {
             text.to_uppercase()
         } else {
@@ -8026,7 +8051,7 @@ impl Node {
             balance: self.bool("balance"),
             hug: self.bool("hug"),
             mark: self.str("mark").filter(|m| !m.is_empty()).and_then(|m| {
-                let text = self.text(t);
+                let (text, m) = (self.text(t), collapse_spaces(&m));
                 text.find(&m).map(|i| [i, i + m.len()])
             }),
             mark_color: self.color("markColor", t),
@@ -11259,6 +11284,22 @@ export default (
         assert_eq!(words(0.0), "0%");
         assert_eq!(words(0.5), "50%");
         assert_eq!(words(1.0), "100%");
+    }
+
+    #[test]
+    fn a_texts_runs_of_white_space_show_as_one_space_as_the_stage_shows_them() {
+        let src = "export default (
+  <Composition id=\"c\" width={400} height={200}>
+    <Text id=\"n\" text=\"场景   >  intro\u{3000}·\u{a0}f66\" mark=\">  intro\" />
+  </Composition>
+);";
+        let comp = compile(src).comp.unwrap();
+        let Item::Text { text, mark, .. } = &comp.frame(0.0).items[0] else {
+            unreachable!()
+        };
+        assert_eq!(text, "场景 > intro\u{3000}·\u{a0}f66");
+        assert_eq!(collapse_spaces("  a \t b  \r\n  c  "), "a b\nc");
+        assert_eq!(mark.map(|[a, b]| &text[a..b]), Some("> intro"));
     }
 
     #[test]

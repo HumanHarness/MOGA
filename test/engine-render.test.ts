@@ -144,3 +144,26 @@ test('a box with a shadow is drawn with the stage’s two soft boxes under it', 
     order,
   );
 });
+
+test('a text that needs an escape is written in braces, since a JSX string reads none; a line break shows as a space', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-escape-'));
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "t" }');
+  const lines = { id: 'two', type: 'text', props: { text: 'a\n"b"', x: 50, y: 50, color: '#fff' } };
+  const plain = { id: 'one', type: 'text', props: { text: 'a  b', x: 50, y: 50, color: '#fff' } };
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'f.json'),
+    JSON.stringify({
+      version: 2,
+      meta: { width: 100, height: 100, fps: 30 },
+      elements: [{ id: 'a', type: 'composition', start: 0, end: 1, elements: [lines, plain] }],
+    }),
+  );
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-escaped-'));
+  const r = spawnSync(process.execPath, ['engine/convert.ts', dir, 'f', '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const tsx = fs.readFileSync(path.join(out, 'f.tsx'), 'utf8');
+  assert.ok(tsx.includes('text={"a \\"b\\""}'), tsx);
+  assert.ok(tsx.includes('text="a  b"'), tsx);
+});
