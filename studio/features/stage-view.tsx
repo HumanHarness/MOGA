@@ -4,6 +4,7 @@ import { cleanup, WebView, type WebViewRef } from 'nsh';
 import { base } from '../api';
 import { bind, here } from '../scope';
 import { attachStage, onMessage, releaseStage, stageHtml, stageSrc } from './preview-stage';
+import { stagePage } from './stage-page';
 
 export function StageView() {
   const w = here();
@@ -17,7 +18,7 @@ export function StageView() {
       })}
       src={stageSrc() || undefined}
       html={stageSrc() ? undefined : stageHtml()}
-      baseUrl={`${base()}/runtime/stage.html`}
+      baseUrl={`${base()}/runtime/${stagePage()}.html`}
       scrollable={false}
       onMessage={bind((e) => onMessage(e.data))}
       class="absolute inset-0"

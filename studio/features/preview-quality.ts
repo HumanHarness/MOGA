@@ -107,6 +107,20 @@ if (supportsFramePreview)
     if (!choseFramePreview) framePreview.set(value !== 'false');
   });
 
+// The preview drawn by MOGA's own engine (runtime/engine-stage.html; docs/decisions/gpu-engine.md, "The Studio's preview
+// through the engine"): a beta, off unless turned on in Settings, kept on this device for all its project windows.
+export const enginePreview = signal(false);
+const ENGINE_PREVIEW = 'moga.engine-preview';
+let choseEnginePreview = false;
+export function setEnginePreview(on: boolean) {
+  choseEnginePreview = true;
+  enginePreview.set(on);
+  void Storage.setItem(ENGINE_PREVIEW, String(on));
+}
+void Storage.getItem(ENGINE_PREVIEW).then((value) => {
+  if (!choseEnginePreview) enginePreview.set(value === 'true');
+});
+
 export const bakeWhilePlaying = signal(platform.os === 'macos');
 
 export const BAKE_CACHES: readonly number[] = [1, 2, 5, 10, 16, 20, 32, 64];

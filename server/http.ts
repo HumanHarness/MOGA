@@ -17,7 +17,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
-import { enginePreview, packSheets } from '../ops/engine-preview.ts';
+import { enginePreview, packSheets, pickable } from '../ops/engine-preview.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { bakeEvents, type BakeProgress } from '../ops/registry/bake.ts';
@@ -132,7 +132,7 @@ export function createHandler(
         } catch (e) {
           return json(res, 404, { error: (e as Error).message });
         }
-        return json(res, 200, { ...enginePreview(project.dir, composition, compiled, theme), sheets: packSheets() });
+        return json(res, 200, { ...enginePreview(project.dir, composition, compiled, theme), sheets: packSheets(), pickable: pickable(compiled) });
       }
       if (u.pathname === '/api/events') {
         // live updates: an agent edits through the CLI or MCP, the Studio redraws

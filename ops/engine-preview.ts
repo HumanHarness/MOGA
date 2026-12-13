@@ -34,6 +34,12 @@ export function enginePreview(dir: string, composition: string, compiled: Compil
   return 'skipped' in made ? made : sourceFiles(made.file);
 }
 
+/** Each element the preview can pick, by id, with the group it is in: what the engine page names when it answers
+ * `pick`, `hit` and `follow` (the engine's marks carry every id it drew, its own groups' too). */
+export function pickable(compiled: Compiled): Record<string, string> {
+  return Object.fromEntries(compiled.groups.flatMap((g) => g.layers.map((l) => [l.id, g.id])));
+}
+
 /** The packs' stylesheets of faces (engine/library/<pack>/fonts.css), as the stage server serves them, beside the
  * stage's own (which the page reads from runtime/stage.html). */
 export function packSheets(): string[] {
