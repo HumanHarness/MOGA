@@ -909,6 +909,7 @@ const renamed: Record<string, Record<string, string>> = {
   'decode-text': { start: 'delay' },
   'name-reveal': { start: 'delay' },
   'word-swap': { start: 'delay' },
+  'type-writer': { start: 'delay' },
   'mesh-gradient': { speed: 'flow' },
   'film-grain': { speed: 'flow' },
   'dot-field': { speed: 'flow', x: 'originX', y: 'originY' },
@@ -946,6 +947,9 @@ const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unk
     theme: () => (theme === 'dark' ? 'dark' : null),
   },
   'halftone-dots': { ink: (v) => (v == null || v === '' ? null : roleToken(String(v))) },
+  'type-writer': {
+    theme: () => (theme === 'dark' ? 'dark' : null),
+  },
   'light-sweep': {
     theme: () => (theme === 'dark' ? 'dark' : null),
     top: () => (theme === 'dark' ? '{md.sys.color.surface-container}' : null),
@@ -954,6 +958,31 @@ const valued: Record<string, Record<string, (v: unknown, own: (k: string) => unk
 };
 /** Components whose lists are beats in seconds: sorted, as the stage sorts them. */
 const beatLists = new Set(['dot-field', 'light-sweep']);
+/** A list the component's TSX takes that the stage worked out from other props: a type-writer's keystrokes. */
+const listed: Record<string, Record<string, (own: (k: string) => unknown) => string[]>> = {
+  'type-writer': { keys: (own) => keystrokes(String(own('text') ?? 'trymoga.app'), Number(own('cps')) || 14).map((s) => String(Number(s.toFixed(4)))) },
+};
+/** type-writer's keystrokes (its component.ts): seconds from the start of typing to each character's, 0.7–1.3 of a
+ * beat at random (the stage's hash), a beat longer after a space or a stop. */
+function keystrokes(text: string, cps: number): number[] {
+  const chars = [...text];
+  const beat = 1 / Math.min(40, Math.max(4, cps));
+  const at: number[] = [];
+  let t = 0;
+  chars.forEach((c, i) => {
+    at.push(t);
+    const pause = /[.,!?;:。，！？；：、]/.test(c) ? 2.6 : /\s/.test(c) ? 1.35 : 1;
+    t += beat * (0.7 + 0.6 * stageHash(i, chars.length)) * (i === chars.length - 1 ? 1 : pause);
+  });
+  return at;
+}
+/** The stage components' hash: a number in [0, 1) from two integers. */
+function stageHash(a: number, b = 0): number {
+  let x = (Math.imul(a | 0, 0x9e3779b1) ^ Math.imul((b | 0) + 0x632be5ab, 0x85ebca6b)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 0x2c1b3c6d) >>> 0;
+  x = Math.imul(x ^ (x >>> 12), 0x297a2d39) >>> 0;
+  return ((x ^ (x >>> 15)) >>> 0) / 4294967296;
+}
 /** A number prop the component's TSX takes as another value, from the instance's other props: a kinetic line's size
  * when it gave none (the stage's autoSize, for the longest the line gets). */
 const numbered: Record<string, Record<string, (v: number, own: (k: string) => unknown) => number>> = {
@@ -1022,7 +1051,8 @@ function libraryComponent(
   for (const d of libraryParams(file)) {
     const k = names[d.name] ?? d.name;
     if (d.type === 'list') {
-      const raw = a(n0, k);
+      const derive = listed[tag]?.[d.name];
+      const raw = derive ? derive((o) => a(n0, names[o] ?? o)) : a(n0, k);
       // a list the stage wrote as one comma string ("1.6, 3.2"): its items, numbers in order
       const items =
         typeof raw === 'string'
