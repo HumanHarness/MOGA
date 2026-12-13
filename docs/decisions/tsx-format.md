@@ -156,12 +156,14 @@ literal must be editable from the timeline and written back; and every value mus
 
 **Web content is a plugin layer, never translated (VeReach, 2026-12-13).** HTML, CSS and JavaScript a person writes
 are never turned into this format's elements; translation (`engine/convert.ts`) is only for closed formats: old MOGA
-projects, SVG, Lottie. A page enters as one element (`<Html src="…" />`, name not fixed) that is a layer of its own:
+projects, SVG, Lottie. A page enters as one element, `<Html src="…" w h />`, that is a layer of its own:
 its source is opaque to the converter and to lint, its other attributes are parameters passed through to the plugin,
 and it has the transform, effects and timing of any pixel layer. Each frame the engine asks the plugin for a texture at
 `t`, the size and scale, those parameters, the colour space it wants and whether it is a preview or an export
 ([gpu-engine.md](gpu-engine.md), "Web content: the Chromium plugin"). Checking stops at the element: its id, its
-`src` as a project path, its parameters as literals or expressions of `t`.
+`src` as a project path, its parameters as literals or expressions of `t`. Until the plugin draws live, the engine
+shows the frames the outside renderer baked for it: `frames` names them with `{n}` for the frame number (five digits),
+and at the element's own time it shows frame n as a picture (`engine/src/format.rs` `Kind::Html`).
 
 <a id="ids"></a>
 
@@ -516,6 +518,6 @@ phone stay under one frame (16 ms) for a 50 KB file.
 - **Producing a web component** (the [motion spec](../motion-spec.md) contract) from a 1.0 component, so the shadcn
   registry and `@moga/player` keep working: the engine's Wasm drawing into a canvas inside the element is the
   likely way.
-- **The web-content element's name** (`Html`, `Web`, `Page`) and how its parameters are declared to the panels.
+- **How a web-content element's parameters are declared to the panels** (its name is `Html`).
 - **A keyframe's own identity**: today one attribute's keyframes are one value; two people adding different keyframes
   to one attribute at once keep the later list. Ids per keyframe would keep both, at the cost of an id on every key.

@@ -378,6 +378,15 @@ pub enum Kind {
     /// red moves it across by up to `x` px, its green down by up to `y`, mid grey not at all (After Effects'
     /// Displacement Map)
     Displace,
+    /// particles: points born at `rate` a second from `x y`, each sent out at `speed` px/s (between half and all of
+    /// it) in a direction `spread` degrees about `angle`, living `life` seconds; `seed` picks the same ones every time
+    Emitter,
+    /// particles moved by `gravity` (px/s², down) and slowed by `drag` (1/s), worked out exactly for any time, so a
+    /// frame still depends only on `t`
+    Solver,
+    /// a node (`of`) drawn at each living particle (`in`), each copy reading its particle's index as `i`; with
+    /// `shrink`, smaller as it ages
+    Instances,
     /// a w × h box drawn by its own fragment shader (`frag`, GLSL as WebGL writes it: see `crate::shader`), each
     /// uniform it declares given by the attribute of its name
     Shader,
@@ -714,6 +723,19 @@ impl Compiler<'_, '_> {
                         Some(format!("move `{r}` above <Draw>")),
                     );
                 }
+                Some(n) if n.is_points() => {
+                    ok = false;
+                    self.error(
+                        "node-type",
+                        &format!("<Draw> stacks what is drawn; `{r}` is particles"),
+                        *span,
+                        Some(layer),
+                        Some("in"),
+                        Some(format!(
+                            "draw a node at each one: <Instances id=\"{r}-drawn\" in={{ref(\"{r}\")}} of={{ref(\"dot\")}} />, and list that"
+                        )),
+                    );
+                }
                 Some(_) if effects.iter().any(|e| e.id == *r) => {
                     ok = false;
                     self.error(
@@ -1029,6 +1051,8 @@ fn takes_in(kind: Kind) -> bool {
             | Kind::Repeat
             | Kind::Row
             | Kind::Column
+            | Kind::Solver
+            | Kind::Instances
     )
 }
 
@@ -1143,6 +1167,11 @@ fn through(effect: &Node, map: Option<&Node>, mut content: Vec<Node>) -> Vec<Nod
 const FILTER: &str = "moga:filter";
 
 impl Node {
+    /// Particles: what an `<Emitter>` or a `<Solver>` makes, drawn only by an `<Instances>`.
+    fn is_points(&self) -> bool {
+        matches!(self.kind, Kind::Emitter | Kind::Solver)
+    }
+
     /// An adjustment: a `<Grade>` with no children, or a shader filter; it opens a layer for what is drawn before it in
     /// its container and closes it where it stands.
     fn adjusts(&self) -> bool {
@@ -1245,9 +1274,22 @@ impl Compiler<'_, '_> {
             }
         };
         let mut taken = vec![];
+        let particles = matches!(kind, Kind::Solver | Kind::Instances);
         for (r, span) in &refs {
             match self.read.iter().find(|n| n.id == *r) {
-                Some(n) if !takes_drawn(kind) && !n.is_path() => self.error(
+                Some(n) if particles != n.is_points() => self.error(
+                    "node-type",
+                    &if particles {
+                        format!("<{tag}> `{id}` takes particles; `{r}` is not (an <Emitter> or a <Solver> makes them)")
+                    } else {
+                        format!("<{tag}> `{id}` takes what is drawn; `{r}` is particles, drawn by an <Instances>")
+                    },
+                    *span,
+                    Some(id),
+                    Some("in"),
+                    None,
+                ),
+                Some(n) if !takes_drawn(kind) && !particles && !n.is_path() => self.error(
                     "node-type",
                     &format!("<{tag}> `{id}` takes Paths; `{r}` is not one"),
                     *span,
@@ -1276,6 +1318,7 @@ impl Compiler<'_, '_> {
                 usize::MAX,
                 "one or more nodes: what it lays out, in order",
             ),
+            Kind::Solver | Kind::Instances => (1, 1, "exactly one set of particles"),
             _ => (1, usize::MAX, "one or more Paths"),
         };
         if n < least || n > most {
@@ -1288,7 +1331,58 @@ impl Compiler<'_, '_> {
                 None,
             );
         }
+        if kind == Kind::Instances {
+            taken.extend(self.instanced(el, id, &layer));
+        }
         Some(taken)
+    }
+
+    /// What an `<Instances>` draws at each particle: the one node its `of` names, written above it.
+    fn instanced(&mut self, el: &JSXElement, id: &str, layer: &str) -> Option<Node> {
+        let value = el.opening_element.attributes.iter().find_map(|a| match a {
+            JSXAttributeItem::Attribute(a) if attr_name(a) == "of" => Some(a),
+            _ => None,
+        });
+        let refs = match value.and_then(|v| v.value.as_ref()) {
+            Some(JSXAttributeValue::ExpressionContainer(c)) => match c.expression.as_expression() {
+                Some(x) => self.refs(unparen(x), "Instances", layer, true),
+                None => vec![],
+            },
+            _ => vec![],
+        };
+        let [(r, span)] = refs.as_slice() else {
+            self.error(
+                "node-arity",
+                &format!(
+                    "<Instances> `{id}` draws exactly one node at each particle: name it in `of`"
+                ),
+                el.opening_element.span,
+                Some(id),
+                Some("of"),
+                Some("of={ref(\"dot\")}".into()),
+            );
+            return None;
+        };
+        match self.read.iter().find(|n| n.id == *r) {
+            Some(n) if n.is_points() => {
+                self.error(
+                    "node-type",
+                    &format!(
+                        "<Instances> `{id}` draws a node at each particle; `{r}` is particles"
+                    ),
+                    *span,
+                    Some(id),
+                    Some("of"),
+                    None,
+                );
+                None
+            }
+            Some(n) => Some(n.clone()),
+            None => {
+                self.pending.push((id.to_owned(), r.clone(), *span));
+                None
+            }
+        }
     }
 }
 
@@ -3027,6 +3121,27 @@ const GLOW: &[Spec] = &[
     p("color", Type::Color, false, None),
     p("opacity", Type::Number, true, Some((0.0, 1.0))),
 ];
+/// particles born and sent out (`seed` an integer, not keyed; `rate` read where it starts)
+const EMITTER: &[Spec] = &[
+    p("rate", Type::Number, true, Some((0.0, 10000.0))),
+    p("seed", Type::Number, false, None),
+    p("x", Type::Number, true, None),
+    p("y", Type::Number, true, None),
+    p("angle", Type::Number, true, None),
+    p("spread", Type::Number, true, Some((0.0, 360.0))),
+    p("speed", Type::Number, true, None),
+    p("life", Type::Number, true, Some((0.0, 3600.0))),
+];
+/// particles moved
+const SOLVER: &[Spec] = &[
+    p("gravity", Type::Number, true, None),
+    p("drag", Type::Number, true, Some((0.0, 100.0))),
+];
+/// a node drawn at each particle
+const INSTANCES: &[Spec] = &[
+    p("scale", Type::Number, true, None),
+    p("shrink", Type::Bool, false, None),
+];
 /// an effect: its picture moved by a map node's red (across, up to `x` px) and green (down, up to `y`)
 const DISPLACE: &[Spec] = &[
     p("x", Type::Number, true, None),
@@ -3075,6 +3190,9 @@ fn specs(kind: Option<Kind>) -> Vec<&'static Spec> {
         Some(Kind::Blur) => BLUR,
         Some(Kind::Glow) => GLOW,
         Some(Kind::Displace) => DISPLACE,
+        Some(Kind::Emitter) => EMITTER,
+        Some(Kind::Solver) => SOLVER,
+        Some(Kind::Instances) => INSTANCES,
         Some(Kind::Shadow) => SHADOW,
     };
     let place: &[Spec] = if kind.is_some() { PLACE } else { &[] };
@@ -3112,6 +3230,9 @@ fn tag_kind(tag: &str) -> Option<Kind> {
         "Blur" => Some(Kind::Blur),
         "Glow" => Some(Kind::Glow),
         "Displace" => Some(Kind::Displace),
+        "Emitter" => Some(Kind::Emitter),
+        "Solver" => Some(Kind::Solver),
+        "Instances" => Some(Kind::Instances),
         "Shadow" => Some(Kind::Shadow),
         _ => None,
     }
@@ -4430,7 +4551,13 @@ impl Compiler<'_, '_> {
         );
         let children = if matches!(
             kind,
-            Kind::Group | Kind::Repeat | Kind::Row | Kind::Column | Kind::Grade
+            Kind::Group
+                | Kind::Repeat
+                | Kind::Row
+                | Kind::Column
+                | Kind::Grade
+                | Kind::Solver
+                | Kind::Instances
         ) || boolean
         {
             // a group is a clip: what is in it reads its start and duration
@@ -4860,6 +4987,7 @@ impl Compiler<'_, '_> {
             if name == "id"
                 || (name == "in" && self.filter_instance)
                 || (name == "map" && kind == Some(Kind::Displace))
+                || (name == "of" && kind == Some(Kind::Instances))
                 || (name == "in"
                     && kind.is_some_and(|k| {
                         takes_in(k)
@@ -9165,7 +9293,9 @@ impl Node {
             | Kind::Blur
             | Kind::Glow
             | Kind::Shadow
-            | Kind::Displace => {}
+            | Kind::Displace
+            | Kind::Emitter
+            | Kind::Solver => {}
             Kind::Text => items.push(self.text_item(place, t)),
             Kind::Shader => items.push(Item::Shader {
                 place,
@@ -9327,6 +9457,60 @@ impl Node {
                 contents(&self.children, inner, mask.is_some(), cx, items);
                 items.push(Item::Pop);
             }
+            Kind::Instances => {
+                // its node at each particle living at t, around its place; each copy reads its particle's index as `i`
+                let (Some(points), Some(of)) = (self.children.first(), self.children.get(1)) else {
+                    return;
+                };
+                let (s, c) = place.rotate.to_radians().sin_cos();
+                let (kx, ky) = (place.scale * place.scale_x, place.scale * place.scale_y);
+                items.push(Item::Push {
+                    matrix: [c * kx, s * kx, -s * ky, c * ky, place.x, place.y],
+                    opacity: place.opacity,
+                    clip: None,
+                    corners: None,
+                    grade: None,
+                    blend: Default::default(),
+                    mask: None,
+                    streak: None,
+                    blur: 0.0,
+                    warp: None,
+                    filter: None,
+                    displace: None,
+                });
+                let scale = self.num("scale", t, 1.0);
+                let shrink = self.bool("shrink");
+                for p in particles(points, t) {
+                    let k = scale * if shrink { 1.0 - p.age / p.life } else { 1.0 };
+                    items.push(Item::Push {
+                        matrix: [k, 0.0, 0.0, k, p.x, p.y],
+                        opacity: 1.0,
+                        clip: None,
+                        corners: None,
+                        grade: None,
+                        blend: Default::default(),
+                        mask: None,
+                        streak: None,
+                        blur: 0.0,
+                        warp: None,
+                        filter: None,
+                        displace: None,
+                    });
+                    of.paint(
+                        At {
+                            i: p.index as f64,
+                            dx: 0.0,
+                            dy: 0.0,
+                            cam: None,
+                            ..t
+                        },
+                        cx,
+                        items,
+                    );
+                    items.push(Item::Pop);
+                }
+                items.push(Item::Pop);
+            }
             Kind::Repeat => {
                 // copies of its children on a grid around its place; each copy reads its index as `i`
                 let (s, c) = place.rotate.to_radians().sin_cos();
@@ -9369,6 +9553,82 @@ impl Node {
             }
         }
     }
+}
+
+/// A particle living at some time: its index (the order it was born in), where it is, how old it is and how long it
+/// lives.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Particle {
+    pub index: usize,
+    pub x: f64,
+    pub y: f64,
+    pub age: f64,
+    pub life: f64,
+}
+
+/// At most this many particles live at once: the oldest are let go first.
+const PARTICLES: usize = 10_000;
+
+/// The particles an `<Emitter>`, or a `<Solver>` over one, has living at `t`, oldest first. Each is born at
+/// n / rate and sent from the emitter's place at its birth; a solver's gravity and drag are worked out exactly
+/// (v' = g − k v), so any time is drawn on its own and comes out the same whichever way the playhead arrived.
+pub fn particles(points: &Node, t: At) -> Vec<Particle> {
+    let (emitter, gravity, drag) = match points.kind {
+        Kind::Solver => match points.children.first() {
+            Some(e) if e.kind == Kind::Emitter => (
+                e,
+                points.num("gravity", t, 0.0),
+                points.num("drag", t, 0.0).max(0.0),
+            ),
+            _ => return vec![],
+        },
+        Kind::Emitter => (points, 0.0, 0.0),
+        _ => return vec![],
+    };
+    let start = At { t: 0.0, ..t };
+    let rate = emitter.num("rate", start, 10.0);
+    if rate <= 0.0 || t.t < 0.0 {
+        return vec![];
+    }
+    let seed = emitter.num("seed", start, 0.0).round() as i64 as u64;
+    let rand = |n: usize, k: u64| mix64(seed.wrapping_mul(0x1000_0001) ^ ((n as u64) << 3 | k));
+    let newest = (t.t * rate).floor() as usize;
+    // a particle lives `life` seconds from its birth, read then; none older than the longest life is looked at
+    let longest = emitter
+        .num("life", t, 2.0)
+        .max(emitter.num("life", start, 2.0));
+    let oldest = ((t.t - longest) * rate).floor().max(0.0) as usize;
+    let first = oldest.max((newest + 1).saturating_sub(PARTICLES));
+    let mut out = vec![];
+    for n in first..=newest {
+        let born = n as f64 / rate;
+        let at = At { t: born, ..t };
+        let life = emitter.num("life", at, 2.0);
+        let age = t.t - born;
+        if age < 0.0 || age >= life {
+            continue;
+        }
+        let angle =
+            emitter.num("angle", at, -90.0) + (rand(n, 0) - 0.5) * emitter.num("spread", at, 30.0);
+        let speed = emitter.num("speed", at, 200.0) * (0.5 + 0.5 * rand(n, 1));
+        let (sn, cs) = angle.to_radians().sin_cos();
+        let (vx, vy) = (cs * speed, sn * speed);
+        // how far a unit of starting speed carries it after `age`, slowed by drag
+        let (carry, fall) = if drag < 1e-9 {
+            (age, age * age / 2.0)
+        } else {
+            let e = (1.0 - (-drag * age).exp()) / drag;
+            (e, (age - e) / drag)
+        };
+        out.push(Particle {
+            index: n,
+            x: emitter.num("x", at, 0.0) + vx * carry,
+            y: emitter.num("y", at, 0.0) + vy * carry + gravity * fall,
+            age,
+            life,
+        });
+    }
+    out
 }
 
 /// A container's elements at its own time: seen through its last camera, ordered by depth, the first one the mask
@@ -10211,6 +10471,82 @@ export default () => (<Group id="g"><Plate id="p" /></Group>);"##;
         assert_eq!(
             codes("      <Displace id=\"move\" in={ref(\"draw\")} map={ref(\"move\")} />"),
             ["node-type", "unused"]
+        );
+    }
+
+    #[test]
+    fn particles_are_worked_out_exactly_and_drawn_by_instances() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixture/source/particles.tsx"
+        ))
+        .unwrap();
+        let out = compile(&src);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let comp = out.comp.unwrap();
+        fn find<'a>(ns: &'a [Node], id: &str) -> Option<&'a Node> {
+            ns.iter().find_map(|n| {
+                if n.id == id {
+                    Some(n)
+                } else {
+                    find(&n.children, id)
+                }
+            })
+        }
+        let drops = find(&comp.nodes, "drops").unwrap_or_else(|| panic!("{:#?}", comp.nodes));
+        let kids: Vec<&str> = drops.children.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(kids, ["fall", "drop"]);
+        let at = |t: f64| particles(&drops.children[0], At { t, ..At::default() });
+        // 60 a second, each living 2.4 s: at 2 s the 121 born so far; at 4 s those of the last 2.4 s
+        assert_eq!(at(2.0).len(), 121);
+        assert_eq!(at(4.0).len(), 144);
+        // the same particle is where it was, however the playhead got there
+        let p = at(2.0)[30];
+        assert_eq!(p, at(2.0)[30]);
+        assert_eq!(p.index, 30);
+        // it went up and came down: under gravity it is lower than a straight line would take it
+        let straight = particles(
+            find(&comp.nodes, "spout").unwrap(),
+            At {
+                t: 2.0,
+                ..At::default()
+            },
+        )[30];
+        assert!(p.y > straight.y, "{p:?} {straight:?}");
+        let items = comp.frame(2.0).items;
+        let shapes = items
+            .iter()
+            .filter(|i| matches!(i, Item::Geometry { .. }))
+            .count();
+        assert_eq!(shapes, 121, "{items:?}");
+
+        // particles are drawn only by an Instances, which takes particles and one node to draw at each
+        let codes = |from: &str, to: &str| -> Vec<&'static str> {
+            compile(&src.replace(from, to))
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .map(|d| d.code)
+                .collect()
+        };
+        assert_eq!(
+            codes(
+                "in={[ref('drops'), ref('basin')]}",
+                "in={[ref('fall'), ref('basin')]}"
+            ),
+            ["node-type"]
+        );
+        assert_eq!(
+            codes(
+                "<Instances id=\"drops\" in={ref('fall')}",
+                "<Instances id=\"drops\" in={ref('drop')}"
+            ),
+            ["node-type"]
+        );
+        assert_eq!(codes(" of={ref('drop')}", ""), ["node-arity"]);
+        assert_eq!(
+            codes(" of={ref('drop')}", " of={ref('spout')}"),
+            ["node-type"]
         );
     }
 
