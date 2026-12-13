@@ -760,12 +760,12 @@ fn serve(device_fonts: bool) -> Result<(), String> {
                         &prims,
                         &target.create_view(&wgpu::TextureViewDescriptor::default()),
                     );
-                    Ok((protocol::tally(tally), vec![]))
+                    Ok((session.drawn(tally), vec![]))
                 }
                 Step::Read(frame) => {
                     let (w, h, px) =
                         pollster::block_on(protocol::read(&mut session.painter, &mut gpu, &frame))?;
-                    Ok((serde_json::json!({ "width": w, "height": h }), px))
+                    Ok((session.read_back(w, h), px))
                 }
             });
         match answered {

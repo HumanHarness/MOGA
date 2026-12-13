@@ -8,6 +8,7 @@
 //     `moga-gpu --source engine/fixture/source/stdlib.tsx --out <dir>/gpu`; the page still needs <dir>/fonts
 //   The engine runs in its worker (runtime/engine-worker.ts), drawing to an OffscreenCanvas; --page runs it on the page.
 //   --bench <n> draws n frames back to back with no clock and reports the most frames a second the tab can draw.
+//   --browser-rgb takes clips' frames as the browser converts them to RGB, not as the engine does from their planes.
 //   --min-psnr <dB> fails (exit 1) when any frame is further from native than that, or a page error came up (CI).
 //   --gpu draws on the machine's own GPU (add --headed where headless Chromium has none) instead of SwiftShader.
 //
@@ -31,11 +32,15 @@ const { values } = parseArgs({
     source: { type: 'string' },
     page: { type: 'boolean' },
     'min-psnr': { type: 'string' },
+    'browser-rgb': { type: 'boolean' },
     bench: { type: 'string' },
   },
 });
 const out = path.resolve(values.out!);
-const server = await serve(Number(values.port), out);
+// --source may be a path: its folder is served as the sources (and its media/ as /media/)
+const sources = values.source?.includes('/') ? path.dirname(path.resolve(values.source)) : undefined;
+if (sources) values.source = path.basename(values.source!);
+const server = await serve(Number(values.port), out, { sources });
 const browser = await chromium.launch({
   headless: !values.headed,
   // --gpu: the machine's own GPU (with --headed where a headless browser has none); else SwiftShader, on the CPU
@@ -53,7 +58,8 @@ try {
   page.on('pageerror', (e) => logs.push(String(e)));
   const rows = [];
   for (const n of (values.frames ?? '0').split(',').map(Number)) {
-    const query = (values.source ? `source=${values.source}&frame=${n}` : `frame=${n}`) + (values.page ? '&page' : '');
+    const query =
+      (values.source ? `source=${values.source}&frame=${n}` : `frame=${n}`) + (values.page ? '&page' : '') + (values['browser-rgb'] ? '&browser-rgb' : '');
     await page.goto(`http://localhost:${values.port}/?${query}`);
     await page.waitForFunction(() => (window as any).moga, null, {
       timeout: 120_000,

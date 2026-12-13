@@ -1,8 +1,11 @@
 // The engine answering the engine protocol (engine/src/protocol.rs) in a browser: its Wasm build drawing over WebGPU
 // to the canvas it is given (an OffscreenCanvas in the engine worker, runtime/engine-worker.ts; a page's canvas where
 // a web view has no worker that can draw), one request at a time. On top of the protocol it keeps the one thing a
-// host needs a clock for, playing: from a frame, drawing each frame as its time comes and saying which it drew.
-// docs/decisions/web.md, sections 1 and 2.
+// host needs a clock for, playing: from a frame, drawing each frame as its time comes and saying which it drew. Clips
+// and pictures the engine asks for are opened and decoded by runtime/engine-media.ts: a drawing that waited on a frame
+// is drawn again when it comes, and `pixels` (what an export and a check read) waits until every frame it shows is
+// there. docs/decisions/web.md, sections 1, 2 and 4.
+import { mediaDriver, type Wanted } from './engine-media.ts';
 
 /** Frames a second as a fraction: 29.97 is 30000/1001. */
 export type Rate = { num: number; den: number };
@@ -37,8 +40,19 @@ export type EngineServer = {
   pause(): number;
 };
 
+/** Where a clip or picture of the composition is read from: the stage's own routes (/media/…), on its origin. */
+const mediaUrl = (src: string) => (/^(https?|blob|data):/.test(src) ? src : new URL(src.replace(/^\.?\//, ''), new URL('/', location.href)).href);
+
 /** Opens the engine on `target` (none: headless, frames only read back). Throws where there is no WebGPU. */
-export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | undefined, emit: (e: PlayEvent) => void): Promise<EngineServer> {
+/** `browserRgb`: clips' frames in the browser's own conversion to RGB, not the engine's from their planes (the A/B of
+ * web.md, section 4). */
+export type EngineOptions = { browserRgb?: boolean };
+
+export async function serveEngine(
+  target: OffscreenCanvas | HTMLCanvasElement | undefined,
+  emit: (e: PlayEvent) => void,
+  opts: EngineOptions = {},
+): Promise<EngineServer> {
   if (!('gpu' in navigator)) throw new Error('this browser has no WebGPU');
   const pkg = (await import('/engine/pkg/moga_gpu.js' as string)) as Wasm;
   await pkg.default();
@@ -58,13 +72,38 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
   };
 
   let playing = 0;
+  let live = false;
   let shown = 0;
+  let lastAt: At | null = null;
+  // frames came that a drawing waited for: draw it again, unless playing draws on anyway
+  let again = false;
+  const media = mediaDriver(
+    ask,
+    mediaUrl,
+    () => {
+      if (live || !lastAt || again) return;
+      again = true;
+      queueMicrotask(() => {
+        again = false;
+        if (lastAt) void draw(lastAt);
+      });
+    },
+    { planes: !opts.browserRgb },
+  );
+  /** Draws a frame and takes up what it wants. */
+  const draw = async (at: At) => {
+    lastAt = at;
+    const a = await ask({ op: 'draw', at });
+    media.want((a.answer as { wants?: Wanted[] } | null)?.wants);
+    return a;
+  };
   const later = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 1000 / 60));
   const play = (from: number, follow: string[]) => {
     const run = ++playing;
     void ask({ op: 'meta' }).then(({ answer }) => {
       const meta = answer as Meta | null;
       if (!meta || run !== playing) return;
+      live = true;
       const { rate } = meta;
       const last = Math.max(0, meta.frames - 1);
       const t0 = performance.now();
@@ -75,10 +114,11 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
         if (frame !== drawn) {
           drawn = shown = frame;
           const at: At = { frame, rate };
-          await ask({ op: 'draw', at });
+          await draw(at);
           if (run !== playing) return;
           if (frame >= last) {
             playing++;
+            live = false;
             return emit({ moga: 'ended', frame });
           }
           const boxes = follow.length ? (await ask({ op: 'boxes', at, ids: follow })).answer : undefined;
@@ -92,11 +132,16 @@ export async function serveEngine(target: OffscreenCanvas | HTMLCanvasElement | 
   };
   const pause = () => {
     playing++;
+    live = false;
     return shown;
   };
   return {
     ask: async (req, bytes) => {
-      if (req.op === 'draw' && typeof (req.at as At | undefined)?.frame === 'number') shown = (req.at as At).frame;
+      if (req.op === 'draw' && typeof (req.at as At | undefined)?.frame === 'number') {
+        shown = (req.at as At).frame;
+        return draw(req.at as At);
+      }
+      if (req.op === 'pixels') return media.exact(req);
       return ask(req, bytes);
     },
     play,

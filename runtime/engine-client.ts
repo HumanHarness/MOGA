@@ -2,7 +2,7 @@
 // (runtime/engine-worker.ts) with the page's canvas handed over as an OffscreenCanvas, and speaks the engine protocol
 // (engine/src/protocol.rs) to it. Where a web view cannot hand a canvas to a worker, the same engine runs on the page
 // (runtime/engine-serve.ts), behind the same calls.
-import { serveEngine, type Answered, type Ask, type EngineServer, type PlayEvent } from './engine-serve.ts';
+import { serveEngine, type Answered, type Ask, type EngineOptions, type EngineServer, type PlayEvent } from './engine-serve.ts';
 
 export type { At, Meta, Rate } from './engine-serve.ts';
 
@@ -23,7 +23,12 @@ const failed = (a: Answered) => {
 };
 
 /** Opens the engine drawing into `canvas`; `onPlay` hears what playing draws. Throws where there is no WebGPU. */
-export async function openEngine(canvas: HTMLCanvasElement, onPlay: (e: PlayEvent) => void, opts: { page?: boolean } = {}): Promise<EngineClient> {
+export async function openEngine(
+  canvas: HTMLCanvasElement,
+  onPlay: (e: PlayEvent) => void,
+  opts: { page?: boolean } & EngineOptions = {},
+): Promise<EngineClient> {
+  const { page: _page, ...engineOpts } = opts;
   if (!opts.page && typeof Worker === 'function' && 'transferControlToOffscreen' in canvas) {
     const worker = new Worker(new URL('./engine-worker.ts', import.meta.url), {
       type: 'module',
@@ -51,7 +56,7 @@ export async function openEngine(canvas: HTMLCanvasElement, onPlay: (e: PlayEven
         }
       };
     });
-    worker.postMessage({ moga: 'open', canvas: offscreen }, [offscreen]);
+    worker.postMessage({ moga: 'open', canvas: offscreen, opts: engineOpts }, [offscreen]);
     try {
       await opened;
     } catch (err) {
@@ -74,7 +79,7 @@ export async function openEngine(canvas: HTMLCanvasElement, onPlay: (e: PlayEven
         }),
     };
   }
-  const s: EngineServer = await serveEngine(canvas, onPlay);
+  const s: EngineServer = await serveEngine(canvas, onPlay, engineOpts);
   return {
     where: 'page',
     ask: (req, bytes) =>

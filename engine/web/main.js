@@ -11,6 +11,7 @@
 //   ?frame=60&show  draws it on the canvas
 //   ?play      plays every frame in a loop and reports frames per second
 //   &page      runs the engine on this page instead of in its worker
+//   &browser-rgb  clips' frames converted to RGB by the browser, not by the engine from their planes
 import { openEngine } from '/runtime/engine-client.ts';
 
 const status = document.getElementById('status');
@@ -19,7 +20,7 @@ const params = new URLSearchParams(location.search);
 
 try {
   let played = null;
-  const engine = await openEngine(document.getElementById('stage'), (e) => played?.(e), { page: params.has('page') });
+  const engine = await openEngine(document.getElementById('stage'), (e) => played?.(e), { page: params.has('page'), browserRgb: params.has('browser-rgb') });
   const faces = await (await fetch('/out/fonts/faces.json')).json();
   for (const f of faces) {
     const bytes = new Uint8Array(await (await fetch('/out/fonts/' + f.file.split(/[\\/]/).pop())).arrayBuffer());

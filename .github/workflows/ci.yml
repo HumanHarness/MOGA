@@ -87,7 +87,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers ffmpeg
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
@@ -112,6 +112,14 @@ jobs:
           engine/target/release/moga-gpu --source engine/fixture/source/layers.tsx --faces engine/out/fonts/faces.json --no-device-fonts --from 20 --to 60 --step 40 --out engine/out/gpu
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 20,60 --min-psnr 60
           node engine/web/check.ts --source layers.tsx --out engine/out --frames 60 --page --min-psnr 60
+      # a clip and a picture: natively decoded by ffmpeg, in the browser by the engine worker's driver (mediabunny and
+      # WebCodecs, NV12 into the engine's shader); the clip is made here, not kept in the repository
+      - name: the same clip, decoded natively and by the engine worker's WebCodecs driver
+        run: |
+          ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libvpx-vp9 -b:v 1M -pix_fmt yuv420p engine/fixture/source/media/testsrc.webm
+          engine/target/release/moga-gpu --source engine/fixture/source/webcodecs.tsx --media engine/fixture/source --no-device-fonts --from 0 --to 45 --step 45 --out engine/out/clip/gpu
+          mkdir -p engine/out/clip/fonts && echo '[]' > engine/out/clip/fonts/faces.json
+          node engine/web/check.ts --source webcodecs.tsx --out engine/out/clip --frames 0,45 --min-psnr 55
   # The formal models a change reaches (scripts/changes.ts formalModels: its folder, the code it names or that names it),
   # each in every order: every config gives the result its formal/<name>/check.mjs expects. The runner image has java;
   # TLC's jar is cached by formal/tlc.mjs's hash. Two checks import the code they stand for, so the project is installed.

@@ -144,7 +144,7 @@ impl WebEngine {
                 let (w, h, px) =
                     protocol::read(&mut self.session.painter, &mut self.gpu, &frame).await?;
                 Ok(Answer {
-                    json: serde_json::json!({ "width": w, "height": h }).to_string(),
+                    json: self.session.read_back(w, h).to_string(),
                     bytes: Some(px),
                 })
             }
@@ -160,7 +160,7 @@ impl WebEngine {
                 &prims,
                 &target.create_view(&wgpu::TextureViewDescriptor::default()),
             );
-            return Ok(protocol::tally(tally));
+            return Ok(self.session.drawn(tally));
         };
         if (prims.width, prims.height) != (shown.config.width, shown.config.height) {
             shown.config.width = prims.width.max(1);
@@ -177,6 +177,6 @@ impl WebEngine {
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.gpu.draw(&prims, &view);
         texture.present();
-        Ok(protocol::tally(tally))
+        Ok(self.session.drawn(tally))
     }
 }
