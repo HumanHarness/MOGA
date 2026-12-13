@@ -103,6 +103,7 @@
     "effect": "4.2.1",
     "esbuild": "0.28.2",
     "fflate": "0.8.4",
+    "hash-wasm": "^4.13.0",
     "hono": "5.0.1",
     "pinyin-pro": "3.29.5",
     "pixelmatch": "^8.0.0",

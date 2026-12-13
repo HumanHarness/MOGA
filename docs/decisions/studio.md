@@ -188,7 +188,27 @@ A transparent overlay on an opaque composition is captured together with what sh
 redraws only the latest request. Inspection measures live layer geometry at the requested time, including over a
 baked picture.
 
-**Order.** Every frame of the film is baked in the end. What goes first:
+**Live or baked** (_proposed 2026-12-12, being built on `feature/live-or-bake`_). Only a second this device was seen
+dropping frames on while playing it live is baked unasked: on a Mac mini every second of the five window-size scenarios
+played live in time (95th percentile frame 3–10 ms, at most 19 ms), and baking them all filled 12.6 GiB
+([numbers](../../bench/live-or-bake/README.md)). While the stage plays, it counts the frames it paints itself and those its clock skipped between them
+(`runtime/frame-pace.ts`); a second that skipped more than a tenth is heavy and is baked at once, after what bake, then
+play waits for. Not the gaps between frames: on a 144 Hz display a 60 fps film that keeps up still shows frames two
+refreshes apart, so every second of the promo measured 28–32 ms at the 95th percentile, while the two that dropped
+frames skipped 8–14 of 60 and the rest at most 3. A heavy second counts as light again only after two plays in a
+row keep up (`studio/features/pace-book.ts`). A second not played yet plays live; bake, then play still bakes every
+second it waits for. A trial paint in the bake helper cannot tell them apart (36–400 ms a frame, mostly reading the
+picture back: 2.5–466× the live cost). Past the disk budget, the frames of a second seen playing live in time go
+first, before any farther from the playhead (`frameRank`, `ops/bake-frames.ts`). Reading a baked frame back is decoded
+on worker threads (`ops/frame-decode.ts`: one thread read 4K at 22 fps); the stage reads six at once and, while
+playing, starts only reads that arrive before their frame is due. A frame is written as MOG2
+(`ops/preview-rgba.ts`): eight chunks of rows, each its own Zstandard frame, so one frame decodes on eight threads at
+once, behind an XXH3-128 instead of a SHA-256. Of the encodings tried on real bakes (bench/live-or-bake section F),
+these two won: 6.4 ms instead of 34 for one 4K frame on free threads at 0.3 % more bytes, and 0.4 ms instead of 6.25
+for its checksum, which only has to find a damaged file in a cache. Other zstd levels, the Paeth predictor and LZ4
+lost on size or time. Frames written before stay readable.
+
+**Order.** What goes first:
 
 1. frames just ahead of the playhead that this device cannot paint live at the film's rate (a frame that took longer
    than 1000 / fps ms when it was last painted here);

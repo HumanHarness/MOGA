@@ -141,6 +141,7 @@ test/listen-volume.test.ts
 test/live-delete-tabs.test.ts
 test/live-edit-again.test.ts
 test/live-first-join.test.ts
+test/live-pace.test.ts
 test/live-read.test.ts
 test/live-retry.test.ts
 test/live-sync-fail.test.ts
@@ -196,11 +197,13 @@ test/presence-where.test.ts
 test/presence.test.ts
 test/presentation-deck-media.test.ts
 test/presentation-deck.test.ts
+test/preview-frames-ahead.test.ts
 test/preview-frames-budget.test.ts
 test/preview-framing.test.ts
 test/preview-steady-lint.test.ts
 test/preview-view.test.ts
 test/product-ui.test.ts
+test/profile-types.test.ts
 test/progress-follow.test.ts
 test/progress-lists-lint.test.ts
 test/project-delete.test.ts
